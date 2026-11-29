@@ -167,7 +167,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ### Increment 6 — Resource locking
 
-**Implements:** §3.3 (every bullet), §6.2 (`resource_deadlock`, `resource_starved`), §6.3 step 4, §6.4 (TTL releases locks). **Blocked by:** S2-14 (which tasks contend: concurrent own-loop tasks, mediated sessions, or both; and what `blocked` means when a harness is waiting for an answer).
+**Implements:** §3.3 (every bullet), §6.2 (`resource_deadlock`, `resource_starved`), §6.3 step 4, §6.4 (TTL releases locks). **Blocked by:** S2-14 (which tasks contend: concurrent own-loop tasks, mediated sessions, or both; and what `blocked` means when a harness is waiting for an answer), S2-17 (when blocked time threatens the TTL).
 
 **Builds:**
 1. **Canonical resources** per call (§3.3): absolute normalized paths with symlinks resolved (the canonical resolution already built for C4, §2.7.1), repository identifiers, `host:port`, record ids; a resource that cannot be canonicalized contends with everything in its capability class.
@@ -179,7 +179,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 - §3.3: two tasks with grants on `/repo/src` and `/repo` writing the same file never run their writes concurrently (a lock keyed on selectors would let them); `read` never locks.
 - §3.3: a path through a symlink contends with its target; an unresolvable resource contends with every call of its class.
 - §3.3: a blocked task creates no queue item and sends no notification (the fake notifier records nothing); it proceeds when the lock is released.
-- §3.3: a two-task cycle parks `resource_deadlock` for one task; a task blocked until its TTL is threatened parks `resource_starved`.
+- §3.3: a two-task cycle parks `resource_deadlock` for one task; a task blocked until its TTL is threatened (by S2-17's ruling) parks `resource_starved`.
 - §6.4: a task that reaches its TTL releases every lock it held.
 - §6.3: a resumed task re-acquires its locks; failure is `blocked`, not a park.
 
@@ -271,13 +271,14 @@ Each is something Slice 2 needs that the specification does not decide. **None i
 | S2-13 | **What may be sent to Telegram.** Telegram's servers keep every message under a policy JUNO cannot enumerate or delete — the concern §10.3 states for providers. The spec has no clearance for a surface. | (a) ★ `public` only: the digest carries counts, park reasons and task ids, never a path, value, command or any model-written text; (b) up to `internal`; (c) a clearance the operator declares for the phone surface, which the relay enforces | 5 |
 | S2-14 | **Which work contends for locks, and what `blocked` means for a harness.** §3.3 assumes tasks JUNO runs; a hook or gateway session's call waits on the harness's own time limit, and §4.3 says a park there "always denies". | (a) ★ locks across every mode sharing the runner; in hook and gateway modes a contended call is **denied** with its reason (as a park is there) rather than held; (b) locks between own-loop tasks only, mediated sessions unaffected; (c) a mediated call held up to the hook's time limit, then denied | 6 |
 | S2-15 | **Estate budgets in Slice 2.** §18: "These land in slice 2 alongside the supervisory console" names estate budgets; the roadmap's Slice 2 line does not. This plan follows §18 (Increment 7). | (a) ★ in Slice 2, as §18 says; (b) a later slice | 7 |
+| S2-17 | **When blocked time "threatens" a task's `ttl`** (§3.3, §6.2 `resource_starved`): no threshold. Raised in review round 1. | (a) ★ as soon as the remaining TTL is less than the blocked time so far (the task has waited longer than it has left); (b) a fixed share of the TTL left (say the last 10%, as S2-6); (c) set per task at admission | 6 |
 | S2-16 | **C2's detector.** §1.4 says a hit raises the entry to `secret`; it does not name a detector or say what counts as a secret. A dependency must exist in the lockfile and install in CI (rule 13). | (a) ★ a fixed, operator-authored list of patterns, kept as data beside the registry, each with a test; (b) an existing open-source detector, pinned, after its licence and behaviour are recorded; (c) the director's choice | 8 |
 
 ---
 
 ## 7. Operator decisions needed
 
-1. Rule on S2-1 to S2-16 (§6). Increments 1–3 are blocked by S2-1 to S2-8; the rest by their own rows.
+1. Rule on S2-1 to S2-17 (§6). Increments 1–3 are blocked by S2-1 to S2-8; the rest by their own rows.
 2. Confirm the increment order (§3), or reorder.
 3. For real use, once Increment 5 is merged: create the Telegram bot and install its token (STATE.md will give the steps). Nothing before that needs the operator's machine.
 

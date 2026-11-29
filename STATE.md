@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Queue item 2 of D-269: the Slice 2 build plan, plan only. STOP after one review round:** the director rules on the plan's objections before any Slice 2 code is written. Branch `claude/confident-clarke-e3odk5`, restarted from main at 204f8d4. Spec v0.6.1. No Slice 2 code exists.
+**STOP (D-269 queue item 2): the Slice 2 build plan is written and reviewed; the director rules on its seventeen objections before any Slice 2 code is written.** The plan is draft PR [khashayarjavi/juno#74](https://github.com/khashayarjavi/juno/pull/74), left a draft and not merged. Review round 1 (head 4820f1f) said MERGE: all six checks PASS, no code changed. Its one note (`resource_starved` has no threshold either) is now objection S2-17. Its other note, the missing CI run id for main below, is filled in. Branch `claude/confident-clarke-e3odk5`, restarted from main at 204f8d4. Spec v0.6.1. No Slice 2 code exists.
 
 ### Open objections to the spec (Slice 2; none decided)
 The plan is `docs/plans/slice-2-build-plan.md`. §6 there gives each objection's options, with the more restrictive one marked ★. In one line each:
@@ -20,13 +20,14 @@ The plan is `docs/plans/slice-2-build-plan.md`. §6 there gives each objection's
 - **S2-13** What may be sent to Telegram (its servers keep messages): ★ `public` only (counts, reasons, task ids) / up to `internal` / a clearance you declare.
 - **S2-14** Which work contends for locks, and what a hook or gateway call does when blocked: ★ every mode, and a contended mediated call is denied / own-loop tasks only / held up to the hook's time limit.
 - **S2-15** Estate budgets in Slice 2 (§18 says yes; the roadmap omits them): ★ in Slice 2 / later.
+- **S2-17** When blocked time "threatens" a task's TTL (`resource_starved`, §3.3; raised in review round 1): ★ once it has waited longer than it has left / the last 10% of the TTL / per task.
 - **S2-16** C2's secret detector: ★ an operator-authored pattern list kept as data / a pinned open-source detector / your choice.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#73](https://github.com/khashayarjavi/juno/pull/73) (1.5-field-2; supersedes #72): merged** as `204f8d4a12298cc3cbb613eeef1d3719bbf31728`, pinned to head `c0828d4c323cc2f9bba5315d1ac7ddc7dfba0675`.
   - **Reviewer:** round 1 **MERGE** on c0828d4, all six checks PASS. One note, not blocking: the Slice 1 runner prints the new retry lines without terminal escaping (their text comes from git or the journal path, never the model).
   - **CI on c0828d4:** run 46322311205: `verify`, `verify-rootless`, `verify-rootless-operator` green. **Locally:** `make verify: GREEN` on bdc2b2a (1,604 unit, 160 container; c0828d4 adds only STATE.md).
-  - **CI on main for 204f8d4:** MAIN_CI.
+  - **CI on main for 204f8d4:** run 46324023354: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
   - PR #72 is left open and untouched; #73 carried its commits.
 
 ### Your upgrade steps, to 204f8d4
