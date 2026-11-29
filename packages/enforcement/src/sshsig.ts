@@ -133,21 +133,89 @@ export function sshsigVerify(message: Uint8Array, blob: string, anchor: KeyObjec
   }
 }
 
+/** `ssh-keygen` ran past the bound it was given and was stopped (D-271). */
+class SshKeygenTimeout extends Error {}
+
 /**
  * Signs `message` with `ssh-keygen -Y sign` (the operator's side only; D-124). `publicKeyFile` names the operator's
  * `.pub` file: its private half is held by the OpenSSH agent (on Windows, the agent service keeps it in the user's
  * security context), so no private key file need exist. The message goes through a file in a fresh temporary
  * directory, which is removed afterwards; nothing runs through a shell.
  */
-export async function sshKeygenSign(message: Uint8Array, publicKeyFile: string, program = "ssh-keygen"): Promise<string> {
+export async function sshKeygenSign(message: Uint8Array, publicKeyFile: string, program = "ssh-keygen", timeoutMs?: number): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "juno-sign-"));
   try {
     const file = join(dir, "grant.bytes");
     writeFileSync(file, message, { mode: 0o600 });
-    const result = await executeOutbound({ file: program, args: ["-Y", "sign", "-n", GRANT_NAMESPACE, "-O", `hashalg=${HASH}`, "-f", publicKeyFile, file] });
+    const result = await executeOutbound({ file: program, args: ["-Y", "sign", "-n", GRANT_NAMESPACE, "-O", `hashalg=${HASH}`, "-f", publicKeyFile, file] }, timeoutMs === undefined ? {} : { timeoutMs });
+    if (result.exitCode === null && result.signal === "SIGKILL" && timeoutMs !== undefined) throw new SshKeygenTimeout();
     if (result.exitCode !== 0) throw new Error(`ssh-keygen -Y sign failed: ${result.stderr.toString("utf8").trim()}`);
     return sshsigFromArmored(readFileSync(`${file}.sig`, "utf8"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** `juno grant sign --ssh-key` refused before signing, in plain words for the operator (D-271). */
+export class SshAgentRefusal extends Error {
+  override readonly name = "SshAgentRefusal";
+}
+
+/** How long `ssh-add -L` may take to answer which keys the agent holds (D-271). */
+export const AGENT_LIST_TIMEOUT_MS = 10_000;
+/** How long `ssh-keygen -Y sign` may run once the agent holds the key: a backstop, never a wait for a passphrase (D-271). */
+export const AGENT_SIGN_TIMEOUT_MS = 30_000;
+
+const LOAD_IT = "Load the key from its backup with `ssh-add <backup path>` and type its passphrase there (docs/operator-setup.md, Part B step 6), then run this command again.";
+
+/**
+ * Whether the OpenSSH agent holds the private half of the Ed25519 key in `publicKeyFile` (D-271, finding 21 of the
+ * field report): the agent's own list (`ssh-add -L`) holds a line with the very key. `false` when the agent answers
+ * that it holds no such key; it throws `SshAgentRefusal` when the agent cannot be asked (not running, not reachable,
+ * no answer in time), since then JUNO cannot know.
+ */
+export async function sshAgentHolds(publicKeyFile: string, program = "ssh-add", timeoutMs = AGENT_LIST_TIMEOUT_MS): Promise<boolean> {
+  let wanted: Buffer;
+  try {
+    wanted = sshPublicKeyBlob(publicKeyFromOpenSsh(readFileSync(publicKeyFile, "utf8")));
+  } catch (error: unknown) {
+    throw new SshAgentRefusal(`${publicKeyFile} is not your signing key's public half (an OpenSSH ssh-ed25519 line, the file ending in .pub): ${error instanceof Error ? error.message : String(error)}; nothing was signed.`);
+  }
+  let result: Awaited<ReturnType<typeof executeOutbound>>;
+  try {
+    result = await executeOutbound({ file: program, args: ["-L"] }, { timeoutMs });
+  } catch (error: unknown) {
+    throw new SshAgentRefusal(`JUNO could not run ssh-add to ask the OpenSSH agent which keys it holds (${error instanceof Error ? error.message : String(error)}), so nothing was signed and ssh-keygen was not started. ${LOAD_IT}`);
+  }
+  const said = `${result.stdout.toString("utf8")}\n${result.stderr.toString("utf8")}`;
+  if (result.exitCode === 0) {
+    return result.stdout.toString("utf8").split(/\r?\n/).some((line) => {
+      const [type, base64] = line.trim().split(/\s+/);
+      return type === KEY_TYPE && base64 !== undefined && Buffer.from(base64, "base64").equals(wanted);
+    });
+  }
+  // `ssh-add -L` ends with 1 and says so when the agent runs and holds no key at all.
+  if (result.exitCode === 1 && /no identities/i.test(said)) return false;
+  const why = result.exitCode === null ? `it did not answer within ${String(timeoutMs / 1000)} s` : said.trim().split(/\r?\n/)[0] ?? `exit code ${String(result.exitCode)}`;
+  throw new SshAgentRefusal(`JUNO could not ask the OpenSSH agent which keys it holds (ssh-add -L: ${why}), so nothing was signed and ssh-keygen was not started. Check that the agent runs (\`ssh-add -l\` answers it), then: ${LOAD_IT}`);
+}
+
+/**
+ * `juno grant sign --ssh-key` (D-271): first checks that the agent holds the key for `publicKeyFile`, and refuses at once,
+ * in plain words, when it does not; only then signs with `ssh-keygen -Y sign`, which then signs through the agent and
+ * asks for no passphrase. Without that check, `ssh-keygen` would look for the private key file and ask for its
+ * passphrase on the console, waiting for ever when nobody is there to type it. The signing run is bounded too (a
+ * backstop for a key removed from the agent in between): past the bound it is stopped and nothing is signed.
+ */
+export async function sshAgentSign(message: Uint8Array, publicKeyFile: string, programs: { readonly keygen?: string; readonly add?: string; readonly timeoutMs?: number } = {}): Promise<string> {
+  if (!(await sshAgentHolds(publicKeyFile, programs.add ?? "ssh-add"))) {
+    throw new SshAgentRefusal(`your signing key (the private half of ${publicKeyFile}) is not loaded in the OpenSSH agent, so nothing was signed and ssh-keygen was not started: without the key in the agent, ssh-keygen would ask for the key's passphrase and wait for it. ${LOAD_IT}`);
+  }
+  const timeoutMs = programs.timeoutMs ?? AGENT_SIGN_TIMEOUT_MS;
+  try {
+    return await sshKeygenSign(message, publicKeyFile, programs.keygen ?? "ssh-keygen", timeoutMs);
+  } catch (error: unknown) {
+    if (error instanceof SshKeygenTimeout) throw new SshAgentRefusal(`ssh-keygen did not finish signing within ${String(timeoutMs / 1000)} s, so JUNO stopped it and nothing was signed (the key may have left the agent in between, and ssh-keygen was then waiting for a passphrase). ${LOAD_IT}`);
+    throw error;
   }
 }

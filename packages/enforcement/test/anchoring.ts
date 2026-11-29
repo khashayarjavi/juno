@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { type Anchor, anchorPath } from "../../journal/src/index.js";
 import { AnchorExistsError, type AnchorSink, type JournalKey } from "../../journal/src/index.js";
-import type { Anchoring } from "../src/index.js";
+import { type Anchoring, START_ANCHOR_READ_RETRY } from "../src/index.js";
 
 /**
  * Test-only (§3.4.1, D-122): an append-only destination in memory, with the same rule as every real one: an anchor at
@@ -39,7 +39,11 @@ export function testJournalKey(): JournalKey {
   return { privateKey: pair.privateKey, publicKey: pair.publicKey };
 }
 
-/** Anchoring for a test runner: an in-memory sink, a fresh journal key, and a long interval unless one is given. */
+/**
+ * Anchoring for a test runner: an in-memory sink, a fresh journal key, and a long interval unless one is given. A start
+ * retries reading the anchors by the very policy a service uses (D-272), every attempt made, without waiting between
+ * them, so a test of an unreachable destination still sees each attempt and then the same refusal.
+ */
 export function testAnchoring(options: { readonly sink?: AnchorSink; readonly journalKey?: JournalKey; readonly intervalMs?: number } = {}): Anchoring {
-  return { sink: options.sink ?? new MemoryAnchorSink(), journalKey: options.journalKey ?? testJournalKey(), intervalMs: options.intervalMs ?? 3_600_000 };
+  return { sink: options.sink ?? new MemoryAnchorSink(), journalKey: options.journalKey ?? testJournalKey(), intervalMs: options.intervalMs ?? 3_600_000, startRetry: { ...START_ANCHOR_READ_RETRY, sleep: () => Promise.resolve() } };
 }

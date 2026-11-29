@@ -106,6 +106,61 @@ if (phase === "first") {
   // The test kills this whole container now; this line is its signal.
   process.stdout.write(`${JSON.stringify(results)}\n`);
   setInterval(() => undefined, 60_000);
+} else if (phase === "hold") {
+  // D-270: the real service, serving and holding the journal's lock and its liveness pipe, until the test kills this
+  // whole container; this line is the signal that it serves.
+  const held = await serve();
+  results.started = held.started;
+  results.text = held.text();
+  results.pid = held.pid;
+  results.lockHeld = lock();
+  results.pipe = existsSync(`${JOURNAL}/runner.lock.pipe`) ? lstatSync(`${JOURNAL}/runner.lock.pipe`).isFIFO() : null;
+  process.stdout.write(`${JSON.stringify(results)}\n`);
+  setInterval(() => undefined, 60_000);
+} else if (phase === "beside") {
+  // D-270: a second container, so another PID namespace (the first is alive, so its number cannot be reused), on the
+  // same journal while the first container's service holds it. Its PID and start time say nothing here; the pipe does.
+  results.lockBefore = lock();
+  const beside = await serve();
+  results.started = beside.started;
+  results.text = beside.text();
+  if (beside.started) await beside.stop();
+  results.lockAfter = lock();
+  process.stdout.write(`${JSON.stringify(results)}\n`, () => process.exit(0));
+} else if (phase === "after") {
+  // D-270: after the holding container was killed whole: the next start takes the lock over (by the pipe, under another
+  // namespace number; by the PID rules too, under the same one). Then, deterministically, a dead holder's lock planted
+  // under a namespace name that is not this one's: with the pipe it held recorded, it is taken over (owner_pipe_closed);
+  // with no pipe recorded, it is refused as before (pid_namespace_differs).
+  results.lockBefore = lock();
+  const next = await serve();
+  results.started = next.started;
+  results.text = next.text();
+  if (next.started) await next.stop();
+  results.lockAfterFirst = lock();
+  const dead = JSON.parse(results.lockBefore ?? "null");
+  results.plantedPipe = JSON.stringify({ ...dead, pid_ns: "pid:[1]" });
+  await asUser(RUNNER, "", ["/h/write-file.mjs", LOCK, results.plantedPipe]);
+  const piped = await serve();
+  results.pipedStarted = piped.started;
+  results.pipedText = piped.text();
+  if (piped.started) await piped.stop();
+  results.lockAfterPiped = lock();
+  const withoutPipe = { ...dead, pid_ns: "pid:[1]" };
+  delete withoutPipe.pipe;
+  results.plantedOld = JSON.stringify(withoutPipe);
+  await asUser(RUNNER, "", ["/h/write-file.mjs", LOCK, results.plantedOld]);
+  const old = await serve();
+  results.oldStarted = old.started;
+  results.oldText = old.text();
+  if (old.started) await old.stop();
+  results.lockAfterOld = lock();
+  const { listRecords, readPayload, readTrajectory } = await import("/app/dist/journal/src/index.js");
+  results.reclaims = listRecords(JOURNAL).flatMap((record) => (record.taskId === null ? [] : readTrajectory(JOURNAL, record.taskId)).map((item) => {
+    const blob = readPayload(JOURNAL, item.payload_ref);
+    return blob.status === "present" ? { actor: item.actor, ...JSON.parse(new TextDecoder().decode(blob.bytes)) } : {};
+  })).filter((payload) => payload.type === "stale_lock_reclaimed");
+  process.stdout.write(`${JSON.stringify(results)}\n`, () => process.exit(0));
 } else {
   results.lockBefore = lock();
   // Whatever number the kernel gave this namespace: the same as the dead one's (as WSL's next instance showed) or another

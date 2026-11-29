@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  type AnchorReadRetry,
   type Anchoring,
   type AnchoringConfig,
   DEFAULT_ANCHOR_PIN,
@@ -62,6 +63,8 @@ export type HookServeIo = {
   readonly sealed?: SealedLauncher;
   /** Tests only: the anchoring to use in place of the journal key and clone the flags name (the flags are still judged). */
   readonly anchoring?: Anchoring;
+  /** How the start retries reading its anchors (tests); the layer's own bound when absent (D-272). */
+  readonly anchorReadRetry?: AnchorReadRetry;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   readonly out: (text: string) => void;
@@ -133,7 +136,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // THE shared start-up check, before anything is opened; the two checks above open nothing either (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(hookStartupSpec({ socket, control, journal, anchor, workspace, checkpoints, protect, anchoring }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)) });
+    layer = await SessionLayer.open(hookStartupSpec({ socket, control, journal, anchor, workspace, checkpoints, protect, anchoring }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     return refused(io, "serve", error instanceof StartupRefused ? error.refusals : [error instanceof Error ? error.message : String(error)]);
   }
