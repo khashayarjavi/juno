@@ -177,10 +177,13 @@ const afterKill = await restore();
 const afterKillNamed = named(afterKill.stderr);
 await handOver("killed", { killed, restore: afterKill, restoreNamed: afterKillNamed, lock: read(LOCK), sockets: [existsSync(SOCKET), existsSync(CONTROL)] });
 
-// 3. A lock JUNO cannot prove dead (taken in another PID namespace, as one left in WSL's own init namespace): the
-// start refuses, naming the lock and the commands; the pgrep command (the test ran it in step 2) prints nothing; the
-// lock is removed with the rm command exactly as given; the next start serves.
-const foreign = JSON.stringify({ ...JSON.parse(killedLock ?? "{}"), pid_ns: "pid:[1]" });
+// 3. A lock JUNO cannot prove dead (taken in another PID namespace, as one left in WSL's own init namespace, by a JUNO
+// from before D-270, so it records no liveness pipe; a lock that records one is proven dead by it, D-270): the start
+// refuses, naming the lock and the commands; the pgrep command (the test ran it in step 2) prints nothing; the lock is
+// removed with the rm command exactly as given; the next start serves.
+const foreignLock = { ...JSON.parse(killedLock ?? "{}"), pid_ns: "pid:[1]" };
+delete foreignLock.pipe;
+const foreign = JSON.stringify(foreignLock);
 await asUser(RUNNER, "", ["/r/exec.mjs", "/bin/rm", LOCK]);
 await asUser(RUNNER, "", ["/h/write-file.mjs", LOCK, foreign]);
 const unprovable = await serve();
