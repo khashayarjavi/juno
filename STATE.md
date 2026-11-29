@@ -1,7 +1,50 @@
 # STATE
 
 ## Current increment
-**1.5-field-2 (queue item 1 of D-269), from your machine's second field report.** Branch `claude/confident-clarke-e3odk5` (this session may push only there, D-028): fast-forwarded to draft PR #72's head (3f0d018, STATE only), so the new PR carries #72's commits and **supersedes PR #72** (left open, untouched). Main at 68c7fa8. Up to 5 review rounds (D-269). Spec v0.6.1. No objection open. Your machine is not needed for any step: everything is proven in CI and in this session.
+**Queue item 2 of D-269: the Slice 2 build plan, plan only. STOP after one review round:** the director rules on the plan's objections before any Slice 2 code is written. Branch `claude/confident-clarke-e3odk5`, restarted from main at 204f8d4. Spec v0.6.1. No Slice 2 code exists.
+
+### Open objections to the spec (Slice 2; none decided)
+The plan is `docs/plans/slice-2-build-plan.md`. §6 there gives each objection's options, with the more restrictive one marked ★. In one line each:
+- **S2-1** What the supervisory console is: ★ a terminal program with no listening port / a localhost page / a page reachable from other devices.
+- **S2-2** How a decision (Override, queue clearance, an operator-integrity steer) proves it is yours: ★ signed by your grant key / your OS account / also your Telegram user id.
+- **S2-3** O10, a surface's sharing, lifetime and revocation of `journal_read`: ★ yours alone, a fixed maximum life, revoked by closing / individually revocable / your design.
+- **S2-4** What kind of surface Telegram is (§3.6 has no phone kind): ★ not a composing surface, floor `untrusted` from creation / a new kind `phone` / a `chat_session`.
+- **S2-5** What one interruption is, and what happens after the day's 5: ★ every message counts, nothing more that day / escalations exempt / irreversible items exempt.
+- **S2-6** "Nearing its task's TTL": ★ the last 10% of the TTL / a fixed time / per task.
+- **S2-7** §8.4's override-rate threshold and window: ★ low and fixed (say 3 in 7 days) / configured, no default / relative.
+- **S2-8** Which admission checks an Override may clear: ★ only §5.3's whole-filesystem scope / every observable one / your list.
+- **S2-9** The safe checkpoint in JUNO's own loop: ★ after every journalled result / only at the end / a strategy-declared step.
+- **S2-10** Clean compose on a terminal or phone (§7.5 needs keystroke-only input): ★ none in Slice 2 (operator-integrity steers only from a new surface, with S2-2's signature) / bracketed paste required / your mechanism.
+- **S2-11** How the relay reaches Telegram, and where the token lives: ★ long polling, a root-owned token file the runner cannot read / webhook with `secret_token` / the runner's environment.
+- **S2-12** What you may answer from the phone: ★ nothing, it only shows / only "keep parked" and "fail the task" / also approve an overridable, non-irreversible park.
+- **S2-13** What may be sent to Telegram (its servers keep messages): ★ `public` only (counts, reasons, task ids) / up to `internal` / a clearance you declare.
+- **S2-14** Which work contends for locks, and what a hook or gateway call does when blocked: ★ every mode, and a contended mediated call is denied / own-loop tasks only / held up to the hook's time limit.
+- **S2-15** Estate budgets in Slice 2 (§18 says yes; the roadmap omits them): ★ in Slice 2 / later.
+- **S2-16** C2's secret detector: ★ an operator-authored pattern list kept as data / a pinned open-source detector / your choice.
+
+## Merged this session
+- **PR [khashayarjavi/juno#73](https://github.com/khashayarjavi/juno/pull/73) (1.5-field-2; supersedes #72): merged** as `204f8d4a12298cc3cbb613eeef1d3719bbf31728`, pinned to head `c0828d4c323cc2f9bba5315d1ac7ddc7dfba0675`.
+  - **Reviewer:** round 1 **MERGE** on c0828d4, all six checks PASS. One note, not blocking: the Slice 1 runner prints the new retry lines without terminal escaping (their text comes from git or the journal path, never the model).
+  - **CI on c0828d4:** run 46322311205: `verify`, `verify-rootless`, `verify-rootless-operator` green. **Locally:** `make verify: GREEN` on bdc2b2a (1,604 unit, 160 container; c0828d4 adds only STATE.md).
+  - **CI on main for 204f8d4:** MAIN_CI.
+  - PR #72 is left open and untouched; #73 carried its commits.
+
+### Your upgrade steps, to 204f8d4
+Follow the guide's **"Upgrading JUNO to a new commit"** (`docs/operator-setup.md`) with the hash `204f8d4a12298cc3cbb613eeef1d3719bbf31728`.
+- **If your machine is on 9fc412b or 68c7fa8:** steps 1 to 5, then 9 and 10. Skip 6, 7 and 8: the service file did not change.
+- **If it is still on bef25fe:** steps 1 to 10, skipping only 6. Step 7's Windows search now reads only your scripts (finding 20).
+- **Each step's Check is the guide's.** Step 1: `git rev-parse HEAD` prints the hash. Step 4: `make verify-rootless: GREEN`. Step 5: `… is complete: every file matches dist/build-manifest.json`. Step 9: `active (running)`, `enabled`, `serving /var/lib/juno-hook/hook.sock`. Step 10: no `casefold`; `separated from the runner`; `Case folding is switched off for its whole file system`.
+
+**What is new for you after the upgrade:**
+- At its first start the service makes `/var/lib/juno-runner/journal/runner.lock.pipe` (a named pipe, nothing to do).
+- From then on, when WSL starts it again in a new process namespace, it takes its own old lock over by itself (`owner_pipe_closed`).
+- **One exception, once:** a lock left by the *old* JUNO, before this upgrade, records no pipe, so in a new namespace it still refuses. Do as the guide's "The service was killed without a stop" says: the `pgrep` line, then the `rm` the refusal gives.
+- If a start ever says `owner_holds_pipe`, another JUNO process still uses the journal. Stop it; do not remove the lock.
+- `juno grant sign` now refuses at once, in plain words, when your key is not loaded in the agent (Part B step 6.1), instead of hanging.
+- A GitHub timeout at start is retried up to 4 times within 2 minutes, each attempt in `journalctl --user -u juno-hook.service`.
+
+## Before this item
+**(Merged: see above.) 1.5-field-2 (queue item 1 of D-269), from your machine's second field report.** Branch `claude/confident-clarke-e3odk5` (this session may push only there, D-028): fast-forwarded to draft PR #72's head (3f0d018, STATE only), so the new PR carries #72's commits and **supersedes PR #72** (left open, untouched). Main at 68c7fa8. Up to 5 review rounds (D-269). Spec v0.6.1. No objection open. Your machine is not needed for any step: everything is proven in CI and in this session.
 
 ### What 1.5-field-2 changes, in plain words
 - **Finding 19 (D-270): WSL's new process namespace no longer blocks the start.**
