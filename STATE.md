@@ -18,8 +18,8 @@
 **Autopilot rulings (one line each):** D-270 the pipe proof, used only on the same machine and boot; in the same namespace both proofs are needed; a replaced pipe refuses. D-271 the signing run is also bounded (30 s) as a backstop. D-272 only an unreached destination is retried. D-269 this branch supersedes PR #72.
 
 ### Progress
-- Built and committed: all five items, with tests. `make typecheck`, `make lint`: clean. Unit suite: 1,604 passed. The two lock container tests passed here (9 tests).
-- **Left, in order:** `make verify` green; the PR (supersedes #72); review rounds (up to 5); the merge gate; your upgrade steps written here; then queue item 2, the Slice 2 plan.
+- Built and committed: all five items, with tests. **`make verify: GREEN` on bdc2b2a** (1,604 unit, 160 container tests). The first full run was RED on one container file, `test/containers/remedies.test.ts` (3 tests): its "lock JUNO cannot prove dead" was a copy of a real lock, which now records its pipe and is proven dead by it. The fixture now plants a lock with no pipe (as a JUNO before D-270 wrote it); no assertion changed (D-270).
+- **Left, in order:** the PR (supersedes #72); review rounds (up to 5); the merge gate; your upgrade steps written here; then queue item 2, the Slice 2 plan.
 
 ## Before this session
 **STOP (D-266 ruling 4): 1.5-report merged** as `68c7fa85d176b881a94f89c0a2ef4a9a64cdee96` (PR [khashayarjavi/juno#71](https://github.com/khashayarjavi/juno/pull/71), supersedes #68 and #70). As your ruling says, the autopilot stops here: nothing further is started. The queue of D-251 is done: 1.5-ops (9fc412b), 1.5-report (68c7fa8) and 1.5-public (e886818) are all merged. Spec v0.6.1. No objection open. PRs #68 and #70 are left open and untouched; #71 carried their commits.
