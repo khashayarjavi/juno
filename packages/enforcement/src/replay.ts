@@ -83,7 +83,7 @@ export type AdmissionJudgement = { readonly kind: "admitted"; readonly payload: 
  * admission note is a refusal; `not_recorded` when there is none. The hook service journals a refusal only for an id
  * not yet admitted; the gateway journals one into an admitted record when an admission under the same id is asked
  * again of the gateway process that already holds it ("this gateway already holds a session"): `refused_before` counts
- * the refusals before the admission, and `refused_after` those after it (D-270, round 11 of PR #71: each is counted in
+ * the refusals before the admission, and `refused_after` those after it (D-273, round 11 of PR #71: each is counted in
  * a figure). A refusal after the admission changes nothing of the admitted session.
  */
 export function admissionOf(entries: readonly RecoveredEntry[]): AdmissionJudgement {

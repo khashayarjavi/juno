@@ -24,6 +24,11 @@ import { fileURLToPath } from "node:url";
 export const LOCK_FILE = "runner.lock";
 /** Held only while a stale lock is cleared, so two runners never clear one lock together (D-243). */
 export const TAKEOVER_FILE = "runner.lock.takeover";
+/**
+ * The journal's liveness pipe (D-270): a named pipe in the journal folder that every lock holder keeps open for reading
+ * while it holds the lock. The kernel closes it when the holder dies, in whatever PID namespace it ran.
+ */
+export const LIVENESS_PIPE = "runner.lock.pipe";
 /** The hook service's systemd user unit, as the guide installs it (Part E step 11; `docs/examples/juno-hook.service`). */
 export const HOOK_SERVICE_UNIT = "juno-hook.service";
 /** The `juno` command's entry file and the Slice 1 runner's, under `dist`, as the build lays them out (tsconfig.build.json). */
@@ -68,6 +73,11 @@ export function lockFileOf(journal: string): string {
 /** The take-over file beside the lock (D-243). */
 export function takeoverFileOf(journal: string): string {
   return join(operatorPath(journal), TAKEOVER_FILE);
+}
+
+/** The journal's liveness pipe, as the operator names it (D-270). */
+export function livenessPipeOf(journal: string): string {
+  return join(operatorPath(journal), LIVENESS_PIPE);
 }
 
 /** The name of the user `uid`, from `/etc/passwd`; `the user with uid <n>` when it has none. */

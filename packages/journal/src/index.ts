@@ -34,6 +34,7 @@ export {
 export {
   AnchorExistsError,
   AnchorReadBackError,
+  AnchorUnreachableError,
   type AnchorSink,
   AnchorSinkError,
   ContainerAnchorSink,
@@ -49,7 +50,7 @@ export {
 } from "./sinks.js";
 export { SSH_ENVIRONMENT, sshInvocation } from "./anchor-ssh.js";
 export { HISTORY_GIT, type HistoryVerdict, anchorHistoryVerdict } from "./history.js";
-export { LOCK_FILE, RunnerLockError, RunnerLockRefused, type RunnerLock, acquireRunnerLock } from "./lock.js";
+export { LOCK_FILE, RunnerLockError, RunnerLockRefused, type RunnerLock, acquireRunnerLock, ensureLivenessPipe } from "./lock.js";
 export {
   GUIDE_SECTIONS,
   HOOK_SERVICE_UNIT,
@@ -57,12 +58,14 @@ export {
   asRootCommand,
   LOCK_HOLDING_COMMANDS,
   TAKEOVER_FILE,
+  LIVENESS_PIPE,
   commandText,
   displayLine,
   guidePointer,
   junoCommand,
   junoEntry,
   junoProgramText,
+  livenessPipeOf,
   lockFileOf,
   noJunoProcessCommand,
   operatorPath,

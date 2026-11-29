@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
-import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AbsolutePath } from "../../contracts/src/index.js";
 import { readTrajectory } from "../../journal/src/index.js";
-import { type HostProbe, LOCK_FILE, RunnerLockError, RunnerLockRefused, TAKEOVER_FILE, acquireRunnerLock, judgeLock, startTimeOfStat, systemProbe } from "../src/lock.js";
+import { type HostProbe, LIVENESS_PIPE, LOCK_FILE, RunnerLockError, RunnerLockRefused, TAKEOVER_FILE, acquireRunnerLock, ensureLivenessPipe, judgeLock, pipeHasReader, startTimeOfStat, systemProbe } from "../src/lock.js";
 import { RUNNER_RECORD } from "../src/runner.js";
 import { type Harness, harness } from "./helpers.js";
 
@@ -366,5 +366,149 @@ describe("a lock left by a service killed without a stop is taken over; one JUNO
     expect(startTimeOfStat(`123 (node) ${tail("-1")}`)).toBeNull();
     const self = startTimeOfStat(readFileSync("/proc/self/stat", "utf8"));
     expect(self?.pid).toBe(process.pid);
+  });
+});
+
+/** A separate, live process that holds `path` open for reading until killed (as a JUNO holder in another namespace would). */
+async function pipeHolder(path: string): Promise<{ stop: () => Promise<void> }> {
+  const code = 'const fs = require("node:fs"); fs.openSync(process.argv[1], fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); process.stdout.write("holding\\n"); setInterval(() => undefined, 1000);';
+  let ended: () => void = () => undefined;
+  const done = new Promise<void>((resolve) => (ended = resolve));
+  const child = execFile(process.execPath, ["-e", code, path], () => ended());
+  await new Promise<void>((resolve) => child.stdout?.on("data", () => resolve()));
+  return { stop: async () => { child.kill("SIGKILL"); await done; } };
+}
+
+describe("D-270 (finding 19 of the field report): a lock from another PID namespace is judged by the journal's liveness pipe", () => {
+  const OTHER_NS = "pid:[4026532999]";
+  const pipeOf = (): { dev: number; ino: number } => {
+    const info = lstatSync(join(root, LIVENESS_PIPE));
+    return { dev: info.dev, ino: info.ino };
+  };
+
+  // proves D-270: the start makes the pipe once, a named pipe only the journal folder's owner can open; anything else
+  // already there is left alone and said
+  it("makes the liveness pipe once, and leaves anything else there alone", async () => {
+    expect(await ensureLivenessPipe(root, root)).toBeNull();
+    const made = lstatSync(join(root, LIVENESS_PIPE));
+    expect(made.isFIFO()).toBe(true);
+    expect(made.mode & 0o777).toBe(0o600);
+    expect(made.uid).toBe(statSync(root).uid);
+    expect(await ensureLivenessPipe(root, root)).toBeNull();
+    expect(lstatSync(join(root, LIVENESS_PIPE)).ino).toBe(made.ino);
+    rmSync(join(root, LIVENESS_PIPE));
+    writeFileSync(join(root, LIVENESS_PIPE), "not a pipe");
+    expect(await ensureLivenessPipe(root, "/var/lib/juno-runner/journal")).toBe("/var/lib/juno-runner/journal/runner.lock.pipe is there but is not a named pipe of the journal folder's owner");
+    expect(readFileSync(join(root, LIVENESS_PIPE), "utf8")).toBe("not a pipe");
+    expect(pipeHasReader(root, pipeOf())).toBeNull();
+    rmSync(join(root, LIVENESS_PIPE));
+    expect(await ensureLivenessPipe(root, root, join(root, "no-such-mkfifo"))).toMatch(/could not make .*runner\.lock\.pipe/);
+  });
+
+  // proves D-270: a holder keeps the pipe open while it holds the lock and records it; it lets it go on release, and a
+  // program it starts does not keep it (opened close-on-exec), so a holder that is gone leaves no reader behind
+  it("holds the pipe while the lock is held, records it, and lets it go on release, whatever it started", async () => {
+    expect(await ensureLivenessPipe(root, root)).toBeNull();
+    const lock = acquireRunnerLock(root, () => new Date(), probe({}, false));
+    expect(JSON.parse(readFileSync(lockPath, "utf8"))).toMatchObject({ pipe: pipeOf() });
+    expect(pipeHasReader(root, pipeOf())).toBe(true);
+    let ended: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => (ended = resolve));
+    const child = execFile("/bin/sleep", ["3"], () => ended());
+    lock.release();
+    expect(existsSync(lockPath)).toBe(false);
+    expect(pipeHasReader(root, pipeOf())).toBe(false);
+    child.kill("SIGKILL");
+    await done;
+  });
+
+  // proves D-270: with no pipe in the journal folder the lock records none, as before
+  it("records no pipe when the journal folder has none", () => {
+    const lock = acquireRunnerLock(root, () => new Date(), probe({}, false));
+    expect(JSON.parse(readFileSync(lockPath, "utf8"))).not.toHaveProperty("pipe");
+    lock.release();
+  });
+
+  // proves D-270 for finding 19: a lock taken in another PID namespace on the same machine and boot (WSL's earlier
+  // instance), whose owner held the pipe, is taken over when no process holds the pipe any more
+  it("takes over a lock from another namespace whose pipe nobody holds", async () => {
+    expect(await ensureLivenessPipe(root, root)).toBeNull();
+    writeFileSync(lockPath, holder({ pid_ns: OTHER_NS, pipe: pipeOf() }));
+    const lock = acquireRunnerLock(root, () => new Date(), probe());
+    expect(lock.cleared).toMatchObject({ reason: "owner_pipe_closed", holder: { pid_ns: OTHER_NS } });
+    expect(JSON.parse(readFileSync(lockPath, "utf8"))).toMatchObject({ pid: 9999, pid_ns: NS, pipe: pipeOf() });
+    lock.release();
+  });
+
+  // proves D-270 (the case a PID and a start time cannot decide): the same lock while a live process holds the pipe is
+  // refused, unchanged, and the refusal gives no command that removes it
+  it("refuses a lock from another namespace while a live process holds the pipe", async () => {
+    expect(await ensureLivenessPipe(root, root)).toBeNull();
+    writeFileSync(lockPath, holder({ pid_ns: OTHER_NS, pipe: pipeOf() }));
+    const holding = await pipeHolder(join(root, LIVENESS_PIPE));
+    try {
+      expectRefused(probe({}, false), /owner_holds_pipe/);
+      let refused: RunnerLockRefused | null = null;
+      try {
+        acquireRunnerLock(root, () => new Date(), probe({}, false), { shown: "/var/lib/juno-runner/journal" });
+      } catch (error: unknown) {
+        refused = error as RunnerLockRefused;
+      }
+      expect(refused?.reason).toBe("owner_holds_pipe");
+      expect(refused?.message).toContain("a JUNO process still holds the journal's liveness pipe /var/lib/juno-runner/journal/runner.lock.pipe open");
+      expect(refused?.message).toContain("Do not remove the lock while a process holds the pipe");
+      expect(refused?.message).not.toContain("`rm ");
+    } finally {
+      await holding.stop();
+    }
+    // Once the holder is gone, the next start takes the lock over.
+    expect(acquireRunnerLock(root, () => new Date(), probe()).cleared).toMatchObject({ reason: "owner_pipe_closed" });
+  });
+
+  // proves D-270: in the lock's own namespace both proofs are needed: a PID that is not running does not take over a lock
+  // whose pipe a live process still holds
+  it("refuses in the same namespace while the pipe is held, though the PID is not running", async () => {
+    expect(await ensureLivenessPipe(root, root)).toBeNull();
+    writeFileSync(lockPath, holder({ pipe: pipeOf() }));
+    const holding = await pipeHolder(join(root, LIVENESS_PIPE));
+    try {
+      expectRefused(probe({}, false), /owner_holds_pipe/);
+    } finally {
+      await holding.stop();
+    }
+    expect(acquireRunnerLock(root, () => new Date(), probe({}, false)).cleared).toMatchObject({ reason: "owner_not_running" });
+  });
+
+  // proves D-270: a pipe replaced since the lock was taken is not the owner's (another inode), so JUNO cannot tell and
+  // refuses; a lock from another namespace with no pipe recorded refuses as before (D-243), naming D-270
+  it("refuses a replaced pipe, and a lock from another namespace that records none", async () => {
+    expect(await ensureLivenessPipe(root, root)).toBeNull();
+    const first = pipeOf();
+    const holding = await pipeHolder(join(root, LIVENESS_PIPE));
+    try {
+      rmSync(join(root, LIVENESS_PIPE));
+      expect(await ensureLivenessPipe(root, root)).toBeNull();
+      expect(pipeOf().ino).not.toBe(first.ino);
+      writeFileSync(lockPath, holder({ pid_ns: OTHER_NS, pipe: first }));
+      expectRefused(probe({}, false), /pipe_unknown/);
+    } finally {
+      await holding.stop();
+    }
+    writeFileSync(lockPath, holder({ pid_ns: OTHER_NS }));
+    expectRefused(probe({}, false), /pid_namespace_differs\): the lock was taken in another PID namespace .*does not record that its owner held the journal's liveness pipe/);
+  });
+
+  // proves D-270's bounds: the pipe proves nothing about another machine or an unknown boot (another kernel); it decides
+  // when this process's namespace cannot be read, on the same boot
+  it("uses the pipe only on the same machine and boot", async () => {
+    expect(await ensureLivenessPipe(root, root)).toBeNull();
+    const closed = () => false;
+    expect(judgeLock(holder({ pid_ns: OTHER_NS, pipe: pipeOf(), host: `${"b".repeat(32)}/x` }), probe(), closed)).toEqual({ dead: false, reason: "other_host" });
+    expect(judgeLock(holder({ pid_ns: OTHER_NS, pipe: pipeOf(), boot: null }), probe(), closed)).toEqual({ dead: false, reason: "boot_unknown" });
+    expect(judgeLock(holder({ pid_ns: OTHER_NS, pipe: pipeOf() }), probe({ bootId: () => null }), closed)).toEqual({ dead: false, reason: "boot_unknown" });
+    expect(judgeLock(holder({ pipe: pipeOf() }), probe({ pidNamespace: () => null }), closed)).toEqual({ dead: true, reason: "owner_pipe_closed" });
+    expect(judgeLock(holder({ pid_ns: OTHER_NS, pipe: pipeOf() }), probe(), () => null)).toEqual({ dead: false, reason: "pipe_unknown" });
+    expect(judgeLock(holder({ pid_ns: OTHER_NS, pipe: pipeOf(), boot: "99999999-2222-3333-4444-555555555555" }), probe(), () => true)).toEqual({ dead: false, reason: "owner_holds_pipe" });
+    expect(judgeLock(holder({ pid_ns: OTHER_NS, pipe: pipeOf(), boot: "99999999-2222-3333-4444-555555555555" }), probe(), closed)).toEqual({ dead: true, reason: "host_rebooted" });
   });
 });

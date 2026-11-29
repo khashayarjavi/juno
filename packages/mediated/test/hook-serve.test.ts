@@ -7,7 +7,7 @@ import { START_ANCHOR_READ_RETRY, type SessionLayer } from "../../enforcement/sr
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
 import { ordinaryHost } from "../../enforcement/test/layer.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
-import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { AnchorSinkError, AnchorUnreachableError, readPayload, readTrajectory } from "../../journal/src/index.js";
 import { caseFoldingRefusals, systemFilesystemIo } from "../src/filesystem.js";
 import { runHookClient } from "../src/hook-client.js";
 import { unsealedLauncher } from "../../enforcement/test/sealed.js";
@@ -535,7 +535,7 @@ class FlakySink extends MemoryAnchorSink {
   override async listMany(tasks: readonly string[]): Promise<Map<string, unknown[]>> {
     this.reads += 1;
     this.clock.now += this.takesMs;
-    if (this.reads <= this.failing) throw new Error(`git did not finish within 120 s (the pinned anchor repository did not answer) [read ${String(this.reads)}]`);
+    if (this.reads <= this.failing) throw new AnchorUnreachableError(`git did not finish within 120 s (the pinned anchor repository did not answer) [read ${String(this.reads)}]`);
     return super.listMany(tasks);
   }
 }
@@ -587,6 +587,24 @@ describe("D-272 (finding d of the field report): a transient failure to read the
     expect(slow.reads).toBe(2);
     expect(said.join("")).toContain("(attempt 2 of at most 4) failed");
     expect(said.join("")).toContain("(after 2 attempts, D-272)");
+  }, 60_000);
+
+  // proves D-272 (restrictive): a destination that answers and disagrees is never read again; the start refuses at once
+  it("never retries a destination that answered and disagrees", async () => {
+    class Disagreeing extends MemoryAnchorSink {
+      reads = 0;
+      override listMany(): Promise<Map<string, unknown[]>> {
+        this.reads += 1;
+        return Promise.reject(new AnchorSinkError("the local anchor clone disagrees with the pinned repository: it shares no history with the pinned repository"));
+      }
+    }
+    const sink = new Disagreeing();
+    const waits: number[] = [];
+    expect(await serving(() => Promise.resolve(), { anchoring: { ...testAnchoring({ sink }), startRetry: { ...START_ANCHOR_READ_RETRY, sleep: (ms) => { waits.push(ms); return Promise.resolve(); } } } })).toBe(1);
+    expect(sink.reads).toBe(1);
+    expect(waits).toEqual([]);
+    expect(said.join("")).not.toContain("reading the anchors (attempt");
+    expect(said.join("")).toContain("shares no history with the pinned repository");
   }, 60_000);
 
   // proves D-272: the policy a service uses when none is given is at most four reads, waits of 10, 20 and 30 seconds,

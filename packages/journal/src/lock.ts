@@ -1,9 +1,10 @@
-import { readFileSync, readlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AbsolutePath } from "../../contracts/src/index.js";
-import { LOCK_FILE, TAKEOVER_FILE, commandText, lockFileOf, ownerName, removeIfNoJunoRuns, serviceCommand, takeoverFileOf } from "./operator-names.js";
+import { LIVENESS_PIPE, LOCK_FILE, TAKEOVER_FILE, commandText, livenessPipeOf, lockFileOf, ownerName, removeIfNoJunoRuns, serviceCommand, takeoverFileOf } from "./operator-names.js";
 
 /**
  * One runner per journal (DECISIONS.md D-025 Increment 5, D-064, amended by
@@ -15,9 +16,22 @@ import { LOCK_FILE, TAKEOVER_FILE, commandText, lockFileOf, ownerName, removeIfN
  * different one (it started at another time, or it is this very process, which
  * holds no such lock). Every other case refuses, naming the lock's real path
  * and how to remove it (§0.2 D8: when unsure, stop and ask).
+ *
+ * D-270 (finding 19 of the field report): a PID and a start time name a process
+ * only inside the PID namespace that holds it, so from another namespace (WSL's
+ * next instance on the same boot) they prove nothing about the owner. So every
+ * holder also keeps the journal's liveness pipe (`runner.lock.pipe`, a named
+ * pipe in the journal folder) open for reading while it holds the lock, and
+ * says so in the lock (`pipe: true`). The kernel counts a pipe's readers across
+ * every namespace and closes a dead process's end, so opening it for writing
+ * without waiting fails with ENXIO exactly when no process holds it open. A lock
+ * that says its owner held the pipe is taken over only when the pipe has no
+ * reader; across namespaces that is the proof, and in the same namespace it is
+ * required besides the PID and start-time proof. Without the pipe recorded, a
+ * lock from another namespace still refuses.
  */
 
-export { LOCK_FILE, TAKEOVER_FILE };
+export { LIVENESS_PIPE, LOCK_FILE, TAKEOVER_FILE };
 
 export class RunnerLockError extends Error {
   override readonly name = "RunnerLockError";
@@ -121,10 +135,105 @@ const LockRecord = z.strictObject({
   pid_start: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   started_at: z.iso.datetime(),
   nonce: z.string().min(1),
+  /**
+   * The journal's liveness pipe the owner held open for reading when it wrote this lock, and holds until it releases the
+   * lock, by its device and inode (D-270); absent: it held none (no pipe, or a lock written before D-270). A pipe file
+   * replaced since is another inode: while the owner holds the old one, its inode cannot be given to a new file.
+   */
+  pipe: z.strictObject({ dev: z.number().int().min(0), ino: z.number().int().min(1) }).optional(),
 });
 export type LockRecord = z.infer<typeof LockRecord>;
 
-export type StaleReason = "host_rebooted" | "owner_not_running" | "owner_pid_reused";
+export type StaleReason = "host_rebooted" | "owner_not_running" | "owner_pid_reused" | "owner_pipe_closed";
+
+/** Whether a process holds this liveness pipe (by device and inode) open for reading: true, false, or null when JUNO cannot tell. */
+export type PipeProbe = (pipe: PipeIdentity) => boolean | null;
+export type PipeIdentity = { readonly dev: number; readonly ino: number };
+
+const NO_PIPE: PipeProbe = () => null;
+
+/** The pipe's file, judged without following a link: a named pipe owned by the journal folder's owner, else null. */
+function pipeFile(root: string): PipeIdentity | null {
+  try {
+    const pipe = lstatSync(join(root, LIVENESS_PIPE));
+    return pipe.isFIFO() && pipe.uid === statSync(root).uid ? { dev: pipe.dev, ino: pipe.ino } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether any process holds the journal's liveness pipe open for reading (D-270). Opening a named pipe for writing
+ * without waiting fails with ENXIO exactly when no process has it open for reading; the kernel counts readers in every
+ * PID namespace, and a process's end is closed when it dies. Anything else (no pipe, not a named pipe of the journal
+ * folder's owner, not the very pipe `recorded` names, a file swapped in between, any other error) is null: JUNO
+ * cannot tell.
+ */
+export function pipeHasReader(root: string, recorded: PipeIdentity): boolean | null {
+  const before = pipeFile(root);
+  if (before === null || before.dev !== recorded.dev || before.ino !== recorded.ino) return null;
+  let fd: number;
+  try {
+    fd = openSync(join(root, LIVENESS_PIPE), constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  } catch (error: unknown) {
+    if (!isCode(error, "ENXIO")) return null;
+    // ENXIO is also what a socket gives: the file must still be the very pipe judged.
+    const after = pipeFile(root);
+    return after !== null && after.dev === before.dev && after.ino === before.ino ? false : null;
+  }
+  try {
+    const opened = fstatSync(fd);
+    return opened.isFIFO() && opened.dev === before.dev && opened.ino === before.ino ? true : null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Opens the journal's liveness pipe for reading and keeps it open (D-270); null when there is none to hold. The file is
+ * opened close-on-exec (as Node opens every file), so no program a holder starts holds it after the holder dies.
+ */
+function holdPipe(root: string): { readonly fd: number; readonly pipe: PipeIdentity } | null {
+  const before = pipeFile(root);
+  if (before === null) return null;
+  let fd: number;
+  try {
+    fd = openSync(join(root, LIVENESS_PIPE), constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  } catch {
+    return null;
+  }
+  try {
+    const opened = fstatSync(fd);
+    if (opened.isFIFO() && opened.dev === before.dev && opened.ino === before.ino) return { fd, pipe: before };
+  } catch {
+    // Not held: closed below.
+  }
+  closeSync(fd);
+  return null;
+}
+
+/** The program that makes the liveness pipe, by absolute path (no shell; CLAUDE.md §2 rule 8). */
+export const MKFIFO = "/usr/bin/mkfifo";
+
+/**
+ * Makes the journal's liveness pipe when the journal folder has none (D-270): `mkfifo -m 600` on the journal's path as
+ * given (`shown`), since a program JUNO starts cannot use the folder handle this process holds (`root`). It is then
+ * judged through `root` like any other: a pipe made anywhere else is not held, and a lock with no pipe held says so.
+ * Answers why it could not be made, or null.
+ */
+export function ensureLivenessPipe(root: string, shown: string, program = MKFIFO): Promise<string | null> {
+  try {
+    lstatSync(join(root, LIVENESS_PIPE));
+    return Promise.resolve(pipeFile(root) === null ? `${livenessPipeOf(shown)} is there but is not a named pipe of the journal folder's owner` : null);
+  } catch (error: unknown) {
+    if (!isCode(error, "ENOENT")) return Promise.resolve(`${livenessPipeOf(shown)} cannot be read: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return new Promise((resolve) => {
+    execFile(program, ["-m", "600", "--", join(shown, LIVENESS_PIPE)], { shell: false, timeout: 10_000 }, (error) => {
+      resolve(error === null ? (pipeFile(root) === null ? `${livenessPipeOf(shown)} was made but is not a named pipe of the journal folder's owner` : null) : `${program} could not make ${livenessPipeOf(shown)}: ${error.message}`);
+    });
+  });
+}
 export type Judgement = { readonly dead: true; readonly reason: StaleReason } | { readonly dead: false; readonly reason: string };
 
 /**
@@ -136,7 +245,7 @@ export type Judgement = { readonly dead: true; readonly reason: StaleReason } | 
  * dead when its PID is not running; when the process holding that PID started at a different time than the owner did;
  * or when that process is this one, which judges the lock only because it does not hold it.
  */
-export function judgeLock(content: string, probe: HostProbe): Judgement {
+export function judgeLock(content: string, probe: HostProbe, pipe: PipeProbe = NO_PIPE): Judgement {
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
@@ -146,17 +255,33 @@ export function judgeLock(content: string, probe: HostProbe): Judgement {
   const record = LockRecord.safeParse(parsed);
   if (!record.success) return { dead: false, reason: "lock_unreadable" };
   const lock = record.data;
+  // A pipe's readers are counted by one running kernel: the pipe proves nothing about another machine or another boot.
   const host = probe.hostId();
   if (lock.host === null || host === null) return { dead: false, reason: "host_unknown" };
   if (lock.host !== host) return { dead: false, reason: "other_host" };
+  // D-270: a lock whose owner held the liveness pipe is taken over only when no process holds that very pipe, whatever
+  // else proves its owner dead (a held pipe refuses even a lock the PID rules call dead). Across PID namespaces, or with
+  // a namespace that cannot be read, the pipe is the one proof; with no pipe recorded, such a lock refuses as before.
+  const held = lock.pipe === undefined ? undefined : pipe(lock.pipe);
+  const unlessHeld = (judged: Judgement): Judgement => (!judged.dead || held === undefined || held === false ? judged : { dead: false, reason: held === true ? "owner_holds_pipe" : "pipe_unknown" });
+  const byPipe = (otherwise: string): Judgement => (held === false ? { dead: true, reason: "owner_pipe_closed" } : held === true ? { dead: false, reason: "owner_holds_pipe" } : held === null ? { dead: false, reason: "pipe_unknown" } : { dead: false, reason: otherwise });
+  // The same boot id is the same running kernel, whose count of a pipe's readers the pipe reports; an unknown boot is
+  // not, so the pipe is no proof there.
   const boot = probe.bootId();
   if (lock.boot === null || boot === null) return { dead: false, reason: "boot_unknown" };
-  if (lock.boot !== boot) return { dead: true, reason: "host_rebooted" };
+  if (lock.boot !== boot) return unlessHeld({ dead: true, reason: "host_rebooted" });
   const namespace = probe.pidNamespace();
-  if (lock.pid_ns === null || namespace === null) return { dead: false, reason: "pid_namespace_unknown" };
-  if (lock.pid_ns !== namespace) return { dead: false, reason: "pid_namespace_differs" };
-  // The lock's PID is this process's own. A lock this process wrote records its start time, so a lock with none (written
-  // by a JUNO before D-243) or with another start time is not this process's: its owner held this PID before, and is gone.
+  if (lock.pid_ns === null || namespace === null) return byPipe("pid_namespace_unknown");
+  if (lock.pid_ns !== namespace) return byPipe("pid_namespace_differs");
+  return unlessHeld(byProcess(lock, probe));
+}
+
+/**
+ * In the lock's own PID namespace, whether its owner is provably dead by its PID and start time (D-243). The lock's PID
+ * is this process's own: a lock this process wrote records its start time, so a lock with none (written by a JUNO before
+ * D-243) or with another start time is not this process's: its owner held this PID before, and is gone.
+ */
+function byProcess(lock: LockRecord, probe: HostProbe): Judgement {
   if (lock.pid === probe.pid) {
     if (lock.pid_start === undefined) return { dead: true, reason: "owner_pid_reused" };
     const mine = probe.startTime(probe.pid);
@@ -174,7 +299,7 @@ export function judgeLock(content: string, probe: HostProbe): Judgement {
 }
 
 /** What each refusal means, in plain words, for the operator (D-243). */
-function explain(reason: string, holder: LockRecord | null, probe: HostProbe): string {
+function explain(reason: string, holder: LockRecord | null, probe: HostProbe, pipeName: string): string {
   const pid = holder === null ? "?" : String(holder.pid);
   switch (reason) {
     case "owner_running":
@@ -184,7 +309,11 @@ function explain(reason: string, holder: LockRecord | null, probe: HostProbe): s
     case "liveness_unknown":
       return `JUNO cannot tell whether process ${pid}, which took the lock, is still running`;
     case "pid_namespace_differs":
-      return `the lock was taken in another PID namespace (${holder?.pid_ns ?? "?"}; this process is in ${probe.pidNamespace() ?? "?"}), where JUNO cannot see whether its owner still runs`;
+      return `the lock was taken in another PID namespace (${holder?.pid_ns ?? "?"}; this process is in ${probe.pidNamespace() ?? "?"}), where JUNO cannot see whether its owner still runs, and the lock does not record that its owner held the journal's liveness pipe ${pipeName} (a lock written before D-270, or the pipe could not be held), which is how JUNO tells across namespaces`;
+    case "owner_holds_pipe":
+      return `a JUNO process still holds the journal's liveness pipe ${pipeName} open, so the process that took the lock, or another JUNO process using this journal, is still running (D-270)`;
+    case "pipe_unknown":
+      return `the lock records that its owner held the journal's liveness pipe ${pipeName}, and JUNO cannot tell whether a process still holds it (the pipe is gone, replaced since the lock was taken, or cannot be opened) (D-270)`;
     case "pid_namespace_unknown":
       return `the PID namespace ${holder?.pid_ns === null ? "the lock was taken in was not recorded" : "this process runs in cannot be read"}, so JUNO cannot tell whether process ${pid} is its owner`;
     case "other_host":
@@ -245,12 +374,20 @@ export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => 
     started_at: clock().toISOString(),
     nonce: Math.random().toString(36).slice(2),
   };
-  const token = JSON.stringify(record);
+  let token = JSON.stringify(record);
+  // D-270: the liveness pipe this process holds while it holds the lock; opened before the lock is written, so a lock
+  // that names it is never there without its reader, and closed when the lock is released (or the process dies).
+  let pipeFd: number | null = null;
   const create = (): boolean => {
+    const holding = holdPipe(root);
+    token = JSON.stringify(holding === null ? record : { ...record, pipe: { dev: holding.pipe.dev, ino: holding.pipe.ino } });
     try {
       writeFileSync(path, token, { flag: "wx", mode: 0o600 });
+      pipeFd = holding?.fd ?? null;
       return true;
     } catch (error: unknown) {
+      // Not this process's lock: its pipe is let go at once, so judging the lock there sees only other holders.
+      if (holding !== null) closeSync(holding.fd);
       if (isCode(error, "EEXIST")) return false;
       throw error;
     }
@@ -263,13 +400,15 @@ export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => 
     } catch {
       parsed = null;
     }
-    const why = reason === "owner_dead" ? "the process that took the lock is no longer running" : explain(reason, parsed, probe);
+    const why = reason === "owner_dead" ? "the process that took the lock is no longer running" : explain(reason, parsed, probe, livenessPipeOf(journal));
     const proven = reason === "owner_running" && parsed !== null && parsed.pid_start !== undefined && parsed.pid_start !== null;
     // The user to act as: the owner of the files to remove (the lock's, else the journal folder's), by name (D-247).
     const owner = ownerName(path) ?? ownerName(root);
     const remedy =
       reason === "owner_dead"
         ? "a start of JUNO's service takes such a lock over, records it in the journal and checks the journal"
+        : reason === "owner_holds_pipe"
+          ? "stop every JUNO process that uses this journal, in whichever WSL instance, container or process namespace it runs (a process list taken here shows only this one); once none holds the pipe, the next start takes the lock over by itself. Do not remove the lock while a process holds the pipe"
         : proven
           ? `stop that JUNO process first (the hook service: ${commandText(serviceCommand("stop"))}, as ${owner ?? "the user that runs it"}; the gateway: Ctrl+C in its terminal; a checkpoint restore: let it finish)`
           : reason === "takeover_in_progress"
@@ -286,7 +425,7 @@ export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => 
     } catch {
       return refuse("unknown", "lock_unreadable");
     }
-    const judgement = judgeLock(holder, probe);
+    const judgement = judgeLock(holder, probe, (pipe) => pipeHasReader(root, pipe));
     if (!judgement.dead) return refuse(holder, judgement.reason);
     if (options.reclaim === false) return refuse(holder, "owner_dead");
     cleared = clearStale(root, path, holder, judgement.reason, create, refuse);
@@ -298,8 +437,14 @@ export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => 
     release(): void {
       if (!held) return;
       held = false;
-      // Only our own lock is removed.
-      if (readFileSync(path, "utf8") === token) unlinkSync(path);
+      try {
+        // Only our own lock is removed.
+        if (readFileSync(path, "utf8") === token) unlinkSync(path);
+      } finally {
+        // Then the pipe is let go (D-270): while the lock that names it is there, this process holds it.
+        if (pipeFd !== null) closeSync(pipeFd);
+        pipeFd = null;
+      }
     },
   };
 }

@@ -111,7 +111,7 @@ describe("juno journal report on a gateway journal (D-254, D-256)", () => {
     expect(report.sessions[0]).toMatchObject({ results: { for_allowed_calls: 1, without_decision: 0, awaiting: 0 }, results_without_decision: [], grant_uses: [{ value: "g", count: 1 }] });
   }, 120_000);
 
-  // proves D-270 (round 11 of PR #71, note 1) over §3.4.2: an admission the real gateway refuses because it already holds
+  // proves D-273 (round 11 of PR #71, note 1) over §3.4.2: an admission the real gateway refuses because it already holds
   // the session is journalled into the admitted record; THE replay counts it, after the admission, and the report shows
   // it in a figure and a line, while the session stays admitted with no refused attempt before its admission
   it("counts an admission the gateway refused after it was admitted", async () => {

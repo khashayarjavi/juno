@@ -120,25 +120,19 @@ describe("D-243: the real hook service killed without a stop leaves a lock the n
   // proves D-243 across a torn-down PID namespace, for whichever number the kernel gives the new one. Linux usually gives
   // the next namespace the freed number (the field report's "all seen as pid:[N]"), but not always: any namespace made in
   // between takes it (under rootless Docker in CI it came out one higher). The same number: the start takes the lock over
-  // and records it. Another number: the owner cannot be proven dead, so the start refuses, the lock unchanged, naming the
-  // real file and the command that removes it (restrictive)
-  it("after the whole PID namespace was torn down, takes the lock over under the same name and refuses under another", () => {
+  // by the PID rules and the pipe, and records it. Another number (finding 19 of the second field report, D-270): the
+  // PID rules cannot see into the dead namespace, and the journal's liveness pipe, which the dead service held, has no
+  // reader, so the start takes the lock over by the pipe and records it. (A lock that records no pipe still refuses
+  // there: test/containers/stale-lock-namespace.test.ts plants one.)
+  it("after the whole PID namespace was torn down, takes the lock over under the same name and under another", () => {
     const left = parse(second.lockBefore);
-    expect(left).toMatchObject({ pid: first.againPid, pid_ns: first.namespace, pid_start: expect.any(Number) });
-    if (second.namespace === first.namespace) {
-      expect(second.started, second.text).toBe(true);
-      expect(second.text).toMatch(new RegExp(`the journal's lock was left by a JUNO process that is no longer running \\((owner_not_running|owner_pid_reused), process ${String(first.againPid)}\\)`));
-      expect(second.text).toContain("juno hook: removed /var/lib/juno-runner/admit.sock");
-      expect(second.stopped?.code).toBe(0);
-      expect(second.lockAfterFirst).toBeNull();
-    } else {
-      expect(second.started).toBe(false);
-      expect(second.text).toContain("(pid_namespace_differs)");
-      expect(second.text).toContain(`the lock was taken in another PID namespace (${first.namespace}; this process is in ${second.namespace})`);
-      expect(second.text).toContain("rm /var/lib/juno-runner/journal/runner.lock");
-      expect(second.text).not.toContain("/proc/self/fd");
-      expect(second.lockAfterFirst).toBe(second.lockBefore);
-    }
+    expect(left).toMatchObject({ pid: first.againPid, pid_ns: first.namespace, pid_start: expect.any(Number), pipe: { dev: expect.any(Number), ino: expect.any(Number) } });
+    expect(second.started, second.text).toBe(true);
+    const reason = second.namespace === first.namespace ? "(owner_not_running|owner_pid_reused)" : "owner_pipe_closed";
+    expect(second.text).toMatch(new RegExp(`the journal's lock was left by a JUNO process that is no longer running \\(${reason}, process ${String(first.againPid)}\\)`));
+    expect(second.text).toContain("juno hook: removed /var/lib/juno-runner/admit.sock");
+    expect(second.stopped?.code).toBe(0);
+    expect(second.lockAfterFirst).toBeNull();
   });
 
   // proves D-243's start-time rule against the real kernel, deterministically: the dead service's lock, under this
@@ -151,7 +145,7 @@ describe("D-243: the real hook service killed without a stop leaves a lock the n
     expect(second.reusedStarted, second.reusedText).toBe(true);
     expect(second.reusedText).toContain("the journal's lock was left by a JUNO process that is no longer running (owner_pid_reused, process 1)");
     expect(second.lockAfterStop).toBeNull();
-    const across = second.namespace === first.namespace ? [expect.objectContaining({ actor: "juno.session-layer", type: "stale_lock_reclaimed", reason: expect.stringMatching(/^(owner_not_running|owner_pid_reused)$/), holder: expect.objectContaining({ pid: first.againPid }) })] : [];
+    const across = [expect.objectContaining({ actor: "juno.session-layer", type: "stale_lock_reclaimed", reason: expect.stringMatching(second.namespace === first.namespace ? /^(owner_not_running|owner_pid_reused)$/ : /^owner_pipe_closed$/), holder: expect.objectContaining({ pid: first.againPid }) })];
     expect(second.reclaims).toEqual([
       expect.objectContaining({ actor: "juno.session-layer", type: "stale_lock_reclaimed", reason: "owner_not_running", holder: expect.objectContaining({ pid: first.firstPid }) }),
       ...across,

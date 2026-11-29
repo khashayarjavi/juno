@@ -67,7 +67,7 @@ export type SessionReport = Summary & {
    */
   readonly refused_attempts: number;
   /**
-   * The refused admission attempts JUNO journalled for this id after its admission (D-270, round 11 of PR #71): the
+   * The refused admission attempts JUNO journalled for this id after its admission (D-273, round 11 of PR #71): the
    * gateway journals one when an admission under the same id is asked again of the gateway process that already holds
    * the session. Each changed nothing of the admitted session. By the same rule (`admissionOf`); 0 unless `admitted`.
    */

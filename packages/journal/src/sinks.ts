@@ -41,6 +41,14 @@ export class AnchorReadBackError extends AnchorSinkError {
   override readonly name = "AnchorReadBackError";
 }
 
+/**
+ * The pinned anchor repository could not be reached, or did not answer in time (D-272): the one failure a start reads
+ * the anchors again for. A repository that answers and disagrees, or a clone changed under the service, is never this.
+ */
+export class AnchorUnreachableError extends AnchorSinkError {
+  override readonly name = "AnchorUnreachableError";
+}
+
 /** The destination already holds an anchor at this task and seq; it is never replaced. */
 export class AnchorExistsError extends AnchorSinkError {
   override readonly name = "AnchorExistsError";
@@ -327,6 +335,8 @@ export class GitAnchorSink implements AnchorSink {
 
   async #in(repo: string, args: readonly string[]): Promise<string> {
     const result = await this.#try(repo, args);
+    // A command ended by the time limit: the repository did not answer (D-272).
+    if (result.exitCode === null) throw new AnchorUnreachableError(`git ${args[0] ?? ""} failed: ${result.stderr.trim()}`);
     if (result.exitCode !== 0) throw new AnchorSinkError(`git ${args[0] ?? ""} failed: ${result.stderr.trim()}`);
     return result.stdout;
   }
@@ -349,7 +359,7 @@ export class GitAnchorSink implements AnchorSink {
     const result = await this.#bare(["ls-remote", "--", this.#pin.url, ref]);
     if (result.exitCode !== 0) {
       const why = result.exitCode === null ? `git did not finish within ${String(this.#timeoutMs / 1000)} s` : result.stderr.toString("utf8").trim();
-      throw new AnchorSinkError(`the pinned anchor repository could not be reached: ${why}`);
+      throw new AnchorUnreachableError(`the pinned anchor repository could not be reached: ${why}`);
     }
     const lines = result.stdout.toString("utf8").split("\n").filter((line) => line !== "");
     if (lines.length === 0) return null;
@@ -391,7 +401,13 @@ export class GitAnchorSink implements AnchorSink {
       // 1. What the pinned repository holds, asked with no repository's configuration in play.
       let remote = await this.#pinnedHead();
       if (remote !== null) {
-        await this.#in(fresh, ["fetch", "--quiet", "--no-tags", "--", this.#pin.url, `+refs/heads/${this.#pin.branch}:refs/juno/remote`]);
+        // The branch the pinned repository just listed is fetched from it: a failure here is the repository not reached.
+        try {
+          await this.#in(fresh, ["fetch", "--quiet", "--no-tags", "--", this.#pin.url, `+refs/heads/${this.#pin.branch}:refs/juno/remote`]);
+        } catch (error: unknown) {
+          if (error instanceof AnchorSinkError && !(error instanceof AnchorReadBackError) && !(error instanceof AnchorUnreachableError)) throw new AnchorUnreachableError(error.message, { cause: error });
+          throw error;
+        }
         const fetched = (await this.#in(fresh, ["rev-parse", "--verify", "refs/juno/remote^{commit}"])).trim();
         // The branch may have moved between the two (another service anchoring): then what was fetched is what counts,
         // and it is confirmed against the pinned repository once more below.

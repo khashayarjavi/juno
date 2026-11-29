@@ -422,3 +422,51 @@ describe("the names the refusals give are the names the guide installs (D-247)",
     expect(guide).toContain("/opt/node22/bin/node /opt/juno/dist/runner/src/juno.js hook admit");
   });
 });
+
+describe("1.5-field-2: the guide after the second field report (D-270 to D-273)", () => {
+  const source = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+
+  // proves D-273 (finding 20): upgrade step 7's Windows search reads only scripts (.ps1, .cmd, .bat) and scheduled tasks,
+  // never every file in the folder (the operator's own log and notes name the stand-in too). PowerShell cannot run here;
+  // the line is asserted exactly
+  it("searches only scripts and scheduled tasks for the stand-in on Windows", () => {
+    const lines = guide.split("\n").map((line) => line.trim());
+    expect(lines).toContain("Get-ChildItem -Recurse -File -Include *.ps1,*.cmd,*.bat $env:USERPROFILE\\juno-setup | Select-String -SimpleMatch juno-clear-stale-lock");
+    expect(lines).toContain("Get-ScheduledTask | Where-Object { ($_.Actions | Out-String) -match 'juno-clear-stale-lock' } | Select-Object TaskName, TaskPath");
+    for (const line of lines.filter((text) => text.includes("Get-ChildItem") && text.includes("juno-setup"))) expect(line).toContain("-Include *.ps1,*.cmd,*.bat ");
+  });
+
+  // proves D-271 (finding 21): the signing routine says signing never waits for a passphrase, and quotes the refusals in
+  // the words the code prints
+  it("says in the signing routine that grant sign refuses at once, never waiting for a passphrase", () => {
+    const code = source("packages/enforcement/src/sshsig.ts");
+    expect(guide).toContain("**never waits for a passphrase** (D-271)");
+    for (const words of ["is not loaded in the OpenSSH agent, so nothing was signed", "JUNO could not ask the OpenSSH agent which keys it holds"]) {
+      expect(guide).toContain(words);
+      expect(code).toContain(words);
+    }
+  });
+
+  // proves D-272 (finding d): the guide says a start reads the anchors at most four times within two minutes, in the
+  // words the service prints
+  it("says how a start retries reading the anchors", () => {
+    expect(guide).toContain("up to four times within two minutes, after 10, 20 and 30 seconds");
+    expect(guide).toContain("`reading the anchors (attempt 1 of at most 4) failed: …`");
+    expect(source("packages/enforcement/src/session-layer.ts")).toContain("`reading the anchors (attempt ${String(attempt)} of at most ${String(most)}) failed: ");
+  });
+
+  // proves D-270 (finding 19): the guide names the liveness pipe by the name the code makes, and the two reasons
+  it("names the journal's liveness pipe and what its reasons mean", () => {
+    expect(source("packages/journal/src/operator-names.ts")).toContain('export const LIVENESS_PIPE = "runner.lock.pipe";');
+    expect(guide).toContain("`/var/lib/juno-runner/journal/runner.lock.pipe`");
+    expect(guide).toContain("(`owner_pipe_closed`)");
+    expect(guide).toContain("If a start says `owner_holds_pipe`, a JUNO process still uses the journal");
+  });
+
+  // proves D-273 (round 11 of PR #71, note 2): the guide no longer says a gateway session is rebuilt when the gateway
+  // starts; it is rebuilt when its session file is admitted again
+  it("says when the gateway rebuilds its session", () => {
+    expect(guide).not.toContain("exactly as the service rebuilds it when it starts");
+    expect(guide).toContain("the gateway rebuilds its session when that session's file is admitted again to a newly started gateway (Part H), not when the gateway starts");
+  });
+});

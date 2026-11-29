@@ -5,8 +5,10 @@ import {
   type RunnerLock,
   RunnerLockRefused,
   acquireRunnerLock,
+  ensureLivenessPipe,
   AnchorExistsError,
   AnchorReadBackError,
+  AnchorUnreachableError,
   type AnchorSink,
   type ChainVerdict,
   type EntryDraft,
@@ -231,8 +233,9 @@ export class SessionLayerError extends Error {
 
 /**
  * How a start retries reading its anchors (D-272, finding d of the field report): a transient failure to reach the
- * anchor destination (a GitHub timeout) is tried again, a bounded number of times, each failure said in its own line;
- * then the start refuses exactly as before. Only the read is retried; nothing is served, rebuilt or written meanwhile.
+ * anchor destination (a GitHub timeout; `AnchorUnreachableError`) is tried again, a bounded number of times, each
+ * failure said in its own line; then the start refuses exactly as before. A destination that answers and disagrees is
+ * never retried. Only the read is retried; nothing is served, rebuilt or written meanwhile.
  *   - `attempts`: at most this many reads in all;
  *   - `delaysMs`: the wait before each further attempt;
  *   - `windowMs`: no further attempt starts once this long has passed since the first started.
@@ -354,6 +357,10 @@ export class SessionLayer {
       try {
         // D-243: a lock whose owner is provably dead (a service killed without a stop, as when WSL tears its instance
         // down) is taken over here; the take-over is recorded in the journal's own record once the journal has verified.
+        // D-270: the journal's liveness pipe, made once; the lock holds it, so a later start in another PID namespace (WSL's
+        // next instance) can tell whether this process still runs. Without it the lock is taken as before, and says so.
+        const unmade = await ensureLivenessPipe(layer.root, layer.path);
+        if (unmade !== null) layer.#notice(`the journal's liveness pipe is not held, so a start in another process namespace cannot take this lock over if this process is killed: ${unmade} (D-270)`);
         layer.#lock = acquireRunnerLock(layer.root as AbsolutePath, undefined, undefined, { shown: layer.path });
       } catch (error: unknown) {
         const running = error instanceof RunnerLockRefused && error.reason === "owner_running";
@@ -402,7 +409,10 @@ export class SessionLayer {
       try {
         return await this.#anchoring.sink.listMany(tasks);
       } catch (error: unknown) {
-        const why = error instanceof Error ? error.message : String(error);
+        // Only a destination that could not be reached, or did not answer, is read again; one that answered and
+        // disagrees, or a clone changed under the service, refuses at once, as before (restrictive).
+        if (!(error instanceof AnchorUnreachableError)) throw error;
+        const why = error.message;
         const delay = retry.delaysMs[attempt - 1] ?? retry.delaysMs.at(-1) ?? 0;
         const again = attempt < most && now() + delay - started < retry.windowMs;
         this.#notice(`reading the anchors (attempt ${String(attempt)} of at most ${String(most)}) failed: ${why}; ${again ? `trying again in ${String(Math.round(delay / 1000))} s (D-272)` : "no further attempt, so this start is refused (D-272)"}`);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
-import { AnchorExistsError, AnchorReadBackError, GitAnchorSink, type PinnedRepository, anchorOf, readAnchorDirectory, taskDigest } from "../src/index.js";
+import { AnchorExistsError, AnchorReadBackError, AnchorSinkError, AnchorUnreachableError, GitAnchorSink, type PinnedRepository, anchorOf, readAnchorDirectory, taskDigest } from "../src/index.js";
 
 /**
  * §3.4.1 (v0.6.1, D-094, D-098; D-122): the real destination is a public git repository whose history is protected
@@ -414,5 +414,39 @@ describe("D-211 item 1: no repository settings are read, and every anchor is rea
     // Fail-closed either way: git refuses to bring a clone with changed files up to date, and were it brought up to
     // date, the file would not be the blob the pinned repository's commit names. The changed anchor is never returned.
     await expect(sink.list(taskDigest("task-files"))).rejects.toThrow(/cannot pull|not the one the pinned repository holds/);
+  });
+});
+
+describe("D-272: which failures of the git destination a start reads again for", () => {
+  // proves D-272: a pinned repository that cannot be reached, or does not answer within the time limit, is
+  // AnchorUnreachableError, the one failure a start retries
+  it("names a repository that cannot be reached, or does not answer, as unreachable", async () => {
+    const gone = new GitAnchorSink({ clone: join(dir, "clone-gone"), pin: pinOf(join(dir, "no-such-repository.git")) });
+    const error = await gone.listMany([taskDigest("t")]).then(() => null, (caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AnchorUnreachableError);
+    expect((error as Error).message).toMatch(/the pinned anchor repository could not be reached/);
+    // A git whose every talk with the repository never ends (a stand-in run by execFile, no shell): the time limit ends
+    // it, and that is the repository not answering.
+    const hanging = join(dir, "hanging-git");
+    writeFileSync(hanging, `#!${process.execPath}\nconst { execFile } = require("node:child_process");\nconst args = process.argv.slice(2);\nif (args.includes("ls-remote")) setInterval(() => undefined, 1000);\nelse execFile("/usr/bin/git", args, (error, stdout, stderr) => { process.stdout.write(stdout); process.stderr.write(stderr); process.exit(error === null ? 0 : typeof error.code === "number" ? error.code : 1); });\n`, { mode: 0o755 });
+    const slow = new GitAnchorSink({ clone: join(dir, "clone-slow"), pin: { ...pinOf(remote), git: hanging }, timeoutMs: 2_000 });
+    const timedOut = await slow.listMany([taskDigest("t")]).then(() => null, (caught: unknown) => caught);
+    expect(timedOut).toBeInstanceOf(AnchorUnreachableError);
+    expect((timedOut as Error).message).toContain("the pinned anchor repository could not be reached: git did not finish within 2 s");
+  });
+
+  // proves D-272 (restrictive): a local clone that disagrees with the pinned repository (it shares no history) is an
+  // AnchorSinkError that is not AnchorUnreachableError, so a start refuses it at once
+  it("never names a clone that disagrees as unreachable", async () => {
+    const other = join(dir, "unrelated");
+    await git(["-c", "init.defaultBranch=main", "init", "--quiet", other]);
+    writeFileSync(join(other, "x.txt"), "x\n");
+    await git(["-C", other, "add", "x.txt"]);
+    await git(["-C", other, "-c", "user.name=o", "-c", "user.email=o@o", "commit", "--quiet", "-m", "unrelated"]);
+    const sink = new GitAnchorSink({ clone: other, pin: pinOf(remote) });
+    const error = await sink.listMany([taskDigest("t")]).then(() => null, (caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AnchorSinkError);
+    expect(error).not.toBeInstanceOf(AnchorUnreachableError);
+    expect((error as Error).message).toContain("shares no history with the pinned repository");
   });
 });
