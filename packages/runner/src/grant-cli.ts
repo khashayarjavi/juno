@@ -1,7 +1,7 @@
 import { createPrivateKey } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { Grant, parseAtBoundary } from "../../contracts/src/index.js";
-import { grantSignatureValid, grantSigningBytes, signGrant, sshKeygenSign, trustAnchorFromPem } from "../../enforcement/src/index.js";
+import { SshAgentRefusal, grantSignatureValid, grantSigningBytes, signGrant, sshAgentSign, trustAnchorFromPem } from "../../enforcement/src/index.js";
 import { junoProgramText } from "../../journal/src/index.js";
 
 /**
@@ -10,7 +10,9 @@ import { junoProgramText } from "../../journal/src/index.js";
  * Either `grant sign` form may end with `--out <file>`, which writes the signed grant to a new UTF-8 file.
  *
  *   juno grant sign --ssh-key <juno_grant.pub> <grant.json>  signs with `ssh-keygen -Y sign`; the private key is held by
- *                                                            the OpenSSH agent (the Windows keychain, D-093, D-124)
+ *                                                            the OpenSSH agent (the Windows keychain, D-093, D-124). It
+ *                                                            first checks that the agent holds that key, and refuses at
+ *                                                            once if not: it never waits on a passphrase (D-271)
  *   juno grant sign --key <private-key.pem> <grant.json>     signs with a PEM private key file (D-117)
  *   juno grant verify --anchor <public key> <grant.json>     prints "valid" (exit 0) or "invalid" (exit 1); the anchor is a
  *                                                            PEM public key or an OpenSSH `.pub` line
@@ -62,7 +64,7 @@ function fieldsOf(text: string): Record<string, unknown> {
 export type SshSigner = (message: Uint8Array, publicKeyFile: string) => Promise<string>;
 
 /** Runs `juno grant <args>`; returns the exit code. */
-export async function runGrantCli(args: readonly string[], io: CliIo = FILE_IO, sshSign: SshSigner = sshKeygenSign): Promise<number> {
+export async function runGrantCli(args: readonly string[], io: CliIo = FILE_IO, sshSign: SshSigner = sshAgentSign): Promise<number> {
   const [command, flag, keyPath, grantPath, ...rest] = args;
   // `grant sign ... --out <file>` writes the signed grant to a new UTF-8 file instead of standard output.
   const outPath = command === "sign" && rest.length === 2 && rest[0] === "--out" ? rest[1] : undefined;
@@ -98,7 +100,8 @@ export async function runGrantCli(args: readonly string[], io: CliIo = FILE_IO, 
     }
   } catch (error: unknown) {
     io.err(`juno grant: ${error instanceof Error ? error.message : String(error)}\n`);
-    if (command === "sign" && flag === "--ssh-key") io.err(SSH_SIGN_HELP);
+    // D-271: a refusal before signing already says, in plain words, what to do.
+    if (command === "sign" && flag === "--ssh-key" && !(error instanceof SshAgentRefusal)) io.err(SSH_SIGN_HELP);
     return 1;
   }
   io.err(USAGE);

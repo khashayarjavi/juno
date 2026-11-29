@@ -3,7 +3,7 @@ import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, op
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SessionLayer } from "../../enforcement/src/index.js";
+import { START_ANCHOR_READ_RETRY, type SessionLayer } from "../../enforcement/src/index.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
 import { ordinaryHost } from "../../enforcement/test/layer.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
@@ -523,5 +523,75 @@ describe("the hook service holds the journal's lock (D-221)", () => {
     said = [];
     expect(await serving(() => Promise.resolve(), { anchoring: testAnchoring({ sink: anchors, journalKey: key }) }), said.join("")).toBe(0);
     expect(said.join("")).not.toContain("no longer running");
+  });
+});
+
+/** A destination that fails its first `failing` reads (as a GitHub timeout does), each read taking `takesMs` on `clock`. */
+class FlakySink extends MemoryAnchorSink {
+  reads = 0;
+  constructor(private readonly failing: number, private readonly clock: { now: number } = { now: 0 }, private readonly takesMs = 0) {
+    super();
+  }
+  override async listMany(tasks: readonly string[]): Promise<Map<string, unknown[]>> {
+    this.reads += 1;
+    this.clock.now += this.takesMs;
+    if (this.reads <= this.failing) throw new Error(`git did not finish within 120 s (the pinned anchor repository did not answer) [read ${String(this.reads)}]`);
+    return super.listMany(tasks);
+  }
+}
+
+describe("D-272 (finding d of the field report): a transient failure to read the anchors at a start is retried, bounded and said", () => {
+  // proves D-272 through the real hook service: two reads fail, the third succeeds; each failure is said with its number,
+  // the waits are 10 and then 20 seconds, nothing listens meanwhile, and then the service serves as at any start
+  it("starts after two failed reads, saying each", async () => {
+    const flaky = new FlakySink(2);
+    const waits: number[] = [];
+    let listening: boolean[] = [];
+    const retry = { ...START_ANCHOR_READ_RETRY, sleep: (ms: number) => { waits.push(ms); listening.push(existsSync(join(sockets, "hook.sock"))); return Promise.resolve(); } };
+    expect(await serving(() => Promise.resolve(), { anchoring: { ...testAnchoring({ sink: flaky }), startRetry: retry } }), said.join("")).toBe(0);
+    expect(flaky.reads).toBe(3);
+    expect(waits).toEqual([10_000, 20_000]);
+    expect(listening).toEqual([false, false]);
+    const text = said.join("");
+    expect(text).toContain("juno hook: reading the anchors (attempt 1 of at most 4) failed: git did not finish within 120 s (the pinned anchor repository did not answer) [read 1]; trying again in 10 s (D-272)");
+    expect(text).toContain("juno hook: reading the anchors (attempt 2 of at most 4) failed: git did not finish within 120 s (the pinned anchor repository did not answer) [read 2]; trying again in 20 s (D-272)");
+    expect(text).not.toContain("attempt 3");
+    expect(text).toContain("juno hook: serving");
+    listening = [];
+  }, 60_000);
+
+  // proves D-272's bound and fail-closed refusal: a destination that never answers is read at most four times, the last
+  // failure is said as the last, and the start refuses exactly as before (the same reason, with the attempts), listening
+  // on nothing
+  it("refuses as before after its last attempt", async () => {
+    const down = new FlakySink(Number.POSITIVE_INFINITY);
+    const waits: number[] = [];
+    expect(await serving(() => Promise.resolve(), { anchoring: { ...testAnchoring({ sink: down }), startRetry: { ...START_ANCHOR_READ_RETRY, sleep: (ms) => { waits.push(ms); return Promise.resolve(); } } } })).toBe(1);
+    expect(down.reads).toBe(4);
+    expect(waits).toEqual([10_000, 20_000, 30_000]);
+    const text = said.join("");
+    expect(text).toContain("reading the anchors (attempt 4 of at most 4) failed: git did not finish within 120 s (the pinned anchor repository did not answer) [read 4]; no further attempt, so this start is refused (D-272)");
+    expect(text).toContain("the anchor destination could not be read, so the journal cannot be checked against its anchors: git did not finish within 120 s (the pinned anchor repository did not answer) [read 4] (after 4 attempts, D-272)");
+    expect(existsSync(join(sockets, "hook.sock"))).toBe(false);
+    expect(existsSync(join(sockets, "admit.sock"))).toBe(false);
+  }, 60_000);
+
+  // proves D-272's two-minute window: no attempt starts once two minutes have passed since the first, however many
+  // attempts are left (each read here takes 50 s on the clock the retry reads)
+  it("starts no attempt after two minutes", async () => {
+    const clock = { now: 0 };
+    const slow = new FlakySink(Number.POSITIVE_INFINITY, clock, 50_000);
+    const retry = { ...START_ANCHOR_READ_RETRY, now: () => clock.now, sleep: (ms: number) => { clock.now += ms; return Promise.resolve(); } };
+    expect(await serving(() => Promise.resolve(), { anchoring: { ...testAnchoring({ sink: slow }), startRetry: retry } })).toBe(1);
+    // Read 1 ends at 50 s; the next would start at 60 s. Read 2 ends at 110 s; the next would start at 130 s: none.
+    expect(slow.reads).toBe(2);
+    expect(said.join("")).toContain("(attempt 2 of at most 4) failed");
+    expect(said.join("")).toContain("(after 2 attempts, D-272)");
+  }, 60_000);
+
+  // proves D-272: the policy a service uses when none is given is at most four reads, waits of 10, 20 and 30 seconds,
+  // and a two-minute window
+  it("uses at most four reads within two minutes by default", () => {
+    expect(START_ANCHOR_READ_RETRY).toEqual({ attempts: 4, delaysMs: [10_000, 20_000, 30_000], windowMs: 120_000 });
   });
 });

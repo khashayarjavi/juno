@@ -66,6 +66,12 @@ export type SessionReport = Summary & {
    * admission note admits it, and its mode and principal are that note's.
    */
   readonly refused_attempts: number;
+  /**
+   * The refused admission attempts JUNO journalled for this id after its admission (D-270, round 11 of PR #71): the
+   * gateway journals one when an admission under the same id is asked again of the gateway process that already holds
+   * the session. Each changed nothing of the admitted session. By the same rule (`admissionOf`); 0 unless `admitted`.
+   */
+  readonly refused_after_admission: number;
   readonly mode: string | null;
   readonly principal: string | null;
   readonly first_entry: string | null;
@@ -294,6 +300,7 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
       // D-263: by the one rule a service's start uses; mode and principal from the admitting note when there is one.
       admission: replay.admission.kind === "admitted" ? "admitted" : replay.admission.kind === "refused" ? "refused" : "not recorded",
       refused_attempts: replay.admission.kind === "admitted" ? replay.admission.refused_before : replay.admission.kind === "refused" ? replay.admission.attempts : 0,
+      refused_after_admission: replay.admission.kind === "admitted" ? replay.admission.refused_after : 0,
       mode: text(admission?.["mode"]),
       principal: text(field(admission?.["request"], "principal")),
       // D-264: the session's first end, whoever journalled it, at the time it was journalled.
@@ -378,7 +385,7 @@ export function reportText(report: Report): string {
     "",
   ];
   for (const session of report.sessions) {
-    lines.push(`Session ${quoted(session.id)} (${session.mode === null ? "mode not recorded" : `mode ${quoted(session.mode)}`}${session.principal === null ? "" : `, principal ${quoted(session.principal)}`}), ${session.first_entry ?? "?"} to ${session.last_entry ?? "?"}:`, ...summaryLines(session), ...resultLines(session), ...(session.admission === "refused" ? [`  ADMISSION REFUSED: JUNO denied every call of this session. ${UNJOURNALLED}`] : []), ...(session.admission === "admitted" && session.refused_attempts > 0 ? [`  admitted after ${String(session.refused_attempts)} refused admission attempt${session.refused_attempts === 1 ? "" : "s"}: JUNO denied every call made before the admission. ${UNJOURNALLED}`] : []), ...(session.admission === "not recorded" ? [`  no admission recorded: JUNO admitted nothing under this id, and denied every call under it. ${UNJOURNALLED}`] : []), ...(session.ended === null ? [] : [`  ended at ${session.ended.at}: ${quoted(session.ended.reason)}. ${session.ended.reason === "ttl_expired" ? "JUNO denied every later call of this session." : "JUNO denied the call that found this, if a call found it, and every later call of this session."} ${UNJOURNALLED}`]), "");
+    lines.push(`Session ${quoted(session.id)} (${session.mode === null ? "mode not recorded" : `mode ${quoted(session.mode)}`}${session.principal === null ? "" : `, principal ${quoted(session.principal)}`}), ${session.first_entry ?? "?"} to ${session.last_entry ?? "?"}:`, ...summaryLines(session), ...resultLines(session), ...(session.admission === "refused" ? [`  ADMISSION REFUSED: JUNO denied every call of this session. ${UNJOURNALLED}`] : []), ...(session.admission === "admitted" && session.refused_attempts > 0 ? [`  admitted after ${String(session.refused_attempts)} refused admission attempt${session.refused_attempts === 1 ? "" : "s"}: JUNO denied every call made before the admission. ${UNJOURNALLED}`] : []), ...(session.refused_after_admission > 0 ? [`  ${String(session.refused_after_admission)} admission attempt${session.refused_after_admission === 1 ? "" : "s"} under this id refused after it was admitted (asked again of the JUNO process that already held the session); nothing of the admitted session changed.`] : []), ...(session.admission === "not recorded" ? [`  no admission recorded: JUNO admitted nothing under this id, and denied every call under it. ${UNJOURNALLED}`] : []), ...(session.ended === null ? [] : [`  ended at ${session.ended.at}: ${quoted(session.ended.reason)}. ${session.ended.reason === "ttl_expired" ? "JUNO denied every later call of this session." : "JUNO denied the call that found this, if a call found it, and every later call of this session."} ${UNJOURNALLED}`]), "");
   }
   const endedCount = report.sessions.filter((session) => session.ended !== null).length;
   const refusedCount = report.sessions.filter((session) => session.admission !== "admitted").length;

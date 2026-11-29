@@ -75,20 +75,22 @@ export function sessionEnd(entry: TrajectoryEntry, payload: unknown): { readonly
   return null;
 }
 
-export type AdmissionJudgement = { readonly kind: "admitted"; readonly payload: Readonly<Record<string, unknown>>; readonly refused_before: number } | { readonly kind: "refused"; readonly payload: Readonly<Record<string, unknown>>; readonly attempts: number } | { readonly kind: "not_recorded" };
+export type AdmissionJudgement = { readonly kind: "admitted"; readonly payload: Readonly<Record<string, unknown>>; readonly refused_before: number; readonly refused_after: number } | { readonly kind: "refused"; readonly payload: Readonly<Record<string, unknown>>; readonly attempts: number } | { readonly kind: "not_recorded" };
 
 /**
  * What a session record's admission notes say (D-263): `admitted` when any admission note says `outcome: "admitted"`
  * (an id is admitted at most once, D-201), with the refused attempts journalled before it; `refused` when every
  * admission note is a refusal; `not_recorded` when there is none. The hook service journals a refusal only for an id
  * not yet admitted; the gateway journals one into an admitted record when an admission under the same id is asked
- * again of the gateway process that already holds it ("this gateway already holds a session") (`refused_before` counts only the refusals before the admission).
+ * again of the gateway process that already holds it ("this gateway already holds a session"): `refused_before` counts
+ * the refusals before the admission, and `refused_after` those after it (D-270, round 11 of PR #71: each is counted in
+ * a figure). A refusal after the admission changes nothing of the admitted session.
  */
 export function admissionOf(entries: readonly RecoveredEntry[]): AdmissionJudgement {
   const notes = entries.filter((item) => item.entry.kind === "note" && field(item.payload, "type") === "admission");
   const index = notes.findIndex((item) => field(item.payload, "outcome") === "admitted");
   const admitted = index < 0 ? undefined : notes[index];
-  if (admitted !== undefined) return { kind: "admitted", payload: admitted.payload as Readonly<Record<string, unknown>>, refused_before: index };
+  if (admitted !== undefined) return { kind: "admitted", payload: admitted.payload as Readonly<Record<string, unknown>>, refused_before: index, refused_after: notes.length - index - 1 };
   const first = notes[0];
   if (first === undefined) return { kind: "not_recorded" };
   return { kind: "refused", payload: first.payload as Readonly<Record<string, unknown>>, attempts: notes.length };

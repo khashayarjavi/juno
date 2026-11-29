@@ -173,6 +173,8 @@ export type Anchoring = {
   readonly journalKey: JournalKey;
   /** At most this long passes between anchors of a running session; it is recorded in the session's journal. */
   readonly intervalMs: number;
+  /** How a start retries reading the anchors from `sink` (D-272); `START_ANCHOR_READ_RETRY` when absent. */
+  readonly startRetry?: AnchorReadRetry;
 };
 
 /** The journal key's fingerprint, as the `anchoring` note records it. */
@@ -227,6 +229,25 @@ export class SessionLayerError extends Error {
   override readonly name = "SessionLayerError";
 }
 
+/**
+ * How a start retries reading its anchors (D-272, finding d of the field report): a transient failure to reach the
+ * anchor destination (a GitHub timeout) is tried again, a bounded number of times, each failure said in its own line;
+ * then the start refuses exactly as before. Only the read is retried; nothing is served, rebuilt or written meanwhile.
+ *   - `attempts`: at most this many reads in all;
+ *   - `delaysMs`: the wait before each further attempt;
+ *   - `windowMs`: no further attempt starts once this long has passed since the first started.
+ */
+export type AnchorReadRetry = {
+  readonly attempts: number;
+  readonly delaysMs: readonly number[];
+  readonly windowMs: number;
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly now?: () => number;
+};
+
+/** At most four reads within two minutes: the first, then after 10, 20 and 30 seconds (D-272). */
+export const START_ANCHOR_READ_RETRY: AnchorReadRetry = Object.freeze({ attempts: 4, delaysMs: Object.freeze([10_000, 20_000, 30_000]), windowMs: 120_000 });
+
 export class SessionLayer {
   readonly #journal: JournalWriter;
   readonly #spec: StartupSpec;
@@ -237,6 +258,9 @@ export class SessionLayer {
   readonly #workspaces: readonly { readonly path: string; readonly real: string }[];
   /** The journal's one-writer lock, held by the hook and gateway services while they run (D-221). */
   #lock: RunnerLock | null = null;
+  /** How this start retries reading its anchors, and where it says each failed attempt (D-272). */
+  #anchorRetry: AnchorReadRetry = START_ANCHOR_READ_RETRY;
+  #notice: (line: string) => void = () => undefined;
   /** Socket files a service killed without a stop left, removed by this start (D-243). */
   readonly #clearedSockets: string[] = [];
   readonly #anchoring: Anchoring;
@@ -292,7 +316,7 @@ export class SessionLayer {
    * (operator ruling D-201). Throws `StartupRefused` with every refusal otherwise; a start refused by the start-up
    * check has opened nothing, and one refused for its journal or anchors hands out no layer, so nothing is served.
    */
-  static async open(spec: StartupSpec, options: { readonly anchoring: Anchoring | ((journalRoot: string, pin: VerifiedPin | null) => Anchoring); readonly host?: HostIo; readonly clock?: () => Date; readonly journal?: JournalWriterOptions; readonly lockJournal?: boolean }): Promise<SessionLayer> {
+  static async open(spec: StartupSpec, options: { readonly anchoring: Anchoring | ((journalRoot: string, pin: VerifiedPin | null) => Anchoring); readonly host?: HostIo; readonly clock?: () => Date; readonly journal?: JournalWriterOptions; readonly lockJournal?: boolean; readonly anchorReadRetry?: AnchorReadRetry; readonly notice?: (line: string) => void }): Promise<SessionLayer> {
     const host = options.host ?? systemHostIo();
     const checked = startupCheck(spec, host);
     const refuse = (refusals: readonly string[]): never => {
@@ -321,6 +345,8 @@ export class SessionLayer {
     } catch (error: unknown) {
       return refuse([`the journal ${spec.journal} could not be opened: ${error instanceof Error ? error.message : String(error)} (§3.4.1, D-213)`]);
     }
+    layer.#anchorRetry = options.anchorReadRetry ?? anchoring.startRetry ?? START_ANCHOR_READ_RETRY;
+    if (options.notice !== undefined) layer.#notice = options.notice;
     // D-221: the hook and gateway services hold the journal's one-writer lock (the runner takes its own, D-069) from
     // before the journal is verified or repaired until they stop, so `juno checkpoint restore` can prove that no service
     // writes it. A journal another process holds (a running service, or a restore in progress) refuses the start.
@@ -361,6 +387,31 @@ export class SessionLayer {
    *      §3.4.1 leaves unanchored: they are not a contradiction, and they are anchored now, before anything is served.
    *   4. A destination that cannot be read verifies nothing, so the start is refused.
    */
+  /**
+   * The start's one read of its anchors, retried as `#anchorRetry` bounds it (D-272): each failed attempt is said, with
+   * its number and reason, and the last failure is thrown, so the start refuses as it always did. A read that succeeds is
+   * what the journal is checked against; nothing differs from a read that succeeded the first time.
+   */
+  async #readAnchors(tasks: readonly string[]): Promise<Map<string, unknown[]>> {
+    const retry = this.#anchorRetry;
+    const now = retry.now ?? (() => Date.now());
+    const sleep = retry.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const started = now();
+    const most = Math.max(1, Math.floor(retry.attempts));
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.#anchoring.sink.listMany(tasks);
+      } catch (error: unknown) {
+        const why = error instanceof Error ? error.message : String(error);
+        const delay = retry.delaysMs[attempt - 1] ?? retry.delaysMs.at(-1) ?? 0;
+        const again = attempt < most && now() + delay - started < retry.windowMs;
+        this.#notice(`reading the anchors (attempt ${String(attempt)} of at most ${String(most)}) failed: ${why}; ${again ? `trying again in ${String(Math.round(delay / 1000))} s (D-272)` : "no further attempt, so this start is refused (D-272)"}`);
+        if (!again) throw new Error(`${why} (after ${String(attempt)} attempt${attempt === 1 ? "" : "s"}, D-272)`, { cause: error });
+        await sleep(delay);
+      }
+    }
+  }
+
   async #recover(): Promise<string[]> {
     const refusals: string[] = [];
     const stored = new Map<string, StoredRecord>();
@@ -415,7 +466,7 @@ export class SessionLayer {
     const ids = [this.#indexId, ...new Set(named)];
     let anchors: Map<string, unknown[]>;
     try {
-      anchors = await this.#anchoring.sink.listMany(ids.map((id) => taskDigest(id)));
+      anchors = await this.#readAnchors(ids.map((id) => taskDigest(id)));
     } catch (error: unknown) {
       return [...refusals, `the anchor destination could not be read, so the journal cannot be checked against its anchors: ${error instanceof Error ? error.message : String(error)} (§3.4.1, D-201)`];
     }

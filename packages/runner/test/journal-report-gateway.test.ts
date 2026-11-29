@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GrantStore, HostPathResolver, Workspace, execFileScript } from "../../enforcement/src/index.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
-import { ordinaryHost } from "../../enforcement/test/layer.js";
+import { openTestLayer, ordinaryHost } from "../../enforcement/test/layer.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
 import { systemFilesystemIo } from "../../mediated/src/filesystem.js";
-import { MCP_REVISION } from "../../mediated/src/gateway.js";
+import { MCP_REVISION, McpGateway } from "../../mediated/src/gateway.js";
+import { StdioUpstream } from "../../mediated/src/gateway-stdio.js";
 import { runGatewayCli } from "../../mediated/src/gateway-cli.js";
 import { relay } from "../../mediated/src/mcp-shim.js";
 import { executeOutbound } from "../../registry/src/index.js";
@@ -98,8 +100,48 @@ describe("juno journal report on a gateway journal (D-254, D-256)", () => {
     stop();
     expect(await running).toBe(0);
     expect(answers.slice(1).map((answer) => (answer["result"] as { isError?: boolean } | undefined)?.isError === true)).toEqual([true, false, true, true, true]);
-    // The operator's copy and clone, as Part G step 7 makes them.
+    const report = await operatorReport();
+    expect(report.sessions).toHaveLength(1);
+    // Five calls: one allowed, one parked, three rejected (each once, though each is journalled as the call and a note
+    // naming it), and the limit reached once after the third, which is not a call of its own (D-256, D-257).
+    expect(report.sessions[0]).toMatchObject({ mode: "gateway", allowed: 1, parked: 1, rejected: 3, rejection_limit_reached: 1, passed_to_gateway: 0, parks_by_reason: [{ value: "integrity_floor", count: 1 }], parks_by_capability: [{ value: "mcp.message.send", count: 1 }] });
+    expect(report.total).toMatchObject({ allowed: 1, parked: 1, rejected: 3, rejection_limit_reached: 1 });
+    // D-266: the allowed call's result, journalled by the gateway right after the call it ran and naming it, is that
+    // call's, as THE replay judges it; nothing waits, and the grant's one use is the call that proceeded under it.
+    expect(report.sessions[0]).toMatchObject({ results: { for_allowed_calls: 1, without_decision: 0, awaiting: 0 }, results_without_decision: [], grant_uses: [{ value: "g", count: 1 }] });
+  }, 120_000);
+
+  // proves D-270 (round 11 of PR #71, note 1) over §3.4.2: an admission the real gateway refuses because it already holds
+  // the session is journalled into the admitted record; THE replay counts it, after the admission, and the report shows
+  // it in a figure and a line, while the session stays admitted with no refused attempt before its admission
+  it("counts an admission the gateway refused after it was admitted", async () => {
+    const work = join(dir, "work");
+    const grants = new GrantStore(TEST_ANCHOR);
+    grants.add(JSON.parse(readFileSync(join(dir, "grant.json"), "utf8")) as never);
+    const layer = await openTestLayer("gateway", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the gateway socket", path: join(dir, "sock", "gateway.sock"), kind: "socket" }], anchoring: testAnchoring({ sink, journalKey }) });
+    const gateway = new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => new Date(), upstream: (refused) => new StdioUpstream(process.execPath, [SERVER, work, join(dir, "record.jsonl")], { refused }) });
+    const session = (JSON.parse(readFileSync(join(dir, "session.json"), "utf8")) as { session: unknown }).session;
+    expect(await gateway.admit(session)).toMatchObject({ admitted: true, task_id: "gateway-weekly" });
+    expect(await gateway.admit(session)).toEqual({ admitted: false, failures: ["this gateway already holds a session"] });
+    gateway.close();
+    expect(await layer.close()).toEqual([]);
+    const report = await operatorReport();
+    expect(report.sessions).toHaveLength(1);
+    expect(report.sessions[0]).toMatchObject({ id: "gateway-weekly", mode: "gateway", admission: "admitted", refused_attempts: 0, refused_after_admission: 1 });
+    const text = await operatorReport([]);
+    expect(text.text).toContain("  1 admission attempt under this id refused after it was admitted (asked again of the JUNO process that already held the session); nothing of the admitted session changed.");
+    expect(text.text).not.toContain("ADMISSION REFUSED");
+    expect(text.text).not.toContain("admitted after");
+  }, 120_000);
+});
+
+/** The operator's copy and clone, as Part G step 7 makes them, and the report on them (`--json` unless told otherwise). */
+async function operatorReport(): Promise<{ sessions: Record<string, unknown>[]; total: Record<string, unknown> }>;
+async function operatorReport(flags: readonly string[]): Promise<{ text: string }>;
+async function operatorReport(flags?: readonly string[]): Promise<{ sessions: Record<string, unknown>[]; total: Record<string, unknown> } | { text: string }> {
+  {
     const copy = join(dir, "juno-check");
+    rmSync(copy, { recursive: true, force: true });
     mkdirSync(copy, { mode: 0o700 });
     expect((await executeOutbound({ file: "/bin/cp", args: ["-RP", join(dir, "journal"), join(copy, "journal")] })).exitCode).toBe(0);
     for (const [path, anchor] of sink.stored) {
@@ -111,16 +153,8 @@ describe("juno journal report on a gateway journal (D-254, D-256)", () => {
     }
     writeFileSync(join(copy, "key.pem"), journalKey.publicKey.export({ type: "spki", format: "pem" }).toString());
     const out: string[] = [];
-    const code = await runJournalCli(["report", "--journal", join(copy, "journal"), "--anchors", join(copy, "anchors"), "--key", join(copy, "key.pem"), "--json"], { readFile: (path) => readFileSync(path, "utf8"), out: (text) => out.push(text), err: (text) => out.push(text) });
+    const code = await runJournalCli(["report", "--journal", join(copy, "journal"), "--anchors", join(copy, "anchors"), "--key", join(copy, "key.pem"), ...(flags ?? ["--json"])], { readFile: (path) => readFileSync(path, "utf8"), out: (text) => out.push(text), err: (text) => out.push(text) });
     expect(code, out.join("")).toBe(0);
-    const report = JSON.parse(out.join("")) as { sessions: Record<string, unknown>[]; total: Record<string, unknown> };
-    expect(report.sessions).toHaveLength(1);
-    // Five calls: one allowed, one parked, three rejected (each once, though each is journalled as the call and a note
-    // naming it), and the limit reached once after the third, which is not a call of its own (D-256, D-257).
-    expect(report.sessions[0]).toMatchObject({ mode: "gateway", allowed: 1, parked: 1, rejected: 3, rejection_limit_reached: 1, passed_to_gateway: 0, parks_by_reason: [{ value: "integrity_floor", count: 1 }], parks_by_capability: [{ value: "mcp.message.send", count: 1 }] });
-    expect(report.total).toMatchObject({ allowed: 1, parked: 1, rejected: 3, rejection_limit_reached: 1 });
-    // D-266: the allowed call's result, journalled by the gateway right after the call it ran and naming it, is that
-    // call's, as THE replay judges it; nothing waits, and the grant's one use is the call that proceeded under it.
-    expect(report.sessions[0]).toMatchObject({ results: { for_allowed_calls: 1, without_decision: 0, awaiting: 0 }, results_without_decision: [], grant_uses: [{ value: "g", count: 1 }] });
-  }, 120_000);
-});
+    return flags === undefined ? (JSON.parse(out.join("")) as { sessions: Record<string, unknown>[]; total: Record<string, unknown> }) : { text: out.join("") };
+  }
+}

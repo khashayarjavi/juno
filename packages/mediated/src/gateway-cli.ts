@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import {
+  type AnchorReadRetry,
   type Anchoring,
   type AnchoringConfig,
   DEFAULT_ANCHOR_PIN,
@@ -57,6 +58,8 @@ export type GatewayCliIo = {
   readonly filesystem: FilesystemIo;
   /** Tests only: the anchoring to use in place of the journal key and clone the flags name (the flags are still judged). */
   readonly anchoring?: Anchoring;
+  /** How the start retries reading its anchors (tests); the layer's own bound when absent (D-272). */
+  readonly anchorReadRetry?: AnchorReadRetry;
   /** Resolves when the gateway should stop (SIGINT or SIGTERM in real use). */
   readonly stopped: () => Promise<void>;
   readonly out: (text: string) => void;
@@ -113,7 +116,7 @@ export async function runGatewayCli(args: readonly string[], io: GatewayCliIo): 
   // THE shared start-up check, before anything is opened (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(gatewayStartupSpec({ session, socket, journal: journalDir, anchor, workspace, grants: grantFiles, anchoring }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)) });
+    layer = await SessionLayer.open(gatewayStartupSpec({ session, socket, journal: journalDir, anchor, workspace, grants: grantFiles, anchoring }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno gateway: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     if (error instanceof StartupRefused) return refused(io, error.refusals);
     return refused(io, [error instanceof Error ? error.message : String(error)]);
