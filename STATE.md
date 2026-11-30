@@ -23,6 +23,10 @@
 - **D-291 (S2-16)** C2 uses an operator-authored pattern list kept as data, each pattern tested.
 - **D-292 (S2-17)** Blocked time threatens the TTL once the task has waited longer than it has left.
 - **D-293** The increment order is confirmed.
+- **D-294 (autopilot ruling, review round 1)** A phone "decline" is not a `queue.clear`: it fails only the one task its token names, and the item leaves the queue because the task failed.
+
+### Review rounds on PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75)
+- **Round 1** (cb7af3b): DO NOT MERGE. The plan's Increment 5 still offered a webhook (ruled out by D-286); CLAUDE.md rule 9 did not carry D-275's exception for the concurrent tasks resource locking needs; how a phone "decline" relates to `queue.clear` was not recorded. All three fixed (D-294).
 
 ### Progress
 - Done: the rulings recorded (DECISIONS.md), the plan marked ruled with every "Blocked by" cleared, CLAUDE.md rule 9 points to D-275.

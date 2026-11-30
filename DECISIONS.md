@@ -3731,3 +3731,16 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: Accepted (operator ruling)
 - **The ruling:** Increments 1 to 9 are built in the order of the plan's §3. Every increment's "Blocked by" is cleared by D-276 to D-292.
 - Reason: the operator's instruction of 2026-11-30.
+
+## D-294 — A phone "decline" is not a `queue.clear`; it is the one answer D-287 allows, bound to one item (autopilot ruling, from review round 1 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling, restrictive)
+- Applies to: `docs/plans/slice-2-build-plan.md` (acceptance 4); Increments 2 and 5
+- **The question (review round 1, finding C):** D-277 says a queue clearance is a decision that only the control socket makes and that Telegram never makes; D-287 lets the phone "decline", which fails the task and so removes its queue item. §12 says "`queue.clear` is an authority held by the principal".
+- **The ruling (both rulings applied as written, the narrower reading of each):**
+  - `queue.clear` (§12) is the principal's authority to clear queue items, and it is exercised only on the control socket (D-277). No answer from the phone is a `queue.clear`, and the phone has no control that clears, batches or approves an item.
+  - "keep parked" changes nothing; it is journalled as the answer it is.
+  - "decline" is D-287's one narrowing answer: it fails exactly the one task its token is bound to, as TTL expiry does (§6.4), and that task's item leaves the queue because the task is `failed`, not because the queue was cleared. It never widens, approves or resumes anything.
+  - Each answer is journalled under that task with the phone surface's id, the token's id and the queue item, as an answer from the phone surface (floor `untrusted`, D-279), never as the principal's decision on the control socket.
+  - An irreversible item can be declined from the phone too: declining never causes the effect.
+- Reason: D-277, D-287; §12, §6.4; §0.2 D8 (fail-closed).
