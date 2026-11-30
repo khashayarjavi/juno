@@ -3,7 +3,7 @@ import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, op
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { START_ANCHOR_READ_RETRY, type SessionLayer } from "../../enforcement/src/index.js";
+import { START_ANCHOR_READ_RETRY, type SessionLayer, surfaceRecordId } from "../../enforcement/src/index.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
 import { ordinaryHost } from "../../enforcement/test/layer.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
@@ -13,6 +13,8 @@ import { runHookClient } from "../src/hook-client.js";
 import { unsealedLauncher } from "../../enforcement/test/sealed.js";
 import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../src/hook-serve.js";
 import { HookSessionFile } from "../src/hook-session-file.js";
+import { connectConsole } from "../src/console-service.js";
+import { runConsoleCli } from "../src/console-cli.js";
 
 import { fileURLToPath } from "node:url";
 
@@ -52,9 +54,9 @@ const args = (): string[] => ["--socket", join(sockets, "hook.sock"), "--control
 const quiet = { out: (text: string) => said.push(text), err: (text: string) => said.push(text) };
 
 /** Runs `juno hook serve` until `drive` finishes, handing it the service's layer; returns the exit code. */
-async function serving(drive: (layer: SessionLayer) => Promise<void>, overrides: Partial<HookServeIo> = {}): Promise<number> {
+async function serving(drive: (layer: SessionLayer) => Promise<void>, overrides: Partial<HookServeIo> = {}, extra: readonly string[] = []): Promise<number> {
   let driving: Promise<void> = Promise.resolve();
-  return runHookServeCli(args(), {
+  return runHookServeCli([...args(), ...extra], {
     host: ordinaryHost(),
     filesystem: systemFilesystemIo(),
     runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
@@ -138,6 +140,43 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     expect(journalled.filter((entry) => entry["kind"] === "capability_result")).toEqual([expect.objectContaining({ tool: "Read", outcome: "succeeded" })]);
     expect(journalled.filter((entry) => entry["kind"] === "park")).toEqual([expect.objectContaining({ reason: "scope_violation", mode: "hook", answer: "deny" })]);
     expect(existsSync(join(dir, "outside.txt"))).toBe(false);
+  }, 60_000);
+
+  // proves D-276, D-278, §7.5 (Slice 2 Increment 1) through the commands the operator runs: the service started with
+  // --console serves the console's socket; the real console reads an admitted session's trajectory, and its floor falls
+  // to untrusted at the tool result; the service stopping closes the surface, journalled before the last anchors
+  it("serves the console's socket, which reads the journal and closes its surface when the service stops", async () => {
+    const consoleSocket = join(sockets, "console.sock");
+    let root = "";
+    let surfaceId = "";
+    const code = await serving(async (layer) => {
+      root = layer.root;
+      expect(await runHookAdmitCli(["--control", join(sockets, "admit.sock"), join(dir, "state", "session.json")], quiet)).toBe(0);
+      const asked = JSON.parse(pre("Read", { file_path: join(work, "project", "notes.txt") })) as Record<string, unknown>;
+      await runHookClient(JSON.stringify(asked), join(sockets, "hook.sock"));
+      await runHookClient(JSON.stringify({ ...asked, hook_event_name: "PostToolUse", tool_response: { content: "notes" } }), join(sockets, "hook.sock"));
+      const out: string[] = [];
+      const lines = (async function* () {
+        yield "tasks";
+        yield `show session-${SESSION}`;
+        yield "quit";
+      })();
+      expect(await runConsoleCli(["--control", consoleSocket], { lines, out: (text) => out.push(text), err: (text) => out.push(text) })).toBe(0);
+      surfaceId = /\[surface (surface-[0-9a-f]{32})/.exec(out[0] ?? "")?.[1] ?? "";
+      expect(out[1]).toContain(`session-${SESSION}  mode hook  admission admitted`);
+      expect(out[1]).toContain("floor: operator | sensitivity_max: public");
+      expect(out[2]).toContain("floor: untrusted");
+      // A second console, left open, is closed by the service stopping.
+      const open = await connectConsole(consoleSocket);
+      surfaceId = open.surface.id;
+    }, {}, ["--console", consoleSocket]);
+    expect(code).toBe(0);
+    expect(said.join("")).toContain("console --control");
+    const closed = readTrajectory(root, surfaceRecordId(surfaceId)).map((entry) => {
+      const blob = readPayload(root, entry.payload_ref);
+      return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
+    });
+    expect(closed.at(-1)).toEqual({ type: "surface_closed", end: "service_stopped" });
   }, 60_000);
 
   // proves D-196 (§3.2, D-148, D-191): the service refuses a session file or grant file others could change, one inside

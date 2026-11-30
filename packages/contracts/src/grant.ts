@@ -42,6 +42,9 @@ export type WorkPath = z.infer<typeof WorkPath>;
 /** An exact identifier inside a scope. Pattern characters are refused so nothing reads as a wildcard. */
 const ScopeId = Ref.refine((id) => !/[*?]/.test(id), "must not contain '*' or '?'; scopes enumerate, they do not match patterns");
 
+/** §3.4.1 (D-299): a record selector never names one of JUNO's own records or interfaces (`juno.` or `juno` itself). */
+const RecordId = ScopeId.refine((id) => id !== "juno" && !id.startsWith("juno."), "must not begin with 'juno.': JUNO's own records and the journal read interface cannot appear in any Grant (§3.4.1)");
+
 /** A lower-case DNS host name or IPv4 address. No wildcard labels. */
 const HostName = z
   .string()
@@ -55,7 +58,7 @@ export const ResourceSelector = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("path"), prefix: WorkPath }),
   z.strictObject({ kind: z.literal("repo"), id: ScopeId }),
   z.strictObject({ kind: z.literal("host"), host: HostName, port: z.int().min(1).max(65535) }),
-  z.strictObject({ kind: z.literal("record"), id: ScopeId }),
+  z.strictObject({ kind: z.literal("record"), id: RecordId }),
 ]);
 export type ResourceSelector = z.infer<typeof ResourceSelector>;
 
