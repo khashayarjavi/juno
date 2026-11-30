@@ -1,7 +1,18 @@
 # STATE
 
 ## Current increment
-**The Slice 2 plan, PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75), review rounds 6 to 8 (D-307).** The director ruled on round 5's two findings (D-305, D-306); D-303's STOP is lifted. Branch `claude/busy-edison-uuvxw8`. Main at 204f8d4. Spec v0.6.1. No objection open.
+**STOP (D-310): PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75), the Slice 2 plan, used review rounds 6 to 8 (D-307), and round 8 still said DO NOT MERGE.** It stays a draft. Main is unchanged at 204f8d4. Branch `claude/busy-edison-uuvxw8`. Spec v0.6.1.
+
+### Round 8's finding, in one plain paragraph
+In round 7 I ruled (D-309) that using either phone button on a Claude Code or gateway park's queue item ends the item. Round 8 found that this lets **"keep parked" remove an item from the queue**. That breaks an earlier fix (D-294: the phone can never clear a queue item; "keep parked" changes nothing), the plan's own phone tests and acceptance 4, and the spec's rule that only you clear the queue (§12). It also lets "keep parked" kill that item's "decline", which should still work. **It is fixed now, restrictively, in D-294's own words:** "keep parked" leaves the item in the queue and changes nothing; such an item leaves the queue only when its buttons expire (one hour) or its session's admission ends, which a "decline" does (D-310). **The fix has not been reviewed.** Nothing else is open in the plan.
+
+### Your decision
+- **Authorise one more review round on PR #75** (round 9) to check D-310's fix. On MERGE: the gate, then Increment 1 onward, as D-307 says.
+- Or direct otherwise.
+
+### Increment 1, ready behind the plan
+- On the second branch `claude/busy-edison-uuvxw8-inc1` (D-304), head 36651e2. Its PR is not opened (it waits for the plan).
+- **`make verify` on it:** typecheck, lint and the unit suite passed (1,642 tests, 79 files). The container tests were still running when this was written. The first run had two failures, both fixed in 36651e2: a missing entry in the list of commands JUNO builds for you, and one scan tripped by this session's second checkout.
 
 ### The director's rulings of round 5 (operator ruling, Slice 2 plan)
 - **D-304** Increment 1's draft is safe on the second branch `claude/busy-edison-uuvxw8-inc1` (7bc0313); its PR waits until the plan merges.
@@ -10,11 +21,11 @@
 - **D-307** Review rounds 6 to 8 authorised; on MERGE, the gate, then Increment 1 onward.
 
 ### Progress
-- Done: D-304 to D-307 recorded; the plan, CLAUDE.md rule 9 and D-275 amended; the plan's test passes (6).
+- Done: D-304 to D-307 recorded; the plan, CLAUDE.md rule 9 and D-275 amended; the plan's test passes (7 tests).
 - **Round 6** (d3656ef): DO NOT MERGE. D-306's text promised each hook or gateway item a place in the next digest, against D-295's maximum (a repeat of D-295's mechanism, closed by its class: the plan's test now fails on any line promising an item gets into a digest; not a STOP, D-307); irreversible hook parks, the phone's buttons and when an item leaves the queue were unruled. All ruled restrictively (D-308).
 - **Round 7** (65df1bd): DO NOT MERGE. An informational item would leave the queue as soon as its digest was sent, which killed its phone "decline" button. A new mechanism within round 6's class, fixed restrictively and covered by the plan's test; also: when a counted item leaves, no escalation for informational items, and D-302's reason read with D-306 (D-309).
 - **Before round 8 (own pass):** every place that treated all irreversible parks as having a decision pending, or gave "decline" only its own-loop meaning, made consistent with D-306, D-308 and D-309 (no new ruling); `queue.clear` named as the proven console connection's (D-277, D-300).
-- **Left, in order:** review round 8 on PR #75 (the last authorised, D-307); the gate; then Increment 1 (the second branch, `make verify` running there; rebase onto the new main, its PR).
+- **Round 8** (844f435): DO NOT MERGE: "keep parked" removed a queue item (D-309 against D-294). Fixed, not reviewed; STOP (D-310).
 
 ### Before this: the STOP (D-303)
 PR #75's first five rounds were used; round 5 found (A) estate budgets need concurrent tasks, which D-275 did not allow, and (B) the plan did not say what a hook or gateway park becomes in the queue. Both are now ruled (above).
