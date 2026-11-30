@@ -73,7 +73,7 @@ export type HookServeIo = {
   readonly err: (text: string) => void;
 };
 
-const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>]\n`;
+const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--interruption-budget <messages a day, default 5>]\n`;
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
 
 /** What `juno hook serve` asks the shared start-up check to judge (D-194, D-196). */
@@ -103,7 +103,7 @@ function refused(io: { readonly err: (text: string) => void }, command: string, 
 
 /** `juno hook serve`: returns the exit code once stopped, or at once when refused. */
 export async function runHookServeCli(args: readonly string[], io: HookServeIo): Promise<number> {
-  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console"];
+  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console", "--interruption-budget"];
   const options = new Map<string, string>();
   const protect: string[] = [];
   for (let index = 0; index < args.length; index += 2) {
@@ -119,6 +119,13 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const [socket, control, journal, anchor, workspace, checkpoints, journalKeyDir, anchorClone] = single.slice(0, 8).map((name) => options.get(name));
   const intervalMs = parseAnchorInterval(options.get("--anchor-interval"));
   const consoleSocket = options.get("--console");
+  // §12: the interruption budget is configurable, a constant never derived (default 5; D-317).
+  const budgetText = options.get("--interruption-budget");
+  const interruptionBudget = budgetText === undefined ? undefined : /^[1-9][0-9]?$/.test(budgetText) ? Number(budgetText) : null;
+  if (interruptionBudget === null) {
+    io.err(SERVE_USAGE);
+    return 2;
+  }
   if (consoleSocket !== undefined && (!consoleSocket.startsWith("/") || consoleSocket === socket || consoleSocket === control)) {
     io.err(SERVE_USAGE);
     return 2;
@@ -181,7 +188,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // Slice 2 Increment 2 (§12, D-316): the decision queue reads this journal's parks; it ticks every minute. Until the
   // phone (Increment 5), what it presents reaches the operator through the console's queue view and the journal.
   const sideEffects = claudeCodeSideEffects();
-  const queue = new DecisionQueue(layer, { notifier: { send: () => undefined }, sideEffect: (capability) => sideEffects.get(capability) ?? null });
+  const queue = new DecisionQueue(layer, { notifier: { send: () => undefined }, sideEffect: (capability) => sideEffects.get(capability) ?? null, ...(interruptionBudget === undefined ? {} : { budget: interruptionBudget }) });
   const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue });
   try {
     await hook.listen(socket);

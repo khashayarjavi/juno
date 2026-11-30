@@ -150,10 +150,9 @@ export class DecisionQueue {
     for (const source of sources) this.#enqueue(source);
     for (const item of [...this.#items.values()]) {
       const source = byRecord.get(item.record);
-      const resumed = source?.resumes.some((seq) => seq > item.park_seq) ?? false;
+      // D-311: an item leaves only when decided at the console (`clear`), when its task or session ends, or at its TTL.
       if (source === undefined || source.ended) this.#remove(item, "task_or_session_ended");
       else if (item.ttl_end !== null && now >= item.ttl_end) this.#remove(item, "ttl_expired");
-      else if (resumed && !item.informational) this.#remove(item, "decided");
     }
     this.#individual(now);
     this.#digest(now);
@@ -183,8 +182,8 @@ export class DecisionQueue {
       const id = `${park.record}#${String(park.seq)}`;
       if (this.#seen.has(id)) continue;
       this.#seen.add(id);
-      // A park of a task already ended, or one already resumed, has nothing to decide; it is seen, not enqueued.
-      if (source.ended || source.resumes.some((seq) => seq > park.seq)) {
+      // A park of a task already ended has nothing to decide; it is seen, not enqueued.
+      if (source.ended) {
         this.#journal({ type: "queue_skipped", item: id });
         continue;
       }
@@ -194,7 +193,9 @@ export class DecisionQueue {
         record: park.record,
         park_seq: park.seq,
         reason: park.reason,
-        informational: source.mode !== "own_loop",
+        // D-306, D-316: only a hook or gateway park is informational (its call was already denied); every other park,
+        // own-loop records among them (whose admission names no mode), has a decision pending.
+        informational: source.mode === "hook" || source.mode === "gateway",
         irreversible: effect === null || effect === "irreversible",
         enqueued_at: park.at,
         ttl_ms: source.ttl_ms,
@@ -247,13 +248,15 @@ export class DecisionQueue {
     const day = local.toISOString().slice(0, 10);
     const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
     if (minute < this.#options.digestMinuteOfDay || this.#digestDay === day) return;
+    // D-280 with D-302 (D-317): the day's digest waits, within its day, until no digest was sent in the 24 hours before
+    // now; it is never dropped for being due less than 24 hours after the last one.
+    if (this.#used(now).reserved > 0) return;
     // This day's digest moment is acted on once, whatever it finds (D-302). A queue that has never held anything writes
     // nothing: an idle service adds no record to its journal (D-316).
     this.#digestDay = day;
     const items = this.items();
     if (this.#seen.size > 0) this.#journal({ type: "digest_moment", day });
     if (items.length === 0) return;
-    if (this.#used(now).reserved > 0) return;
     const listable = items.filter((item) => !item.irreversible);
     const irreversible = items.length - listable.length;
     const max = this.#options.maxBatch;

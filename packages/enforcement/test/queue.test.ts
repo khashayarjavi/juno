@@ -44,9 +44,12 @@ function queue(options: { budget?: number; maxBatch?: number } = {}): DecisionQu
   return new DecisionQueue(layer, { notifier: { send: (p) => sent.push(p) }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, ...options });
 }
 
-/** Admits a record in `mode` with a TTL; answers its id. */
-function admit(id: string, mode: "own_loop" | "hook", ttl = 7 * DAY): string {
-  layer.append(id, "note", { sensitivity: "internal", integrity: "operator" }, { type: "admission", outcome: "admitted", mode, admitted_at: new Date(now).toISOString(), task: { ttl, budget: { turns: 100 } } }, NOTE);
+/**
+ * Admits a record with a TTL; answers its id. An own-loop record has the shape the runner writes: its admission names no
+ * mode (runner.ts); a hook or gateway admission names its mode.
+ */
+function admit(id: string, mode: "own_loop" | "hook" | "gateway", ttl = 7 * DAY): string {
+  layer.append(id, "note", { sensitivity: "internal", integrity: "operator" }, { type: "admission", outcome: "admitted", ...(mode === "own_loop" ? {} : { mode }), admitted_at: new Date(now).toISOString(), task: { ttl, budget: { turns: 100 } } }, NOTE);
   return id;
 }
 
@@ -157,6 +160,28 @@ describe("§12, D-295, D-306, D-308, D-309: irreversible and informational items
     expect(q.items().map((i) => i.id)).not.toContain(irreversibleInfo);
   });
 
+  // proves D-306, D-316: a gateway park is informational too, never presented on its own
+  it("treats a gateway park as informational", () => {
+    const info = park(admit("gateway-g", "gateway"), "cc.read", "scope_violation");
+    const q = queue();
+    run(q, 8 * HOUR, 30 * MIN);
+    expect(sent).toEqual([]);
+    expect(q.items()).toEqual([expect.objectContaining({ id: info, informational: true })]);
+    now = Date.parse("2026-12-01T18:00:00Z");
+    q.tick(now);
+    expect(sent).toEqual([expect.objectContaining({ kind: "digest", items: [expect.objectContaining({ id: info, informational: true })] })]);
+  });
+
+  // proves §12, D-316: an own-loop park (its admission names no mode) has a decision pending: an irreversible one is
+  // presented on its own, never only counted
+  it("treats a park in a record with no mode as a decision, presented on its own when irreversible", () => {
+    const a = park(admit("task-a", "own_loop"), "x.send");
+    const q = queue();
+    q.tick(now);
+    expect(q.items()).toEqual([expect.objectContaining({ id: a, informational: false, irreversible: true })]);
+    expect(sent).toEqual([expect.objectContaining({ kind: "individual", items: [expect.objectContaining({ id: a })] })]);
+  });
+
   // proves D-295: a queue holding only irreversible items gets a digest that holds their count only
   it("sends a count-only digest for a queue of irreversible informational items", () => {
     park(admit("session-a", "hook"), "shell.run", "integrity_floor");
@@ -194,6 +219,31 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     q.tick(now);
     expect(q.items()).toEqual([]);
     expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "task_or_session_ended" });
+  });
+
+  // proves §6.4: a task parked past its TTL is failed by the shared layer (its TTL has expired, so no call of it may
+  // start), and the queue removes its item at the TTL, journalled
+  it("fails a task parked past its TTL and removes its item", () => {
+    const ttl = 2 * HOUR;
+    const session = layer.admit("session-ttl", { rejection_limit: 3, ttl, budget: { tokens: 0, currency: 0, wall_clock_ms: ttl, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" }, { dataClass: { sensitivity: "internal", integrity: "operator" }, actor: "juno.test", now: () => now, payload: { mode: "hook", admitted_at: new Date(now).toISOString(), task: { ttl, budget: { turns: 10 } } } });
+    const parked = session.park("awaiting_grant", true, CLS, "juno.test", { capability: "cc.read" });
+    const q = queue();
+    q.tick(now);
+    expect(q.items().map((i) => i.id)).toEqual([`session-ttl#${String(parked.seq)}`]);
+    now += ttl;
+    expect(session.expired()).toBe(true);
+    q.tick(now);
+    expect(q.items()).toEqual([]);
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: `session-ttl#${String(parked.seq)}`, why: "ttl_expired" });
+  });
+
+  // proves D-311: a resume does not take an item out; only a decision at the console, an end or the TTL does
+  it("keeps an item after its task is resumed", () => {
+    const a = park(admit("task-a", "own_loop"), "fs.file.write");
+    layer.append("task-a", "resume", CLS, { changed: [] }, NOTE);
+    const q = queue();
+    q.tick(now);
+    expect(q.items().map((i) => i.id)).toEqual([a]);
   });
 
   // proves D-311: being sent in a digest removes nothing; only a decision at the console does
@@ -252,6 +302,20 @@ describe("D-297, D-302: the rolling day and the digest's moment", () => {
       run(q, HOUR - MIN, 15 * MIN);
     }
     expect(sent.length).toBeGreaterThan(5);
+    expect(maxInAnyDay(sent)).toBeLessThanOrEqual(5);
+  });
+
+  // proves D-280, D-302, D-317: a day's digest due less than 24 hours after the last one waits until the 24 hours have
+  // passed, the same day, and is never dropped
+  it("sends a day's digest once the 24 hours allow, never dropping the day", () => {
+    park(admit("task-a", "own_loop"), "fs.file.write");
+    const q = queue();
+    now = Date.parse("2026-12-01T22:00:00Z");
+    q.tick(now);
+    expect(sent.map((p) => p.kind)).toEqual(["digest"]);
+    now = Date.parse("2026-12-02T17:00:00Z");
+    run(q, 7 * HOUR - MIN, MIN);
+    expect(sent.map((p) => [p.kind, new Date(p.at).toISOString()])).toEqual([["digest", "2026-12-01T22:00:00.000Z"], ["digest", "2026-12-02T22:00:00.000Z"]]);
     expect(maxInAnyDay(sent)).toBeLessThanOrEqual(5);
   });
 

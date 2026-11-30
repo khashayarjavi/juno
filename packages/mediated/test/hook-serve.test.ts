@@ -248,6 +248,8 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     expect(await runHookServeCli(["--socket", join(sockets, "hook.sock")], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() })).toBe(2);
     // proves D-211 item 1 (D-213): the git program is named only in the root-owned pin; `--git` is not an option any more
     expect(await runHookServeCli([...args(), "--git", "/usr/bin/git"], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() })).toBe(2);
+    // proves §12 (D-317): the interruption budget is configurable, as a whole number from 1 to 99 messages a day
+    for (const budget of ["0", "-1", "five", "100", "2.5"]) expect(await runHookServeCli([...args(), "--interruption-budget", budget], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() }), budget).toBe(2);
     expect(await runHookAdmitCli(["--control", join(sockets, "missing.sock"), join(dir, "state", "session.json")], quiet)).toBe(1);
     expect(said.join("")).toMatch(/not reachable/);
   });

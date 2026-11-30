@@ -3952,12 +3952,12 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Applies to: `packages/enforcement/src/queue.ts` (`DecisionQueue`, `queueRecordId`), `packages/enforcement/src/journal-read.ts` (`queueSources`, `queueRecord`), `packages/mediated/src/hook-serve.ts`, `packages/mediated/src/console-service.ts`, `packages/mediated/src/console-cli.ts`, `packages/mediated/src/session.ts` (`claudeCodeSideEffects`)
 - **Where parks come from:** the queue reads every park from the journal (§12 "A park enqueues"): any record's `park` entry enqueues once, so no mode's code needs to know of the queue, and nothing but a park can enqueue. A park whose task had already ended or been resumed when the queue first saw it is recorded as seen and not enqueued. The reading lives beside the read interface (`journal-read.ts`), the one file that reads records raw (Increment 1's test).
 - **What each item is:**
-  - A park in a hook or gateway record is **informational** (D-306). Every other park has a decision pending.
+  - A park in a hook or gateway record is **informational** (D-306). Every other park has a decision pending, an own-loop record's among them (its admission names no mode; corrected in the code by D-317).
   - An item is **irreversible** when its call's side effect is `irreversible`, **or when JUNO cannot tell** (no capability named, or one whose effect depends on its program, such as `shell.run`). Restrictive: such an item is never batched.
   - The side effect comes from the park's own `capability` field, else from the record's last capability call before it.
   - **Budget at risk** (§12's second key) is the record's calls counted against its call budget, as a share of it.
 - **When an item leaves (D-311):**
-  - **decided at the console** (`clear`, below), or an own-loop park followed by a `resume` entry (the operator resumed it);
+  - **decided at the console** (`clear`, below) *(as first built, a later `resume` entry also counted as a decision; removed by D-317, so D-311's list is exact)*;
   - its task or session **ended** (an end, a stop for good, or a closed state);
   - its **TTL expired** (admission time plus the task's `ttl`).
   - Nothing else removes it.
@@ -3973,3 +3973,18 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - A queue that has never seen a park writes nothing, so an idle service adds no record to its journal.
 - **What reaches the operator in Increment 2:** the queue's presentations are journalled and shown by the console's `queue` view. No message leaves the machine until Increment 5 gives the queue the phone as its notifier. `juno hook serve` runs the queue at start and every minute.
 - Reason: §12, §6.4, §4.3; D-277, D-280, D-281, D-295, D-297, D-302, D-306, D-308, D-309, D-311; §0.2 D8.
+
+## D-317 — Review round 1 of PR #77: the digest waits for its 24 hours rather than dropping the day; only hook and gateway parks are informational; a resume decides nothing; the budget is a flag; which services run a queue (autopilot rulings, restrictive)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/queue.ts`, `packages/mediated/src/hook-serve.ts`; D-316
+- **A day's digest was dropped (finding 5a, verified):**
+  - The day's digest moment was marked used before the 24-hour check. So a digest due less than 24 hours after the last one (the last sent late, or a restart shifting the tick within the minute) dropped the whole day, against D-280's "always sent if the queue is not empty".
+  - Now the moment waits, within its day, until no digest was sent in the 24 hours before now, then sends.
+  - So D-280 (always sent) and D-302 (at most once in any 24 hours) both hold: the digest is late by at most the overlap, and never dropped while its day lasts.
+- **Informational (finding 5b, verified):** the code made every park of a record with no recorded mode informational. The real runner's admission names no mode, so an own-loop irreversible park would never have been presented on its own. Now only a `hook` or `gateway` record's park is informational, as D-316 says; every other park has a decision pending. The tests use the record shape the runner writes.
+- **A resume (note 5d):** removed as an exit. An item leaves only as D-311 (an operator ruling) lists: decided at the console, its task or session ended, or its TTL.
+- **The budget (note 5e):** `juno hook serve --interruption-budget <n>` (a whole number from 1 to 99; default 5) sets it, as §12 says it is configurable. The service file is unchanged (D-314); the default holds there.
+- **Which services run a queue (finding 5c), recorded:** in Increment 2 only `juno hook serve` runs one, over its own journal (the hook sessions, and any record in that journal). The gateway's and the own loop's services each keep their own journal and run no queue yet, so their parks reach no queue in this increment. Increment 3, which gives the console decisions over own-loop parks, and Increment 9's acceptance (own-loop tasks and a hook session together) must give the runner's service its queue; until then STATE.md says so.
+- **§6.4 (finding 1):** the test now asserts both halves. Past its TTL a parked session is failed by the shared layer: it is `expired()`, so no call of it may start, and the mode journals `state: failed, ttl_expired` on its next call (existing behaviour). Its queue item is removed at the TTL, journalled.
+- Reason: §12, §6.4; D-280, D-302, D-306, D-311, D-316; §0.2 D8.
