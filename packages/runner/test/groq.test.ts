@@ -140,8 +140,8 @@ describe("the one host (D-072, D-073)", () => {
   });
 });
 
-/** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), and the hook service's admission socket (D-196). */
-const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts"]);
+/** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), and the console's control socket (Slice 2, D-276, D-300). */
+const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts"]);
 
 describe("the profile (§13.1, D-073)", () => {
   // proves §13.1 / D-072: the Groq profile is a valid Provider Capability Profile for openai/gpt-oss-120b, with its settings captured
