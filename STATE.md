@@ -88,7 +88,7 @@ Follow the guide's **"Upgrading JUNO to a new commit"** (`docs/operator-setup.md
 
 **Autopilot rulings (one line each):** D-270 the pipe proof, used only on the same machine and boot; in the same namespace both proofs are needed; a replaced pipe refuses. D-271 the signing run is also bounded (30 s) as a backstop. D-272 only an unreached destination is retried. D-269 this branch supersedes PR #72.
 
-### Progress
+### Progress of 1.5-field-2 (merged since as 204f8d4)
 - Built and committed: all five items, with tests. **`make verify: GREEN` on bdc2b2a** (1,604 unit, 160 container tests). The first full run was RED on one container file, `test/containers/remedies.test.ts` (3 tests): its "lock JUNO cannot prove dead" was a copy of a real lock, which now records its pipe and is proven dead by it. The fixture now plants a lock with no pipe (as a JUNO before D-270 wrote it); no assertion changed (D-270).
 - **Left, in order:** the PR (supersedes #72); review rounds (up to 5); the merge gate; your upgrade steps written here; then queue item 2, the Slice 2 plan.
 
