@@ -1,29 +1,34 @@
 # STATE
 
 ## Current increment
-**STOP (D-269 queue item 2): the Slice 2 build plan is written and reviewed; the director rules on its seventeen objections before any Slice 2 code is written.** The plan is draft PR [khashayarjavi/juno#74](https://github.com/khashayarjavi/juno/pull/74), left a draft and not merged. Review round 1 (head 4820f1f) said MERGE: all six checks PASS, no code changed. Its one note (`resource_starved` has no threshold either) is now objection S2-17. Its other note, the missing CI run id for main below, is filled in. Branch `claude/confident-clarke-e3odk5`, restarted from main at 204f8d4. Spec v0.6.1. No Slice 2 code exists.
+**Slice 2 plan, ruled (D-275 to D-293).** The director authorised Slice 2 and ruled on all seventeen objections on 2026-11-30. Branch `claude/busy-edison-uuvxw8` (the only branch this session may push, D-028), fast-forwarded to draft PR #74's head (b937e19): its PR carries #74's commits and **supersedes PR #74** (left open, untouched). Main at 204f8d4. Spec v0.6.1. No objection open.
 
-### Open objections to the spec (Slice 2; none decided)
-The plan is `docs/plans/slice-2-build-plan.md`. §6 there gives each objection's options, with the more restrictive one marked ★. In one line each:
-- **S2-1** What the supervisory console is: ★ a terminal program with no listening port / a localhost page / a page reachable from other devices.
-- **S2-2** How a decision (Override, queue clearance, an operator-integrity steer) proves it is yours: ★ signed by your grant key / your OS account / also your Telegram user id.
-- **S2-3** O10, a surface's sharing, lifetime and revocation of `journal_read`: ★ yours alone, a fixed maximum life, revoked by closing / individually revocable / your design.
-- **S2-4** What kind of surface Telegram is (§3.6 has no phone kind): ★ not a composing surface, floor `untrusted` from creation / a new kind `phone` / a `chat_session`.
-- **S2-5** What one interruption is, and what happens after the day's 5: ★ every message counts, nothing more that day / escalations exempt / irreversible items exempt.
-- **S2-6** "Nearing its task's TTL": ★ the last 10% of the TTL / a fixed time / per task.
-- **S2-7** §8.4's override-rate threshold and window: ★ low and fixed (say 3 in 7 days) / configured, no default / relative.
-- **S2-8** Which admission checks an Override may clear: ★ only §5.3's whole-filesystem scope / every observable one / your list.
-- **S2-9** The safe checkpoint in JUNO's own loop: ★ after every journalled result / only at the end / a strategy-declared step.
-- **S2-10** Clean compose on a terminal or phone (§7.5 needs keystroke-only input): ★ none in Slice 2 (operator-integrity steers only from a new surface, with S2-2's signature) / bracketed paste required / your mechanism.
-- **S2-11** How the relay reaches Telegram, and where the token lives: ★ long polling, a root-owned token file the runner cannot read / webhook with `secret_token` / the runner's environment.
-- **S2-12** What you may answer from the phone: ★ nothing, it only shows / only "keep parked" and "fail the task" / also approve an overridable, non-irreversible park.
-- **S2-13** What may be sent to Telegram (its servers keep messages): ★ `public` only (counts, reasons, task ids) / up to `internal` / a clearance you declare.
-- **S2-14** Which work contends for locks, and what a hook or gateway call does when blocked: ★ every mode, and a contended mediated call is denied / own-loop tasks only / held up to the hook's time limit.
-- **S2-15** Estate budgets in Slice 2 (§18 says yes; the roadmap omits them): ★ in Slice 2 / later.
-- **S2-17** When blocked time "threatens" a task's TTL (`resource_starved`, §3.3; raised in review round 1): ★ once it has waited longer than it has left / the last 10% of the TTL / per task.
-- **S2-16** C2's secret detector: ★ an operator-authored pattern list kept as data / a pinned open-source detector / your choice.
+### The rulings, one line each (operator ruling, Slice 2 plan)
+- **D-275** Slice 2 authorised; rule 9 no longer covers the plan's items (Steer, Override, decision queue, resource locking, estate budgets, Surface contract, approval interface, console, Telegram relay, C2); every other item of rule 9 stays out. Up to 5 review rounds per PR; Telegram tests use only the fake server.
+- **D-276 (S2-1)** The console is a terminal program, never a listening port, on a control socket like `admit.sock` (`juno-runner`, 0600, peer-credential checked).
+- **D-277 (S2-2, option b on purpose)** A decision is yours when it arrives on that socket from the runner's own uid. Grants stay signed. Telegram never decides.
+- **D-278 (S2-3)** A surface is yours alone; it lives until closed, the service stops, or 24 hours; `journal_read` ends with it.
+- **D-279 (S2-4)** The phone is not a composing surface; its floor is `untrusted` from creation.
+- **D-280 (S2-5)** Every message counts as one interruption; one of the day's is reserved for the digest, always sent if the queue is not empty; the rest waits at the console.
+- **D-281 (S2-6)** "Nearing TTL" is the last 10% of the TTL.
+- **D-282 (S2-7)** 3 overrides of one check in 7 days.
+- **D-283 (S2-8)** Only §5.3's whole-filesystem check is overridable at admission.
+- **D-284 (S2-9)** The safe checkpoint is after every journalled capability result.
+- **D-285 (S2-10)** No clean compose in Slice 2.
+- **D-286 (S2-11)** Long polling only; the token file is root-owned and readable only by the relay's own Linux user.
+- **D-287 (S2-12)** From the phone only "keep parked" and "decline", each a single-use expiring button token for one queue item.
+- **D-288 (S2-13)** Only public content to Telegram: counts, park reasons, task ids.
+- **D-289 (S2-14)** Locks across every mode; a contended hook or gateway call is denied with its reason.
+- **D-290 (S2-15)** Estate budgets are in Slice 2.
+- **D-291 (S2-16)** C2 uses an operator-authored pattern list kept as data, each pattern tested.
+- **D-292 (S2-17)** Blocked time threatens the TTL once the task has waited longer than it has left.
+- **D-293** The increment order is confirmed.
 
-## Merged this session
+### Progress
+- Done: the rulings recorded (DECISIONS.md), the plan marked ruled with every "Blocked by" cleared, CLAUDE.md rule 9 points to D-275.
+- **Left, in order:** the plan's PR (supersedes #74) through the gate; then Slice 2 Increment 1 (surfaces and the journal read interface), and onward in order.
+
+## Merged in the session before
 - **PR [khashayarjavi/juno#73](https://github.com/khashayarjavi/juno/pull/73) (1.5-field-2; supersedes #72): merged** as `204f8d4a12298cc3cbb613eeef1d3719bbf31728`, pinned to head `c0828d4c323cc2f9bba5315d1ac7ddc7dfba0675`.
   - **Reviewer:** round 1 **MERGE** on c0828d4, all six checks PASS. One note, not blocking: the Slice 1 runner prints the new retry lines without terminal escaping (their text comes from git or the journal path, never the model).
   - **CI on c0828d4:** run 46322311205: `verify`, `verify-rootless`, `verify-rootless-operator` green. **Locally:** `make verify: GREEN` on bdc2b2a (1,604 unit, 160 container; c0828d4 adds only STATE.md).

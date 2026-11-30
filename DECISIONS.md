@@ -3618,3 +3618,116 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The operator's constraints, each placed in the plan:** the fake provider for every model call and a fake Telegram server for every Telegram call, no token or key in the repository (§2, §4; Increment 5's token scan); the interruption ceiling tested (Increment 2, acceptance 1); no surface approves a non-overridable park (Increment 3, acceptance 2); a surface's `integrity_floor` and `sensitivity_max` as §3.6 and §7.5 say (Increment 1, acceptance 3); Telegram as untrusted input that never reaches an instruction field (Increment 5's property test, acceptance 4).
 - **Sources (rule 13):** the Telegram Bot API page (Bot API 10.5, 2026-11-22) and its FAQ were read on 2026-11-29; what was not verified is listed in the plan's §1, and Increment 5 reads it before building.
 - Reason: the operator's queue item 2 (D-269); CLAUDE.md §2 rule 2 and §7.
+
+## D-275 — Slice 2 authorised; CLAUDE.md rule 9's out-of-scope list no longer covers the Slice 2 plan's items (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- Applies to: CLAUDE.md §2 rule 9 (one sentence added, pointing here); `docs/plans/slice-2-build-plan.md`
+- **The ruling:** the operator authorises Slice 2. Rule 9's out-of-scope list no longer applies to the items in `docs/plans/slice-2-build-plan.md`: Steer, Override, the decision queue, resource locking, estate budgets, the Surface contract, the approval interface, the console, the Telegram relay, and C2. **Every other item of rule 9 stays out of scope** (plugins, multiple providers, concurrent tasks beyond what resource locking needs to test, delegation between tasks, memory, custom compaction, planning logic, retrieval), and so does everything in the plan's §8.
+- **The process for Slice 2 (operator ruling):** one PR per increment, in the plan's §3 order, each through the §7 gate; a merge does not end the session. Up to 5 review rounds per PR, under D-179 and D-211; a repeated mechanism is fixed by closing its class structurally, with a test for it, and is not a STOP. If a PR's rounds run out, it is left a draft, the finding is recorded in one plain paragraph, and the autopilot STOPs. Every Telegram test uses the fake server with a per-run throwaway token: no token, key or real Telegram call, ever.
+- **This session's branch (D-028):** this session may push only `claude/busy-edison-uuvxw8`. It was fast-forwarded to draft PR #74's head (b937e19), so its PR carries #74's commits and **supersedes PR #74** (left open, untouched).
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-276 — S2-1: the console is a terminal program on a control socket, never a listening port (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** the console is a terminal program run by the operator in the runner terminal. It never listens on a port. It talks to the service over a **control socket** like `admit.sock`: owned by `juno-runner`, mode 0600, the peer's credentials checked on every connection (D-144's pattern).
+- Reason: plan §6 S2-1; the more restrictive option.
+
+## D-277 — S2-2: a decision is the principal's when it arrives on the control socket from the runner's own uid (operator ruling, Slice 2 plan; option (b), not ★, on purpose)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (b))
+- **The ruling:** a decision (an Override, a queue clearance, an operator-integrity steer) is the principal's when it arrives on the control socket (D-276) from a peer whose uid is the runner's own (`juno-runner`). Grants stay signed by the operator key (§3.2 C1). **Telegram never makes such a decision** (D-287).
+- **The operator's reason, recorded:** the operator key lives on Windows and cannot be reached from WSL (interop is off); `juno-agent` cannot reach the socket; whoever controls `juno-runner` is already a residual (D-211).
+- **Consequence for S2-10 (D-285):** option (a) there named "S2-2(a)'s signature"; with this ruling the proof is this socket's peer check instead.
+- Reason: plan §6 S2-2.
+
+## D-278 — S2-3 (O10): a surface is the principal's alone; it lives until closed, the service stops, or 24 hours; `journal_read` ends with it (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** a surface is the principal's alone, never shared. It lives until it is closed, until the service stops, or for 24 hours, whichever comes first. Its `journal_read` ends with it (there is no separate revocation).
+- Reason: plan §6 S2-3; §17 O10.
+
+## D-279 — S2-4: the phone is not a composing surface; its floor is `untrusted` from creation (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** the phone (Telegram) is not a composing surface. It shows presentations and the digest, accepts only D-287's answers, and its `integrity_floor` is `untrusted` from creation.
+- Reason: plan §6 S2-4; §3.6, §7.5.
+
+## D-280 — S2-5: every message counts as one interruption; one of the day's interruptions is reserved for the digest (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a), with an addition)
+- **The ruling:** every message the operator receives counts as one interruption. Once the day's budget is spent, nothing more is sent that day, escalations included. **Addition:** one of the day's interruptions is reserved for the daily digest, which is always sent if the queue is not empty. Everything else waits in the queue, visible at the console. An item whose task reaches its TTL fails (§6.4).
+- So with the default budget of 5: at most 4 messages other than the digest, then the digest.
+- Reason: plan §6 S2-5; §12, D9.
+
+## D-281 — S2-6: "nearing its task's TTL" is the last 10% of the TTL (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-6; §12 Escalation.
+
+## D-282 — S2-7: §8.4's threshold is 3 overrides of one check in 7 days (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-7; §8.4.
+
+## D-283 — S2-8: only §5.3's whole-filesystem check is an overridable admission check (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** an Override may clear only §5.3's whole-filesystem scope check at admission. Every other admission check is not overridable.
+- Reason: plan §6 S2-8; §5.3, §8.1.
+
+## D-284 — S2-9: the safe checkpoint in JUNO's own loop is the boundary after every journalled capability result (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-9; §7.2.
+
+## D-285 — S2-10: no clean compose in Slice 2 (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** there is no clean compose in Slice 2. `amend_objective`, `redirect` and `abort` need a surface at `operator` integrity, which only a surface with no prior untrusted reads has; the proof that it is the principal's is D-277's control-socket peer check (S2-2's signature option was not chosen).
+- Reason: plan §6 S2-10; §7.4, §7.5.
+
+## D-286 — S2-11: the relay long-polls; its token is a root-owned file readable only by the relay's own Linux user (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** long polling only (`getUpdates`; no listening port). The token is in a root-owned file readable by a dedicated Linux user for the relay, never by `juno-runner` or `juno-agent`. The relay receives only D-288's content.
+- Reason: plan §6 S2-11.
+
+## D-287 — S2-12: from the phone, only "keep parked" and "decline" (operator ruling, Slice 2 plan; option (b))
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (b))
+- **The ruling:** from the phone, only "keep parked" and "decline" (the task fails). Each is a single-use, expiring button token bound to one queue item. Nothing from the phone approves, overrides, widens or steers.
+- Reason: plan §6 S2-12.
+
+## D-288 — S2-13: only `public` content is sent to Telegram (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** counts, park reasons and task ids only; never a path, a value, a command or any model-written text.
+- Reason: plan §6 S2-13; §10.3's concern for servers JUNO cannot enumerate.
+
+## D-289 — S2-14: locks cover every mode sharing the runner; a contended hook or gateway call is denied with its reason (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-14; §3.3, §4.3.
+
+## D-290 — S2-15: estate budgets are in Slice 2 (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a), as §18 says)
+- Reason: plan §6 S2-15; §18.
+
+## D-291 — S2-16: C2's detector is a fixed, operator-authored pattern list kept as data, each pattern with a test (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-16; §1.4; rule 13 (no new dependency).
+
+## D-292 — S2-17: blocked time threatens the TTL once the task has waited longer than it has left (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-17; §3.3, §6.2 `resource_starved`.
+
+## D-293 — The plan's increment order (§3) is confirmed (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- **The ruling:** Increments 1 to 9 are built in the order of the plan's §3. Every increment's "Blocked by" is cleared by D-276 to D-292.
+- Reason: the operator's instruction of 2026-11-30.
