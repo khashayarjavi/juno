@@ -3623,6 +3623,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-11-30
 - Status: Accepted (operator ruling)
 - Applies to: CLAUDE.md §2 rule 9 (one sentence added, pointing here); `docs/plans/slice-2-build-plan.md`
+- **Amended by D-305 (operator ruling, 2026-11-30):** concurrent tasks in JUNO's own loop are in scope for Slice 2, in use as well as in tests, wherever the plan needs them (resource locking and estate budgets), at most 4 at once by default; delegation between tasks stays out of scope. The exception below ("concurrent tasks beyond what resource locking needs to test") is replaced by it.
 - **The ruling:** the operator authorises Slice 2. Rule 9's out-of-scope list no longer applies to the items in `docs/plans/slice-2-build-plan.md`: Steer, Override, the decision queue, resource locking, estate budgets, the Surface contract, the approval interface, the console, the Telegram relay, and C2. **Every other item of rule 9 stays out of scope** (plugins, multiple providers, concurrent tasks beyond what resource locking needs to test, delegation between tasks, memory, custom compaction, planning logic, retrieval), and so does everything in the plan's §8.
 - **The process for Slice 2 (operator ruling):** one PR per increment, in the plan's §3 order, each through the §7 gate; a merge does not end the session. Up to 5 review rounds per PR, under D-179 and D-211; a repeated mechanism is fixed by closing its class structurally, with a test for it, and is not a STOP. If a PR's rounds run out, it is left a draft, the finding is recorded in one plain paragraph, and the autopilot STOPs. Every Telegram test uses the fake server with a per-run throwaway token: no token, key or real Telegram call, ever.
 - **This session's branch (D-028):** this session may push only `claude/busy-edison-uuvxw8`. It was fast-forwarded to draft PR #74's head (b937e19), so its PR carries #74's commits and **supersedes PR #74** (left open, untouched).
@@ -3833,3 +3834,31 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Why:** D-275 allows up to 5 review rounds per PR; when they run out, the PR stays a draft, the finding is recorded in one plain paragraph, and the autopilot STOPs. Round 5 (head 7d74ed6) said DO NOT MERGE with two new findings: (A) estate budgets (Increment 7, §9, §9.1) need several autonomous tasks running at once, which D-275 allows only for resource locking's tests, and an autopilot ruling cannot widen an operator ruling; (B) the plan does not say what a hook or gateway park (which denies the call at once, §4.3, D-202) becomes in the decision queue, what an Override does for it, or what a phone "decline" does to a hook session.
 - **Not done:** no Slice 2 increment is started on main. Increment 1 is drafted on a local branch only (STATE.md).
 - Reason: D-275; CLAUDE.md §7 STOP rules.
+
+## D-304 — Increment 1's draft is kept on a second branch; its PR waits for the plan (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Done
+- **The ruling:** push the local Increment 1 draft (7bc0313) to a second branch now, as was done for PR #69, so it is not lost; do not open its PR until the plan is merged. Pushed as `claude/busy-edison-uuvxw8-inc1`.
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-305 — Concurrent tasks in JUNO's own loop are in scope for Slice 2, at most 4 at once by default; amends D-275 (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling, on round 5's finding A)
+- Applies to: CLAUDE.md rule 9; D-275; `docs/plans/slice-2-build-plan.md` (Increments 6 and 7)
+- **The ruling:** concurrent tasks in JUNO's own loop are in scope for Slice 2, in use as well as in tests, wherever the plan needs them (resource locking and estate budgets): **at most 4 at once by default**, configurable, and **admission refuses beyond the limit**. Delegation between tasks stays out of scope. D-275 is amended to say so.
+- **Placed in the plan:** Increment 6 (the first with two running tasks) builds it, with a test of the limit; Increment 7 uses it.
+- Reason: round 5's finding A on PR #75 (§9, §9.1 park every running autonomous task).
+
+## D-306 — A hook or gateway park makes an informational queue item, only in the digest; its remedy is a grant; a phone "decline" ends that session's admission (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling, on round 5's finding B)
+- Applies to: `docs/plans/slice-2-build-plan.md` (Increments 2, 3 and 5; acceptance 1)
+- **The ruling:** a park in hook or gateway mode (the call already denied, §4.3) makes an **informational** queue item. Its remedy is a grant, **never an Override**; it offers no override control anywhere. From the phone, "decline" **ends that session's admission** (every later call of it is denied). Because no decision is pending, these items are **never presented individually and never use an interruption of their own: they appear only in the daily digest.** Each rule is tested (Increment 2: the item, only in the digest; Increment 3: no override control, an Override refused; Increment 5: decline ends the admission).
+- **D-294 read with it:** for a hook or gateway park, "decline" ends the session's admission rather than failing one parked task; it is still not a `queue.clear`.
+- Reason: round 5's finding B on PR #75; §4.3, D-202.
+
+## D-307 — Review rounds 6 to 8 on PR #75 are authorised; then Increment 1 onward (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- **The ruling:** review rounds 6 to 8 on PR #75, under the rules as they stand. On MERGE: through the gate, with CI green on the head and read by the agent. Then rebase Increment 1 onto the new main, open its PR, and continue the build as authorised (one PR per increment, up to 5 review rounds each) until Slice 2 is complete, a STOP fires, or a usage limit hits. Lifts D-303's STOP.
+- Reason: the operator's instruction of 2026-11-30.

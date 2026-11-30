@@ -72,20 +72,22 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ### Increment 2 — The decision queue and the interruption budget
 
-**Implements:** §12 (every row), §6.2 (which parks enqueue), §6.4 (TTL removes queue items), §3.3 and §9.1 (`blocked` and estate-deferred are never enqueued). **Blocked by:** nothing. Applies S2-5 (D-280: every message counts; one interruption reserved for the digest), S2-6 (D-281: the last 10% of the TTL), the digest's size (D-295), the rolling day (D-297) and when the digest is sent (D-302).
+**Implements:** §12 (every row), §6.2 (which parks enqueue), §6.4 (TTL removes queue items), §3.3 and §9.1 (`blocked` and estate-deferred are never enqueued). **Blocked by:** nothing. Applies S2-5 (D-280: every message counts; one interruption reserved for the digest), S2-6 (D-281: the last 10% of the TTL), the digest's size (D-295), the rolling day (D-297), when the digest is sent (D-302), and the informational items of hook and gateway parks (D-306).
 
 **Builds:**
 1. **The queue**: a park enqueues and notifies nothing (§12 "Accumulation"); items are journalled, ordered by irreversibility, then budget at risk, then age.
 2. **The interruption budget**: default 5 per day (a day is any rolling 24 hours, D-297), configurable, a constant never derived (§12); clearing the queue is one interruption; irreversible items are presented individually, never batched; a batch above the maximum size (configurable, default 10, D-295) is split, and the digest obeys it too.
 3. **Escalation**: an item in the last 10% of its task's `ttl` (D-281) becomes an individual notification, within the day's budget (D-280).
-4. **The daily digest** (D-280, D-295): sent in the reserved slot whenever the queue is not empty, counted as one interruption. It holds at most the maximum batch size of non-irreversible items, in §12's order; every other item waits in the queue, visible at the console, and the digest says how many wait. Irreversible items are never in it: it gives only their count.
-5. `queue.clear` is an authority held by the principal (§12 "Authority"), checked on every clearance (how a surface proves it is the principal: S2-2).
+4. **Hook and gateway parks** (D-306): the call is already denied (§4.3), so the park makes an informational queue item with no decision pending; it is never presented on its own and never uses an interruption of its own (D-280); it appears only in the daily digest (D-295).
+5. **The daily digest** (D-280, D-295): sent in the reserved slot whenever the queue is not empty, counted as one interruption. It holds at most the maximum batch size of non-irreversible items, in §12's order; every other item waits in the queue, visible at the console, and the digest says how many wait. Irreversible items are never in it: it gives only their count.
+6. `queue.clear` is an authority held by the principal (§12 "Authority"), checked on every clearance (how a surface proves it is the principal: S2-2).
 
 **Tests (the interruption ceiling is tested here and in §5):**
 - §12, D9: a simulated day (a fake clock) with 40 parks of mixed kinds produces at most the configured number of interruptions (default 5), counted at the notifier; the digest holds at most the maximum batch size (default 10), never an irreversible item, and names how many items still wait; no park is lost (each was presented once or still waits in the queue, visible at the console) (D-280, D-295).
 - §12: an irreversible item is never in a batch; two irreversible parks are two presentations.
 - §12: a batch larger than the maximum is split; the split pieces are counted as the interruptions they are, and a piece the day's budget cannot hold is not sent (it waits in the queue).
 - §12: an empty queue sends nothing, at any time of day; a queue holding only irreversible items gets a digest that holds their count only (D-295).
+- D-306: a park in hook or gateway mode makes an informational queue item; it is never presented individually and uses no interruption of its own (D-280); it appears in the next daily digest (D-295) and nowhere else.
 - §12: only a park enqueues: a task that is not parked creates no queue item and notifies nothing. (The same check for a `blocked` task and an estate-deferred resumption is in Increments 6 and 7, which build them, D-297.)
 - §6.4: a task that reaches its `ttl` while parked is `failed` and its queue item is removed.
 - §12, D-281: an item escalates to an individual notification once its task is in the last 10% of its TTL, never sooner, and only within the day's budget (D-280).
@@ -100,7 +102,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ### Increment 3 — The approval surface and Override
 
-**Implements:** §11.1 (every requirement), §11.2 (the anti-requirement), §8.1, §8.2, §8.3, §8.4, §6.2's "Overridable?" column, §5.3 (an Override of an admission check). **Blocked by:** nothing. Applies S2-2 (D-277), S2-7 (D-282: 3 in 7 days), S2-8 (D-283: only §5.3's whole-filesystem check).
+**Implements:** §11.1 (every requirement), §11.2 (the anti-requirement), §8.1, §8.2, §8.3, §8.4, §6.2's "Overridable?" column, §5.3 (an Override of an admission check). **Blocked by:** nothing. Applies S2-2 (D-277), S2-7 (D-282: 3 in 7 days), S2-8 (D-283: only §5.3's whole-filesystem check), and a hook or gateway park's remedy is a grant, never an Override (D-306).
 
 **Builds:**
 1. **The presentation of a park** (§11.1): the specific effect, irreversibility stated where `side_effect = irreversible`, per-argument provenance and integrity with the journal entry each value came from (a `bound` value's entry; a `synthesized` value's "possible sources", §11.1 v0.6.1), what was decided at admission, the accountability framing, no default-affirmative control, a visual difference by side-effect class. Facts only, no summary or persuasion (§11.2).
@@ -110,6 +112,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 **Tests:**
 - §8.3: for each of `integrity_floor`, `adapter_quarantined`, `steer_routing_violation`, no surface's presentation holds an override control, and an Override sent for it through the console's input is refused by the boundary and journalled, the task still parked. (`steer_routing_violation`'s park is built, and asserted the same way, in Increment 4; Telegram's input in Increment 5, D-297.)
+- D-306: a hook or gateway park's item offers no override control on any surface; an Override sent for it is refused and journalled; its presentation names a grant as the remedy.
 - §8.2 A2: an untrusted `scope_violation` offers no Override and names the grant remedy; an operator-integrity one is overridable.
 - §8.2: an Override clears one check once; the same park again needs a new Override; an Override with an empty or whitespace justification is refused.
 - §8.2: the risk statement in the `override` entry is byte for byte what was shown.
@@ -152,7 +155,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ### Increment 5 — Telegram, the first phone surface
 
-**Implements:** §3.6 for a phone surface (under S2-4), §12 (the digest, D-280 and D-295, and individual presentations delivered to the phone), §11.1 as far as a phone message can carry it (S2-12), §0.3 invariant 4 (anything that entered as content remains untrusted). **Blocked by:** nothing. Applies S2-2 (D-277: Telegram never decides), S2-4 (D-279, D-296), S2-11 (D-286), S2-12 (D-287), S2-13 (D-288), a decline is not a `queue.clear` (D-294), the token's life (D-297) and a resent message (D-302).
+**Implements:** §3.6 for a phone surface (under S2-4), §12 (the digest, D-280 and D-295, and individual presentations delivered to the phone), §11.1 as far as a phone message can carry it (S2-12), §0.3 invariant 4 (anything that entered as content remains untrusted). **Blocked by:** nothing. Applies S2-2 (D-277: Telegram never decides), S2-4 (D-279, D-296), S2-11 (D-286), S2-12 (D-287), S2-13 (D-288), a decline is not a `queue.clear` (D-294), the token's life (D-297), a resent message (D-302), and a decline of a hook or gateway park ends that session's admission (D-306).
 
 **Builds:**
 1. **The Telegram relay**: the one component that talks to the Bot API (§2), by long polling only (`getUpdates`, which needs no listening port on the operator's machine); no webhook, ever (S2-11, D-286). It re-reads the Bot API reference first (§1's unverified items).
@@ -163,6 +166,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 **Tests (no real Telegram call: the fake Telegram server, a per-run throwaway token):**
 - §12, D9, D-280, D-295: a simulated day of parks reaches the fake server as at most the budget's messages: one digest piece of at most the maximum batch size (default 10), naming how many items still wait, never an irreversible item; everything else waits in the queue, visible at the console.
 - D-286: the relay calls `getUpdates` and never `setWebhook`, and listens on no socket; it refuses to start when its token file is not root's, or is readable by anyone but the relay's own user (by `juno-runner` or `juno-agent` among them).
+- D-306: "decline" on a hook or gateway park's item ends that session's admission: every later call of the session is denied, journalled; "keep parked" changes nothing.
 - D-287, D-294, D-297: the phone's only answers are "keep parked" (changes nothing) and "decline" (fails that one task; not a `queue.clear`); each button token is single use, bound to one item, and refused once used, after one hour, after its item left the queue, or after its task ended.
 - D-288: every message the relay sends, the digest and each individual presentation, holds only counts, park reasons and task ids: never a path, a value, a command or model-written text (property test over parks holding planted values).
 - D-302: a message resent after a 429 answer or a network failure counts as one interruption, is retried at most 3 times within an hour, and is then left in the queue, visible at the console.
@@ -179,13 +183,14 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ### Increment 6 — Resource locking
 
-**Implements:** §3.3 (every bullet), §6.2 (`resource_deadlock`, `resource_starved`), §6.3 step 4, §6.4 (TTL releases locks). **Blocked by:** nothing. Applies S2-14 (D-289: every mode; a contended hook or gateway call is denied with its reason) and S2-17 (D-292: waited longer than it has left).
+**Implements:** §3.3 (every bullet), §6.2 (`resource_deadlock`, `resource_starved`), §6.3 step 4, §6.4 (TTL releases locks). **Blocked by:** nothing. Applies S2-14 (D-289: every mode; a contended hook or gateway call is denied with its reason), S2-17 (D-292: waited longer than it has left), and concurrent tasks in JUNO's own loop, at most 4 at once by default (D-305).
 
 **Builds:**
 1. **Canonical resources** per call (§3.3): absolute normalized paths with symlinks resolved (the canonical resolution already built for C4, §2.7.1), repository identifiers, `host:port`, record ids; a resource that cannot be canonicalized contends with everything in its capability class.
 2. **Locks** for `write` and `irreversible` calls only; contention is containment for hierarchical resources, equality otherwise; released on completion, park, abort or TTL.
 3. **`blocked`**, a sub-state of `running`, not a park: no queue item, no notification; re-acquisition on release with bounded exponential backoff and jitter.
 4. **Deadlock** (a cycle in the wait-for graph) parks `resource_deadlock`; blocked time threatening `ttl` parks `resource_starved`.
+5. **Concurrent tasks in JUNO's own loop** (D-305): the runner runs several admitted tasks at once, at most 4 by default (configurable, a constant never derived); admission refuses a task beyond the limit, journalled. One task never starts, steers or reads another (no delegation between tasks).
 
 **Tests:**
 - §3.3: two tasks with grants on `/repo/src` and `/repo` writing the same file never run their writes concurrently (a lock keyed on selectors would let them); `read` never locks.
@@ -194,6 +199,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 - §3.3, D-292: a two-task cycle parks `resource_deadlock` for one task; a task that has waited longer than its TTL has left parks `resource_starved`, and one that has not does not.
 - D-289: a hook call and a gateway call contending for a resource an own-loop task holds are denied at once with their reason (the hook's `deny`, the gateway's error), never held, and journalled.
 - §6.4: a task that reaches its TTL releases every lock it held.
+- D-305: up to the limit (default 4) own-loop tasks run at once; admission refuses the next one beyond it, journalled, and admits it once one has ended; no task can start, steer or read another.
 - §6.3: a resumed task re-acquires its locks; failure is `blocked`, not a park.
 
 **Done when:** the tests above are green; STATE.md says when work waits for other work, and that it never interrupts the operator for it.
@@ -203,13 +209,13 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ### Increment 7 — Estate budgets
 
-**Implements:** §9 (the estate row: daily currency and tokens), §9.1 (serial, metered recovery; `estate_deferred` in a status view, not the queue), §5.4 check 6 ("within remaining estate budget"), §6.2 (`estate_budget_exceeded`). §18 names estate budgets among Slice 2's parts; the director confirmed it (S2-15, D-290). **Blocked by:** nothing. Applies S2-15 (D-290).
+**Implements:** §9 (the estate row: daily currency and tokens), §9.1 (serial, metered recovery; `estate_deferred` in a status view, not the queue), §5.4 check 6 ("within remaining estate budget"), §6.2 (`estate_budget_exceeded`). §18 names estate budgets among Slice 2's parts; the director confirmed it (S2-15, D-290). **Blocked by:** nothing. Applies S2-15 (D-290), with the concurrent own-loop tasks Increment 6 builds (D-305).
 
 **Builds:** a daily estate ledger of currency and tokens across all tasks, from the journal's cost fields; exhaustion parks every running autonomous task `estate_budget_exceeded` and makes gated tasks surface it at their next approval; recovery one task at a time in §12's order, halting at the configured fraction (default 50%), the rest `estate_deferred`, resumed without an interruption.
 
 **Tests:**
 - §9: token runaway on a zero-cost provider exhausts the token axis though currency is untouched.
-- §9: exhaustion parks every autonomous task; a gated task is not parked and its next approval names the condition.
+- §9, D-305: exhaustion parks every running autonomous task (several running at once); a gated task is not parked and its next approval names the condition.
 - §9.1: recovery resumes one at a time, re-evaluating before each, and stops at 50% committed; the rest are `estate_deferred`, in the status view and never in the queue, and send no notification.
 - §5.4 check 6, D-290: a task whose budget exceeds the remaining estate is refused at admission.
 
@@ -254,7 +260,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ## 5. Acceptance for Slice 2 (in the shape of §18)
 
-1. **The interruption ceiling.** A simulated day of 40 parks across own-loop tasks and a hook session, with three irreversible ones, reaches the operator (counted at the fake Telegram server and the console's notifier together) as at most the configured interruptions (default 5): one digest of at most the maximum batch size (default 10, D-295) of non-irreversible parks, naming how many still wait; each irreversible park individually, within the budget; nothing for an empty queue, nothing for a blocked task. Every park is either presented once or still in the queue, visible at the console, at the end of the day; none is lost. *Under D-280 (S2-5), one of the five is reserved for the digest, always sent when the queue is not empty; once four other messages are sent, every further item waits in the queue, visible at the console, and an item whose task reaches its TTL fails. The test asserts exactly that.*
+1. **The interruption ceiling.** A simulated day of 40 parks across own-loop tasks and a hook session (whose parks are informational items, only in the digest, D-306), with three irreversible ones, reaches the operator (counted at the fake Telegram server and the console's notifier together) as at most the configured interruptions (default 5): one digest of at most the maximum batch size (default 10, D-295) of non-irreversible parks, naming how many still wait; each irreversible park individually, within the budget; nothing for an empty queue, nothing for a blocked task. Every park is either presented once or still in the queue, visible at the console, at the end of the day; none is lost. *Under D-280 (S2-5), one of the five is reserved for the digest, always sent when the queue is not empty; once four other messages are sent, every further item waits in the queue, visible at the console, and an item whose task reaches its TTL fails. The test asserts exactly that.*
 2. **No surface approves what the operator cannot evaluate.** For `integrity_floor`, `adapter_quarantined` and `steer_routing_violation`, no surface shows an override control, and an Override sent through every surface's input (console and Telegram, including a forged button token) is refused by the boundary and journalled; the task stays parked. An untrusted `scope_violation` offers a grant, never an Override.
 3. **A surface's floor and sensitivity are the steer's.** A console surface reads a trajectory holding a tool result: its floor is `untrusted`; a `redirect` composed there is refused; a `narrow_authority` from it is applied and journalled as a distinct attributed entry. A surface that read a `secret` entry sends a steer to a task whose provider is not permitted `secret`: it parks `steer_routing_violation`, unapplied. A new console surface starts at `operator` / `public`; the phone surface starts at `untrusted` and composes nothing (D-296).
 4. **Telegram is untrusted input.** Random updates to the relay — free text with instructions in it, forged, replayed or expired button tokens, another chat or user, oversized fields — never reach an `instruction` field, never change a grant, never apply a steer that needs `operator` integrity, and never clear a queue item: the only answers the phone has are "keep parked" (changes nothing) and "decline" (fails that one task, D-287), neither of which is a `queue.clear` (D-294); each other update is journalled as refused.
@@ -308,5 +314,5 @@ Each is something Slice 2 needs that the specification does not decide. For each
 
 - **Telegram's API can change** (two releases in November 2026). Increment 5 re-reads the reference and records its version; the fake server is written from it, and a difference found later is a recorded change, not a silent one.
 - **The interruption ceiling may starve urgent items** under S2-5(a) (D-280); the acceptance test asserts D-280's ruling, and STATE.md will say plainly what the operator may miss.
-- **Concurrency is new to JUNO's own loop** (Slice 1 ran one task). Increment 6 is the first with two running tasks; its tests run on a fake clock and a real file system, and a flaky test there is a defect, not a timing tolerance to widen.
+- **Concurrency is new to JUNO's own loop** (Slice 1 ran one task; D-305 allows at most 4 at once by default). Increment 6 is the first with two running tasks; its tests run on a fake clock and a real file system, and a flaky test there is a defect, not a timing tolerance to widen.
 - **Every new input path is an injection path.** Each increment's review checks that nothing from a surface reaches an instruction field (invariant 4), and Increment 5's property test covers Telegram.

@@ -1,26 +1,20 @@
 # STATE
 
 ## Current increment
-**STOP (D-275, D-303): the Slice 2 plan's PR used its five review rounds and round 5 still said DO NOT MERGE.** Draft PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75) (supersedes #74) is left a draft, not merged. Branch `claude/busy-edison-uuvxw8`. Main is unchanged at 204f8d4. Spec v0.6.1. No Slice 2 code is merged.
+**The Slice 2 plan, PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75), review rounds 6 to 8 (D-307).** The director ruled on round 5's two findings (D-305, D-306); D-303's STOP is lifted. Branch `claude/busy-edison-uuvxw8`. Main at 204f8d4. Spec v0.6.1. No objection open.
 
-### Round 5's finding, in one plain paragraph
-Two things in the plan are still undecided, and the first one is yours to decide. **(A) Estate budgets need several tasks running at once.** Spec §9 parks "all running autonomous tasks" when the daily estate budget runs out, and §9.1 recovers them one at a time. But your scope ruling (D-275, and CLAUDE.md rule 9) allows concurrent tasks only as far as resource locking's tests need them (Increment 6), and Slice 1's runner still runs one task at a time (D-063). So Increment 7 cannot be built or tested as the plan writes it. An autopilot ruling may not widen your ruling. **(B) What a Claude Code (hook) or gateway park becomes in the decision queue.** In those modes a park denies the call at once (§4.3, D-202), so nothing stays parked. The plan counts such parks in the queue and the digest, but it never says what queue item they make or what decision it waits for. It also never says what an Override does for a call that was already denied, or whether a phone "decline" would fail the operator's whole Claude Code session.
+### The director's rulings of round 5 (operator ruling, Slice 2 plan)
+- **D-304** Increment 1's draft is safe on the second branch `claude/busy-edison-uuvxw8-inc1` (7bc0313); its PR waits until the plan merges.
+- **D-305 (finding A)** Concurrent tasks in JUNO's own loop are in Slice 2, in use as well as in tests (resource locking, estate budgets): at most 4 at once by default, configurable; admission refuses beyond it. Delegation between tasks stays out. D-275 and CLAUDE.md rule 9 amended.
+- **D-306 (finding B)** A hook or gateway park (the call already denied) makes an informational queue item: never presented on its own, no interruption of its own, only in the daily digest; its remedy is a grant, never an Override, with no override control anywhere; from the phone, "decline" ends that session's admission. Each rule tested.
+- **D-307** Review rounds 6 to 8 authorised; on MERGE, the gate, then Increment 1 onward.
 
-### Your decision, recommended first
-1. **On (A):** allow concurrent own-loop tasks for estate budgets too (Increment 7's tests), still nowhere else. Or move estate budgets out of Slice 2 (S2-15 option b).
-2. **On (B), rule it yourself or let me rule it restrictively:** a hook or gateway park makes a queue item that only informs (it shows the denied call; its remedy is a grant, §4.3); an Override is never offered for it, since there is no call left to resume; a phone "decline" of it ends that session's admission, so every later call of it is denied (or: is not offered).
-3. **Then authorise further review rounds on PR #75** (or a fresh count), so the plan can merge through the gate.
+### Progress
+- Done: D-304 to D-307 recorded; the plan, CLAUDE.md rule 9 and D-275 amended; the plan's test passes (6).
+- **Left, in order:** review round 6 on PR #75; the gate; then Increment 1 (rebase the second branch onto the new main, its PR).
 
-### What else this session did
-- **Every ruling of yours is recorded** (D-275 to D-293), and the plan is marked ruled (§6), each increment's "Blocked by" cleared. Review rounds 1 to 4 each found gaps, all fixed with restrictive autopilot rulings (D-294 to D-302). Two repeats (the digest's size; rulings no test asserted) were closed by their class with a test that reads the plan (`test/evidence/slice-2-plan.test.ts`), as your ruling says, not treated as a STOP.
-- **CI on the plan's head 7d74ed6:** run 46350174297, in progress when this was written.
-- **Increment 1 (surfaces, the read interface, the console) is drafted but not pushed and not reviewed.** It is on a local branch, `inc1-local` (commit 7e7ddb1), in this session's container only. This session may push only `claude/busy-edison-uuvxw8`, and pushing it there would put Increment 1 into the plan's PR. **If the container is reclaimed, the draft is lost.** It holds:
-  - the Surface contract;
-  - the read interface (`packages/enforcement/src/journal-read.ts`);
-  - the console's control socket with its challenge (`packages/mediated/src/console-service.ts`);
-  - `juno console`, and `juno hook serve --console`;
-  - tests: 13 for surfaces and reads, 9 for the socket and the console, 5 for the contracts, and 1 end to end through `juno hook serve`.
-  Known left: the network-guard test (`packages/runner/test/groq.test.ts`, "leaves the Groq adapter as the only network code") must list the console's socket file as it lists the hook's (D-144); `make verify` has not been run on it.
+### Before this: the STOP (D-303)
+PR #75's first five rounds were used; round 5 found (A) estate budgets need concurrent tasks, which D-275 did not allow, and (B) the plan did not say what a hook or gateway park becomes in the queue. Both are now ruled (above).
 
 ### The rulings, one line each (operator ruling, Slice 2 plan)
 - **D-275** Slice 2 authorised; rule 9 no longer covers the plan's items (Steer, Override, decision queue, resource locking, estate budgets, Surface contract, approval interface, console, Telegram relay, C2); every other item of rule 9 stays out. Up to 5 review rounds per PR; Telegram tests use only the fake server.
