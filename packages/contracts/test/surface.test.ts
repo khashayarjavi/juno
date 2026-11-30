@@ -33,6 +33,7 @@ describe("§3.4.1, D-299: the read interface is not a Capability and cannot appe
   // its runner-only socket, ever makes one (no registry, adapter, boundary or runner code does)
   it("is constructed only by the console's service", () => {
     const makers: string[] = [];
+    const rawReaders: string[] = [];
     for (const pkg of readdirSync(join(ROOT, "packages"))) {
       let files: string[];
       try {
@@ -43,9 +44,12 @@ describe("§3.4.1, D-299: the read interface is not a Capability and cannot appe
       for (const file of files) {
         const text = readFileSync(file, "utf8");
         if (/new (JournalRead|Surfaces)\(/.test(text)) makers.push(relative(ROOT, file));
+        if (/\.(journalRecords|verifiedRecord)\(/.test(text)) rawReaders.push(relative(ROOT, file));
       }
     }
     expect(makers.sort()).toEqual(["packages/mediated/src/console-service.ts"]);
+    // The layer's two raw reads exist for the read interface alone: nothing else calls them.
+    expect(rawReaders.sort()).toEqual(["packages/enforcement/src/journal-read.ts"]);
   });
 });
 

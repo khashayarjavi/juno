@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import { type SessionLayer, surfaceRecordId } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
-import { ConsoleService, connectConsole } from "../src/console-service.js";
+import { ConsoleService, connectConsole, readChallenge } from "../src/console-service.js";
 import { parseCommand, renderAnswer, runConsoleCli, surfaceLine } from "../src/console-cli.js";
 
 /**
@@ -111,6 +111,38 @@ describe("D-276, D-300: the console's control socket", () => {
     expect(JSON.parse(lines.at(-1) ?? "{}")).toMatchObject({ refused: expect.any(String) });
     expect(lines.join("\n")).not.toContain("IGNORE PREVIOUS");
     expect(service.surfaces.list()).toEqual([]);
+    expect(challengeFiles()).toEqual([]);
+  });
+
+  // proves D-276: the socket's folder must be writable by its owner alone; a folder others can write is refused
+  it("refuses to listen in a folder others can write", async () => {
+    await service.close();
+    for (const mode of [0o770, 0o777]) {
+      chmodSync(sockets, mode);
+      await expect(new ConsoleService(layer).listen(socketPath)).rejects.toThrow(/writ/);
+    }
+    chmodSync(sockets, 0o700);
+    service = new ConsoleService(layer, { challengeTimeoutMs: 300 });
+    await service.listen(socketPath);
+  });
+
+  // proves D-300: the console reads only a challenge file beside the socket it connected to, its own, 0600, holding 64
+  // hex digits, so a socket someone else serves cannot make it read and send back another file
+  it("never reads a file that is not a challenge beside its socket", () => {
+    const secretFile = join(dir, "secret.txt");
+    writeFileSync(secretFile, "a".repeat(64), { mode: 0o600 });
+    expect(() => readChallenge(socketPath, secretFile)).toThrow(/not a console challenge/);
+    expect(() => readChallenge(socketPath, "/etc/passwd")).toThrow(/not a console challenge/);
+    const looseName = join(sockets, `.juno-console-challenge-${"b".repeat(32)}`);
+    writeFileSync(looseName, "c".repeat(64), { mode: 0o644 });
+    chmodSync(looseName, 0o644);
+    expect(() => readChallenge(socketPath, looseName)).toThrow(/0600/);
+    const wrongContent = join(sockets, `.juno-console-challenge-${"d".repeat(32)}`);
+    writeFileSync(wrongContent, "x".repeat(64), { mode: 0o600 });
+    expect(() => readChallenge(socketPath, wrongContent)).toThrow(/does not hold a challenge/);
+    const good = join(sockets, `.juno-console-challenge-${"e".repeat(32)}`);
+    writeFileSync(good, "f".repeat(64), { mode: 0o600 });
+    expect(readChallenge(socketPath, good)).toBe("f".repeat(64));
   });
 
   // proves D-300: no answer in time opens nothing, and the file is removed
@@ -129,6 +161,15 @@ describe("D-278, §7.5: the console surface", () => {
     const id = session.surface.id;
     session.close();
     await waitFor(() => service.surfaces.get(id) === null);
+    expect(surfaceNotes(id).at(-1)).toEqual({ type: "surface_closed", end: "closed" });
+  });
+
+  // proves D-278: a close asked for on the connection closes the surface, journalled, and ends the connection cleanly
+  it("closes on a close request, with one closing answer", async () => {
+    const lines = await raw((path) => [JSON.stringify({ answer: readFileSync(path, "utf8") }), JSON.stringify({ close: true })]);
+    const closing = lines.slice(2).map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(closing).toEqual([expect.objectContaining({ closed: true })]);
+    const id = (JSON.parse(lines[1] ?? "{}") as { surface: { id: string } }).surface.id;
     expect(surfaceNotes(id).at(-1)).toEqual({ type: "surface_closed", end: "closed" });
   });
 

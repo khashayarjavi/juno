@@ -7,7 +7,7 @@
 - **A surface** is one place you read JUNO's journal from. In Slice 2 that is one `juno console` window (and, from Increment 5, your phone). Each surface carries two levels you can always see:
   - its **floor**: how far what you type there may be trusted. It starts at `operator` (fully yours) and only ever falls.
   - its **`sensitivity_max`**: the most sensitive thing it has shown you. It starts at `public` and only ever rises.
-- **When the floor falls:** the moment the console shows you an entry's content (`show <record>`), the floor falls to the least trusted entry on that screen. One tool result (a file Claude read, a web page) makes it `untrusted`; a model's own words make it `derived`. It never comes back up. Only a new console window starts again at `operator`.
+- **When the floor falls:** the moment the console shows you an entry's content (`show <record>`), the floor falls to the least trusted entry on that screen. One tool result (a file Claude read, a web page) makes it `untrusted`; a model's own words in JUNO's own loop make it `derived`. Anything shown from a Claude Code or gateway session makes it `untrusted`, since Claude or a server wrote it (D-315). It never comes back up. Only a new console window starts again at `operator`.
 - **What does not lower it:** `tasks` and `parks` show only JUNO's own words (ids, modes, states, counts, the fixed park reasons), never what Claude or a tool wrote, so they change nothing (D-298).
 - **Every change is journalled first**, in the surface's own record, before the screen shows anything (D-301).
 - **A surface ends** when you quit the console, when the service stops, or 24 hours after it opened, whichever comes first (D-278). Its right to read ends with it.
@@ -17,14 +17,16 @@
 
 ### Progress
 - Built, with tests: the Surface contract; the read interface; the console's socket with its challenge; `juno console`; `juno hook serve --console`. **`make verify: GREEN` on 36651e2** (the same code before the rebase; 1,642 unit, 160 container tests).
-- **Left, in order:** `make verify` on this branch's head; the PR; review rounds (up to 5); the gate; then Increment 2.
+- **PR [khashayarjavi/juno#76](https://github.com/khashayarjavi/juno/pull/76)** (draft). `make verify: GREEN` on 94e658e (1,644 unit, 160 container); CI run 46500354158 green there.
+- **Review round 1** (94e658e): DO NOT MERGE. A model-written, parked command from a Claude Code session showed on the console while the floor read `derived`, not `untrusted`: hook and gateway notes are journalled at `derived`. Fixed restrictively: the console counts any content of a hook, gateway or unadmitted record as `untrusted` (D-315). Also: the missing tests for an unsafe socket folder and the challenge file's removal, a test that nothing is shown when the journal write fails, and the console client now reads only a real challenge file.
+- **Left, in order:** `make verify` on the new head; review round 2; the gate; then Increment 2.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75) (the Slice 2 build plan, ruled; supersedes #74): merged** as `0e1dac572593d4cfca4d0fe9921da0d9596f22b6`, pinned to head `0097f6a19ad4fa6b73dd341a9dbf894cc11543d3`.
   - **Reviewer:** rounds 1 to 9 DO NOT MERGE, each finding fixed (rounds 5 and 8 stopped for your rulings, D-303, D-310); **round 10 MERGE** on 0097f6a, all six checks PASS.
   - **Round 10's notes, not blocking (left for the increments that build them):** whether Telegram's reply to a button press counts as a message (Increment 5 reads the API; D-280's "every message counts" applies); D-306's own words "only in the daily digest" are read through D-308; "no park is lost" rests on the console's park view (D-298).
   - **CI on 0097f6a:** run 46498661546: `verify`, `verify-rootless`, `verify-rootless-operator` green.
-  - **CI on main for 0e1dac5:** being read (recorded on the next commit).
+  - **CI on main for 0e1dac5:** run 46500192636: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
   - PR #74 is left open and untouched; #75 carried its commits.
   - **Your upgrade steps:** none. The plan changes no code JUNO runs.
 

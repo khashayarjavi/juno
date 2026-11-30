@@ -1,6 +1,6 @@
 import { chmodSync, closeSync, constants, fchmodSync, fstatSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { type Server, type Socket, connect, createServer } from "node:net";
 import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
@@ -184,9 +184,11 @@ export class ConsoleService {
           socket.write(`${JSON.stringify({ surface })}\n`);
           continue;
         }
-        socket.write(`${JSON.stringify(this.#answer(surfaceId, line))}\n`);
+        const answer = this.#answer(surfaceId, line);
+        // A close (asked for, or the surface's life over) has already sent its closing line and ended the connection.
+        if (!socket.writableEnded) socket.write(`${JSON.stringify(answer)}\n`);
         if (this.#surfaces.get(surfaceId) === null) {
-          socket.end();
+          if (!socket.writableEnded) socket.end();
           return;
         }
       }
@@ -241,6 +243,25 @@ function answers(line: string, expected: Buffer): boolean {
 
 
 /**
+ * The console reads only a file that is a challenge (D-300): beside the socket it connected to, named with the challenge
+ * prefix, a regular file of this user's own, mode 0600, holding exactly 64 hex digits. A socket someone else serves can
+ * therefore never make the console read and send back any other file.
+ */
+export function readChallenge(socketPath: string, challenge: string): string {
+  if (dirname(challenge) !== dirname(socketPath) || !basename(challenge).startsWith(CHALLENGE_PREFIX) || !/^[0-9a-f]{32}$/.test(basename(challenge).slice(CHALLENGE_PREFIX.length))) throw new Error("the service named a file that is not a console challenge beside its socket, so the console read nothing (D-300)");
+  const fd = openSync(challenge, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const facts = fstatSync(fd);
+    if (!facts.isFile() || facts.uid !== (process.getuid?.() ?? -1) || (facts.mode & 0o777) !== 0o600 || facts.size !== 64) throw new Error("the challenge is not a 0600 file of this user's own holding a challenge, so the console read nothing (D-300)");
+    const text = readFileSync(fd, "utf8");
+    if (!/^[0-9a-f]{64}$/.test(text)) throw new Error("the challenge file does not hold a challenge, so the console sent nothing (D-300)");
+    return text;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
  * The console's side of the socket: connects, answers the challenge by reading the file it names (which only the
  * runner's own uid can read), and answers the open surface and a function that sends one request and resolves with its
  * answer. Used by `juno console`.
@@ -276,12 +297,7 @@ export function connectConsole(socketPath: string): Promise<{ readonly surface: 
         if (!opened && typeof message["challenge"] === "string") {
           let answer: string;
           try {
-            const fd = openSync(message["challenge"], constants.O_RDONLY | constants.O_NOFOLLOW);
-            try {
-              answer = readFileSync(fd, "utf8").trim();
-            } finally {
-              closeSync(fd);
-            }
+            answer = readChallenge(socketPath, message["challenge"]);
           } catch (error: unknown) {
             socket.destroy(new Error(`the console could not read the service's challenge: ${error instanceof Error ? error.message : String(error)}`));
             return;

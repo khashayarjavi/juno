@@ -279,8 +279,11 @@ export class JournalRead {
     if (entries === null) throw new SurfaceError("the journal holds no record of that id that verifies now, so nothing of it is shown");
     const shown = entries.slice(from, from + limit);
     if (shown.length === 0) return { surface: this.#reader(surfaceId), entries: [], total: entries.length };
-    // §1.2's join over every entry shown: the highest sensitivity, the lowest integrity.
-    const [first, ...rest] = shown.map(({ entry }) => entry.data_class);
+    // §1.2's join over every entry shown: the highest sensitivity, the lowest integrity. In every record JUNO cannot
+    // show to be its own loop's (hook, gateway, or no readable admission), any content shown is untrusted whatever class
+    // its entry was journalled at: those notes carry values the model or an upstream server wrote (§2.6, D-315).
+    const ownLoop = replaySession(entries).mode === "own_loop";
+    const [first, ...rest] = shown.map(({ entry }): DataClass => (ownLoop ? entry.data_class : { sensitivity: entry.data_class.sensitivity, integrity: "untrusted" }));
     const read = join([first as DataClass, ...rest]);
     // Journalled and held before anything is returned (§7.5, D-301).
     const surface = this.#surfaces.read(surfaceId, read, { record, from: shown[0]?.entry.seq ?? from, to: shown[shown.length - 1]?.entry.seq ?? from });
