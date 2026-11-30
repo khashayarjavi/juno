@@ -12,7 +12,8 @@
 ### Progress
 - Done: D-304 to D-307 recorded; the plan, CLAUDE.md rule 9 and D-275 amended; the plan's test passes (6).
 - **Round 6** (d3656ef): DO NOT MERGE. D-306's text promised each hook or gateway item a place in the next digest, against D-295's maximum (a repeat of D-295's mechanism, closed by its class: the plan's test now fails on any line promising an item gets into a digest; not a STOP, D-307); irreversible hook parks, the phone's buttons and when an item leaves the queue were unruled. All ruled restrictively (D-308).
-- **Left, in order:** review round 7 on PR #75; the gate; then Increment 1 (rebase the second branch onto the new main, its PR).
+- **Round 7** (65df1bd): DO NOT MERGE. An informational item would leave the queue as soon as its digest was sent, which killed its phone "decline" button. A new mechanism within round 6's class, fixed restrictively and covered by the plan's test; also: when a counted item leaves, no escalation for informational items, and D-302's reason read with D-306 (D-309).
+- **Left, in order:** review round 8 on PR #75 (the last authorised, D-307); the gate; then Increment 1 (the second branch, `make verify` running there; rebase onto the new main, its PR).
 
 ### Before this: the STOP (D-303)
 PR #75's first five rounds were used; round 5 found (A) estate budgets need concurrent tasks, which D-275 did not allow, and (B) the plan did not say what a hook or gateway park becomes in the queue. Both are now ruled (above).

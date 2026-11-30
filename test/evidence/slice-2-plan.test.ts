@@ -81,6 +81,16 @@ describe("the Slice 2 plan says what the rulings decided", () => {
     }
   });
 
+  // proves D-309 (review round 7 of PR #75, the class "an item leaves the queue while an answer to it is still
+  // allowed", closed structurally): every line that says when an item leaves the queue names the token rule (D-297)
+  // and D-309, so no exit rule can again end an item whose button is still valid
+  it("ties every rule for an item leaving the queue to its tokens", () => {
+    const exits = plan.split("\n").filter((line) => /\bleaves? the queue\b|\bleft the queue\b/i.test(line) && /D-30[68]/.test(line));
+    expect(exits.length).toBeGreaterThan(1);
+    for (const line of exits) expect(line).toMatch(/D-297/);
+    for (const line of exits) expect(line).toMatch(/D-309/);
+  });
+
   // proves CLAUDE.md rule 10: every D-number the plan cites is recorded
   it("cites only D-numbers DECISIONS.md records", () => {
     const cited = new Set(plan.match(/D-\d{3}/g) ?? []);
