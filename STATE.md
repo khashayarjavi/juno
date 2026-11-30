@@ -11,7 +11,8 @@
 
 ### Progress
 - Done: D-304 to D-307 recorded; the plan, CLAUDE.md rule 9 and D-275 amended; the plan's test passes (6).
-- **Left, in order:** review round 6 on PR #75; the gate; then Increment 1 (rebase the second branch onto the new main, its PR).
+- **Round 6** (d3656ef): DO NOT MERGE. D-306's text promised each hook or gateway item a place in the next digest, against D-295's maximum (a repeat of D-295's mechanism, closed by its class: the plan's test now fails on any line promising an item gets into a digest; not a STOP, D-307); irreversible hook parks, the phone's buttons and when an item leaves the queue were unruled. All ruled restrictively (D-308).
+- **Left, in order:** review round 7 on PR #75; the gate; then Increment 1 (rebase the second branch onto the new main, its PR).
 
 ### Before this: the STOP (D-303)
 PR #75's first five rounds were used; round 5 found (A) estate budgets need concurrent tasks, which D-275 did not allow, and (B) the plan did not say what a hook or gateway park becomes in the queue. Both are now ruled (above).
@@ -48,10 +49,6 @@ PR #75's first five rounds were used; round 5 found (A) estate budgets need conc
 - **Round 2** (229a338): DO NOT MERGE. The digest had no maximum size and was assumed to hold every park of the day; the phone surface's kind and starting floor were not recorded. Both ruled restrictively and fixed (D-295: the digest holds at most 10, the rest waits at the console; D-296: the phone is kind `phone`, created at `untrusted`, composes nothing).
 - **Round 3** (280eb3a): DO NOT MERGE. Increment 5 still said "in one digest": a repeat of round 2's mechanism (D-295's fix), closed by its class with a test that reads the plan (`test/evidence/slice-2-plan.test.ts`), not a STOP (D-275). Also: tests that needed a later increment moved to the increment that builds what they need; D-276 to D-278 given tests; the day, the phone token's life and §8.4's notification ruled (D-297).
 - **Round 4** (456ab11): DO NOT MERGE. Rulings an increment applies still had no test there (round 3's class, fixed then only for D-276 to D-278); Increment 1's socket challenge was recorded nowhere. The class closed by a test that fails on any applied ruling no test of its increment names; a test added for each; the challenge recorded (D-300, with D-298, D-299, D-301); when the digest is sent, a resent message and a phone decline ruled (D-302). Round 5 is this PR's last (D-275).
-
-### Progress
-- Done: the rulings recorded (DECISIONS.md), the plan marked ruled with every "Blocked by" cleared, CLAUDE.md rule 9 points to D-275.
-- **Left, in order:** the plan's PR (supersedes #74) through the gate; then Slice 2 Increment 1 (surfaces and the journal read interface), and onward in order.
 
 ## Merged in the session before
 - **PR [khashayarjavi/juno#73](https://github.com/khashayarjavi/juno/pull/73) (1.5-field-2; supersedes #72): merged** as `204f8d4a12298cc3cbb613eeef1d3719bbf31728`, pinned to head `c0828d4c323cc2f9bba5315d1ac7ddc7dfba0675`.

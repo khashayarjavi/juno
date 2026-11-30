@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * The Slice 2 plan against the director's rulings (DECISIONS.md D-275 to D-297), proven on the plan's own text.
+ * The Slice 2 plan against the director's rulings and the autopilot's (DECISIONS.md D-275 to D-308), proven on the plan's own text.
  *
  * Review round 3 of PR #75 found a digest statement that D-295 had already corrected elsewhere in the plan (the same
  * mechanism as round 2's). The class is closed here, structurally: every statement of the plan's increments, method and
@@ -36,10 +36,13 @@ describe("the Slice 2 plan says what the rulings decided", () => {
     expect(uncited).toEqual([]);
   });
 
-  // proves D-295: the plan never says the day's parks go out in one digest
-  it("never promises one digest for the day's parks", () => {
-    expect(plan).not.toMatch(/in one digest/i);
-    expect(plan).not.toMatch(/one digest,? (?:of|holding) (?:every|all)/i);
+  // proves D-295, D-308 (review rounds 3 and 6 of PR #75, the class "a digest statement that promises an item gets in",
+  // closed structurally): no line promises that items go in one digest, in the next digest, only or always in a digest,
+  // or nowhere else; the digest holds at most its maximum, and everything else waits in the queue, visible at the console
+  it("never promises that an item gets into a digest", () => {
+    const promises = [/in one digest/i, /one digest,? (?:of|holding) (?:every|all)/i, /\bnext (?:daily )?digest\b/i, /\bonly in (?:the |a )?(?:daily )?digest\b/i, /\bappears? in (?:the |a )?(?:daily )?digest\b/i, /digest[^.]*\bnowhere else\b/i, /\balways in (?:the |a )?digest\b/i];
+    const offending = plan.split("\n").filter((line) => promises.some((promise) => promise.test(line)));
+    expect(offending).toEqual([]);
   });
 
   // proves D-276 to D-292: every objection of §6 is marked ruled, with a D-number DECISIONS.md holds
