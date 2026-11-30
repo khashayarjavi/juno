@@ -12,7 +12,7 @@ In round 7 I ruled (D-309) that using either phone button on a Claude Code or ga
 
 ### Increment 1, ready behind the plan
 - On the second branch `claude/busy-edison-uuvxw8-inc1` (D-304), head 36651e2. Its PR is not opened (it waits for the plan).
-- **`make verify` on it:** typecheck, lint and the unit suite passed (1,642 tests, 79 files). The container tests were still running when this was written. The first run had two failures, both fixed in 36651e2: a missing entry in the list of commands JUNO builds for you, and one scan tripped by this session's second checkout.
+- **`make verify: GREEN` on 36651e2** (1,642 unit, 160 container tests). The first run had two failures, both fixed in 36651e2: a missing entry in the list of commands JUNO builds for you, and one scan tripped by this session's second checkout.
 
 ### The director's rulings of round 5 (operator ruling, Slice 2 plan)
 - **D-304** Increment 1's draft is safe on the second branch `claude/busy-edison-uuvxw8-inc1` (7bc0313); its PR waits until the plan merges.
