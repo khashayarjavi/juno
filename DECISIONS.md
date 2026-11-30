@@ -3970,5 +3970,6 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Its own record:**
   - Every item, removal, presentation, digest moment and clearance is journalled before it takes effect, in `juno.queue.<hash>`. The name comes from the journal's folder and its recovery epoch, so it is never shared across journals or across a manual recovery (D-202, D-206).
   - A restarted service rebuilds the queue, and the messages already sent, from that record, so the budget holds across a restart.
+  - A queue that has never seen a park writes nothing, so an idle service adds no record to its journal.
 - **What reaches the operator in Increment 2:** the queue's presentations are journalled and shown by the console's `queue` view. No message leaves the machine until Increment 5 gives the queue the phone as its notifier. `juno hook serve` runs the queue at start and every minute.
 - Reason: §12, §6.4, §4.3; D-277, D-280, D-281, D-295, D-297, D-302, D-306, D-308, D-309, D-311; §0.2 D8.

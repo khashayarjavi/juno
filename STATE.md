@@ -13,7 +13,8 @@
   - `queue.clear` from the console;
   - the console's `queue` view and `clear` command;
   - `juno hook serve` runs the queue every minute.
-- **Left, in order:** `make verify`; the PR; review; the gate; then Increment 3.
+- **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77)** (draft). The first `make verify` (e3e620e) was RED on two journal-report tests: after 18:00, a service's idle queue wrote a record at start, so a fresh journal held one more record. Fixed in the queue (an idle queue writes nothing, D-316); the tests are unchanged.
+- **Left, in order:** `make verify` on the new head; review; the gate; then Increment 3.
 
 ### What Increment 2 does, in plain words
 - **Every park waits in a queue; nothing interrupts you for it on its own.** The queue reads each park from the journal, in every mode.
@@ -37,7 +38,7 @@
     - `help` and an invalid command print no floor line;
     - one parsing test has no section comment.
   - **CI on 13e6dbf:** run 46501947300: `verify`, `verify-rootless`, `verify-rootless-operator` green. **Locally:** `make verify: GREEN` on 13e6dbf (1,649 unit, 160 container).
-  - **CI on main for 6fbf031:** being read (recorded on the next commit).
+  - **CI on main for 6fbf031:** run 46503686667: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
   - **Your upgrade steps:** none needed (D-314). To try the console by hand, start a service with `--console <socket>` and run `juno console --control <socket>`.
   - **What it gives you, in plain words:** the surface rules and the `juno console` behaviour are described under "Increment 1, in plain words" below.
 

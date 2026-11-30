@@ -247,10 +247,11 @@ export class DecisionQueue {
     const day = local.toISOString().slice(0, 10);
     const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
     if (minute < this.#options.digestMinuteOfDay || this.#digestDay === day) return;
-    // This day's digest moment is acted on once, whatever it finds (D-302).
+    // This day's digest moment is acted on once, whatever it finds (D-302). A queue that has never held anything writes
+    // nothing: an idle service adds no record to its journal (D-316).
     this.#digestDay = day;
-    this.#journal({ type: "digest_moment", day });
     const items = this.items();
+    if (this.#seen.size > 0) this.#journal({ type: "digest_moment", day });
     if (items.length === 0) return;
     if (this.#used(now).reserved > 0) return;
     const listable = items.filter((item) => !item.irreversible);
