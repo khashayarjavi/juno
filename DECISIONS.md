@@ -3825,3 +3825,11 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **A message resent after Telegram's 429 answer or a network failure** is the same message: it counts as one interruption, when it is first sent; it is retried at most 3 times within an hour, never faster than the FAQ's one a second; then it is left in the queue, visible at the console.
 - **A phone "decline" is not a steer, so §7.4's `abort` rule does not apply to it:** a steer acts on a running task through its context; a decline acts only on a parked task's one queue item, through a single-use token JUNO issued for exactly that item (D-287, D-294), and its only effect is the one TTL expiry has (§6.4). It never reaches a running task and never carries text. The operator ruled it allowed (D-287); the token, not the phone surface's floor, is its authority.
 - Reason: D-275, D-280, D-287, D-294, D-297; §7.4, §12; the Telegram FAQ (one message a second).
+
+## D-303 — STOP: the Slice 2 plan's PR used its five review rounds (operator ruling D-275)
+- Date: 2026-11-30
+- Status: STOP; for the director
+- Applies to: PR #75 (draft, not merged); STATE.md
+- **Why:** D-275 allows up to 5 review rounds per PR; when they run out, the PR stays a draft, the finding is recorded in one plain paragraph, and the autopilot STOPs. Round 5 (head 7d74ed6) said DO NOT MERGE with two new findings: (A) estate budgets (Increment 7, §9, §9.1) need several autonomous tasks running at once, which D-275 allows only for resource locking's tests, and an autopilot ruling cannot widen an operator ruling; (B) the plan does not say what a hook or gateway park (which denies the call at once, §4.3, D-202) becomes in the decision queue, what an Override does for it, or what a phone "decline" does to a hook session.
+- **Not done:** no Slice 2 increment is started on main. Increment 1 is drafted on a local branch only (STATE.md).
+- Reason: D-275; CLAUDE.md §7 STOP rules.
