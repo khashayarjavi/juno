@@ -15,7 +15,8 @@
 
 ### Progress
 - Done: D-311 to D-313 recorded; the plan made to say D-311 exactly; D-297, D-309 and D-310 marked as replaced where D-311 differs; the plan's test passes (8).
-- **Left, in order:** review round 9 on PR #75; the gate; then Increment 1 (rebase the second branch onto the new main, its PR).
+- **Round 9** (2892645): DO NOT MERGE. D-302 still said a phone "decline" never reaches a running task, but under D-311 a decline used within its hour fails its task even after you resumed it at the console. Settled from D-311's own words (D-312: no new ruling): D-302 marked amended, Increment 5 says it and tests it.
+- **Left, in order:** review round 10 on PR #75 (the last authorised, D-313); the gate; then Increment 1.
 
 ### Increment 1, ready behind the plan
 - On the second branch `claude/busy-edison-uuvxw8-inc1` (D-304), head 36651e2. Its PR is not opened (it waits for the plan).
