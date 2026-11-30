@@ -4,6 +4,7 @@ import {
   type Anchoring,
   type AnchoringConfig,
   DEFAULT_ANCHOR_PIN,
+  DecisionQueue,
   CheckpointStore,
   type ContainerRuntime,
   GrantStore,
@@ -28,7 +29,7 @@ import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "./fi
 import { HookAdmissionService, askAdmission } from "./hook-admission.js";
 import { HookService } from "./hook-service.js";
 import { ConsoleService } from "./console-service.js";
-import { MediatedSessions, PathMap } from "./session.js";
+import { MediatedSessions, PathMap, claudeCodeSideEffects } from "./session.js";
 
 /**
  * `juno hook serve` and `juno hook admit` (build plan Increment 6; operator ruling D-180; DECISIONS.md D-196).
@@ -177,7 +178,11 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const hook = new HookService(sessions, { socketMode: 0o660 });
   const admission = new HookAdmissionService(sessions, grants);
   // Slice 2 (D-276, D-300): the console's control socket, the runner's alone; the surfaces it opens read the journal.
-  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer);
+  // Slice 2 Increment 2 (§12, D-316): the decision queue reads this journal's parks; it ticks every minute. Until the
+  // phone (Increment 5), what it presents reaches the operator through the console's queue view and the journal.
+  const sideEffects = claudeCodeSideEffects();
+  const queue = new DecisionQueue(layer, { notifier: { send: () => undefined }, sideEffect: (capability) => sideEffects.get(capability) ?? null });
+  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue });
   try {
     await hook.listen(socket);
     await admission.listen(control);
@@ -188,6 +193,16 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   }
   // §3.4.1 (D-198): every record is anchored at most one interval after it is written, and once more when the service stops.
   layer.startAnchoring();
+  const tick = (): void => {
+    try {
+      queue.tick(layer.now());
+    } catch (error: unknown) {
+      io.err(`juno hook: the decision queue could not take its step: ${displayLine(operatorText(error instanceof Error ? error.message : String(error)))}\n`);
+    }
+  };
+  tick();
+  const queueTimer = setInterval(tick, 60_000);
+  queueTimer.unref();
   // D-243: the lock of a service that was provably no longer running was taken over at this start, and recorded.
   const reclaimed = layer.reclaimedLock;
   if (reclaimed !== null) io.err(`juno hook: the journal's lock was left by a JUNO process that is no longer running (${reclaimed.reason}, process ${String(reclaimed.holder["pid"])}), for example after WSL shut down under it. It was taken over and recorded in the journal (stale_lock_reclaimed), after the journal was checked (D-243).\n`);
@@ -204,6 +219,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (consoleSocket !== undefined) io.out(`juno hook: the console's socket is ${consoleSocket}; open the console with: ${commandText(junoCommand(["console", "--control", consoleSocket]))} (D-276).\n`);
   io.ready?.({ layer });
   await io.stopped();
+  clearInterval(queueTimer);
   // D-278: every console surface closes when the service stops, journalled before the last anchors.
   await Promise.all([hook.close(), admission.close(), consoleService?.close()]);
   const unanchored = await layer.close();

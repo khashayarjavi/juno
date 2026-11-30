@@ -62,6 +62,20 @@ const SESSION_ACTOR = "juno.mediated";
 const DEFINITIONS_DIR = fileURLToPath(new URL("../definitions/claude-code/", import.meta.url));
 
 /**
+ * The side effect each of Claude Code's tool capabilities declares (Slice 2 Increment 2: the decision queue's order and
+ * its count of irreversible items, D-316). A capability not listed here, such as `shell.run`, whose effect depends on
+ * the program, is unknown to the queue, which then counts it as irreversible.
+ */
+export function claudeCodeSideEffects(): ReadonlyMap<string, SideEffect> {
+  const effects = new Map<string, SideEffect>();
+  for (const file of readdirSync(DEFINITIONS_DIR).filter((name) => name.endsWith(".json")).sort()) {
+    const entry = loadRegistryEntry(DEFINITIONS_DIR + file);
+    effects.set(entry.capability.id, entry.capability.side_effect);
+  }
+  return effects;
+}
+
+/**
  * The harness performs every effect, so the adapter's planned invocation is never run: it only shows, for §2.4, that
  * each data value is one discrete element (D-141).
  */

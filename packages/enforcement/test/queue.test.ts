@@ -1,0 +1,309 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SideEffect } from "../../contracts/src/index.js";
+import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { DecisionQueue, type Presentation, type SessionLayer, SurfaceError, Surfaces, queueRecordId } from "../src/index.js";
+import { openTestLayer } from "./layer.js";
+
+/**
+ * Slice 2 Increment 2: the decision queue and the interruption budget (spec §12; D-280, D-281, D-295, D-297, D-302,
+ * D-306, D-308, D-309, D-311, D-316), on a real journal and a fake clock, so a day passes in milliseconds.
+ */
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+/** 2026-12-01 09:00 UTC; the digest is at 18:00 UTC here (offset 0). */
+const T0 = Date.parse("2026-12-01T09:00:00Z");
+const NOTE = { actor: "juno.test" };
+const CLS = { sensitivity: "internal", integrity: "derived" } as const;
+
+const EFFECTS: Readonly<Record<string, SideEffect>> = { "fs.file.write": "write", "cc.read": "read", "x.send": "irreversible" };
+
+let dir: string;
+let now: number;
+let layer: SessionLayer;
+let sent: Presentation[];
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "juno-queue-"));
+  mkdirSync(join(dir, "work"));
+  now = T0;
+  sent = [];
+  layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [join(dir, "work")], clock: () => new Date(now) });
+});
+
+afterEach(() => {
+  layer.releaseLock();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function queue(options: { budget?: number; maxBatch?: number } = {}): DecisionQueue {
+  return new DecisionQueue(layer, { notifier: { send: (p) => sent.push(p) }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, ...options });
+}
+
+/** Admits a record in `mode` with a TTL; answers its id. */
+function admit(id: string, mode: "own_loop" | "hook", ttl = 7 * DAY): string {
+  layer.append(id, "note", { sensitivity: "internal", integrity: "operator" }, { type: "admission", outcome: "admitted", mode, admitted_at: new Date(now).toISOString(), task: { ttl, budget: { turns: 100 } } }, NOTE);
+  return id;
+}
+
+function park(id: string, capability: string, reason = "awaiting_grant"): string {
+  const seq = layer.append(id, "park", CLS, { reason, capability, overridable: true }, NOTE);
+  return `${id}#${String(seq)}`;
+}
+
+function end(id: string): void {
+  layer.append(id, "note", CLS, { type: "state", to: "failed", reason: "ttl_expired" }, NOTE);
+}
+
+/** Ticks the queue every `step` from now for `span`. */
+function run(q: DecisionQueue, span: number, step = 10 * MIN): void {
+  for (const stop = now + span; now <= stop; now += step) q.tick(now);
+}
+
+/** The most messages in any 24 hours, every window ending at a message. */
+function maxInAnyDay(messages: readonly Presentation[]): number {
+  return Math.max(0, ...messages.map((last) => messages.filter((m) => m.at > last.at - DAY && m.at <= last.at).length));
+}
+
+function queueNotes(q: DecisionQueue): Record<string, unknown>[] {
+  return readTrajectory(layer.root, q.record).map((entry) => {
+    const blob = readPayload(layer.root, entry.payload_ref);
+    return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
+  });
+}
+
+describe("§12, D9, D-280, D-295: the interruption ceiling", () => {
+  // proves §12, D9: a day of 40 parks reaches the operator as at most the budget's messages; the digest holds at most 10
+  // items, never an irreversible one, and names how many wait; no park is lost
+  it("sends at most 5 messages for a day of 40 parks", () => {
+    const parks: string[] = [];
+    for (let i = 0; i < 30; i += 1) parks.push(park(admit(`task-w${String(i)}`, "own_loop"), "fs.file.write"));
+    for (let i = 0; i < 3; i += 1) parks.push(park(admit(`task-x${String(i)}`, "own_loop"), "x.send"));
+    for (let i = 0; i < 7; i += 1) parks.push(park(admit(`session-h${String(i)}`, "hook"), "cc.read", "scope_violation"));
+    const q = queue();
+    run(q, DAY);
+    expect(sent.length).toBe(5);
+    expect(maxInAnyDay(sent)).toBeLessThanOrEqual(5);
+    const individual = sent.filter((p) => p.kind === "individual");
+    expect(individual).toHaveLength(3);
+    const digests = sent.filter((p) => p.kind === "digest");
+    expect(digests.length).toBeGreaterThanOrEqual(1);
+    for (const piece of digests) {
+      expect(piece.items.length).toBeLessThanOrEqual(10);
+      expect(piece.items.some((item) => item.id.startsWith("task-x"))).toBe(false);
+      expect(piece.irreversible_count).toBe(3);
+    }
+    expect(digests[0]?.slot).toBe("reserved");
+    expect(digests[0]?.waiting).toBe(40 - 10);
+    // No park is lost: each is still in the queue (D-311: being presented removes nothing).
+    expect(q.items().map((item) => item.id).sort()).toEqual([...parks].sort());
+  });
+
+  // proves §12: a batch larger than the maximum is split; the pieces are counted; a piece the budget cannot hold waits
+  it("splits a batch above the maximum and sends only the pieces the budget holds", () => {
+    for (let i = 0; i < 7; i += 1) park(admit(`task-${String(i)}`, "own_loop"), "fs.file.write");
+    const q = queue({ budget: 2, maxBatch: 3 });
+    now = Date.parse("2026-12-01T18:00:00Z");
+    q.tick(now);
+    expect(sent.map((p) => [p.kind, p.slot, p.items.length])).toEqual([["digest", "reserved", 3], ["digest", "normal", 3]]);
+    expect(sent[1]?.waiting).toBe(1);
+    expect(q.items()).toHaveLength(7);
+  });
+
+  // proves §12, D-302: an empty queue sends nothing, at any time of day
+  it("sends nothing for an empty queue", () => {
+    const q = queue();
+    run(q, 3 * DAY);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("§12, D-295, D-306, D-308, D-309: irreversible and informational items", () => {
+  // proves §12: an irreversible item is never batched; two irreversible own-loop parks are two presentations
+  it("presents each irreversible item with a decision pending on its own", () => {
+    const a = park(admit("task-a", "own_loop"), "x.send");
+    const b = park(admit("task-b", "own_loop"), "x.send");
+    const q = queue();
+    q.tick(now);
+    expect(sent.map((p) => [p.kind, p.items.map((i) => i.id)])).toEqual([["individual", [a]], ["individual", [b]]]);
+  });
+
+  // proves D-306, D-308, D-309: a hook park is informational: never presented on its own, never escalated, only in a
+  // digest piece after every decision item, and an irreversible one only as a count; it stays in the queue (D-311)
+  it("puts a hook park only in a digest, after decision items, and never escalates it", () => {
+    const decision = park(admit("task-a", "own_loop"), "fs.file.write");
+    const info = park(admit("session-h", "hook", 2 * HOUR), "cc.read", "scope_violation");
+    const irreversibleInfo = park(admit("session-i", "hook", 2 * HOUR), "shell.run", "integrity_floor");
+    const q = queue();
+    run(q, 100 * MIN, MIN);
+    // Past the last 10% of the hook sessions' TTL: no escalation, no individual message.
+    expect(sent).toEqual([]);
+    now = Date.parse("2026-12-01T18:00:00Z");
+    // The hook sessions' TTL has passed by now, so add fresh ones.
+    const info2 = park(admit("session-h2", "hook"), "cc.read", "scope_violation");
+    const irr2 = park(admit("session-i2", "hook"), "shell.run", "integrity_floor");
+    q.tick(now);
+    expect(sent).toHaveLength(1);
+    const digest = sent[0];
+    expect(digest?.kind).toBe("digest");
+    expect(digest?.items.map((i) => i.id)).toEqual([decision, info2]);
+    expect(digest?.irreversible_count).toBe(1);
+    expect(q.items().map((i) => i.id)).toEqual(expect.arrayContaining([decision, info2, irr2]));
+    expect(q.items().map((i) => i.id)).not.toContain(info);
+    expect(q.items().map((i) => i.id)).not.toContain(irreversibleInfo);
+  });
+
+  // proves D-295: a queue holding only irreversible items gets a digest that holds their count only
+  it("sends a count-only digest for a queue of irreversible informational items", () => {
+    park(admit("session-a", "hook"), "shell.run", "integrity_floor");
+    park(admit("session-b", "hook"), "shell.run", "integrity_floor");
+    const q = queue();
+    now = Date.parse("2026-12-01T18:05:00Z");
+    q.tick(now);
+    expect(sent).toEqual([expect.objectContaining({ kind: "digest", items: [], irreversible_count: 2, waiting: 2 })]);
+  });
+});
+
+describe("§12, D-311: what enqueues and when an item leaves", () => {
+  // proves §12: only a park enqueues; a task that is not parked creates no item and notifies nothing
+  it("enqueues only parks", () => {
+    const id = admit("task-a", "own_loop");
+    layer.append(id, "note", CLS, { type: "rejection", reason: "x" }, NOTE);
+    const q = queue();
+    run(q, DAY);
+    expect(q.items()).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  // proves §6.4, D-311: an item leaves the queue when its TTL expires, journalled; a task that ends takes its item out
+  it("removes an item at its TTL and when its task ends, and for nothing else", () => {
+    const a = park(admit("task-a", "own_loop", 3 * HOUR), "fs.file.write");
+    const b = park(admit("task-b", "own_loop"), "fs.file.write");
+    const q = queue();
+    q.tick(now);
+    expect(q.items().map((i) => i.id)).toEqual([a, b]);
+    now += 3 * HOUR;
+    q.tick(now);
+    expect(q.items().map((i) => i.id)).toEqual([b]);
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired" });
+    end("task-b");
+    q.tick(now);
+    expect(q.items()).toEqual([]);
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "task_or_session_ended" });
+  });
+
+  // proves D-311: being sent in a digest removes nothing; only a decision at the console does
+  it("keeps an item after it is presented, and removes it when the console decides it", () => {
+    const a = park(admit("task-a", "own_loop"), "fs.file.write");
+    const q = queue();
+    now = Date.parse("2026-12-01T18:00:00Z");
+    q.tick(now);
+    expect(sent).toHaveLength(1);
+    expect(q.items().map((i) => i.id)).toEqual([a]);
+    const surfaces = new Surfaces(layer);
+    const console = surfaces.open("console", "operator", { journal_read: true });
+    expect(q.clear(surfaces, console.id, [a])).toEqual([a]);
+    expect(q.items()).toEqual([]);
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "decided" });
+  });
+});
+
+describe("§12, D-281: escalation", () => {
+  // proves D-281: an item escalates once its task is in the last 10% of its TTL, never sooner, within the budget
+  it("escalates in the last 10% of the TTL, never sooner", () => {
+    const start = now;
+    const a = park(admit("task-a", "own_loop", 100 * MIN), "fs.file.write");
+    const q = queue();
+    now = start + 89 * MIN;
+    q.tick(now);
+    expect(sent).toEqual([]);
+    now = start + 90 * MIN;
+    q.tick(now);
+    expect(sent).toEqual([expect.objectContaining({ kind: "escalation", items: [expect.objectContaining({ id: a })] })]);
+    q.tick(now + MIN);
+    expect(sent).toHaveLength(1);
+  });
+
+  // proves D-280, D-281: an escalation is a message like any other; when the budget is spent it is not sent
+  it("sends no escalation once the budget is spent", () => {
+    const start = now;
+    for (let i = 0; i < 4; i += 1) park(admit(`task-x${String(i)}`, "own_loop"), "x.send");
+    park(admit("task-a", "own_loop", 100 * MIN), "fs.file.write");
+    const q = queue();
+    q.tick(now);
+    expect(sent).toHaveLength(4);
+    now = start + 95 * MIN;
+    q.tick(now);
+    expect(sent.filter((p) => p.kind === "escalation")).toEqual([]);
+  });
+});
+
+describe("D-297, D-302: the rolling day and the digest's moment", () => {
+  // proves D-297: no 24 hours, including those across midnight, hold more than the budget's messages
+  it("holds the budget in every rolling 24 hours", () => {
+    const q = queue();
+    for (let hour = 0; hour < 72; hour += 1) {
+      park(admit(`task-${String(hour)}`, "own_loop"), "x.send");
+      park(admit(`task-w${String(hour)}`, "own_loop"), "fs.file.write");
+      run(q, HOUR - MIN, 15 * MIN);
+    }
+    expect(sent.length).toBeGreaterThan(5);
+    expect(maxInAnyDay(sent)).toBeLessThanOrEqual(5);
+  });
+
+  // proves D-302, D-280: the digest is sent at 18:00, at most once in any 24 hours, and not when the queue is empty
+  it("sends the digest at its time, once a day, never for an empty queue", () => {
+    const q = queue();
+    now = Date.parse("2026-12-01T18:00:00Z");
+    q.tick(now);
+    expect(sent).toEqual([]);
+    now = Date.parse("2026-12-01T19:00:00Z");
+    park(admit("task-a", "own_loop"), "fs.file.write");
+    q.tick(now);
+    expect(sent).toEqual([]);
+    now = Date.parse("2026-12-02T17:59:00Z");
+    q.tick(now);
+    expect(sent).toEqual([]);
+    now = Date.parse("2026-12-02T18:00:00Z");
+    q.tick(now);
+    q.tick(now + 30 * MIN);
+    expect(sent.map((p) => p.kind)).toEqual(["digest"]);
+  });
+});
+
+describe("§12, D-277, D-316: queue.clear is the principal's", () => {
+  // proves §12 Authority: clearing without the principal's console is refused and journalled
+  it("refuses a clearance from the phone, a closed surface or no surface", () => {
+    const a = park(admit("task-a", "own_loop"), "fs.file.write");
+    const q = queue();
+    q.tick(now);
+    const surfaces = new Surfaces(layer);
+    const phone = surfaces.open("phone", "operator", { journal_read: false });
+    const closed = surfaces.open("console", "operator", { journal_read: true });
+    surfaces.close(closed.id, "closed");
+    for (const surface of [phone.id, closed.id, "surface-nobody"]) expect(() => q.clear(surfaces, surface, [a])).toThrow(SurfaceError);
+    expect(q.items().map((i) => i.id)).toEqual([a]);
+    expect(queueNotes(q).filter((n) => n["type"] === "queue_clear_refused")).toHaveLength(3);
+  });
+});
+
+describe("D-316: the queue rebuilds from its own record", () => {
+  // proves D-316: a restarted service keeps its items and the messages already sent, so its budget holds across a restart
+  it("keeps its items and the day's messages across a restart", () => {
+    for (let i = 0; i < 4; i += 1) park(admit(`task-x${String(i)}`, "own_loop"), "x.send");
+    const first = queue();
+    first.tick(now);
+    expect(sent).toHaveLength(4);
+    const second = queue();
+    expect(second.items()).toHaveLength(4);
+    expect(second.sent()).toHaveLength(4);
+    park(admit("task-y", "own_loop"), "x.send");
+    second.tick(now + MIN);
+    expect(sent).toHaveLength(4);
+    expect(queueRecordId(layer)).toBe(first.record);
+  });
+});

@@ -294,3 +294,86 @@ export class JournalRead {
     };
   }
 }
+
+/** One park, as the decision queue sees it in the journal (Slice 2 Increment 2). */
+export type ParkFact = {
+  readonly record: string;
+  readonly seq: number;
+  readonly at: number;
+  /** The §6.2 reason, or null when the entry names none of them. */
+  readonly reason: ParkReason | null;
+  /** The capability of the call this park judged (the record's last capability call before it), or null. */
+  readonly capability: string | null;
+};
+
+/** One task or session record, as the decision queue sees it (Slice 2 Increment 2; D-316). */
+export type QueueSource = {
+  readonly record: string;
+  readonly mode: "hook" | "gateway" | "own_loop" | null;
+  /** The task's TTL in milliseconds and when it runs out, from the admission; null when the admission records none. */
+  readonly ttl_ms: number | null;
+  readonly ttl_end: number | null;
+  /** Its task or session has ended (an end, a stop for good, or a closed state). */
+  readonly ended: boolean;
+  /** Calls counted against its budget as a share of its call budget (0 when unknown), for §12's order. */
+  readonly budget_at_risk: number;
+  readonly parks: readonly ParkFact[];
+  /** The seq of each `resume` entry: an own-loop park resumed after it is decided (D-316). */
+  readonly resumes: readonly number[];
+};
+
+const CLOSED: ReadonlySet<string> = new Set(["verified", "failed", "aborted", "accepted"]);
+
+/**
+ * What the decision queue reads of the journal (Slice 2 Increment 2): every task or session record that verifies, with
+ * its parks. It is here, beside the read interface, because this file alone reads the journal's records raw; like the
+ * read interface it is reached by no capability (§3.4.1).
+ */
+export function queueSources(layer: SessionLayer): QueueSource[] {
+  if (!SessionLayer.genuine(layer)) throw new SurfaceError("the decision queue reads only a session layer the shared start-up check opened (D-194)");
+  const sources: QueueSource[] = [];
+  for (const record of layer.journalRecords()) {
+    if (record.startsWith("juno.")) continue;
+    const entries = layer.verifiedRecord(record);
+    if (entries === null) continue;
+    const replay = replaySession(entries);
+    const admission = replay.admission.kind === "admitted" ? replay.admission.payload : null;
+    const task = admission === null ? undefined : field(admission, "task");
+    const ttl = field(task, "ttl");
+    const ttlMs = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 ? ttl : null;
+    const budget = field(task, "budget");
+    const turns = field(budget, "turns") ?? field(budget, "tool_calls");
+    const parks: ParkFact[] = [];
+    const resumes: number[] = [];
+    let capability: string | null = null;
+    for (const { entry, payload } of entries) {
+      if (entry.kind === "capability_call") {
+        const named = field(payload, "capability");
+        capability = typeof named === "string" ? named : null;
+      }
+      if (entry.kind === "resume") resumes.push(entry.seq);
+      if (entry.kind !== "park") continue;
+      const reason = field(payload, "reason");
+      const named = field(payload, "capability");
+      parks.push({ record, seq: entry.seq, at: Date.parse(entry.timestamp), reason: typeof reason === "string" && REASONS.has(reason) ? (reason as ParkReason) : null, capability: typeof named === "string" ? named : capability });
+    }
+    const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as QueueSource["mode"]) : null;
+    sources.push({
+      record,
+      mode,
+      ttl_ms: ttlMs,
+      ttl_end: ttlMs === null || replay.admitted_at === null ? null : replay.admitted_at + ttlMs,
+      ended: replay.end !== null || replay.stop !== null || (replay.state !== null && CLOSED.has(replay.state)),
+      budget_at_risk: typeof turns === "number" && turns > 0 ? Math.min(1, replay.turns / turns) : 0,
+      parks,
+      resumes,
+    });
+  }
+  return sources;
+}
+
+/** The decision queue's own record, verified, with payloads; empty when it holds nothing yet (D-316). */
+export function queueRecord(layer: SessionLayer, id: string): readonly { readonly payload: unknown; readonly at: number }[] {
+  if (!SessionLayer.genuine(layer)) throw new SurfaceError("the decision queue reads only a session layer the shared start-up check opened (D-194)");
+  return (layer.verifiedRecord(id) ?? []).map(({ entry, payload }) => ({ payload, at: Date.parse(entry.timestamp) }));
+}

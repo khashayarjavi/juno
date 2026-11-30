@@ -3945,3 +3945,30 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - a close request is answered once, with no write after the connection ends.
 - **Tests added:** a parked injected command in a hook record and in a gateway record, and an unadmitted record, each lower the floor to `untrusted`; a read whose surface change cannot be journalled shows nothing (D-301); the console socket is refused in a folder others can write (D-276); the challenge file is removed when a request comes before the answer; the client refuses any file that is not a challenge; a close request gets one closing answer; nothing but the read interface calls the layer's two raw reads.
 - Reason: §2.6, §7.5; D-298, D-300, D-301; §0.2 D8.
+
+## D-316 — The decision queue reads parks from the journal, journals itself in its own record, and is cleared only from the console (autopilot rulings, restrictive; Slice 2 Increment 2)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/queue.ts` (`DecisionQueue`, `queueRecordId`), `packages/enforcement/src/journal-read.ts` (`queueSources`, `queueRecord`), `packages/mediated/src/hook-serve.ts`, `packages/mediated/src/console-service.ts`, `packages/mediated/src/console-cli.ts`, `packages/mediated/src/session.ts` (`claudeCodeSideEffects`)
+- **Where parks come from:** the queue reads every park from the journal (§12 "A park enqueues"): any record's `park` entry enqueues once, so no mode's code needs to know of the queue, and nothing but a park can enqueue. A park whose task had already ended or been resumed when the queue first saw it is recorded as seen and not enqueued. The reading lives beside the read interface (`journal-read.ts`), the one file that reads records raw (Increment 1's test).
+- **What each item is:**
+  - A park in a hook or gateway record is **informational** (D-306). Every other park has a decision pending.
+  - An item is **irreversible** when its call's side effect is `irreversible`, **or when JUNO cannot tell** (no capability named, or one whose effect depends on its program, such as `shell.run`). Restrictive: such an item is never batched.
+  - The side effect comes from the park's own `capability` field, else from the record's last capability call before it.
+  - **Budget at risk** (§12's second key) is the record's calls counted against its call budget, as a share of it.
+- **When an item leaves (D-311):**
+  - **decided at the console** (`clear`, below), or an own-loop park followed by a `resume` entry (the operator resumed it);
+  - its task or session **ended** (an end, a stop for good, or a closed state);
+  - its **TTL expired** (admission time plus the task's `ttl`).
+  - Nothing else removes it.
+- **`queue.clear` (§12 Authority):**
+  - Only an open surface of kind `console` may clear. The console service opens such a surface only for a connection that proved the runner's own uid (D-277, D-300). The phone, a closed surface or none is refused, and the refusal is journalled.
+  - A cleared item leaves the queue and its task stays as it is. Nothing resumes, fails or widens: deciding *what* happens to a parked task is Increment 3's.
+- **The budget and the digest:**
+  - The budget counts every message sent in the 24 hours before now (D-297). The digest's first piece uses the reserved slot; every other message uses the `budget - 1` others (D-280).
+  - The digest's moment is acted on once a local day, at or after the configured time (default 18:00; the service host's time zone), and sends nothing when the queue is empty (D-302). Further pieces go out only while the budget has room (D-295).
+- **Its own record:**
+  - Every item, removal, presentation, digest moment and clearance is journalled before it takes effect, in `juno.queue.<hash>`. The name comes from the journal's folder and its recovery epoch, so it is never shared across journals or across a manual recovery (D-202, D-206).
+  - A restarted service rebuilds the queue, and the messages already sent, from that record, so the budget holds across a restart.
+- **What reaches the operator in Increment 2:** the queue's presentations are journalled and shown by the console's `queue` view. No message leaves the machine until Increment 5 gives the queue the phone as its notifier. `juno hook serve` runs the queue at start and every minute.
+- Reason: §12, §6.4, §4.3; D-277, D-280, D-281, D-295, D-297, D-302, D-306, D-308, D-309, D-311; §0.2 D8.

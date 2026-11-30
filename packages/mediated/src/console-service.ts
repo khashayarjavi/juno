@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { type Server, type Socket, connect, createServer } from "node:net";
 import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
-import { JournalRead, SessionLayer, SurfaceError, Surfaces } from "../../enforcement/src/index.js";
+import { type DecisionQueue, JournalRead, QueueError, SessionLayer, SurfaceError, Surfaces } from "../../enforcement/src/index.js";
 import type { Surface } from "../../contracts/src/index.js";
 
 /**
@@ -40,6 +40,8 @@ const Request = z.union([
   z.strictObject({ view: z.literal("tasks") }),
   z.strictObject({ view: z.literal("parks") }),
   z.strictObject({ view: z.literal("trajectory"), record: z.string().min(1).max(256), from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
+  z.strictObject({ view: z.literal("queue") }),
+  z.strictObject({ clear: z.array(z.string().min(1).max(300)).min(1).max(100) }),
   z.strictObject({ close: z.literal(true) }),
 ]);
 
@@ -76,13 +78,15 @@ export class ConsoleService {
   #path: string | null = null;
   readonly #uid: number;
   readonly #challengeMs: number;
+  readonly #queue: DecisionQueue | null;
 
-  constructor(layer: unknown, options: { readonly uid?: number; readonly challengeTimeoutMs?: number } = {}) {
+  constructor(layer: unknown, options: { readonly uid?: number; readonly challengeTimeoutMs?: number; readonly queue?: DecisionQueue } = {}) {
     // D-194: only on a hook layer the shared start-up check opened.
     this.#layer = SessionLayer.require(layer, "hook");
     this.#surfaces = new Surfaces(this.#layer);
     this.#read = new JournalRead(this.#layer, this.#surfaces);
     this.#uid = options.uid ?? process.getuid?.() ?? -1;
+    this.#queue = options.queue ?? null;
     this.#challengeMs = Math.min(options.challengeTimeoutMs ?? CHALLENGE_TIMEOUT_MS, CHALLENGE_TIMEOUT_MS);
     // D-278: a surface that closes (expired, or the service stopping) ends its connection.
     this.#surfaces.onClose((surface) => {
@@ -220,12 +224,23 @@ export class ConsoleService {
         this.#surfaces.close(surfaceId, "closed");
         return { closed: true, surface };
       }
+      if ("clear" in request) {
+        // §12: queue.clear is the principal's; the queue checks the surface itself (D-277, D-316).
+        if (this.#queue === null) return { surface: this.#surfaces.get(surfaceId), error: "this service holds no decision queue" };
+        return { surface: this.#surfaces.get(surfaceId), cleared: this.#queue.clear(this.#surfaces, surfaceId, request.clear) };
+      }
+      if (request.view === "queue") {
+        if (this.#queue === null) return { surface: this.#surfaces.get(surfaceId), error: "this service holds no decision queue" };
+        // JUNO's own words only (ids, reasons, kinds, times): it changes nothing (D-298).
+        if (this.#surfaces.get(surfaceId)?.journal_read !== true) return { surface: this.#surfaces.get(surfaceId), error: "this surface has no journal_read, so it reads nothing (§3.4.1)" };
+        return { surface: this.#surfaces.get(surfaceId), queue: this.#queue.items(), presentations: this.#queue.sent().slice(-20) };
+      }
       if (request.view === "tasks") return { ...this.#read.tasks(surfaceId) };
       if (request.view === "parks") return { ...this.#read.parks(surfaceId) };
       return { ...this.#read.trajectory(surfaceId, request.record, { ...(request.from === undefined ? {} : { from: request.from }), ...(request.limit === undefined ? {} : { limit: request.limit }) }) };
     } catch (error: unknown) {
       const surface: Surface | null = this.#surfaces.get(surfaceId);
-      return { surface, error: error instanceof SurfaceError ? error.message : `JUNO could not answer: ${error instanceof Error ? error.message : String(error)}` };
+      return { surface, error: error instanceof SurfaceError || error instanceof QueueError ? error.message : `JUNO could not answer: ${error instanceof Error ? error.message : String(error)}` };
     }
   }
 }

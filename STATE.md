@@ -4,8 +4,29 @@
 **Slice 2, Increment 2 — The decision queue and the interruption budget.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 6fbf031 after Increment 1 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).
 
 ### Progress
-- Started. Builds (plan §3, Increment 2): the queue; the interruption budget (5 in any rolling 24 hours, one reserved for the digest); escalation in the last 10% of a TTL; informational items for hook and gateway parks; the daily digest (at most 10 items, 18:00); `queue.clear` held only by a proven console connection.
-- **Left, in order:** build and tests; `make verify`; the PR; review; the gate; then Increment 3.
+- Built, with tests (D-316):
+  - the queue, which reads every park from the journal;
+  - the interruption budget;
+  - escalation;
+  - informational items;
+  - the daily digest;
+  - `queue.clear` from the console;
+  - the console's `queue` view and `clear` command;
+  - `juno hook serve` runs the queue every minute.
+- **Left, in order:** `make verify`; the PR; review; the gate; then Increment 3.
+
+### What Increment 2 does, in plain words
+- **Every park waits in a queue; nothing interrupts you for it on its own.** The queue reads each park from the journal, in every mode.
+- **At most 5 messages reach you in any 24 hours,** one of them kept for the daily digest (D-280, D-297).
+- **What can take a message of its own:**
+  - a parked action that cannot be undone and needs your decision, presented on its own (§12);
+  - an item whose task is in the last 10% of its life (escalation, D-281).
+  Both come only while the budget has room.
+- **The daily digest** goes out at 18:00, only if something waits. It lists at most 10 items, never an irreversible one (only their count), and says how many still wait (D-295, D-302).
+- **A Claude Code or gateway park** (the call was already denied) is information only. It is never sent on its own and never escalates; it appears in a digest after everything that needs a decision (D-306, D-308, D-309).
+- **An item leaves the queue only** when you decide it at the console (`clear`), when its task or session ends, or when its time runs out. Being sent to you removes nothing (D-311).
+- **Only your console can clear the queue** (D-277). The phone, or anything else, is refused and journalled.
+- **Until Increment 5, nothing leaves your machine:** what the queue would send is journalled and shown in `juno console`'s `queue` view.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#76](https://github.com/khashayarjavi/juno/pull/76) (Slice 2 Increment 1: surfaces, the journal read interface and the console): merged** as `6fbf0315c30baf20e007869f7d4a1dfb07282a05`, pinned to head `13e6dbf99c49840b98393acd9a810bbacd3c7963`.
