@@ -13,6 +13,7 @@
 - Done: D-304 to D-307 recorded; the plan, CLAUDE.md rule 9 and D-275 amended; the plan's test passes (6).
 - **Round 6** (d3656ef): DO NOT MERGE. D-306's text promised each hook or gateway item a place in the next digest, against D-295's maximum (a repeat of D-295's mechanism, closed by its class: the plan's test now fails on any line promising an item gets into a digest; not a STOP, D-307); irreversible hook parks, the phone's buttons and when an item leaves the queue were unruled. All ruled restrictively (D-308).
 - **Round 7** (65df1bd): DO NOT MERGE. An informational item would leave the queue as soon as its digest was sent, which killed its phone "decline" button. A new mechanism within round 6's class, fixed restrictively and covered by the plan's test; also: when a counted item leaves, no escalation for informational items, and D-302's reason read with D-306 (D-309).
+- **Before round 8 (own pass):** every place that treated all irreversible parks as having a decision pending, or gave "decline" only its own-loop meaning, made consistent with D-306, D-308 and D-309 (no new ruling); `queue.clear` named as the proven console connection's (D-277, D-300).
 - **Left, in order:** review round 8 on PR #75 (the last authorised, D-307); the gate; then Increment 1 (the second branch, `make verify` running there; rebase onto the new main, its PR).
 
 ### Before this: the STOP (D-303)
