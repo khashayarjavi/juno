@@ -1,6 +1,34 @@
 # STATE
 
 ## Current increment
+**Slice 2, Increment 2 — The decision queue and the interruption budget.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 6fbf031 after Increment 1 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).
+
+### Progress
+- Started. Builds (plan §3, Increment 2): the queue; the interruption budget (5 in any rolling 24 hours, one reserved for the digest); escalation in the last 10% of a TTL; informational items for hook and gateway parks; the daily digest (at most 10 items, 18:00); `queue.clear` held only by a proven console connection.
+- **Left, in order:** build and tests; `make verify`; the PR; review; the gate; then Increment 3.
+
+## Merged this session
+- **PR [khashayarjavi/juno#76](https://github.com/khashayarjavi/juno/pull/76) (Slice 2 Increment 1: surfaces, the journal read interface and the console): merged** as `6fbf0315c30baf20e007869f7d4a1dfb07282a05`, pinned to head `13e6dbf99c49840b98393acd9a810bbacd3c7963`.
+  - **Reviewer:** round 1 DO NOT MERGE (a model-written parked command shown at floor `derived`; fixed, D-315); **round 2 MERGE** on 13e6dbf, all six checks PASS.
+  - **Round 2's notes, not blocking (left as they are):**
+    - the page size of a read (500 entries, 50 by default) is not named in D-298;
+    - own-loop records are counted at their journalled class, which a provider's error text in a `routing_unavailable` park makes `derived` (the console reads only the hook service's journal today, so this cannot be reached yet);
+    - `help` and an invalid command print no floor line;
+    - one parsing test has no section comment.
+  - **CI on 13e6dbf:** run 46501947300: `verify`, `verify-rootless`, `verify-rootless-operator` green. **Locally:** `make verify: GREEN` on 13e6dbf (1,649 unit, 160 container).
+  - **CI on main for 6fbf031:** being read (recorded on the next commit).
+  - **Your upgrade steps:** none needed (D-314). To try the console by hand, start a service with `--console <socket>` and run `juno console --control <socket>`.
+  - **What it gives you, in plain words:** the surface rules and the `juno console` behaviour are described under "Increment 1, in plain words" below.
+
+- **PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75) (the Slice 2 build plan, ruled; supersedes #74): merged** as `0e1dac572593d4cfca4d0fe9921da0d9596f22b6`, pinned to head `0097f6a19ad4fa6b73dd341a9dbf894cc11543d3`.
+  - **Reviewer:** rounds 1 to 9 DO NOT MERGE, each finding fixed (rounds 5 and 8 stopped for your rulings, D-303, D-310); **round 10 MERGE** on 0097f6a, all six checks PASS.
+  - **Round 10's notes, not blocking (left for the increments that build them):** whether Telegram's reply to a button press counts as a message (Increment 5 reads the API; D-280's "every message counts" applies); D-306's own words "only in the daily digest" are read through D-308; "no park is lost" rests on the console's park view (D-298).
+  - **CI on 0097f6a:** run 46498661546: `verify`, `verify-rootless`, `verify-rootless-operator` green.
+  - **CI on main for 0e1dac5:** run 46500192636: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
+  - PR #74 is left open and untouched; #75 carried its commits.
+  - **Your upgrade steps:** none. The plan changes no code JUNO runs.
+
+### Increment 1, in plain words (merged)
 **Slice 2, Increment 1 — Surfaces and the journal read interface.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 0e1dac5 after the plan merged, with the Increment 1 draft rebased onto it (its copy on `claude/busy-edison-uuvxw8-inc1`, D-304, is left as it was). Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).
 
 ### What Increment 1 builds, in plain words
@@ -21,14 +49,6 @@
 - **Review round 1** (94e658e): DO NOT MERGE. A model-written, parked command from a Claude Code session showed on the console while the floor read `derived`, not `untrusted`: hook and gateway notes are journalled at `derived`. Fixed restrictively: the console counts any content of a hook, gateway or unadmitted record as `untrusted` (D-315). Also: the missing tests for an unsafe socket folder and the challenge file's removal, a test that nothing is shown when the journal write fails, and the console client now reads only a real challenge file.
 - **Left, in order:** `make verify` on the new head; review round 2; the gate; then Increment 2.
 
-## Merged this session
-- **PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75) (the Slice 2 build plan, ruled; supersedes #74): merged** as `0e1dac572593d4cfca4d0fe9921da0d9596f22b6`, pinned to head `0097f6a19ad4fa6b73dd341a9dbf894cc11543d3`.
-  - **Reviewer:** rounds 1 to 9 DO NOT MERGE, each finding fixed (rounds 5 and 8 stopped for your rulings, D-303, D-310); **round 10 MERGE** on 0097f6a, all six checks PASS.
-  - **Round 10's notes, not blocking (left for the increments that build them):** whether Telegram's reply to a button press counts as a message (Increment 5 reads the API; D-280's "every message counts" applies); D-306's own words "only in the daily digest" are read through D-308; "no park is lost" rests on the console's park view (D-298).
-  - **CI on 0097f6a:** run 46498661546: `verify`, `verify-rootless`, `verify-rootless-operator` green.
-  - **CI on main for 0e1dac5:** run 46500192636: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
-  - PR #74 is left open and untouched; #75 carried its commits.
-  - **Your upgrade steps:** none. The plan changes no code JUNO runs.
 
 ## The plan's review, before the merge
 ### Your rulings of this step (operator ruling, Slice 2 plan)
