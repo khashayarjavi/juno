@@ -3760,8 +3760,21 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-296 — The phone surface: kind `phone`, created at `untrusted`, no `journal_read`, composes nothing (autopilot ruling, from review round 2 of PR #75)
 - Date: 2026-11-30
 - Status: Accepted (autopilot ruling, restrictive)
-- Applies to: `packages/contracts/src/surface.ts`; Increments 1 and 5
+- Applies to: Increments 1 and 5 (Increment 1 builds the Surface contract, `packages/contracts/src/surface.ts`)
 - **The question:** D-279 says the phone is not a composing surface and its floor is `untrusted` from creation, but names no `kind`. §3.6's kinds (`chat_session`, `clean_compose`, `console`, `terminal`) are all composing surfaces, and §7.5 starts every composing surface at `operator`.
 - **The ruling:** a phone surface is a Surface record of kind **`phone`**, a kind for a surface that composes nothing. §7.5's start at `operator` is for composing surfaces; the phone is created at `untrusted` / `public` and its first journalled state is already `untrusted` (it is never at `operator`, not for an instant). It has `journal_read: false`. No steer, Override or queue clearance may name it as the surface it came from; anything that does is refused. Its `sensitivity_max` stays `public`, since only public content is ever sent to it (D-288).
 - Not chosen: S2-4's option (b) (a `phone` kind that composes some steers) was not ruled, so the kind composes nothing.
 - Reason: D-279, D-288; §3.6, §7.5.
+
+## D-297 — The plan's tests sit in the increment that builds what they need; the day is any rolling 24 hours; a phone token lives at most one hour; §8.4's notification counts in the budget (autopilot rulings, from review round 3 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings, restrictive)
+- Applies to: `docs/plans/slice-2-build-plan.md` (§3; Increments 1, 2, 3, 4, 5); `test/evidence/slice-2-plan.test.ts` (new)
+- **Round 3's repeat, closed by its class (operator ruling D-275: not a STOP):** Increment 5's test still said the day's parks go "in one digest", which D-295 had corrected in Increment 2 and acceptance 1. The fix that round repeats is D-295's. The class ("a statement of the digest that ignores its rulings") is closed structurally: a test reads the plan and fails on any line of §3 to §5 that mentions the digest without naming D-280, D-295 or D-288, and on any "in one digest" anywhere. The same test checks that every objection is marked ruled with a recorded D-number, that no increment is blocked, and that every D-number the plan cites is in DECISIONS.md.
+- **Tests that needed a later increment (finding 1a):** a test sits in the increment that builds every mechanism it needs; where a property spans increments, each increment asserts it for what it builds, and Increment 9 asserts it whole. So: Increment 2 asserts that only a park enqueues; the `blocked` case is Increment 6's (already listed there), and the estate-deferred case Increment 7's (already listed). Increment 3 asserts the Override refusal for `integrity_floor` and `adapter_quarantined` through the console; `steer_routing_violation` is asserted in Increment 4, which builds that park, and Telegram's input in Increment 5 (already listed). No test is dropped; each is moved to where it can run.
+- **Rulings with no test (finding 1b):** Increment 1 now tests D-276 and D-277 (the control socket is a 0600 Unix socket, never a port; a connection that does not prove the runner's uid opens no surface) and D-278 (a surface closes with its connection, when the service stops and after 24 hours; a closed surface reads nothing). Increment 3 tests D-277 for decisions: an Override arriving by any other path is refused and journalled.
+- **What the spec and the rulings left open (round 3's notes), ruled restrictively now:**
+  - **A day** for the interruption budget is **any rolling 24 hours**: at most the budget's messages in any 24 hours, never more across a midnight.
+  - **A phone button token** (D-287) expires at the earliest of **one hour after it was sent**, its item leaving the queue, or its task's end.
+  - **§8.4's notification** for overrides left unaddressed is a message, so it counts in the day's budget (D-280); when the budget is spent, it waits in the queue, visible at the console.
+- Reason: CLAUDE.md §2 rules 3 and 5 (no scaffolding ahead, no test skipped); D-275; §12, §8.4; §0.2 D8.

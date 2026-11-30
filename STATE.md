@@ -26,10 +26,12 @@
 - **D-294 (autopilot ruling, review round 1)** A phone "decline" is not a `queue.clear`: it fails only the one task its token names, and the item leaves the queue because the task failed.
 - **D-295 (autopilot ruling, review round 2)** The digest obeys §12's maximum batch size (default 10); the rest waits in the queue at the console; irreversible items are never in it.
 - **D-296 (autopilot ruling, review round 2)** The phone surface is kind `phone`, created at `untrusted`, with no `journal_read`, and composes nothing.
+- **D-297 (autopilot rulings, review round 3)** Each test sits in the increment that builds what it needs; a day is any rolling 24 hours; a phone token lives at most one hour; §8.4's notification counts in the budget.
 
 ### Review rounds on PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75)
 - **Round 1** (cb7af3b): DO NOT MERGE. The plan's Increment 5 still offered a webhook (ruled out by D-286); CLAUDE.md rule 9 did not carry D-275's exception for the concurrent tasks resource locking needs; how a phone "decline" relates to `queue.clear` was not recorded. All three fixed (D-294).
 - **Round 2** (229a338): DO NOT MERGE. The digest had no maximum size and was assumed to hold every park of the day; the phone surface's kind and starting floor were not recorded. Both ruled restrictively and fixed (D-295: the digest holds at most 10, the rest waits at the console; D-296: the phone is kind `phone`, created at `untrusted`, composes nothing).
+- **Round 3** (280eb3a): DO NOT MERGE. Increment 5 still said "in one digest": a repeat of round 2's mechanism (D-295's fix), closed by its class with a test that reads the plan (`test/evidence/slice-2-plan.test.ts`), not a STOP (D-275). Also: tests that needed a later increment moved to the increment that builds what they need; D-276 to D-278 given tests; the day, the phone token's life and §8.4's notification ruled (D-297).
 
 ### Progress
 - Done: the rulings recorded (DECISIONS.md), the plan marked ruled with every "Blocked by" cleared, CLAUDE.md rule 9 points to D-275.

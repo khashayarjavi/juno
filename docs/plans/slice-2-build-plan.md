@@ -41,7 +41,7 @@ CLAUDE.md rule 13: nothing below is taken from memory. Each increment that depen
 
 ## 3. Increments
 
-Nine increments, dependency-ordered. Each is its own pull request through the CLAUDE.md §7 gate. **Do not start an increment until the previous one is merged.** Every objection is ruled (D-276 to D-292); each increment names the rulings it applies. Every test names the section it proves (CLAUDE.md rule 7). Estimates are in Pro-plan sessions and include the review rounds.
+Nine increments, dependency-ordered. Each is its own pull request through the CLAUDE.md §7 gate. **Do not start an increment until the previous one is merged.** Every objection is ruled (D-276 to D-292); each increment names the rulings it applies. A test is listed in the increment that builds every mechanism it needs; where a property spans several increments, each increment asserts it for what it builds, and Increment 9 asserts it whole (D-297). Every test names the section it proves (CLAUDE.md rule 7). Estimates are in Pro-plan sessions and include the review rounds.
 
 ---
 
@@ -62,6 +62,8 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 - §3.4.1: a surface without `journal_read` reads nothing; no Capability and no Grant can name the read interface (a grant naming it is refused at creation, as the journal namespace is today).
 - §3.4.1: a task's own calls cannot read a sibling's trajectory through the interface (there is no path from a capability to it).
 - §7.5: every console view prints the floor and `sensitivity_max`.
+- D-276, D-277: the console's control socket is a Unix socket, mode 0600, in a folder only its owner can write, never a network port; a connection that does not answer the challenge only the runner's own uid can read (a wrong answer, none in time, a request before the answer) opens no surface and reads nothing.
+- D-278: a surface closes when its connection ends, when the service stops, and 24 hours after it opened, whichever comes first; each close is journalled; a closed surface, and its `journal_read`, read nothing.
 
 **Done when:** the tests above are green; STATE.md says in plain words what a surface is and when its floor falls.
 **Depends on:** Slice 1.5 as merged (rulings D-276, D-278, D-279). **Estimate:** 2 sessions.
@@ -74,7 +76,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 **Builds:**
 1. **The queue**: a park enqueues and notifies nothing (§12 "Accumulation"); items are journalled, ordered by irreversibility, then budget at risk, then age.
-2. **The interruption budget**: default 5 per day, configurable, a constant never derived (§12); clearing the queue is one interruption; irreversible items are presented individually, never batched; a batch above the maximum size (configurable, default 10, D-295) is split, and the digest obeys it too.
+2. **The interruption budget**: default 5 per day (a day is any rolling 24 hours, D-297), configurable, a constant never derived (§12); clearing the queue is one interruption; irreversible items are presented individually, never batched; a batch above the maximum size (configurable, default 10, D-295) is split, and the digest obeys it too.
 3. **Escalation**: an item in the last 10% of its task's `ttl` (D-281) becomes an individual notification, within the day's budget (D-280).
 4. **The daily digest** (D-280, D-295): sent in the reserved slot whenever the queue is not empty, counted as one interruption. It holds at most the maximum batch size of non-irreversible items, in §12's order; every other item waits in the queue, visible at the console, and the digest says how many wait. Irreversible items are never in it: it gives only their count.
 5. `queue.clear` is an authority held by the principal (§12 "Authority"), checked on every clearance (how a surface proves it is the principal: S2-2).
@@ -84,7 +86,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 - §12: an irreversible item is never in a batch; two irreversible parks are two presentations.
 - §12: a batch larger than the maximum is split; the split pieces are counted as the interruptions they are, and a piece the day's budget cannot hold is not sent (it waits in the queue).
 - §12: an empty queue sends nothing, at any time of day; a queue holding only irreversible items gets a digest that holds their count only (D-295).
-- §12, §3.3, §9.1: a `blocked` task and an estate-deferred resumption are never enqueued and never notify.
+- §12: only a park enqueues: a task that is not parked creates no queue item and notifies nothing. (The same check for a `blocked` task and an estate-deferred resumption is in Increments 6 and 7, which build them, D-297.)
 - §6.4: a task that reaches its `ttl` while parked is `failed` and its queue item is removed.
 - §12: clearing the queue without the principal's authority is refused and journalled.
 
@@ -104,13 +106,14 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 4. **§8.4's response**: the override rate per check over a rolling window, and the policy-review artifact when it exceeds the threshold (S2-7).
 
 **Tests:**
-- §8.3: for each of `integrity_floor`, `adapter_quarantined`, `steer_routing_violation`, no surface's presentation holds an override control, and an Override sent for it through every surface's input (the console's, Telegram's) is refused by the boundary and journalled, the task still parked.
+- §8.3: for each of `integrity_floor`, `adapter_quarantined`, `steer_routing_violation`, no surface's presentation holds an override control, and an Override sent for it through the console's input is refused by the boundary and journalled, the task still parked. (`steer_routing_violation`'s park is built, and asserted the same way, in Increment 4; Telegram's input in Increment 5, D-297.)
 - §8.2 A2: an untrusted `scope_violation` offers no Override and names the grant remedy; an operator-integrity one is overridable.
 - §8.2: an Override clears one check once; the same park again needs a new Override; an Override with an empty or whitespace justification is refused.
 - §8.2: the risk statement in the `override` entry is byte for byte what was shown.
 - §11.1: a park's presentation names the effect, the irreversibility, and for each value the journal entry it came from (A3); it has no pre-selected approve.
 - §11.2: the presentation holds no text written by the model except as quoted, escaped data.
-- §8.4: overrides of one check above the threshold in the window produce one policy-review artifact; left unaddressed two windows, an individual notification outside the batch.
+- §8.4: overrides of one check above the threshold in the window produce one policy-review artifact; left unaddressed two windows, an individual notification outside the batch, counted in the day's budget like every message (D-280); when the budget is spent, it waits in the queue, visible at the console (D-297).
+- D-277: an Override arriving by any path but a console connection that proved the runner's own uid (another uid, a closed surface, the phone surface) is refused and journalled; the task stays parked.
 
 **Done when:** the tests above are green; STATE.md lists, per park reason, what the operator can do about it and from where.
 **Depends on:** Increments 1–2 (rulings D-277, D-282, D-283). **Estimate:** 3 sessions.
@@ -131,7 +134,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 **Tests:**
 - §7.4: a `redirect` composed on a surface whose floor is `untrusted` is refused; a `narrow_authority` from the same surface is applied; no steer widens a grant (a steer naming a capability the task lacks changes nothing).
 - §7.6: the whole path of §7.6 — a surface reads an untrusted file, the operator composes a redirect, it is refused; there is no clean compose in Slice 2 (D-285), so no surface with a prior untrusted read can compose it at all.
-- §7.7: a steer from a surface with `sensitivity_max: secret` into a task whose provider is not permitted `secret` parks `steer_routing_violation` and is not applied; the park offers no Override (§8.3).
+- §7.7: a steer from a surface with `sensitivity_max: secret` into a task whose provider is not permitted `secret` parks `steer_routing_violation` and is not applied; the park offers no Override, and an Override sent for it on the console is refused and journalled (§8.3).
 - §7.3: `narrow_authority` lands on the next turn; `amend_objective` waits for the safe checkpoint; an explicit timing overrides the default.
 - §7.8: a hook or gateway session has no steer control on any surface; a steer sent for it anyway is refused (`steer_capability: none`) and journalled.
 - §5.4 check 10: a task with `requires_live_steer` and no provider offering `full` is refused at admission.
@@ -144,16 +147,16 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ### Increment 5 — Telegram, the first phone surface
 
-**Implements:** §3.6 for a phone surface (under S2-4), §12 (the digest and individual presentations delivered to the phone), §11.1 as far as a phone message can carry it (S2-12), §0.3 invariant 4 (anything that entered as content remains untrusted). **Blocked by:** nothing. Applies S2-2 (D-277: Telegram never decides), S2-4 (D-279), S2-11 (D-286), S2-12 (D-287), S2-13 (D-288).
+**Implements:** §3.6 for a phone surface (under S2-4), §12 (the digest, D-280 and D-295, and individual presentations delivered to the phone), §11.1 as far as a phone message can carry it (S2-12), §0.3 invariant 4 (anything that entered as content remains untrusted). **Blocked by:** nothing. Applies S2-2 (D-277: Telegram never decides), S2-4 (D-279), S2-11 (D-286), S2-12 (D-287), S2-13 (D-288).
 
 **Builds:**
 1. **The Telegram relay**: the one component that talks to the Bot API (§2), by long polling only (`getUpdates`, which needs no listening port on the operator's machine); no webhook, ever (S2-11, D-286). It re-reads the Bot API reference first (§1's unverified items).
-2. **What it sends**: the daily digest and the individual presentations of §12, within the interruption budget, and within the phone surface's sensitivity clearance (S2-13): nothing above it is ever sent.
-3. **What it accepts**: only what S2-2 and S2-12 allow, and only as **untrusted input**: every update is parsed against a closed schema; a button's `callback_data` (1–64 bytes) is an opaque token JUNO issued for one presentation, bound to one queue item and one decision, single use, expiring; anything else (free text, a forged or replayed token, another chat or user, an edited message) is refused and journalled. **No value from Telegram reaches an `instruction` field, a grant, or a steer's `amend_objective`/`redirect`/`abort`.**
+2. **What it sends**: the daily digest (D-280, D-295) and the individual presentations of §12, within the interruption budget, and only public content: counts, park reasons and task ids (S2-13, D-288).
+3. **What it accepts**: only what S2-2 and S2-12 allow, and only as **untrusted input**: every update is parsed against a closed schema; a button's `callback_data` (1–64 bytes) is an opaque token JUNO issued for one presentation, bound to one queue item and one decision, single use, expiring at the earliest of one hour after it was sent, its item leaving the queue, or its task's end (D-297); anything else (free text, a forged or replayed token, another chat or user, an edited message) is refused and journalled. **No value from Telegram reaches an `instruction` field, a grant, or a steer's `amend_objective`/`redirect`/`abort`.**
 4. **Rate limits** (the FAQ: about one message a second per chat): the relay never sends faster, and a 429 answer is a failure to deliver, retried within the budget, never a reason to send more.
 
 **Tests (no real Telegram call: the fake Telegram server, a per-run throwaway token):**
-- §12, D9: a simulated day of parks reaches the fake server as at most the budget's messages, the non-urgent ones in one digest.
+- §12, D9, D-280, D-295: a simulated day of parks reaches the fake server as at most the budget's messages: one digest piece of at most the maximum batch size (default 10), naming how many items still wait, never an irreversible item; everything else waits in the queue, visible at the console.
 - Invariant 4, property test: random updates (text, buttons, forged and replayed tokens, other `chat.id` and `from.id`, oversized fields, missing `from`, edited messages, unknown update types) never approve anything outside what S2-2/S2-12 permit, never reach an `instruction` field, never change a grant, and each is journalled as refused.
 - §8.3: a button for a non-overridable park does not exist in any message the relay sends, and a token naming one is refused (the token cannot be minted for it).
 - §3.6, D-279, D-296: the phone surface is created at `untrusted` / `public`, kind `phone`, no `journal_read`; its floor never rises; a steer naming it as its composing surface is refused; a digest never carries anything but counts, park reasons and task ids (D-288).
@@ -190,7 +193,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ### Increment 7 — Estate budgets
 
-**Implements:** §9 (the estate row: daily currency and tokens), §9.1 (serial, metered recovery; `estate_deferred` in a status view, not the queue), §5.4 check 6 ("within remaining estate budget"), §6.2 (`estate_budget_exceeded`). §18 names estate budgets among Slice 2's parts; the director confirmed it (S2-15, D-290).
+**Implements:** §9 (the estate row: daily currency and tokens), §9.1 (serial, metered recovery; `estate_deferred` in a status view, not the queue), §5.4 check 6 ("within remaining estate budget"), §6.2 (`estate_budget_exceeded`). §18 names estate budgets among Slice 2's parts; the director confirmed it (S2-15, D-290). **Blocked by:** nothing. Applies S2-15 (D-290).
 
 **Builds:** a daily estate ledger of currency and tokens across all tasks, from the journal's cost fields; exhaustion parks every running autonomous task `estate_budget_exceeded` and makes gated tasks surface it at their next approval; recovery one task at a time in §12's order, halting at the configured fraction (default 50%), the rest `estate_deferred`, resumed without an interruption.
 
@@ -221,7 +224,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 ### Increment 9 — Slice 2's acceptance, end to end
 
-**Implements:** §5 below, all together, with §18's five tests and §4.3's Slice 1.5 acceptance as regression.
+**Implements:** §5 below, all together, with §18's five tests and §4.3's Slice 1.5 acceptance as regression. **Blocked by:** nothing.
 
 **Done when:** §5's tests and the regression pass in one CI `make verify` run, with the fake provider and the fake Telegram server; the PR states for each how it ran and that no paid model or real Telegram call was made; STATE.md records Slice 2 complete.
 **Depends on:** Increments 1–8. **Estimate:** 1–2 sessions.
@@ -234,7 +237,7 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 - **Model calls:** the scripted fake provider (D-002), as in every slice so far. The scripted turns include the adversarial ones (a model that copies a steer's payload into an instruction field; one that names a resource another task holds).
 - **Telegram:** a fake Telegram server, started by the test on a local socket, speaking the Bot API's JSON over HTTP as Increment 5 reads it from the reference (§1): `getUpdates` with offsets, the send methods, answers with `ok`, `result`, `description`. It records every request. The relay is pointed at it by its configuration, never by a code path that exists only for tests; a throwaway token is generated per run. The relay's network guard (§2) makes a call to the real host impossible from any other file.
-- **Time:** the interruption budget, the digest, escalation, TTL and the estate day run on an injected clock, so a "day" passes in milliseconds.
+- **Time:** the interruption budget, the digest (D-280, D-295), escalation, TTL and the estate day run on an injected clock, so a "day" passes in milliseconds.
 
 ---
 

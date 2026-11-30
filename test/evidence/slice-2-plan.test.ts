@@ -1,0 +1,70 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+/**
+ * The Slice 2 plan against the director's rulings (DECISIONS.md D-275 to D-297), proven on the plan's own text.
+ *
+ * Review round 3 of PR #75 found a digest statement that D-295 had already corrected elsewhere in the plan (the same
+ * mechanism as round 2's). The class is closed here, structurally: every statement of the plan's increments, method and
+ * acceptance (§3 to §5) that says what the digest is must name the rulings that decide it, and no line may say the
+ * day's parks go in "one digest". A statement written later without its ruling fails this test.
+ */
+
+const plan = readFileSync(new URL("../../docs/plans/slice-2-build-plan.md", import.meta.url), "utf8");
+const decisions = readFileSync(new URL("../../DECISIONS.md", import.meta.url), "utf8");
+
+/** The plan's text from the heading `## <from>.` up to the heading `## <to>.`. */
+function sections(from: number, to: number): string {
+  const start = plan.indexOf(`\n## ${String(from)}. `);
+  const end = plan.indexOf(`\n## ${String(to)}. `);
+  expect(start, `section ${String(from)} exists`).toBeGreaterThan(-1);
+  expect(end, `section ${String(to)} exists`).toBeGreaterThan(start);
+  return plan.slice(start, end);
+}
+
+/** The digest's rulings: what one interruption is and the reserved slot (D-280), its size (D-295), its content (D-288). */
+const DIGEST_RULINGS = ["D-280", "D-295", "D-288"];
+
+describe("the Slice 2 plan says what the rulings decided", () => {
+  // proves D-295 (and D-280): no statement of an increment, the method or the acceptance describes the digest without
+  // the rulings that bound it, so none can promise one digest of any size again
+  it("cites the digest's rulings on every line of §3 to §5 that mentions the digest", () => {
+    const body = sections(3, 6);
+    const lines = body.split("\n").filter((line) => /digest/i.test(line));
+    expect(lines.length).toBeGreaterThan(5);
+    const uncited = lines.filter((line) => !DIGEST_RULINGS.some((ruling) => line.includes(ruling)));
+    expect(uncited).toEqual([]);
+  });
+
+  // proves D-295: the plan never says the day's parks go out in one digest
+  it("never promises one digest for the day's parks", () => {
+    expect(plan).not.toMatch(/in one digest/i);
+    expect(plan).not.toMatch(/one digest,? (?:of|holding) (?:every|all)/i);
+  });
+
+  // proves D-276 to D-292: every objection of §6 is marked ruled, with a D-number DECISIONS.md holds
+  it("marks every objection ruled, with a recorded D-number", () => {
+    const rows = sections(6, 7).split("\n").filter((line) => /^\| S2-\d+ \|/.test(line));
+    expect(rows).toHaveLength(17);
+    for (const row of rows) {
+      const id = /^\| (S2-\d+) \|/.exec(row)?.[1];
+      const ruling = /\*\*Ruled \([ab]\)\*\*[^|]*?(D-\d{3})/.exec(row)?.[1] ?? "";
+      expect(ruling, `${String(id)} is marked ruled with its D-number`).not.toBe("");
+      expect(decisions, `${String(id)} -> ${ruling}`).toContain(`## ${ruling} — ${String(id)}`);
+    }
+  });
+
+  // proves D-293: no increment is blocked
+  it("blocks no increment", () => {
+    const blocked = plan.split("\n").filter((line) => line.includes("**Blocked by:**"));
+    expect(blocked).toHaveLength(9);
+    for (const line of blocked) expect(line).toMatch(/\*\*Blocked by:\*\* nothing\./);
+  });
+
+  // proves CLAUDE.md rule 10: every D-number the plan cites is recorded
+  it("cites only D-numbers DECISIONS.md records", () => {
+    const cited = new Set(plan.match(/D-\d{3}/g) ?? []);
+    const missing = [...cited].filter((id) => !decisions.includes(`## ${id} — `));
+    expect(missing).toEqual([]);
+  });
+});
