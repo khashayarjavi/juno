@@ -3744,3 +3744,24 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Each answer is journalled under that task with the phone surface's id, the token's id and the queue item, as an answer from the phone surface (floor `untrusted`, D-279), never as the principal's decision on the control socket.
   - An irreversible item can be declined from the phone too: declining never causes the effect.
 - Reason: D-277, D-287; §12, §6.4; §0.2 D8 (fail-closed).
+
+## D-295 — The digest obeys §12's maximum batch size (default 10); what it cannot hold waits in the queue (autopilot ruling, from review round 2 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling, restrictive)
+- Applies to: `docs/plans/slice-2-build-plan.md` (Increment 2, acceptance 1); Increments 2 and 5
+- **The question:** §12 says a batch above the maximum size is split into separate presentations, and that a twelve-item batch is a habituation surface. D-280 counts every message as one interruption and reserves one of the day's for the digest. The plan assumed the day's non-urgent parks go out "in one digest" of any size, and gave no maximum.
+- **The ruling:**
+  - The maximum batch size is configurable, with a default of **10** (§12 sets none; a smaller batch is the restrictive side of "a habituation surface").
+  - The digest is a batch and obeys it. The reserved slot (D-280) sends one piece: the first items, at most the maximum, in §12's order (irreversibility, then budget at risk, then age). The digest says how many items still wait. Every other item waits in the queue, visible at the console. A further piece is sent only if the day's budget still has room after the reserved slot; otherwise it waits.
+  - **Irreversible items are never in a digest** (§12): it gives only their count. They are presented individually, each as one interruption, within the day's budget.
+  - A queue that holds only irreversible items still gets its digest (D-280: always sent when the queue is not empty), holding their count only.
+- Reason: §12; D-280; §0.2 D8.
+
+## D-296 — The phone surface: kind `phone`, created at `untrusted`, no `journal_read`, composes nothing (autopilot ruling, from review round 2 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling, restrictive)
+- Applies to: `packages/contracts/src/surface.ts`; Increments 1 and 5
+- **The question:** D-279 says the phone is not a composing surface and its floor is `untrusted` from creation, but names no `kind`. §3.6's kinds (`chat_session`, `clean_compose`, `console`, `terminal`) are all composing surfaces, and §7.5 starts every composing surface at `operator`.
+- **The ruling:** a phone surface is a Surface record of kind **`phone`**, a kind for a surface that composes nothing. §7.5's start at `operator` is for composing surfaces; the phone is created at `untrusted` / `public` and its first journalled state is already `untrusted` (it is never at `operator`, not for an instant). It has `journal_read: false`. No steer, Override or queue clearance may name it as the surface it came from; anything that does is refused. Its `sensitivity_max` stays `public`, since only public content is ever sent to it (D-288).
+- Not chosen: S2-4's option (b) (a `phone` kind that composes some steers) was not ruled, so the kind composes nothing.
+- Reason: D-279, D-288; §3.6, §7.5.

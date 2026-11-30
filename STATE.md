@@ -24,9 +24,12 @@
 - **D-292 (S2-17)** Blocked time threatens the TTL once the task has waited longer than it has left.
 - **D-293** The increment order is confirmed.
 - **D-294 (autopilot ruling, review round 1)** A phone "decline" is not a `queue.clear`: it fails only the one task its token names, and the item leaves the queue because the task failed.
+- **D-295 (autopilot ruling, review round 2)** The digest obeys §12's maximum batch size (default 10); the rest waits in the queue at the console; irreversible items are never in it.
+- **D-296 (autopilot ruling, review round 2)** The phone surface is kind `phone`, created at `untrusted`, with no `journal_read`, and composes nothing.
 
 ### Review rounds on PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75)
 - **Round 1** (cb7af3b): DO NOT MERGE. The plan's Increment 5 still offered a webhook (ruled out by D-286); CLAUDE.md rule 9 did not carry D-275's exception for the concurrent tasks resource locking needs; how a phone "decline" relates to `queue.clear` was not recorded. All three fixed (D-294).
+- **Round 2** (229a338): DO NOT MERGE. The digest had no maximum size and was assumed to hold every park of the day; the phone surface's kind and starting floor were not recorded. Both ruled restrictively and fixed (D-295: the digest holds at most 10, the rest waits at the console; D-296: the phone is kind `phone`, created at `untrusted`, composes nothing).
 
 ### Progress
 - Done: the rulings recorded (DECISIONS.md), the plan marked ruled with every "Blocked by" cleared, CLAUDE.md rule 9 points to D-275.
