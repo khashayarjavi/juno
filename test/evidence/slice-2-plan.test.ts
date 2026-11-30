@@ -61,6 +61,23 @@ describe("the Slice 2 plan says what the rulings decided", () => {
     for (const line of blocked) expect(line).toMatch(/\*\*Blocked by:\*\* nothing\./);
   });
 
+  // proves D-302 (review rounds 3 and 4 of PR #75, the class "a ruling an increment applies that none of its tests
+  // asserts", closed structurally): every ruling an increment names in its "Applies" is named by one of its own tests
+  it("tests, in each increment, every ruling that increment applies", () => {
+    const body = sections(3, 4);
+    const increments = body.split("\n### Increment ").slice(1);
+    expect(increments).toHaveLength(9);
+    for (const text of increments) {
+      const name = text.split("\n")[0] ?? "";
+      const applies = new Set(/\*\*Blocked by:\*\*[^\n]*/.exec(text)?.[0].match(/D-\d{3}/g) ?? []);
+      const testStart = text.indexOf("**Tests");
+      const tests = testStart === -1 ? "" : text.slice(testStart, text.indexOf("**Done when", testStart));
+      const asserted = new Set(tests.match(/D-\d{3}/g) ?? []);
+      const untested = [...applies].filter((id) => !asserted.has(id));
+      expect(untested, `Increment ${name}`).toEqual([]);
+    }
+  });
+
   // proves CLAUDE.md rule 10: every D-number the plan cites is recorded
   it("cites only D-numbers DECISIONS.md records", () => {
     const cited = new Set(plan.match(/D-\d{3}/g) ?? []);

@@ -3778,3 +3778,50 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **A phone button token** (D-287) expires at the earliest of **one hour after it was sent**, its item leaving the queue, or its task's end.
   - **§8.4's notification** for overrides left unaddressed is a message, so it counts in the day's budget (D-280); when the budget is spent, it waits in the queue, visible at the console.
 - Reason: CLAUDE.md §2 rules 3 and 5 (no scaffolding ahead, no test skipped); D-275; §12, §8.4; §0.2 D8.
+
+## D-298 — The console's views: the task and park views show only JUNO's closed-set words and change nothing; a trajectory read joins every entry it shows into the surface (autopilot ruling, restrictive; Increment 1 builds it)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling); Increment 1 builds it
+- Applies to: `packages/enforcement/src/journal-read.ts`, `packages/mediated/src/console-cli.ts`
+- **The question:** §7.5 says reading untrusted content into a surface lowers its floor, and reading any material raises `sensitivity_max`. A list of tasks shows something derived from every record. If every view counted as reading every entry it summarises, the first screen would make every console `untrusted`, and §7.5's "new session" clearance would mean nothing.
+- **The ruling:**
+  - **Content is what the journal's entries carry** (their payloads). A **trajectory read** shows entries with their payloads, and before anything is shown the surface's floor falls to the **lowest integrity** among the entries shown and its `sensitivity_max` rises to the **highest sensitivity** among them: §1.2's join, so a `derived` entry (a model's output) lowers the floor to `derived`, not only an `untrusted` one (restrictive). A record that does not verify shows nothing and changes nothing.
+  - **The task view and the park view show only words JUNO itself writes from closed sets**: the record id (printed escaped), the mode (`hook`, `gateway`, `own_loop`), the admission outcome, a §6 state, whether it ended or stopped, call counts, and, for a park, its seq, time and a §6.2 reason. A value outside its closed set is not shown (a park reason JUNO does not recognise is shown as unrecognised). These views read no content, so they change nothing.
+- Reason: §7.5, §1.2, §3.4.1; invariant 7 (no inspection of content decides anything).
+
+## D-299 — `juno.` names JUNO's own interfaces and records; no capability id and no grant record selector may begin with it (autopilot ruling; Increment 1 builds it)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling); Increment 1 builds it
+- Applies to: `packages/contracts/src/capability.ts` (`CapabilityId`), `packages/contracts/src/grant.ts` (`ResourceSelector`'s record id), `packages/contracts/src/surface.ts` (`JOURNAL_READ_INTERFACE`)
+- **The ruling:** §3.4.1 says the read interface is not a Capability and cannot appear in any Grant. Its name is `juno.journal.read`. Every capability id whose first segment is `juno`, and every record selector equal to `juno` or beginning with `juno.`, is refused where it is parsed, so neither a registry entry nor a grant can name the read interface, a surface's record or any of JUNO's own records. No capability in the repository used such an id.
+- Reason: §3.4.1; D-026 (the journal is outside the capability namespace).
+
+## D-300 — The console socket's peer check: a challenge only the runner's own uid can read, beside the socket's mode 0600 (autopilot ruling; how D-276's "peer credentials checked" is met; Increment 1 builds it)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling); Increment 1 builds it
+- Applies to: `packages/mediated/src/console-service.ts`
+- **Why not the kernel's peer credentials:** Node offers no way to read a Unix socket's peer credentials (`SO_PEERCRED`). A helper program could read them only if it were handed the socket, and JUNO starts programs only with `execFile`, which cannot hand one over (CLAUDE.md rule 8; the lint rule allows only `execFile` and is never loosened). A native module would be a new dependency (rule 13). Asking `ss` and `/proc` is racy, and `ss` is not installed everywhere JUNO runs.
+- **What is checked instead, on every connection:**
+  1. The socket itself is the runner's, mode 0600, in a folder only its owner can write, judged by the shared start-up check (as `admit.sock` is, D-196). Only the runner's uid (and root) can connect at all.
+  2. The service then writes a fresh 32-byte random secret to a **new file beside the socket** (`O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600, set again with `fchmod` so a default ACL on the folder adds no reader, and checked to be the runner's own), and sends only its path. The peer must send the secret back, on the same connection, within 10 seconds, before anything else. Only a process that can read the runner's 0600 file can answer: the runner's own uid (or root, already a residual, D-211).
+  3. A wrong answer, no answer in time, or any other line first: the connection ends, no surface is opened, nothing is read. The file is removed in every case.
+- So a decision is the principal's (D-277) only on a connection that passed both checks, and the connection is the surface: it closes when the connection ends (D-278).
+- Reason: D-276, D-277; CLAUDE.md rules 8 and 13; §0.2 D8.
+
+## D-301 — A surface's changes are journalled in the surface's own record, not the journal's own record (autopilot ruling; Increment 1 builds it)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling); Increment 1 builds it
+- Applies to: `packages/enforcement/src/journal-read.ts` (`Surfaces`, `surfaceRecordId`), `packages/enforcement/src/replay.ts` (`ENTRY_PLACEMENT`)
+- **The ruling:** the plan said "journalled in the journal's own record". That record names records and holds JUNO's start-up notes (D-202), and a start refuses any entry there it does not know. A surface is journalled instead in **its own record**, `juno.surface.<32 hex>`, named by the journal's own record like every record, chained and anchored like every record: `surface_opened` (the whole surface), `surface_read` (the record and seq range shown, the class read, and the floor and `sensitivity_max` left), `surface_closed` (why: `closed`, `expired`, `service_stopped`). Each is written **before** what it allows is shown. Its entries carry JUNO's own words only (ids, levels, numbers), at `(internal, derived)` like the journal's own record. The report lists these records by id and counts nothing from them.
+- Reason: D-202, D-266; §3.4.1.
+
+## D-302 — Review round 4 of PR #75: every ruling an increment applies is tested there (class closed by a test); when the digest is sent; a resent message; a phone "decline" is not a steer (autopilot rulings, restrictive)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings)
+- Applies to: `docs/plans/slice-2-build-plan.md`; `test/evidence/slice-2-plan.test.ts`
+- **The repeat, closed by its class (D-275: not a STOP):** round 4 found rulings an increment applies that none of its tests assert (D-281, D-283, D-286, D-289, D-297's rolling day, parts of D-288 and D-291). This is round 3's mechanism (finding 1b), which D-297 fixed only for D-276 to D-278. The class ("a ruling an increment applies with no test there") is closed structurally: a test reads each increment's "Applies" and its tests, and fails on any applied D-number none of its tests names. Each increment now names every ruling it applies, and a test for each was added.
+- **The socket challenge (round 4's finding 5):** recorded as D-300, with D-298, D-299 and D-301, the rulings Increment 1 makes for what it builds.
+- **When the digest is sent:** at a configured time of day (default **18:00**, the service host's local time), at most once in any rolling 24 hours (D-297), and not at all when the queue is empty. It takes the reserved slot (D-280).
+- **A message resent after Telegram's 429 answer or a network failure** is the same message: it counts as one interruption, when it is first sent; it is retried at most 3 times within an hour, never faster than the FAQ's one a second; then it is left in the queue, visible at the console.
+- **A phone "decline" is not a steer, so §7.4's `abort` rule does not apply to it:** a steer acts on a running task through its context; a decline acts only on a parked task's one queue item, through a single-use token JUNO issued for exactly that item (D-287, D-294), and its only effect is the one TTL expiry has (§6.4). It never reaches a running task and never carries text. The operator ruled it allowed (D-287); the token, not the phone surface's floor, is its authority.
+- Reason: D-275, D-280, D-287, D-294, D-297; §7.4, §12; the Telegram FAQ (one message a second).

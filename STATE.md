@@ -27,11 +27,14 @@
 - **D-295 (autopilot ruling, review round 2)** The digest obeys §12's maximum batch size (default 10); the rest waits in the queue at the console; irreversible items are never in it.
 - **D-296 (autopilot ruling, review round 2)** The phone surface is kind `phone`, created at `untrusted`, with no `journal_read`, and composes nothing.
 - **D-297 (autopilot rulings, review round 3)** Each test sits in the increment that builds what it needs; a day is any rolling 24 hours; a phone token lives at most one hour; §8.4's notification counts in the budget.
+- **D-298 to D-301 (autopilot rulings, for Increment 1)** The task and park views change nothing, a trajectory read joins what it shows into the surface; `juno.` names can never be a capability or a grant's record; the console socket's peer check is a challenge only the runner's uid can read; each surface is journalled in its own record.
+- **D-302 (autopilot rulings, review round 4)** Every ruling an increment applies is tested there (a test enforces it); the digest goes at 18:00 by default, at most once a day; a resent message counts once; a phone decline is not a steer.
 
 ### Review rounds on PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75)
 - **Round 1** (cb7af3b): DO NOT MERGE. The plan's Increment 5 still offered a webhook (ruled out by D-286); CLAUDE.md rule 9 did not carry D-275's exception for the concurrent tasks resource locking needs; how a phone "decline" relates to `queue.clear` was not recorded. All three fixed (D-294).
 - **Round 2** (229a338): DO NOT MERGE. The digest had no maximum size and was assumed to hold every park of the day; the phone surface's kind and starting floor were not recorded. Both ruled restrictively and fixed (D-295: the digest holds at most 10, the rest waits at the console; D-296: the phone is kind `phone`, created at `untrusted`, composes nothing).
 - **Round 3** (280eb3a): DO NOT MERGE. Increment 5 still said "in one digest": a repeat of round 2's mechanism (D-295's fix), closed by its class with a test that reads the plan (`test/evidence/slice-2-plan.test.ts`), not a STOP (D-275). Also: tests that needed a later increment moved to the increment that builds what they need; D-276 to D-278 given tests; the day, the phone token's life and §8.4's notification ruled (D-297).
+- **Round 4** (456ab11): DO NOT MERGE. Rulings an increment applies still had no test there (round 3's class, fixed then only for D-276 to D-278); Increment 1's socket challenge was recorded nowhere. The class closed by a test that fails on any applied ruling no test of its increment names; a test added for each; the challenge recorded (D-300, with D-298, D-299, D-301); when the digest is sent, a resent message and a phone decline ruled (D-302). Round 5 is this PR's last (D-275).
 
 ### Progress
 - Done: the rulings recorded (DECISIONS.md), the plan marked ruled with every "Blocked by" cleared, CLAUDE.md rule 9 points to D-275.
