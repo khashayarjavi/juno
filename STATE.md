@@ -1,7 +1,99 @@
 # STATE
 
 ## Current increment
-**1.5-field-2 (queue item 1 of D-269), from your machine's second field report.** Branch `claude/confident-clarke-e3odk5` (this session may push only there, D-028): fast-forwarded to draft PR #72's head (3f0d018, STATE only), so the new PR carries #72's commits and **supersedes PR #72** (left open, untouched). Main at 68c7fa8. Up to 5 review rounds (D-269). Spec v0.6.1. No objection open. Your machine is not needed for any step: everything is proven in CI and in this session.
+**The Slice 2 plan, PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75), review rounds 9 and 10 (D-313).** D-310's STOP is lifted. Main is unchanged at 204f8d4. Branch `claude/busy-edison-uuvxw8`. Spec v0.6.1. No objection open.
+
+### Your rulings of this step (operator ruling, Slice 2 plan)
+- **D-311, the phone's two buttons, final for Slice 2** (replaces D-309 and D-310 where they differ):
+  - "keep parked" records that you saw the item. Nothing else: it never removes or alters a queue item.
+  - "decline" fails the one task its button names, or ends that one Claude Code or gateway session's admission. Nothing else.
+  - The phone has no other action. A button only expires, after one hour.
+  - A queue item leaves the queue only when it is decided at the console, when its task or session ends, or when its TTL expires; never because of a button.
+  - The plan now says exactly this. Each rule has its test in the plan, and the plan's own test fails on any line that lets a button, a digest or a token remove an item.
+- **D-312:** a review finding about the buttons is settled by D-311, never by a new autopilot ruling.
+- **D-313:** review rounds 9 and 10 are authorised. On MERGE: the gate, then Increment 1's PR, and the build onward.
+
+### Progress
+- Done: D-311 to D-313 recorded; the plan made to say D-311 exactly; D-297, D-309 and D-310 marked as replaced where D-311 differs; the plan's test passes (8).
+- **Round 9** (2892645): DO NOT MERGE. D-302 still said a phone "decline" never reaches a running task, but under D-311 a decline used within its hour fails its task even after you resumed it at the console. Settled from D-311's own words (D-312: no new ruling): D-302 marked amended, Increment 5 says it and tests it.
+- **Left, in order:** review round 10 on PR #75 (the last authorised, D-313); the gate; then Increment 1.
+
+### Increment 1, ready behind the plan
+- On the second branch `claude/busy-edison-uuvxw8-inc1` (D-304), head 36651e2. Its PR is not opened (it waits for the plan).
+- **`make verify: GREEN` on 36651e2** (1,642 unit, 160 container tests). The first run had two failures, both fixed in 36651e2: a missing entry in the list of commands JUNO builds for you, and one scan tripped by this session's second checkout.
+
+### The director's rulings of round 5 (operator ruling, Slice 2 plan)
+- **D-304** Increment 1's draft is safe on the second branch `claude/busy-edison-uuvxw8-inc1` (7bc0313); its PR waits until the plan merges.
+- **D-305 (finding A)** Concurrent tasks in JUNO's own loop are in Slice 2, in use as well as in tests (resource locking, estate budgets): at most 4 at once by default, configurable; admission refuses beyond it. Delegation between tasks stays out. D-275 and CLAUDE.md rule 9 amended.
+- **D-306 (finding B)** A hook or gateway park (the call already denied) makes an informational queue item: never presented on its own, no interruption of its own, only in the daily digest; its remedy is a grant, never an Override, with no override control anywhere; from the phone, "decline" ends that session's admission. Each rule tested.
+- **D-307** Review rounds 6 to 8 authorised; on MERGE, the gate, then Increment 1 onward.
+
+### Progress
+- Done: D-304 to D-307 recorded; the plan, CLAUDE.md rule 9 and D-275 amended; the plan's test passes (7 tests).
+- **Round 6** (d3656ef): DO NOT MERGE. D-306's text promised each hook or gateway item a place in the next digest, against D-295's maximum (a repeat of D-295's mechanism, closed by its class: the plan's test now fails on any line promising an item gets into a digest; not a STOP, D-307); irreversible hook parks, the phone's buttons and when an item leaves the queue were unruled. All ruled restrictively (D-308).
+- **Round 7** (65df1bd): DO NOT MERGE. An informational item would leave the queue as soon as its digest was sent, which killed its phone "decline" button. A new mechanism within round 6's class, fixed restrictively and covered by the plan's test; also: when a counted item leaves, no escalation for informational items, and D-302's reason read with D-306 (D-309).
+- **Before round 8 (own pass):** every place that treated all irreversible parks as having a decision pending, or gave "decline" only its own-loop meaning, made consistent with D-306, D-308 and D-309 (no new ruling); `queue.clear` named as the proven console connection's (D-277, D-300).
+- **Round 8** (844f435): DO NOT MERGE: "keep parked" removed a queue item (D-309 against D-294). Fixed, not reviewed; STOP (D-310).
+
+### Before this: the STOP (D-303)
+PR #75's first five rounds were used; round 5 found (A) estate budgets need concurrent tasks, which D-275 did not allow, and (B) the plan did not say what a hook or gateway park becomes in the queue. Both are now ruled (above).
+
+### The rulings, one line each (operator ruling, Slice 2 plan)
+- **D-275** Slice 2 authorised; rule 9 no longer covers the plan's items (Steer, Override, decision queue, resource locking, estate budgets, Surface contract, approval interface, console, Telegram relay, C2); every other item of rule 9 stays out. Up to 5 review rounds per PR; Telegram tests use only the fake server.
+- **D-276 (S2-1)** The console is a terminal program, never a listening port, on a control socket like `admit.sock` (`juno-runner`, 0600, peer-credential checked).
+- **D-277 (S2-2, option b on purpose)** A decision is yours when it arrives on that socket from the runner's own uid. Grants stay signed. Telegram never decides.
+- **D-278 (S2-3)** A surface is yours alone; it lives until closed, the service stops, or 24 hours; `journal_read` ends with it.
+- **D-279 (S2-4)** The phone is not a composing surface; its floor is `untrusted` from creation.
+- **D-280 (S2-5)** Every message counts as one interruption; one of the day's is reserved for the digest, always sent if the queue is not empty; the rest waits at the console.
+- **D-281 (S2-6)** "Nearing TTL" is the last 10% of the TTL.
+- **D-282 (S2-7)** 3 overrides of one check in 7 days.
+- **D-283 (S2-8)** Only §5.3's whole-filesystem check is overridable at admission.
+- **D-284 (S2-9)** The safe checkpoint is after every journalled capability result.
+- **D-285 (S2-10)** No clean compose in Slice 2.
+- **D-286 (S2-11)** Long polling only; the token file is root-owned and readable only by the relay's own Linux user.
+- **D-287 (S2-12)** From the phone only "keep parked" and "decline", each a single-use expiring button token for one queue item.
+- **D-288 (S2-13)** Only public content to Telegram: counts, park reasons, task ids.
+- **D-289 (S2-14)** Locks across every mode; a contended hook or gateway call is denied with its reason.
+- **D-290 (S2-15)** Estate budgets are in Slice 2.
+- **D-291 (S2-16)** C2 uses an operator-authored pattern list kept as data, each pattern tested.
+- **D-292 (S2-17)** Blocked time threatens the TTL once the task has waited longer than it has left.
+- **D-293** The increment order is confirmed.
+- **D-294 (autopilot ruling, review round 1)** A phone "decline" is not a `queue.clear`: it fails only the one task its token names, and the item leaves the queue because the task failed.
+- **D-295 (autopilot ruling, review round 2)** The digest obeys §12's maximum batch size (default 10); the rest waits in the queue at the console; irreversible items are never in it.
+- **D-296 (autopilot ruling, review round 2)** The phone surface is kind `phone`, created at `untrusted`, with no `journal_read`, and composes nothing.
+- **D-297 (autopilot rulings, review round 3)** Each test sits in the increment that builds what it needs; a day is any rolling 24 hours; a phone token lives at most one hour; §8.4's notification counts in the budget.
+- **D-298 to D-301 (autopilot rulings, for Increment 1)** The task and park views change nothing, a trajectory read joins what it shows into the surface; `juno.` names can never be a capability or a grant's record; the console socket's peer check is a challenge only the runner's uid can read; each surface is journalled in its own record.
+- **D-302 (autopilot rulings, review round 4)** Every ruling an increment applies is tested there (a test enforces it); the digest goes at 18:00 by default, at most once a day; a resent message counts once; a phone decline is not a steer.
+
+### Review rounds on PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75)
+- **Round 1** (cb7af3b): DO NOT MERGE. The plan's Increment 5 still offered a webhook (ruled out by D-286); CLAUDE.md rule 9 did not carry D-275's exception for the concurrent tasks resource locking needs; how a phone "decline" relates to `queue.clear` was not recorded. All three fixed (D-294).
+- **Round 2** (229a338): DO NOT MERGE. The digest had no maximum size and was assumed to hold every park of the day; the phone surface's kind and starting floor were not recorded. Both ruled restrictively and fixed (D-295: the digest holds at most 10, the rest waits at the console; D-296: the phone is kind `phone`, created at `untrusted`, composes nothing).
+- **Round 3** (280eb3a): DO NOT MERGE. Increment 5 still said "in one digest": a repeat of round 2's mechanism (D-295's fix), closed by its class with a test that reads the plan (`test/evidence/slice-2-plan.test.ts`), not a STOP (D-275). Also: tests that needed a later increment moved to the increment that builds what they need; D-276 to D-278 given tests; the day, the phone token's life and §8.4's notification ruled (D-297).
+- **Round 4** (456ab11): DO NOT MERGE. Rulings an increment applies still had no test there (round 3's class, fixed then only for D-276 to D-278); Increment 1's socket challenge was recorded nowhere. The class closed by a test that fails on any applied ruling no test of its increment names; a test added for each; the challenge recorded (D-300, with D-298, D-299, D-301); when the digest is sent, a resent message and a phone decline ruled (D-302). Round 5 is this PR's last (D-275).
+
+## Merged in the session before
+- **PR [khashayarjavi/juno#73](https://github.com/khashayarjavi/juno/pull/73) (1.5-field-2; supersedes #72): merged** as `204f8d4a12298cc3cbb613eeef1d3719bbf31728`, pinned to head `c0828d4c323cc2f9bba5315d1ac7ddc7dfba0675`.
+  - **Reviewer:** round 1 **MERGE** on c0828d4, all six checks PASS. One note, not blocking: the Slice 1 runner prints the new retry lines without terminal escaping (their text comes from git or the journal path, never the model).
+  - **CI on c0828d4:** run 46322311205: `verify`, `verify-rootless`, `verify-rootless-operator` green. **Locally:** `make verify: GREEN` on bdc2b2a (1,604 unit, 160 container; c0828d4 adds only STATE.md).
+  - **CI on main for 204f8d4:** run 46324023354: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
+  - PR #72 is left open and untouched; #73 carried its commits.
+
+### Your upgrade steps, to 204f8d4
+Follow the guide's **"Upgrading JUNO to a new commit"** (`docs/operator-setup.md`) with the hash `204f8d4a12298cc3cbb613eeef1d3719bbf31728`.
+- **If your machine is on 9fc412b or 68c7fa8:** steps 1 to 5, then 9 and 10. Skip 6, 7 and 8: the service file did not change.
+- **If it is still on bef25fe:** steps 1 to 10, skipping only 6. Step 7's Windows search now reads only your scripts (finding 20).
+- **Each step's Check is the guide's.** Step 1: `git rev-parse HEAD` prints the hash. Step 4: `make verify-rootless: GREEN`. Step 5: `… is complete: every file matches dist/build-manifest.json`. Step 9: `active (running)`, `enabled`, `serving /var/lib/juno-hook/hook.sock`. Step 10: no `casefold`; `separated from the runner`; `Case folding is switched off for its whole file system`.
+
+**What is new for you after the upgrade:**
+- At its first start the service makes `/var/lib/juno-runner/journal/runner.lock.pipe` (a named pipe, nothing to do).
+- From then on, when WSL starts it again in a new process namespace, it takes its own old lock over by itself (`owner_pipe_closed`).
+- **One exception, once:** a lock left by the *old* JUNO, before this upgrade, records no pipe, so in a new namespace it still refuses. Do as the guide's "The service was killed without a stop" says: the `pgrep` line, then the `rm` the refusal gives.
+- If a start ever says `owner_holds_pipe`, another JUNO process still uses the journal. Stop it; do not remove the lock.
+- `juno grant sign` now refuses at once, in plain words, when your key is not loaded in the agent (Part B step 6.1), instead of hanging.
+- A GitHub timeout at start is retried up to 4 times within 2 minutes, each attempt in `journalctl --user -u juno-hook.service`.
+
+## Before this item
+**(Merged: see above.) 1.5-field-2 (queue item 1 of D-269), from your machine's second field report.** Branch `claude/confident-clarke-e3odk5` (this session may push only there, D-028): fast-forwarded to draft PR #72's head (3f0d018, STATE only), so the new PR carries #72's commits and **supersedes PR #72** (left open, untouched). Main at 68c7fa8. Up to 5 review rounds (D-269). Spec v0.6.1. No objection open. Your machine is not needed for any step: everything is proven in CI and in this session.
 
 ### What 1.5-field-2 changes, in plain words
 - **Finding 19 (D-270): WSL's new process namespace no longer blocks the start.**
@@ -17,7 +109,7 @@
 
 **Autopilot rulings (one line each):** D-270 the pipe proof, used only on the same machine and boot; in the same namespace both proofs are needed; a replaced pipe refuses. D-271 the signing run is also bounded (30 s) as a backstop. D-272 only an unreached destination is retried. D-269 this branch supersedes PR #72.
 
-### Progress
+### Progress of 1.5-field-2 (merged since as 204f8d4)
 - Built and committed: all five items, with tests. **`make verify: GREEN` on bdc2b2a** (1,604 unit, 160 container tests). The first full run was RED on one container file, `test/containers/remedies.test.ts` (3 tests): its "lock JUNO cannot prove dead" was a copy of a real lock, which now records its pipe and is proven dead by it. The fixture now plants a lock with no pipe (as a JUNO before D-270 wrote it); no assertion changed (D-270).
 - **Left, in order:** the PR (supersedes #72); review rounds (up to 5); the merge gate; your upgrade steps written here; then queue item 2, the Slice 2 plan.
 

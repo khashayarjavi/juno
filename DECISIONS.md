@@ -3607,3 +3607,322 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Round 11, note 1, verified:** the gateway journals a refused admission into a record it already admitted (`this gateway already holds a session`); `admissionOf` counted only the refusals before the admission, so that one was in no figure. Now THE replay (D-266 ruling 1: in the replay, not the report) counts `refused_after` as well, and the report prints it (`refused_after_admission`; `N admission attempt(s) under this id refused after it was admitted (asked again of the JUNO process that already held the session); nothing of the admitted session changed.`). Tested through the real `McpGateway`: admitted, asked again, refused; the report says admitted, 0 refused before, 1 after, never `ADMISSION REFUSED`.
 - **Round 11, note 2, verified:** the guide said each session is rebuilt "exactly as the service rebuilds it when it starts". A gateway session is rebuilt when its session file is admitted again to a newly started gateway (`McpGateway.admit` with the journal already holding it), not at the gateway's start. The guide now says so.
 - Reason: the operator's queue items 1b and 1e; D-266.
+
+## D-274 — Queue item 2 (D-269): the Slice 2 build plan, plan only; sixteen objections listed, none decided; STOP after one review round
+- Date: 2026-11-29
+- Status: Plan written; STOP for the director's rulings (operator instruction)
+- Applies to: `docs/plans/slice-2-build-plan.md` (new); STATE.md ("Open objections to the spec")
+- **What the plan is:** nine increments in the shape of `docs/plans/slice-1.5-build-plan.md` (surfaces and the journal read interface; the decision queue and the interruption budget; the approval surface and Override; Steer in JUNO's own loop; Telegram; resource locking; estate budgets; C2; acceptance). Each has its spec sections, tests and done-when, and names the objections that block it. It ends with seven §18-style acceptance tests.
+- **What the spec decides, applied with its words (autopilot step 3):** estate budgets are in Slice 2 (§18: "These land in slice 2 alongside the supervisory console", naming estate budgets; the roadmap's line omits them, so S2-15 asks the director to confirm); C2 is in Slice 2 (§0.0: "C2 (secret detection) is deferred to Slice 2", D-095); a secret-detector hit raises to `secret` through the `classification_contradiction` path (§1.4); no surface offers a steer control for a hook or gateway session (§7.8); `integrity_floor`, `adapter_quarantined` and `steer_routing_violation` are never overridable, and an untrusted `scope_violation`'s remedy is a grant (§8.2, §8.3).
+- **What it does not decide (the operator's instruction):** S2-1 to S2-17 (S2-17, `resource_starved`'s threshold, added from review round 1's note), each with its options and the more restrictive one marked, in the plan's §6 and in STATE.md. No Slice 2 code is written, and CLAUDE.md is unchanged.
+- **The operator's constraints, each placed in the plan:** the fake provider for every model call and a fake Telegram server for every Telegram call, no token or key in the repository (§2, §4; Increment 5's token scan); the interruption ceiling tested (Increment 2, acceptance 1); no surface approves a non-overridable park (Increment 3, acceptance 2); a surface's `integrity_floor` and `sensitivity_max` as §3.6 and §7.5 say (Increment 1, acceptance 3); Telegram as untrusted input that never reaches an instruction field (Increment 5's property test, acceptance 4).
+- **Sources (rule 13):** the Telegram Bot API page (Bot API 10.5, 2026-11-22) and its FAQ were read on 2026-11-29; what was not verified is listed in the plan's §1, and Increment 5 reads it before building.
+- Reason: the operator's queue item 2 (D-269); CLAUDE.md §2 rule 2 and §7.
+
+## D-275 — Slice 2 authorised; CLAUDE.md rule 9's out-of-scope list no longer covers the Slice 2 plan's items (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- Applies to: CLAUDE.md §2 rule 9 (one sentence added, pointing here); `docs/plans/slice-2-build-plan.md`
+- **Amended by D-305 (operator ruling, 2026-11-30):** concurrent tasks in JUNO's own loop are in scope for Slice 2, in use as well as in tests, wherever the plan needs them (resource locking and estate budgets), at most 4 at once by default; delegation between tasks stays out of scope. The exception below ("concurrent tasks beyond what resource locking needs to test") is replaced by it.
+- **The ruling:** the operator authorises Slice 2. Rule 9's out-of-scope list no longer applies to the items in `docs/plans/slice-2-build-plan.md`: Steer, Override, the decision queue, resource locking, estate budgets, the Surface contract, the approval interface, the console, the Telegram relay, and C2. **Every other item of rule 9 stays out of scope** (plugins, multiple providers, concurrent tasks beyond what resource locking needs to test, delegation between tasks, memory, custom compaction, planning logic, retrieval), and so does everything in the plan's §8.
+- **The process for Slice 2 (operator ruling):** one PR per increment, in the plan's §3 order, each through the §7 gate; a merge does not end the session. Up to 5 review rounds per PR, under D-179 and D-211; a repeated mechanism is fixed by closing its class structurally, with a test for it, and is not a STOP. If a PR's rounds run out, it is left a draft, the finding is recorded in one plain paragraph, and the autopilot STOPs. Every Telegram test uses the fake server with a per-run throwaway token: no token, key or real Telegram call, ever.
+- **This session's branch (D-028):** this session may push only `claude/busy-edison-uuvxw8`. It was fast-forwarded to draft PR #74's head (b937e19), so its PR carries #74's commits and **supersedes PR #74** (left open, untouched).
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-276 — S2-1: the console is a terminal program on a control socket, never a listening port (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** the console is a terminal program run by the operator in the runner terminal. It never listens on a port. It talks to the service over a **control socket** like `admit.sock`: owned by `juno-runner`, mode 0600, the peer's credentials checked on every connection (D-144's pattern).
+- Reason: plan §6 S2-1; the more restrictive option.
+
+## D-277 — S2-2: a decision is the principal's when it arrives on the control socket from the runner's own uid (operator ruling, Slice 2 plan; option (b), not ★, on purpose)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (b))
+- **The ruling:** a decision (an Override, a queue clearance, an operator-integrity steer) is the principal's when it arrives on the control socket (D-276) from a peer whose uid is the runner's own (`juno-runner`). Grants stay signed by the operator key (§3.2 C1). **Telegram never makes such a decision** (D-287).
+- **The operator's reason, recorded:** the operator key lives on Windows and cannot be reached from WSL (interop is off); `juno-agent` cannot reach the socket; whoever controls `juno-runner` is already a residual (D-211).
+- **Consequence for S2-10 (D-285):** option (a) there named "S2-2(a)'s signature"; with this ruling the proof is this socket's peer check instead.
+- Reason: plan §6 S2-2.
+
+## D-278 — S2-3 (O10): a surface is the principal's alone; it lives until closed, the service stops, or 24 hours; `journal_read` ends with it (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** a surface is the principal's alone, never shared. It lives until it is closed, until the service stops, or for 24 hours, whichever comes first. Its `journal_read` ends with it (there is no separate revocation).
+- Reason: plan §6 S2-3; §17 O10.
+
+## D-279 — S2-4: the phone is not a composing surface; its floor is `untrusted` from creation (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** the phone (Telegram) is not a composing surface. It shows presentations and the digest, accepts only D-287's answers, and its `integrity_floor` is `untrusted` from creation.
+- Reason: plan §6 S2-4; §3.6, §7.5.
+
+## D-280 — S2-5: every message counts as one interruption; one of the day's interruptions is reserved for the digest (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a), with an addition)
+- **The ruling:** every message the operator receives counts as one interruption. Once the day's budget is spent, nothing more is sent that day, escalations included. **Addition:** one of the day's interruptions is reserved for the daily digest, which is always sent if the queue is not empty. Everything else waits in the queue, visible at the console. An item whose task reaches its TTL fails (§6.4).
+- So with the default budget of 5: at most 4 messages other than the digest, then the digest.
+- Reason: plan §6 S2-5; §12, D9.
+
+## D-281 — S2-6: "nearing its task's TTL" is the last 10% of the TTL (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-6; §12 Escalation.
+
+## D-282 — S2-7: §8.4's threshold is 3 overrides of one check in 7 days (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-7; §8.4.
+
+## D-283 — S2-8: only §5.3's whole-filesystem check is an overridable admission check (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** an Override may clear only §5.3's whole-filesystem scope check at admission. Every other admission check is not overridable.
+- Reason: plan §6 S2-8; §5.3, §8.1.
+
+## D-284 — S2-9: the safe checkpoint in JUNO's own loop is the boundary after every journalled capability result (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-9; §7.2.
+
+## D-285 — S2-10: no clean compose in Slice 2 (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** there is no clean compose in Slice 2. `amend_objective`, `redirect` and `abort` need a surface at `operator` integrity, which only a surface with no prior untrusted reads has; the proof that it is the principal's is D-277's control-socket peer check (S2-2's signature option was not chosen).
+- Reason: plan §6 S2-10; §7.4, §7.5.
+
+## D-286 — S2-11: the relay long-polls; its token is a root-owned file readable only by the relay's own Linux user (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** long polling only (`getUpdates`; no listening port). The token is in a root-owned file readable by a dedicated Linux user for the relay, never by `juno-runner` or `juno-agent`. The relay receives only D-288's content.
+- Reason: plan §6 S2-11.
+
+## D-287 — S2-12: from the phone, only "keep parked" and "decline" (operator ruling, Slice 2 plan; option (b))
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (b))
+- **The ruling:** from the phone, only "keep parked" and "decline" (the task fails). Each is a single-use, expiring button token bound to one queue item. Nothing from the phone approves, overrides, widens or steers.
+- Reason: plan §6 S2-12.
+
+## D-288 — S2-13: only `public` content is sent to Telegram (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- **The ruling:** counts, park reasons and task ids only; never a path, a value, a command or any model-written text.
+- Reason: plan §6 S2-13; §10.3's concern for servers JUNO cannot enumerate.
+
+## D-289 — S2-14: locks cover every mode sharing the runner; a contended hook or gateway call is denied with its reason (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-14; §3.3, §4.3.
+
+## D-290 — S2-15: estate budgets are in Slice 2 (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a), as §18 says)
+- Reason: plan §6 S2-15; §18.
+
+## D-291 — S2-16: C2's detector is a fixed, operator-authored pattern list kept as data, each pattern with a test (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-16; §1.4; rule 13 (no new dependency).
+
+## D-292 — S2-17: blocked time threatens the TTL once the task has waited longer than it has left (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling: option (a))
+- Reason: plan §6 S2-17; §3.3, §6.2 `resource_starved`.
+
+## D-293 — The plan's increment order (§3) is confirmed (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- **The ruling:** Increments 1 to 9 are built in the order of the plan's §3. Every increment's "Blocked by" is cleared by D-276 to D-292.
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-294 — A phone "decline" is not a `queue.clear`; it is the one answer D-287 allows, bound to one item (autopilot ruling, from review round 1 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling, restrictive)
+- Applies to: `docs/plans/slice-2-build-plan.md` (acceptance 4); Increments 2 and 5
+- **The question (review round 1, finding C):** D-277 says a queue clearance is a decision that only the control socket makes and that Telegram never makes; D-287 lets the phone "decline", which fails the task and so removes its queue item. §12 says "`queue.clear` is an authority held by the principal".
+- **The ruling (both rulings applied as written, the narrower reading of each):**
+  - `queue.clear` (§12) is the principal's authority to clear queue items, and it is exercised only on the control socket (D-277). No answer from the phone is a `queue.clear`, and the phone has no control that clears, batches or approves an item.
+  - "keep parked" changes nothing; it is journalled as the answer it is.
+  - "decline" is D-287's one narrowing answer: it fails exactly the one task its token is bound to, as TTL expiry does (§6.4), and that task's item leaves the queue because the task is `failed`, not because the queue was cleared. It never widens, approves or resumes anything.
+  - Each answer is journalled under that task with the phone surface's id, the token's id and the queue item, as an answer from the phone surface (floor `untrusted`, D-279), never as the principal's decision on the control socket.
+  - An irreversible item can be declined from the phone too: declining never causes the effect.
+- Reason: D-277, D-287; §12, §6.4; §0.2 D8 (fail-closed).
+
+## D-295 — The digest obeys §12's maximum batch size (default 10); what it cannot hold waits in the queue (autopilot ruling, from review round 2 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling, restrictive)
+- Applies to: `docs/plans/slice-2-build-plan.md` (Increment 2, acceptance 1); Increments 2 and 5
+- **The question:** §12 says a batch above the maximum size is split into separate presentations, and that a twelve-item batch is a habituation surface. D-280 counts every message as one interruption and reserves one of the day's for the digest. The plan assumed the day's non-urgent parks go out "in one digest" of any size, and gave no maximum.
+- **The ruling:**
+  - The maximum batch size is configurable, with a default of **10** (§12 sets none; a smaller batch is the restrictive side of "a habituation surface").
+  - The digest is a batch and obeys it. The reserved slot (D-280) sends one piece: the first items, at most the maximum, in §12's order (irreversibility, then budget at risk, then age). The digest says how many items still wait. Every other item waits in the queue, visible at the console. A further piece is sent only if the day's budget still has room after the reserved slot; otherwise it waits.
+  - **Irreversible items are never in a digest** (§12): it gives only their count. They are presented individually, each as one interruption, within the day's budget.
+  - A queue that holds only irreversible items still gets its digest (D-280: always sent when the queue is not empty), holding their count only.
+- Reason: §12; D-280; §0.2 D8.
+
+## D-296 — The phone surface: kind `phone`, created at `untrusted`, no `journal_read`, composes nothing (autopilot ruling, from review round 2 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling, restrictive)
+- Applies to: Increments 1 and 5 (Increment 1 builds the Surface contract, `packages/contracts/src/surface.ts`)
+- **The question:** D-279 says the phone is not a composing surface and its floor is `untrusted` from creation, but names no `kind`. §3.6's kinds (`chat_session`, `clean_compose`, `console`, `terminal`) are all composing surfaces, and §7.5 starts every composing surface at `operator`.
+- **The ruling:** a phone surface is a Surface record of kind **`phone`**, a kind for a surface that composes nothing. §7.5's start at `operator` is for composing surfaces; the phone is created at `untrusted` / `public` and its first journalled state is already `untrusted` (it is never at `operator`, not for an instant). It has `journal_read: false`. No steer, Override or queue clearance may name it as the surface it came from; anything that does is refused. Its `sensitivity_max` stays `public`, since only public content is ever sent to it (D-288).
+- Not chosen: S2-4's option (b) (a `phone` kind that composes some steers) was not ruled, so the kind composes nothing.
+- Reason: D-279, D-288; §3.6, §7.5.
+
+## D-297 — The plan's tests sit in the increment that builds what they need; the day is any rolling 24 hours; a phone token lives at most one hour; §8.4's notification counts in the budget (autopilot rulings, from review round 3 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings, restrictive)
+- **Amended by D-311 (operator ruling):** a phone token expires only one hour after it was sent (and stays single use, D-287); its item leaving the queue or its task's end no longer ends it.
+- Applies to: `docs/plans/slice-2-build-plan.md` (§3; Increments 1, 2, 3, 4, 5); `test/evidence/slice-2-plan.test.ts` (new)
+- **Round 3's repeat, closed by its class (operator ruling D-275: not a STOP):** Increment 5's test still said the day's parks go "in one digest", which D-295 had corrected in Increment 2 and acceptance 1. The fix that round repeats is D-295's. The class ("a statement of the digest that ignores its rulings") is closed structurally: a test reads the plan and fails on any line of §3 to §5 that mentions the digest without naming D-280, D-295 or D-288, and on any "in one digest" anywhere. The same test checks that every objection is marked ruled with a recorded D-number, that no increment is blocked, and that every D-number the plan cites is in DECISIONS.md.
+- **Tests that needed a later increment (finding 1a):** a test sits in the increment that builds every mechanism it needs; where a property spans increments, each increment asserts it for what it builds, and Increment 9 asserts it whole. So: Increment 2 asserts that only a park enqueues; the `blocked` case is Increment 6's (already listed there), and the estate-deferred case Increment 7's (already listed). Increment 3 asserts the Override refusal for `integrity_floor` and `adapter_quarantined` through the console; `steer_routing_violation` is asserted in Increment 4, which builds that park, and Telegram's input in Increment 5 (already listed). No test is dropped; each is moved to where it can run.
+- **Rulings with no test (finding 1b):** Increment 1 now tests D-276 and D-277 (the control socket is a 0600 Unix socket, never a port; a connection that does not prove the runner's uid opens no surface) and D-278 (a surface closes with its connection, when the service stops and after 24 hours; a closed surface reads nothing). Increment 3 tests D-277 for decisions: an Override arriving by any other path is refused and journalled.
+- **What the spec and the rulings left open (round 3's notes), ruled restrictively now:**
+  - **A day** for the interruption budget is **any rolling 24 hours**: at most the budget's messages in any 24 hours, never more across a midnight.
+  - **A phone button token** (D-287) expires at the earliest of **one hour after it was sent**, its item leaving the queue, or its task's end.
+  - **§8.4's notification** for overrides left unaddressed is a message, so it counts in the day's budget (D-280); when the budget is spent, it waits in the queue, visible at the console.
+- Reason: CLAUDE.md §2 rules 3 and 5 (no scaffolding ahead, no test skipped); D-275; §12, §8.4; §0.2 D8.
+
+## D-298 — The console's views: the task and park views show only JUNO's closed-set words and change nothing; a trajectory read joins every entry it shows into the surface (autopilot ruling, restrictive; Increment 1 builds it)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling); Increment 1 builds it
+- Applies to: `packages/enforcement/src/journal-read.ts`, `packages/mediated/src/console-cli.ts`
+- **The question:** §7.5 says reading untrusted content into a surface lowers its floor, and reading any material raises `sensitivity_max`. A list of tasks shows something derived from every record. If every view counted as reading every entry it summarises, the first screen would make every console `untrusted`, and §7.5's "new session" clearance would mean nothing.
+- **The ruling:**
+  - **Content is what the journal's entries carry** (their payloads). A **trajectory read** shows entries with their payloads, and before anything is shown the surface's floor falls to the **lowest integrity** among the entries shown and its `sensitivity_max` rises to the **highest sensitivity** among them: §1.2's join, so a `derived` entry (a model's output) lowers the floor to `derived`, not only an `untrusted` one (restrictive). A record that does not verify shows nothing and changes nothing.
+  - **The task view and the park view show only words JUNO itself writes from closed sets**: the record id (printed escaped), the mode (`hook`, `gateway`, `own_loop`), the admission outcome, a §6 state, whether it ended or stopped, call counts, and, for a park, its seq, time and a §6.2 reason. A value outside its closed set is not shown (a park reason JUNO does not recognise is shown as unrecognised). These views read no content, so they change nothing.
+- Reason: §7.5, §1.2, §3.4.1; invariant 7 (no inspection of content decides anything).
+
+## D-299 — `juno.` names JUNO's own interfaces and records; no capability id and no grant record selector may begin with it (autopilot ruling; Increment 1 builds it)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling); Increment 1 builds it
+- Applies to: `packages/contracts/src/capability.ts` (`CapabilityId`), `packages/contracts/src/grant.ts` (`ResourceSelector`'s record id), `packages/contracts/src/surface.ts` (`JOURNAL_READ_INTERFACE`)
+- **The ruling:** §3.4.1 says the read interface is not a Capability and cannot appear in any Grant. Its name is `juno.journal.read`. Every capability id whose first segment is `juno`, and every record selector equal to `juno` or beginning with `juno.`, is refused where it is parsed, so neither a registry entry nor a grant can name the read interface, a surface's record or any of JUNO's own records. No capability in the repository used such an id.
+- Reason: §3.4.1; D-026 (the journal is outside the capability namespace).
+
+## D-300 — The console socket's peer check: a challenge only the runner's own uid can read, beside the socket's mode 0600 (autopilot ruling; how D-276's "peer credentials checked" is met; Increment 1 builds it)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling); Increment 1 builds it
+- Applies to: `packages/mediated/src/console-service.ts`
+- **Why not the kernel's peer credentials:** Node offers no way to read a Unix socket's peer credentials (`SO_PEERCRED`). A helper program could read them only if it were handed the socket, and JUNO starts programs only with `execFile`, which cannot hand one over (CLAUDE.md rule 8; the lint rule allows only `execFile` and is never loosened). A native module would be a new dependency (rule 13). Asking `ss` and `/proc` is racy, and `ss` is not installed everywhere JUNO runs.
+- **What is checked instead, on every connection:**
+  1. The socket itself is the runner's, mode 0600, in a folder only its owner can write, judged by the shared start-up check (as `admit.sock` is, D-196). Only the runner's uid (and root) can connect at all.
+  2. The service then writes a fresh 32-byte random secret to a **new file beside the socket** (`O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600, set again with `fchmod` so a default ACL on the folder adds no reader, and checked to be the runner's own), and sends only its path. The peer must send the secret back, on the same connection, within 10 seconds, before anything else. Only a process that can read the runner's 0600 file can answer: the runner's own uid (or root, already a residual, D-211).
+  3. A wrong answer, no answer in time, or any other line first: the connection ends, no surface is opened, nothing is read. The file is removed in every case.
+- So a decision is the principal's (D-277) only on a connection that passed both checks, and the connection is the surface: it closes when the connection ends (D-278).
+- Reason: D-276, D-277; CLAUDE.md rules 8 and 13; §0.2 D8.
+
+## D-301 — A surface's changes are journalled in the surface's own record, not the journal's own record (autopilot ruling; Increment 1 builds it)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling); Increment 1 builds it
+- Applies to: `packages/enforcement/src/journal-read.ts` (`Surfaces`, `surfaceRecordId`), `packages/enforcement/src/replay.ts` (`ENTRY_PLACEMENT`)
+- **The ruling:** the plan said "journalled in the journal's own record". That record names records and holds JUNO's start-up notes (D-202), and a start refuses any entry there it does not know. A surface is journalled instead in **its own record**, `juno.surface.<32 hex>`, named by the journal's own record like every record, chained and anchored like every record: `surface_opened` (the whole surface), `surface_read` (the record and seq range shown, the class read, and the floor and `sensitivity_max` left), `surface_closed` (why: `closed`, `expired`, `service_stopped`). Each is written **before** what it allows is shown. Its entries carry JUNO's own words only (ids, levels, numbers), at `(internal, derived)` like the journal's own record. The report lists these records by id and counts nothing from them.
+- Reason: D-202, D-266; §3.4.1.
+
+## D-302 — Review round 4 of PR #75: every ruling an increment applies is tested there (class closed by a test); when the digest is sent; a resent message; a phone "decline" is not a steer (autopilot rulings, restrictive)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings)
+- **Amended by D-311 (operator ruling; D-312):** its sentence that a phone "decline" "acts only on a parked task's one queue item" and "never reaches a running task" no longer holds. Under D-311 a token only expires (one hour), so a "decline" used within its hour fails the one task its token names even when the console has since decided its item and the task runs again. The operator's ruling, not the phone surface's floor, is its authority.
+- Applies to: `docs/plans/slice-2-build-plan.md`; `test/evidence/slice-2-plan.test.ts`
+- **The repeat, closed by its class (D-275: not a STOP):** round 4 found rulings an increment applies that none of its tests assert (D-281, D-283, D-286, D-289, D-297's rolling day, parts of D-288 and D-291). This is round 3's mechanism (finding 1b), which D-297 fixed only for D-276 to D-278. The class ("a ruling an increment applies with no test there") is closed structurally: a test reads each increment's "Applies" and its tests, and fails on any applied D-number none of its tests names. Each increment now names every ruling it applies, and a test for each was added.
+- **The socket challenge (round 4's finding 5):** recorded as D-300, with D-298, D-299 and D-301, the rulings Increment 1 makes for what it builds.
+- **When the digest is sent:** at a configured time of day (default **18:00**, the service host's local time), at most once in any rolling 24 hours (D-297), and not at all when the queue is empty. It takes the reserved slot (D-280).
+- **A message resent after Telegram's 429 answer or a network failure** is the same message: it counts as one interruption, when it is first sent; it is retried at most 3 times within an hour, never faster than the FAQ's one a second; then it is left in the queue, visible at the console.
+- **A phone "decline" is not a steer, so §7.4's `abort` rule does not apply to it:** a steer acts on a running task through its context; a decline acts only on a parked task's one queue item, through a single-use token JUNO issued for exactly that item (D-287, D-294), and its only effect is the one TTL expiry has (§6.4). It never reaches a running task and never carries text. The operator ruled it allowed (D-287); the token, not the phone surface's floor, is its authority.
+- Reason: D-275, D-280, D-287, D-294, D-297; §7.4, §12; the Telegram FAQ (one message a second).
+
+## D-303 — STOP: the Slice 2 plan's PR used its five review rounds (operator ruling D-275)
+- Date: 2026-11-30
+- Status: STOP; for the director
+- Applies to: PR #75 (draft, not merged); STATE.md
+- **Why:** D-275 allows up to 5 review rounds per PR; when they run out, the PR stays a draft, the finding is recorded in one plain paragraph, and the autopilot STOPs. Round 5 (head 7d74ed6) said DO NOT MERGE with two new findings: (A) estate budgets (Increment 7, §9, §9.1) need several autonomous tasks running at once, which D-275 allows only for resource locking's tests, and an autopilot ruling cannot widen an operator ruling; (B) the plan does not say what a hook or gateway park (which denies the call at once, §4.3, D-202) becomes in the decision queue, what an Override does for it, or what a phone "decline" does to a hook session.
+- **Not done:** no Slice 2 increment is started on main. Increment 1 is drafted on a local branch only (STATE.md).
+- Reason: D-275; CLAUDE.md §7 STOP rules.
+
+## D-304 — Increment 1's draft is kept on a second branch; its PR waits for the plan (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Done
+- **The ruling:** push the local Increment 1 draft (7bc0313) to a second branch now, as was done for PR #69, so it is not lost; do not open its PR until the plan is merged. Pushed as `claude/busy-edison-uuvxw8-inc1`.
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-305 — Concurrent tasks in JUNO's own loop are in scope for Slice 2, at most 4 at once by default; amends D-275 (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling, on round 5's finding A)
+- Applies to: CLAUDE.md rule 9; D-275; `docs/plans/slice-2-build-plan.md` (Increments 6 and 7)
+- **The ruling:** concurrent tasks in JUNO's own loop are in scope for Slice 2, in use as well as in tests, wherever the plan needs them (resource locking and estate budgets): **at most 4 at once by default**, configurable, and **admission refuses beyond the limit**. Delegation between tasks stays out of scope. D-275 is amended to say so.
+- **Placed in the plan:** Increment 6 (the first with two running tasks) builds it, with a test of the limit; Increment 7 uses it.
+- Reason: round 5's finding A on PR #75 (§9, §9.1 park every running autonomous task).
+
+## D-306 — A hook or gateway park makes an informational queue item, only in the digest; its remedy is a grant; a phone "decline" ends that session's admission (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling, on round 5's finding B)
+- Applies to: `docs/plans/slice-2-build-plan.md` (Increments 2, 3 and 5; acceptance 1)
+- **The ruling:** a park in hook or gateway mode (the call already denied, §4.3) makes an **informational** queue item. Its remedy is a grant, **never an Override**; it offers no override control anywhere. From the phone, "decline" **ends that session's admission** (every later call of it is denied). Because no decision is pending, these items are **never presented individually and never use an interruption of their own: they appear only in the daily digest.** Each rule is tested (Increment 2: the item, only in the digest; Increment 3: no override control, an Override refused; Increment 5: decline ends the admission).
+- **D-294 read with it:** for a hook or gateway park, "decline" ends the session's admission rather than failing one parked task; it is still not a `queue.clear`.
+- Reason: round 5's finding B on PR #75; §4.3, D-202.
+
+## D-307 — Review rounds 6 to 8 on PR #75 are authorised; then Increment 1 onward (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- **The ruling:** review rounds 6 to 8 on PR #75, under the rules as they stand. On MERGE: through the gate, with CI green on the head and read by the agent. Then rebase Increment 1 onto the new main, open its PR, and continue the build as authorised (one PR per increment, up to 5 review rounds each) until Slice 2 is complete, a STOP fires, or a usage limit hits. Lifts D-303's STOP.
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-308 — D-306's informational items read with the digest's maximum, §12's irreversible rule, the phone's buttons and the queue (autopilot rulings, restrictive, from review round 6 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings)
+- **Amended by D-309, then replaced by D-311 (operator ruling):** its rule for when an informational item leaves the queue ("once it has been in one sent digest piece") no longer holds; an item leaves only when it is decided at the console, when its task or session ends, or when its TTL expires (D-311).
+- Applies to: `docs/plans/slice-2-build-plan.md` (Increments 2 and 5, acceptance 1); `test/evidence/slice-2-plan.test.ts`
+- **The repeat, closed by its class (D-275, D-307: not a STOP):** round 6 found that D-306's text ("appears in the next daily digest … and nowhere else") promised every hook or gateway item a place in the next digest, which D-295's maximum of 10 does not give. This is the mechanism D-295 fixed in round 2 and D-297 guarded in round 3; D-297's test checked only that such a line names D-295. The class ("a digest statement that promises an item gets in") is now closed structurally: the plan's test fails on any line saying an item goes in one digest, in the next digest, only or always in a digest, appears in a digest, or nowhere else.
+- **D-306 read with D-295 (the operator's words kept: never presented individually, no interruption of their own):** an informational item's only route to a message is a digest piece, within the maximum batch size. It sits **last in §12's order**, after every item with a decision pending (it has none). Otherwise it waits in the queue, visible at the console (Increment 1's park view lists every park).
+- **An irreversible hook or gateway park:** §12 says irreversible items are never batched; D-306 says these items are never presented individually. Both hold if such an item is **in a digest only as a count** (as D-295 already does for irreversible items), with its details at the console. No call is waiting on it, so nothing can be approved there.
+- **The phone's buttons:** a digest piece carries, for each item it lists by id (never for one shown only as a count), its own "keep parked" and "decline" buttons, each a single-use token bound to that one item and expiring as D-297 says. A "decline" of a hook or gateway item ends that session's admission (D-306).
+- **When an informational item leaves the queue** *(replaced by D-311: only when decided at the console, when its task or session ends, or when its TTL expires)*: once it has been in one sent digest piece, or once its session's admission has ended (a decline, its end, its TTL), whichever is first. So no item is sent day after day, and D-280's "always sent when the queue is not empty" cannot repeat it for the session's life. The journal keeps the park whatever happens to the item.
+- Reason: D-280, D-287, D-295, D-297, D-306; §12, §4.3; §0.2 D8.
+
+## D-309 — An informational item listed with buttons stays in the queue while its buttons are valid; a counted one leaves once counted; informational items never escalate; D-302's reason read with D-306 (autopilot rulings, from review round 7 of PR #75)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings, restrictive)
+- **Replaced in part by D-311 (operator ruling):** its rule for when an informational item leaves the queue. Its "an informational item never escalates" stands.
+- Applies to: `docs/plans/slice-2-build-plan.md` (Increments 2 and 5); `test/evidence/slice-2-plan.test.ts`
+- **The finding (new mechanism within round 6's class):** D-308 let an informational item leave the queue once a sent digest piece held it, while D-297 refuses a button token once its item has left the queue. So the "decline" D-306 promises for a hook or gateway session would be dead the moment it arrived.
+- **The ruling:**
+  - *(Replaced by D-311.)* An informational item that a sent digest piece **listed by id, with its buttons**, leaves the queue only when **its tokens expire** (one hour, D-297) or when **its session's admission ends** (a "decline" ends it, D-306), whichever is first. Its "decline" stays usable until then. *(Amended by D-310: as first written, either button ended the item; "keep parked" now leaves it in the queue and changes nothing, as D-294 says.)*
+  - *(Replaced by D-311.)* An informational item **counted only** (an irreversible call's, which has no buttons, D-308) leaves the queue once it has been **counted in one sent digest piece**, or when its session's admission ends. Its details stay visible at the console: the park view lists every park from the journal, queued or not (D-298).
+  - **An informational item never escalates** (§12's escalation is for an item with a decision pending): it is never an individual notification (D-306).
+  - *(Replaced by D-311's test: every line that says when an item leaves the queue names D-311, and no line lets a button, a digest or a token remove one.)* **Class closed by the plan's test:** every line that says when a hook or gateway item leaves the queue must name the token rule (D-297) and this ruling, so an exit rule cannot again end an item whose button is still valid.
+- **D-302's reason, read with D-306:** D-302 said a phone "decline" needs no `operator` integrity because it never reaches a running task and its only effect is TTL expiry's. For a hook or gateway item, D-306 (an operator ruling) makes "decline" end a running session's admission. That still only narrows: every later call of the session is denied, nothing is approved, widened or steered, and no text reaches the session. The authority is the operator's ruling and the single-use token bound to that one item, not the phone surface's floor. §7.4 governs steers, and a decline is not one: it delivers nothing into the session's context.
+- Reason: D-297, D-302, D-306, D-308; §12, §7.4, §4.3; §0.2 D8.
+
+## D-310 — "keep parked" never removes a queue item (D-294 restored); STOP: review rounds 6 to 8 used (autopilot ruling; STOP under D-275 and D-307)
+- Date: 2026-11-30
+- Status: Fix applied, not reviewed; STOP for the director
+- **Replaced by D-311 (operator ruling).**
+- Applies to: `docs/plans/slice-2-build-plan.md` (Increment 2's item 4 and its D-306 test); D-308, D-309
+- **Round 8's finding (head 844f435):** D-309 let either phone button end an informational item, so "keep parked" removed it from the queue. That contradicts D-294 (the phone has no control that clears an item; "keep parked" changes nothing), Increment 5's tests and acceptance 4, and §12's Authority row (`queue.clear` is the principal's, D-277). It also let "keep parked" kill that item's still-valid "decline". The fix D-309 changed is D-294's, so this is a recorded fix reopened.
+- **The fix (restrictive, D-294's own words):** "keep parked" leaves the item in the queue and changes nothing. An informational item listed with buttons leaves the queue only when its tokens expire (one hour, D-297) or its session's admission ends, which a "decline" does (D-306). D-308 and D-309 are marked amended.
+- **STOP:** D-307 authorised rounds 6 to 8; round 8 still said DO NOT MERGE, so PR #75 stays a draft and the autopilot STOPs (D-275). This fix has not been reviewed.
+- Reason: D-294, D-297, D-306, D-307; §12.
+
+## D-311 — The phone's two buttons, completely and finally for Slice 2; when a queue item leaves the queue (operator ruling, Slice 2 plan; replaces D-309 and D-310 wherever they differ)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- Applies to: `docs/plans/slice-2-build-plan.md` (Increments 2 and 5, acceptance 4); `test/evidence/slice-2-plan.test.ts`
+- **The ruling, as the operator gave it:**
+  - **"keep parked"**: records that the operator saw the item. It changes nothing else, and never removes or alters a queue item.
+  - **"decline"**: fails the one task its token names, or, for a hook or gateway item, ends that one session's admission. Nothing else.
+  - **The phone has no other action.** No ruling in this slice may add one, or give either button another effect.
+  - **A queue item leaves the queue only when it is decided at the console, when its task or session ends, or when its TTL expires; never because of a button.** A button token only expires (one hour).
+  - Make the plan say exactly this, and test each rule.
+- **Read with the rulings it does not replace:** a token stays single use (D-287: "a single-use, expiring button token"); "only expires" means it ends in no other way, so D-297's other ends ("its item leaving the queue, or its task's end") are replaced. A "decline" whose task or session has already ended changes nothing. A "decline" used within its hour after the console has decided its item still fails the one task its token names (D-311's words: "fails the one task its token names"; the token "only expires"); D-302's "never reaches a running task" is amended accordingly (review round 9). The digest's size, buttons and order (D-295, D-308) and "an informational item never escalates" (D-309) stand.
+- **Replaced:** D-308's and D-309's rules for when an informational item leaves the queue; D-310's fix; D-297's token ends other than the hour.
+- **In the plan and its test:** Increment 2 tests when an item leaves the queue; Increment 5 tests each rule of the two buttons; the plan's test fails on any line that says when an item leaves the queue without naming D-311, on any line that lets a button, a digest or a token remove one, and if Increment 5 does not state the two actions in these words.
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-312 — A review finding about the phone's buttons is resolved by D-311, never by a new autopilot ruling (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-313 — Review rounds 9 and 10 on PR #75 are authorised; then the gate, Increment 1's PR, and the build onward (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- **The ruling:** rounds 9 and 10 on PR #75. On MERGE: read CI on the head (green), merge through the gate, rebase Increment 1 (`claude/busy-edison-uuvxw8-inc1`) onto the new main, open its PR, and continue the build as D-307 authorises, until Slice 2 is complete, a STOP fires, or a usage limit hits. Lifts D-310's STOP.
+- Reason: the operator's instruction of 2026-11-30.
