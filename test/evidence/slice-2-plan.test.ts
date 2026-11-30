@@ -81,14 +81,24 @@ describe("the Slice 2 plan says what the rulings decided", () => {
     }
   });
 
-  // proves D-309 (review round 7 of PR #75, the class "an item leaves the queue while an answer to it is still
-  // allowed", closed structurally): every line that says when an item leaves the queue names the token rule (D-297)
-  // and D-309, so no exit rule can again end an item whose button is still valid
-  it("ties every rule for an item leaving the queue to its tokens", () => {
-    const exits = plan.split("\n").filter((line) => /\bleaves? the queue\b|\bleft the queue\b/i.test(line) && /D-30[68]/.test(line));
-    expect(exits.length).toBeGreaterThan(1);
-    for (const line of exits) expect(line).toMatch(/D-297/);
-    for (const line of exits) expect(line).toMatch(/D-309/);
+  // proves D-311 (operator ruling, replacing D-309 and D-310; the class "an item leaves the queue for a reason other
+  // than a decision, its task's or session's end, or its TTL", closed structurally): every line of the plan that says
+  // when an item leaves the queue names D-311, and no line lets a button, a digest or a token remove one
+  it("leaves a queue item only for a decision, its task's or session's end, or its TTL", () => {
+    const exits = plan.split("\n").filter((line) => /\bleaves? the queue\b|\bleft the queue\b/i.test(line) && !line.startsWith("| S2-"));
+    expect(exits.length).toBeGreaterThan(2);
+    for (const line of exits) expect(line, line).toMatch(/D-311/);
+    const byButton = /leaves? the queue (?:when|once|after) (?:one of )?its (?:buttons?|tokens?)|button[^.;]*\b(?:removes|ends the item|clears)\b(?! nothing)|once (?:it has been )?(?:in|counted in) one sent digest/i;
+    expect(plan.split("\n").filter((line) => byButton.test(line))).toEqual([]);
+  });
+
+  // proves D-311: the phone has exactly two actions, and "keep parked" changes nothing but the record that it was seen
+  it("gives the phone exactly two actions, as D-311 says them", () => {
+    const increment5 = sections(3, 4).split("\n### Increment ").find((text) => text.startsWith("5 ")) ?? "";
+    expect(increment5).toMatch(/exactly two actions/);
+    expect(increment5).toMatch(/"keep parked" records that the operator saw the item and changes nothing else/);
+    expect(increment5).toMatch(/"decline" fails the one task its token names, or, for a hook or gateway item, ends that one session's admission/);
+    expect(increment5).toMatch(/expires in no other way/);
   });
 
   // proves CLAUDE.md rule 10: every D-number the plan cites is recorded

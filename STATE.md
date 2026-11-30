@@ -1,14 +1,21 @@
 # STATE
 
 ## Current increment
-**STOP (D-310): PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75), the Slice 2 plan, used review rounds 6 to 8 (D-307), and round 8 still said DO NOT MERGE.** It stays a draft. Main is unchanged at 204f8d4. Branch `claude/busy-edison-uuvxw8`. Spec v0.6.1.
+**The Slice 2 plan, PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75), review rounds 9 and 10 (D-313).** D-310's STOP is lifted. Main is unchanged at 204f8d4. Branch `claude/busy-edison-uuvxw8`. Spec v0.6.1. No objection open.
 
-### Round 8's finding, in one plain paragraph
-In round 7 I ruled (D-309) that using either phone button on a Claude Code or gateway park's queue item ends the item. Round 8 found that this lets **"keep parked" remove an item from the queue**. That breaks an earlier fix (D-294: the phone can never clear a queue item; "keep parked" changes nothing), the plan's own phone tests and acceptance 4, and the spec's rule that only you clear the queue (§12). It also lets "keep parked" kill that item's "decline", which should still work. **It is fixed now, restrictively, in D-294's own words:** "keep parked" leaves the item in the queue and changes nothing; such an item leaves the queue only when its buttons expire (one hour) or its session's admission ends, which a "decline" does (D-310). **The fix has not been reviewed.** Nothing else is open in the plan.
+### Your rulings of this step (operator ruling, Slice 2 plan)
+- **D-311, the phone's two buttons, final for Slice 2** (replaces D-309 and D-310 where they differ):
+  - "keep parked" records that you saw the item. Nothing else: it never removes or alters a queue item.
+  - "decline" fails the one task its button names, or ends that one Claude Code or gateway session's admission. Nothing else.
+  - The phone has no other action. A button only expires, after one hour.
+  - A queue item leaves the queue only when it is decided at the console, when its task or session ends, or when its TTL expires; never because of a button.
+  - The plan now says exactly this. Each rule has its test in the plan, and the plan's own test fails on any line that lets a button, a digest or a token remove an item.
+- **D-312:** a review finding about the buttons is settled by D-311, never by a new autopilot ruling.
+- **D-313:** review rounds 9 and 10 are authorised. On MERGE: the gate, then Increment 1's PR, and the build onward.
 
-### Your decision
-- **Authorise one more review round on PR #75** (round 9) to check D-310's fix. On MERGE: the gate, then Increment 1 onward, as D-307 says.
-- Or direct otherwise.
+### Progress
+- Done: D-311 to D-313 recorded; the plan made to say D-311 exactly; D-297, D-309 and D-310 marked as replaced where D-311 differs; the plan's test passes (8).
+- **Left, in order:** review round 9 on PR #75; the gate; then Increment 1 (rebase the second branch onto the new main, its PR).
 
 ### Increment 1, ready behind the plan
 - On the second branch `claude/busy-edison-uuvxw8-inc1` (D-304), head 36651e2. Its PR is not opened (it waits for the plan).

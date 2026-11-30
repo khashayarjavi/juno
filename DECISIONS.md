@@ -3770,6 +3770,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-297 — The plan's tests sit in the increment that builds what they need; the day is any rolling 24 hours; a phone token lives at most one hour; §8.4's notification counts in the budget (autopilot rulings, from review round 3 of PR #75)
 - Date: 2026-11-30
 - Status: Accepted (autopilot rulings, restrictive)
+- **Amended by D-311 (operator ruling):** a phone token expires only one hour after it was sent (and stays single use, D-287); its item leaving the queue or its task's end no longer ends it.
 - Applies to: `docs/plans/slice-2-build-plan.md` (§3; Increments 1, 2, 3, 4, 5); `test/evidence/slice-2-plan.test.ts` (new)
 - **Round 3's repeat, closed by its class (operator ruling D-275: not a STOP):** Increment 5's test still said the day's parks go "in one digest", which D-295 had corrected in Increment 2 and acceptance 1. The fix that round repeats is D-295's. The class ("a statement of the digest that ignores its rulings") is closed structurally: a test reads the plan and fails on any line of §3 to §5 that mentions the digest without naming D-280, D-295 or D-288, and on any "in one digest" anywhere. The same test checks that every objection is marked ruled with a recorded D-number, that no increment is blocked, and that every D-number the plan cites is in DECISIONS.md.
 - **Tests that needed a later increment (finding 1a):** a test sits in the increment that builds every mechanism it needs; where a property spans increments, each increment asserts it for what it builds, and Increment 9 asserts it whole. So: Increment 2 asserts that only a park enqueues; the `blocked` case is Increment 6's (already listed there), and the estate-deferred case Increment 7's (already listed). Increment 3 asserts the Override refusal for `integrity_floor` and `adapter_quarantined` through the console; `steer_routing_violation` is asserted in Increment 4, which builds that park, and Telegram's input in Increment 5 (already listed). No test is dropped; each is moved to where it can run.
@@ -3878,6 +3879,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-309 — An informational item listed with buttons stays in the queue while its buttons are valid; a counted one leaves once counted; informational items never escalate; D-302's reason read with D-306 (autopilot rulings, from review round 7 of PR #75)
 - Date: 2026-11-30
 - Status: Accepted (autopilot rulings, restrictive)
+- **Replaced in part by D-311 (operator ruling):** its rule for when an informational item leaves the queue. Its "an informational item never escalates" stands.
 - Applies to: `docs/plans/slice-2-build-plan.md` (Increments 2 and 5); `test/evidence/slice-2-plan.test.ts`
 - **The finding (new mechanism within round 6's class):** D-308 let an informational item leave the queue once a sent digest piece held it, while D-297 refuses a button token once its item has left the queue. So the "decline" D-306 promises for a hook or gateway session would be dead the moment it arrived.
 - **The ruling:**
@@ -3891,8 +3893,35 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-310 — "keep parked" never removes a queue item (D-294 restored); STOP: review rounds 6 to 8 used (autopilot ruling; STOP under D-275 and D-307)
 - Date: 2026-11-30
 - Status: Fix applied, not reviewed; STOP for the director
+- **Replaced by D-311 (operator ruling).**
 - Applies to: `docs/plans/slice-2-build-plan.md` (Increment 2's item 4 and its D-306 test); D-308, D-309
 - **Round 8's finding (head 844f435):** D-309 let either phone button end an informational item, so "keep parked" removed it from the queue. That contradicts D-294 (the phone has no control that clears an item; "keep parked" changes nothing), Increment 5's tests and acceptance 4, and §12's Authority row (`queue.clear` is the principal's, D-277). It also let "keep parked" kill that item's still-valid "decline". The fix D-309 changed is D-294's, so this is a recorded fix reopened.
 - **The fix (restrictive, D-294's own words):** "keep parked" leaves the item in the queue and changes nothing. An informational item listed with buttons leaves the queue only when its tokens expire (one hour, D-297) or its session's admission ends, which a "decline" does (D-306). D-308 and D-309 are marked amended.
 - **STOP:** D-307 authorised rounds 6 to 8; round 8 still said DO NOT MERGE, so PR #75 stays a draft and the autopilot STOPs (D-275). This fix has not been reviewed.
 - Reason: D-294, D-297, D-306, D-307; §12.
+
+## D-311 — The phone's two buttons, completely and finally for Slice 2; when a queue item leaves the queue (operator ruling, Slice 2 plan; replaces D-309 and D-310 wherever they differ)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- Applies to: `docs/plans/slice-2-build-plan.md` (Increments 2 and 5, acceptance 4); `test/evidence/slice-2-plan.test.ts`
+- **The ruling, as the operator gave it:**
+  - **"keep parked"**: records that the operator saw the item. It changes nothing else, and never removes or alters a queue item.
+  - **"decline"**: fails the one task its token names, or, for a hook or gateway item, ends that one session's admission. Nothing else.
+  - **The phone has no other action.** No ruling in this slice may add one, or give either button another effect.
+  - **A queue item leaves the queue only when it is decided at the console, when its task or session ends, or when its TTL expires; never because of a button.** A button token only expires (one hour).
+  - Make the plan say exactly this, and test each rule.
+- **Read with the rulings it does not replace:** a token stays single use (D-287: "a single-use, expiring button token"); "only expires" means it ends in no other way, so D-297's other ends ("its item leaving the queue, or its task's end") are replaced. A "decline" whose task or session has already ended changes nothing. The digest's size, buttons and order (D-295, D-308) and "an informational item never escalates" (D-309) stand.
+- **Replaced:** D-308's and D-309's rules for when an informational item leaves the queue; D-310's fix; D-297's token ends other than the hour.
+- **In the plan and its test:** Increment 2 tests when an item leaves the queue; Increment 5 tests each rule of the two buttons; the plan's test fails on any line that says when an item leaves the queue without naming D-311, on any line that lets a button, a digest or a token remove one, and if Increment 5 does not state the two actions in these words.
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-312 — A review finding about the phone's buttons is resolved by D-311, never by a new autopilot ruling (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- Reason: the operator's instruction of 2026-11-30.
+
+## D-313 — Review rounds 9 and 10 on PR #75 are authorised; then the gate, Increment 1's PR, and the build onward (operator ruling, Slice 2 plan)
+- Date: 2026-11-30
+- Status: Accepted (operator ruling)
+- **The ruling:** rounds 9 and 10 on PR #75. On MERGE: read CI on the head (green), merge through the gate, rebase Increment 1 (`claude/busy-edison-uuvxw8-inc1`) onto the new main, open its PR, and continue the build as D-307 authorises, until Slice 2 is complete, a STOP fires, or a usage limit hits. Lifts D-310's STOP.
+- Reason: the operator's instruction of 2026-11-30.
