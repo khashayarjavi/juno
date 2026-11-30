@@ -1,8 +1,34 @@
 # STATE
 
 ## Current increment
-**The Slice 2 plan, PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75), review rounds 9 and 10 (D-313).** D-310's STOP is lifted. Main is unchanged at 204f8d4. Branch `claude/busy-edison-uuvxw8`. Spec v0.6.1. No objection open.
+**Slice 2, Increment 1 — Surfaces and the journal read interface.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 0e1dac5 after the plan merged, with the Increment 1 draft rebased onto it (its copy on `claude/busy-edison-uuvxw8-inc1`, D-304, is left as it was). Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).
 
+### What Increment 1 builds, in plain words
+- **A surface** is one place you read JUNO's journal from. In Slice 2 that is one `juno console` window (and, from Increment 5, your phone). Each surface carries two levels you can always see:
+  - its **floor**: how far what you type there may be trusted. It starts at `operator` (fully yours) and only ever falls.
+  - its **`sensitivity_max`**: the most sensitive thing it has shown you. It starts at `public` and only ever rises.
+- **When the floor falls:** the moment the console shows you an entry's content (`show <record>`), the floor falls to the least trusted entry on that screen. One tool result (a file Claude read, a web page) makes it `untrusted`; a model's own words make it `derived`. It never comes back up. Only a new console window starts again at `operator`.
+- **What does not lower it:** `tasks` and `parks` show only JUNO's own words (ids, modes, states, counts, the fixed park reasons), never what Claude or a tool wrote, so they change nothing (D-298).
+- **Every change is journalled first**, in the surface's own record, before the screen shows anything (D-301).
+- **A surface ends** when you quit the console, when the service stops, or 24 hours after it opened, whichever comes first (D-278). Its right to read ends with it.
+- **The console** is `juno console --control <console.sock>`: a terminal program, never a network port (D-276). It connects to the service's console socket, which only the runner's own user can open. On every connection the service also asks a one-time secret only that user can read; anything else is refused and opens nothing (D-300).
+- **No task can read the journal this way:** the read interface is not a capability, and no grant or capability can name it (D-299).
+- **Not changed for your machine yet (D-314):** the service file and the guide are unchanged; `--console` is optional, and nothing in the console decides anything yet. No upgrade step is needed.
+
+### Progress
+- Built, with tests: the Surface contract; the read interface; the console's socket with its challenge; `juno console`; `juno hook serve --console`. **`make verify: GREEN` on 36651e2** (the same code before the rebase; 1,642 unit, 160 container tests).
+- **Left, in order:** `make verify` on this branch's head; the PR; review rounds (up to 5); the gate; then Increment 2.
+
+## Merged this session
+- **PR [khashayarjavi/juno#75](https://github.com/khashayarjavi/juno/pull/75) (the Slice 2 build plan, ruled; supersedes #74): merged** as `0e1dac572593d4cfca4d0fe9921da0d9596f22b6`, pinned to head `0097f6a19ad4fa6b73dd341a9dbf894cc11543d3`.
+  - **Reviewer:** rounds 1 to 9 DO NOT MERGE, each finding fixed (rounds 5 and 8 stopped for your rulings, D-303, D-310); **round 10 MERGE** on 0097f6a, all six checks PASS.
+  - **Round 10's notes, not blocking (left for the increments that build them):** whether Telegram's reply to a button press counts as a message (Increment 5 reads the API; D-280's "every message counts" applies); D-306's own words "only in the daily digest" are read through D-308; "no park is lost" rests on the console's park view (D-298).
+  - **CI on 0097f6a:** run 46498661546: `verify`, `verify-rootless`, `verify-rootless-operator` green.
+  - **CI on main for 0e1dac5:** being read (recorded on the next commit).
+  - PR #74 is left open and untouched; #75 carried its commits.
+  - **Your upgrade steps:** none. The plan changes no code JUNO runs.
+
+## The plan's review, before the merge
 ### Your rulings of this step (operator ruling, Slice 2 plan)
 - **D-311, the phone's two buttons, final for Slice 2** (replaces D-309 and D-310 where they differ):
   - "keep parked" records that you saw the item. Nothing else: it never removes or alters a queue item.
@@ -13,7 +39,7 @@
 - **D-312:** a review finding about the buttons is settled by D-311, never by a new autopilot ruling.
 - **D-313:** review rounds 9 and 10 are authorised. On MERGE: the gate, then Increment 1's PR, and the build onward.
 
-### Progress
+### Progress of the plan's review (done: merged above)
 - Done: D-311 to D-313 recorded; the plan made to say D-311 exactly; D-297, D-309 and D-310 marked as replaced where D-311 differs; the plan's test passes (8).
 - **Round 9** (2892645): DO NOT MERGE. D-302 still said a phone "decline" never reaches a running task, but under D-311 a decline used within its hour fails its task even after you resumed it at the console. Settled from D-311's own words (D-312: no new ruling): D-302 marked amended, Increment 5 says it and tests it.
 - **Left, in order:** review round 10 on PR #75 (the last authorised, D-313); the gate; then Increment 1.

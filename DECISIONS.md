@@ -3926,3 +3926,10 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: Accepted (operator ruling)
 - **The ruling:** rounds 9 and 10 on PR #75. On MERGE: read CI on the head (green), merge through the gate, rebase Increment 1 (`claude/busy-edison-uuvxw8-inc1`) onto the new main, open its PR, and continue the build as D-307 authorises, until Slice 2 is complete, a STOP fires, or a usage limit hits. Lifts D-310's STOP.
 - Reason: the operator's instruction of 2026-11-30.
+
+## D-314 — Increment 1 leaves the operator's service file and guide unchanged: `--console` is optional and the console decides nothing yet (autopilot ruling)
+- Date: 2026-11-30
+- Status: Accepted (autopilot ruling)
+- Applies to: `packages/mediated/src/hook-serve.ts` (`--console`); `docs/operator-setup.md` and `HOOK_SERVICE_UNIT` (unchanged)
+- **The ruling:** `juno hook serve --console <console.sock>` serves the console's socket only when it is given. The service file the guide installs, and the guide, are unchanged in Increment 1, so the operator's machine needs no upgrade step, and a service without `--console` has no console socket at all (fewer surfaces, the restrictive side). The console in Increment 1 only reads. The guide gains the console, and the service file its `--console` line, in the increment that first lets the console decide something (Increment 3), with that increment's upgrade steps.
+- Reason: plan Increment 1 (the console's read views); D-276; §0.2 D8.
