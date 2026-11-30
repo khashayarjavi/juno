@@ -1,0 +1,296 @@
+import { randomBytes } from "node:crypto";
+import {
+  type DataClass,
+  type ParkReason,
+  type Surface,
+  type SurfaceKind,
+  PARK_REASONS,
+  SURFACE_MAX_LIFE_MS,
+  TASK_STATES,
+  afterRead,
+  initialFloor,
+  join,
+} from "../../contracts/src/index.js";
+import { replaySession } from "./replay.js";
+import { SessionLayer } from "./session-layer.js";
+
+/**
+ * Surfaces and the journal read interface (spec §3.4.1, §3.6, §7.5; Slice 2 Increment 1).
+ *
+ * The read interface is not a Capability and cannot appear in any Grant (§3.4.1): it is this class, held by a service
+ * on its session layer and reached only through the console's control socket (D-276), never by any task or capability
+ * path. Read authority is the surface's (`journal_read`), never a task's.
+ *
+ * Every change to a surface is journalled in that surface's own record, `juno.surface.<hex>`, before anything it allows
+ * is shown (D-301). A trajectory read lowers the surface's floor to the lowest integrity it shows and raises its
+ * `sensitivity_max` to the highest sensitivity it shows (§7.5, the §1.2 join). The task and park views show only what
+ * JUNO itself writes from closed sets, and change nothing (D-298).
+ */
+
+/** The actor of every surface record entry. */
+export const SURFACE_ACTOR = "juno.surface";
+
+/** A surface record holds only JUNO's own words about the surface (ids, levels, seq numbers), never read content. */
+const SURFACE_NOTE_CLASS: DataClass = { sensitivity: "internal", integrity: "derived" };
+
+/** The prefix of every surface's record (D-301). */
+export const SURFACE_RECORD_PREFIX = "juno.surface.";
+
+/** Why a surface closes (D-278). */
+export type SurfaceEnd = "closed" | "expired" | "service_stopped";
+
+/** At most this many entries per trajectory read (D-298). */
+export const MAX_ENTRIES_PER_READ = 500;
+
+export class SurfaceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SurfaceError";
+  }
+}
+
+/** The record a surface's changes are journalled in (D-301). */
+export function surfaceRecordId(surfaceId: string): string {
+  return `${SURFACE_RECORD_PREFIX}${surfaceId.slice("surface-".length)}`;
+}
+
+/**
+ * The surfaces a service holds (§3.6). Only this class makes a surface, and only it changes one: the floor only falls,
+ * `sensitivity_max` only rises, and each change is journalled first. A surface lives until it is closed, until the
+ * service stops (`closeAll`), or for 24 hours, whichever comes first (D-278); a surface past its life is closed the
+ * next time anything asks for it, and by a timer at its end.
+ */
+export class Surfaces {
+  readonly #layer: SessionLayer;
+  readonly #open = new Map<string, Surface>();
+  readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #listeners = new Set<(surface: Surface, end: SurfaceEnd) => void>();
+
+  constructor(layer: SessionLayer) {
+    // D-194: only on a session layer the shared start-up check opened.
+    if (!SessionLayer.genuine(layer)) throw new SurfaceError("surfaces are held only on a session layer the shared start-up check opened (D-194)");
+    this.#layer = layer;
+  }
+
+  /**
+   * Opens a new surface for the principal. A composing surface starts at `operator` / `public` (§7.5). A phone surface
+   * starts at `untrusted` / `public`, has no `journal_read` and composes nothing (D-279, D-296).
+   */
+  open(kind: SurfaceKind, principal: string, options: { readonly journal_read: boolean }): Surface {
+    if (kind === "phone" && options.journal_read) throw new SurfaceError("a phone surface never has journal_read (D-296)");
+    const now = this.#layer.now();
+    const surface: Surface = {
+      id: `surface-${randomBytes(16).toString("hex")}`,
+      principal,
+      kind,
+      integrity_floor: initialFloor(kind),
+      sensitivity_max: "public",
+      journal_read: options.journal_read,
+      opened_at: new Date(now).toISOString(),
+      expires_at: new Date(now + SURFACE_MAX_LIFE_MS).toISOString(),
+    };
+    // Journalled before it exists for anyone (D-301).
+    this.#layer.append(surfaceRecordId(surface.id), "note", SURFACE_NOTE_CLASS, { type: "surface_opened", surface }, { actor: SURFACE_ACTOR });
+    this.#open.set(surface.id, surface);
+    const timer = setTimeout(() => this.close(surface.id, "expired"), SURFACE_MAX_LIFE_MS);
+    timer.unref();
+    this.#timers.set(surface.id, timer);
+    return surface;
+  }
+
+  /** The surface as it is now, or null when it is closed or unknown. A surface past its life is closed first (D-278). */
+  get(id: string): Surface | null {
+    const surface = this.#open.get(id);
+    if (surface === undefined) return null;
+    if (this.#layer.now() >= Date.parse(surface.expires_at)) {
+      this.close(id, "expired");
+      return null;
+    }
+    return surface;
+  }
+
+  /** Every surface open now. */
+  list(): Surface[] {
+    return [...this.#open.keys()].map((id) => this.get(id)).filter((surface): surface is Surface => surface !== null);
+  }
+
+  /**
+   * §7.5: `read` was (or is about to be) shown on the surface. The new state is journalled first, then held; the caller
+   * shows the material only after this returns. Answers the surface as it now is.
+   */
+  read(id: string, read: DataClass, what: Readonly<Record<string, unknown>>): Surface {
+    const surface = this.get(id);
+    if (surface === null) throw new SurfaceError("the surface is closed");
+    const next = afterRead(surface, read);
+    this.#layer.append(surfaceRecordId(id), "note", SURFACE_NOTE_CLASS, {
+      type: "surface_read",
+      ...what,
+      read: { sensitivity: read.sensitivity, integrity: read.integrity },
+      integrity_floor: next.integrity_floor,
+      sensitivity_max: next.sensitivity_max,
+    }, { actor: SURFACE_ACTOR });
+    this.#open.set(id, next);
+    return next;
+  }
+
+  /** Closes the surface (D-278): it is journalled, and the surface, with its `journal_read`, is gone. */
+  close(id: string, end: SurfaceEnd): void {
+    const surface = this.#open.get(id);
+    if (surface === undefined) return;
+    this.#open.delete(id);
+    const timer = this.#timers.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    this.#timers.delete(id);
+    try {
+      this.#layer.append(surfaceRecordId(id), "note", SURFACE_NOTE_CLASS, { type: "surface_closed", end }, { actor: SURFACE_ACTOR });
+    } finally {
+      for (const listener of this.#listeners) listener(surface, end);
+    }
+  }
+
+  /** The service stops: every surface closes (D-278). */
+  closeAll(): void {
+    for (const id of [...this.#open.keys()]) this.close(id, "service_stopped");
+  }
+
+  /** Called whenever a surface closes, with why. */
+  onClose(listener: (surface: Surface, end: SurfaceEnd) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+}
+
+/** One record in the task view: only JUNO's own words from closed sets (D-298). */
+export type TaskSummary = {
+  readonly record: string;
+  /** False for a record that does not verify now; nothing else of it is then shown. */
+  readonly verifies: boolean;
+  readonly mode: "hook" | "gateway" | "own_loop" | null;
+  readonly admission: "admitted" | "refused" | "not_recorded" | null;
+  /** The last state note's state, when it is one of §6's states. */
+  readonly state: (typeof TASK_STATES)[number] | null;
+  readonly ended: boolean;
+  readonly stopped: boolean;
+  readonly calls: { readonly allowed: number; readonly parked: number; readonly rejected: number };
+  readonly entries: number;
+};
+
+/** One park in the park view: only JUNO's own words from closed sets (D-298). */
+export type ParkSummary = {
+  readonly record: string;
+  readonly seq: number;
+  readonly at: string;
+  /** The §6.2 reason, or null when the entry names none of them (nothing else of the entry is shown). */
+  readonly reason: ParkReason | null;
+};
+
+/** One entry as the trajectory view shows it. */
+export type ShownEntry = {
+  readonly seq: number;
+  readonly kind: string;
+  readonly actor: string;
+  readonly provider: string | null;
+  readonly data_class: DataClass;
+  readonly timestamp: string;
+  /** The payload, as stored; `undefined` when it cannot be read. */
+  readonly payload: unknown;
+};
+
+const MODES = new Set(["hook", "gateway", "own_loop"]);
+const STATES: ReadonlySet<string> = new Set(TASK_STATES);
+const REASONS: ReadonlySet<string> = new Set(PARK_REASONS);
+
+function field(payload: unknown, name: string): unknown {
+  return typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>)[name] : undefined;
+}
+
+/**
+ * The §3.4.1 read interface. Every read names a surface; a surface without `journal_read`, or a closed one, reads
+ * nothing. It reads records of every mode, so the console can read everything; no task holds it.
+ */
+export class JournalRead {
+  readonly #layer: SessionLayer;
+  readonly #surfaces: Surfaces;
+
+  constructor(layer: SessionLayer, surfaces: Surfaces) {
+    if (!SessionLayer.genuine(layer)) throw new SurfaceError("the journal read interface is held only on a session layer the shared start-up check opened (D-194)");
+    this.#layer = layer;
+    this.#surfaces = surfaces;
+  }
+
+  #reader(surfaceId: string): Surface {
+    const surface = this.#surfaces.get(surfaceId);
+    if (surface === null) throw new SurfaceError("the surface is closed, so it reads nothing (D-278)");
+    if (!surface.journal_read) throw new SurfaceError("this surface has no journal_read, so it reads nothing (§3.4.1)");
+    return surface;
+  }
+
+  /** The task records (every record but JUNO's own), each in JUNO's own words only. The surface is unchanged (D-298). */
+  tasks(surfaceId: string): { readonly surface: Surface; readonly tasks: readonly TaskSummary[] } {
+    const surface = this.#reader(surfaceId);
+    const tasks = this.#layer.journalRecords().filter((id) => !id.startsWith("juno.")).map((record): TaskSummary => {
+      const entries = this.#layer.verifiedRecord(record);
+      if (entries === null) return { record, verifies: false, mode: null, admission: null, state: null, ended: false, stopped: false, calls: { allowed: 0, parked: 0, rejected: 0 }, entries: 0 };
+      const replay = replaySession(entries);
+      const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as TaskSummary["mode"]) : null;
+      const state = replay.state !== null && STATES.has(replay.state) ? (replay.state as TaskSummary["state"]) : null;
+      return {
+        record,
+        verifies: true,
+        mode,
+        admission: replay.admission.kind,
+        state,
+        ended: replay.end !== null,
+        stopped: replay.stop !== null,
+        calls: { allowed: replay.calls.allowed, parked: replay.calls.parked, rejected: replay.calls.rejected },
+        entries: entries.length,
+      };
+    });
+    return { surface, tasks };
+  }
+
+  /** Every park entry of every task record, with its §6.2 reason only. The surface is unchanged (D-298). */
+  parks(surfaceId: string): { readonly surface: Surface; readonly parks: readonly ParkSummary[] } {
+    const surface = this.#reader(surfaceId);
+    const parks: ParkSummary[] = [];
+    for (const record of this.#layer.journalRecords()) {
+      if (record.startsWith("juno.")) continue;
+      for (const { entry, payload } of this.#layer.verifiedRecord(record) ?? []) {
+        if (entry.kind !== "park") continue;
+        const reason = field(payload, "reason");
+        parks.push({ record, seq: entry.seq, at: entry.timestamp, reason: typeof reason === "string" && REASONS.has(reason) ? (reason as ParkReason) : null });
+      }
+    }
+    return { surface, parks };
+  }
+
+  /**
+   * Entries `from` to `from + limit - 1` of one record, with their payloads. Before anything is returned, the surface's
+   * floor falls to the lowest integrity among them and its `sensitivity_max` rises to the highest sensitivity among
+   * them, journalled (§7.5). A record that does not verify shows nothing and changes nothing.
+   */
+  trajectory(surfaceId: string, record: string, range: { readonly from?: number; readonly limit?: number } = {}): { readonly surface: Surface; readonly entries: readonly ShownEntry[]; readonly total: number } {
+    this.#reader(surfaceId);
+    const from = range.from ?? 0;
+    const limit = range.limit ?? 50;
+    if (!Number.isSafeInteger(from) || from < 0) throw new SurfaceError("from must be a whole number of at least 0");
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_ENTRIES_PER_READ) throw new SurfaceError(`limit must be a whole number from 1 to ${String(MAX_ENTRIES_PER_READ)}`);
+    const entries = this.#layer.verifiedRecord(record);
+    if (entries === null) throw new SurfaceError("the journal holds no record of that id that verifies now, so nothing of it is shown");
+    const shown = entries.slice(from, from + limit);
+    if (shown.length === 0) return { surface: this.#reader(surfaceId), entries: [], total: entries.length };
+    // §1.2's join over every entry shown: the highest sensitivity, the lowest integrity. In every record JUNO cannot
+    // show to be its own loop's (hook, gateway, or no readable admission), any content shown is untrusted whatever class
+    // its entry was journalled at: those notes carry values the model or an upstream server wrote (§2.6, D-315).
+    const ownLoop = replaySession(entries).mode === "own_loop";
+    const [first, ...rest] = shown.map(({ entry }): DataClass => (ownLoop ? entry.data_class : { sensitivity: entry.data_class.sensitivity, integrity: "untrusted" }));
+    const read = join([first as DataClass, ...rest]);
+    // Journalled and held before anything is returned (§7.5, D-301).
+    const surface = this.#surfaces.read(surfaceId, read, { record, from: shown[0]?.entry.seq ?? from, to: shown[shown.length - 1]?.entry.seq ?? from });
+    return {
+      surface,
+      total: entries.length,
+      entries: shown.map(({ entry, payload }) => ({ seq: entry.seq, kind: entry.kind, actor: entry.actor, provider: entry.provider, data_class: entry.data_class, timestamp: entry.timestamp, payload })),
+    };
+  }
+}

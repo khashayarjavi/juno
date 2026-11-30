@@ -1,0 +1,330 @@
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { basename, dirname, join } from "node:path";
+import { type Server, type Socket, connect, createServer } from "node:net";
+import { z } from "zod";
+import { listenError, nothingAnswers } from "./hook-service.js";
+import { JournalRead, SessionLayer, SurfaceError, Surfaces } from "../../enforcement/src/index.js";
+import type { Surface } from "../../contracts/src/index.js";
+
+/**
+ * The console's control socket (Slice 2 Increment 1; D-276, D-277, D-300). A Unix-domain socket owned by the runner,
+ * mode 0600, in a folder no one else can write: never a listening port. One connection is one console surface (§3.6):
+ * it opens when the connection proves the runner's own uid, and closes when the connection ends, when the service stops,
+ * or after 24 hours, whichever comes first (D-278).
+ *
+ * **The peer check (D-300).** Node gives no way to read a Unix socket's peer credentials, and JUNO may start programs only
+ * by `execFile`, which cannot hand a socket to one (CLAUDE.md rule 8; the lint rule is never loosened). So, besides the
+ * socket's own mode, every connection must answer a challenge only the runner's uid can read: the service writes a
+ * fresh random secret to a new file beside the socket, mode 0600, owned by the runner, and names the file; the peer must
+ * send the secret back within 10 seconds, on the same connection. The file is removed once answered, refused or
+ * timed out. Anything else (no answer, a wrong one, a second request first) ends the connection with nothing opened.
+ *
+ * The protocol, one JSON line each way:
+ *   service → `{ "challenge": "<absolute file path>" }`; peer → `{ "answer": "<hex>" }`;
+ *   service → `{ "surface": <Surface> }` (or `{ "refused": "<why>" }` and the end);
+ *   then, per request, `{ "view": "tasks" }` | `{ "view": "parks" }` | `{ "view": "trajectory", "record": "<id>",
+ *   "from"?: n, "limit"?: n }` | `{ "close": true }`, each answered with the surface as it now is, and the view or an
+ *   `error`.
+ */
+
+const MAX_LINE_BYTES = 64 * 1024;
+export const CHALLENGE_TIMEOUT_MS = 10_000;
+const CHALLENGE_PREFIX = ".juno-console-challenge-";
+
+/** The principal of every console surface: whoever proves the runner's uid on the control socket is the principal (D-277). */
+export const CONSOLE_PRINCIPAL = "operator";
+
+const Answer = z.strictObject({ answer: z.string().regex(/^[0-9a-f]{64}$/) });
+const Request = z.union([
+  z.strictObject({ view: z.literal("tasks") }),
+  z.strictObject({ view: z.literal("parks") }),
+  z.strictObject({ view: z.literal("trajectory"), record: z.string().min(1).max(256), from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
+  z.strictObject({ close: z.literal(true) }),
+]);
+
+/** Writes the challenge file: new, 0600, the runner's own, never through a link (D-300). Answers the secret. */
+function writeChallenge(path: string, uid: number): Buffer {
+  const secret = randomBytes(32);
+  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  try {
+    // A default ACL on the folder could add a named reader; mode 0600 sets the ACL mask to none (D-300).
+    fchmodSync(fd, 0o600);
+    const facts = fstatSync(fd);
+    if (facts.uid !== uid || (facts.mode & 0o077) !== 0) throw new Error("the console challenge file is not the runner's own, mode 0600");
+    writeSync(fd, secret.toString("hex"));
+  } finally {
+    closeSync(fd);
+  }
+  return secret;
+}
+
+function removeQuietly(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch {
+    // Already gone.
+  }
+}
+
+export class ConsoleService {
+  readonly #layer: SessionLayer;
+  readonly #surfaces: Surfaces;
+  readonly #read: JournalRead;
+  readonly #server: Server;
+  readonly #connections = new Map<Socket, string | null>();
+  #path: string | null = null;
+  readonly #uid: number;
+  readonly #challengeMs: number;
+
+  constructor(layer: unknown, options: { readonly uid?: number; readonly challengeTimeoutMs?: number } = {}) {
+    // D-194: only on a hook layer the shared start-up check opened.
+    this.#layer = SessionLayer.require(layer, "hook");
+    this.#surfaces = new Surfaces(this.#layer);
+    this.#read = new JournalRead(this.#layer, this.#surfaces);
+    this.#uid = options.uid ?? process.getuid?.() ?? -1;
+    this.#challengeMs = Math.min(options.challengeTimeoutMs ?? CHALLENGE_TIMEOUT_MS, CHALLENGE_TIMEOUT_MS);
+    // D-278: a surface that closes (expired, or the service stopping) ends its connection.
+    this.#surfaces.onClose((surface) => {
+      for (const [socket, id] of this.#connections) if (id === surface.id) socket.end(`${JSON.stringify({ closed: true, surface })}\n`);
+    });
+    this.#server = createServer((socket) => {
+      this.#serve(socket);
+    });
+  }
+
+  /** The surfaces this service holds (the tests read them). */
+  get surfaces(): Surfaces {
+    return this.#surfaces;
+  }
+
+  /** Listens on a socket the start-up check judged, mode 0600: the runner alone may connect (D-276). */
+  listen(path: string): Promise<void> {
+    try {
+      this.#layer.requireSocket(path, 0o600);
+    } catch (error: unknown) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+    this.#path = path;
+    return this.#layer.clearStaleSocket(path, nothingAnswers).then(() => new Promise<void>((resolve, reject) => {
+      const failed = (error: Error): void => reject(listenError(error, path));
+      this.#server.once("error", failed);
+      this.#server.listen(path, () => {
+        this.#server.off("error", failed);
+        try {
+          // The socket gets 0600 once it listens: the runner alone (D-276).
+          chmodSync(path, 0o600);
+        } catch (error: unknown) {
+          this.#server.close();
+          reject(error instanceof Error ? error : new Error(String(error)));
+          return;
+        }
+        resolve();
+      });
+    }));
+  }
+
+  /** Stops: every surface closes, journalled (D-278), and every connection ends. */
+  close(): Promise<void> {
+    this.#surfaces.closeAll();
+    for (const socket of this.#connections.keys()) socket.destroy();
+    return new Promise((resolve) => this.#server.close(() => resolve()));
+  }
+
+  #serve(socket: Socket): void {
+    const path = this.#path;
+    if (path === null) {
+      socket.destroy();
+      return;
+    }
+    this.#connections.set(socket, null);
+    const challengePath = join(dirname(path), `${CHALLENGE_PREFIX}${randomBytes(16).toString("hex")}`);
+    let secret: Buffer | null;
+    try {
+      secret = writeChallenge(challengePath, this.#uid);
+    } catch {
+      removeQuietly(challengePath);
+      socket.end(`${JSON.stringify({ refused: "JUNO could not write the console's challenge, so no surface is opened (D-300)" })}\n`);
+      this.#connections.delete(socket);
+      return;
+    }
+    const timer = setTimeout(() => {
+      removeQuietly(challengePath);
+      secret = null;
+      socket.end(`${JSON.stringify({ refused: "the challenge was not answered in time, so no surface is opened (D-300)" })}\n`);
+    }, this.#challengeMs);
+    timer.unref();
+    socket.write(`${JSON.stringify({ challenge: challengePath })}\n`);
+
+    let buffered = "";
+    socket.on("data", (chunk: Buffer) => {
+      buffered += chunk.toString("utf8");
+      if (Buffer.byteLength(buffered, "utf8") > MAX_LINE_BYTES) {
+        socket.destroy();
+        return;
+      }
+      for (;;) {
+        const newline = buffered.indexOf("\n");
+        if (newline === -1) return;
+        const line = buffered.slice(0, newline);
+        buffered = buffered.slice(newline + 1);
+        const surfaceId = this.#connections.get(socket) ?? null;
+        if (surfaceId === null) {
+          // The first line must be the answer; nothing else is read before it.
+          clearTimeout(timer);
+          removeQuietly(challengePath);
+          const expected = secret;
+          secret = null;
+          if (expected === null || !answers(line, expected)) {
+            socket.end(`${JSON.stringify({ refused: "the challenge was not answered by the runner's own user, so no surface is opened (D-300)" })}\n`);
+            return;
+          }
+          const surface = this.#surfaces.open("console", CONSOLE_PRINCIPAL, { journal_read: true });
+          this.#connections.set(socket, surface.id);
+          socket.write(`${JSON.stringify({ surface })}\n`);
+          continue;
+        }
+        const answer = this.#answer(surfaceId, line);
+        // A close (asked for, or the surface's life over) has already sent its closing line and ended the connection.
+        if (!socket.writableEnded) socket.write(`${JSON.stringify(answer)}\n`);
+        if (this.#surfaces.get(surfaceId) === null) {
+          if (!socket.writableEnded) socket.end();
+          return;
+        }
+      }
+    });
+    const ended = (): void => {
+      clearTimeout(timer);
+      removeQuietly(challengePath);
+      const id = this.#connections.get(socket) ?? null;
+      this.#connections.delete(socket);
+      // D-278: a surface lives until it is closed; its connection ending closes it.
+      if (id !== null) this.#surfaces.close(id, "closed");
+    };
+    socket.on("close", ended);
+    socket.on("error", () => socket.destroy());
+  }
+
+  #answer(surfaceId: string, line: string): Record<string, unknown> {
+    let request: z.infer<typeof Request>;
+    try {
+      const parsed = Request.safeParse(JSON.parse(line));
+      if (!parsed.success) return { surface: this.#surfaces.get(surfaceId), error: "JUNO could not read the request" };
+      request = parsed.data;
+    } catch {
+      return { surface: this.#surfaces.get(surfaceId), error: "JUNO could not read the request" };
+    }
+    try {
+      if ("close" in request) {
+        const surface = this.#surfaces.get(surfaceId);
+        this.#surfaces.close(surfaceId, "closed");
+        return { closed: true, surface };
+      }
+      if (request.view === "tasks") return { ...this.#read.tasks(surfaceId) };
+      if (request.view === "parks") return { ...this.#read.parks(surfaceId) };
+      return { ...this.#read.trajectory(surfaceId, request.record, { ...(request.from === undefined ? {} : { from: request.from }), ...(request.limit === undefined ? {} : { limit: request.limit }) }) };
+    } catch (error: unknown) {
+      const surface: Surface | null = this.#surfaces.get(surfaceId);
+      return { surface, error: error instanceof SurfaceError ? error.message : `JUNO could not answer: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
+}
+
+function answers(line: string, expected: Buffer): boolean {
+  try {
+    const parsed = Answer.safeParse(JSON.parse(line));
+    if (!parsed.success) return false;
+    const given = Buffer.from(parsed.data.answer, "hex");
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  } catch {
+    return false;
+  }
+}
+
+
+/**
+ * The console reads only a file that is a challenge (D-300): beside the socket it connected to, named with the challenge
+ * prefix, a regular file of this user's own, mode 0600, holding exactly 64 hex digits. A socket someone else serves can
+ * therefore never make the console read and send back any other file.
+ */
+export function readChallenge(socketPath: string, challenge: string): string {
+  if (dirname(challenge) !== dirname(socketPath) || !basename(challenge).startsWith(CHALLENGE_PREFIX) || !/^[0-9a-f]{32}$/.test(basename(challenge).slice(CHALLENGE_PREFIX.length))) throw new Error("the service named a file that is not a console challenge beside its socket, so the console read nothing (D-300)");
+  const fd = openSync(challenge, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const facts = fstatSync(fd);
+    if (!facts.isFile() || facts.uid !== (process.getuid?.() ?? -1) || (facts.mode & 0o777) !== 0o600 || facts.size !== 64) throw new Error("the challenge is not a 0600 file of this user's own holding a challenge, so the console read nothing (D-300)");
+    const text = readFileSync(fd, "utf8");
+    if (!/^[0-9a-f]{64}$/.test(text)) throw new Error("the challenge file does not hold a challenge, so the console sent nothing (D-300)");
+    return text;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * The console's side of the socket: connects, answers the challenge by reading the file it names (which only the
+ * runner's own uid can read), and answers the open surface and a function that sends one request and resolves with its
+ * answer. Used by `juno console`.
+ */
+export function connectConsole(socketPath: string): Promise<{ readonly surface: Surface; readonly ask: (request: unknown) => Promise<Record<string, unknown>>; readonly close: () => void }> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(socketPath);
+    let buffered = "";
+    let opened = false;
+    const waiting: ((answer: Record<string, unknown>) => void)[] = [];
+    socket.setTimeout(30_000, () => socket.destroy(new Error("the service did not answer")));
+    socket.on("error", (error) => {
+      if (!opened) reject(error);
+    });
+    socket.on("close", () => {
+      if (!opened) reject(new Error("the service closed the connection"));
+      for (const waiter of waiting.splice(0)) waiter({ error: "the service closed the connection", closed: true });
+    });
+    socket.on("data", (chunk: Buffer) => {
+      buffered += chunk.toString("utf8");
+      for (;;) {
+        const newline = buffered.indexOf("\n");
+        if (newline === -1) return;
+        const line = buffered.slice(0, newline);
+        buffered = buffered.slice(newline + 1);
+        let message: Record<string, unknown>;
+        try {
+          message = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          socket.destroy(new Error("the service's answer could not be read"));
+          return;
+        }
+        if (!opened && typeof message["challenge"] === "string") {
+          let answer: string;
+          try {
+            answer = readChallenge(socketPath, message["challenge"]);
+          } catch (error: unknown) {
+            socket.destroy(new Error(`the console could not read the service's challenge: ${error instanceof Error ? error.message : String(error)}`));
+            return;
+          }
+          socket.write(`${JSON.stringify({ answer })}\n`);
+          continue;
+        }
+        if (!opened) {
+          if (typeof message["refused"] === "string") {
+            reject(new Error(message["refused"]));
+            socket.destroy();
+            return;
+          }
+          opened = true;
+          socket.setTimeout(0);
+          resolve({
+            surface: message["surface"] as Surface,
+            ask: (request) => new Promise((answer) => {
+              waiting.push(answer);
+              socket.write(`${JSON.stringify(request)}\n`);
+            }),
+            close: () => socket.end(),
+          });
+          continue;
+        }
+        waiting.shift()?.(message);
+      }
+    });
+  });
+}

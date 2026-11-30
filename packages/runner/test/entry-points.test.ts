@@ -16,6 +16,7 @@ import { MCP_REVISION, McpGateway, type Upstream } from "../../mediated/src/gate
 import { type GatewayCliIo, runGatewayCli } from "../../mediated/src/gateway-cli.js";
 import { GatewayService } from "../../mediated/src/gateway-service.js";
 import { HookService } from "../../mediated/src/hook-service.js";
+import { ConsoleService } from "../../mediated/src/console-service.js";
 import { HookAdmissionService } from "../../mediated/src/hook-admission.js";
 import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../../mediated/src/hook-serve.js";
 import { MediatedSessions, PathMap } from "../../mediated/src/session.js";
@@ -487,6 +488,15 @@ const CLASS_PROBES: Readonly<Record<string, ClassProbe>> = {
   "class.HookService": {
     build: async (layer, socket = fx.socket) => {
       const service = new HookService(SessionLayer.genuine(layer) ? sessionsOn(layer) : ({ layer } as unknown as MediatedSessions));
+      await service.listen(socket);
+      await service.close();
+      return service;
+    },
+    state: [{ what: "the socket", path: join("<dir>", "sock", "service.sock"), kind: "socket" }],
+  },
+  "class.ConsoleService": {
+    build: async (layer, socket = fx.socket) => {
+      const service = new ConsoleService(layer);
       await service.listen(socket);
       await service.close();
       return service;

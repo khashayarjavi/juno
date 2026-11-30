@@ -102,7 +102,9 @@ export type CapabilityInterface = z.infer<typeof CapabilityInterface>;
 export const CapabilityId = z
   .string()
   .max(128)
-  .regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/, "must be a dotted semantic id, e.g. fs.file.read");
+  .regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/, "must be a dotted semantic id, e.g. fs.file.read")
+  // §3.4.1 (D-299): `juno.` names JUNO's own interfaces (the journal read interface among them); no capability may take one.
+  .refine((id) => id.split(".")[0] !== "juno", "must not begin with 'juno.': that names JUNO's own interfaces, such as the journal read interface, which is not a Capability (§3.4.1)");
 export type CapabilityId = z.infer<typeof CapabilityId>;
 
 export const SIDE_EFFECTS = ["read", "write", "external", "irreversible"] as const;
