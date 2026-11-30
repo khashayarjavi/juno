@@ -657,6 +657,25 @@ export class SessionLayer {
     });
   }
 
+  /**
+   * §3.4.1, for the journal read interface only (`JournalRead`, which is not a Capability and is never in a grant): every
+   * record this journal's own record names, as of now, in order of id. The journal's own record is not among them.
+   */
+  journalRecords(): string[] {
+    return [...this.#known].sort();
+  }
+
+  /**
+   * §3.4.1, for the journal read interface only: one record's entries with their payloads, verified as it stands now;
+   * null for a record this journal does not name or one that does not verify (nothing of it is then shown).
+   */
+  verifiedRecord(id: string): RecoveredEntry[] | null {
+    if (!this.#known.has(id)) return null;
+    const verdict = verifyTrajectory(this.#journal.root, id);
+    if (!verdict.ok) return null;
+    return this.#read(id, verdict);
+  }
+
   /** This journal's own record's id (D-202). */
   get journalRecord(): string {
     return this.#indexId;
