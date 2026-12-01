@@ -15,7 +15,8 @@
   - `juno hook serve` runs the queue every minute.
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77)** (draft). The first `make verify` (e3e620e) was RED on two journal-report tests: after 18:00, a service's idle queue wrote a record at start, so a fresh journal held one more record. Fixed in the queue (an idle queue writes nothing, D-316); the tests are unchanged.
 - **Review round 1** (d9e9390; `make verify: GREEN` there, 1,665 unit, 160 container; CI green): DO NOT MERGE. A day's digest could be dropped when the last one went out late; a park in a record with no mode (every own-loop record) was treated as information only; a resume counted as a decision; the queue's reach was overstated. All fixed (D-317), with tests; the budget is now `--interruption-budget`.
-- **Left, in order:** `make verify` on the new head; review round 2; the gate; then Increment 3.
+- **Review round 2** (397db19; `make verify: GREEN` there, 1,670 unit, 160 container; CI green): DO NOT MERGE. If a parked task's journal record stopped verifying, the queue dropped its item and journalled that the task had ended, which is untrue and a fourth way out of the queue. Now the item stays, and the queue says why, once (D-318). D-316's wording on resumed tasks is corrected to match the code.
+- **Left, in order:** `make verify` on the new head; review round 3; the gate; then Increment 3.
 
 ### What Increment 2 does, in plain words
 - **Every park waits in a queue; nothing interrupts you for it on its own.** The queue reads each park from the journal it runs on. In this increment only the Claude Code service (`juno hook serve`) runs one; the gateway and the own loop get theirs in later increments (D-317).

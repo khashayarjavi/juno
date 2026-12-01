@@ -318,8 +318,8 @@ export type QueueSource = {
   /** Calls counted against its budget as a share of its call budget (0 when unknown), for §12's order. */
   readonly budget_at_risk: number;
   readonly parks: readonly ParkFact[];
-  /** The seq of each `resume` entry: an own-loop park resumed after it is decided (D-316). */
-  readonly resumes: readonly number[];
+  /** False when the record does not verify now: nothing of it is read, and nothing is decided from it (D-318). */
+  readonly verifies: boolean;
 };
 
 const CLOSED: ReadonlySet<string> = new Set(["verified", "failed", "aborted", "accepted"]);
@@ -335,7 +335,11 @@ export function queueSources(layer: SessionLayer): QueueSource[] {
   for (const record of layer.journalRecords()) {
     if (record.startsWith("juno.")) continue;
     const entries = layer.verifiedRecord(record);
-    if (entries === null) continue;
+    if (entries === null) {
+      // D-318: a record that does not verify is reported as such; nothing of it is read or decided from it.
+      sources.push({ record, mode: null, ttl_ms: null, ttl_end: null, ended: false, budget_at_risk: 0, parks: [], verifies: false });
+      continue;
+    }
     const replay = replaySession(entries);
     const admission = replay.admission.kind === "admitted" ? replay.admission.payload : null;
     const task = admission === null ? undefined : field(admission, "task");
@@ -344,14 +348,12 @@ export function queueSources(layer: SessionLayer): QueueSource[] {
     const budget = field(task, "budget");
     const turns = field(budget, "turns") ?? field(budget, "tool_calls");
     const parks: ParkFact[] = [];
-    const resumes: number[] = [];
     let capability: string | null = null;
     for (const { entry, payload } of entries) {
       if (entry.kind === "capability_call") {
         const named = field(payload, "capability");
         capability = typeof named === "string" ? named : null;
       }
-      if (entry.kind === "resume") resumes.push(entry.seq);
       if (entry.kind !== "park") continue;
       const reason = field(payload, "reason");
       const named = field(payload, "capability");
@@ -366,7 +368,7 @@ export function queueSources(layer: SessionLayer): QueueSource[] {
       ended: replay.end !== null || replay.stop !== null || (replay.state !== null && CLOSED.has(replay.state)),
       budget_at_risk: typeof turns === "number" && turns > 0 ? Math.min(1, replay.turns / turns) : 0,
       parks,
-      resumes,
+      verifies: true,
     });
   }
   return sources;

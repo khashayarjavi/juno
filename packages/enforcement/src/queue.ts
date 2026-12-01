@@ -108,6 +108,8 @@ export class DecisionQueue {
   readonly #seen = new Set<string>();
   readonly #presented = new Set<string>();
   readonly #escalated = new Set<string>();
+  /** Items whose record did not verify, already said in the queue's record (D-318). */
+  readonly #unverified = new Set<string>();
   readonly #sent: Presentation[] = [];
   /** The local day (as `YYYY-MM-DD`) whose digest moment was last acted on. */
   #digestDay: string | null = null;
@@ -150,8 +152,17 @@ export class DecisionQueue {
     for (const source of sources) this.#enqueue(source);
     for (const item of [...this.#items.values()]) {
       const source = byRecord.get(item.record);
+      // D-318: a record that does not verify (or cannot be found) decides nothing: its item stays, and the queue says
+      // why, once; it is never taken for an ended task.
+      if (source === undefined || !source.verifies) {
+        if (!this.#unverified.has(item.id)) {
+          this.#unverified.add(item.id);
+          this.#journal({ type: "queue_record_unverified", item: item.id });
+        }
+        continue;
+      }
       // D-311: an item leaves only when decided at the console (`clear`), when its task or session ends, or at its TTL.
-      if (source === undefined || source.ended) this.#remove(item, "task_or_session_ended");
+      if (source.ended) this.#remove(item, "task_or_session_ended");
       else if (item.ttl_end !== null && now >= item.ttl_end) this.#remove(item, "ttl_expired");
     }
     this.#individual(now);
@@ -287,6 +298,7 @@ export class DecisionQueue {
         for (const listed of presentation.items) this.#presented.add(listed.id);
         if (presentation.kind === "escalation") for (const listed of presentation.items) this.#escalated.add(listed.id);
       } else if (type === "digest_moment") this.#digestDay = String(field(payload, "day"));
+      else if (type === "queue_record_unverified") this.#unverified.add(String(field(payload, "item")));
     }
   }
 }

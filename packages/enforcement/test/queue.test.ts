@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -235,6 +236,22 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     q.tick(now);
     expect(q.items()).toEqual([]);
     expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: `session-ttl#${String(parked.seq)}`, why: "ttl_expired" });
+  });
+
+  // proves D-311, D-318: a record that stops verifying decides nothing: its item stays, said once in the queue's record,
+  // and is never taken for an ended task
+  it("keeps an item whose record stops verifying, and says so once", () => {
+    const a = park(admit("task-a", "own_loop"), "fs.file.write");
+    const q = queue();
+    q.tick(now);
+    expect(q.items().map((i) => i.id)).toEqual([a]);
+    appendFileSync(join(layer.root, "tasks", createHash("sha256").update("task-a", "utf8").digest("hex"), "entries.jsonl"), "not a journal entry\n");
+    q.tick(now + MIN);
+    q.tick(now + 2 * MIN);
+    expect(q.items().map((i) => i.id)).toEqual([a]);
+    const notes = queueNotes(q);
+    expect(notes.filter((n) => n["type"] === "queue_record_unverified")).toEqual([{ type: "queue_record_unverified", item: a }]);
+    expect(notes.filter((n) => n["type"] === "queue_removed")).toEqual([]);
   });
 
   // proves D-311: a resume does not take an item out; only a decision at the console, an end or the TTL does
