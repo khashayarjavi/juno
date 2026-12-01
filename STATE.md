@@ -1,7 +1,14 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 2 — The decision queue and the interruption budget.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 6fbf031 after Increment 1 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).
+**STOP (D-321): Slice 2 Increment 2, PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77), used its five review rounds, and round 5 said DO NOT MERGE.** It stays a draft. Main is at 6fbf031 (Increment 1 merged). Branch `claude/busy-edison-uuvxw8`, head ed556c3. Spec v0.6.1.
+
+### Round 5's finding, in one plain paragraph
+The queue is right but too slow. Every minute it re-reads and re-checks the whole journal, every record and every entry, to find new parks. In CI, the test that runs three simulated days of parks ("no 24 hours hold more than 5 messages") now takes just over vitest's 5-second limit. So CI's `verify` job is red on the head, ed556c3 (run 46740847987), and was red on 7af6193 too. The two rootless jobs are green, and my local `make verify` is GREEN on ed556c3 (1,677 unit, 160 container), where the test finishes in about 3.6 s. On your machine the same cost would grow with the journal: each minute's step blocks the hook service for longer, and a Claude Code call that waits more than 10 s is denied (it fails safe, but needlessly). The fix is to make each step read only what is new since the last one: re-read a record only when its head has moved. The test's time limit should not be raised: a slow test here is a defect.
+
+### Your decision
+- **Authorise more review rounds on PR #77** (for example rounds 6 and 7). I would make the step read only what changed, with a test that a step's cost does not grow with records it has already read, then get CI green and review it.
+- Or direct otherwise.
 
 ### Progress
 - Built, with tests (D-316):
@@ -18,7 +25,8 @@
 - **Review round 2** (397db19; `make verify: GREEN` there, 1,670 unit, 160 container; CI green): DO NOT MERGE. If a parked task's journal record stopped verifying, the queue dropped its item and journalled that the task had ended, which is untrue and a fourth way out of the queue. Now the item stays, and the queue says why, once (D-318). D-316's wording on resumed tasks is corrected to match the code.
 - **Review round 3** (89b842f): DO NOT MERGE. A parked shell command from a Claude Code session took the effect of an earlier, allowed `Read`, so it would have been listed in a digest instead of only counted; and a park from a session that was never admitted had no time limit, so it would have waited for ever and caused a digest every day. Fixed: a park takes its effect only from its own call, otherwise it counts as irreversible; only parks of admitted sessions with a TTL are queued (D-319). Tested through the real hook service.
 - **Review round 4** (7af6193): DO NOT MERGE. An item whose record stopped verifying never reached its time limit, so it would have caused a digest every day for ever; and the test that should prove a Claude Code item never escalates stopped before the escalation window. Fixed: an item's time limit applies first, whatever its record says; a new test inside the window; and a digest held back past midnight now still goes (D-320).
-- **Left, in order:** `make verify` on the new head; review round 5 (the last, D-307); the gate; then Increment 3.
+- **Review round 5** (ed556c3; `make verify: GREEN` there, 1,677 unit, 160 container): DO NOT MERGE. CI's `verify` is red (the three-day test times out, because each step re-reads the whole journal). STOP (D-321).
+- **Left:** your decision (above); then the fix, a review round, the gate, and Increment 3.
 
 ### What Increment 2 does, in plain words
 - **Every park waits in a queue; nothing interrupts you for it on its own.** The queue reads each park from the journal it runs on. In this increment only the Claude Code service (`juno hook serve`) runs one; the gateway and the own loop get theirs in later increments (D-317).

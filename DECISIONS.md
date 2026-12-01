@@ -4022,3 +4022,12 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Only a moment since the queue began watching is due (its own record's first entry, else its first step), so a new queue never sends for a moment before it existed.
 - **Not built (minor note):** a positive test that a park takes its effect from the call its `call_seq` names. The journal's capability calls are written only by the enforcement boundary, which the queue's tests do not drive; the negative case (a park naming no call is irreversible) is tested through the real hook service.
 - Reason: §6.4, §12; D-280, D-302, D-311, D-317, D-318, D-319.
+
+## D-321 — STOP: Increment 2's PR used its five review rounds (D-275, D-307)
+- Date: 2026-12-01
+- Status: STOP; for the director
+- Applies to: PR #77 (draft, not merged); STATE.md
+- **Why:** round 5 (head ed556c3) found all six checks PASS, but CI's `verify` job red. The test "holds the budget in every rolling 24 hours" (D-297) times out at vitest's 5 s limit, because every tick of the queue re-verifies and re-reads every record of the journal (`queueSources`). The test was already red on 7af6193. Locally `make verify` is GREEN on ed556c3 (1,677 unit, 160 container).
+- **The real cost:** `juno hook serve` runs the tick every minute on the service's own thread, so as the journal grows each tick blocks hook calls for longer. A call that waits past the hook client's 10 s is denied (D-139): it fails safe, but needlessly.
+- **The fix, not built (it needs a review round):** each tick re-reads only a record whose head has moved since the last tick, keeping what it read before. A test would show that a tick's cost does not grow with records already read. The test's time limit stays as it is.
+- Reason: D-275, D-307; CLAUDE.md §7 STOP rules.
