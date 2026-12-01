@@ -254,6 +254,31 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(notes.filter((n) => n["type"] === "queue_removed")).toEqual([]);
   });
 
+  // proves §6.4, D-319: a park of a record never admitted, or admitted with no TTL, is seen and not enqueued, so no item
+  // can wait for ever; thirty days pass with no digest for them
+  it("enqueues no park of a refused admission or of one with no TTL", () => {
+    layer.append("session-refused", "note", CLS, { type: "admission", outcome: "rejected", mode: "hook" }, NOTE);
+    const refused = park("session-refused", "shell.run", "integrity_floor");
+    layer.append("task-nottl", "note", { sensitivity: "internal", integrity: "operator" }, { type: "admission", outcome: "admitted", admitted_at: new Date(now).toISOString(), task: { budget: { turns: 5 } } }, NOTE);
+    const nottl = park("task-nottl", "x.send");
+    const q = queue();
+    run(q, 30 * DAY, HOUR);
+    expect(q.items()).toEqual([]);
+    expect(sent).toEqual([]);
+    const skipped = queueNotes(q).filter((n) => n["type"] === "queue_skipped");
+    expect(skipped).toEqual(expect.arrayContaining([{ type: "queue_skipped", item: refused, why: "never_admitted" }, { type: "queue_skipped", item: nottl, why: "no_ttl" }]));
+  });
+
+  // proves D-319: a park that identifies its call by call_seq takes that call's effect, and one that identifies none is
+  // irreversible (JUNO cannot tell its effect)
+  it("takes a park's effect only from its own call", () => {
+    const id = admit("task-a", "own_loop");
+    const unnamed = `${id}#${String(layer.append(id, "park", CLS, { reason: "integrity_floor" }, NOTE))}`;
+    const q = queue();
+    q.tick(now);
+    expect(q.items().find((i) => i.id === unnamed)).toMatchObject({ irreversible: true });
+  });
+
   // proves D-311: a resume does not take an item out; only a decision at the console, an end or the TTL does
   it("keeps an item after its task is resumed", () => {
     const a = park(admit("task-a", "own_loop"), "fs.file.write");

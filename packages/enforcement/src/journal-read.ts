@@ -302,7 +302,10 @@ export type ParkFact = {
   readonly at: number;
   /** The §6.2 reason, or null when the entry names none of them. */
   readonly reason: ParkReason | null;
-  /** The capability of the call this park judged (the record's last capability call before it), or null. */
+  /**
+   * The capability of the call this park judged: the park's own `capability`, else that of the capability call its
+   * `call_seq` names; null when the park identifies no call (D-319: never another call's).
+   */
   readonly capability: string | null;
 };
 
@@ -315,6 +318,8 @@ export type QueueSource = {
   readonly ttl_end: number | null;
   /** Its task or session has ended (an end, a stop for good, or a closed state). */
   readonly ended: boolean;
+  /** The record holds an admission (not a refused or missing one). */
+  readonly admitted: boolean;
   /** Calls counted against its budget as a share of its call budget (0 when unknown), for §12's order. */
   readonly budget_at_risk: number;
   readonly parks: readonly ParkFact[];
@@ -337,7 +342,7 @@ export function queueSources(layer: SessionLayer): QueueSource[] {
     const entries = layer.verifiedRecord(record);
     if (entries === null) {
       // D-318: a record that does not verify is reported as such; nothing of it is read or decided from it.
-      sources.push({ record, mode: null, ttl_ms: null, ttl_end: null, ended: false, budget_at_risk: 0, parks: [], verifies: false });
+      sources.push({ record, mode: null, ttl_ms: null, ttl_end: null, ended: false, admitted: false, budget_at_risk: 0, parks: [], verifies: false });
       continue;
     }
     const replay = replaySession(entries);
@@ -348,16 +353,19 @@ export function queueSources(layer: SessionLayer): QueueSource[] {
     const budget = field(task, "budget");
     const turns = field(budget, "turns") ?? field(budget, "tool_calls");
     const parks: ParkFact[] = [];
-    let capability: string | null = null;
+    const calls = new Map<number, string>();
     for (const { entry, payload } of entries) {
       if (entry.kind === "capability_call") {
         const named = field(payload, "capability");
-        capability = typeof named === "string" ? named : null;
+        if (typeof named === "string") calls.set(entry.seq, named);
       }
       if (entry.kind !== "park") continue;
       const reason = field(payload, "reason");
       const named = field(payload, "capability");
-      parks.push({ record, seq: entry.seq, at: Date.parse(entry.timestamp), reason: typeof reason === "string" && REASONS.has(reason) ? (reason as ParkReason) : null, capability: typeof named === "string" ? named : capability });
+      const callSeq = field(payload, "call_seq");
+      // D-319: the park's own capability, or the call its call_seq names; never an earlier, other call's.
+      const capability = typeof named === "string" ? named : typeof callSeq === "number" ? (calls.get(callSeq) ?? null) : null;
+      parks.push({ record, seq: entry.seq, at: Date.parse(entry.timestamp), reason: typeof reason === "string" && REASONS.has(reason) ? (reason as ParkReason) : null, capability });
     }
     const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as QueueSource["mode"]) : null;
     sources.push({
@@ -367,6 +375,7 @@ export function queueSources(layer: SessionLayer): QueueSource[] {
       ttl_end: ttlMs === null || replay.admitted_at === null ? null : replay.admitted_at + ttlMs,
       ended: replay.end !== null || replay.stop !== null || (replay.state !== null && CLOSED.has(replay.state)),
       budget_at_risk: typeof turns === "number" && turns > 0 ? Math.min(1, replay.turns / turns) : 0,
+      admitted: replay.admission.kind === "admitted",
       parks,
       verifies: true,
     });

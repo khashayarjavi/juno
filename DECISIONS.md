@@ -3998,3 +3998,14 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **D-316's text, corrected:** a park is skipped only when its task had already ended when the queue first saw it; a resumed task's park is enqueued, as the code and its test do since D-317. The dead `resumes` field is removed.
 - **Test:** a parked task's record broken under the queue (a line appended to its entries) keeps its item through further ticks, with one `queue_record_unverified` note and no `queue_removed`.
 - Reason: D-311, D-316, D-317; §3.4.5; §0.2 D8.
+
+## D-319 — A park takes its effect only from its own call; a park of a record never admitted, or admitted with no TTL, is not enqueued; a "24 hours" window is half-open (autopilot rulings, restrictive, from review round 3 of PR #77)
+- Date: 2026-12-01
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/journal-read.ts` (`queueSources`), `packages/enforcement/src/queue.ts` (`#enqueue`, `#used`); D-316
+- **A park borrowed another call's effect (finding 5a, verified through the real hook service):** a park that named no capability took the effect of the record's last earlier capability call. A hook session's parked shell command (an `integrity_floor` park naming no capability and writing no call of its own) after an allowed `Read` became a reversible item, listed by id rather than only counted (against D-308 and D-316's own "when JUNO cannot tell").
+  - **Now:** a park's effect comes only from its own `capability`, or from the capability call its `call_seq` names (the own loop and the gateway record it). A park that identifies no call has an effect JUNO cannot tell, so its item is irreversible. D-316's "else from the record's last capability call before it" is replaced by this.
+- **An item with no TTL (finding 5b, verified):** a refused admission's record can hold a park (an injected command refused before admission). Its item had no TTL and no session to end, so it waited for ever and caused a digest every day, against §6.4 ("Parked tasks do not accumulate indefinitely").
+  - **Now:** a park is enqueued only from a record that was admitted with a readable TTL. A park of a record never admitted, or admitted with no TTL, is seen and journalled (`queue_skipped`, with why: `never_admitted`, `no_ttl`), and not enqueued. It stays in the journal and in the console's park view (D-298). So every item has a TTL and leaves by it at the latest.
+- **"24 hours" (note):** the budget's and the digest's window is half-open, the 24 hours *before now and up to now*, (t − 24 h, t]. A message exactly 24 hours old no longer counts. So a digest sent late keeps its later time each day rather than drifting later, and no window of 24 hours holds more than the budget (D-297, D-302). The tests count the same way.
+- Reason: §6.4, §12; D-297, D-302, D-308, D-316; §0.2 D8.

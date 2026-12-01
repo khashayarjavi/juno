@@ -193,9 +193,11 @@ export class DecisionQueue {
       const id = `${park.record}#${String(park.seq)}`;
       if (this.#seen.has(id)) continue;
       this.#seen.add(id);
-      // A park of a task already ended has nothing to decide; it is seen, not enqueued.
-      if (source.ended) {
-        this.#journal({ type: "queue_skipped", item: id });
+      // A park of a task already ended has nothing to decide; nor has one of a record never admitted, or admitted with no
+      // TTL (D-319: an item must have a TTL, so none can wait for ever, §6.4). Each is seen, said, and not enqueued.
+      const skip = source.ended ? "ended" : !source.admitted ? "never_admitted" : source.ttl_end === null ? "no_ttl" : null;
+      if (skip !== null) {
+        this.#journal({ type: "queue_skipped", item: id, why: skip });
         continue;
       }
       const effect = park.capability === null ? null : this.#options.sideEffect(park.capability);
