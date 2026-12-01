@@ -108,6 +108,8 @@ export class DecisionQueue {
   readonly #seen = new Set<string>();
   readonly #presented = new Set<string>();
   readonly #escalated = new Set<string>();
+  /** When this queue began watching: its own record's first entry, else its first step (D-320). */
+  #origin: number | null = null;
   /** Items whose record did not verify, already said in the queue's record (D-318). */
   readonly #unverified = new Set<string>();
   readonly #sent: Presentation[] = [];
@@ -147,10 +149,17 @@ export class DecisionQueue {
    * then what may be presented is presented, within the budget.
    */
   tick(now: number): void {
+    this.#origin ??= now;
     const sources = queueSources(this.#layer);
     const byRecord = new Map(sources.map((source) => [source.record, source]));
     for (const source of sources) this.#enqueue(source);
     for (const item of [...this.#items.values()]) {
+      // §6.4, D-311, D-320: the TTL is the item's own (from the queue's record), so it applies first, whatever its task's
+      // record says or fails to say: no item outlives its TTL.
+      if (item.ttl_end !== null && now >= item.ttl_end) {
+        this.#remove(item, "ttl_expired");
+        continue;
+      }
       const source = byRecord.get(item.record);
       // D-318: a record that does not verify (or cannot be found) decides nothing: its item stays, and the queue says
       // why, once; it is never taken for an ended task.
@@ -163,7 +172,6 @@ export class DecisionQueue {
       }
       // D-311: an item leaves only when decided at the console (`clear`), when its task or session ends, or at its TTL.
       if (source.ended) this.#remove(item, "task_or_session_ended");
-      else if (item.ttl_end !== null && now >= item.ttl_end) this.#remove(item, "ttl_expired");
     }
     this.#individual(now);
     this.#digest(now);
@@ -257,12 +265,16 @@ export class DecisionQueue {
 
   #digest(now: number): void {
     const offset = (this.#options.utcOffsetMinutes ?? -new Date(now).getTimezoneOffset()) * 60_000;
-    const local = new Date(now + offset);
-    const day = local.toISOString().slice(0, 10);
-    const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
-    if (minute < this.#options.digestMinuteOfDay || this.#digestDay === day) return;
-    // D-280 with D-302 (D-317): the day's digest waits, within its day, until no digest was sent in the 24 hours before
-    // now; it is never dropped for being due less than 24 hours after the last one.
+    // The most recent digest moment at or before now (D-302): today's if it has come, else yesterday's.
+    const localNow = now + offset;
+    let moment = Math.floor(localNow / DAY_MS) * DAY_MS + this.#options.digestMinuteOfDay * 60_000;
+    if (moment > localNow) moment -= DAY_MS;
+    // Only a moment since this queue began watching is due: a new queue never sends for yesterday (D-320).
+    if (this.#origin === null || moment - offset < this.#origin) return;
+    const day = new Date(moment).toISOString().slice(0, 10);
+    if (this.#digestDay !== null && this.#digestDay >= day) return;
+    // D-280 with D-302 (D-317, D-320): a day's digest waits until no digest was sent in the 24 hours before now, then
+    // goes, even past midnight; it is never dropped for being due less than 24 hours after the last one.
     if (this.#used(now).reserved > 0) return;
     // This day's digest moment is acted on once, whatever it finds (D-302). A queue that has never held anything writes
     // nothing: an idle service adds no record to its journal (D-316).
@@ -286,7 +298,8 @@ export class DecisionQueue {
 
   /** A service's start: the queue as its own record left it (D-316). */
   #rebuild(): void {
-    for (const { payload } of queueRecord(this.#layer, this.#record)) {
+    for (const { payload, at } of queueRecord(this.#layer, this.#record)) {
+      this.#origin ??= at;
       const type = field(payload, "type");
       if (type === "queue_item") {
         const item = field(payload, "item") as QueueItem;

@@ -4009,3 +4009,16 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Now:** a park is enqueued only from a record that was admitted with a readable TTL. A park of a record never admitted, or admitted with no TTL, is seen and journalled (`queue_skipped`, with why: `never_admitted`, `no_ttl`), and not enqueued. It stays in the journal and in the console's park view (D-298). So every item has a TTL and leaves by it at the latest.
 - **"24 hours" (note):** the budget's and the digest's window is half-open, the 24 hours *before now and up to now*, (t − 24 h, t]. A message exactly 24 hours old no longer counts. So a digest sent late keeps its later time each day rather than drifting later, and no window of 24 hours holds more than the budget (D-297, D-302). The tests count the same way.
 - Reason: §6.4, §12; D-297, D-302, D-308, D-316; §0.2 D8.
+
+## D-320 — An item's TTL applies first, whatever its record says; a held-back digest goes even past midnight, for moments since the queue began (autopilot rulings, restrictive, from review round 4 of PR #77)
+- Date: 2026-12-01
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/queue.ts` (`tick`, `#digest`, `#origin`); `packages/enforcement/test/queue.test.ts`; D-317, D-318, D-319
+- **An item whose record stopped verifying never reached its TTL (finding 5, verified):** D-318's check for a record that does not verify came before the TTL check, so such an item stayed for ever and caused a digest every day, against §6.4 and D-311.
+  - **Now:** an item's TTL is its own, kept in the queue's own record, so it applies first, whatever its task's record says or fails to say. No item outlives its TTL. (A new mechanism within round 3's class "an item waits for ever", D-319, so not a STOP.)
+- **The test meant to prove an informational item never escalates stopped before the escalation window (finding 1, verified):** a new test ticks a hook item inside its last 10% while it is still queued, and asserts nothing is sent.
+- **A digest held back past midnight (note, now built):** D-317 let a day's digest be lost if the 24-hour wait ran past local midnight.
+  - **Now:** the queue acts on the most recent digest moment at or before now (today's if it has come, else yesterday's), once. So a held-back digest goes as soon as the 24 hours allow, even after midnight, for its own day.
+  - Only a moment since the queue began watching is due (its own record's first entry, else its first step), so a new queue never sends for a moment before it existed.
+- **Not built (minor note):** a positive test that a park takes its effect from the call its `call_seq` names. The journal's capability calls are written only by the enforcement boundary, which the queue's tests do not drive; the negative case (a park naming no call is irreversible) is tested through the real hook service.
+- Reason: §6.4, §12; D-280, D-302, D-311, D-317, D-318, D-319.

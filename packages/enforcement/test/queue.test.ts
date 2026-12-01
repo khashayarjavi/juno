@@ -183,11 +183,26 @@ describe("§12, D-295, D-306, D-308, D-309: irreversible and informational items
     expect(sent).toEqual([expect.objectContaining({ kind: "individual", items: [expect.objectContaining({ id: a })] })]);
   });
 
+  // proves D-309: an informational item in the last 10% of its TTL, still queued, is never escalated
+  it("never escalates an informational item inside its last 10%", () => {
+    const start = now;
+    const info = park(admit("session-h", "hook", 2 * HOUR), "cc.read", "scope_violation");
+    const q = queue();
+    now = start + 110 * MIN;
+    q.tick(now);
+    expect(q.items().map((i) => i.id)).toEqual([info]);
+    now = start + 119 * MIN;
+    q.tick(now);
+    expect(q.items().map((i) => i.id)).toEqual([info]);
+    expect(sent).toEqual([]);
+  });
+
   // proves D-295: a queue holding only irreversible items gets a digest that holds their count only
   it("sends a count-only digest for a queue of irreversible informational items", () => {
     park(admit("session-a", "hook"), "shell.run", "integrity_floor");
     park(admit("session-b", "hook"), "shell.run", "integrity_floor");
     const q = queue();
+    q.tick(Date.parse("2026-12-01T17:00:00Z"));
     now = Date.parse("2026-12-01T18:05:00Z");
     q.tick(now);
     expect(sent).toEqual([expect.objectContaining({ kind: "digest", items: [], irreversible_count: 2, waiting: 2 })]);
@@ -279,6 +294,19 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(q.items().find((i) => i.id === unnamed)).toMatchObject({ irreversible: true });
   });
 
+  // proves §6.4, D-320: an item whose record stops verifying still leaves at its TTL, journalled
+  it("removes a broken record's item at its TTL", () => {
+    const a = park(admit("task-a", "own_loop", 3 * HOUR), "fs.file.write");
+    const q = queue();
+    q.tick(now);
+    appendFileSync(join(layer.root, "tasks", createHash("sha256").update("task-a", "utf8").digest("hex"), "entries.jsonl"), "not a journal entry\n");
+    q.tick(now + HOUR);
+    expect(q.items().map((i) => i.id)).toEqual([a]);
+    q.tick(now + 3 * HOUR);
+    expect(q.items()).toEqual([]);
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired" });
+  });
+
   // proves D-311: a resume does not take an item out; only a decision at the console, an end or the TTL does
   it("keeps an item after its task is resumed", () => {
     const a = park(admit("task-a", "own_loop"), "fs.file.write");
@@ -352,6 +380,7 @@ describe("D-297, D-302: the rolling day and the digest's moment", () => {
   it("sends a day's digest once the 24 hours allow, never dropping the day", () => {
     park(admit("task-a", "own_loop"), "fs.file.write");
     const q = queue();
+    q.tick(Date.parse("2026-12-01T17:00:00Z"));
     now = Date.parse("2026-12-01T22:00:00Z");
     q.tick(now);
     expect(sent.map((p) => p.kind)).toEqual(["digest"]);
@@ -359,6 +388,20 @@ describe("D-297, D-302: the rolling day and the digest's moment", () => {
     run(q, 7 * HOUR - MIN, MIN);
     expect(sent.map((p) => [p.kind, new Date(p.at).toISOString()])).toEqual([["digest", "2026-12-01T22:00:00.000Z"], ["digest", "2026-12-02T22:00:00.000Z"]]);
     expect(maxInAnyDay(sent)).toBeLessThanOrEqual(5);
+  });
+
+  // proves D-280, D-320: a day's digest held back past midnight by the 24 hours still goes, after midnight, for its day
+  it("sends a day's digest after midnight when the 24 hours hold it back that long", () => {
+    park(admit("task-a", "own_loop"), "fs.file.write");
+    const q = queue();
+    q.tick(Date.parse("2026-12-01T17:00:00Z"));
+    now = Date.parse("2026-12-01T23:59:50Z");
+    q.tick(now);
+    expect(sent.map((p) => p.kind)).toEqual(["digest"]);
+    now = Date.parse("2026-12-02T17:00:30Z");
+    run(q, 8 * HOUR, MIN);
+    expect(sent.map((p) => new Date(p.at).toISOString())).toEqual(["2026-12-01T23:59:50.000Z", "2026-12-03T00:00:30.000Z"]);
+    expect(queueNotes(q).filter((n) => n["type"] === "digest_moment").map((n) => n["day"])).toEqual(["2026-12-01", "2026-12-02"]);
   });
 
   // proves D-302, D-280: the digest is sent at 18:00, at most once in any 24 hours, and not when the queue is empty
