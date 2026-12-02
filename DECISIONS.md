@@ -4117,3 +4117,14 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - a blank justification, another risk statement, the phone, a closed surface and no surface are each refused and journalled;
   - `integrity_floor` and an untrusted scope violation are refused, with no override choice in their presentation.
 - Reason: §8.1, §8.2, §8.3, §11.1; D-277, D-283, D-306; §0.2 D8.
+
+## D-327 — §8.4's response lives with the decision queue (autopilot rulings; Slice 2 Increment 3)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/queue.ts` (`POLICY_REVIEW`, `reviews`, `addressReview`), `packages/enforcement/src/replay.ts` (`ENTRY_PLACEMENT`)
+- **The ruling:** the queue already reads every new entry of its journal (D-322), so it reads `override` entries too.
+  - **The artifact:** at **3 overrides of one check within 7 days** (D-282, counted by each Override's own `acknowledged_at`, §8.1), it journals one **policy-review artifact** (`policy_review`): the check, the tasks and the justifications given (§8.4). There is at most one per check while an earlier one is still within its window.
+  - **Escalation:** an artifact still unaddressed **two windows (14 days)** after it was made is presented **on its own**, as one message within the day's budget (D-280, D-297). If the budget is spent it waits; it is presented once.
+  - **Addressing it:** only the principal's console addresses a check's open reviews (D-277). Anything else is refused and journalled.
+- **Where it runs:** wherever a queue runs on a journal: `juno hook serve` today. Hook and gateway parks offer no Override (D-306), so there it counts none. Own-loop overrides are counted by a queue on the runner's journal; the runner has no service in real use (D-326), so this is tested on that layer.
+- Reason: §8.4; D-277, D-280, D-282, D-322, D-326.

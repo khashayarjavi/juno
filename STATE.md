@@ -27,7 +27,8 @@
 - **Done:** steps 1 and 2 (the Override record; when Override is offered), with tests; `steer_routing_violation` joins the layer's never-overridable parks (§8.3).
 - **Done:** step 3 (the presentation of a park, §11.1, §11.2, A3, V6-8; the read interface's `present`, which lowers the surface's floor to what it shows), with tests.
 - **Done:** step 4 (Override in JUNO's own loop: from the console only; journalled verbatim; for scope and sensitivity parks, the one check waived once for the call shown; otherwise a resume; D-326), with tests.
-- **Left, in order:** build and tests (steps 5 and 6); `make verify`; the PR; review; the gate; then Increment 4.
+- **Done:** step 5 (§8.4: a policy review at 3 overrides of one check in 7 days, presented on its own if unaddressed two windows, addressed only from the console; D-327), with tests.
+- **Left, in order:** build and tests (step 6); `make verify`; the PR; review; the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.
@@ -36,7 +37,7 @@
     - round 5's STOP (D-321) was lifted by your rulings D-322 to D-324;
     - **round 6 MERGE** on 3cfb10a, all six checks PASS.
   - **CI on 3cfb10a:** run 46808670783, all three jobs green. **Locally:** `make verify: GREEN` on 3cfb10a (1,682 unit, 160 container).
-  - **CI on main for 36c2f11:** being read (recorded on the next commit).
+  - **CI on main for 36c2f11:** run 46809825162: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
   - **Round 6's notes, not blocking:**
     - each step re-opens the records the queue holds items of (its cost grows with queue items, not with the journal);
     - the 3-day test runs at about 3 s of its 5 s limit;

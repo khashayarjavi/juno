@@ -526,3 +526,59 @@ describe("D-322: a step reads only what was appended since the last one", () => 
     }
   });
 });
+
+describe("§8.4, D-282, D-327: the override rate has a response", () => {
+  function override(task: string, check: string, at: number, justification: string): void {
+    now = at;
+    layer.append(task, "override", CLS, { overridden_check: check, acknowledged_at: new Date(at).toISOString(), justification }, NOTE);
+  }
+
+  // proves §8.4, D-282: 3 overrides of one check in 7 days produce one policy-review artifact naming the check, the tasks
+  // and the justifications; 2 produce none
+  it("journals one policy review at 3 overrides of one check in 7 days, none at 2", () => {
+    const start = now;
+    for (const id of ["task-a", "task-b", "task-c"]) admit(id, "own_loop");
+    override("task-a", "budget_exceeded", start, "first");
+    override("task-b", "budget_exceeded", start + DAY, "second");
+    const q = queue();
+    q.tick(now);
+    expect(q.reviews()).toEqual([]);
+    override("task-c", "budget_exceeded", start + 6 * DAY, "third");
+    override("task-c", "budget_exceeded", start + 6 * DAY + HOUR, "fourth");
+    q.tick(now);
+    expect(q.reviews()).toEqual([expect.objectContaining({ check: "budget_exceeded", tasks: ["task-a", "task-b", "task-c"], justifications: ["first", "second", "third"], addressed: false })]);
+    expect(queueNotes(q).filter((n) => n["type"] === "policy_review")).toHaveLength(1);
+  });
+
+  // proves §8.4: 3 overrides spread over more than 7 days produce no review
+  it("produces none for 3 overrides spread over more than 7 days", () => {
+    const start = now;
+    admit("task-a", "own_loop");
+    for (const day of [0, 4, 8]) override("task-a", "rejection_limit", start + day * DAY, `day ${String(day)}`);
+    const q = queue();
+    q.tick(now);
+    expect(q.reviews()).toEqual([]);
+  });
+
+  // proves §8.4, D-280: a review left unaddressed two windows is presented on its own, within the budget; one addressed
+  // at the console is not; addressing it from the phone is refused
+  it("presents an unaddressed review after two windows, and none once the console addressed it", () => {
+    const start = now;
+    admit("task-a", "own_loop");
+    for (const hour of [0, 1, 2]) override("task-a", "sensitivity_ceiling", start + hour * HOUR, "x");
+    const q = queue();
+    q.tick(now);
+    now = start + 14 * DAY - HOUR;
+    q.tick(now);
+    expect(sent.filter((p) => p.kind === "policy_review")).toEqual([]);
+    now = start + 14 * DAY + 2 * HOUR;
+    q.tick(now);
+    expect(sent.filter((p) => p.kind === "policy_review")).toEqual([expect.objectContaining({ slot: "normal", review: "sensitivity_ceiling" })]);
+    const surfaces = new Surfaces(layer);
+    const phone = surfaces.open("phone", "operator", { journal_read: false });
+    expect(() => q.addressReview(surfaces, phone.id, "sensitivity_ceiling")).toThrow(SurfaceError);
+    const console = surfaces.open("console", "operator", { journal_read: true });
+    expect(q.addressReview(surfaces, console.id, "sensitivity_ceiling")).toBe(1);
+    expect(q.reviews()).toEqual([expect.objectContaining({ addressed: true })]);
+  });
+});
