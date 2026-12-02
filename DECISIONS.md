@@ -4200,3 +4200,16 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Possible sources (note):** "the last operator input" is the task's admission or an operator-integrity steer, never another entry journalled at operator integrity (an Override's own entry, say). So no untrusted entry since that input is left out of a later presentation (V6-8).
 - **Console refusals (note):** the console journals an `override_refused` only against an entry that is a park; any other entry is refused with no journal note.
 - Reason: §8.2, §11.1 V6-8, §11.2; D-326, D-329, D-330.
+
+## D-333 — STOP: review round 5 of PR #78, the last allowed, ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-02
+- Status: STOP; awaiting the operator
+- Applies to: PR #78 (Slice 2 Increment 3), head be741ec
+- **Finding A (verified in the code):** `presentPark` (`packages/enforcement/src/override.ts`) builds the risk statement, the accountability line and the risk hash from the park's reason alone, never from `offer`. The console (`packages/mediated/src/console-cli.ts`, `renderAnswer`) prints all three for every park and never prints `offer.why`. So every park with no Override offered still reads as overridable. This covers a hook or gateway park (D-306), §8.3's non-overridable parks, an untrusted scope violation (§8.2 A2), and a grant-limit sensitivity park (D-330). Each is told what "overriding" would do, with an accountability line and the hash the `override` command takes. This is against §11.2, §8.3, D-306 and D-332. It is a new mechanism within D-332's class: D-332 split the statement only among offered Overrides.
+- **Finding B (minor, verified):** argument names matching the plain-key pattern appear unquoted in a presentation. Only parks taken before the interface parse can carry such names, and those are non-overridable. This is against §11.2.
+- **Why STOP:** §7 says to STOP when five review rounds still end DO NOT MERGE (D-307's cap of 5 for this PR's increment). The PR stays a draft.
+- **Proposed fix (not built):**
+  - With no Override offered, the presentation states that none exists, why, and the remedy, and carries no risk statement, no accountability line and no hash.
+  - The console prints those only when one is offered.
+  - Argument names are quoted and escaped.
+  - Each of the four park kinds gets a test.
