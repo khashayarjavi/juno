@@ -2,12 +2,14 @@ export { canonicalJson, contentAddress } from "./canonical.js";
 export {
   CHAIN_FAILURE_CODES,
   ChainHead,
+  type ChainTail,
   type ChainFailure,
   type ChainFailureCode,
   type ChainVerdict,
   encodeEntry,
   encodeHead,
   entryHash,
+  verifyAppended,
   verifyChain,
 } from "./chain.js";
 export { type BlobRead } from "./blobs.js";
@@ -15,7 +17,7 @@ export { JournalLocationError, journalRoot } from "./layout.js";
 export { type JournalHandle, JournalHandleError, journalLayoutRefusals, openJournalFolder } from "./handle.js";
 export { type EntryDraft, JournalIntegrityError, JournalWriter, type JournalWriterOptions } from "./writer.js";
 export { PendingRepair, type TornTail, clearPendingRepairs, dropTornTail, readPendingRepairs, tornTail, writePendingRepairs } from "./repair.js";
-export { type StoredRecord, listRecords, readPayload, readTrajectory, verifyTrajectory } from "./read.js";
+export { type StoredRecord, listRecords, readAppended, readPayload, readTrajectory, verifyTrajectory } from "./read.js";
 export {
   Anchor,
   type AnchorCheck,

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import type { DataClass, ParkReason, SideEffect, Surface } from "../../contracts/src/index.js";
-import { type QueueSource, type Surfaces, SurfaceError, queueRecord, queueSources } from "./journal-read.js";
+import { type DataClass, PARK_REASONS, type ParkReason, type SideEffect, type Surface } from "../../contracts/src/index.js";
+import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, queueRecord } from "./journal-read.js";
+import { sessionEnd } from "./replay.js";
 import { SessionLayer } from "./session-layer.js";
 
 /**
@@ -74,8 +75,28 @@ export type Presentation = {
   readonly waiting?: number;
 };
 
-/** Where presentations go: the console's journal now, the phone from Increment 5. Every send is one interruption. */
-export type Notifier = { readonly send: (presentation: Presentation) => void };
+/**
+ * Where presentations go: the console's journal now, the phone from Increment 5. Every send is one interruption. A send
+ * may take time (a network): the queue's step waits for it, never a hook request (D-323).
+ */
+export type Notifier = { readonly send: (presentation: Presentation) => void | Promise<void> };
+
+/** What the queue knows of one task or session record, kept from its entries as they are read (D-322). */
+type RecordState = {
+  admitted: boolean;
+  mode: "hook" | "gateway" | "own_loop" | null;
+  ttl_ms: number | null;
+  ttl_end: number | null;
+  ended: boolean;
+  verifies: boolean;
+  calls: Map<number, string>;
+  calls_counted: number;
+  call_budget: number | null;
+};
+
+/** Entries a step reads before it lets anything else run (D-323). */
+const SLICE_ENTRIES = 50;
+const CLOSED_STATES: ReadonlySet<string> = new Set(["verified", "failed", "aborted", "accepted"]);
 
 export class QueueError extends Error {
   constructor(message: string) {
@@ -112,6 +133,9 @@ export class DecisionQueue {
   #origin: number | null = null;
   /** Items whose record did not verify, already said in the queue's record (D-318). */
   readonly #unverified = new Set<string>();
+  /** The journal as this queue has read it so far (D-322). */
+  readonly #feed: QueueFeed;
+  readonly #records = new Map<string, RecordState>();
   readonly #sent: Presentation[] = [];
   /** The local day (as `YYYY-MM-DD`) whose digest moment was last acted on. */
   #digestDay: string | null = null;
@@ -126,7 +150,13 @@ export class DecisionQueue {
     if (!Number.isSafeInteger(budget) || budget < 1) throw new QueueError("the interruption budget must be a whole number of at least 1 (§12)");
     if (!Number.isSafeInteger(maxBatch) || maxBatch < 1) throw new QueueError("the maximum batch size must be a whole number of at least 1 (§12)");
     this.#options = { notifier: options.notifier, sideEffect: options.sideEffect, budget, maxBatch, digestMinuteOfDay: options.digestMinuteOfDay ?? QUEUE_DEFAULTS.digestMinuteOfDay, utcOffsetMinutes: options.utcOffsetMinutes ?? null };
+    this.#feed = new QueueFeed(layer);
     this.#rebuild();
+  }
+
+  /** The feed's work in its last read: entries and records read (D-322). */
+  get feedStats(): FeedStats {
+    return this.#feed.stats;
   }
 
   /** The queue's own record id. */
@@ -145,36 +175,160 @@ export class DecisionQueue {
   }
 
   /**
-   * One step of the queue at `now`: new parks enqueue; items whose task or session ended, or whose TTL expired, leave;
-   * then what may be presented is presented, within the budget.
+   * One step of the queue at `now`, all at once (tests, and anything that must finish before it returns): the entries
+   * appended since the last step are read and judged; items whose task or session ended, or whose TTL expired, leave;
+   * then what may be presented is presented, within the budget. A service runs `step` instead (D-323).
    */
   tick(now: number): void {
     this.#origin ??= now;
-    const sources = queueSources(this.#layer);
-    const byRecord = new Map(sources.map((source) => [source.record, source]));
-    for (const source of sources) this.#enqueue(source);
+    for (let more = true; more; ) more = this.#ingest();
+    this.#settle(now);
+    for (const presentation of this.#due(now)) {
+      const sending = this.#deliver(presentation);
+      // A notifier that answers later is not waited for here; its failure is the journal's (D-323).
+      if (sending instanceof Promise) sending.catch((error: unknown) => this.#journal({ type: "queue_step_failed", why: error instanceof Error ? error.message : String(error) }));
+    }
+  }
+
+  /**
+   * The same step, in slices that let everything else run between them (D-323): a hook request never waits behind more
+   * than one slice. Sends are awaited here, inside the step, never by a hook request.
+   */
+  async step(now: () => number): Promise<void> {
+    this.#origin ??= now();
+    for (let more = true; more; ) {
+      more = this.#ingest();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    const at = now();
+    this.#settle(at);
+    for (const presentation of this.#due(at)) {
+      await this.#deliver(presentation);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+
+  /**
+   * Runs `step` every `everyMs` on the service's own clock, one step at a time, never on a hook request's path
+   * (D-323). A step that fails is journalled (`queue_step_failed`); one still running after `stallMs` is journalled once
+   * (`queue_step_stalled`) and no other step starts while it runs; the service answers hook calls throughout.
+   */
+  run(options: { readonly everyMs: number; readonly stallMs: number; readonly now: () => number; readonly said?: (line: string) => void }): { readonly stop: () => Promise<void> } {
+    let running: Promise<void> | null = null;
+    let started = 0;
+    let stallNoted = false;
+    const note = (payload: Record<string, unknown>): void => {
+      try {
+        this.#journal(payload);
+      } catch (error: unknown) {
+        options.said?.(`the decision queue could not journal ${String(payload["type"])}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    };
+    const fire = (): void => {
+      if (running !== null) {
+        if (!stallNoted && options.now() - started >= options.stallMs) {
+          stallNoted = true;
+          note({ type: "queue_step_stalled", started_at: new Date(started).toISOString() });
+          options.said?.("the decision queue's step is still running; hook calls are answered meanwhile (D-323)");
+        }
+        return;
+      }
+      started = options.now();
+      stallNoted = false;
+      running = this.step(options.now)
+        .catch((error: unknown) => {
+          const why = error instanceof Error ? error.message : String(error);
+          note({ type: "queue_step_failed", why });
+          options.said?.(`the decision queue's step failed and was journalled: ${why}`);
+        })
+        .finally(() => {
+          running = null;
+        });
+    };
+    setImmediate(fire);
+    const timer = setInterval(fire, options.everyMs);
+    timer.unref();
+    return {
+      stop: async () => {
+        clearInterval(timer);
+        // A step that never ends never holds up the service's stop: it is waited for at most `stallMs`.
+        if (running !== null) await Promise.race([running, new Promise<void>((resolve) => setTimeout(resolve, options.stallMs).unref())]);
+      },
+    };
+  }
+
+  /** Reads one slice of the journal's new entries and judges them; answers whether more is waiting (D-322). */
+  #ingest(): boolean {
+    const read = this.#feed.read(SLICE_ENTRIES, new Set([...this.#items.values()].map((item) => item.record)));
+    for (const record of read.broken) this.#state(record).verifies = false;
+    for (const entry of read.entries) this.#apply(entry);
+    return read.more;
+  }
+
+  #state(record: string): RecordState {
+    let state = this.#records.get(record);
+    if (state === undefined) {
+      state = { admitted: false, mode: null, ttl_ms: null, ttl_end: null, ended: false, verifies: true, calls: new Map(), calls_counted: 0, call_budget: null };
+      this.#records.set(record, state);
+    }
+    return state;
+  }
+
+  /** One new entry of a record, judged with what the queue knows of the record so far (D-322). */
+  #apply({ record, entry, payload }: FeedEntry): void {
+    const state = this.#state(record);
+    const type = entry.kind === "note" ? field(payload, "type") : undefined;
+    if (type === "admission" && field(payload, "outcome") === "admitted" && !state.admitted) {
+      // The first admission is the record's (an id is admitted once, D-201).
+      state.admitted = true;
+      const mode = field(payload, "mode");
+      state.mode = mode === "hook" || mode === "gateway" ? mode : "own_loop";
+      const task = field(payload, "task");
+      const ttl = field(task, "ttl");
+      state.ttl_ms = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 ? ttl : null;
+      const at = Date.parse(String(field(payload, "admitted_at")));
+      state.ttl_end = state.ttl_ms === null || Number.isNaN(at) ? null : at + state.ttl_ms;
+      const budget = field(task, "budget");
+      const calls = field(budget, "turns") ?? field(budget, "tool_calls");
+      state.call_budget = typeof calls === "number" && calls > 0 ? calls : null;
+    }
+    // The same end rule the replay uses (D-266), and a closed state.
+    if (sessionEnd(entry, payload) !== null || (type === "state" && CLOSED_STATES.has(String(field(payload, "to"))))) state.ended = true;
+    if (entry.kind === "capability_call") {
+      const named = field(payload, "capability");
+      if (typeof named === "string") state.calls.set(entry.seq, named);
+      state.calls_counted += 1;
+    }
+    if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload, state);
+  }
+
+  /** Items whose TTL expired, or whose task or session ended, leave (D-311, D-318, D-320). */
+  #settle(now: number): void {
     for (const item of [...this.#items.values()]) {
-      // §6.4, D-311, D-320: the TTL is the item's own (from the queue's record), so it applies first, whatever its task's
-      // record says or fails to say: no item outlives its TTL.
+      // §6.4, D-311, D-320: the TTL is the item's own, so it applies first, whatever its record says or fails to say.
       if (item.ttl_end !== null && now >= item.ttl_end) {
         this.#remove(item, "ttl_expired");
         continue;
       }
-      const source = byRecord.get(item.record);
-      // D-318: a record that does not verify (or cannot be found) decides nothing: its item stays, and the queue says
-      // why, once; it is never taken for an ended task.
-      if (source === undefined || !source.verifies) {
-        if (!this.#unverified.has(item.id)) {
+      const state = this.#records.get(item.record);
+      // D-318: a record that does not verify decides nothing: its item stays, said once; never taken for an ended task.
+      if (state === undefined || !state.verifies) {
+        if (state !== undefined && !this.#unverified.has(item.id)) {
           this.#unverified.add(item.id);
           this.#journal({ type: "queue_record_unverified", item: item.id });
         }
         continue;
       }
-      // D-311: an item leaves only when decided at the console (`clear`), when its task or session ends, or at its TTL.
-      if (source.ended) this.#remove(item, "task_or_session_ended");
+      if (state.ended) this.#remove(item, "task_or_session_ended");
     }
-    this.#individual(now);
-    this.#digest(now);
+  }
+
+  /** What may be presented now, journalled as presented, in order (D-280, D-295, D-302). */
+  #due(now: number): Presentation[] {
+    const due: Presentation[] = [];
+    this.#individual(now, due);
+    this.#digest(now, due);
+    return due;
   }
 
   /**
@@ -196,36 +350,39 @@ export class DecisionQueue {
     return cleared;
   }
 
-  #enqueue(source: QueueSource): void {
-    for (const park of source.parks) {
-      const id = `${park.record}#${String(park.seq)}`;
-      if (this.#seen.has(id)) continue;
-      this.#seen.add(id);
-      // A park of a task already ended has nothing to decide; nor has one of a record never admitted, or admitted with no
-      // TTL (D-319: an item must have a TTL, so none can wait for ever, §6.4). Each is seen, said, and not enqueued.
-      const skip = source.ended ? "ended" : !source.admitted ? "never_admitted" : source.ttl_end === null ? "no_ttl" : null;
-      if (skip !== null) {
-        this.#journal({ type: "queue_skipped", item: id, why: skip });
-        continue;
-      }
-      const effect = park.capability === null ? null : this.#options.sideEffect(park.capability);
-      const item: QueueItem = {
-        id,
-        record: park.record,
-        park_seq: park.seq,
-        reason: park.reason,
-        // D-306, D-316: only a hook or gateway park is informational (its call was already denied); every other park,
-        // own-loop records among them (whose admission names no mode), has a decision pending.
-        informational: source.mode === "hook" || source.mode === "gateway",
-        irreversible: effect === null || effect === "irreversible",
-        enqueued_at: park.at,
-        ttl_ms: source.ttl_ms,
-        ttl_end: source.ttl_end,
-        budget_at_risk: source.budget_at_risk,
-      };
-      this.#journal({ type: "queue_item", item });
-      this.#items.set(id, item);
+  #enqueue(record: string, seq: number, at: number, payload: unknown, state: RecordState): void {
+    const id = `${record}#${String(seq)}`;
+    if (this.#seen.has(id)) return;
+    this.#seen.add(id);
+    // A park of a task already ended has nothing to decide; nor has one of a record never admitted, or admitted with no
+    // TTL (D-319: an item must have a TTL, so none can wait for ever, §6.4). Each is seen, said, and not enqueued.
+    const skip = state.ended ? "ended" : !state.admitted ? "never_admitted" : state.ttl_end === null ? "no_ttl" : null;
+    if (skip !== null) {
+      this.#journal({ type: "queue_skipped", item: id, why: skip });
+      return;
     }
+    // D-319: the park's own capability, or the call its call_seq names; never an earlier, other call's.
+    const named = field(payload, "capability");
+    const callSeq = field(payload, "call_seq");
+    const capability = typeof named === "string" ? named : typeof callSeq === "number" ? (state.calls.get(callSeq) ?? null) : null;
+    const effect = capability === null ? null : this.#options.sideEffect(capability);
+    const reason = field(payload, "reason");
+    const item: QueueItem = {
+      id,
+      record,
+      park_seq: seq,
+      reason: typeof reason === "string" && (PARK_REASONS as readonly string[]).includes(reason) ? (reason as ParkReason) : null,
+      // D-306, D-316: only a hook or gateway park is informational (its call was already denied); every other park,
+      // own-loop records among them (whose admission names no mode), has a decision pending.
+      informational: state.mode === "hook" || state.mode === "gateway",
+      irreversible: effect === null || effect === "irreversible",
+      enqueued_at: at,
+      ttl_ms: state.ttl_ms,
+      ttl_end: state.ttl_end,
+      budget_at_risk: state.call_budget === null ? 0 : Math.min(1, state.calls_counted / state.call_budget),
+    };
+    this.#journal({ type: "queue_item", item });
+    this.#items.set(id, item);
   }
 
   #remove(item: QueueItem, why: "decided" | "task_or_session_ended" | "ttl_expired"): void {
@@ -243,15 +400,20 @@ export class DecisionQueue {
     return this.#used(now).normal < this.#options.budget - 1;
   }
 
-  #send(presentation: Presentation): void {
-    // Journalled before it is sent; a message the journal cannot hold is never sent.
+  /** A presentation is decided: journalled and counted before it is sent (D-302); a message the journal cannot hold is never sent. */
+  #send(presentation: Presentation, due: Presentation[]): void {
     this.#journal({ type: "presentation", presentation });
     this.#sent.push(presentation);
     for (const listed of presentation.items) this.#presented.add(listed.id);
-    this.#options.notifier.send(presentation);
+    due.push(presentation);
   }
 
-  #individual(now: number): void {
+  /** Hands a decided presentation to the notifier; a slow one is waited for by the step only (D-323). */
+  #deliver(presentation: Presentation): void | Promise<void> {
+    return this.#options.notifier.send(presentation);
+  }
+
+  #individual(now: number, due: Presentation[]): void {
     for (const item of this.items()) {
       if (item.informational) continue;
       const escalate = item.ttl_end !== null && item.ttl_ms !== null && now >= item.ttl_end - QUEUE_DEFAULTS.escalateShare * item.ttl_ms && !this.#escalated.has(item.id);
@@ -259,11 +421,11 @@ export class DecisionQueue {
       if (!escalate && !irreversibleUnseen) continue;
       if (!this.#normalRoom(now)) return;
       if (escalate) this.#escalated.add(item.id);
-      this.#send({ kind: escalate ? "escalation" : "individual", slot: "normal", at: now, items: [{ id: item.id, reason: item.reason, informational: false }] });
+      this.#send({ kind: escalate ? "escalation" : "individual", slot: "normal", at: now, items: [{ id: item.id, reason: item.reason, informational: false }] }, due);
     }
   }
 
-  #digest(now: number): void {
+  #digest(now: number, due: Presentation[]): void {
     const offset = (this.#options.utcOffsetMinutes ?? -new Date(now).getTimezoneOffset()) * 60_000;
     // The most recent digest moment at or before now (D-302): today's if it has come, else yesterday's.
     const localNow = now + offset;
@@ -288,7 +450,7 @@ export class DecisionQueue {
     for (let start = 0, piece = 0; piece === 0 || start < listable.length; start += max, piece += 1) {
       if (piece > 0 && !this.#normalRoom(now)) return;
       const listed = listable.slice(start, start + max);
-      this.#send({ kind: "digest", slot: piece === 0 ? "reserved" : "normal", at: now, items: listed.map((item) => ({ id: item.id, reason: item.reason, informational: item.informational })), irreversible_count: irreversible, waiting: items.length - (start + listed.length) });
+      this.#send({ kind: "digest", slot: piece === 0 ? "reserved" : "normal", at: now, items: listed.map((item) => ({ id: item.id, reason: item.reason, informational: item.informational })), irreversible_count: irreversible, waiting: items.length - (start + listed.length) }, due);
     }
   }
 

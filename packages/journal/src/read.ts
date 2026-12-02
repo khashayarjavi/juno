@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ContentHash, type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
 import { taskDigest } from "./anchor.js";
@@ -87,4 +87,39 @@ export function listRecords(root: unknown): StoredRecord[] {
     }
     return { digest, taskId, verdict: verifyChain(taskId, entriesText, headText) };
   });
+}
+
+/**
+ * The bytes of a record's entries appended at or after byte `offset`, up to its last complete line (D-322): for a reader
+ * that keeps its place. `end` is where the next read starts. `shrunk` when the file is now shorter than `offset`: the
+ * record was cut under the reader, so nothing of it can be trusted (D-318).
+ */
+export function readAppended(root: unknown, taskId: string, offset: number, maxBytes = 256 * 1024): { readonly text: string; readonly end: number; readonly shrunk: boolean; readonly more: boolean } {
+  const path = entriesFile(journalRoot(root), taskId);
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error: unknown) {
+    if (isNotFound(error)) return { text: "", end: 0, shrunk: offset > 0, more: false };
+    throw error;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    if (size < offset) return { text: "", end: offset, shrunk: true, more: false };
+    // At most `maxBytes` at a time, so no read costs more than that whatever the record's length (D-322).
+    const buffer = Buffer.alloc(Math.min(size - offset, maxBytes));
+    let read = 0;
+    while (read < buffer.length) {
+      const got = readSync(fd, buffer, read, buffer.length - read, offset + read);
+      if (got === 0) break;
+      read += got;
+    }
+    // A line longer than `maxBytes` (never one JUNO writes: payloads are blobs) is read whole, so a reader always moves on.
+    if (buffer.indexOf(0x0a) === -1 && size - offset > buffer.length) return readAppended(root, taskId, offset, size - offset);
+    const last = buffer.lastIndexOf(0x0a, read - 1);
+    const complete = last === -1 ? 0 : last + 1;
+    return { text: buffer.subarray(0, complete).toString("utf8"), end: offset + complete, shrunk: false, more: offset + complete < size };
+  } finally {
+    closeSync(fd);
+  }
 }

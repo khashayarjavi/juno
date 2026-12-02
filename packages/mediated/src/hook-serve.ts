@@ -67,6 +67,9 @@ export type HookServeIo = {
   readonly anchoring?: Anchoring;
   /** How the start retries reading its anchors (tests); the layer's own bound when absent (D-272). */
   readonly anchorReadRetry?: AnchorReadRetry;
+  /** Tests only: how often the decision queue takes a step, and when a running step counts as stalled (60 s each in real use; D-323). */
+  readonly queueEveryMs?: number;
+  readonly queueStallMs?: number;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   readonly out: (text: string) => void;
@@ -200,16 +203,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   }
   // §3.4.1 (D-198): every record is anchored at most one interval after it is written, and once more when the service stops.
   layer.startAnchoring();
-  const tick = (): void => {
-    try {
-      queue.tick(layer.now());
-    } catch (error: unknown) {
-      io.err(`juno hook: the decision queue could not take its step: ${displayLine(operatorText(error instanceof Error ? error.message : String(error)))}\n`);
-    }
-  };
-  tick();
-  const queueTimer = setInterval(tick, 60_000);
-  queueTimer.unref();
+  // D-323: the queue's steps run beside the hook requests, never ahead of them: in slices that yield, one at a time; a
+  // step that fails or stalls is journalled, and the hook goes on answering.
+  const queueRunner = queue.run({ everyMs: io.queueEveryMs ?? 60_000, stallMs: io.queueStallMs ?? 60_000, now: () => layer.now(), said: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   // D-243: the lock of a service that was provably no longer running was taken over at this start, and recorded.
   const reclaimed = layer.reclaimedLock;
   if (reclaimed !== null) io.err(`juno hook: the journal's lock was left by a JUNO process that is no longer running (${reclaimed.reason}, process ${String(reclaimed.holder["pid"])}), for example after WSL shut down under it. It was taken over and recorded in the journal (stale_lock_reclaimed), after the journal was checked (D-243).\n`);
@@ -226,7 +222,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (consoleSocket !== undefined) io.out(`juno hook: the console's socket is ${consoleSocket}; open the console with: ${commandText(junoCommand(["console", "--control", consoleSocket]))} (D-276).\n`);
   io.ready?.({ layer });
   await io.stopped();
-  clearInterval(queueTimer);
+  await queueRunner.stop();
   // D-278: every console surface closes when the service stops, journalled before the last anchors.
   await Promise.all([hook.close(), admission.close(), consoleService?.close()]);
   const unanchored = await layer.close();

@@ -4031,3 +4031,54 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The real cost:** `juno hook serve` runs the tick every minute on the service's own thread, so as the journal grows each tick blocks hook calls for longer. A call that waits past the hook client's 10 s is denied (D-139): it fails safe, but needlessly.
 - **The fix, not built (it needs a review round):** each tick re-reads only a record whose head has moved since the last tick, keeping what it read before. A test would show that a tick's cost does not grow with records already read. The test's time limit stays as it is.
 - Reason: D-275, D-307; CLAUDE.md §7 STOP rules.
+
+## D-322 — The decision queue reads only what was appended since its last step (operator ruling on D-321, built)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- Applies to:
+  - `packages/journal/src/chain.ts` (`verifyAppended`, `ChainTail`; `verifyChain` shares its line checks);
+  - `packages/journal/src/read.ts` (`readAppended`);
+  - `packages/enforcement/src/session-layer.ts` (`observeAppends`);
+  - `packages/enforcement/src/journal-read.ts` (`QueueFeed`, replacing `queueSources`);
+  - `packages/enforcement/src/queue.ts`.
+- **The ruling, as given:** each queue step reads only the journal entries appended since its last step. It keeps the position it reached; on a restart it rebuilds once from the verified journal, as the service already does. Its cost must not grow with the journal's length. A test runs a step on a small and on a large journal (at least 100 times more entries) and shows the same work per new entry. The 3-day simulation keeps its 5-second limit. No test's time limit may be raised.
+- **How it is built:**
+  - **Position.** The queue's feed keeps, per task record, its byte position and the chain's tail (the last seq and hash it read).
+  - **Reading.** Each read takes only the bytes after that position, at most 256 KiB at a time. Every new line is checked against the tail by the same rules as `verifyChain`: canonical form, a valid entry of this record, the next seq, linked to the entry before. Its payload is then read.
+  - **Which records.**
+    - A record is read when the session layer says it grew: `observeAppends` notes the id after each append, nothing more.
+    - A record is also read when the queue holds an item of it, so a record changed under the service is still noticed (D-318).
+    - No step looks at any other record.
+  - **Facts and rebuild.** The queue keeps each record's facts (admission, mode, TTL, end, calls) up to date from the new entries alone, using the replay's end rule (`sessionEnd`). At its first step it reads every record from the start, once: the rebuild.
+  - **Broken records.** A record cut short, or one whose new lines do not verify, is marked and never read again (D-318).
+- **Tests:**
+  - On a journal of 30 entries and one of 3,000: after the same 3 new entries (a new parked record and one entry in an old record), a step reads exactly 3 entries from 2 records on both.
+  - A restarted queue reads the journal once, then only the 1 new entry.
+  - The 3-day simulation runs well under its 5-second limit, which is unchanged.
+  - Both journals are built on the host's memory file system (`/dev/shm`) when it has one, so the larger is built within the test's limit; the reading is the same on any file system.
+- Reason: the operator's ruling of 2026-12-02 on D-321.
+
+## D-323 — The decision queue never sits on the hook service's request path (operator ruling on D-321, built)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/enforcement/src/queue.ts` (`step`, `run`), `packages/mediated/src/hook-serve.ts`; `packages/mediated/test/queue-beside-hook.test.ts` (new)
+- **The ruling, as given:**
+  - Queue steps, digests and notifications run so that no Claude Code call ever waits for them: no shared lock held across a queue step, nothing queued ahead of a hook request.
+  - Test it: while a queue step runs on a large journal, the hook service still answers calls within its normal time, measured against the same calls with no queue step running.
+  - If a queue step fails or stalls, the hook service keeps answering, and the failure is journalled.
+- **How it is built:**
+  - **Slices.** `juno hook serve` runs the queue with `run`: every minute, one step at a time, never ahead of a hook request. A step reads in slices of at most 50 entries and yields between slices, so a hook request waits behind at most one slice; it awaits each notification, so a slow notifier delays only the step.
+  - **No shared lock.** The queue holds no lock and shares no queue with the hook service.
+  - **Failures and stalls.** A step that fails is journalled (`queue_step_failed`). One still running after its limit (60 s) is journalled once (`queue_step_stalled`), and no other step starts while it runs. The service's stop waits for a running step at most that long.
+- **Tests, through the real hook service on its socket:**
+  - **Latency.** While a step reads a journal of 4,000 entries, calls are answered with a median of at most 3 times the baseline median plus 25 ms, and a worst case of at most the baseline's worst plus 250 ms. The baseline is the same calls with no step running. At least 3 calls are answered during the step.
+  - **The test catches the problem:** with the slices' yields removed, it fails.
+  - **Stall.** A step whose notifier never answers: calls are still answered in their normal time, the stall is journalled once, and no second step starts.
+  - **Failure.** A step whose notifier fails: calls are answered, and the failure is journalled.
+- Reason: the operator's ruling of 2026-12-02 on D-321.
+
+## D-324 — Review rounds 6 to 8 on PR #77 are authorised; then the gate and Increment 3 onward (operator ruling on D-321)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling)
+- **The ruling:** rounds 6 to 8 on PR #77. On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 3 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits. Lifts D-321's STOP.
+- Reason: the operator's ruling of 2026-12-02.

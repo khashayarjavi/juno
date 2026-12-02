@@ -101,45 +101,9 @@ export function verifyChain(taskId: string, entriesText: string, headText: strin
     return fail("incomplete_entry", entriesText.split("\n").length, "the last entry is cut short (no closing newline)");
   }
   const lines = entriesText === "" ? [] : entriesText.slice(0, -1).split("\n");
-  const entries: TrajectoryEntry[] = [];
-  let previousHash: ContentHash | null = null;
-
-  for (const [index, line] of lines.entries()) {
-    const lineNumber = index + 1;
-    const json = parseJson(line);
-    if (!json.ok) {
-      return fail("malformed_entry", lineNumber, "the line is not JSON");
-    }
-    let canonical: string;
-    try {
-      canonical = canonicalJson(json.value);
-    } catch {
-      return fail("malformed_entry", lineNumber, "the line holds a value with no canonical encoding");
-    }
-    if (canonical !== line) {
-      return fail("non_canonical_entry", lineNumber, "the line is not in canonical form");
-    }
-    const parsed = TrajectoryEntry.safeParse(json.value);
-    if (!parsed.success) {
-      return fail("malformed_entry", lineNumber, `not a valid trajectory entry: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
-    }
-    const entry = parsed.data;
-    if (entry.task_id !== taskId) {
-      return fail("wrong_task", lineNumber, `the entry belongs to task ${JSON.stringify(entry.task_id)}, not ${JSON.stringify(taskId)}`);
-    }
-    if (entry.seq !== index) {
-      return fail("sequence_break", lineNumber, `expected seq ${String(index)}, found ${String(entry.seq)}`);
-    }
-    if (entry.hash_prev !== previousHash) {
-      return fail(
-        "broken_link",
-        lineNumber,
-        previousHash === null ? "the first entry must have hash_prev null" : `hash_prev does not match the hash of entry ${String(index - 1)}`,
-      );
-    }
-    previousHash = contentAddress(line);
-    entries.push(entry);
-  }
+  const checked = checkLines(taskId, lines, null);
+  if (!checked.ok) return checked;
+  const { entries, previousHash } = checked;
 
   const last = entries.at(-1);
   if (headText === null) {
@@ -161,4 +125,68 @@ export function verifyChain(taskId: string, entriesText: string, headText: strin
     );
   }
   return { ok: true, entries, head: head.data };
+}
+
+type ChainFailed = Extract<ChainVerdict, { ok: false }>;
+const failed = (...args: Parameters<typeof fail>): ChainFailed => fail(...args) as ChainFailed;
+
+/** The chain's end as a reader last left it: the last entry's seq and hash, or null before the first entry. */
+export type ChainTail = { readonly seq: number; readonly hash: ContentHash } | null;
+
+/**
+ * Checks lines appended after `tail`, by the same rules as `verifyChain` (canonical, a valid entry of this task, the
+ * next seq, linked to the entry before): for a reader that keeps its place in a record and reads only what was
+ * appended since (Slice 2's decision queue, D-322). Each line costs the same whatever the record's length.
+ */
+export function verifyAppended(taskId: string, text: string, tail: ChainTail): { readonly ok: true; readonly entries: readonly TrajectoryEntry[]; readonly tail: ChainTail } | Extract<ChainVerdict, { ok: false }> {
+  if (text !== "" && !text.endsWith("\n")) return failed("incomplete_entry", text.split("\n").length, "the last entry is cut short (no closing newline)");
+  const lines = text === "" ? [] : text.slice(0, -1).split("\n");
+  const checked = checkLines(taskId, lines, tail);
+  if (!checked.ok) return checked;
+  const last = checked.entries.at(-1);
+  return { ok: true, entries: checked.entries, tail: last === undefined || checked.previousHash === null ? tail : { seq: last.seq, hash: checked.previousHash } };
+}
+
+function checkLines(taskId: string, lines: readonly string[], tail: ChainTail): { readonly ok: true; readonly entries: TrajectoryEntry[]; readonly previousHash: ContentHash | null } | Extract<ChainVerdict, { ok: false }> {
+  const entries: TrajectoryEntry[] = [];
+  let previousHash: ContentHash | null = tail === null ? null : tail.hash;
+  const firstSeq = tail === null ? 0 : tail.seq + 1;
+  for (const [offset, line] of lines.entries()) {
+    const index = firstSeq + offset;
+    const lineNumber = index + 1;
+    const json = parseJson(line);
+    if (!json.ok) {
+      return failed("malformed_entry", lineNumber, "the line is not JSON");
+    }
+    let canonical: string;
+    try {
+      canonical = canonicalJson(json.value);
+    } catch {
+      return failed("malformed_entry", lineNumber, "the line holds a value with no canonical encoding");
+    }
+    if (canonical !== line) {
+      return failed("non_canonical_entry", lineNumber, "the line is not in canonical form");
+    }
+    const parsed = TrajectoryEntry.safeParse(json.value);
+    if (!parsed.success) {
+      return failed("malformed_entry", lineNumber, `not a valid trajectory entry: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+    }
+    const entry = parsed.data;
+    if (entry.task_id !== taskId) {
+      return failed("wrong_task", lineNumber, `the entry belongs to task ${JSON.stringify(entry.task_id)}, not ${JSON.stringify(taskId)}`);
+    }
+    if (entry.seq !== index) {
+      return failed("sequence_break", lineNumber, `expected seq ${String(index)}, found ${String(entry.seq)}`);
+    }
+    if (entry.hash_prev !== previousHash) {
+      return failed(
+        "broken_link",
+        lineNumber,
+        previousHash === null ? "the first entry must have hash_prev null" : `hash_prev does not match the hash of entry ${String(index - 1)}`,
+      );
+    }
+    previousHash = contentAddress(line);
+    entries.push(entry);
+  }
+  return { ok: true, entries, previousHash };
 }

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import {
   type DataClass,
   type ParkReason,
+  type TrajectoryEntry,
   type Surface,
   type SurfaceKind,
   PARK_REASONS,
@@ -11,6 +12,7 @@ import {
   initialFloor,
   join,
 } from "../../contracts/src/index.js";
+import { readAppended, readPayload, verifyAppended, type ChainTail } from "../../journal/src/index.js";
 import { replaySession } from "./replay.js";
 import { SessionLayer } from "./session-layer.js";
 
@@ -295,92 +297,95 @@ export class JournalRead {
   }
 }
 
-/** One park, as the decision queue sees it in the journal (Slice 2 Increment 2). */
-export type ParkFact = {
-  readonly record: string;
-  readonly seq: number;
-  readonly at: number;
-  /** The §6.2 reason, or null when the entry names none of them. */
-  readonly reason: ParkReason | null;
-  /**
-   * The capability of the call this park judged: the park's own `capability`, else that of the capability call its
-   * `call_seq` names; null when the park identifies no call (D-319: never another call's).
-   */
-  readonly capability: string | null;
-};
+/** One entry the decision queue's feed read, verified, with its payload (D-322). */
+export type FeedEntry = { readonly record: string; readonly entry: TrajectoryEntry; readonly payload: unknown };
 
-/** One task or session record, as the decision queue sees it (Slice 2 Increment 2; D-316). */
-export type QueueSource = {
-  readonly record: string;
-  readonly mode: "hook" | "gateway" | "own_loop" | null;
-  /** The task's TTL in milliseconds and when it runs out, from the admission; null when the admission records none. */
-  readonly ttl_ms: number | null;
-  readonly ttl_end: number | null;
-  /** Its task or session has ended (an end, a stop for good, or a closed state). */
-  readonly ended: boolean;
-  /** The record holds an admission (not a refused or missing one). */
-  readonly admitted: boolean;
-  /** Calls counted against its budget as a share of its call budget (0 when unknown), for §12's order. */
-  readonly budget_at_risk: number;
-  readonly parks: readonly ParkFact[];
-  /** False when the record does not verify now: nothing of it is read, and nothing is decided from it (D-318). */
-  readonly verifies: boolean;
-};
+/** What one read of the feed did: the work counted per entry (D-322's test reads it). */
+export type FeedStats = { readonly entries: number; readonly records: number };
 
-const CLOSED: ReadonlySet<string> = new Set(["verified", "failed", "aborted", "accepted"]);
+type Position = { offset: number; tail: ChainTail; broken: boolean };
 
 /**
- * What the decision queue reads of the journal (Slice 2 Increment 2): every task or session record that verifies, with
- * its parks. It is here, beside the read interface, because this file alone reads the journal's records raw; like the
- * read interface it is reached by no capability (§3.4.1).
+ * The decision queue's view of the journal (Slice 2 Increment 2; D-322): it keeps its place in every task record and
+ * reads only what was appended since, each new entry checked against the chain where it left off, so a step's work
+ * grows with what is new, never with the journal's length. A record is read when the layer says it grew, or when the
+ * queue holds an item of it (so a record changed under the service is noticed, D-318). At its first read it reads every
+ * record from the start, once: the rebuild from the verified journal. A record found cut short or broken is reported,
+ * and nothing more is read from it (D-318). Like the read interface, no capability reaches it (§3.4.1).
  */
-export function queueSources(layer: SessionLayer): QueueSource[] {
-  if (!SessionLayer.genuine(layer)) throw new SurfaceError("the decision queue reads only a session layer the shared start-up check opened (D-194)");
-  const sources: QueueSource[] = [];
-  for (const record of layer.journalRecords()) {
-    if (record.startsWith("juno.")) continue;
-    const entries = layer.verifiedRecord(record);
-    if (entries === null) {
-      // D-318: a record that does not verify is reported as such; nothing of it is read or decided from it.
-      sources.push({ record, mode: null, ttl_ms: null, ttl_end: null, ended: false, admitted: false, budget_at_risk: 0, parks: [], verifies: false });
-      continue;
-    }
-    const replay = replaySession(entries);
-    const admission = replay.admission.kind === "admitted" ? replay.admission.payload : null;
-    const task = admission === null ? undefined : field(admission, "task");
-    const ttl = field(task, "ttl");
-    const ttlMs = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 ? ttl : null;
-    const budget = field(task, "budget");
-    const turns = field(budget, "turns") ?? field(budget, "tool_calls");
-    const parks: ParkFact[] = [];
-    const calls = new Map<number, string>();
-    for (const { entry, payload } of entries) {
-      if (entry.kind === "capability_call") {
-        const named = field(payload, "capability");
-        if (typeof named === "string") calls.set(entry.seq, named);
-      }
-      if (entry.kind !== "park") continue;
-      const reason = field(payload, "reason");
-      const named = field(payload, "capability");
-      const callSeq = field(payload, "call_seq");
-      // D-319: the park's own capability, or the call its call_seq names; never an earlier, other call's.
-      const capability = typeof named === "string" ? named : typeof callSeq === "number" ? (calls.get(callSeq) ?? null) : null;
-      parks.push({ record, seq: entry.seq, at: Date.parse(entry.timestamp), reason: typeof reason === "string" && REASONS.has(reason) ? (reason as ParkReason) : null, capability });
-    }
-    const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as QueueSource["mode"]) : null;
-    sources.push({
-      record,
-      mode,
-      ttl_ms: ttlMs,
-      ttl_end: ttlMs === null || replay.admitted_at === null ? null : replay.admitted_at + ttlMs,
-      ended: replay.end !== null || replay.stop !== null || (replay.state !== null && CLOSED.has(replay.state)),
-      budget_at_risk: typeof turns === "number" && turns > 0 ? Math.min(1, replay.turns / turns) : 0,
-      admitted: replay.admission.kind === "admitted",
-      parks,
-      verifies: true,
+export class QueueFeed {
+  readonly #layer: SessionLayer;
+  readonly #positions = new Map<string, Position>();
+  readonly #dirty = new Set<string>();
+  #stats: FeedStats = { entries: 0, records: 0 };
+
+  constructor(layer: SessionLayer) {
+    if (!SessionLayer.genuine(layer)) throw new SurfaceError("the decision queue reads only a session layer the shared start-up check opened (D-194)");
+    this.#layer = layer;
+    layer.observeAppends((record) => {
+      if (!record.startsWith("juno.")) this.#dirty.add(record);
     });
+    // The rebuild, once: every task record is read from its start at the first reads.
+    for (const record of layer.journalRecords()) if (!record.startsWith("juno.")) this.#dirty.add(record);
   }
-  return sources;
+
+  /** The work of the last `read` (D-322). */
+  get stats(): FeedStats {
+    return this.#stats;
+  }
+
+  /**
+   * Reads at most `maxEntries` new entries, from records that grew and from `watched` (records the queue holds items
+   * of). Answers them in order per record, the records found broken, and whether more is waiting.
+   */
+  read(maxEntries: number, watched: Iterable<string>): { readonly entries: readonly FeedEntry[]; readonly broken: readonly string[]; readonly more: boolean } {
+    for (const record of watched) if (!this.#positions.get(record)?.broken) this.#dirty.add(record);
+    const entries: FeedEntry[] = [];
+    const broken: string[] = [];
+    let records = 0;
+    for (const record of [...this.#dirty]) {
+      if (entries.length >= maxEntries) break;
+      const position = this.#positions.get(record) ?? { offset: 0, tail: null, broken: false };
+      this.#positions.set(record, position);
+      if (position.broken) {
+        this.#dirty.delete(record);
+        continue;
+      }
+      records += 1;
+      const appended = readAppended(this.#layer.root, record, position.offset);
+      if (appended.shrunk) {
+        position.broken = true;
+        broken.push(record);
+        this.#dirty.delete(record);
+        continue;
+      }
+      const lines = appended.text === "" ? [] : appended.text.slice(0, -1).split("\n");
+      const take = lines.slice(0, maxEntries - entries.length);
+      const text = take.length === 0 ? "" : `${take.join("\n")}\n`;
+      const checked = verifyAppended(record, text, position.tail);
+      if (!checked.ok) {
+        position.broken = true;
+        broken.push(record);
+        this.#dirty.delete(record);
+        continue;
+      }
+      position.offset += Buffer.byteLength(text, "utf8");
+      position.tail = checked.tail;
+      for (const entry of checked.entries) {
+        const blob = readPayload(this.#layer.root, entry.payload_ref);
+        let payload: unknown;
+        try {
+          payload = blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as unknown) : undefined;
+        } catch {
+          payload = undefined;
+        }
+        entries.push({ record, entry, payload });
+      }
+      if (take.length === lines.length && !appended.more) this.#dirty.delete(record);
+    }
+    this.#stats = { entries: entries.length, records };
+    return { entries, broken, more: this.#dirty.size > 0 && entries.length >= maxEntries };
+  }
 }
 
 /** The decision queue's own record, verified, with payloads; empty when it holds nothing yet (D-316). */

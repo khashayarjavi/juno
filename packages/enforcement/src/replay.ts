@@ -151,6 +151,8 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:surface_read": { not_counted: "a trajectory read on a console surface, with the floor and sensitivity_max it left (§7.5, D-301)" },
   "note:queue_item": { not_counted: "the decision queue's own record: a park enqueued (Slice 2, D-316)" },
   "note:queue_skipped": { not_counted: "the decision queue's own record: a park seen and not enqueued: its task had already ended, its record was never admitted, or its admission records no TTL (D-316, D-318, D-319)" },
+  "note:queue_step_failed": { not_counted: "the decision queue's own record: a step that failed; the service went on answering (D-323)" },
+  "note:queue_step_stalled": { not_counted: "the decision queue's own record: a step still running past its limit; the service went on answering (D-323)" },
   "note:queue_record_unverified": { not_counted: "the decision queue's own record: an item whose record does not verify; it stays in the queue (D-318)" },
   "note:queue_removed": { not_counted: "the decision queue's own record: an item left the queue (decided, its task or session ended, or its TTL expired; D-311)" },
   "note:presentation": { not_counted: "the decision queue's own record: one message that reached the operator, an interruption (§12, D-280)" },

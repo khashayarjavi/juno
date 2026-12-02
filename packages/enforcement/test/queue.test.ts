@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 function queue(options: { budget?: number; maxBatch?: number } = {}): DecisionQueue {
-  return new DecisionQueue(layer, { notifier: { send: (p) => sent.push(p) }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, ...options });
+  return new DecisionQueue(layer, { notifier: { send: (p) => { sent.push(p); } }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, ...options });
 }
 
 /**
@@ -454,5 +454,75 @@ describe("D-316: the queue rebuilds from its own record", () => {
     second.tick(now + MIN);
     expect(sent).toHaveLength(4);
     expect(queueRecordId(layer)).toBe(first.record);
+  });
+});
+
+describe("D-322: a step reads only what was appended since the last one", () => {
+  // Journals on a memory file system when the host has one, so a journal 100 times larger is built within the test's
+  // limit; the queue's reading is the same on any file system.
+  const base = (): string => (existsSync("/dev/shm") ? "/dev/shm" : tmpdir());
+
+  /** A journal of `records` admitted records of `perRecord` entries each, with no park. */
+  async function journalOf(records: number, perRecord: number): Promise<{ layer: SessionLayer; dir: string; entries: number }> {
+    const at = mkdtempSync(join(base(), "juno-feed-"));
+    mkdirSync(join(at, "work"));
+    const big = await openTestLayer("hook", { journal: join(at, "journal"), workspaces: [join(at, "work")], clock: () => new Date(now) });
+    for (let r = 0; r < records; r += 1) {
+      const id = `task-${String(r)}`;
+      big.append(id, "note", { sensitivity: "internal", integrity: "operator" }, { type: "admission", outcome: "admitted", admitted_at: new Date(now).toISOString(), task: { ttl: 7 * DAY, budget: { turns: 100 } } }, NOTE);
+      for (let e = 1; e < perRecord; e += 1) big.append(id, "note", CLS, { type: "context", n: e }, NOTE);
+    }
+    return { layer: big, dir: at, entries: records * perRecord };
+  }
+
+  /** The feed's work for a step after `fresh` new entries: one new parked record and one entry in an old record. */
+  function workPerNewEntry(on: SessionLayer): { entries: number; records: number; millis: number } {
+    const q = new DecisionQueue(on, { notifier: { send: () => undefined }, sideEffect: () => "write", utcOffsetMinutes: 0 });
+    q.tick(now);
+    on.append("task-new", "note", { sensitivity: "internal", integrity: "operator" }, { type: "admission", outcome: "admitted", admitted_at: new Date(now).toISOString(), task: { ttl: 7 * DAY, budget: { turns: 100 } } }, NOTE);
+    on.append("task-new", "park", CLS, { reason: "awaiting_grant", capability: "fs.file.write" }, NOTE);
+    on.append("task-0", "note", CLS, { type: "context", n: -1 }, NOTE);
+    const started = performance.now();
+    q.tick(now + MIN);
+    const millis = performance.now() - started;
+    expect(q.items().map((item) => item.record)).toEqual(["task-new"]);
+    return { ...q.feedStats, millis };
+  }
+
+  // proves D-322 (operator ruling): a step's work grows with the entries appended since the last step, never with the
+  // journal's length: on a journal 100 times larger, a step after the same 3 new entries reads the same 3 entries from
+  // the same 2 records
+  it("does the same work per new entry on a journal 100 times larger", async () => {
+    const small = await journalOf(3, 10);
+    const large = await journalOf(30, 100);
+    try {
+      expect(large.entries).toBeGreaterThanOrEqual(100 * small.entries);
+      const onSmall = workPerNewEntry(small.layer);
+      const onLarge = workPerNewEntry(large.layer);
+      expect(onSmall).toMatchObject({ entries: 3, records: 2 });
+      expect(onLarge).toMatchObject({ entries: 3, records: 2 });
+    } finally {
+      for (const j of [small, large]) {
+        j.layer.releaseLock();
+        rmSync(j.dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  // proves D-322: a restarted queue reads the verified journal once, then only what is new
+  it("rebuilds once from the journal after a restart, then reads only what is new", async () => {
+    const j = await journalOf(4, 5);
+    try {
+      new DecisionQueue(j.layer, { notifier: { send: () => undefined }, sideEffect: () => "write", utcOffsetMinutes: 0 }).tick(now);
+      const restarted = new DecisionQueue(j.layer, { notifier: { send: () => undefined }, sideEffect: () => "write", utcOffsetMinutes: 0 });
+      restarted.tick(now);
+      expect(restarted.feedStats.entries).toBeGreaterThan(0);
+      j.layer.append("task-1", "note", CLS, { type: "context", n: 99 }, NOTE);
+      restarted.tick(now + MIN);
+      expect(restarted.feedStats).toEqual({ entries: 1, records: 1 });
+    } finally {
+      j.layer.releaseLock();
+      rmSync(j.dir, { recursive: true, force: true });
+    }
   });
 });
