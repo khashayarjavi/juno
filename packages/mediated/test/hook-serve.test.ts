@@ -164,7 +164,8 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
       })();
       expect(await runConsoleCli(["--control", consoleSocket], { lines, out: (text) => out.push(text), err: (text) => out.push(text) })).toBe(0);
       surfaceId = /\[surface (surface-[0-9a-f]{32})/.exec(out[0] ?? "")?.[1] ?? "";
-      expect(out[1]).toContain(`session-${SESSION}  mode hook  admission admitted`);
+      // D-336: the record id came from Claude Code, so it is shown as quoted data.
+      expect(out[1]).toContain(`"session-${SESSION}"  mode hook  admission admitted`);
       expect(out[1]).toContain("floor: operator | sensitivity_max: public");
       expect(out[2]).toContain("floor: untrusted");
       // A second console, left open, is closed by the service stopping.
