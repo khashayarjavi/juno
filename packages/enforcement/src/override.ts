@@ -1,20 +1,33 @@
-import { NEVER_OVERRIDABLE } from "../../contracts/src/index.js";
+import { Justification, NEVER_OVERRIDABLE, type Surface } from "../../contracts/src/index.js";
+import { quoted } from "../../journal/src/index.js";
 
 /**
  * When an Override is offered for a park (spec §8.2, §8.3, §6.2; D-283, D-306; Slice 2 Increment 3). One rule, used by
  * every presentation and by everything that accepts an Override: what is not offered is refused wherever it arrives.
  */
 
+/**
+ * What clears a park that no Override clears (operator ruling D-334): a grant, a new session (or task), or nothing the
+ * operator decides on a screen. `remedy` says it in full.
+ */
+export type RemedyKind = "grant" | "new_session" | "none";
+
 export type OverrideOffer =
   | { readonly offered: true }
-  | { readonly offered: false; readonly why: string; readonly remedy: string };
+  | { readonly offered: false; readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind };
+
+/** Whether the one asking can apply an Override at all: it holds the task, live, and can resume it (D-326, D-334). */
+export type OverrideHolder = { readonly applies: true } | { readonly applies: false; readonly why: string; readonly remedy: string };
 
 const NEVER: ReadonlySet<string> = new Set(NEVER_OVERRIDABLE);
 
-const REMEDY: Readonly<Record<(typeof NEVER_OVERRIDABLE)[number], string>> = {
-  integrity_floor: "use a typed capability with the value in a data field, or pass it as a bound reference (§8.3)",
-  adapter_quarantined: "repair the adapter, or route the capability to a conforming provider (§8.3)",
-  steer_routing_violation: "re-route the task to a provider that may hold this sensitivity and resume, or withdraw the steer (§8.3)",
+/** The `why` of a presentation asked for an entry that is not a park. */
+export const NO_PARK = "no park at that entry";
+
+const REMEDY: Readonly<Record<(typeof NEVER_OVERRIDABLE)[number], { readonly text: string; readonly kind: RemedyKind }>> = {
+  integrity_floor: { text: "start a new session (or task) that uses a typed capability with the value in a data field, or passes it as a bound reference (§8.3)", kind: "new_session" },
+  adapter_quarantined: { text: "nothing on this screen: repair the adapter, or route the capability to a conforming provider, outside JUNO's decisions (§8.3)", kind: "none" },
+  steer_routing_violation: { text: "nothing on this screen: re-route the task to a provider that may hold this sensitivity, or withdraw the steer (§8.3)", kind: "none" },
 };
 
 function field(payload: unknown, name: string): unknown {
@@ -22,35 +35,109 @@ function field(payload: unknown, name: string): unknown {
 }
 
 /**
- * Whether an Override is offered for the park whose payload is `park`, in a record of `mode`.
+ * THE decision whether an Override is offered for the park whose payload is `park`, in a record of `mode`, by `holder`
+ * (operator ruling D-334). It is the only one: the boundary accepts or refuses an Override with it (`acceptOverride`),
+ * and every presentation builds its Override section from it (`overrideSection`), so a screen shows Override text if
+ * and only if an Override would be accepted.
  *   - Never for a park the operator cannot evaluate (§8.3).
  *   - Never for a hook or gateway park: the call is already denied, and its remedy is a grant (D-306).
  *   - Never for a scope violation caused by an untrusted value: its remedy is a grant (§8.2 A2).
+ *   - Never for a sensitivity park a grant's own limit caused (D-330).
  *   - Never for a park its writer recorded as not overridable, or one whose reason JUNO does not recognise.
+ *   - Never where the one asking holds no task an Override could resume (D-326).
  */
-export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loop" | null): OverrideOffer {
+export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loop" | null, holder: OverrideHolder): OverrideOffer {
+  const no = (why: string, remedy: string, remedy_kind: RemedyKind): OverrideOffer => ({ offered: false, why, remedy, remedy_kind });
   const reason = field(park, "reason");
-  if (typeof reason !== "string") return { offered: false, why: "the park names no reason JUNO recognises", remedy: "none: it is not overridden" };
-  if (NEVER.has(reason)) return { offered: false, why: `${reason} is never overridden: the consequence of proceeding cannot be observed (§8.3)`, remedy: REMEDY[reason as (typeof NEVER_OVERRIDABLE)[number]] };
-  if (mode === "hook" || mode === "gateway") return { offered: false, why: "the call was already denied; nothing is pending to override (D-306)", remedy: "issue a grant; the model's next call is judged against it" };
-  if (mode !== "own_loop") return { offered: false, why: "the park's record has no admission JUNO can read", remedy: "none: it is not overridden" };
+  if (typeof reason !== "string") return no("the park names no reason JUNO recognises", "nothing: no decision on a screen clears it", "none");
+  if (NEVER.has(reason)) {
+    const remedy = REMEDY[reason as (typeof NEVER_OVERRIDABLE)[number]];
+    return no(`${reason} is never overridden: the consequence of proceeding cannot be observed (§8.3)`, remedy.text, remedy.kind);
+  }
+  if (mode === "hook" || mode === "gateway") return no("the call was already denied; nothing is pending to override (D-306)", "issue a grant; the model's next call is judged against it", "grant");
+  if (mode !== "own_loop") return no("the park's record has no admission JUNO can read", "nothing: no decision on a screen clears it", "none");
   const untrusted = field(park, "untrusted") ?? field(field(park, "detail"), "untrusted");
   if (reason === "scope_violation" && (field(park, "remedy") === "grant" || untrusted === true || (Array.isArray(untrusted) && untrusted.length > 0))) {
-    return { offered: false, why: "a scope violation caused by an untrusted value is not overridden (§8.2 A2)", remedy: "issue or widen a grant covering it, then resume" };
+    return no("a scope violation caused by an untrusted value is not overridden (§8.2 A2)", "issue or widen a grant covering it, then resume", "grant");
   }
   // D-330: a sensitivity park a grant's own limit caused is cleared by a grant, never an Override (D-046): no Override
   // passes a signed grant's bound.
   const limits = field(park, "grants") ?? field(field(park, "detail"), "grants");
   if (reason === "sensitivity_ceiling" && Array.isArray(limits) && limits.length > 0) {
-    return { offered: false, why: "this sensitivity park was caused by a grant's own limit, which an Override never passes (D-046)", remedy: "issue a grant whose sensitivity bound covers this input, then resume" };
+    return no("this sensitivity park was caused by a grant's own limit, which an Override never passes (D-046)", "issue a grant whose sensitivity bound covers this input, then resume", "grant");
   }
-  if (field(park, "overridable") !== true) return { offered: false, why: "the park was recorded as not overridable", remedy: "remedy its cause, then resume" };
+  if (field(park, "overridable") !== true) return no("the park was recorded as not overridable", "nothing: remedy its cause, then resume", "none");
+  if (!holder.applies) return no(holder.why, holder.remedy, "none");
   return { offered: true };
 }
 
 /** D-283: an Override clears only §5.3's whole-filesystem admission check; every other admission check is not overridable. */
 export function admissionOverrideOffer(check: string): OverrideOffer {
-  return check === "5.3" ? { offered: true } : { offered: false, why: `admission check ${check} is not overridable (D-283)`, remedy: "change the task or its grants and admit it again" };
+  return check === "5.3" ? { offered: true } : { offered: false, why: `admission check ${check} is not overridable (D-283)`, remedy: "start a new task: change the task or its grants and admit it again", remedy_kind: "new_session" };
+}
+
+/** The words of an admission Override (§5.3, D-283, D-331), given to `overrideSection`, which uses them only if one is offered. */
+export function admissionWords(taskId: string, namespace: string, failures: readonly string[]): { readonly risk_statement: string; readonly accountability: string } {
+  return {
+    risk_statement: `Overriding §5.3 admits task ${quoted(taskId)} with a grant over the whole capability namespace ${namespace}: ${failures.join("; ") || "(none)"}. It clears this check for this admission only.`,
+    accountability: "By overriding you take responsibility for admitting this task with a grant over the whole capability namespace; your justification and this risk statement are journalled verbatim.",
+  };
+}
+
+/**
+ * The Override section of any presentation (operator ruling D-334), built from the one decision alone. Its risk
+ * statement, its responsibility line and its override code exist if and only if an Override is offered: `words` is
+ * called only then. Otherwise the section says the park cannot be overridden, why, and its remedy.
+ */
+export type OverrideSection =
+  | {
+      readonly offered: true;
+      /** The structured risk statement an Override stores verbatim (§8.2), and its hash, which an Override must name. */
+      readonly risk_statement: string;
+      readonly risk_hash: string;
+      /** The responsibility line (§11.1 accountability framing). */
+      readonly accountability: string;
+      /** The choices, none pre-selected (§11.1): an Override must be typed with a justification. */
+      readonly choices: readonly string[];
+    }
+  | {
+      readonly offered: false;
+      readonly statement: string;
+      readonly why: string;
+      readonly remedy: string;
+      readonly remedy_kind: RemedyKind;
+      readonly choices: readonly string[];
+    };
+
+export function overrideSection(offer: OverrideOffer, words: () => { readonly risk_statement: string; readonly accountability: string }, hash: (text: string) => string, subject = "This park"): OverrideSection {
+  if (!offer.offered) {
+    return { offered: false, statement: `${subject} cannot be overridden.`, why: offer.why, remedy: offer.remedy, remedy_kind: offer.remedy_kind, choices: ["leave it as it is", `remedy (${offer.remedy_kind === "new_session" ? "a new session" : offer.remedy_kind === "grant" ? "a grant" : "nothing on this screen"}): ${offer.remedy}`] };
+  }
+  const { risk_statement, accountability } = words();
+  return { offered: true, risk_statement, risk_hash: hash(risk_statement), accountability, choices: ["override <justification> (typed; nothing is pre-selected)", "leave it as it is"] };
+}
+
+/**
+ * The boundary's acceptance of an Override (operator ruling D-334; §8.2, D-277): from the principal's open console
+ * only; only where the section offers one; naming the hash of the risk statement that section shows; with a
+ * justification that is not blank. It reads nothing but the section the screen was built from, so what a screen offers
+ * and what is accepted cannot differ.
+ */
+export function acceptOverride(section: OverrideSection, surface: Surface | null, request: { readonly risk_hash: string; readonly justification: string }): { readonly accepted: true; readonly risk_disclosed: string; readonly justification: string } | { readonly accepted: false; readonly why: string } {
+  if (surface === null) return { accepted: false, why: "no open surface sent it" };
+  if (surface.kind !== "console") return { accepted: false, why: `a ${surface.kind} surface makes no decision; only the principal's console does (D-277)` };
+  if (!section.offered) return { accepted: false, why: `${section.why}; remedy: ${section.remedy}` };
+  if (request.risk_hash !== section.risk_hash) return { accepted: false, why: "the risk statement it names is not the one this presentation shows now (§8.2)" };
+  const justification = Justification.safeParse(request.justification);
+  if (!justification.success) return { accepted: false, why: "a justification is mandatory free text; an empty or blank one is refused (§8.2)" };
+  return { accepted: true, risk_disclosed: section.risk_statement, justification: justification.data };
+}
+
+/** The lines every screen prints for an Override section (D-334): the only renderer of one. */
+export function overrideLines(section: OverrideSection): string[] {
+  return section.offered
+    ? [section.accountability, `risk: ${section.risk_statement}`, `risk hash: ${section.risk_hash}`, `choices (none pre-selected): ${section.choices.join(" | ")}`]
+    : [section.statement, `why: ${section.why}`, `choices: ${section.choices.join(" | ")}`];
 }
 
 /** One argument as a presentation shows it (§11.1): its value quoted, its provenance, and where it came from. */
@@ -69,19 +156,14 @@ export type ParkPresentation = {
   readonly record: string;
   readonly park_seq: number;
   readonly reason: string | null;
-  readonly offer: OverrideOffer;
   /** The effect the call would have, or null when the park names no call. */
   readonly effect: { readonly capability: string; readonly side_effect: string; readonly irreversible: boolean; readonly call_seq: number; readonly arguments: readonly PresentedArgument[] } | null;
   /** What admission decided (§11.1): the task's grants, TTL and budget, as admitted. */
   readonly admission: { readonly grants: readonly string[]; readonly ttl_ms: number | null; readonly budget: unknown } | null;
   /** The side-effect class, as a mark the console shows first, so prompts differ visibly by class (§11.1). */
   readonly mark: string;
-  readonly accountability: string;
-  /** The structured risk statement an Override stores verbatim (§8.2), and its hash, which an Override must name. */
-  readonly risk_statement: string;
-  readonly risk_hash: string;
-  /** The choices, none pre-selected (§11.1): an Override must be typed with a justification. */
-  readonly choices: readonly string[];
+  /** Built from the one decision (D-334): risk statement, responsibility line and code only when an Override is offered. */
+  readonly override: OverrideSection;
 };
 
 /** A record's entry as the presentation reads it. */
@@ -92,11 +174,11 @@ export type PresentationEntry = { readonly entry: { readonly seq: number; readon
  * capability's declared side effect (null when unknown, shown as irreversible: JUNO cannot tell). Nothing in it is a
  * summary or an argument for approving (§11.2); every value the model wrote is carried as data.
  */
-export function presentPark(record: string, entries: readonly PresentationEntry[], parkSeq: number, mode: "hook" | "gateway" | "own_loop" | null, sideEffect: (capability: string) => string | null, hash: (text: string) => string): ParkPresentation {
+export function presentPark(record: string, entries: readonly PresentationEntry[], parkSeq: number, mode: "hook" | "gateway" | "own_loop" | null, holder: OverrideHolder, sideEffect: (capability: string) => string | null, hash: (text: string) => string): ParkPresentation {
   const at = entries.find(({ entry }) => entry.seq === parkSeq && entry.kind === "park");
   const park = at?.payload;
   const reason = typeof field(park, "reason") === "string" ? (field(park, "reason") as string) : null;
-  const offer = at === undefined ? { offered: false as const, why: "no park at that entry", remedy: "none" } : overrideOffer(park, mode);
+  const offer: OverrideOffer = at === undefined ? { offered: false, why: NO_PARK, remedy: "nothing: there is no park to decide", remedy_kind: "none" } : overrideOffer(park, mode, holder);
   const callSeq = field(park, "call_seq");
   const call = typeof callSeq === "number" ? entries.find(({ entry }) => entry.seq === callSeq && entry.kind === "capability_call") : undefined;
   // V6-8: the untrusted entries since the last operator input before the call, as possible sources of a synthesized value.
@@ -133,34 +215,30 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
   const mark = effect === null ? "[NO CALL NAMED]" : effect.irreversible ? "[IRREVERSIBLE]" : `[${effect.side_effect.toUpperCase()}]`;
   // D-326, D-332: what the Override does depends on the reason, and the statement says exactly that. Only a scope or
   // sensitivity park's check is waived, once, for the call shown; for every other reason the task resumes, nothing is
-  // waived, and the call runs only if its cause has cleared by then.
-  const waives = effect !== null && (reason === "scope_violation" || reason === "sensitivity_ceiling");
-  const callNamed = effect === null ? "" : `${effect.capability} (call entry ${String(effect.call_seq)}), with ${effect.arguments.map((a) => `${a.argument} = ${JSON.stringify(a.value)}`).join(", ") || "no arguments"}`;
-  const effectLine = effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`;
-  const risk_statement = (waives
-    ? [
-        `Overriding ${String(reason)} (park entry ${String(parkSeq)} of task ${JSON.stringify(record)}) lets ${callNamed} run once, with this one check waived.`,
-        effectLine,
-        "The check stays in force for every other call; this Override clears it once, for this call only.",
-      ]
-    : [
-        `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of task ${JSON.stringify(record)}) resumes the task; no check is waived.`,
-        effect === null ? "" : `The parked call, ${callNamed}, runs only if its cause has cleared by then; otherwise the task parks again.`,
-        effectLine,
-      ]).filter((line) => line !== "").join(" ");
-  return {
-    record,
-    park_seq: parkSeq,
-    reason,
-    offer,
-    effect,
-    admission,
-    mark,
-    accountability: waives
-      ? "By overriding you take responsibility for this one call proceeding despite the check; your justification and this risk statement are journalled verbatim."
-      : "By overriding you take responsibility for resuming this task with nothing waived; your justification and this risk statement are journalled verbatim.",
-    risk_statement,
-    risk_hash: hash(risk_statement),
-    choices: offer.offered ? ["override <justification> (typed; nothing is pre-selected)", "leave it parked"] : ["leave it parked", `remedy: ${offer.remedy}`],
+  // waived, and the call runs only if its cause has cleared by then. D-334: these words exist only when an Override is
+  // offered. D-336: every name and value the model wrote is quoted by the one helper.
+  const words = (): { risk_statement: string; accountability: string } => {
+    const waives = effect !== null && (reason === "scope_violation" || reason === "sensitivity_ceiling");
+    const callNamed = effect === null ? "" : `${quoted(effect.capability)} (call entry ${String(effect.call_seq)}), with ${effect.arguments.map((a) => `${quoted(a.argument)} = ${quoted(a.value)}`).join(", ") || "no arguments"}`;
+    const effectLine = effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`;
+    const risk_statement = (waives
+      ? [
+          `Overriding ${String(reason)} (park entry ${String(parkSeq)} of task ${quoted(record)}) lets ${callNamed} run once, with this one check waived.`,
+          effectLine,
+          "The check stays in force for every other call; this Override clears it once, for this call only.",
+        ]
+      : [
+          `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of task ${quoted(record)}) resumes the task; no check is waived.`,
+          effect === null ? "" : `The parked call, ${callNamed}, runs only if its cause has cleared by then; otherwise the task parks again.`,
+          effectLine,
+        ]).filter((line) => line !== "").join(" ");
+    return {
+      risk_statement,
+      accountability: waives
+        ? "By overriding you take responsibility for this one call proceeding despite the check; your justification and this risk statement are journalled verbatim."
+        : "By overriding you take responsibility for resuming this task with nothing waived; your justification and this risk statement are journalled verbatim.",
+    };
   };
+  return { record, park_seq: parkSeq, reason, effect, admission, mark, override: overrideSection(offer, words, hash) };
 }
+

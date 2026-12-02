@@ -14,7 +14,7 @@ import {
 } from "../../contracts/src/index.js";
 import { readAppended, readPayload, verifyAppended, type ChainTail } from "../../journal/src/index.js";
 import { replaySession } from "./replay.js";
-import { type ParkPresentation, presentPark } from "./override.js";
+import { type OverrideHolder, type ParkPresentation, presentPark } from "./override.js";
 import { contentAddress } from "../../journal/src/index.js";
 import { SessionLayer } from "./session-layer.js";
 
@@ -273,13 +273,13 @@ export class JournalRead {
    * so, as any read of content does, it lowers the surface's floor and raises its `sensitivity_max` to theirs first,
    * journalled (§7.5); in a hook, gateway or unadmitted record, at `untrusted` (D-315).
    */
-  present(surfaceId: string, record: string, parkSeq: number, sideEffect: (capability: string) => string | null): { readonly surface: Surface; readonly presentation: ParkPresentation } {
+  present(surfaceId: string, record: string, parkSeq: number, holder: OverrideHolder, sideEffect: (capability: string) => string | null): { readonly surface: Surface; readonly presentation: ParkPresentation } {
     this.#reader(surfaceId);
     const entries = this.#layer.verifiedRecord(record);
     if (entries === null) throw new SurfaceError("the journal holds no record of that id that verifies now, so nothing of it is shown");
     const replay = replaySession(entries);
     const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as "hook" | "gateway" | "own_loop") : replay.admission.kind === "admitted" ? "own_loop" : null;
-    const presentation = presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
+    const presentation = presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, holder, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
     const shownSeqs = new Set([parkSeq, ...(presentation.effect === null ? [] : [presentation.effect.call_seq])]);
     const shown = entries.filter(({ entry, payload }) => shownSeqs.has(entry.seq) || (entry.kind === "note" && field(payload, "type") === "admission"));
     if (shown.length === 0) throw new SurfaceError("no park at that entry");

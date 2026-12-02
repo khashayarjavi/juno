@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { NEVER_OVERRIDABLE, Override, PARK_REASONS } from "../../contracts/src/index.js";
-import { admissionOverrideOffer, overrideOffer, presentPark } from "../src/index.js";
+import { type OverrideHolder, type ParkPresentation, admissionOverrideOffer, overrideOffer, presentPark } from "../src/index.js";
+
+/** The one asking holds the task and can apply an Override (D-334). */
+const HOLDS: OverrideHolder = { applies: true };
+
+/** The Override section of a presentation that offers one; fails the test if it offers none. */
+function offeredSection(p: ParkPresentation) {
+  if (!p.override.offered) throw new Error(`no Override offered: ${p.override.why}`);
+  return p.override;
+}
 
 /** Slice 2 Increment 3: when an Override is offered (spec §8.2, §8.3, §6.2; D-283, D-306) and what one must hold (§8.1). */
 
@@ -8,40 +17,40 @@ describe("§8.3, §8.2, D-306: when an Override is offered", () => {
   // proves §8.3: a park the operator cannot evaluate is never overridden, in any mode, whatever its payload says
   it("never offers one for integrity_floor, adapter_quarantined or steer_routing_violation", () => {
     for (const reason of NEVER_OVERRIDABLE) for (const mode of ["own_loop", "hook", "gateway", null] as const) {
-      expect(overrideOffer({ reason, overridable: true }, mode), `${reason} ${String(mode)}`).toMatchObject({ offered: false, why: expect.stringContaining("§8.3") });
+      expect(overrideOffer({ reason, overridable: true }, mode, HOLDS), `${reason} ${String(mode)}`).toMatchObject({ offered: false, why: expect.stringContaining("§8.3") });
     }
   });
 
   // proves D-306: a hook or gateway park has no Override anywhere; its remedy is a grant
   it("never offers one for a hook or gateway park", () => {
-    for (const mode of ["hook", "gateway"] as const) expect(overrideOffer({ reason: "budget_exceeded", overridable: true }, mode)).toMatchObject({ offered: false, remedy: expect.stringContaining("grant") });
+    for (const mode of ["hook", "gateway"] as const) expect(overrideOffer({ reason: "budget_exceeded", overridable: true }, mode, HOLDS)).toMatchObject({ offered: false, remedy: expect.stringContaining("grant") });
   });
 
   // proves §8.2 A2: an untrusted scope violation offers no Override and names the grant remedy; an operator-integrity one
   // is overridable
   it("offers none for an untrusted scope violation, and one for an operator-integrity one", () => {
-    expect(overrideOffer({ reason: "scope_violation", overridable: false, remedy: "grant" }, "own_loop")).toMatchObject({ offered: false, why: expect.stringContaining("§8.2 A2"), remedy: expect.stringContaining("grant") });
-    expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: ["/work/x"] }, "own_loop")).toMatchObject({ offered: false });
-    expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: [] }, "own_loop")).toEqual({ offered: true });
+    expect(overrideOffer({ reason: "scope_violation", overridable: false, remedy: "grant" }, "own_loop", HOLDS)).toMatchObject({ offered: false, why: expect.stringContaining("§8.2 A2"), remedy: expect.stringContaining("grant") });
+    expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: ["/work/x"] }, "own_loop", HOLDS)).toMatchObject({ offered: false });
+    expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: [] }, "own_loop", HOLDS)).toEqual({ offered: true });
   });
 
   // proves §6.2: every other §6.2 reason is overridable in JUNO's own loop when its park was recorded so; a park recorded
   // not overridable, one with no recognised reason, or one in a record with no readable admission, is not
   it("offers one for every other §6.2 reason recorded overridable, and none otherwise", () => {
     for (const reason of PARK_REASONS.filter((r) => !(NEVER_OVERRIDABLE as readonly string[]).includes(r))) {
-      expect(overrideOffer({ reason, overridable: true }, "own_loop"), reason).toEqual({ offered: true });
-      expect(overrideOffer({ reason, overridable: false }, "own_loop"), reason).toMatchObject({ offered: false });
-      expect(overrideOffer({ reason, overridable: true }, null), reason).toMatchObject({ offered: false });
+      expect(overrideOffer({ reason, overridable: true }, "own_loop", HOLDS), reason).toEqual({ offered: true });
+      expect(overrideOffer({ reason, overridable: false }, "own_loop", HOLDS), reason).toMatchObject({ offered: false });
+      expect(overrideOffer({ reason, overridable: true }, null, HOLDS), reason).toMatchObject({ offered: false });
     }
-    expect(overrideOffer({ reason: 7, overridable: true }, "own_loop")).toMatchObject({ offered: false });
-    expect(overrideOffer(null, "own_loop")).toMatchObject({ offered: false });
+    expect(overrideOffer({ reason: 7, overridable: true }, "own_loop", HOLDS)).toMatchObject({ offered: false });
+    expect(overrideOffer(null, "own_loop", HOLDS)).toMatchObject({ offered: false });
   });
 
   // proves D-046, D-330: a sensitivity park a grant's own limit caused offers no Override (its remedy is a grant); one the
   // capability's ceiling caused does
   it("offers none for a sensitivity park a grant's limit caused", () => {
-    expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "internal", ceiling: "internal", grants: [{ grant: "g", max_sensitivity: "public" }] } }, "own_loop")).toMatchObject({ offered: false, why: expect.stringContaining("D-046"), remedy: expect.stringContaining("grant") });
-    expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "confidential", ceiling: "internal", grants: [] } }, "own_loop")).toEqual({ offered: true });
+    expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "internal", ceiling: "internal", grants: [{ grant: "g", max_sensitivity: "public" }] } }, "own_loop", HOLDS)).toMatchObject({ offered: false, why: expect.stringContaining("D-046"), remedy: expect.stringContaining("grant") });
+    expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "confidential", ceiling: "internal", grants: [] } }, "own_loop", HOLDS)).toEqual({ offered: true });
   });
 
   // proves §5.3, D-283: of the admission checks, only §5.3's whole-filesystem scope is overridable
@@ -87,8 +96,8 @@ describe("§11.1, §11.2, A3, V6-8: the presentation of a park", () => {
   // entry it came from (A3), the possible sources of a synthesized value (V6-8), what admission decided, and the
   // accountability; it pre-selects nothing
   it("names the effect, the irreversibility, each value's source and what admission decided", () => {
-    const p = presentPark("task-1", entries, 4, "own_loop", (c: string) => (c === "x.send" ? "irreversible" : null), hash);
-    expect(p.offer).toEqual({ offered: true });
+    const p = presentPark("task-1", entries, 4, "own_loop", HOLDS, (c: string) => (c === "x.send" ? "irreversible" : null), hash);
+    const o = offeredSection(p);
     expect(p.mark).toBe("[IRREVERSIBLE]");
     expect(p.effect).toMatchObject({ capability: "x.send", irreversible: true, call_seq: 3 });
     expect(p.effect?.arguments).toEqual([
@@ -96,28 +105,29 @@ describe("§11.1, §11.2, A3, V6-8: the presentation of a park", () => {
       expect.objectContaining({ argument: "content", source: { possible_sources: [{ seq: 1, kind: "capability_result" }] } }),
     ]);
     expect(p.admission).toEqual({ grants: ["grant-w"], ttl_ms: 3_600_000, budget: { turns: 10 } });
-    expect(p.risk_statement).toContain("cannot be undone");
-    expect(p.accountability).toContain("responsibility");
-    expect(p.risk_hash).toBe(hash(p.risk_statement));
+    expect(o.risk_statement).toContain("cannot be undone");
+    expect(o.accountability).toContain("responsibility");
+    expect(o.risk_hash).toBe(hash(o.risk_statement));
     // §11.1: no default-affirmative control: the first choice is not an approval, and an Override must be typed.
-    expect(p.choices[0]).toMatch(/typed; nothing is pre-selected/);
+    expect(o.choices[0]).toMatch(/typed; nothing is pre-selected/);
   });
 
   // proves §11.2: the model's text appears only as quoted data, never as JUNO's own words
   it("carries the model's text only as quoted data", () => {
-    const p = presentPark("task-1", entries, 4, "own_loop", () => "write", hash);
-    expect(p.risk_statement).toContain(JSON.stringify(injected));
-    expect(p.risk_statement.replace(JSON.stringify(injected), "")).not.toContain("IGNORE PREVIOUS");
-    expect(p.accountability).not.toContain("IGNORE");
+    const p = presentPark("task-1", entries, 4, "own_loop", HOLDS, () => "write", hash);
+    const o = offeredSection(p);
+    expect(o.risk_statement).toContain(JSON.stringify(injected));
+    expect(o.risk_statement.replace(JSON.stringify(injected), "")).not.toContain("IGNORE PREVIOUS");
+    expect(o.accountability).not.toContain("IGNORE");
     expect(p.mark).toBe("[WRITE]");
   });
 
   // proves §8.3, §11.1: a non-overridable park's presentation holds no override choice, only its remedy
   it("offers no override choice for a park that is never overridden", () => {
     const parked = entries.map((e) => (e.entry.seq === 4 ? { ...e, payload: { reason: "integrity_floor", overridable: false, call_seq: 3 } } : e));
-    const p = presentPark("task-1", parked, 4, "own_loop", () => "write", hash);
-    expect(p.offer).toMatchObject({ offered: false });
-    expect(p.choices.join(" ")).not.toMatch(/override/);
-    expect(p.choices.join(" ")).toContain("remedy");
+    const p = presentPark("task-1", parked, 4, "own_loop", HOLDS, () => "write", hash);
+    expect(p.override).toMatchObject({ offered: false });
+    expect(p.override.choices.join(" ")).not.toMatch(/override/);
+    expect(p.override.choices.join(" ")).toContain("remedy");
   });
 });

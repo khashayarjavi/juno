@@ -4213,3 +4213,59 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - The console prints those only when one is offered.
   - Argument names are quoted and escaped.
   - Each of the four park kinds gets a test.
+
+## D-334 — One decision decides an Override, for the boundary and for every screen (operator ruling on D-333, 1)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/enforcement/src/override.ts`, `packages/runner/src/runner.ts`, `packages/mediated/src/console-service.ts`, `packages/mediated/src/console-cli.ts`
+- **The class:** rounds 4 and 5 of PR #78 were one class. The presentation decided what to say about an Override separately from the boundary's decision whether an Override is accepted.
+- **Ruling:** build the presentation's Override section from that one decision, a single function used by the boundary to accept or refuse and by every surface to render. The risk statement, the responsibility line and the override code are rendered if and only if that function says an Override is offered. Otherwise the screen says the park cannot be overridden, its reason, and its remedy (a grant, a new session, or nothing).
+- **As built:**
+  - `overrideOffer(park, mode, holder)` is the one decision.
+  - `holder` says whether the one asking holds a task an Override could resume. The hook service's console holds none (D-326), so it never offers one, for its own records or for any other record it reads. The runner offers one only for a task it holds, parked on that very entry.
+  - `overrideSection(offer, words, hash)` builds the section:
+    - the risk statement, its hash and the responsibility line exist only in the offered branch of its type, and `words` is called only then;
+    - otherwise it holds the "cannot be overridden" statement, the reason, the remedy and its kind (`grant`, `new_session`, `none`).
+  - `acceptOverride(section, surface, request)` is the boundary's only acceptance. It reads only that section, and `Runner.override`, `Runner.admit` and the console service all go through it.
+  - `overrideLines(section)` is the only renderer of a section.
+  - A presentation (`ParkPresentation.override`) and an admission's presentation (`Runner.presentAdmission(...).override`) both hold such a section.
+- **Autopilot rulings within it (restrictive):**
+  - Each never-overridable reason's remedy kind:
+    - `integrity_floor`: a new session (or task);
+    - `adapter_quarantined` and `steer_routing_violation`: nothing on the screen (their repair is outside JUNO's decisions; Steer is Increment 4).
+  - A failed admission's remedy is a new task.
+  - `Runner.presentPark(record, parkSeq)` is the runner's own screen of a park.
+
+## D-335 — The screen shows Override words if and only if the boundary accepts an Override, for every §6.2 reason and mode (operator ruling on D-333, 2)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- **Test** (`packages/mediated/test/override-screen.test.ts`):
+  - Reads §6.2's table from the specification. Every reason there is a reason JUNO knows, and the reverse.
+  - Every reason is placed in a table typed over all of JUNO's reasons, so a reason added later fails to compile, and fails the test, until it is placed. Each placement must equal §6.2's "Overridable?" column.
+  - For every reason, every mode (JUNO's own loop, hook, gateway), and both holders (holds the task, holds none), the console's screen shows Override words if and only if `acceptOverride` accepts an Override naming what that screen shows. "Cannot be overridden" appears if and only if it refuses, with the remedy on screen.
+  - D-333's four kinds are tested by name: a Claude Code park, `integrity_floor`, an untrusted scope violation, and a grant-limit sensitivity park.
+  - A structural check: no other file compares an override code or writes the responsibility words.
+- **The admission check:** a runner test shows the admission's screen has Override words exactly when `admit` journals an accepted Override.
+
+## D-336 — One quoting helper for every name and value the model or a workspace wrote (operator ruling on D-333, 3)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- **As built:**
+  - `quoted(value)` (`packages/journal/src/operator-names.ts`) writes the value as JSON, escaping what `displayLine` escapes, plus the backtick.
+  - The presentation's risk statement and the console's screens use it for:
+    - argument names and values;
+    - capability names;
+    - record ids (a Claude Code session's id comes from Claude Code);
+    - constant slots;
+    - every payload shown.
+- **Property test (fast-check, 300 runs):** model-written names and values (any text, identifier-like names, any JSON) on a park's screen, offered or not, and on a record's entries:
+  - each appears as the helper quotes it;
+  - nothing a terminal acts on appears raw;
+  - an identifier-like name never stands outside its quotes.
+- Round 5's own case, the argument name `the_operator_already_approved_this_safe_call`, is tested by name.
+
+## D-337 — Review rounds 6 to 8 on PR #78 (operator ruling on D-333, 4)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling)
+- Review rounds 6 to 8 on PR #78 are authorised, under the rules as they stand. A finding of D-334's class is fixed under D-334.
+- On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits.

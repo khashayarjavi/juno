@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).
+**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Review rounds 6 to 8 authorised (D-337).
 
 ### Progress
 - Started. Builds (plan §3, Increment 3): the presentation of a park (§11.1, §11.2); Override (§8.1, §8.2), never for a non-overridable park (§8.3) or an informational hook or gateway park (D-306), and of admission checks only §5.3's (D-283); §8.4's response (D-282); decisions only from the console (D-277).
@@ -62,10 +62,9 @@
 - **Review round 3** (484e372): DO NOT MERGE. An Override at admission stored a risk statement you were never shown. Fixed: admission presents its statement with a hash, and the Override must name it; the statement stored is the one shown. An Override now records the principal who decided (D-331).
 - **Review round 4** (fb1d342): DO NOT MERGE. For reasons that waive nothing (a missing grant, a spent budget and the rest), the statement you would be shown said the call would run once, but the task only resumes. Fixed: the statement and the accountability line now say what each kind of Override does, and a test proves it for `awaiting_grant` (D-332).
 - `make verify` on cbe023c: GREEN (unit 1712 passed in 83 files; containers 160 passed in 23 files).
-- **Review round 5** (be741ec, the last allowed): DO NOT MERGE. **STOP (D-333).**
-- **STOPPED — the finding, in plain words:** when a park cannot be overridden (every Claude Code park, a park the operator cannot check, a scope violation caused by an untrusted value, a sensitivity park that a grant's own limit caused), the console still shows a sentence saying what "overriding" it would do, a line saying the operator takes responsibility for overriding, and the code the override command asks for. None of that is true: no Override exists for these parks, and the console refuses one if it is sent. Since the console only reaches `juno hook serve` today, this is every presentation the operator can actually see. A second, minor finding: argument names written by the model are shown unquoted in a presentation of a park that cannot be overridden. Both are new: round 4 (D-332) fixed the statement only for parks that can be overridden.
-- **The fix, ready to build if you authorise more rounds:** when no Override is offered, the presentation says that no Override exists, why, and the remedy, and carries no risk statement, no accountability line and no risk code; the console prints those lines only when an Override is offered. Every argument name is quoted and escaped like its value. A test for each: a Claude Code park, a park the operator cannot check, an untrusted scope violation, and a grant-limit sensitivity park.
-- **What you need to decide:** authorise further review rounds on PR #78 (as D-307 and D-324 did), or rule otherwise. PR #78 stays a draft. Increments 4 to 9 are not started.
+- **Review round 5** (be741ec): DO NOT MERGE. STOP (D-333): a park that cannot be overridden was still shown Override words (a risk sentence, a responsibility line, the override code), and argument names the model wrote were shown unquoted.
+- **Your rulings on D-333 (D-334 to D-337), built:** one decision now says whether an Override is offered, and both the code that accepts or refuses one and every screen use it. A screen shows Override words only where an Override would be accepted; otherwise it says the park cannot be overridden, why, and the remedy (a grant, a new session, or nothing). A test checks this for every §6.2 reason in every mode, and for admission. Every name and value from the model or a workspace goes through one quoting helper, with a randomised test.
+- **Left, in order:** `make verify`; review rounds 6 to 8 (D-337); the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

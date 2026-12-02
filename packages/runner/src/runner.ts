@@ -21,7 +21,6 @@ import {
   parseAtBoundary,
   pathWithin,
   raiseSensitivityFloor,
-  Justification,
   Override as OverrideRecord,
   type Surface,
   WORK_NAMESPACE,
@@ -61,7 +60,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, type Surfaces, callDigest, presentPark, scopeKey, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, type OverrideHolder, type OverrideSection, type ParkPresentation, type Surfaces, acceptOverride, admissionOverrideOffer, admissionWords, callDigest, overrideSection, presentPark, scopeKey, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -419,15 +418,16 @@ export class Runner {
    * whole-filesystem check is every failure), and the risk statement an admission Override must name by its hash and
    * stores verbatim. Nothing is admitted or journalled.
    */
-  presentAdmission(input: unknown): { readonly offered: boolean; readonly why: string | null; readonly risk_statement: string; readonly risk_hash: string } {
+  presentAdmission(input: unknown): { readonly task_id: string; readonly override: OverrideSection } {
     const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : "";
     const result = admit(input, { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now: this.#clock() });
     const failures = result.admitted ? [] : result.failures;
     const overridable = failures.filter((failure) => failure.overridable === true);
     const others = failures.filter((failure) => failure.overridable !== true);
     const why = overridable.length === 0 ? "admission does not fail §5.3's whole-filesystem check, so there is nothing to override" : others.length > 0 ? `admission check(s) ${[...new Set(others.map((f) => f.check))].join(", ")} failed too, and no Override clears them (D-283)` : null;
-    const risk_statement = `Overriding §5.3 admits task ${JSON.stringify(id)} with a grant over the whole capability namespace ${WORK_NAMESPACE}: ${overridable.map((failure) => failure.message).join("; ") || "(none)"}. It clears this check for this admission only.`;
-    return { offered: why === null, why, risk_statement, risk_hash: contentAddress(new TextEncoder().encode(risk_statement)) };
+    // D-334: the admission's Override section comes from the same one decision as a park's.
+    const offer = why === null ? admissionOverrideOffer("5.3") : { offered: false as const, why, remedy: "start a new task: change the task or its grants and admit it again", remedy_kind: "new_session" as const };
+    return { task_id: id, override: overrideSection(offer, () => admissionWords(id, WORK_NAMESPACE, overridable.map((failure) => failure.message)), (text) => contentAddress(new TextEncoder().encode(text)), "This admission") };
   }
 
   admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly risk_hash: string; readonly justification: string }): AdmissionResult {
@@ -440,18 +440,17 @@ export class Runner {
       const surface = override.surfaces.get(override.surfaceId);
       // D-331: the statement an admission Override stores is the one `presentAdmission` showed, named by its hash.
       const shown = this.presentAdmission(input);
-      const why = surface === null || surface.kind !== "console" ? "only the principal's console decides (D-277)"
-        : !shown.offered ? String(shown.why)
-        : override.risk_hash !== shown.risk_hash ? "the risk statement it names is not the one this admission presents now (§8.2)"
-        : !Justification.safeParse(override.justification).success ? "a justification is mandatory free text; an empty or blank one is refused (§8.2)" : null;
-      if (why !== null) {
+      // D-334: accepted or refused by the one decision the admission's screen was built from.
+      const decision = acceptOverride(shown.override, surface, override);
+      const why = decision.accepted ? null : decision.why;
+      if (!decision.accepted) {
         if (!readTrajectory(this.#layer.root, id).length) {
           this.#layer.refuse(id, { failures: result.failures, request: input }, RUNNER_ACTOR);
           this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", admission_check: "5.3", surface: override.surfaceId, why });
         }
         return result;
       }
-      const disclosed = shown.risk_statement;
+      const disclosed = decision.risk_disclosed;
       const retried = admit(input, { ...env, wholeNamespaceOverridden: true });
       if (retried.admitted) {
         result = retried;
@@ -460,7 +459,7 @@ export class Runner {
           target: { kind: "admission", task_id: id, check: "5.3" },
           overridden_check: "5.3",
           principal: (surface as Surface).principal,
-          justification: override.justification,
+          justification: decision.justification,
           risk_disclosed: disclosed,
           acknowledged_at: now.toISOString(),
           surface: override.surfaceId,
@@ -590,6 +589,20 @@ export class Runner {
    * next call, if it is that call); for any other overridable park the task resumes as `resume` does (D-326). Anything
    * else is refused and journalled, and the task stays parked.
    */
+  /**
+   * The presentation of the park at entry `parkSeq` of task `record`, as this runner shows it (§11.1, §11.2). Its
+   * Override section comes from the one decision (D-334): it offers an Override only where `override` would accept one,
+   * so only when this runner holds the task, parked on that very entry.
+   */
+  presentPark(record: string, parkSeq: number): ParkPresentation {
+    const run = this.#runs.get(record);
+    const holder: OverrideHolder = run !== undefined && run.task.state === "parked" && this.#lastPark(run)?.seq === parkSeq
+      ? { applies: true }
+      : { applies: false, why: run === undefined ? `this runner holds no task ${JSON.stringify(record)}` : `task ${run.task.id} is not parked on entry ${String(parkSeq)}`, remedy: "nothing on this screen: it is decided where the task is parked" };
+    const entries = readTrajectory(this.#layer.root, record).map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
+    return presentPark(record, entries, parkSeq, "own_loop", holder, (capability) => this.#registry.capability(capability)?.side_effect ?? null, (text) => contentAddress(new TextEncoder().encode(text)));
+  }
+
   async override(surfaces: Surfaces, surfaceId: string, request: { readonly record: string; readonly park_seq: number; readonly risk_hash: string; readonly justification: string }): Promise<RunOutcome> {
     const refuse = (id: string, why: string): never => {
       try {
@@ -605,22 +618,20 @@ export class Runner {
     const id = named.task.id;
     if (named.task.state !== "parked" || this.#lastPark(named)?.seq !== request.park_seq) return refuse(id, `task ${id} is not parked on entry ${String(request.park_seq)}`);
     const surface = surfaces.get(surfaceId);
-    if (surface === null || surface.kind !== "console") return refuse(id, surface === null ? "no open surface sent it" : `a ${surface.kind} surface makes no decision; only the principal's console does (D-277)`);
     const run = this.#runs.get(id) as TaskRun;
-    const entries = readTrajectory(this.#layer.root, id).map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
-    const presentation = presentPark(id, entries, request.park_seq, "own_loop", (capability) => this.#registry.capability(capability)?.side_effect ?? null, (text) => contentAddress(new TextEncoder().encode(text)));
-    if (!presentation.offer.offered) return refuse(id, `${presentation.offer.why}; remedy: ${presentation.offer.remedy}`);
-    if (request.risk_hash !== presentation.risk_hash) return refuse(id, "the risk statement it names is not the one this park presents now (§8.2)");
-    const justification = Justification.safeParse(request.justification);
-    if (!justification.success) return refuse(id, "a justification is mandatory free text; an empty or blank one is refused (§8.2)");
+    // D-334: the presentation is the one the operator is shown, and the Override is accepted or refused by the one
+    // decision its Override section was built from; this runner holds the task, parked, so it can apply one.
+    const presentation = this.presentPark(id, request.park_seq);
+    const decision = acceptOverride(presentation.override, surface, request);
+    if (!decision.accepted) return refuse(id, decision.why);
     const override = OverrideRecord.parse({
       id: `override-${contentAddress(new TextEncoder().encode(`${id}#${String(request.park_seq)}#${this.#clock().toISOString()}`)).slice(7, 39)}`,
       target: { kind: "park", record: id, park_seq: request.park_seq },
       overridden_check: presentation.reason,
       // §8.1: the principal who decided, as the console surface names them (D-277, D-331).
-      principal: surface.principal,
-      justification: justification.data,
-      risk_disclosed: presentation.risk_statement,
+      principal: (surface as Surface).principal,
+      justification: decision.justification,
+      risk_disclosed: decision.risk_disclosed,
       acknowledged_at: this.#clock().toISOString(),
       surface: surfaceId,
     });
@@ -629,7 +640,8 @@ export class Runner {
     this.#append(id, "override", callClass, { ...override });
     if (presentation.effect !== null && (presentation.reason === "scope_violation" || presentation.reason === "sensitivity_ceiling")) {
       // D-329: the waiver names exactly what the park recorded: the out-of-scope arguments and resolved paths, or the aggregate.
-      const parked = entries.find(({ entry }) => entry.seq === request.park_seq)?.payload as { detail?: { grants?: { outside?: { argument?: string; path?: string }[] }[]; aggregate?: string } } | undefined;
+      const parkEntry = readTrajectory(this.#layer.root, id).find((entry) => entry.seq === request.park_seq && entry.kind === "park");
+      const parked = (parkEntry === undefined ? undefined : this.#payloadOf(parkEntry.payload_ref)) as { detail?: { grants?: { outside?: { argument?: string; path?: string }[] }[]; aggregate?: string } } | undefined;
       const outside = (parked?.detail?.grants ?? []).flatMap((g) => (g.outside ?? []).map((v) => scopeKey(String(v.argument), String(v.path))));
       const aggregate = parked?.detail?.aggregate;
       run.waiver = { reason: presentation.reason, capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside, ...(aggregate === "public" || aggregate === "internal" || aggregate === "confidential" || aggregate === "secret" ? { aggregate } : {}) };

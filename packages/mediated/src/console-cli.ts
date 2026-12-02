@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import type { Surface } from "../../contracts/src/index.js";
-import { displayLine, junoProgramText } from "../../journal/src/index.js";
+import { type OverrideSection, overrideLines } from "../../enforcement/src/index.js";
+import { displayLine, junoProgramText, quoted } from "../../journal/src/index.js";
 import { connectConsole } from "./console-service.js";
 
 /**
@@ -47,8 +48,8 @@ export function surfaceLine(surface: Surface): string {
 }
 
 function shown(value: unknown): string {
-  // Model-written text and every other value the journal holds: quoted JSON, every unprintable character escaped.
-  return displayLine(value === undefined ? "(payload not readable)" : JSON.stringify(value));
+  // Model-written text and every other value the journal holds: through the one quoting helper (D-336).
+  return value === undefined ? "(payload not readable)" : quoted(value);
 }
 
 /** One screen for one answer of the service. */
@@ -62,17 +63,17 @@ export function renderAnswer(answer: Record<string, unknown>): string {
     lines.push(`${String(tasks.length)} task record(s)`);
     for (const task of tasks) {
       if (task["verifies"] !== true) {
-        lines.push(`  ${displayLine(String(task["record"]))}  DOES NOT VERIFY (nothing of it is shown)`);
+        lines.push(`  ${quoted(String(task["record"]))}  DOES NOT VERIFY (nothing of it is shown)`);
         continue;
       }
       const calls = task["calls"] as { allowed: number; parked: number; rejected: number };
-      lines.push(`  ${displayLine(String(task["record"]))}  mode ${String(task["mode"] ?? "?")}  admission ${String(task["admission"] ?? "?")}  state ${String(task["state"] ?? "-")}${task["ended"] === true ? "  ended" : ""}${task["stopped"] === true ? "  stopped" : ""}  calls ${String(calls.allowed)} allowed / ${String(calls.parked)} parked / ${String(calls.rejected)} rejected  ${String(task["entries"])} entries`);
+      lines.push(`  ${quoted(String(task["record"]))}  mode ${String(task["mode"] ?? "?")}  admission ${String(task["admission"] ?? "?")}  state ${String(task["state"] ?? "-")}${task["ended"] === true ? "  ended" : ""}${task["stopped"] === true ? "  stopped" : ""}  calls ${String(calls.allowed)} allowed / ${String(calls.parked)} parked / ${String(calls.rejected)} rejected  ${String(task["entries"])} entries`);
     }
   }
   if (Array.isArray(answer["parks"])) {
     const parks = answer["parks"] as Record<string, unknown>[];
     lines.push(`${String(parks.length)} park(s)`);
-    for (const park of parks) lines.push(`  ${displayLine(String(park["record"]))}  seq ${String(park["seq"])}  ${displayLine(String(park["at"]))}  ${park["reason"] === null ? "(a reason JUNO does not recognise; not shown)" : String(park["reason"])}`);
+    for (const park of parks) lines.push(`  ${quoted(String(park["record"]))}  seq ${String(park["seq"])}  ${displayLine(String(park["at"]))}  ${park["reason"] === null ? "(a reason JUNO does not recognise; not shown)" : String(park["reason"])}`);
   }
   if (Array.isArray(answer["entries"])) {
     const entries = answer["entries"] as Record<string, unknown>[];
@@ -94,20 +95,19 @@ export function renderAnswer(answer: Record<string, unknown>): string {
   const presentation = answer["presentation"] as Record<string, unknown> | undefined;
   if (presentation !== undefined) {
     const effect = presentation["effect"] as { capability: string; side_effect: string; irreversible: boolean; call_seq: number; arguments: { argument: string; value: unknown; class: string; integrity: string; source: Record<string, unknown> }[] } | null;
-    lines.push(`${String(presentation["mark"])}  park ${displayLine(String(presentation["record"]))} entry ${String(presentation["park_seq"])}: ${String(presentation["reason"] ?? "(a reason JUNO does not recognise)")}`);
+    lines.push(`${String(presentation["mark"])}  park ${quoted(String(presentation["record"]))} entry ${String(presentation["park_seq"])}: ${String(presentation["reason"] ?? "(a reason JUNO does not recognise)")}`);
     if (effect === null) lines.push("  the park names no call");
     else {
-      lines.push(`  effect: ${displayLine(effect.capability)} (call entry ${String(effect.call_seq)}), side effect ${effect.side_effect}${effect.irreversible ? ": IT CANNOT BE UNDONE" : ""}`);
+      lines.push(`  effect: ${quoted(effect.capability)} (call entry ${String(effect.call_seq)}), side effect ${displayLine(String(effect.side_effect))}${effect.irreversible ? ": IT CANNOT BE UNDONE" : ""}`);
       for (const arg of effect.arguments) {
-        const source = "entry" in arg.source ? `from entry ${String(arg.source["entry"])}` : "possible_sources" in arg.source ? `typed by the model; untrusted content in context: ${(arg.source["possible_sources"] as { seq: number; kind: string }[]).map((p) => `entry ${String(p.seq)} (${p.kind})`).join(", ") || "none"}` : "constant" in arg.source ? `the operator's constant ${displayLine(String(arg.source["constant"]))}` : "source unknown";
-        lines.push(`  ${displayLine(arg.argument)} = ${shown(arg.value)}  [${arg.class}, ${arg.integrity}; ${source}]`);
+        const source = "entry" in arg.source ? `from entry ${String(arg.source["entry"])}` : "possible_sources" in arg.source ? `typed by the model; untrusted content in context: ${(arg.source["possible_sources"] as { seq: number; kind: string }[]).map((p) => `entry ${String(p.seq)} (${displayLine(String(p.kind))})`).join(", ") || "none"}` : "constant" in arg.source ? `the operator's constant ${quoted(String(arg.source["constant"]))}` : "source unknown";
+        // D-336: the argument's name and its value, both through the one quoting helper.
+        lines.push(`  ${quoted(arg.argument)} = ${quoted(arg.value)}  [${displayLine(String(arg.class))}, ${displayLine(String(arg.integrity))}; ${source}]`);
       }
     }
     lines.push(`  admission decided: ${shown(presentation["admission"])}`);
-    lines.push(`  ${displayLine(String(presentation["accountability"]))}`);
-    lines.push(`  risk: ${displayLine(String(presentation["risk_statement"]))}`);
-    lines.push(`  risk hash: ${displayLine(String(presentation["risk_hash"]))}`);
-    lines.push(`  choices (none pre-selected): ${(presentation["choices"] as string[]).map((c) => displayLine(c)).join(" | ")}`);
+    // D-334: the Override section, printed by its one renderer: Override words only where an Override is offered.
+    for (const line of overrideLines(presentation["override"] as OverrideSection)) lines.push(`  ${displayLine(line)}`);
   }
   if (typeof answer["addressed"] === "number") lines.push(`addressed ${String(answer["addressed"])} policy review(s)`);
   if (Array.isArray(answer["reviews"])) {

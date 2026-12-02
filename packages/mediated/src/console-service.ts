@@ -4,8 +4,15 @@ import { basename, dirname, join } from "node:path";
 import { type Server, type Socket, connect, createServer } from "node:net";
 import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
-import { type DecisionQueue, JournalRead, QueueError, SessionLayer, SurfaceError, Surfaces } from "../../enforcement/src/index.js";
+import { type DecisionQueue, JournalRead, NO_PARK, type OverrideHolder, QueueError, SessionLayer, SurfaceError, Surfaces, acceptOverride } from "../../enforcement/src/index.js";
 import type { Surface } from "../../contracts/src/index.js";
+
+/**
+ * This service holds no task an Override could resume: its records are Claude Code sessions (or, read from the journal,
+ * tasks another process runs), so for it the one decision offers no Override, and no screen it serves shows one (D-326,
+ * D-334).
+ */
+const CONSOLE_HOLDER: OverrideHolder = { applies: false, why: "this service holds no task an Override could resume (D-326)", remedy: "nothing on this screen: it is decided where the task runs" };
 
 /**
  * The console's control socket (Slice 2 Increment 1; D-276, D-277, D-300). A Unix-domain socket owned by the runner,
@@ -231,17 +238,22 @@ export class ConsoleService {
       }
       if ("view" in request && request.view === "present") {
         // §11.1: the presentation of one park; it shows content, so the surface's floor falls to it first (§7.5, D-315).
-        return { ...this.#read.present(surfaceId, request.record, request.park_seq, this.#sideEffect) };
+        // D-334: its Override section comes from the one decision, for this service, which holds no task to resume.
+        return { ...this.#read.present(surfaceId, request.record, request.park_seq, CONSOLE_HOLDER, this.#sideEffect) };
       }
       if ("override" in request) {
         // §8.2, §8.3, D-306, D-326: a decision is checked against the one rule wherever it arrives. This service holds no
         // own-loop task (its parks are hook or gateway parks, which offer no Override), so every Override it receives is
         // refused, and the refusal is journalled in the park's record.
         const { record, park_seq: parkSeq } = request.override;
-        const shown = this.#read.present(surfaceId, record, parkSeq, this.#sideEffect);
+        const shown = this.#read.present(surfaceId, record, parkSeq, CONSOLE_HOLDER, this.#sideEffect);
+        const section = shown.presentation.override;
         // D-332: a refusal is journalled only against a park; an entry that is not one is refused without a journal note.
-        if (shown.presentation.reason === null && shown.presentation.offer.offered === false && shown.presentation.offer.why === "no park at that entry") return { surface: shown.surface, error: "the Override is refused: there is no park at that entry" };
-        const why = shown.presentation.offer.offered ? "this service holds no task an Override could resume (D-326)" : `${shown.presentation.offer.why}; remedy: ${shown.presentation.offer.remedy}`;
+        if (!section.offered && section.why === NO_PARK) return { surface: shown.surface, error: "the Override is refused: there is no park at that entry" };
+        // D-334: accepted or refused by the one decision the screen was built from; this service applies none, so the
+        // section never offers one, and the refusal is that section's own words.
+        const decision = acceptOverride(section, shown.surface, request.override);
+        const why = decision.accepted ? "this service holds no task an Override could resume (D-326)" : decision.why;
         this.#layer.append(record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: parkSeq, surface: surfaceId, why }, { actor: "juno.console" });
         return { surface: shown.surface, error: `the Override is refused: ${why}` };
       }

@@ -244,8 +244,11 @@ describe("D-278, §7.5: the console surface", () => {
       yield "quit";
     })();
     expect(await runConsoleCli(["--control", socketPath], { lines, out: (text) => out.push(text), err: (text) => out.push(text) })).toBe(0);
-    expect(out[1]).toContain("choices (none pre-selected): leave it parked | remedy: issue a grant");
+    // D-334: the screen says the park cannot be overridden, why, and its remedy, a grant; it shows no Override words.
+    expect(out[1]).toContain("This park cannot be overridden.");
+    expect(out[1]).toContain("choices: leave it as it is | remedy (a grant): issue a grant");
     expect(out[1]).not.toMatch(/override </);
+    expect(out[1]).not.toMatch(/risk|responsibility|none pre-selected/);
     expect(out[1]).toContain("floor: untrusted");
     expect(out[2]).toContain("refused: the Override is refused: the call was already denied");
     const notes = readTrajectory(layer.root, "session-a").map((entry) => {
