@@ -24,7 +24,8 @@
   4. **Applying an Override in JUNO's own loop:** the `Runner` takes it only from an open console surface (D-277). It journals an `override` entry, then resumes the task with exactly that one check cleared for exactly the parked call, once (§8.2). The own-loop runner has no service of its own in real use (it starts, checks and exits; tasks run through the `Runner` class, as in Slice 1's evidence), so this is built and tested at the `Runner`; the console reaches it when the runner becomes a service.
   5. **§8.4:** at 3 overrides of one check in 7 days, a policy-review artifact is journalled. Left unaddressed for two windows, it is presented on its own, within the day's budget (D-282, D-297).
   6. **The console:** `present <item>` and `override <item> <presentation hash> <justification>`; it refuses what the rules refuse, and journals each refusal.
-- **Left, in order:** build and tests (steps 1 to 6); `make verify`; the PR; review; the gate; then Increment 4.
+- **Done:** steps 1 and 2 (the Override record; when Override is offered), with tests; `steer_routing_violation` joins the layer's never-overridable parks (§8.3).
+- **Left, in order:** build and tests (steps 3 to 6); `make verify`; the PR; review; the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.
