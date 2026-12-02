@@ -45,3 +45,100 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
 export function admissionOverrideOffer(check: string): OverrideOffer {
   return check === "5.3" ? { offered: true } : { offered: false, why: `admission check ${check} is not overridable (D-283)`, remedy: "change the task or its grants and admit it again" };
 }
+
+/** One argument as a presentation shows it (§11.1): its value quoted, its provenance, and where it came from. */
+export type PresentedArgument = {
+  readonly argument: string;
+  /** The value exactly as the call held it; the console prints it as quoted, escaped data (§11.2). */
+  readonly value: unknown;
+  readonly class: string;
+  readonly integrity: string;
+  /** A bound value: the journal entry it came from (A3). A synthesized one: the possible sources (V6-8). A constant: its slot. */
+  readonly source: { readonly entry: number } | { readonly possible_sources: readonly { readonly seq: number; readonly kind: string }[] } | { readonly constant: string } | { readonly unknown: true };
+};
+
+/** The presentation of one park (spec §11.1, §11.2; Slice 2 Increment 3): facts and provenance, no summary, no persuasion. */
+export type ParkPresentation = {
+  readonly record: string;
+  readonly park_seq: number;
+  readonly reason: string | null;
+  readonly offer: OverrideOffer;
+  /** The effect the call would have, or null when the park names no call. */
+  readonly effect: { readonly capability: string; readonly side_effect: string; readonly irreversible: boolean; readonly call_seq: number; readonly arguments: readonly PresentedArgument[] } | null;
+  /** What admission decided (§11.1): the task's grants, TTL and budget, as admitted. */
+  readonly admission: { readonly grants: readonly string[]; readonly ttl_ms: number | null; readonly budget: unknown } | null;
+  /** The side-effect class, as a mark the console shows first, so prompts differ visibly by class (§11.1). */
+  readonly mark: string;
+  readonly accountability: string;
+  /** The structured risk statement an Override stores verbatim (§8.2), and its hash, which an Override must name. */
+  readonly risk_statement: string;
+  readonly risk_hash: string;
+  /** The choices, none pre-selected (§11.1): an Override must be typed with a justification. */
+  readonly choices: readonly string[];
+};
+
+/** A record's entry as the presentation reads it. */
+export type PresentationEntry = { readonly entry: { readonly seq: number; readonly kind: string; readonly data_class: { readonly sensitivity: string; readonly integrity: string } }; readonly payload: unknown };
+
+/**
+ * Builds the presentation of the park at `parkSeq` from its record's entries (§11.1, A3, V6-8). `sideEffect` gives a
+ * capability's declared side effect (null when unknown, shown as irreversible: JUNO cannot tell). Nothing in it is a
+ * summary or an argument for approving (§11.2); every value the model wrote is carried as data.
+ */
+export function presentPark(entries: readonly PresentationEntry[], parkSeq: number, mode: "hook" | "gateway" | "own_loop" | null, sideEffect: (capability: string) => string | null, hash: (text: string) => string): ParkPresentation {
+  const at = entries.find(({ entry }) => entry.seq === parkSeq && entry.kind === "park");
+  const park = at?.payload;
+  const reason = typeof field(park, "reason") === "string" ? (field(park, "reason") as string) : null;
+  const offer = at === undefined ? { offered: false as const, why: "no park at that entry", remedy: "none" } : overrideOffer(park, mode);
+  const callSeq = field(park, "call_seq");
+  const call = typeof callSeq === "number" ? entries.find(({ entry }) => entry.seq === callSeq && entry.kind === "capability_call") : undefined;
+  // V6-8: the untrusted entries since the last operator input before the call, as possible sources of a synthesized value.
+  const before = call === undefined ? [] : entries.filter(({ entry }) => entry.seq < call.entry.seq);
+  const lastOperator = [...before].reverse().find(({ entry }) => entry.data_class.integrity === "operator")?.entry.seq ?? -1;
+  const possible = before.filter(({ entry }) => entry.seq > lastOperator && entry.data_class.integrity === "untrusted").map(({ entry }) => ({ seq: entry.seq, kind: entry.kind }));
+  let effect: ParkPresentation["effect"] = null;
+  if (call !== undefined) {
+    const capability = String(field(call.payload, "capability"));
+    const declared = sideEffect(capability);
+    const args = Array.isArray(field(call.payload, "arguments")) ? (field(call.payload, "arguments") as unknown[]) : [];
+    effect = {
+      capability,
+      side_effect: declared ?? "unknown",
+      irreversible: declared === null || declared === "irreversible",
+      call_seq: call.entry.seq,
+      arguments: args.map((arg): PresentedArgument => {
+        const origin = field(arg, "origin");
+        const kind = String(field(arg, "class"));
+        const source: PresentedArgument["source"] = field(origin, "class") === "bound" && typeof field(origin, "bound_to") === "number"
+          ? { entry: field(origin, "bound_to") as number }
+          : field(origin, "class") === "constant" ? { constant: String(field(origin, "slot")) }
+          : kind === "synthesized" ? { possible_sources: possible } : { unknown: true };
+        return { argument: String(field(arg, "argument")), value: field(arg, "value"), class: kind, integrity: String(field(arg, "integrity")), source };
+      }),
+    };
+  }
+  const admitted = entries.find(({ entry, payload }) => entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted")?.payload;
+  const task = field(admitted, "task");
+  const ttl = field(task, "ttl");
+  const admission = admitted === undefined ? null : { grants: Array.isArray(field(task, "grants")) ? (field(task, "grants") as unknown[]).map(String) : [], ttl_ms: typeof ttl === "number" ? ttl : null, budget: field(task, "budget") ?? null };
+  const mark = effect === null ? "[NO CALL NAMED]" : effect.irreversible ? "[IRREVERSIBLE]" : `[${effect.side_effect.toUpperCase()}]`;
+  const callText = effect === null ? "the task to resume past this park" : `${effect.capability} to run once (call entry ${String(effect.call_seq)}), with ${effect.arguments.map((a) => `${a.argument} = ${JSON.stringify(a.value)}`).join(", ") || "no arguments"}`;
+  const risk_statement = [
+    `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of ${entries[0] === undefined ? "the task" : "this task"}) lets ${callText}.`,
+    effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`,
+    "The check stays in force for every other call; this Override clears it once, for this call only.",
+  ].filter((line) => line !== "").join(" ");
+  return {
+    record: entries[0] === undefined ? "" : String((entries[0].entry as { task_id?: unknown }).task_id ?? ""),
+    park_seq: parkSeq,
+    reason,
+    offer,
+    effect,
+    admission,
+    mark,
+    accountability: "By overriding you take responsibility for this one call proceeding despite the check; your justification and this risk statement are journalled verbatim.",
+    risk_statement,
+    risk_hash: hash(risk_statement),
+    choices: offer.offered ? ["override <justification> (typed; nothing is pre-selected)", "leave it parked"] : ["leave it parked", `remedy: ${offer.remedy}`],
+  };
+}
