@@ -34,7 +34,8 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   if (NEVER.has(reason)) return { offered: false, why: `${reason} is never overridden: the consequence of proceeding cannot be observed (§8.3)`, remedy: REMEDY[reason as (typeof NEVER_OVERRIDABLE)[number]] };
   if (mode === "hook" || mode === "gateway") return { offered: false, why: "the call was already denied; nothing is pending to override (D-306)", remedy: "issue a grant; the model's next call is judged against it" };
   if (mode !== "own_loop") return { offered: false, why: "the park's record has no admission JUNO can read", remedy: "none: it is not overridden" };
-  if (reason === "scope_violation" && (field(park, "remedy") === "grant" || field(park, "untrusted") === true || (Array.isArray(field(park, "untrusted")) && (field(park, "untrusted") as unknown[]).length > 0))) {
+  const untrusted = field(park, "untrusted") ?? field(field(park, "detail"), "untrusted");
+  if (reason === "scope_violation" && (field(park, "remedy") === "grant" || untrusted === true || (Array.isArray(untrusted) && untrusted.length > 0))) {
     return { offered: false, why: "a scope violation caused by an untrusted value is not overridden (§8.2 A2)", remedy: "issue or widen a grant covering it, then resume" };
   }
   if (field(park, "overridable") !== true) return { offered: false, why: "the park was recorded as not overridable", remedy: "remedy its cause, then resume" };

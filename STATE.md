@@ -26,7 +26,8 @@
   6. **The console:** `present <item>` and `override <item> <presentation hash> <justification>`; it refuses what the rules refuse, and journals each refusal.
 - **Done:** steps 1 and 2 (the Override record; when Override is offered), with tests; `steer_routing_violation` joins the layer's never-overridable parks (§8.3).
 - **Done:** step 3 (the presentation of a park, §11.1, §11.2, A3, V6-8; the read interface's `present`, which lowers the surface's floor to what it shows), with tests.
-- **Left, in order:** build and tests (steps 4 to 6); `make verify`; the PR; review; the gate; then Increment 4.
+- **Done:** step 4 (Override in JUNO's own loop: from the console only; journalled verbatim; for scope and sensitivity parks, the one check waived once for the call shown; otherwise a resume; D-326), with tests.
+- **Left, in order:** build and tests (steps 5 and 6); `make verify`; the PR; review; the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

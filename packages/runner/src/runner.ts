@@ -21,6 +21,8 @@ import {
   parseAtBoundary,
   pathWithin,
   raiseSensitivityFloor,
+  Justification,
+  Override as OverrideRecord,
 } from "../../contracts/src/index.js";
 import {
   type Authorization,
@@ -57,7 +59,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, type Surfaces, callDigest, presentPark, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -149,6 +151,8 @@ type Contextual = { readonly item: ContextItem; readonly data_class: DataClass; 
 
 type TaskRun = {
   task: Task;
+  /** D-326: the one check an Override clears for the next call only, when that call is the one the operator was shown. */
+  waiver?: { readonly reason: "scope_violation" | "sensitivity_ceiling"; readonly capability: string; readonly digest: string; readonly override: string } | undefined;
   readonly admission: AdmittedTask;
   /** `null` when a rebuilt task names a provider this runner does not serve; it cannot run until one does. */
   readonly provider: Provider | null;
@@ -516,6 +520,54 @@ export class Runner {
   async resume(id: string, options: { readonly grants?: readonly string[]; readonly remove_grants?: readonly string[] } = {}): Promise<RunOutcome> {
     const outcome = await this.#resume(id, options);
     return outcome.reason === "journal_unverifiable" ? outcome : this.#anchoredOutcome(id, outcome);
+  }
+
+  /**
+   * The operator's Override of the park a task is parked on (spec §8.1, §8.2; Slice 2 Increment 3; D-277, D-326). It is
+   * accepted only from an open console surface (the principal's, D-277), for the park the task is parked on now, when
+   * an Override is offered for it (§8.3, §8.2 A2), naming the hash of the risk statement the operator was shown, with a
+   * justification that is not blank. It is journalled as an `override` entry, with that risk statement verbatim. For a
+   * `scope_violation` or `sensitivity_ceiling` park, the check is then waived for the parked call alone, once (the task's
+   * next call, if it is that call); for any other overridable park the task resumes as `resume` does (D-326). Anything
+   * else is refused and journalled, and the task stays parked.
+   */
+  async override(surfaces: Surfaces, surfaceId: string, request: { readonly park_seq: number; readonly risk_hash: string; readonly justification: string }): Promise<RunOutcome> {
+    const refuse = (id: string, why: string): never => {
+      try {
+        this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: request.park_seq, surface: surfaceId, why });
+      } catch {
+        // A refusal that cannot be journalled is still a refusal.
+      }
+      throw new RunnerError(`the Override is refused: ${why}`);
+    };
+    const id = [...this.#runs.values()].find((candidate) => candidate.task.state === "parked" && this.#lastPark(candidate)?.seq === request.park_seq)?.task.id;
+    if (id === undefined) throw new RunnerError(`no task this runner holds is parked on entry ${String(request.park_seq)}`);
+    const surface = surfaces.get(surfaceId);
+    if (surface === null || surface.kind !== "console") return refuse(id, surface === null ? "no open surface sent it" : `a ${surface.kind} surface makes no decision; only the principal's console does (D-277)`);
+    const run = this.#runs.get(id) as TaskRun;
+    const entries = readTrajectory(this.#layer.root, id).map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
+    const presentation = presentPark(entries, request.park_seq, "own_loop", (capability) => this.#registry.capability(capability)?.side_effect ?? null, (text) => contentAddress(new TextEncoder().encode(text)));
+    if (!presentation.offer.offered) return refuse(id, `${presentation.offer.why}; remedy: ${presentation.offer.remedy}`);
+    if (request.risk_hash !== presentation.risk_hash) return refuse(id, "the risk statement it names is not the one this park presents now (§8.2)");
+    const justification = Justification.safeParse(request.justification);
+    if (!justification.success) return refuse(id, "a justification is mandatory free text; an empty or blank one is refused (§8.2)");
+    const override = OverrideRecord.parse({
+      id: `override-${contentAddress(new TextEncoder().encode(`${id}#${String(request.park_seq)}#${this.#clock().toISOString()}`)).slice(7, 39)}`,
+      target: { kind: "park", record: id, park_seq: request.park_seq },
+      overridden_check: presentation.reason,
+      principal: run.task.principal,
+      justification: justification.data,
+      risk_disclosed: presentation.risk_statement,
+      acknowledged_at: this.#clock().toISOString(),
+      surface: surfaceId,
+    });
+    // §8.2: the entry holds the risk statement shown, verbatim; it quotes the call's values, so it is journalled at their class.
+    const callClass = presentation.effect === null ? this.#runnerClass(run) : this.#entryClass(id, presentation.effect.call_seq);
+    this.#append(id, "override", callClass, { ...override });
+    if (presentation.effect !== null && (presentation.reason === "scope_violation" || presentation.reason === "sensitivity_ceiling")) {
+      run.waiver = { reason: presentation.reason, capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id };
+    }
+    return this.resume(id);
   }
 
   async #resume(id: string, options: { readonly grants?: readonly string[]; readonly remove_grants?: readonly string[] }): Promise<RunOutcome> {
@@ -1007,7 +1059,10 @@ export class Runner {
     const base: TaskContext = { task: run.task, constants, synthesis: { sensitivity }, reversible: [...run.checkpoints.keys()] };
     // §2.7.1 C4 (D-113): the paths the call names are resolved where the effect will run, then the boundary judges them.
     const canonical = await this.#resolver.resolve(this.#boundary.pathsToResolve(base, proposal));
-    const context: TaskContext = { ...base, canonical };
+    // D-326: an Override's waiver goes with the next call only, and is dropped after it, whatever that call was.
+    const waiver = actor === "executing" ? run.waiver : undefined;
+    if (actor === "executing") run.waiver = undefined;
+    const context: TaskContext = { ...base, canonical, ...(waiver === undefined ? {} : { waiver }) };
     const verdict = this.#boundary.authorize(context, proposal);
     this.#recordQuarantines();
     return verdict;

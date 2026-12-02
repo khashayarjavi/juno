@@ -16,7 +16,7 @@ import {
   parseAtBoundary,
   pathWithin,
 } from "../../contracts/src/index.js";
-import { type EntryDraft, type JournalWriter, canonicalJson, readPayload, readTrajectory } from "../../journal/src/index.js";
+import { type EntryDraft, type JournalWriter, canonicalJson, contentAddress, readPayload, readTrajectory } from "../../journal/src/index.js";
 import {
   type CallScalar,
   type CallValue,
@@ -773,14 +773,23 @@ export class EnforcementBoundary {
     // The grant check, decided only now that step 3 has passed.
     if (coverage.covering.length === 0) return park({ reason: "awaiting_grant", refused: coverage.refused });
 
+    // D-326: an Override's waiver applies only to the call it was shown, judged by its argument values.
+    const waiver = context.waiver !== undefined && context.waiver.capability === capability.id && context.waiver.digest === callDigest(records) ? context.waiver : undefined;
+    const waived: string[] = [];
+
     // Step 4.
     const canonical = context.canonical ?? new Map();
     const scoped = meetFloors.map((grant) => ({ grant, outside: scopeViolations(entry, parsedCall, grant, canonical) }));
-    const inScope = scoped.filter((candidate) => candidate.outside.length === 0).map((candidate) => candidate.grant);
+    let inScope = scoped.filter((candidate) => candidate.outside.length === 0).map((candidate) => candidate.grant);
     if (inScope.length === 0) {
       const outside = [...new Set(scoped.flatMap((candidate) => candidate.outside.map((violation) => violation.argument)))].sort();
       const untrusted = outside.filter((argument) => causingIntegrity(entry, parsedCall, argument, integrityOf) === "untrusted");
-      return park({ reason: "scope_violation", grants: scoped.map(({ grant, outside: values }) => ({ grant: grant.id, outside: values })), untrusted });
+      // §8.2 A2: a scope violation an untrusted value caused is never waived; its remedy is a grant.
+      if (waiver?.reason !== "scope_violation" || untrusted.length > 0) {
+        return park({ reason: "scope_violation", grants: scoped.map(({ grant, outside: values }) => ({ grant: grant.id, outside: values })), untrusted });
+      }
+      waived.push("scope_violation");
+      inScope = meetFloors;
     }
 
     // Step 4, effects (§2.2.2, §2.7.1 "Effects"; D-135): an untrusted target of an effect that cannot be undone must be
@@ -795,7 +804,8 @@ export class EnforcementBoundary {
     // Step 5, mediated modes (§4.3 V6-7, D-150): a read above the session provider's clearance parks before it runs. It is
     // judged here, after steps 3 and 4, so an integrity_floor or scope_violation park is never turned into this one.
     const gate = context.readGate;
-    if (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0) {
+    const ceilingWaived = waiver?.reason === "sensitivity_ceiling";
+    if (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0 && !ceilingWaived) {
       return park({ reason: "sensitivity_ceiling", aggregate: gate.reads, ceiling: gate.clearance, grants: [], read_gate: true });
     }
 
@@ -806,10 +816,11 @@ export class EnforcementBoundary {
     );
     const aggregate = inputClass.sensitivity;
     const ceiling = capability.max_input_sensitivity;
-    if (compareSensitivity(aggregate, ceiling) > 0) {
+    if (compareSensitivity(aggregate, ceiling) > 0 && !ceilingWaived) {
       return park({ reason: "sensitivity_ceiling", aggregate, ceiling, grants: [] });
     }
-    const chosen = permitted.find((grant) => compareSensitivity(aggregate, grant.data_class_bounds.max_sensitivity) <= 0);
+    const chosen = permitted.find((grant) => compareSensitivity(aggregate, grant.data_class_bounds.max_sensitivity) <= 0) ?? (ceilingWaived ? permitted[0] : undefined);
+    if (ceilingWaived && (compareSensitivity(aggregate, ceiling) > 0 || (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0) || !permitted.some((grant) => compareSensitivity(aggregate, grant.data_class_bounds.max_sensitivity) <= 0))) waived.push("sensitivity_ceiling");
     if (chosen === undefined) {
       return park({
         reason: "sensitivity_ceiling",
@@ -826,7 +837,7 @@ export class EnforcementBoundary {
 
     this.#grants.charge(chosen.id);
     // The journal records the same copy the Authorization carries and `perform` runs (D-053).
-    const callSeq = record({ outcome: "proceed", adapter, invocation }, chosen.id);
+    const callSeq = record({ outcome: "proceed", adapter, invocation, ...(waived.length === 0 ? {} : { waived, override: waiver?.override }) }, chosen.id);
     // Frozen, with frozen copies of what was inspected: what `perform` runs cannot be changed after inspection.
     const authorization: Authorization = Object.freeze({
       task_id: task.id,
@@ -999,4 +1010,13 @@ export class EnforcementBoundary {
     };
     return this.#append(taskId, { ...this.#draft("capability_call", dataClass), argument_provenance: provenance }, payload);
   }
+}
+
+/**
+ * The digest of a call's argument values (D-326): what an Override's waiver names, so it applies only to a call with
+ * exactly the values the operator was shown. The same digest from the call's journal entry (`arguments`) and from the
+ * values the boundary resolved.
+ */
+export function callDigest(args: readonly { readonly argument: string; readonly value: unknown }[]): string {
+  return contentAddress(new TextEncoder().encode(canonicalJson([...args].map(({ argument, value }) => ({ argument, value })).sort((a, b) => a.argument.localeCompare(b.argument)))));
 }

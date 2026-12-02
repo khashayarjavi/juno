@@ -4089,3 +4089,31 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **What changed:** before D-322, every queue step re-verified every record whole, so an entry edited in place anywhere in a record made the queue treat it as broken (D-318). Since D-322 (the operator's ruling), the queue checks only what is appended after its position, against the chain's tail it kept, and notices a record that got shorter. An entry changed in place, before that position, is no longer seen by the queue.
 - **Why that is acceptable:** the queue decides nothing from what it has already read, beyond its own record. The journal is outside every workload mount (D-065). An edit in place is caught where it has always been caught: by the journal's own chain and its off-host anchors at the next start (§3.4.1, D-201) and by `juno journal check`.
 - Reason: D-318, D-322; §3.4.1.
+
+## D-326 — How an Override clears its one check in JUNO's own loop (autopilot rulings, restrictive; Slice 2 Increment 3)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to:
+  - `packages/contracts/src/override.ts`;
+  - `packages/enforcement/src/override.ts` (`overrideOffer`, `admissionOverrideOffer`, `presentPark`);
+  - `packages/enforcement/src/boundary.ts` (`TaskContext.waiver`, `callDigest`);
+  - `packages/enforcement/src/journal-read.ts` (`JournalRead.present`);
+  - `packages/runner/src/runner.ts` (`Runner.override`);
+  - `packages/enforcement/src/session-layer.ts` (`NON_OVERRIDABLE_PARKS` gains `steer_routing_violation`).
+- **Where it applies:** decisions over own-loop parks are made through the `Runner`, from an open console surface (D-277). The own-loop runner has no service in real use (it starts, checks its journal and exits), so in Slice 2 this is built and tested at the `Runner`. A console surface exists only where the console service opens one: no code but `ConsoleService` constructs `Surfaces` (Increment 1's structural test).
+- **When it is accepted:** for the park the task is parked on now, when `overrideOffer` offers it, naming the hash of the risk statement the presentation shows now, with a justification that is not blank. Anything else is refused and journalled (`override_refused`), and the task stays parked.
+- **What it does:**
+  - It is journalled as an `override` entry: the §8.1 record, with the risk statement shown, verbatim. It is journalled at the class of the call it quotes.
+  - For a `scope_violation` (one an operator-integrity value caused) or a `sensitivity_ceiling` park, the boundary waives **that one check**:
+    - only for the task's **next** call;
+    - only if that call is the one shown (the same capability, and argument values whose digest matches);
+    - every other check still applies, the never-overridable effect check (D-135) among them;
+    - the waiver is dropped after that call, whatever the call is.
+    - The call's journal entry names the waived check and the Override.
+  - **Restrictive:** for every other overridable reason (`awaiting_grant`, `budget_exceeded`, `rejection_limit` and the rest), the Override is journalled and the task resumes as `resume` already does. The parked call is not run and no check is waived: no Override acts without a grant, past a budget, or past any other limit. A condition that has not cleared parks again.
+- **Tests:**
+  - an Override lets the parked call run once and is journalled verbatim;
+  - the same call again parks again;
+  - a blank justification, another risk statement, the phone, a closed surface and no surface are each refused and journalled;
+  - `integrity_floor` and an untrusted scope violation are refused, with no override choice in their presentation.
+- Reason: §8.1, §8.2, §8.3, §11.1; D-277, D-283, D-306; §0.2 D8.

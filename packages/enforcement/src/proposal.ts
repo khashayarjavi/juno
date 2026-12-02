@@ -88,6 +88,13 @@ export type TaskContext = {
    */
   readonly unrestorable?: Readonly<Record<string, string>>;
   /**
+   * Slice 2 Increment 3 (§8.1, §8.2; D-326): the one check an operator's Override clears, for the one call it was shown:
+   * the same capability with the same argument values (their digest, `callDigest`). It waives only `scope_violation`
+   * (an operator-integrity one) or `sensitivity_ceiling`, only for a call that matches, and every other check still
+   * applies; the caller drops it after the next call, whatever that call is (one check, once).
+   */
+  readonly waiver?: { readonly reason: "scope_violation" | "sensitivity_ceiling"; readonly capability: string; readonly digest: string; readonly override: string };
+  /**
    * Mediated modes only (§4.3 V6-7, D-150): the class of what the call would read, and the session provider's declared
    * clearance. Judged at step 5, after integrity, scope and effects, so a park that cannot be overridden always wins.
    */
