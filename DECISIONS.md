@@ -4082,3 +4082,10 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: Accepted (operator ruling)
 - **The ruling:** rounds 6 to 8 on PR #77. On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 3 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits. Lifts D-321's STOP.
 - Reason: the operator's ruling of 2026-12-02.
+
+## D-325 — Since D-322 the queue notices a record cut short or a broken appended line, not an edit before its position (autopilot ruling; recorded from review round 6 of PR #77)
+- Date: 2026-12-02
+- Status: Accepted (autopilot ruling; a record of what D-322 means)
+- **What changed:** before D-322, every queue step re-verified every record whole, so an entry edited in place anywhere in a record made the queue treat it as broken (D-318). Since D-322 (the operator's ruling), the queue checks only what is appended after its position, against the chain's tail it kept, and notices a record that got shorter. An entry changed in place, before that position, is no longer seen by the queue.
+- **Why that is acceptable:** the queue decides nothing from what it has already read, beyond its own record. The journal is outside every workload mount (D-065). An edit in place is caught where it has always been caught: by the journal's own chain and its off-host anchors at the next start (§3.4.1, D-201) and by `juno journal check`.
+- Reason: D-318, D-322; §3.4.1.

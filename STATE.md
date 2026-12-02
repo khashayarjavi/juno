@@ -1,48 +1,27 @@
 # STATE
 
 ## Current increment
-**Slice 2 Increment 2, PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77): review rounds 6 to 8 authorised (D-324).** D-321's STOP is lifted. Main at 6fbf031. Branch `claude/busy-edison-uuvxw8`. Spec v0.6.1. No objection open.
-
-### Your rulings on D-321, built
-- **D-322: each step reads only what is new.** The queue keeps its place in every record and reads only what was appended since its last step, each new entry checked against the chain where it left off. After a restart it reads the journal once, then only what is new. Proven: on a journal 100 times larger, a step after the same 3 new entries reads the same 3 entries from the same 2 records. The 3-day test now takes well under its 5-second limit, which is unchanged.
-- **D-323: the queue never holds up Claude Code.** The queue runs in short slices that let hook calls through between them, one step at a time, and holds no lock. Proven through the real hook service:
-  - calls are answered in their normal time while a step reads a large journal;
-  - a stalled step or a failed one never stops the answers, and each is journalled.
-- **D-324:** review rounds 6 to 8 authorised.
+**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).
 
 ### Progress
-- Built, with tests (D-316):
-  - the queue, which reads every park from the journal;
-  - the interruption budget;
-  - escalation;
-  - informational items;
-  - the daily digest;
-  - `queue.clear` from the console;
-  - the console's `queue` view and `clear` command;
-  - `juno hook serve` runs the queue every minute.
-- **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77)** (draft). The first `make verify` (e3e620e) was RED on two journal-report tests: after 18:00, a service's idle queue wrote a record at start, so a fresh journal held one more record. Fixed in the queue (an idle queue writes nothing, D-316); the tests are unchanged.
-- **Review round 1** (d9e9390; `make verify: GREEN` there, 1,665 unit, 160 container; CI green): DO NOT MERGE. A day's digest could be dropped when the last one went out late; a park in a record with no mode (every own-loop record) was treated as information only; a resume counted as a decision; the queue's reach was overstated. All fixed (D-317), with tests; the budget is now `--interruption-budget`.
-- **Review round 2** (397db19; `make verify: GREEN` there, 1,670 unit, 160 container; CI green): DO NOT MERGE. If a parked task's journal record stopped verifying, the queue dropped its item and journalled that the task had ended, which is untrue and a fourth way out of the queue. Now the item stays, and the queue says why, once (D-318). D-316's wording on resumed tasks is corrected to match the code.
-- **Review round 3** (89b842f): DO NOT MERGE. A parked shell command from a Claude Code session took the effect of an earlier, allowed `Read`, so it would have been listed in a digest instead of only counted; and a park from a session that was never admitted had no time limit, so it would have waited for ever and caused a digest every day. Fixed: a park takes its effect only from its own call, otherwise it counts as irreversible; only parks of admitted sessions with a TTL are queued (D-319). Tested through the real hook service.
-- **Review round 4** (7af6193): DO NOT MERGE. An item whose record stopped verifying never reached its time limit, so it would have caused a digest every day for ever; and the test that should prove a Claude Code item never escalates stopped before the escalation window. Fixed: an item's time limit applies first, whatever its record says; a new test inside the window; and a digest held back past midnight now still goes (D-320).
-- **Review round 5** (ed556c3; `make verify: GREEN` there, 1,677 unit, 160 container): DO NOT MERGE. CI's `verify` is red (the three-day test times out, because each step re-reads the whole journal). STOP (D-321).
-- **After D-322 to D-324:** the fixes are built and tested (above).
-- **Left, in order:** `make verify`; review round 6; the gate; then Increment 3.
-
-### What Increment 2 does, in plain words
-- **Every park waits in a queue; nothing interrupts you for it on its own.** The queue reads each park from the journal it runs on. In this increment only the Claude Code service (`juno hook serve`) runs one; the gateway and the own loop get theirs in later increments (D-317).
-- **At most 5 messages reach you in any 24 hours,** one of them kept for the daily digest (D-280, D-297). You can change the 5 with `--interruption-budget` (D-317).
-- **What can take a message of its own:**
-  - a parked action that cannot be undone and needs your decision, presented on its own (§12);
-  - an item whose task is in the last 10% of its life (escalation, D-281).
-  Both come only while the budget has room.
-- **The daily digest** goes out at 18:00, only if something waits. It lists at most 10 items, never an irreversible one (only their count), and says how many still wait (D-295, D-302).
-- **A Claude Code or gateway park** (the call was already denied) is information only. It is never sent on its own and never escalates; it appears in a digest after everything that needs a decision (D-306, D-308, D-309).
-- **An item leaves the queue only** when you decide it at the console (`clear`), when its task or session ends, or when its time runs out. Being sent to you removes nothing (D-311).
-- **Only your console can clear the queue** (D-277). The phone, or anything else, is refused and journalled.
-- **Until Increment 5, nothing leaves your machine:** what the queue would send is journalled and shown in `juno console`'s `queue` view.
+- Started. Builds (plan §3, Increment 3): the presentation of a park (§11.1, §11.2); Override (§8.1, §8.2), never for a non-overridable park (§8.3) or an informational hook or gateway park (D-306), and of admission checks only §5.3's (D-283); §8.4's response (D-282); decisions only from the console (D-277).
+- **Left, in order:** build and tests; `make verify`; the PR; review; the gate; then Increment 4.
 
 ## Merged this session
+- **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.
+  - **Reviewer:**
+    - rounds 1 to 5 DO NOT MERGE, each finding fixed (D-317 to D-320);
+    - round 5's STOP (D-321) was lifted by your rulings D-322 to D-324;
+    - **round 6 MERGE** on 3cfb10a, all six checks PASS.
+  - **CI on 3cfb10a:** run 46808670783, all three jobs green. **Locally:** `make verify: GREEN` on 3cfb10a (1,682 unit, 160 container).
+  - **CI on main for 36c2f11:** being read (recorded on the next commit).
+  - **Round 6's notes, not blocking:**
+    - each step re-opens the records the queue holds items of (its cost grows with queue items, not with the journal);
+    - the 3-day test runs at about 3 s of its 5 s limit;
+    - a record edited in place, before the queue's position, is no longer noticed by the queue (D-325; the journal's anchors catch it);
+    - for Increment 5's phone notifier: a failed send is not resent, and a notifier that never answers holds the queue's steps (journalled), so D-302's resend rule must be built there.
+  - **Your upgrade steps:** none needed. `juno hook serve` now runs the queue every minute, and `--interruption-budget` is optional.
+
 - **PR [khashayarjavi/juno#76](https://github.com/khashayarjavi/juno/pull/76) (Slice 2 Increment 1: surfaces, the journal read interface and the console): merged** as `6fbf0315c30baf20e007869f7d4a1dfb07282a05`, pinned to head `13e6dbf99c49840b98393acd9a810bbacd3c7963`.
   - **Reviewer:** round 1 DO NOT MERGE (a model-written parked command shown at floor `derived`; fixed, D-315); **round 2 MERGE** on 13e6dbf, all six checks PASS.
   - **Round 2's notes, not blocking (left as they are):**
@@ -62,6 +41,20 @@
   - **CI on main for 0e1dac5:** run 46500192636: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
   - PR #74 is left open and untouched; #75 carried its commits.
   - **Your upgrade steps:** none. The plan changes no code JUNO runs.
+
+### Increment 2, in plain words (merged)
+- **Every park waits in a queue; nothing interrupts you for it on its own.** The queue reads each park from the journal it runs on. In this increment only the Claude Code service (`juno hook serve`) runs one; the gateway and the own loop get theirs in later increments (D-317).
+- **At most 5 messages reach you in any 24 hours,** one of them kept for the daily digest (D-280, D-297). You can change the 5 with `--interruption-budget` (D-317).
+- **What can take a message of its own:**
+  - a parked action that cannot be undone and needs your decision, presented on its own (§12);
+  - an item whose task is in the last 10% of its life (escalation, D-281).
+  Both come only while the budget has room.
+- **The daily digest** goes out at 18:00, only if something waits. It lists at most 10 items, never an irreversible one (only their count), and says how many still wait (D-295, D-302).
+- **A Claude Code or gateway park** (the call was already denied) is information only. It is never sent on its own and never escalates; it appears in a digest after everything that needs a decision (D-306, D-308, D-309).
+- **An item leaves the queue only** when you decide it at the console (`clear`), when its task or session ends, or when its time runs out. Being sent to you removes nothing (D-311).
+- **Only your console can clear the queue** (D-277). The phone, or anything else, is refused and journalled.
+- **Until Increment 5, nothing leaves your machine:** what the queue would send is journalled and shown in `juno console`'s `queue` view.
+
 
 ### Increment 1, in plain words (merged)
 **Slice 2, Increment 1 — Surfaces and the journal read interface.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 0e1dac5 after the plan merged, with the Increment 1 draft rebased onto it (its copy on `claude/busy-edison-uuvxw8-inc1`, D-304, is left as it was). Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).
