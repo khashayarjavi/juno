@@ -28,7 +28,27 @@
 - **Done:** step 3 (the presentation of a park, §11.1, §11.2, A3, V6-8; the read interface's `present`, which lowers the surface's floor to what it shows), with tests.
 - **Done:** step 4 (Override in JUNO's own loop: from the console only; journalled verbatim; for scope and sensitivity parks, the one check waived once for the call shown; otherwise a resume; D-326), with tests.
 - **Done:** step 5 (§8.4: a policy review at 3 overrides of one check in 7 days, presented on its own if unaddressed two windows, addressed only from the console; D-327), with tests.
-- **Left, in order:** build and tests (step 6); `make verify`; the PR; review; the gate; then Increment 4.
+- **Done:** step 6 (the console's `present`, `override` and `review`; on `juno hook serve` every Override is refused and journalled, since its parks offer none, D-306), with tests.
+
+### What Increment 3 does, in plain words
+- **`present <record> <park>`** shows one park as §11.1 asks:
+  - the effect, marked by its side-effect class, saying when it cannot be undone;
+  - each value, quoted, with where it came from: the journal entry, the operator's constant, or, for what the model typed, the untrusted content it had read;
+  - what admission decided;
+  - the responsibility you would take;
+  - a risk statement and its hash;
+  - nothing pre-selected.
+  Showing it lowers the console's floor, as any read of content does.
+- **An Override** is accepted only from your console, only for a park that offers one, only naming the risk statement you were shown, and only with a justification. It is journalled with that statement word for word.
+  - For a scope or sensitivity park in JUNO's own loop, it lets exactly the call you were shown run once.
+  - The same call again parks again.
+- **Never overridden:**
+  - a park you cannot evaluate (`integrity_floor`, `adapter_quarantined`, `steer_routing_violation`);
+  - a scope violation caused by untrusted content (its remedy is a grant);
+  - any Claude Code or gateway park (the call was already denied).
+- **At 3 overrides of one check in 7 days**, JUNO journals a policy review. If you leave it for two weeks, it reaches you on its own, within the day's budget. `review <check>` at the console addresses it.
+
+- **Left, in order:** `make verify`; the PR; review; the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

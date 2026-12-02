@@ -27,6 +27,9 @@ const HELP = [
   "  show <record> [from] [count]  entries of one record with their payloads (lowers the floor to what it shows)",
   "  queue                         the decision queue and the last messages it sent (changes nothing)",
   "  clear <item> [<item> ...]     decide queue items: they leave the queue; their tasks stay as they are",
+  "  present <record> <park seq>   the presentation of one park: its effect, each value's source, the risk",
+  "  override <record> <park seq> <risk hash> <justification ...>   override that one park, once (typed; nothing is pre-selected)",
+  "  review <check>                address the policy reviews of one check (§8.4)",
   "  help                          this list",
   "  quit                          close this surface and leave",
 ].join("\n");
@@ -88,6 +91,25 @@ export function renderAnswer(answer: Record<string, unknown>): string {
     lines.push(`${String(sent.length)} recent message(s) sent`);
     for (const presentation of sent) lines.push(`  ${new Date(Number(presentation["at"])).toISOString()}  ${String(presentation["kind"])}  ${String((presentation["items"] as unknown[]).length)} listed${presentation["irreversible_count"] === undefined ? "" : `, ${String(presentation["irreversible_count"])} irreversible counted, ${String(presentation["waiting"])} waiting`}`);
   }
+  const presentation = answer["presentation"] as Record<string, unknown> | undefined;
+  if (presentation !== undefined) {
+    const effect = presentation["effect"] as { capability: string; side_effect: string; irreversible: boolean; call_seq: number; arguments: { argument: string; value: unknown; class: string; integrity: string; source: Record<string, unknown> }[] } | null;
+    lines.push(`${String(presentation["mark"])}  park ${displayLine(String(presentation["record"]))} entry ${String(presentation["park_seq"])}: ${String(presentation["reason"] ?? "(a reason JUNO does not recognise)")}`);
+    if (effect === null) lines.push("  the park names no call");
+    else {
+      lines.push(`  effect: ${displayLine(effect.capability)} (call entry ${String(effect.call_seq)}), side effect ${effect.side_effect}${effect.irreversible ? ": IT CANNOT BE UNDONE" : ""}`);
+      for (const arg of effect.arguments) {
+        const source = "entry" in arg.source ? `from entry ${String(arg.source["entry"])}` : "possible_sources" in arg.source ? `typed by the model; untrusted content in context: ${(arg.source["possible_sources"] as { seq: number; kind: string }[]).map((p) => `entry ${String(p.seq)} (${p.kind})`).join(", ") || "none"}` : "constant" in arg.source ? `the operator's constant ${displayLine(String(arg.source["constant"]))}` : "source unknown";
+        lines.push(`  ${displayLine(arg.argument)} = ${shown(arg.value)}  [${arg.class}, ${arg.integrity}; ${source}]`);
+      }
+    }
+    lines.push(`  admission decided: ${shown(presentation["admission"])}`);
+    lines.push(`  ${displayLine(String(presentation["accountability"]))}`);
+    lines.push(`  risk: ${displayLine(String(presentation["risk_statement"]))}`);
+    lines.push(`  risk hash: ${displayLine(String(presentation["risk_hash"]))}`);
+    lines.push(`  choices (none pre-selected): ${(presentation["choices"] as string[]).map((c) => displayLine(c)).join(" | ")}`);
+  }
+  if (typeof answer["addressed"] === "number") lines.push(`addressed ${String(answer["addressed"])} policy review(s)`);
   if (Array.isArray(answer["cleared"])) lines.push(`cleared ${String((answer["cleared"] as unknown[]).length)} item(s): ${(answer["cleared"] as unknown[]).map((id) => displayLine(String(id))).join(", ")}`);
   if (answer["closed"] === true) lines.push("this surface is closed");
   return `${lines.join("\n")}\n`;
@@ -102,6 +124,12 @@ export function parseCommand(line: string): { readonly request: Record<string, u
   if (command === "quit" || command === "exit") return { local: "quit" };
   if ((command === "tasks" || command === "parks" || command === "queue") && rest.length === 0) return { request: { view: command } };
   if (command === "clear" && rest.length >= 1 && rest.length <= 100) return { request: { clear: rest } };
+  if (command === "present" && rest.length === 2 && /^\d{1,9}$/.test(rest[1] ?? "")) return { request: { view: "present", record: rest[0], park_seq: Number(rest[1]) } };
+  if (command === "override" && rest.length >= 3 && /^\d{1,9}$/.test(rest[1] ?? "")) {
+    const justification = line.trim().split(/\s+/).slice(4).join(" ");
+    return { request: { override: { record: rest[0], park_seq: Number(rest[1]), risk_hash: rest[2], justification } } };
+  }
+  if (command === "review" && rest.length === 1) return { request: { review: rest[0] } };
   if (command === "show" && rest.length >= 1 && rest.length <= 3) {
     const [record, from, count] = rest;
     const number = (text: string | undefined): number | undefined | null => (text === undefined ? undefined : /^\d{1,9}$/.test(text) ? Number(text) : null);

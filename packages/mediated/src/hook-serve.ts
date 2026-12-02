@@ -192,7 +192,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // phone (Increment 5), what it presents reaches the operator through the console's queue view and the journal.
   const sideEffects = claudeCodeSideEffects();
   const queue = new DecisionQueue(layer, { notifier: { send: () => undefined }, sideEffect: (capability) => sideEffects.get(capability) ?? null, ...(interruptionBudget === undefined ? {} : { budget: interruptionBudget }) });
-  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue });
+  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue, sideEffect: (capability) => sideEffects.get(capability) ?? null });
   try {
     await hook.listen(socket);
     await admission.listen(control);

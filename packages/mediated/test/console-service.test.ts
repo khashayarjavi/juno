@@ -232,10 +232,35 @@ describe("D-278, §7.5: the console surface", () => {
     expect(queue.items()).toEqual([]);
   });
 
+  // proves §11.1, D-306, §8.3 (Slice 2 Increment 3): the console presents a hook park with no override choice and its
+  // grant remedy; an Override sent for it through the console is refused and journalled, and the floor falls to what the
+  // presentation showed (D-315)
+  it("presents a hook park with no override choice and refuses an Override of it", async () => {
+    const parkSeq = layer.append("session-a", "park", { sensitivity: "internal", integrity: "derived" }, { reason: "scope_violation", overridable: false, mode: "hook", answer: "deny" }, NOTE);
+    const out: string[] = [];
+    const lines = (async function* () {
+      yield `present session-a ${String(parkSeq)}`;
+      yield `override session-a ${String(parkSeq)} sha256:any I am sure`;
+      yield "quit";
+    })();
+    expect(await runConsoleCli(["--control", socketPath], { lines, out: (text) => out.push(text), err: (text) => out.push(text) })).toBe(0);
+    expect(out[1]).toContain("choices (none pre-selected): leave it parked | remedy: issue a grant");
+    expect(out[1]).not.toMatch(/override </);
+    expect(out[1]).toContain("floor: untrusted");
+    expect(out[2]).toContain("refused: the Override is refused: the call was already denied");
+    const notes = readTrajectory(layer.root, "session-a").map((entry) => {
+      const blob = readPayload(layer.root, entry.payload_ref);
+      return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
+    });
+    expect(notes).toContainEqual(expect.objectContaining({ type: "override_refused", park_seq: parkSeq }));
+  });
+
   it("parses only its own commands", () => {
     expect(parseCommand("show session-a 2 5")).toEqual({ request: { view: "trajectory", record: "session-a", from: 2, limit: 5 } });
     expect(parseCommand("show session-a x")).toMatchObject({ invalid: expect.any(String) });
     expect(parseCommand("rm -rf /")).toMatchObject({ invalid: expect.any(String) });
+    expect(parseCommand("override task-1 4 sha256:abc the grant is being reissued")).toEqual({ request: { override: { record: "task-1", park_seq: 4, risk_hash: "sha256:abc", justification: "the grant is being reissued" } } });
+    expect(parseCommand("present task-1 x")).toMatchObject({ invalid: expect.any(String) });
     expect(renderAnswer({ surface: null }).split("\n")[0]).toBe("[surface closed]");
     expect(surfaceLine({ id: `surface-${"a".repeat(32)}`, principal: "operator", kind: "console", integrity_floor: "derived", sensitivity_max: "secret", journal_read: true, opened_at: "2026-11-30T00:00:00.000Z", expires_at: "2026-12-01T00:00:00.000Z" })).toContain("floor: derived | sensitivity_max: secret");
   });
