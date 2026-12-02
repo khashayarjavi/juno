@@ -4128,3 +4128,13 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Addressing it:** only the principal's console addresses a check's open reviews (D-277). Anything else is refused and journalled.
 - **Where it runs:** wherever a queue runs on a journal: `juno hook serve` today. Hook and gateway parks offer no Override (D-306), so there it counts none. Own-loop overrides are counted by a queue on the runner's journal; the runner has no service in real use (D-326), so this is tested on that layer.
 - Reason: §8.4; D-277, D-280, D-282, D-322, D-326.
+
+## D-328 — An Override at admission clears §5.3's whole-filesystem check alone (autopilot rulings; Slice 2 Increment 3)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/admission.ts` (`AdmissionFailure.overridable`, `AdmissionEnvironment.wholeNamespaceOverridden`), `packages/runner/src/runner.ts` (`Runner.admit`'s `override`)
+- **The ruling (D-283 applied):** the whole-filesystem scope failure is the one admission failure marked `overridable`. §5.3's other failure, a write grant with no `max_invocations`, keeps check `5.3` and is not overridable.
+  - **Admitted:** `Runner.admit` with the principal's Override (from an open console surface, D-277, with a justification) admits a task when every failure is that one. Its `override` entry is journalled right after the admission, with the risk statement verbatim.
+  - **Refused:** if any other check fails, or the decision is not the principal's, or the justification is blank, the admission is refused and the refusal journalled (`override_refused`).
+- **The existing test** "rejects a grant scoped to the whole capability namespace (§5.3)" is unchanged: without an Override, the check still fails as `5.3`.
+- Reason: §5.3, §8.1, §8.2; D-277, D-283.

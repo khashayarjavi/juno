@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { contentAddress } from "../../journal/src/index.js";
 import { Surfaces, presentPark } from "../../enforcement/src/index.js";
 import type { Runner } from "../src/runner.js";
-import { type Harness, grant, harness, request, shellRun, turn } from "./helpers.js";
+import { type Harness, PROJECT_SOURCE, grant, harness, request, shellRun, turn } from "./helpers.js";
 
 /**
  * Slice 2 Increment 3: Override in JUNO's own loop (spec §8.1, §8.2, §8.3; D-277, D-326). A decision arrives only from
@@ -121,5 +121,25 @@ describe("§8.3, §8.2 A2: what is never overridden", () => {
     expect(shown.offer).toMatchObject({ offered: false, remedy: expect.stringContaining("grant") });
     await expect(runner.override(surfaces, consoleId, { park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "x" })).rejects.toThrow(/§8\.2 A2/);
     expect(results()).toBe(0);
+  });
+});
+
+describe("§5.3, D-283, D-328: an Override at admission", () => {
+  // proves §5.3, D-283: the principal's Override clears the whole-filesystem scope check, journalled, and no other check
+  it("clears §5.3's whole-filesystem check, and refuses an Override when another check fails", async () => {
+    h.grants.add(grant({ id: "grant-all", resource_scope: [{ kind: "path", prefix: "/work" }] }));
+    // A source registered over the whole work volume, so §5.3 is the only check such a grant fails.
+    const { runner } = h.runner([turn([])], { sources: [PROJECT_SOURCE, { id: "work", selector: { kind: "path", prefix: "/work" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }] });
+    expect(runner.admit(request({ id: "task-plain", grants: ["grant-all"], constants: NOTES, sources: ["work"] }))).toMatchObject({ admitted: false, failures: [expect.objectContaining({ check: "5.3" })] });
+    const admitted = runner.admit(request({ id: "task-all", grants: ["grant-all"], constants: NOTES, sources: ["work"] }), { surfaces, surfaceId: consoleId, justification: "this task tidies the whole work volume" });
+    expect(admitted.admitted).toBe(true);
+    const journalled = h.entries("task-all").filter((entry) => entry.kind === "override").map(h.payload);
+    expect(journalled).toEqual([expect.objectContaining({ target: { kind: "admission", task_id: "task-all", check: "5.3" }, justification: "this task tidies the whole work volume", risk_disclosed: expect.stringContaining("whole capability namespace") })]);
+    // Another failing check (a grant that does not exist) is not cleared, and the Override is refused and journalled.
+    expect(runner.admit(request({ id: "task-mixed", grants: ["grant-all", "grant-missing"], constants: NOTES, sources: ["work"] }), { surfaces, surfaceId: consoleId, justification: "x" }).admitted).toBe(false);
+    expect(h.entries("task-mixed").map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused", why: expect.stringContaining("D-283") }));
+    // The phone makes no decision (D-277).
+    const phone = surfaces.open("phone", "operator", { journal_read: false }).id;
+    expect(runner.admit(request({ id: "task-phone", grants: ["grant-all"], constants: NOTES, sources: ["work"] }), { surfaces, surfaceId: phone, justification: "x" }).admitted).toBe(false);
   });
 });

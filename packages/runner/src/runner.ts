@@ -23,6 +23,7 @@ import {
   raiseSensitivityFloor,
   Justification,
   Override as OverrideRecord,
+  WORK_NAMESPACE,
 } from "../../contracts/src/index.js";
 import {
   type Authorization,
@@ -406,10 +407,46 @@ export class Runner {
   }
 
   /** Admission (§5). Every outcome is journalled under the task's id; a rejected task can never be admitted again under it. */
-  admit(input: unknown): AdmissionResult {
+  /**
+   * Admits a task. `override` (Slice 2, §5.3, D-283, D-328) is the principal's Override of §5.3's whole-filesystem scope
+   * check, from an open console surface (D-277), with a justification: it clears that one check for this admission only.
+   * If any other check fails, or the decision is not the principal's, the admission is refused and the refusal journalled.
+   */
+  admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly justification: string }): AdmissionResult {
     const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : null;
     const now = this.#clock();
-    let result = admit(input, { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now });
+    const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now };
+    let result = admit(input, env);
+    let overridden: Record<string, unknown> | null = null;
+    if (override !== undefined && !result.admitted && id !== null && !id.startsWith(RESERVED_ID_PREFIX)) {
+      const surface = override.surfaces.get(override.surfaceId);
+      const others = result.failures.filter((failure) => failure.overridable !== true);
+      const why = surface === null || surface.kind !== "console" ? "only the principal's console decides (D-277)"
+        : others.length > 0 ? `admission check(s) ${[...new Set(others.map((f) => f.check))].join(", ")} failed too, and no Override clears them (D-283)`
+        : !Justification.safeParse(override.justification).success ? "a justification is mandatory free text; an empty or blank one is refused (§8.2)" : null;
+      if (why !== null) {
+        if (!readTrajectory(this.#layer.root, id).length) {
+          this.#layer.refuse(id, { failures: result.failures, request: input }, RUNNER_ACTOR);
+          this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", admission_check: "5.3", surface: override.surfaceId, why });
+        }
+        return result;
+      }
+      const grants = result.failures.map((failure) => failure.message);
+      const retried = admit(input, { ...env, wholeNamespaceOverridden: true });
+      if (retried.admitted) {
+        result = retried;
+        overridden = {
+          id: `override-${contentAddress(new TextEncoder().encode(`${id}#5.3#${now.toISOString()}`)).slice(7, 39)}`,
+          target: { kind: "admission", task_id: id, check: "5.3" },
+          overridden_check: "5.3",
+          principal: retried.admission.task.principal,
+          justification: override.justification,
+          risk_disclosed: `Overriding §5.3 admits this task with a grant over the whole capability namespace ${WORK_NAMESPACE}: ${grants.join("; ")}. It clears this check for this admission only.`,
+          acknowledged_at: now.toISOString(),
+          surface: override.surfaceId,
+        };
+      }
+    }
     if (id === null || id.startsWith(RESERVED_ID_PREFIX)) return result;
     let existing: boolean;
     try {
@@ -449,6 +486,8 @@ export class Runner {
       rejection_limit: admission.rejection_limit,
       reversible_workspaces: admission.reversible_workspaces,
     } });
+    // §8.2, D-328: the admission Override, journalled right after the admission it cleared, with its statement verbatim.
+    if (overridden !== null) this.#append(task.id, "override", { sensitivity: task.sensitivity_floor, integrity: "operator" }, { ...OverrideRecord.parse(overridden) });
     this.#runs.set(task.id, {
       task,
       admission,

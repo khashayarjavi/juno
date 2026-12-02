@@ -39,6 +39,7 @@
   - a risk statement and its hash;
   - nothing pre-selected.
   Showing it lowers the console's floor, as any read of content does.
+- **At admission**, an Override clears only the check that refuses a grant over the whole work volume (§5.3), and journals it; any other failing check refuses the Override (D-328).
 - **An Override** is accepted only from your console, only for a park that offers one, only naming the risk statement you were shown, and only with a justification. It is journalled with that statement word for word.
   - For a scope or sensitivity park in JUNO's own loop, it lets exactly the call you were shown run once.
   - The same call again parks again.

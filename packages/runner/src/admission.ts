@@ -135,7 +135,7 @@ export const SourceRegistration = z.strictObject({
 export type SourceRegistration = z.infer<typeof SourceRegistration>;
 
 /** One failed admission check: the §5.4 check number (or the rule it extends) and why. */
-export type AdmissionFailure = { readonly check: string; readonly message: string };
+export type AdmissionFailure = { readonly check: string; readonly message: string; /** §5.3 whole-filesystem scope only: the one admission check an Override may clear (D-283). */ readonly overridable?: true };
 
 export type AdmittedConstant = { readonly value: string | number | boolean; readonly data_class: DataClass; readonly actors: readonly ConstantActor[] };
 
@@ -164,6 +164,8 @@ export type AdmissionEnvironment = {
   readonly providers: readonly ProviderProfile[];
   readonly sources: readonly SourceRegistration[];
   readonly now: Date;
+  /** Slice 2 (§5.3, D-283, D-328): the principal's Override cleared the whole-filesystem scope check, for this admission only. */
+  readonly wholeNamespaceOverridden?: boolean;
 };
 
 /** §7.8: what a task can receive, from its context mode and the provider's profile. */
@@ -275,8 +277,8 @@ export function grantChecks(grant: Grant, principal: string, env: AdmissionEnvir
   }
   for (const selector of grant.resource_scope) {
     // §5.3: a whole-filesystem scope needs an Override, which Slice 1 does not have. The whole capability namespace is that scope (D-061).
-    if (selector.kind === "path" && selector.prefix === WORK_NAMESPACE) {
-      failures.push({ check: "5.3", message: `grant ${grant.id} scopes the whole capability namespace ${WORK_NAMESPACE}; that needs an Override (§8), which Slice 1 does not have` });
+    if (selector.kind === "path" && selector.prefix === WORK_NAMESPACE && env.wholeNamespaceOverridden !== true) {
+      failures.push({ check: "5.3", message: `grant ${grant.id} scopes the whole capability namespace ${WORK_NAMESPACE}; that needs an Override (§8)`, overridable: true });
     }
     // §5.4 check 4: whatever a grant reaches must lie within a referenced source with a declared class.
     if (!sources.some((source) => selectorWithin(selector, source.selector))) {
