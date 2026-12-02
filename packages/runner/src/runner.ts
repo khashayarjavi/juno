@@ -23,6 +23,7 @@ import {
   raiseSensitivityFloor,
   Justification,
   Override as OverrideRecord,
+  type Surface,
   WORK_NAMESPACE,
 } from "../../contracts/src/index.js";
 import {
@@ -413,7 +414,23 @@ export class Runner {
    * check, from an open console surface (D-277), with a justification: it clears that one check for this admission only.
    * If any other check fails, or the decision is not the principal's, the admission is refused and the refusal journalled.
    */
-  admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly justification: string }): AdmissionResult {
+  /**
+   * The presentation of an admission's §5.3 refusal (D-283, D-331): whether an Override is offered (only when the
+   * whole-filesystem check is every failure), and the risk statement an admission Override must name by its hash and
+   * stores verbatim. Nothing is admitted or journalled.
+   */
+  presentAdmission(input: unknown): { readonly offered: boolean; readonly why: string | null; readonly risk_statement: string; readonly risk_hash: string } {
+    const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : "";
+    const result = admit(input, { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now: this.#clock() });
+    const failures = result.admitted ? [] : result.failures;
+    const overridable = failures.filter((failure) => failure.overridable === true);
+    const others = failures.filter((failure) => failure.overridable !== true);
+    const why = overridable.length === 0 ? "admission does not fail §5.3's whole-filesystem check, so there is nothing to override" : others.length > 0 ? `admission check(s) ${[...new Set(others.map((f) => f.check))].join(", ")} failed too, and no Override clears them (D-283)` : null;
+    const risk_statement = `Overriding §5.3 admits task ${JSON.stringify(id)} with a grant over the whole capability namespace ${WORK_NAMESPACE}: ${overridable.map((failure) => failure.message).join("; ") || "(none)"}. It clears this check for this admission only.`;
+    return { offered: why === null, why, risk_statement, risk_hash: contentAddress(new TextEncoder().encode(risk_statement)) };
+  }
+
+  admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly risk_hash: string; readonly justification: string }): AdmissionResult {
     const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : null;
     const now = this.#clock();
     const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now };
@@ -421,9 +438,11 @@ export class Runner {
     let overridden: Record<string, unknown> | null = null;
     if (override !== undefined && !result.admitted && id !== null && !id.startsWith(RESERVED_ID_PREFIX)) {
       const surface = override.surfaces.get(override.surfaceId);
-      const others = result.failures.filter((failure) => failure.overridable !== true);
+      // D-331: the statement an admission Override stores is the one `presentAdmission` showed, named by its hash.
+      const shown = this.presentAdmission(input);
       const why = surface === null || surface.kind !== "console" ? "only the principal's console decides (D-277)"
-        : others.length > 0 ? `admission check(s) ${[...new Set(others.map((f) => f.check))].join(", ")} failed too, and no Override clears them (D-283)`
+        : !shown.offered ? String(shown.why)
+        : override.risk_hash !== shown.risk_hash ? "the risk statement it names is not the one this admission presents now (§8.2)"
         : !Justification.safeParse(override.justification).success ? "a justification is mandatory free text; an empty or blank one is refused (§8.2)" : null;
       if (why !== null) {
         if (!readTrajectory(this.#layer.root, id).length) {
@@ -432,7 +451,7 @@ export class Runner {
         }
         return result;
       }
-      const grants = result.failures.map((failure) => failure.message);
+      const disclosed = shown.risk_statement;
       const retried = admit(input, { ...env, wholeNamespaceOverridden: true });
       if (retried.admitted) {
         result = retried;
@@ -440,9 +459,9 @@ export class Runner {
           id: `override-${contentAddress(new TextEncoder().encode(`${id}#5.3#${now.toISOString()}`)).slice(7, 39)}`,
           target: { kind: "admission", task_id: id, check: "5.3" },
           overridden_check: "5.3",
-          principal: retried.admission.task.principal,
+          principal: (surface as Surface).principal,
           justification: override.justification,
-          risk_disclosed: `Overriding §5.3 admits this task with a grant over the whole capability namespace ${WORK_NAMESPACE}: ${grants.join("; ")}. It clears this check for this admission only.`,
+          risk_disclosed: disclosed,
           acknowledged_at: now.toISOString(),
           surface: override.surfaceId,
         };
@@ -598,7 +617,8 @@ export class Runner {
       id: `override-${contentAddress(new TextEncoder().encode(`${id}#${String(request.park_seq)}#${this.#clock().toISOString()}`)).slice(7, 39)}`,
       target: { kind: "park", record: id, park_seq: request.park_seq },
       overridden_check: presentation.reason,
-      principal: run.task.principal,
+      // §8.1: the principal who decided, as the console surface names them (D-277, D-331).
+      principal: surface.principal,
       justification: justification.data,
       risk_disclosed: presentation.risk_statement,
       acknowledged_at: this.#clock().toISOString(),

@@ -59,7 +59,8 @@
 - **At 3 overrides of one check in 7 days** (counted by when they happened), JUNO journals a policy review. Left two weeks, it reaches you on its own, within the day's budget and after any decision. `queue` at the console lists it; `review <check>` addresses it.
 
 - **Review round 2** (cbfdd98; `make verify: GREEN` there, 1,707 unit, 160 container): DO NOT MERGE. A sensitivity Override could pass a signed grant's own limit; a waiver could outlive a resume that parked again; the policy-review count depended on the order records were read; one overridable park crashed without a journal entry; and STATE.md lacked the per-reason table. All fixed, with tests (D-330).
-- **Left, in order:** `make verify` on the new head; review round 3; the gate; then Increment 4.
+- **Review round 3** (484e372): DO NOT MERGE. An Override at admission stored a risk statement you were never shown. Fixed: admission presents its statement with a hash, and the Override must name it; the statement stored is the one shown. An Override now records the principal who decided (D-331).
+- **Left, in order:** `make verify` on the new head; review round 4; the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

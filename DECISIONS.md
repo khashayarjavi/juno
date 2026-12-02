@@ -4175,3 +4175,14 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - an Override whose resume parks again leaves no waiver;
   - Overrides read out of time order still make their review.
 - Reason: §2.7.1 D4, §8.2, §8.4; D-046, D-326, D-329; §0.2 D8.
+
+## D-331 — An admission Override names the statement it was shown; an Override records the principal who decided (autopilot rulings, restrictive, from review round 3 of PR #78)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts` (`Runner.presentAdmission`, `Runner.admit`'s `override`, `Runner.override`)
+- **The finding, verified:** an Override at admission stored a `risk_disclosed` the runner wrote after the decision, from the failure messages, which the operator was never shown and never had to confirm. §8.1 defines it as "the structured risk statement shown, stored verbatim".
+- **Now:**
+  - `Runner.presentAdmission(request)` presents the §5.3 refusal: whether an Override is offered (only when the whole-filesystem check is every failure), a fixed risk statement naming the task and the grants, and its hash. It admits and journals nothing.
+  - An admission Override must name that hash, as a park Override already must. A mismatch is refused and journalled. The statement stored is the one shown, byte for byte. Because the statement names the task, a hash shown for one task is refused for another.
+- **The principal (note):** an Override records as its `principal` the principal of the console surface it came from: who decided, not whose task it is (§8.1, D-277).
+- Reason: §8.1, §8.2; D-277, D-283, D-328, D-329.
