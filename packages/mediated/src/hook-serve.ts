@@ -4,6 +4,7 @@ import {
   type Anchoring,
   type AnchoringConfig,
   DEFAULT_ANCHOR_PIN,
+  DecisionQueue,
   CheckpointStore,
   type ContainerRuntime,
   GrantStore,
@@ -28,7 +29,7 @@ import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "./fi
 import { HookAdmissionService, askAdmission } from "./hook-admission.js";
 import { HookService } from "./hook-service.js";
 import { ConsoleService } from "./console-service.js";
-import { MediatedSessions, PathMap } from "./session.js";
+import { MediatedSessions, PathMap, claudeCodeSideEffects } from "./session.js";
 
 /**
  * `juno hook serve` and `juno hook admit` (build plan Increment 6; operator ruling D-180; DECISIONS.md D-196).
@@ -66,13 +67,16 @@ export type HookServeIo = {
   readonly anchoring?: Anchoring;
   /** How the start retries reading its anchors (tests); the layer's own bound when absent (D-272). */
   readonly anchorReadRetry?: AnchorReadRetry;
+  /** Tests only: how often the decision queue takes a step, and when a running step counts as stalled (60 s each in real use; D-323). */
+  readonly queueEveryMs?: number;
+  readonly queueStallMs?: number;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
 };
 
-const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>]\n`;
+const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--interruption-budget <messages a day, default 5>]\n`;
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
 
 /** What `juno hook serve` asks the shared start-up check to judge (D-194, D-196). */
@@ -102,7 +106,7 @@ function refused(io: { readonly err: (text: string) => void }, command: string, 
 
 /** `juno hook serve`: returns the exit code once stopped, or at once when refused. */
 export async function runHookServeCli(args: readonly string[], io: HookServeIo): Promise<number> {
-  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console"];
+  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console", "--interruption-budget"];
   const options = new Map<string, string>();
   const protect: string[] = [];
   for (let index = 0; index < args.length; index += 2) {
@@ -118,6 +122,13 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const [socket, control, journal, anchor, workspace, checkpoints, journalKeyDir, anchorClone] = single.slice(0, 8).map((name) => options.get(name));
   const intervalMs = parseAnchorInterval(options.get("--anchor-interval"));
   const consoleSocket = options.get("--console");
+  // §12: the interruption budget is configurable, a constant never derived (default 5; D-317).
+  const budgetText = options.get("--interruption-budget");
+  const interruptionBudget = budgetText === undefined ? undefined : /^[1-9][0-9]?$/.test(budgetText) ? Number(budgetText) : null;
+  if (interruptionBudget === null) {
+    io.err(SERVE_USAGE);
+    return 2;
+  }
   if (consoleSocket !== undefined && (!consoleSocket.startsWith("/") || consoleSocket === socket || consoleSocket === control)) {
     io.err(SERVE_USAGE);
     return 2;
@@ -177,7 +188,11 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const hook = new HookService(sessions, { socketMode: 0o660 });
   const admission = new HookAdmissionService(sessions, grants);
   // Slice 2 (D-276, D-300): the console's control socket, the runner's alone; the surfaces it opens read the journal.
-  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer);
+  // Slice 2 Increment 2 (§12, D-316): the decision queue reads this journal's parks; it ticks every minute. Until the
+  // phone (Increment 5), what it presents reaches the operator through the console's queue view and the journal.
+  const sideEffects = claudeCodeSideEffects();
+  const queue = new DecisionQueue(layer, { notifier: { send: () => undefined }, sideEffect: (capability) => sideEffects.get(capability) ?? null, ...(interruptionBudget === undefined ? {} : { budget: interruptionBudget }) });
+  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue });
   try {
     await hook.listen(socket);
     await admission.listen(control);
@@ -188,6 +203,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   }
   // §3.4.1 (D-198): every record is anchored at most one interval after it is written, and once more when the service stops.
   layer.startAnchoring();
+  // D-323: the queue's steps run beside the hook requests, never ahead of them: in slices that yield, one at a time; a
+  // step that fails or stalls is journalled, and the hook goes on answering.
+  const queueRunner = queue.run({ everyMs: io.queueEveryMs ?? 60_000, stallMs: io.queueStallMs ?? 60_000, now: () => layer.now(), said: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   // D-243: the lock of a service that was provably no longer running was taken over at this start, and recorded.
   const reclaimed = layer.reclaimedLock;
   if (reclaimed !== null) io.err(`juno hook: the journal's lock was left by a JUNO process that is no longer running (${reclaimed.reason}, process ${String(reclaimed.holder["pid"])}), for example after WSL shut down under it. It was taken over and recorded in the journal (stale_lock_reclaimed), after the journal was checked (D-243).\n`);
@@ -204,6 +222,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (consoleSocket !== undefined) io.out(`juno hook: the console's socket is ${consoleSocket}; open the console with: ${commandText(junoCommand(["console", "--control", consoleSocket]))} (D-276).\n`);
   io.ready?.({ layer });
   await io.stopped();
+  await queueRunner.stop();
   // D-278: every console surface closes when the service stops, journalled before the last anchors.
   await Promise.all([hook.close(), admission.close(), consoleService?.close()]);
   const unanchored = await layer.close();

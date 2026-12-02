@@ -3945,3 +3945,140 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - a close request is answered once, with no write after the connection ends.
 - **Tests added:** a parked injected command in a hook record and in a gateway record, and an unadmitted record, each lower the floor to `untrusted`; a read whose surface change cannot be journalled shows nothing (D-301); the console socket is refused in a folder others can write (D-276); the challenge file is removed when a request comes before the answer; the client refuses any file that is not a challenge; a close request gets one closing answer; nothing but the read interface calls the layer's two raw reads.
 - Reason: §2.6, §7.5; D-298, D-300, D-301; §0.2 D8.
+
+## D-316 — The decision queue reads parks from the journal, journals itself in its own record, and is cleared only from the console (autopilot rulings, restrictive; Slice 2 Increment 2)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/queue.ts` (`DecisionQueue`, `queueRecordId`), `packages/enforcement/src/journal-read.ts` (`queueSources`, `queueRecord`), `packages/mediated/src/hook-serve.ts`, `packages/mediated/src/console-service.ts`, `packages/mediated/src/console-cli.ts`, `packages/mediated/src/session.ts` (`claudeCodeSideEffects`)
+- **Where parks come from:** the queue reads every park from the journal (§12 "A park enqueues"): any record's `park` entry enqueues once, so no mode's code needs to know of the queue, and nothing but a park can enqueue. A park whose task had already ended when the queue first saw it is recorded as seen and not enqueued *(as first written, "or been resumed" too; corrected by D-318: a resumed task's park is enqueued)*. The reading lives beside the read interface (`journal-read.ts`), the one file that reads records raw (Increment 1's test).
+- **What each item is:**
+  - A park in a hook or gateway record is **informational** (D-306). Every other park has a decision pending, an own-loop record's among them (its admission names no mode; corrected in the code by D-317).
+  - An item is **irreversible** when its call's side effect is `irreversible`, **or when JUNO cannot tell** (no capability named, or one whose effect depends on its program, such as `shell.run`). Restrictive: such an item is never batched.
+  - The side effect comes from the park's own `capability` field, else from the record's last capability call before it.
+  - **Budget at risk** (§12's second key) is the record's calls counted against its call budget, as a share of it.
+- **When an item leaves (D-311):**
+  - **decided at the console** (`clear`, below) *(as first built, a later `resume` entry also counted as a decision; removed by D-317, so D-311's list is exact)*;
+  - its task or session **ended** (an end, a stop for good, or a closed state);
+  - its **TTL expired** (admission time plus the task's `ttl`).
+  - Nothing else removes it.
+- **`queue.clear` (§12 Authority):**
+  - Only an open surface of kind `console` may clear. The console service opens such a surface only for a connection that proved the runner's own uid (D-277, D-300). The phone, a closed surface or none is refused, and the refusal is journalled.
+  - A cleared item leaves the queue and its task stays as it is. Nothing resumes, fails or widens: deciding *what* happens to a parked task is Increment 3's.
+- **The budget and the digest:**
+  - The budget counts every message sent in the 24 hours before now (D-297). The digest's first piece uses the reserved slot; every other message uses the `budget - 1` others (D-280).
+  - The digest's moment is acted on once a local day, at or after the configured time (default 18:00; the service host's time zone), and sends nothing when the queue is empty (D-302). Further pieces go out only while the budget has room (D-295).
+- **Its own record:**
+  - Every item, removal, presentation, digest moment and clearance is journalled before it takes effect, in `juno.queue.<hash>`. The name comes from the journal's folder and its recovery epoch, so it is never shared across journals or across a manual recovery (D-202, D-206).
+  - A restarted service rebuilds the queue, and the messages already sent, from that record, so the budget holds across a restart.
+  - A queue that has never seen a park writes nothing, so an idle service adds no record to its journal.
+- **What reaches the operator in Increment 2:** the queue's presentations are journalled and shown by the console's `queue` view. No message leaves the machine until Increment 5 gives the queue the phone as its notifier. `juno hook serve` runs the queue at start and every minute.
+- Reason: §12, §6.4, §4.3; D-277, D-280, D-281, D-295, D-297, D-302, D-306, D-308, D-309, D-311; §0.2 D8.
+
+## D-317 — Review round 1 of PR #77: the digest waits for its 24 hours rather than dropping the day; only hook and gateway parks are informational; a resume decides nothing; the budget is a flag; which services run a queue (autopilot rulings, restrictive)
+- Date: 2026-11-30
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/queue.ts`, `packages/mediated/src/hook-serve.ts`; D-316
+- **A day's digest was dropped (finding 5a, verified):**
+  - The day's digest moment was marked used before the 24-hour check. So a digest due less than 24 hours after the last one (the last sent late, or a restart shifting the tick within the minute) dropped the whole day, against D-280's "always sent if the queue is not empty".
+  - Now the moment waits, within its day, until no digest was sent in the 24 hours before now, then sends.
+  - So D-280 (always sent) and D-302 (at most once in any 24 hours) both hold: the digest is late by at most the overlap, and never dropped while its day lasts.
+- **Informational (finding 5b, verified):** the code made every park of a record with no recorded mode informational. The real runner's admission names no mode, so an own-loop irreversible park would never have been presented on its own. Now only a `hook` or `gateway` record's park is informational, as D-316 says; every other park has a decision pending. The tests use the record shape the runner writes.
+- **A resume (note 5d):** removed as an exit. An item leaves only as D-311 (an operator ruling) lists: decided at the console, its task or session ended, or its TTL.
+- **The budget (note 5e):** `juno hook serve --interruption-budget <n>` (a whole number from 1 to 99; default 5) sets it, as §12 says it is configurable. The service file is unchanged (D-314); the default holds there.
+- **Which services run a queue (finding 5c), recorded:** in Increment 2 only `juno hook serve` runs one, over its own journal (the hook sessions, and any record in that journal). The gateway's and the own loop's services each keep their own journal and run no queue yet, so their parks reach no queue in this increment. Increment 3, which gives the console decisions over own-loop parks, and Increment 9's acceptance (own-loop tasks and a hook session together) must give the runner's service its queue; until then STATE.md says so.
+- **§6.4 (finding 1):** the test now asserts both halves. Past its TTL a parked session is failed by the shared layer: it is `expired()`, so no call of it may start, and the mode journals `state: failed, ttl_expired` on its next call (existing behaviour). Its queue item is removed at the TTL, journalled.
+- Reason: §12, §6.4; D-280, D-302, D-306, D-311, D-316; §0.2 D8.
+
+## D-318 — An item whose record stops verifying stays in the queue, said once; a resumed task's park is enqueued (autopilot rulings, restrictive, from review round 2 of PR #77)
+- Date: 2026-12-01
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/journal-read.ts` (`queueSources`, `QueueSource.verifies`), `packages/enforcement/src/queue.ts` (`tick`), `packages/enforcement/src/replay.ts` (`ENTRY_PLACEMENT`); D-316
+- **The finding, verified:** `queueSources` skipped a record that does not verify, and `tick` then took its item for one whose task had ended: it removed the item and journalled `task_or_session_ended`. That is a fourth way out of the queue, against D-311 (an operator ruling), and it journals something untrue (§3.4.5), failing open (§0.2 D8).
+- **The ruling:** a record that does not verify is reported as such, and nothing of it is read or decided from it. Its items **stay in the queue**, and the queue journals `queue_record_unverified` once per item, so the journal says why it stays. No new park is read from such a record. An item still leaves only as D-311 says.
+- **D-316's text, corrected:** a park is skipped only when its task had already ended when the queue first saw it; a resumed task's park is enqueued, as the code and its test do since D-317. The dead `resumes` field is removed.
+- **Test:** a parked task's record broken under the queue (a line appended to its entries) keeps its item through further ticks, with one `queue_record_unverified` note and no `queue_removed`.
+- Reason: D-311, D-316, D-317; §3.4.5; §0.2 D8.
+
+## D-319 — A park takes its effect only from its own call; a park of a record never admitted, or admitted with no TTL, is not enqueued; a "24 hours" window is half-open (autopilot rulings, restrictive, from review round 3 of PR #77)
+- Date: 2026-12-01
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/journal-read.ts` (`queueSources`), `packages/enforcement/src/queue.ts` (`#enqueue`, `#used`); D-316
+- **A park borrowed another call's effect (finding 5a, verified through the real hook service):** a park that named no capability took the effect of the record's last earlier capability call. A hook session's parked shell command (an `integrity_floor` park naming no capability and writing no call of its own) after an allowed `Read` became a reversible item, listed by id rather than only counted (against D-308 and D-316's own "when JUNO cannot tell").
+  - **Now:** a park's effect comes only from its own `capability`, or from the capability call its `call_seq` names (the own loop and the gateway record it). A park that identifies no call has an effect JUNO cannot tell, so its item is irreversible. D-316's "else from the record's last capability call before it" is replaced by this.
+- **An item with no TTL (finding 5b, verified):** a refused admission's record can hold a park (an injected command refused before admission). Its item had no TTL and no session to end, so it waited for ever and caused a digest every day, against §6.4 ("Parked tasks do not accumulate indefinitely").
+  - **Now:** a park is enqueued only from a record that was admitted with a readable TTL. A park of a record never admitted, or admitted with no TTL, is seen and journalled (`queue_skipped`, with why: `never_admitted`, `no_ttl`), and not enqueued. It stays in the journal and in the console's park view (D-298). So every item has a TTL and leaves by it at the latest.
+- **"24 hours" (note):** the budget's and the digest's window is half-open, the 24 hours *before now and up to now*, (t − 24 h, t]. A message exactly 24 hours old no longer counts. So a digest sent late keeps its later time each day rather than drifting later, and no window of 24 hours holds more than the budget (D-297, D-302). The tests count the same way.
+- Reason: §6.4, §12; D-297, D-302, D-308, D-316; §0.2 D8.
+
+## D-320 — An item's TTL applies first, whatever its record says; a held-back digest goes even past midnight, for moments since the queue began (autopilot rulings, restrictive, from review round 4 of PR #77)
+- Date: 2026-12-01
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/queue.ts` (`tick`, `#digest`, `#origin`); `packages/enforcement/test/queue.test.ts`; D-317, D-318, D-319
+- **An item whose record stopped verifying never reached its TTL (finding 5, verified):** D-318's check for a record that does not verify came before the TTL check, so such an item stayed for ever and caused a digest every day, against §6.4 and D-311.
+  - **Now:** an item's TTL is its own, kept in the queue's own record, so it applies first, whatever its task's record says or fails to say. No item outlives its TTL. (A new mechanism within round 3's class "an item waits for ever", D-319, so not a STOP.)
+- **The test meant to prove an informational item never escalates stopped before the escalation window (finding 1, verified):** a new test ticks a hook item inside its last 10% while it is still queued, and asserts nothing is sent.
+- **A digest held back past midnight (note, now built):** D-317 let a day's digest be lost if the 24-hour wait ran past local midnight.
+  - **Now:** the queue acts on the most recent digest moment at or before now (today's if it has come, else yesterday's), once. So a held-back digest goes as soon as the 24 hours allow, even after midnight, for its own day.
+  - Only a moment since the queue began watching is due (its own record's first entry, else its first step), so a new queue never sends for a moment before it existed.
+- **Not built (minor note):** a positive test that a park takes its effect from the call its `call_seq` names. The journal's capability calls are written only by the enforcement boundary, which the queue's tests do not drive; the negative case (a park naming no call is irreversible) is tested through the real hook service.
+- Reason: §6.4, §12; D-280, D-302, D-311, D-317, D-318, D-319.
+
+## D-321 — STOP: Increment 2's PR used its five review rounds (D-275, D-307)
+- Date: 2026-12-01
+- Status: STOP; for the director
+- Applies to: PR #77 (draft, not merged); STATE.md
+- **Why:** round 5 (head ed556c3) found all six checks PASS, but CI's `verify` job red. The test "holds the budget in every rolling 24 hours" (D-297) times out at vitest's 5 s limit, because every tick of the queue re-verifies and re-reads every record of the journal (`queueSources`). The test was already red on 7af6193. Locally `make verify` is GREEN on ed556c3 (1,677 unit, 160 container).
+- **The real cost:** `juno hook serve` runs the tick every minute on the service's own thread, so as the journal grows each tick blocks hook calls for longer. A call that waits past the hook client's 10 s is denied (D-139): it fails safe, but needlessly.
+- **The fix, not built (it needs a review round):** each tick re-reads only a record whose head has moved since the last tick, keeping what it read before. A test would show that a tick's cost does not grow with records already read. The test's time limit stays as it is.
+- Reason: D-275, D-307; CLAUDE.md §7 STOP rules.
+
+## D-322 — The decision queue reads only what was appended since its last step (operator ruling on D-321, built)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- Applies to:
+  - `packages/journal/src/chain.ts` (`verifyAppended`, `ChainTail`; `verifyChain` shares its line checks);
+  - `packages/journal/src/read.ts` (`readAppended`);
+  - `packages/enforcement/src/session-layer.ts` (`observeAppends`);
+  - `packages/enforcement/src/journal-read.ts` (`QueueFeed`, replacing `queueSources`);
+  - `packages/enforcement/src/queue.ts`.
+- **The ruling, as given:** each queue step reads only the journal entries appended since its last step. It keeps the position it reached; on a restart it rebuilds once from the verified journal, as the service already does. Its cost must not grow with the journal's length. A test runs a step on a small and on a large journal (at least 100 times more entries) and shows the same work per new entry. The 3-day simulation keeps its 5-second limit. No test's time limit may be raised.
+- **How it is built:**
+  - **Position.** The queue's feed keeps, per task record, its byte position and the chain's tail (the last seq and hash it read).
+  - **Reading.** Each read takes only the bytes after that position, at most 256 KiB at a time. Every new line is checked against the tail by the same rules as `verifyChain`: canonical form, a valid entry of this record, the next seq, linked to the entry before. Its payload is then read.
+  - **Which records.**
+    - A record is read when the session layer says it grew: `observeAppends` notes the id after each append, nothing more.
+    - A record is also read when the queue holds an item of it, so a record changed under the service is still noticed (D-318).
+    - No step looks at any other record.
+  - **Facts and rebuild.** The queue keeps each record's facts (admission, mode, TTL, end, calls) up to date from the new entries alone, using the replay's end rule (`sessionEnd`). At its first step it reads every record from the start, once: the rebuild.
+  - **Broken records.** A record cut short, or one whose new lines do not verify, is marked and never read again (D-318).
+- **Tests:**
+  - On a journal of 30 entries and one of 3,000: after the same 3 new entries (a new parked record and one entry in an old record), a step reads exactly 3 entries from 2 records on both.
+  - A restarted queue reads the journal once, then only the 1 new entry.
+  - The 3-day simulation runs well under its 5-second limit, which is unchanged.
+  - Both journals are built on the host's memory file system (`/dev/shm`) when it has one, so the larger is built within the test's limit; the reading is the same on any file system.
+- Reason: the operator's ruling of 2026-12-02 on D-321.
+
+## D-323 — The decision queue never sits on the hook service's request path (operator ruling on D-321, built)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/enforcement/src/queue.ts` (`step`, `run`), `packages/mediated/src/hook-serve.ts`; `packages/mediated/test/queue-beside-hook.test.ts` (new)
+- **The ruling, as given:**
+  - Queue steps, digests and notifications run so that no Claude Code call ever waits for them: no shared lock held across a queue step, nothing queued ahead of a hook request.
+  - Test it: while a queue step runs on a large journal, the hook service still answers calls within its normal time, measured against the same calls with no queue step running.
+  - If a queue step fails or stalls, the hook service keeps answering, and the failure is journalled.
+- **How it is built:**
+  - **Slices.** `juno hook serve` runs the queue with `run`: every minute, one step at a time, never ahead of a hook request. A step reads in slices of at most 50 entries and yields between slices, so a hook request waits behind at most one slice; it awaits each notification, so a slow notifier delays only the step.
+  - **No shared lock.** The queue holds no lock and shares no queue with the hook service.
+  - **Failures and stalls.** A step that fails is journalled (`queue_step_failed`). One still running after its limit (60 s) is journalled once (`queue_step_stalled`), and no other step starts while it runs. The service's stop waits for a running step at most that long.
+- **Tests, through the real hook service on its socket:**
+  - **Latency.** While a step reads a journal of 4,000 entries, calls are answered with a median of at most 3 times the baseline median plus 25 ms, and a worst case of at most the baseline's worst plus 250 ms. The baseline is the same calls with no step running. At least 3 calls are answered during the step.
+  - **The test catches the problem:** with the slices' yields removed, it fails.
+  - **Stall.** A step whose notifier never answers: calls are still answered in their normal time, the stall is journalled once, and no second step starts.
+  - **Failure.** A step whose notifier fails: calls are answered, and the failure is journalled.
+- Reason: the operator's ruling of 2026-12-02 on D-321.
+
+## D-324 — Review rounds 6 to 8 on PR #77 are authorised; then the gate and Increment 3 onward (operator ruling on D-321)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling)
+- **The ruling:** rounds 6 to 8 on PR #77. On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 3 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits. Lifts D-321's STOP.
+- Reason: the operator's ruling of 2026-12-02.

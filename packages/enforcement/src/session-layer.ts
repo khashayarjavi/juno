@@ -292,6 +292,8 @@ export class SessionLayer {
   readonly #exhausted = new Set<string>();
   /** What this start recovered, if anything (D-207). */
   #recovery: RecoveredTruncation | null = null;
+  /** Told the id of each record this layer appends to (D-322). */
+  readonly #appendListeners = new Set<(taskId: string) => void>();
   /** The journal folder as it was opened, once, from a directory handle (D-213). */
   readonly #handle: JournalHandle;
 
@@ -676,6 +678,15 @@ export class SessionLayer {
     return this.#read(id, verdict);
   }
 
+  /**
+   * D-322: `listener` is told the id of every record this layer appends to, after the append, so a reader can read only
+   * what grew. It must only note the id (it runs on the writer's path); one that throws never fails a write.
+   */
+  observeAppends(listener: (taskId: string) => void): () => void {
+    this.#appendListeners.add(listener);
+    return () => this.#appendListeners.delete(listener);
+  }
+
   /** This journal's own record's id (D-202). */
   get journalRecord(): string {
     return this.#indexId;
@@ -879,6 +890,15 @@ export class SessionLayer {
     const draft: EntryDraft = { kind, actor: options.actor, provider: options.provider ?? null, data_class: dataClass, cost: options.cost ?? NO_COST };
     const seq = this.#journal.append(taskId, draft, encoder.encode(canonicalJson(payload))).seq;
     this.#written.set(taskId, dataClass);
+    // D-322: who wants to know which records grew is told, after the write; a listener only notes the id, and one that
+    // throws never fails a write.
+    for (const listener of this.#appendListeners) {
+      try {
+        listener(taskId);
+      } catch {
+        // A listener's failure is its own.
+      }
+    }
     return seq;
   }
 

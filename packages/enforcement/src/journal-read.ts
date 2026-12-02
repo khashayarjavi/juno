@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import {
   type DataClass,
   type ParkReason,
+  type TrajectoryEntry,
   type Surface,
   type SurfaceKind,
   PARK_REASONS,
@@ -11,6 +12,7 @@ import {
   initialFloor,
   join,
 } from "../../contracts/src/index.js";
+import { readAppended, readPayload, verifyAppended, type ChainTail } from "../../journal/src/index.js";
 import { replaySession } from "./replay.js";
 import { SessionLayer } from "./session-layer.js";
 
@@ -293,4 +295,101 @@ export class JournalRead {
       entries: shown.map(({ entry, payload }) => ({ seq: entry.seq, kind: entry.kind, actor: entry.actor, provider: entry.provider, data_class: entry.data_class, timestamp: entry.timestamp, payload })),
     };
   }
+}
+
+/** One entry the decision queue's feed read, verified, with its payload (D-322). */
+export type FeedEntry = { readonly record: string; readonly entry: TrajectoryEntry; readonly payload: unknown };
+
+/** What one read of the feed did: the work counted per entry (D-322's test reads it). */
+export type FeedStats = { readonly entries: number; readonly records: number };
+
+type Position = { offset: number; tail: ChainTail; broken: boolean };
+
+/**
+ * The decision queue's view of the journal (Slice 2 Increment 2; D-322): it keeps its place in every task record and
+ * reads only what was appended since, each new entry checked against the chain where it left off, so a step's work
+ * grows with what is new, never with the journal's length. A record is read when the layer says it grew, or when the
+ * queue holds an item of it (so a record changed under the service is noticed, D-318). At its first read it reads every
+ * record from the start, once: the rebuild from the verified journal. A record found cut short or broken is reported,
+ * and nothing more is read from it (D-318). Like the read interface, no capability reaches it (§3.4.1).
+ */
+export class QueueFeed {
+  readonly #layer: SessionLayer;
+  readonly #positions = new Map<string, Position>();
+  readonly #dirty = new Set<string>();
+  #stats: FeedStats = { entries: 0, records: 0 };
+
+  constructor(layer: SessionLayer) {
+    if (!SessionLayer.genuine(layer)) throw new SurfaceError("the decision queue reads only a session layer the shared start-up check opened (D-194)");
+    this.#layer = layer;
+    layer.observeAppends((record) => {
+      if (!record.startsWith("juno.")) this.#dirty.add(record);
+    });
+    // The rebuild, once: every task record is read from its start at the first reads.
+    for (const record of layer.journalRecords()) if (!record.startsWith("juno.")) this.#dirty.add(record);
+  }
+
+  /** The work of the last `read` (D-322). */
+  get stats(): FeedStats {
+    return this.#stats;
+  }
+
+  /**
+   * Reads at most `maxEntries` new entries, from records that grew and from `watched` (records the queue holds items
+   * of). Answers them in order per record, the records found broken, and whether more is waiting.
+   */
+  read(maxEntries: number, watched: Iterable<string>): { readonly entries: readonly FeedEntry[]; readonly broken: readonly string[]; readonly more: boolean } {
+    for (const record of watched) if (!this.#positions.get(record)?.broken) this.#dirty.add(record);
+    const entries: FeedEntry[] = [];
+    const broken: string[] = [];
+    let records = 0;
+    for (const record of [...this.#dirty]) {
+      if (entries.length >= maxEntries) break;
+      const position = this.#positions.get(record) ?? { offset: 0, tail: null, broken: false };
+      this.#positions.set(record, position);
+      if (position.broken) {
+        this.#dirty.delete(record);
+        continue;
+      }
+      records += 1;
+      const appended = readAppended(this.#layer.root, record, position.offset);
+      if (appended.shrunk) {
+        position.broken = true;
+        broken.push(record);
+        this.#dirty.delete(record);
+        continue;
+      }
+      const lines = appended.text === "" ? [] : appended.text.slice(0, -1).split("\n");
+      const take = lines.slice(0, maxEntries - entries.length);
+      const text = take.length === 0 ? "" : `${take.join("\n")}\n`;
+      const checked = verifyAppended(record, text, position.tail);
+      if (!checked.ok) {
+        position.broken = true;
+        broken.push(record);
+        this.#dirty.delete(record);
+        continue;
+      }
+      position.offset += Buffer.byteLength(text, "utf8");
+      position.tail = checked.tail;
+      for (const entry of checked.entries) {
+        const blob = readPayload(this.#layer.root, entry.payload_ref);
+        let payload: unknown;
+        try {
+          payload = blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as unknown) : undefined;
+        } catch {
+          payload = undefined;
+        }
+        entries.push({ record, entry, payload });
+      }
+      if (take.length === lines.length && !appended.more) this.#dirty.delete(record);
+    }
+    this.#stats = { entries: entries.length, records };
+    return { entries, broken, more: this.#dirty.size > 0 && entries.length >= maxEntries };
+  }
+}
+
+/** The decision queue's own record, verified, with payloads; empty when it holds nothing yet (D-316). */
+export function queueRecord(layer: SessionLayer, id: string): readonly { readonly payload: unknown; readonly at: number }[] {
+  if (!SessionLayer.genuine(layer)) throw new SurfaceError("the decision queue reads only a session layer the shared start-up check opened (D-194)");
+  return (layer.verifiedRecord(id) ?? []).map(({ entry, payload }) => ({ payload, at: Date.parse(entry.timestamp) }));
 }

@@ -25,6 +25,8 @@ const HELP = [
   "  tasks                         every task record (changes nothing)",
   "  parks                         every park and its reason (changes nothing)",
   "  show <record> [from] [count]  entries of one record with their payloads (lowers the floor to what it shows)",
+  "  queue                         the decision queue and the last messages it sent (changes nothing)",
+  "  clear <item> [<item> ...]     decide queue items: they leave the queue; their tasks stay as they are",
   "  help                          this list",
   "  quit                          close this surface and leave",
 ].join("\n");
@@ -78,6 +80,15 @@ export function renderAnswer(answer: Record<string, unknown>): string {
       lines.push(`    payload: ${shown(entry["payload"])}`);
     }
   }
+  if (Array.isArray(answer["queue"])) {
+    const items = answer["queue"] as Record<string, unknown>[];
+    lines.push(`${String(items.length)} queue item(s), in §12's order`);
+    for (const item of items) lines.push(`  ${displayLine(String(item["id"]))}  ${item["reason"] === null ? "(a reason JUNO does not recognise)" : String(item["reason"])}  ${item["informational"] === true ? "informational (the call was denied; its remedy is a grant)" : "decision pending"}${item["irreversible"] === true ? "  irreversible" : ""}`);
+    const sent = (answer["presentations"] ?? []) as Record<string, unknown>[];
+    lines.push(`${String(sent.length)} recent message(s) sent`);
+    for (const presentation of sent) lines.push(`  ${new Date(Number(presentation["at"])).toISOString()}  ${String(presentation["kind"])}  ${String((presentation["items"] as unknown[]).length)} listed${presentation["irreversible_count"] === undefined ? "" : `, ${String(presentation["irreversible_count"])} irreversible counted, ${String(presentation["waiting"])} waiting`}`);
+  }
+  if (Array.isArray(answer["cleared"])) lines.push(`cleared ${String((answer["cleared"] as unknown[]).length)} item(s): ${(answer["cleared"] as unknown[]).map((id) => displayLine(String(id))).join(", ")}`);
   if (answer["closed"] === true) lines.push("this surface is closed");
   return `${lines.join("\n")}\n`;
 }
@@ -89,7 +100,8 @@ export function parseCommand(line: string): { readonly request: Record<string, u
   if (command === undefined) return { local: "empty" };
   if (command === "help") return { local: "help" };
   if (command === "quit" || command === "exit") return { local: "quit" };
-  if ((command === "tasks" || command === "parks") && rest.length === 0) return { request: { view: command } };
+  if ((command === "tasks" || command === "parks" || command === "queue") && rest.length === 0) return { request: { view: command } };
+  if (command === "clear" && rest.length >= 1 && rest.length <= 100) return { request: { clear: rest } };
   if (command === "show" && rest.length >= 1 && rest.length <= 3) {
     const [record, from, count] = rest;
     const number = (text: string | undefined): number | undefined | null => (text === undefined ? undefined : /^\d{1,9}$/.test(text) ? Number(text) : null);
