@@ -49,7 +49,9 @@
   - any Claude Code or gateway park (the call was already denied).
 - **At 3 overrides of one check in 7 days**, JUNO journals a policy review. If you leave it for two weeks, it reaches you on its own, within the day's budget. `review <check>` at the console addresses it.
 
-- **Left, in order:** `make verify`; the PR; review; the gate; then Increment 4.
+- **PR [khashayarjavi/juno#78](https://github.com/khashayarjavi/juno/pull/78)** (draft).
+- **Review round 1** (ee39450): DO NOT MERGE. An Override given for one parked task could reach another task parked at the same entry on the same call. Fixed: an Override names its task, and its risk statement names the task too. Also: the waiver now clears only the exact violations the park recorded; a waiver never outlives its resume; reviews come after decisions and are shown at the console; the missing tests were added (D-329).
+- **Left, in order:** `make verify` on the new head; review round 2; the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

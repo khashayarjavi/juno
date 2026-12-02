@@ -86,7 +86,7 @@ export type PresentationEntry = { readonly entry: { readonly seq: number; readon
  * capability's declared side effect (null when unknown, shown as irreversible: JUNO cannot tell). Nothing in it is a
  * summary or an argument for approving (§11.2); every value the model wrote is carried as data.
  */
-export function presentPark(entries: readonly PresentationEntry[], parkSeq: number, mode: "hook" | "gateway" | "own_loop" | null, sideEffect: (capability: string) => string | null, hash: (text: string) => string): ParkPresentation {
+export function presentPark(record: string, entries: readonly PresentationEntry[], parkSeq: number, mode: "hook" | "gateway" | "own_loop" | null, sideEffect: (capability: string) => string | null, hash: (text: string) => string): ParkPresentation {
   const at = entries.find(({ entry }) => entry.seq === parkSeq && entry.kind === "park");
   const park = at?.payload;
   const reason = typeof field(park, "reason") === "string" ? (field(park, "reason") as string) : null;
@@ -125,12 +125,12 @@ export function presentPark(entries: readonly PresentationEntry[], parkSeq: numb
   const mark = effect === null ? "[NO CALL NAMED]" : effect.irreversible ? "[IRREVERSIBLE]" : `[${effect.side_effect.toUpperCase()}]`;
   const callText = effect === null ? "the task to resume past this park" : `${effect.capability} to run once (call entry ${String(effect.call_seq)}), with ${effect.arguments.map((a) => `${a.argument} = ${JSON.stringify(a.value)}`).join(", ") || "no arguments"}`;
   const risk_statement = [
-    `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of ${entries[0] === undefined ? "the task" : "this task"}) lets ${callText}.`,
+    `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of task ${JSON.stringify(record)}) lets ${callText}.`,
     effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`,
     "The check stays in force for every other call; this Override clears it once, for this call only.",
   ].filter((line) => line !== "").join(" ");
   return {
-    record: entries[0] === undefined ? "" : String((entries[0].entry as { task_id?: unknown }).task_id ?? ""),
+    record,
     park_seq: parkSeq,
     reason,
     offer,

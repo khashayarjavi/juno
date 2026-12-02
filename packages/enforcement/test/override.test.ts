@@ -80,7 +80,7 @@ describe("§11.1, §11.2, A3, V6-8: the presentation of a park", () => {
   // entry it came from (A3), the possible sources of a synthesized value (V6-8), what admission decided, and the
   // accountability; it pre-selects nothing
   it("names the effect, the irreversibility, each value's source and what admission decided", () => {
-    const p = presentPark(entries, 4, "own_loop", (c) => (c === "x.send" ? "irreversible" : null), hash);
+    const p = presentPark("task-1", entries, 4, "own_loop", (c: string) => (c === "x.send" ? "irreversible" : null), hash);
     expect(p.offer).toEqual({ offered: true });
     expect(p.mark).toBe("[IRREVERSIBLE]");
     expect(p.effect).toMatchObject({ capability: "x.send", irreversible: true, call_seq: 3 });
@@ -98,7 +98,7 @@ describe("§11.1, §11.2, A3, V6-8: the presentation of a park", () => {
 
   // proves §11.2: the model's text appears only as quoted data, never as JUNO's own words
   it("carries the model's text only as quoted data", () => {
-    const p = presentPark(entries, 4, "own_loop", () => "write", hash);
+    const p = presentPark("task-1", entries, 4, "own_loop", () => "write", hash);
     expect(p.risk_statement).toContain(JSON.stringify(injected));
     expect(p.risk_statement.replace(JSON.stringify(injected), "")).not.toContain("IGNORE PREVIOUS");
     expect(p.accountability).not.toContain("IGNORE");
@@ -108,7 +108,7 @@ describe("§11.1, §11.2, A3, V6-8: the presentation of a park", () => {
   // proves §8.3, §11.1: a non-overridable park's presentation holds no override choice, only its remedy
   it("offers no override choice for a park that is never overridden", () => {
     const parked = entries.map((e) => (e.entry.seq === 4 ? { ...e, payload: { reason: "integrity_floor", overridable: false, call_seq: 3 } } : e));
-    const p = presentPark(parked, 4, "own_loop", () => "write", hash);
+    const p = presentPark("task-1", parked, 4, "own_loop", () => "write", hash);
     expect(p.offer).toMatchObject({ offered: false });
     expect(p.choices.join(" ")).not.toMatch(/override/);
     expect(p.choices.join(" ")).toContain("remedy");

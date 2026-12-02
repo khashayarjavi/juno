@@ -560,6 +560,26 @@ describe("§8.4, D-282, D-327: the override rate has a response", () => {
     expect(q.reviews()).toEqual([]);
   });
 
+  // proves §8.4, D-280, D-297: a review due while the day's budget is spent waits, visible in the queue's reviews, and is
+  // presented once a message's room frees, counted like any message
+  it("holds a due review while the budget is spent, then presents it within the budget", () => {
+    const start = now;
+    admit("task-a", "own_loop");
+    for (const hour of [0, 1, 2]) override("task-a", "routing_unavailable", start + hour * HOUR, "x");
+    const q = queue({ budget: 2 });
+    q.tick(now);
+    // The one normal message of the day goes to an irreversible item, just before the review falls due.
+    now = start + 14 * DAY + 2 * HOUR;
+    park(admit("task-x", "own_loop"), "x.send");
+    q.tick(now);
+    expect(sent.filter((p) => p.slot === "normal").map((p) => p.kind)).toEqual(["individual"]);
+    expect(q.reviews()).toEqual([expect.objectContaining({ check: "routing_unavailable", addressed: false })]);
+    now += DAY;
+    q.tick(now);
+    expect(sent.filter((p) => p.slot === "normal").map((p) => p.kind)).toEqual(["individual", "policy_review"]);
+    expect(maxInAnyDay(sent.filter((p) => p.slot === "normal"))).toBeLessThanOrEqual(1);
+  });
+
   // proves §8.4, D-280: a review left unaddressed two windows is presented on its own, within the budget; one addressed
   // at the console is not; addressing it from the phone is refused
   it("presents an unaddressed review after two windows, and none once the console addressed it", () => {

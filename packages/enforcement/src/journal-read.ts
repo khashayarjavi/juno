@@ -279,14 +279,14 @@ export class JournalRead {
     if (entries === null) throw new SurfaceError("the journal holds no record of that id that verifies now, so nothing of it is shown");
     const replay = replaySession(entries);
     const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as "hook" | "gateway" | "own_loop") : replay.admission.kind === "admitted" ? "own_loop" : null;
-    const presentation = presentPark(entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
+    const presentation = presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
     const shownSeqs = new Set([parkSeq, ...(presentation.effect === null ? [] : [presentation.effect.call_seq])]);
     const shown = entries.filter(({ entry, payload }) => shownSeqs.has(entry.seq) || (entry.kind === "note" && field(payload, "type") === "admission"));
     if (shown.length === 0) throw new SurfaceError("no park at that entry");
     const ownLoop = mode === "own_loop" && replay.mode !== "hook" && replay.mode !== "gateway";
     const [first, ...rest] = shown.map(({ entry }): DataClass => (ownLoop ? entry.data_class : { sensitivity: entry.data_class.sensitivity, integrity: "untrusted" }));
     const surface = this.#surfaces.read(surfaceId, join([first as DataClass, ...rest]), { record, presented_park: parkSeq });
-    return { surface, presentation: { ...presentation, record } };
+    return { surface, presentation };
   }
 
   /**

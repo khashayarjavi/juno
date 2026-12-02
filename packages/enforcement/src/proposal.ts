@@ -93,7 +93,16 @@ export type TaskContext = {
    * (an operator-integrity one) or `sensitivity_ceiling`, only for a call that matches, and every other check still
    * applies; the caller drops it after the next call, whatever that call is (one check, once).
    */
-  readonly waiver?: { readonly reason: "scope_violation" | "sensitivity_ceiling"; readonly capability: string; readonly digest: string; readonly override: string };
+  readonly waiver?: {
+    readonly reason: "scope_violation" | "sensitivity_ceiling";
+    readonly capability: string;
+    readonly digest: string;
+    readonly override: string;
+    /** D-329: a scope waiver clears only these violations (argument and resolved path, as the park recorded them). */
+    readonly outside?: readonly string[];
+    /** D-329: a sensitivity waiver clears only an aggregate no higher than the one the park recorded. */
+    readonly aggregate?: "public" | "internal" | "confidential" | "secret";
+  };
   /**
    * Mediated modes only (§4.3 V6-7, D-150): the class of what the call would read, and the session provider's declared
    * clearance. Judged at step 5, after integrity, scope and effects, so a park that cannot be overridden always wins.

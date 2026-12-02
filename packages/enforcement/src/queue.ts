@@ -468,13 +468,18 @@ export class DecisionQueue {
   }
 
   #individual(now: number, due: Presentation[]): void {
-    // §8.4: a review unaddressed for two windows is presented on its own, within the budget (D-280, D-327).
+    this.#decisions(now, due);
+    // §8.4: a review unaddressed for two windows is presented on its own, within the budget, after every item with a
+    // decision pending (D-280, D-327, D-329).
     for (const [index, review] of this.#reviews.entries()) {
       if (this.#reviewAddressed.has(index) || this.#reviewPresented.has(index) || now < review.at + 2 * POLICY_REVIEW.windowMs) continue;
       if (!this.#normalRoom(now)) break;
       this.#reviewPresented.add(index);
       this.#send({ kind: "policy_review", slot: "normal", at: now, items: [], review: review.check }, due);
     }
+  }
+
+  #decisions(now: number, due: Presentation[]): void {
     for (const item of this.items()) {
       if (item.informational) continue;
       const escalate = item.ttl_end !== null && item.ttl_ms !== null && now >= item.ttl_end - QUEUE_DEFAULTS.escalateShare * item.ttl_ms && !this.#escalated.has(item.id);

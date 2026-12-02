@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { contentAddress } from "../../journal/src/index.js";
 import { Surfaces, presentPark } from "../../enforcement/src/index.js";
 import type { Runner } from "../src/runner.js";
-import { type Harness, PROJECT_SOURCE, grant, harness, request, shellRun, turn } from "./helpers.js";
+import { WORKLOAD_EXECFILE } from "../../registry/src/index.js";
+import { type Harness, PROJECT_SOURCE, grant, harness, request, shellRun, standInAdapter, turn } from "./helpers.js";
 
 /**
  * Slice 2 Increment 3: Override in JUNO's own loop (spec §8.1, §8.2, §8.3; D-277, D-326). A decision arrives only from
@@ -33,7 +34,7 @@ const admitted = (runner: Runner): void => {
 const parkSeq = (): number => h.entries().filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
 /** The presentation the console shows for the task's park, built from the journal as the console builds it. */
 const presented = () =>
-  presentPark(h.entries().map((entry) => ({ entry, payload: h.payload(entry) })), parkSeq(), "own_loop", (c) => (c === "shell.run" ? "read" : null), (text) => contentAddress(new TextEncoder().encode(text)));
+  presentPark("task-1", h.entries().map((entry) => ({ entry, payload: h.payload(entry) })), parkSeq(), "own_loop", (c: string) => (c === "shell.run" ? "read" : null), (text) => contentAddress(new TextEncoder().encode(text)));
 const overrides = () => h.entries().filter((entry) => entry.kind === "override").map(h.payload);
 const refusals = () => h.entries().filter((entry) => entry.kind === "note").map(h.payload).filter((p) => p["type"] === "override_refused");
 const results = (): number => h.entries().filter((entry) => entry.kind === "capability_result").length;
@@ -47,7 +48,7 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = presented();
     expect(shown.offer).toEqual({ offered: true });
-    const outcome = await runner.override(surfaces, consoleId, { park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "notes.txt is mine; reading it once is expected" });
+    const outcome = await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "notes.txt is mine; reading it once is expected" });
     expect(outcome.state).toBe("complete_unverified");
     expect(results()).toBe(1);
     expect(overrides()).toEqual([expect.objectContaining({ overridden_check: "scope_violation", justification: "notes.txt is mine; reading it once is expected", risk_disclosed: shown.risk_statement, surface: consoleId, target: { kind: "park", record: "task-1", park_seq: expect.any(Number) } })]);
@@ -58,7 +59,7 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
     admitted(runner);
     await runner.run("task-1");
-    const outcome = await runner.override(surfaces, consoleId, { park_seq: parkSeq(), risk_hash: presented().risk_hash, justification: "once" });
+    const outcome = await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: presented().risk_hash, justification: "once" });
     expect(outcome).toMatchObject({ state: "parked", reason: "scope_violation" });
     expect(results()).toBe(1);
   });
@@ -68,7 +69,7 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])])]);
     admitted(runner);
     await runner.run("task-1");
-    for (const justification of ["", "   "]) await expect(runner.override(surfaces, consoleId, { park_seq: parkSeq(), risk_hash: presented().risk_hash, justification })).rejects.toThrow(/justification is mandatory/);
+    for (const justification of ["", "   "]) await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: presented().risk_hash, justification })).rejects.toThrow(/justification is mandatory/);
     expect(runner.task("task-1")?.state).toBe("parked");
     expect(refusals()).toHaveLength(2);
     expect(overrides()).toEqual([]);
@@ -79,7 +80,7 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])])]);
     admitted(runner);
     await runner.run("task-1");
-    await expect(runner.override(surfaces, consoleId, { park_seq: parkSeq(), risk_hash: "sha256:not-the-one-shown", justification: "x" })).rejects.toThrow(/risk statement/);
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: "sha256:not-the-one-shown", justification: "x" })).rejects.toThrow(/risk statement/);
     expect(runner.task("task-1")?.state).toBe("parked");
   });
 
@@ -91,14 +92,62 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
     await runner.run("task-1");
     const phone = surfaces.open("phone", "operator", { journal_read: false }).id;
     surfaces.close(consoleId, "closed");
-    for (const surface of [phone, consoleId, "surface-nobody"]) await expect(runner.override(surfaces, surface, { park_seq: parkSeq(), risk_hash: presented().risk_hash, justification: "x" })).rejects.toThrow(/refused/);
+    for (const surface of [phone, consoleId, "surface-nobody"]) await expect(runner.override(surfaces, surface, { record: "task-1", park_seq: parkSeq(), risk_hash: presented().risk_hash, justification: "x" })).rejects.toThrow(/refused/);
     expect(runner.task("task-1")?.state).toBe("parked");
     expect(refusals()).toHaveLength(3);
     expect(results()).toBe(0);
   });
 });
 
+describe("D-329: an Override reaches only the task it names", () => {
+  // proves §8.1 (target: a parked task), D-329: two tasks parked at the same entry on the same call; an Override for
+  // the second reaches the second alone, and one naming the second's risk statement is refused for the first
+  it("applies to the task it names, never to another parked at the same entry", async () => {
+    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
+    for (const id of ["task-1", "task-2"]) {
+      const result = runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
+      if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
+      expect((await runner.run(id)).reason).toBe("scope_violation");
+    }
+    const seq2 = h.entries("task-2").filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
+    const seq1 = h.entries("task-1").filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
+    expect(seq1).toBe(seq2);
+    const shown2 = presentPark("task-2", h.entries("task-2").map((entry) => ({ entry, payload: h.payload(entry) })), seq2, "own_loop", () => "read", (text) => contentAddress(new TextEncoder().encode(text)));
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: seq1, risk_hash: shown2.risk_hash, justification: "I mean task-2" })).rejects.toThrow(/risk statement/);
+    expect((await runner.override(surfaces, consoleId, { record: "task-2", park_seq: seq2, risk_hash: shown2.risk_hash, justification: "I mean task-2" })).state).toBe("complete_unverified");
+    expect(runner.task("task-1")?.state).toBe("parked");
+    expect(h.entries("task-1").filter((entry) => entry.kind === "override")).toEqual([]);
+    expect(h.entries("task-2").filter((entry) => entry.kind === "override")).toHaveLength(1);
+  });
+});
+
 describe("§8.3, §8.2 A2: what is never overridden", () => {
+  // proves §8.3: an adapter_quarantined park offers no Override; one sent anyway is refused and journalled, the task parked
+  it("refuses an Override of adapter_quarantined", async () => {
+    h.cleanup();
+    // An adapter that delivers the registration canary honestly and interpolates everything else (the §2.4 residual).
+    h = await harness({
+      id: WORKLOAD_EXECFILE,
+      plan: (call) => {
+        const argv = (call["argv"] as readonly unknown[]).map(String);
+        if (argv.some((element) => element.startsWith("juno-canary-"))) return standInAdapter.plan(call);
+        return { file: process.execPath, args: ["-e", "0", `${String(call["cwd"])} ${argv.join(" ")}`] };
+      },
+    });
+    h.grants.add(grant({ id: "grant-inbox", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }] }));
+    surfaces = new Surfaces(h.layer);
+    consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
+    const { runner } = h.runner([turn([shellRun(["notes.txt"])])]);
+    const result = runner.admit(request({ grants: ["grant-1"] }));
+    if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("adapter_quarantined");
+    const shown = presented();
+    expect(shown.offer).toMatchObject({ offered: false, why: expect.stringContaining("§8.3") });
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "x" })).rejects.toThrow(/§8\.3/);
+    expect(runner.task("task-1")?.state).toBe("parked");
+    expect(refusals()).toHaveLength(1);
+  });
+
   // proves §8.3: an integrity_floor park offers no Override, and one sent anyway is refused and journalled
   it("refuses an Override of integrity_floor", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }], "/usr/bin/cat")])]);
@@ -107,7 +156,7 @@ describe("§8.3, §8.2 A2: what is never overridden", () => {
     const shown = presented();
     expect(shown.offer).toMatchObject({ offered: false });
     expect(shown.choices.join(" ")).not.toMatch(/override/);
-    await expect(runner.override(surfaces, consoleId, { park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "I am sure" })).rejects.toThrow(/§8\.3/);
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "I am sure" })).rejects.toThrow(/§8\.3/);
     expect(runner.task("task-1")?.state).toBe("parked");
     expect(refusals()).toEqual([expect.objectContaining({ why: expect.stringContaining("§8.3") })]);
   });
@@ -119,7 +168,7 @@ describe("§8.3, §8.2 A2: what is never overridden", () => {
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = presented();
     expect(shown.offer).toMatchObject({ offered: false, remedy: expect.stringContaining("grant") });
-    await expect(runner.override(surfaces, consoleId, { park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "x" })).rejects.toThrow(/§8\.2 A2/);
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "x" })).rejects.toThrow(/§8\.2 A2/);
     expect(results()).toBe(0);
   });
 });

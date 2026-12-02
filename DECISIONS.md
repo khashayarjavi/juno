@@ -4138,3 +4138,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Refused:** if any other check fails, or the decision is not the principal's, or the justification is blank, the admission is refused and the refusal journalled (`override_refused`).
 - **The existing test** "rejects a grant scoped to the whole capability namespace (§5.3)" is unchanged: without an Override, the check still fails as `5.3`.
 - Reason: §5.3, §8.1, §8.2; D-277, D-283.
+
+## D-329 — Review round 1 of PR #78: an Override names its task; the waiver clears only what the park recorded; it never outlives its resume; reviews come after decisions and are shown (autopilot rulings, restrictive)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts` (`Runner.override`), `packages/enforcement/src/override.ts` (`presentPark`), `packages/enforcement/src/boundary.ts` (`scopeKey`, the waiver), `packages/enforcement/src/proposal.ts` (`TaskContext.waiver`), `packages/enforcement/src/queue.ts`, `packages/mediated/src/console-cli.ts`
+- **An Override reached another task (finding, verified by the reviewer's test):**
+  - **The problem:** `Runner.override` took no task id. It applied to the first parked task whose last park had the entry number given, and the risk statement did not name the task. So with two tasks parked at the same entry on the same call, an Override meant for one ran the other's call.
+  - **Now:** the Override names its task, and the runner applies it to that task alone, refusing (and journalling) any mismatch. The risk statement names the task, so its hash differs between tasks: a hash shown for one task is refused for another.
+- **The waiver, made exact (concern 5):**
+  - A `scope_violation` waiver clears only the violations the park recorded: each argument with the path it resolved to, and never an unresolved path. A call whose paths now resolve elsewhere is judged in full.
+  - A `sensitivity_ceiling` waiver clears only an aggregate no higher than the one the park recorded.
+- **A waiver never outlives its resume:** if the resume an Override starts throws, the waiver is dropped.
+- **A policy review is presented after every item with a decision pending**, within the budget. While the budget is spent it waits, and the console's `queue` view lists every review, waiting or addressed.
+- **The tests the plan asks for, added:**
+  - an Override of `adapter_quarantined` through the runner is refused, journalled, and the task stays parked;
+  - a review due while the budget is spent waits, then is presented as a normal message within the budget;
+  - two tasks parked at the same entry: the Override reaches only the task it names.
+- **Not changed (reviewer's note):** an Override at admission for an id that already has a trajectory is not journalled, because that admission is refused for its id already (an id is admitted once, D-201) and nothing is written to an existing trajectory.
+- Reason: §8.1 ("target: a parked task"), §8.2, §8.4; D-280, D-297, D-326, D-327.

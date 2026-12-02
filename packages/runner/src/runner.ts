@@ -60,7 +60,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, type Surfaces, callDigest, presentPark, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, type Surfaces, callDigest, presentPark, scopeKey, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -153,7 +153,7 @@ type Contextual = { readonly item: ContextItem; readonly data_class: DataClass; 
 type TaskRun = {
   task: Task;
   /** D-326: the one check an Override clears for the next call only, when that call is the one the operator was shown. */
-  waiver?: { readonly reason: "scope_violation" | "sensitivity_ceiling"; readonly capability: string; readonly digest: string; readonly override: string } | undefined;
+  waiver?: TaskContext["waiver"] | undefined;
   readonly admission: AdmittedTask;
   /** `null` when a rebuilt task names a provider this runner does not serve; it cannot run until one does. */
   readonly provider: Provider | null;
@@ -570,7 +570,7 @@ export class Runner {
    * next call, if it is that call); for any other overridable park the task resumes as `resume` does (D-326). Anything
    * else is refused and journalled, and the task stays parked.
    */
-  async override(surfaces: Surfaces, surfaceId: string, request: { readonly park_seq: number; readonly risk_hash: string; readonly justification: string }): Promise<RunOutcome> {
+  async override(surfaces: Surfaces, surfaceId: string, request: { readonly record: string; readonly park_seq: number; readonly risk_hash: string; readonly justification: string }): Promise<RunOutcome> {
     const refuse = (id: string, why: string): never => {
       try {
         this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: request.park_seq, surface: surfaceId, why });
@@ -579,13 +579,16 @@ export class Runner {
       }
       throw new RunnerError(`the Override is refused: ${why}`);
     };
-    const id = [...this.#runs.values()].find((candidate) => candidate.task.state === "parked" && this.#lastPark(candidate)?.seq === request.park_seq)?.task.id;
-    if (id === undefined) throw new RunnerError(`no task this runner holds is parked on entry ${String(request.park_seq)}`);
+    // D-329: the Override names its task; it is never matched to another task by its entry number.
+    const named = this.#runs.get(request.record);
+    if (named === undefined) throw new RunnerError(`this runner holds no task ${JSON.stringify(request.record)}`);
+    const id = named.task.id;
+    if (named.task.state !== "parked" || this.#lastPark(named)?.seq !== request.park_seq) return refuse(id, `task ${id} is not parked on entry ${String(request.park_seq)}`);
     const surface = surfaces.get(surfaceId);
     if (surface === null || surface.kind !== "console") return refuse(id, surface === null ? "no open surface sent it" : `a ${surface.kind} surface makes no decision; only the principal's console does (D-277)`);
     const run = this.#runs.get(id) as TaskRun;
     const entries = readTrajectory(this.#layer.root, id).map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
-    const presentation = presentPark(entries, request.park_seq, "own_loop", (capability) => this.#registry.capability(capability)?.side_effect ?? null, (text) => contentAddress(new TextEncoder().encode(text)));
+    const presentation = presentPark(id, entries, request.park_seq, "own_loop", (capability) => this.#registry.capability(capability)?.side_effect ?? null, (text) => contentAddress(new TextEncoder().encode(text)));
     if (!presentation.offer.offered) return refuse(id, `${presentation.offer.why}; remedy: ${presentation.offer.remedy}`);
     if (request.risk_hash !== presentation.risk_hash) return refuse(id, "the risk statement it names is not the one this park presents now (§8.2)");
     const justification = Justification.safeParse(request.justification);
@@ -604,9 +607,19 @@ export class Runner {
     const callClass = presentation.effect === null ? this.#runnerClass(run) : this.#entryClass(id, presentation.effect.call_seq);
     this.#append(id, "override", callClass, { ...override });
     if (presentation.effect !== null && (presentation.reason === "scope_violation" || presentation.reason === "sensitivity_ceiling")) {
-      run.waiver = { reason: presentation.reason, capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id };
+      // D-329: the waiver names exactly what the park recorded: the out-of-scope arguments and resolved paths, or the aggregate.
+      const parked = entries.find(({ entry }) => entry.seq === request.park_seq)?.payload as { detail?: { grants?: { outside?: { argument?: string; path?: string }[] }[]; aggregate?: string } } | undefined;
+      const outside = (parked?.detail?.grants ?? []).flatMap((g) => (g.outside ?? []).map((v) => scopeKey(String(v.argument), String(v.path))));
+      const aggregate = parked?.detail?.aggregate;
+      run.waiver = { reason: presentation.reason, capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside, ...(aggregate === "public" || aggregate === "internal" || aggregate === "confidential" || aggregate === "secret" ? { aggregate } : {}) };
     }
-    return this.resume(id);
+    try {
+      return await this.resume(id);
+    } catch (error: unknown) {
+      // D-329: a waiver never outlives the resume it was made for.
+      run.waiver = undefined;
+      throw error;
+    }
   }
 
   async #resume(id: string, options: { readonly grants?: readonly string[]; readonly remove_grants?: readonly string[] }): Promise<RunOutcome> {

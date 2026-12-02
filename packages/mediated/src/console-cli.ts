@@ -110,6 +110,11 @@ export function renderAnswer(answer: Record<string, unknown>): string {
     lines.push(`  choices (none pre-selected): ${(presentation["choices"] as string[]).map((c) => displayLine(c)).join(" | ")}`);
   }
   if (typeof answer["addressed"] === "number") lines.push(`addressed ${String(answer["addressed"])} policy review(s)`);
+  if (Array.isArray(answer["reviews"])) {
+    const reviews = answer["reviews"] as { check: string; at: number; tasks: string[]; addressed: boolean }[];
+    lines.push(`${String(reviews.length)} policy review(s) (§8.4)`);
+    for (const review of reviews) lines.push(`  ${displayLine(review.check)}  since ${new Date(review.at).toISOString()}  ${String(review.tasks.length)} task(s)  ${review.addressed ? "addressed" : "WAITING: address it with: review " + displayLine(review.check)}`);
+  }
   if (Array.isArray(answer["cleared"])) lines.push(`cleared ${String((answer["cleared"] as unknown[]).length)} item(s): ${(answer["cleared"] as unknown[]).map((id) => displayLine(String(id))).join(", ")}`);
   if (answer["closed"] === true) lines.push("this surface is closed");
   return `${lines.join("\n")}\n`;

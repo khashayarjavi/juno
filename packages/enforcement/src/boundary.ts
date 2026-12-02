@@ -785,7 +785,10 @@ export class EnforcementBoundary {
       const outside = [...new Set(scoped.flatMap((candidate) => candidate.outside.map((violation) => violation.argument)))].sort();
       const untrusted = outside.filter((argument) => causingIntegrity(entry, parsedCall, argument, integrityOf) === "untrusted");
       // §8.2 A2: a scope violation an untrusted value caused is never waived; its remedy is a grant.
-      if (waiver?.reason !== "scope_violation" || untrusted.length > 0) {
+      // D-329: only the exact violations the park recorded (argument and resolved path); never an unresolved path.
+      const recorded = new Set(waiver?.outside ?? []);
+      const exact = scoped.every(({ outside: values }) => values.every((violation) => violation.unresolved === undefined && recorded.has(scopeKey(violation.argument, violation.path))));
+      if (waiver?.reason !== "scope_violation" || untrusted.length > 0 || !exact) {
         return park({ reason: "scope_violation", grants: scoped.map(({ grant, outside: values }) => ({ grant: grant.id, outside: values })), untrusted });
       }
       waived.push("scope_violation");
@@ -804,7 +807,9 @@ export class EnforcementBoundary {
     // Step 5, mediated modes (§4.3 V6-7, D-150): a read above the session provider's clearance parks before it runs. It is
     // judged here, after steps 3 and 4, so an integrity_floor or scope_violation park is never turned into this one.
     const gate = context.readGate;
-    const ceilingWaived = waiver?.reason === "sensitivity_ceiling";
+    // D-329: only up to the aggregate the park recorded; a call reading anything more sensitive is judged in full.
+    const aggregateNow = callInputClass(records.map((item) => item.data_class), synthesized).sensitivity;
+    const ceilingWaived = waiver?.reason === "sensitivity_ceiling" && waiver.aggregate !== undefined && compareSensitivity(aggregateNow, waiver.aggregate) <= 0;
     if (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0 && !ceilingWaived) {
       return park({ reason: "sensitivity_ceiling", aggregate: gate.reads, ceiling: gate.clearance, grants: [], read_gate: true });
     }
@@ -1019,4 +1024,9 @@ export class EnforcementBoundary {
  */
 export function callDigest(args: readonly { readonly argument: string; readonly value: unknown }[]): string {
   return contentAddress(new TextEncoder().encode(canonicalJson([...args].map(({ argument, value }) => ({ argument, value })).sort((a, b) => a.argument.localeCompare(b.argument)))));
+}
+
+/** The key a scope waiver names a violation by (D-329): its argument and the path it resolved to. */
+export function scopeKey(argument: string, path: string): string {
+  return `${argument}\u0000${path}`;
 }
