@@ -99,6 +99,27 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
   });
 });
 
+describe("§11.2, D-326, D-332: the statement says what the Override does", () => {
+  // proves §11.2, §8.2, D-332: for a reason that waives nothing (awaiting_grant), the statement shown and stored says the
+  // task resumes with no check waived, and that is what happens: the call parks again and nothing runs
+  it("says, for awaiting_grant, that nothing is waived, and nothing is", async () => {
+    h.grants.add(grant({ id: "grant-once", max_invocations: 1 }));
+    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])])]);
+    const ok = runner.admit(request({ grants: ["grant-once"], constants: NOTES }));
+    if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("awaiting_grant");
+    expect(results()).toBe(1);
+    const shown = presented();
+    expect(shown.offer).toEqual({ offered: true });
+    expect(shown.risk_statement).toContain("resumes the task; no check is waived");
+    expect(shown.risk_statement).not.toContain("run once");
+    expect(shown.accountability).toContain("nothing waived");
+    expect(await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "resume it" })).toMatchObject({ state: "parked", reason: "awaiting_grant" });
+    expect(results()).toBe(1);
+    expect(overrides()).toEqual([expect.objectContaining({ overridden_check: "awaiting_grant", risk_disclosed: shown.risk_statement })]);
+  });
+});
+
 describe("D-330: a waiver never outlives its resume, and never passes a grant's own limit", () => {
   // proves D-329, D-330: an Override whose resume parks again before any call leaves no waiver behind: a later, ordinary
   // resume judges the same call in full

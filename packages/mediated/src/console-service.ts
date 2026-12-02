@@ -239,6 +239,8 @@ export class ConsoleService {
         // refused, and the refusal is journalled in the park's record.
         const { record, park_seq: parkSeq } = request.override;
         const shown = this.#read.present(surfaceId, record, parkSeq, this.#sideEffect);
+        // D-332: a refusal is journalled only against a park; an entry that is not one is refused without a journal note.
+        if (shown.presentation.reason === null && shown.presentation.offer.offered === false && shown.presentation.offer.why === "no park at that entry") return { surface: shown.surface, error: "the Override is refused: there is no park at that entry" };
         const why = shown.presentation.offer.offered ? "this service holds no task an Override could resume (D-326)" : `${shown.presentation.offer.why}; remedy: ${shown.presentation.offer.remedy}`;
         this.#layer.append(record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: parkSeq, surface: surfaceId, why }, { actor: "juno.console" });
         return { surface: shown.surface, error: `the Override is refused: ${why}` };

@@ -4186,3 +4186,17 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - An admission Override must name that hash, as a park Override already must. A mismatch is refused and journalled. The statement stored is the one shown, byte for byte. Because the statement names the task, a hash shown for one task is refused for another.
 - **The principal (note):** an Override records as its `principal` the principal of the console surface it came from: who decided, not whose task it is (§8.1, D-277).
 - Reason: §8.1, §8.2; D-277, D-283, D-328, D-329.
+
+## D-332 — A presentation says what its Override does, reason by reason; "possible sources" since the last operator input; console refusals only against a park (autopilot rulings, restrictive, from review round 4 of PR #78)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/override.ts` (`presentPark`), `packages/mediated/src/console-service.ts`
+- **The finding, verified:** for every park that named a call, the risk statement said the Override "lets … run once … clears it once". Under D-326 that is true only for `scope_violation` and `sensitivity_ceiling`. For `awaiting_grant`, `budget_exceeded`, `rejection_limit` and the rest, the task only resumes and nothing is waived. So the operator was shown, and the journal stored verbatim, an effect that never happens (against §11.2, facts only, and §8.2, which keeps the statement to show what was disclosed).
+- **Now:**
+  - For a scope or sensitivity park, the statement says the call runs once with that one check waived.
+  - For every other reason, it says the task resumes with no check waived, and that the parked call runs only if its cause has cleared by then, otherwise the task parks again.
+  - The accountability line follows the same split.
+  - Test: an `awaiting_grant` Override stores exactly that statement, and the call indeed parks again with nothing run.
+- **Possible sources (note):** "the last operator input" is the task's admission or an operator-integrity steer, never another entry journalled at operator integrity (an Override's own entry, say). So no untrusted entry since that input is left out of a later presentation (V6-8).
+- **Console refusals (note):** the console journals an `override_refused` only against an entry that is a park; any other entry is refused with no journal note.
+- Reason: §8.2, §11.1 V6-8, §11.2; D-326, D-329, D-330.

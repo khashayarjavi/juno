@@ -101,7 +101,9 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
   const call = typeof callSeq === "number" ? entries.find(({ entry }) => entry.seq === callSeq && entry.kind === "capability_call") : undefined;
   // V6-8: the untrusted entries since the last operator input before the call, as possible sources of a synthesized value.
   const before = call === undefined ? [] : entries.filter(({ entry }) => entry.seq < call.entry.seq);
-  const lastOperator = [...before].reverse().find(({ entry }) => entry.data_class.integrity === "operator")?.entry.seq ?? -1;
+  // D-332: the last operator *input* is the task's admission or an operator-integrity steer, never another kind of entry
+  // journalled at operator integrity (an Override's entry, say), so no untrusted entry since that input is left out.
+  const lastOperator = [...before].reverse().find(({ entry, payload }) => entry.data_class.integrity === "operator" && (entry.kind === "steer" || (entry.kind === "note" && field(payload, "type") === "admission")))?.entry.seq ?? -1;
   const possible = before.filter(({ entry }) => entry.seq > lastOperator && entry.data_class.integrity === "untrusted").map(({ entry }) => ({ seq: entry.seq, kind: entry.kind }));
   let effect: ParkPresentation["effect"] = null;
   if (call !== undefined) {
@@ -129,12 +131,23 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
   const ttl = field(task, "ttl");
   const admission = admitted === undefined ? null : { grants: Array.isArray(field(task, "grants")) ? (field(task, "grants") as unknown[]).map(String) : [], ttl_ms: typeof ttl === "number" ? ttl : null, budget: field(task, "budget") ?? null };
   const mark = effect === null ? "[NO CALL NAMED]" : effect.irreversible ? "[IRREVERSIBLE]" : `[${effect.side_effect.toUpperCase()}]`;
-  const callText = effect === null ? "the task to resume past this park" : `${effect.capability} to run once (call entry ${String(effect.call_seq)}), with ${effect.arguments.map((a) => `${a.argument} = ${JSON.stringify(a.value)}`).join(", ") || "no arguments"}`;
-  const risk_statement = [
-    `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of task ${JSON.stringify(record)}) lets ${callText}.`,
-    effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`,
-    "The check stays in force for every other call; this Override clears it once, for this call only.",
-  ].filter((line) => line !== "").join(" ");
+  // D-326, D-332: what the Override does depends on the reason, and the statement says exactly that. Only a scope or
+  // sensitivity park's check is waived, once, for the call shown; for every other reason the task resumes, nothing is
+  // waived, and the call runs only if its cause has cleared by then.
+  const waives = effect !== null && (reason === "scope_violation" || reason === "sensitivity_ceiling");
+  const callNamed = effect === null ? "" : `${effect.capability} (call entry ${String(effect.call_seq)}), with ${effect.arguments.map((a) => `${a.argument} = ${JSON.stringify(a.value)}`).join(", ") || "no arguments"}`;
+  const effectLine = effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`;
+  const risk_statement = (waives
+    ? [
+        `Overriding ${String(reason)} (park entry ${String(parkSeq)} of task ${JSON.stringify(record)}) lets ${callNamed} run once, with this one check waived.`,
+        effectLine,
+        "The check stays in force for every other call; this Override clears it once, for this call only.",
+      ]
+    : [
+        `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of task ${JSON.stringify(record)}) resumes the task; no check is waived.`,
+        effect === null ? "" : `The parked call, ${callNamed}, runs only if its cause has cleared by then; otherwise the task parks again.`,
+        effectLine,
+      ]).filter((line) => line !== "").join(" ");
   return {
     record,
     park_seq: parkSeq,
@@ -143,7 +156,9 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
     effect,
     admission,
     mark,
-    accountability: "By overriding you take responsibility for this one call proceeding despite the check; your justification and this risk statement are journalled verbatim.",
+    accountability: waives
+      ? "By overriding you take responsibility for this one call proceeding despite the check; your justification and this risk statement are journalled verbatim."
+      : "By overriding you take responsibility for resuming this task with nothing waived; your justification and this risk statement are journalled verbatim.",
     risk_statement,
     risk_hash: hash(risk_statement),
     choices: offer.offered ? ["override <justification> (typed; nothing is pre-selected)", "leave it parked"] : ["leave it parked", `remedy: ${offer.remedy}`],
