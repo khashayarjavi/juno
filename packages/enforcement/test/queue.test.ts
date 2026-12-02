@@ -550,6 +550,19 @@ describe("§8.4, D-282, D-327: the override rate has a response", () => {
     expect(queueNotes(q).filter((n) => n["type"] === "policy_review")).toHaveLength(1);
   });
 
+  // proves §8.4, D-330: the count goes by the Overrides' times, whatever order their records are read in
+  it("counts by time, not by the order records are read", () => {
+    const start = now;
+    for (const id of ["task-a", "task-b", "task-c"]) admit(id, "own_loop");
+    // Records are read in id order (task-a first); the Overrides happened task-b, task-c, then task-a.
+    override("task-b", "budget_exceeded", start, "b");
+    override("task-c", "budget_exceeded", start + DAY, "c");
+    override("task-a", "budget_exceeded", start + 2 * DAY, "a");
+    const q = queue();
+    q.tick(now);
+    expect(q.reviews()).toEqual([expect.objectContaining({ check: "budget_exceeded", justifications: ["b", "c", "a"] })]);
+  });
+
   // proves §8.4: 3 overrides spread over more than 7 days produce no review
   it("produces none for 3 overrides spread over more than 7 days", () => {
     const start = now;

@@ -37,6 +37,13 @@ describe("§8.3, §8.2, D-306: when an Override is offered", () => {
     expect(overrideOffer(null, "own_loop")).toMatchObject({ offered: false });
   });
 
+  // proves D-046, D-330: a sensitivity park a grant's own limit caused offers no Override (its remedy is a grant); one the
+  // capability's ceiling caused does
+  it("offers none for a sensitivity park a grant's limit caused", () => {
+    expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "internal", ceiling: "internal", grants: [{ grant: "g", max_sensitivity: "public" }] } }, "own_loop")).toMatchObject({ offered: false, why: expect.stringContaining("D-046"), remedy: expect.stringContaining("grant") });
+    expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "confidential", ceiling: "internal", grants: [] } }, "own_loop")).toEqual({ offered: true });
+  });
+
   // proves §5.3, D-283: of the admission checks, only §5.3's whole-filesystem scope is overridable
   it("offers an admission Override only for §5.3", () => {
     expect(admissionOverrideOffer("5.3")).toEqual({ offered: true });

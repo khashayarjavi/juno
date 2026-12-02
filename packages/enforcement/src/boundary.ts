@@ -824,8 +824,9 @@ export class EnforcementBoundary {
     if (compareSensitivity(aggregate, ceiling) > 0 && !ceilingWaived) {
       return park({ reason: "sensitivity_ceiling", aggregate, ceiling, grants: [] });
     }
-    const chosen = permitted.find((grant) => compareSensitivity(aggregate, grant.data_class_bounds.max_sensitivity) <= 0) ?? (ceilingWaived ? permitted[0] : undefined);
-    if (ceilingWaived && (compareSensitivity(aggregate, ceiling) > 0 || (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0) || !permitted.some((grant) => compareSensitivity(aggregate, grant.data_class_bounds.max_sensitivity) <= 0))) waived.push("sensitivity_ceiling");
+    // D-330: a waiver never passes a grant's own limit: the call proceeds only under a grant whose bounds it meets (D-046).
+    const chosen = permitted.find((grant) => compareSensitivity(aggregate, grant.data_class_bounds.max_sensitivity) <= 0);
+    if (ceilingWaived && (compareSensitivity(aggregate, ceiling) > 0 || (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0))) waived.push("sensitivity_ceiling");
     if (chosen === undefined) {
       return park({
         reason: "sensitivity_ceiling",

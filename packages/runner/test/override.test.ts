@@ -3,7 +3,7 @@ import { contentAddress } from "../../journal/src/index.js";
 import { Surfaces, presentPark } from "../../enforcement/src/index.js";
 import type { Runner } from "../src/runner.js";
 import { WORKLOAD_EXECFILE } from "../../registry/src/index.js";
-import { type Harness, PROJECT_SOURCE, grant, harness, request, shellRun, standInAdapter, turn } from "./helpers.js";
+import { type Harness, PROJECT_SOURCE, grant, harness, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
 
 /**
  * Slice 2 Increment 3: Override in JUNO's own loop (spec §8.1, §8.2, §8.3; D-277, D-326). A decision arrives only from
@@ -96,6 +96,59 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
     expect(runner.task("task-1")?.state).toBe("parked");
     expect(refusals()).toHaveLength(3);
     expect(results()).toBe(0);
+  });
+});
+
+describe("D-330: a waiver never outlives its resume, and never passes a grant's own limit", () => {
+  // proves D-329, D-330: an Override whose resume parks again before any call leaves no waiver behind: a later, ordinary
+  // resume judges the same call in full
+  it("leaves no waiver after a resume that parks again", async () => {
+    h.grants.add(grant({ id: "grant-short", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }], expires_at: new Date(h.now.value.getTime() + 60_000).toISOString() }));
+    h.grants.add(grant({ id: "grant-later", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }] }));
+    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
+    const result = runner.admit(request({ grants: ["grant-short"], constants: NOTES }));
+    if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    h.now.value = new Date(h.now.value.getTime() + 120_000);
+    // The grant has expired: the Override is journalled, and its resume parks awaiting_grant before any call.
+    expect(await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: presented().risk_hash, justification: "once" })).toMatchObject({ state: "parked", reason: "awaiting_grant" });
+    // An ordinary resume with a new inbox-only grant judges the call in full: it parks scope_violation again.
+    expect(await runner.resume("task-1", { grants: ["grant-later"], remove_grants: ["grant-short"] })).toMatchObject({ state: "parked", reason: "scope_violation" });
+    expect(results()).toBe(0);
+    const calls = h.entries().filter((entry) => entry.kind === "capability_call").map(h.payload);
+    expect(JSON.stringify(calls)).not.toContain("waived");
+  });
+});
+
+describe("§8.2, D-326, D-330: an Override of a sensitivity park", () => {
+  const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
+
+  // proves §8.2, D-326: a park the capability's ceiling caused is overridden once for the call shown; a park a grant's own
+  // limit caused offers no Override, and one sent anyway is refused and journalled (D-046, D-330)
+  it("waives the capability's ceiling once, and never a grant's own limit", async () => {
+    writeWork({ "/work/project/secret/s.txt": "s" });
+    const sources = [PROJECT_SOURCE, SECRET];
+    const read = { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } };
+    h.grants.add(grant({ id: "grant-wide", resource_scope: [{ kind: "path", prefix: "/work/project" }] }));
+    const { runner } = h.runner([turn([shellRun([{ slot: "secretfile" }])]), turn([shellRun([{ slot: "secretfile" }])]), turn([]), turn([shellRun([{ slot: "notes" }])])], { sources });
+    const admitted = runner.admit(request({ grants: ["grant-wide"], constants: read, sources: ["project", "secret"] }));
+    if (!admitted.admitted) throw new Error(`not admitted: ${JSON.stringify(admitted.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("sensitivity_ceiling");
+    const shown = presented();
+    expect(shown.offer).toEqual({ offered: true });
+    expect((await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: shown.risk_hash, justification: "the secret file is expected here" })).state).toBe("complete_unverified");
+    expect(results()).toBe(1);
+
+    // A grant whose own bound is public: the park its limit causes offers no Override.
+    h.grants.add(grant({ id: "grant-public", resource_scope: [{ kind: "path", prefix: "/work/project" }], data_class_bounds: { max_sensitivity: "public", min_integrity: "untrusted" } }));
+    const ok = runner.admit(request({ id: "task-2", grants: ["grant-public"], constants: NOTES }));
+    if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    expect((await runner.run("task-2")).reason).toBe("sensitivity_ceiling");
+    const seq = h.entries("task-2").filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
+    const shown2 = presentPark("task-2", h.entries("task-2").map((entry) => ({ entry, payload: h.payload(entry) })), seq, "own_loop", () => "read", (text) => contentAddress(new TextEncoder().encode(text)));
+    expect(shown2.offer).toMatchObject({ offered: false, why: expect.stringContaining("D-046") });
+    await expect(runner.override(surfaces, consoleId, { record: "task-2", park_seq: seq, risk_hash: shown2.risk_hash, justification: "x" })).rejects.toThrow(/D-046/);
+    expect(h.entries("task-2").map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused" }));
   });
 });
 

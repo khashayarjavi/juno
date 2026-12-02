@@ -31,27 +31,35 @@
 - **Done:** step 6 (the console's `present`, `override` and `review`; on `juno hook serve` every Override is refused and journalled, since its parks offer none, D-306), with tests.
 
 ### What Increment 3 does, in plain words
+- **Where you can act today.**
+  - In real use, `juno console` reaches only `juno hook serve` (Claude Code). There every park is a Claude Code park: its call was already denied, and no Override is offered (D-306). `override` there is always refused and journalled.
+  - JUNO's own loop has no service you run (it starts, checks its journal and exits), so its Overrides are built and tested in its code (`Runner`), and reach no console until the runner becomes a service (D-326).
+- **What you can do about each park, and from where (§6.2):**
+
+| Park reason | Claude Code or gateway (`juno hook serve`; console: `present`, `clear`) | JUNO's own loop (`Runner`; no console in real use yet) |
+|---|---|---|
+| `integrity_floor`, `adapter_quarantined`, `steer_routing_violation` | Call denied; never overridden (§8.3). Remedy: a typed capability or a bound value; repair the adapter; re-route or withdraw the steer | Never overridden; never resumed. Same remedies |
+| `scope_violation` caused by an untrusted value | Call denied. Remedy: a grant | No Override (§8.2 A2). Remedy: a grant covering it, added on resume |
+| `scope_violation` caused by your own value | Call denied. Remedy: a grant | Override: that one call runs once (D-326), or a grant on resume |
+| `sensitivity_ceiling`, the capability's ceiling | Call denied | Override: that one call runs once, up to the sensitivity shown (D-329) |
+| `sensitivity_ceiling`, a grant's own limit | Call denied. Remedy: a grant | No Override: a grant with a higher bound, on resume (D-330) |
+| `awaiting_grant` | Call denied. Remedy: a grant | A grant added on resume. An Override is journalled and resumes, with nothing waived (D-326) |
+| `rejection_limit`, `budget_exceeded`, `routing_unavailable`, `awaiting_classification`, `gate_unmet`, `resource_deadlock`, `resource_starved`, `estate_budget_exceeded`, `steer_conflict`, `steer_undeliverable` | Call denied | Resume once the cause is fixed. An Override is journalled and resumes, with nothing waived (D-326) |
+
 - **`present <record> <park>`** shows one park as §11.1 asks:
   - the effect, marked by its side-effect class, saying when it cannot be undone;
-  - each value, quoted, with where it came from: the journal entry, the operator's constant, or, for what the model typed, the untrusted content it had read;
+  - each value, quoted, with where it came from;
   - what admission decided;
   - the responsibility you would take;
-  - a risk statement and its hash;
+  - a risk statement naming the task, and its hash;
   - nothing pre-selected.
-  Showing it lowers the console's floor, as any read of content does.
-- **At admission**, an Override clears only the check that refuses a grant over the whole work volume (§5.3), and journals it; any other failing check refuses the Override (D-328).
-- **An Override** is accepted only from your console, only for a park that offers one, only naming the risk statement you were shown, and only with a justification. It is journalled with that statement word for word.
-  - For a scope or sensitivity park in JUNO's own loop, it lets exactly the call you were shown run once.
-  - The same call again parks again.
-- **Never overridden:**
-  - a park you cannot evaluate (`integrity_floor`, `adapter_quarantined`, `steer_routing_violation`);
-  - a scope violation caused by untrusted content (its remedy is a grant);
-  - any Claude Code or gateway park (the call was already denied).
-- **At 3 overrides of one check in 7 days**, JUNO journals a policy review. If you leave it for two weeks, it reaches you on its own, within the day's budget. `review <check>` at the console addresses it.
+  Showing it lowers the console's floor.
+- **An Override** names its task and the risk statement you were shown, needs a justification, is journalled word for word, and clears its one check once, for that one call.
+- **At admission**, an Override clears only the check that refuses a grant over the whole work volume (§5.3), journalled; any other failing check refuses it (D-328).
+- **At 3 overrides of one check in 7 days** (counted by when they happened), JUNO journals a policy review. Left two weeks, it reaches you on its own, within the day's budget and after any decision. `queue` at the console lists it; `review <check>` addresses it.
 
-- **PR [khashayarjavi/juno#78](https://github.com/khashayarjavi/juno/pull/78)** (draft).
-- **Review round 1** (ee39450): DO NOT MERGE. An Override given for one parked task could reach another task parked at the same entry on the same call. Fixed: an Override names its task, and its risk statement names the task too. Also: the waiver now clears only the exact violations the park recorded; a waiver never outlives its resume; reviews come after decisions and are shown at the console; the missing tests were added (D-329).
-- **Left, in order:** `make verify` on the new head; review round 2; the gate; then Increment 4.
+- **Review round 2** (cbfdd98; `make verify: GREEN` there, 1,707 unit, 160 container): DO NOT MERGE. A sensitivity Override could pass a signed grant's own limit; a waiver could outlive a resume that parked again; the policy-review count depended on the order records were read; one overridable park crashed without a journal entry; and STATE.md lacked the per-reason table. All fixed, with tests (D-330).
+- **Left, in order:** `make verify` on the new head; review round 3; the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

@@ -4157,3 +4157,21 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - two tasks parked at the same entry: the Override reaches only the task it names.
 - **Not changed (reviewer's note):** an Override at admission for an id that already has a trajectory is not journalled, because that admission is refused for its id already (an id is admitted once, D-201) and nothing is written to an existing trajectory.
 - Reason: §8.1 ("target: a parked task"), §8.2, §8.4; D-280, D-297, D-326, D-327.
+
+## D-330 — Review round 2 of PR #78: no Override passes a grant's own limit; a waiver ends with its resume, whatever it ended in; §8.4 counts by time; a sensitivity park's record reads (autopilot rulings, restrictive)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/boundary.ts`, `packages/enforcement/src/override.ts` (`overrideOffer`), `packages/runner/src/runner.ts` (`ParkRecord`, `Runner.override`), `packages/enforcement/src/queue.ts` (`#override`), STATE.md
+- **A sensitivity waiver passed a grant's own limit (finding A, verified):** with no grant whose bound the input met, the boundary fell back to the first permitted grant, so a call ran under a signed grant whose `max_sensitivity` it failed, a limit the operator was never shown. Against §2.7.1 D4 and D-046. A new mechanism within D-329's class (what a waiver clears).
+  - **Now:** the waiver clears only the capability's ceiling or the read gate. The call proceeds only under a grant whose bounds it meets, or parks as before.
+  - A sensitivity park that a grant's own limit caused (it names grants with their limits) offers no Override; its remedy is a grant with a higher bound.
+- **A waiver outlived a resume that parked again (finding B, verified):** it was cleared only when the resume threw. Now it is cleared when the Override's resume ends, whatever it ended in. The same call, resumed later in the ordinary way, is judged in full. (A new mechanism within D-329's class: how long a waiver lives.)
+- **§8.4's count depended on the order records were read (finding C, verified):** now the check's Overrides are taken in time order (their `acknowledged_at`). Every run of 3 within 7 days that no review already covers makes one, dated at its third Override.
+- **A sensitivity park's record crashed the runner (finding D, verified):** the park schema required `outside` on every grant it names, which a sensitivity park's grants do not have. It is now optional, so the park reads and an Override of it is refused or applied by the rules, and journalled.
+- **STATE.md (finding E):** it lists, per park reason, what the operator can do and from where. It says plainly that in real use the console reaches only `juno hook serve`, where every park is a Claude Code park and no Override is offered, and that the own loop's Overrides reach no console until the runner becomes a service.
+- **Tests:**
+  - a capability-ceiling park is overridden once, and the call runs;
+  - a grant-limit park offers no Override, and one sent anyway is refused and journalled;
+  - an Override whose resume parks again leaves no waiver;
+  - Overrides read out of time order still make their review.
+- Reason: §2.7.1 D4, §8.2, §8.4; D-046, D-326, D-329; §0.2 D8.

@@ -330,12 +330,19 @@ export class DecisionQueue {
     const check = field(payload, "overridden_check");
     if (typeof check !== "string") return;
     this.#overrides.push({ check, at, task: record, justification: String(field(payload, "justification") ?? "") });
-    const recent = this.#overrides.filter((o) => o.check === check && o.at > at - POLICY_REVIEW.windowMs && o.at <= at);
-    if (recent.length < POLICY_REVIEW.threshold) return;
-    if (this.#reviews.some((review) => review.check === check && review.at > at - POLICY_REVIEW.windowMs)) return;
-    const review: PolicyReview = { check, at, tasks: [...new Set(recent.map((o) => o.task))], justifications: recent.map((o) => o.justification) };
-    this.#journal({ type: "policy_review", review });
-    this.#reviews.push(review);
+    // D-330: judged on the check's overrides in time order, whatever order the records were read in: every run of 3
+    // within 7 days that no review already covers makes one, dated at its third override.
+    const ofCheck = this.#overrides.filter((o) => o.check === check).sort((a, b) => a.at - b.at);
+    for (let i = POLICY_REVIEW.threshold - 1; i < ofCheck.length; i += 1) {
+      const third = ofCheck[i] as (typeof ofCheck)[number];
+      const first = ofCheck[i - POLICY_REVIEW.threshold + 1] as (typeof ofCheck)[number];
+      if (third.at - first.at >= POLICY_REVIEW.windowMs) continue;
+      if (this.#reviews.some((review) => review.check === check && Math.abs(review.at - third.at) < POLICY_REVIEW.windowMs)) continue;
+      const window = ofCheck.filter((o) => o.at > third.at - POLICY_REVIEW.windowMs && o.at <= third.at);
+      const review: PolicyReview = { check, at: third.at, tasks: [...new Set(window.map((o) => o.task))], justifications: window.map((o) => o.justification) };
+      this.#journal({ type: "policy_review", review });
+      this.#reviews.push(review);
+    }
   }
 
   /** The policy reviews generated, with whether each was addressed (§8.4). */

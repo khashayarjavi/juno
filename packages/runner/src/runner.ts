@@ -195,7 +195,8 @@ const ParkRecord = z
     overridable: z.boolean().optional(),
     remedy: z.string().optional(),
     capability: z.string().optional(),
-    detail: z.object({ grants: z.array(z.object({ outside: z.array(z.object({ path: z.string(), unresolved: z.string().optional() })) })).optional() }).optional(),
+    // A scope park's grants name what is outside; a sensitivity park's name their limits (D-330): `outside` is optional.
+    detail: z.object({ grants: z.array(z.object({ outside: z.array(z.object({ path: z.string(), unresolved: z.string().optional() })).optional() })).optional() }).optional(),
   })
   .transform((park) => ({ ...park, reason: park.reason as ParkReason }));
 
@@ -615,10 +616,10 @@ export class Runner {
     }
     try {
       return await this.resume(id);
-    } catch (error: unknown) {
-      // D-329: a waiver never outlives the resume it was made for.
+    } finally {
+      // D-329, D-330: a waiver never outlives the resume it was made for, whatever that resume ended in (a call, a new
+      // park before any call, or a throw).
       run.waiver = undefined;
-      throw error;
     }
   }
 
@@ -1338,7 +1339,7 @@ export class Runner {
       capability: payload.capability ?? null,
       outside: [
         ...new Map(
-          (payload.detail?.grants ?? []).flatMap((item) => item.outside.map((violation) => [violation.path, { path: violation.path, unresolved: violation.unresolved !== undefined }] as const)),
+          (payload.detail?.grants ?? []).flatMap((item) => (item.outside ?? []).map((violation) => [violation.path, { path: violation.path, unresolved: violation.unresolved !== undefined }] as const)),
         ).values(),
       ],
     };

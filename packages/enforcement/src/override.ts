@@ -38,6 +38,12 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   if (reason === "scope_violation" && (field(park, "remedy") === "grant" || untrusted === true || (Array.isArray(untrusted) && untrusted.length > 0))) {
     return { offered: false, why: "a scope violation caused by an untrusted value is not overridden (§8.2 A2)", remedy: "issue or widen a grant covering it, then resume" };
   }
+  // D-330: a sensitivity park a grant's own limit caused is cleared by a grant, never an Override (D-046): no Override
+  // passes a signed grant's bound.
+  const limits = field(park, "grants") ?? field(field(park, "detail"), "grants");
+  if (reason === "sensitivity_ceiling" && Array.isArray(limits) && limits.length > 0) {
+    return { offered: false, why: "this sensitivity park was caused by a grant's own limit, which an Override never passes (D-046)", remedy: "issue a grant whose sensitivity bound covers this input, then resume" };
+  }
   if (field(park, "overridable") !== true) return { offered: false, why: "the park was recorded as not overridable", remedy: "remedy its cause, then resume" };
   return { offered: true };
 }
