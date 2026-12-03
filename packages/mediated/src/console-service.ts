@@ -248,14 +248,15 @@ export class ConsoleService {
         const { record, park_seq: parkSeq } = request.override;
         const shown = this.#read.present(surfaceId, record, parkSeq, CONSOLE_HOLDER, this.#sideEffect);
         const section = shown.presentation.override;
-        // D-332: a refusal is journalled only against a park; an entry that is not one is refused without a journal note.
-        if (!section.offered && section.why === NO_PARK) return { surface: shown.surface, error: "the Override is refused: there is no park at that entry" };
-        // D-334: accepted or refused by the one decision the screen was built from; this service applies none, so the
-        // section never offers one, and the refusal is that section's own words.
+        // D-334, D-341, D-342: accepted or refused by the one decision the screen was built from, in its own words. This
+        // service applies none (CONSOLE_HOLDER), so the decision never accepts one here; if it ever did, that is a
+        // fault, not a decision, and nothing is applied.
         const decision = acceptOverride(section, shown.surface, request.override);
-        const why = decision.accepted ? "this service holds no task an Override could resume (D-326)" : decision.why;
-        this.#layer.append(record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: parkSeq, surface: surfaceId, why }, { actor: "juno.console" });
-        return { surface: shown.surface, error: `the Override is refused: ${why}` };
+        if (decision.accepted) throw new Error("the console service's holder never applies an Override (D-326), yet one was accepted");
+        // D-332: a refusal is journalled only against a park; an entry that is not one is refused without a journal note.
+        if (!section.offered && section.why === NO_PARK) return { surface: shown.surface, error: `the Override is refused: ${decision.why}` };
+        this.#layer.append(record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: parkSeq, surface: surfaceId, why: decision.why }, { actor: "juno.console" });
+        return { surface: shown.surface, error: `the Override is refused: ${decision.why}` };
       }
       if ("review" in request) {
         if (this.#queue === null) return { surface: this.#surfaces.get(surfaceId), error: "this service holds no decision queue" };

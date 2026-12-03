@@ -431,7 +431,9 @@ describe("D-339: an Override waives exactly what its screen shows", () => {
   it("journals a refusal for a record the journal holds but this runner does not", async () => {
     const { runner } = h.runner([turn([])]);
     h.layer.append("task-elsewhere", "note", { sensitivity: "internal", integrity: "derived" }, { type: "context" }, { actor: "juno.test" });
-    await expect(runner.override(surfaces, consoleId, { record: "task-elsewhere", park_seq: 0, risk_hash: "sha256:x", justification: "x" })).rejects.toThrow(/holds no task/);
+    const seq = h.layer.append("task-elsewhere", "park", { sensitivity: "internal", integrity: "derived" }, { reason: "awaiting_grant", overridable: true }, { actor: "juno.test" });
+    expect(runner.presentPark("task-elsewhere", seq).override).toMatchObject({ offered: false, why: expect.stringContaining("holds no task") });
+    await expect(runner.override(surfaces, consoleId, { record: "task-elsewhere", park_seq: seq, risk_hash: "sha256:x", justification: "x" })).rejects.toThrow(/holds no task/);
     expect(h.entries("task-elsewhere").map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused" }));
   });
 });

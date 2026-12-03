@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Review rounds 6 to 8 authorised (D-337).
+**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Review rounds 9 to 11 authorised (D-343).
 
 ### Progress
 - Started. Builds (plan §3, Increment 3): the presentation of a park (§11.1, §11.2); Override (§8.1, §8.2), never for a non-overridable park (§8.3) or an informational hook or gateway park (D-306), and of admission checks only §5.3's (D-283); §8.4's response (D-282); decisions only from the console (D-277).
@@ -78,18 +78,12 @@
   - The every-reason test now checks every waived item is on the screen.
 - `make verify` on 4cd498b: GREEN (unit 1730 in 84 files; containers 160 in 23 files). CI on 4cd498b: `verify-rootless` and `verify-rootless-operator` green; `verify` was still running when last read.
 - **Review round 8** (4cd498b, the last authorised, D-337): interrupted by a usage limit, resumed, and ended DO NOT MERGE. **STOP (D-340).** All three CI jobs on 4cd498b are green (runs 143901051408, 143901051220, 143901051693).
-- **STOPPED — the finding, in plain words:** the runner's own screen for a park still offers an Override, with the risk statement, the responsibility line and the code, in three situations where the runner will then always refuse it:
-  - the task's lifetime (TTL) has run out;
-  - another task is running;
-  - the task's journal does not verify.
-
-  The refusals were added in round 6 (D-338) after the one decision, instead of inside it, so the screen and the code that accepts disagree there. Nothing runs that should not: the refusal is journalled and the task stays parked. The runner has no console in real use yet (D-326). It still breaks your rule that the screen shows Override words only where an Override is accepted (D-334, D-335), and the every-reason test does not cover the runner's own screen.
-- **The fix, ready to build if you authorise more rounds:**
-  - The runner's "can I apply this Override" answer includes those three conditions, so its screen says the park cannot be overridden, why, and the remedy. An expired TTL's remedy is nothing: the task fails on its next resume.
-  - `Runner.override` refuses only through the one decision.
-  - The every-reason test is extended to the runner's own screen and Override, after TTL expiry and with another task running.
-  - The reviewer's note N1: a map-held path that was never resolved would be treated as resolved. No call can produce one today, but it can be marked unresolved as well.
-- **What you need to decide:** authorise further review rounds on PR #78 (as D-307, D-324 and D-337 did), or rule otherwise. PR #78 stays a draft. Increments 4 to 9 are not started.
+- **Your rulings on D-340 (D-341 to D-343), built:**
+  - The runner's decision whether it can apply an Override now includes an expired TTL, another task running and an unverified journal. Its screen then says the park cannot be overridden, why, and the remedy, and the runner refuses only through that one decision.
+  - A path held inside a map is marked unresolved.
+  - A differential property test builds random task states for real and proves the screen shows Override words exactly when the Override applies, with the refusal's reason matching the screen's.
+  - A structural test fails the build if any refusal anywhere bypasses the shared decision.
+- **Left, in order:** `make verify`; review rounds 9 to 11 (D-343); the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

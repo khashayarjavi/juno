@@ -4321,3 +4321,55 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `Runner.override` refuses nothing outside the one decision.
   - D-335's test is extended to the runner's own `presentPark` and `override` pair, after TTL expiry and with another task running.
   - The reviewer's note N1: mark a map-held path violation `unresolved`, so it is never waived. It is unreachable today, since no proposal fills a map field.
+
+## D-341 — The runner's decision whether it can apply an Override includes every condition it refuses on (operator ruling on D-340, 1)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/enforcement/src/override.ts` (`runnerHolder`, `unverifiedPresentation`), `packages/runner/src/runner.ts` (`presentPark`, `override`), `packages/enforcement/src/scope.ts`
+- **Ruling:** the runner's decision whether it can apply an Override includes TTL expiry, another task running and an unverified journal, with the remedy D-340 names. The runner refuses nothing outside the shared decision. A path held inside a map is marked unresolved.
+- **As built:**
+  - `runnerHolder(facts)`, in the shared module, turns the runner's facts into whether it can apply an Override, each with its reason and remedy:
+    - it holds the task;
+    - the journal verifies (now, and with no recorded failure);
+    - the TTL is left;
+    - the task is parked on that very entry;
+    - no other task is running.
+  - The remedies:
+    - an expired TTL: "nothing: the task fails on its next resume (§6.4)";
+    - an unverified journal: "nothing: the task is failed with journal_unverifiable";
+    - another task running: "nothing now: present the park again once that task stops".
+  - `Runner.presentPark` builds it from those facts. A record whose journal does not verify is shown as such, with nothing of it, and as not overridable (`unverifiedPresentation`).
+  - `Runner.override` presents the park, decides with `acceptOverride`, and has one refusal, the decision's own. D-338's three separate refusals are gone.
+  - A path held inside a map is recorded `unresolved` ("a path held inside a map is never resolved (D-050)"), so no waiver clears it and no screen says where it reaches.
+
+## D-342 — The screen and the apply path agree, proven by a differential property test and a structural test (operator ruling on D-340, 2)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling); built with tests
+- **Differential property test** (`packages/runner/test/override-differential.property.test.ts`, fast-check, 60 runs): random states, each built for real through the runner:
+  - how the park was made: a resolved, unresolved or untrusted scope violation; a ceiling or grant-limit sensitivity park; `integrity_floor`; `awaiting_grant`;
+  - optionally a park of any §6.2 reason written over it, overridable or not, which covers the reasons the runner cannot yet produce;
+  - TTL left or run out; another task running or not; the journal verified or tampered.
+
+  For each state, the screen is rendered and `Runner.override` is attempted with what the screen shows. The test asserts:
+  - Override words are on the screen if and only if the Override applies;
+  - where they are not, the refusal is the screen's own reason and remedy, word for word, and the screen says "cannot be overridden";
+  - where they are, the statement journalled is the one shown;
+  - both outcomes occur.
+
+  A second property covers the admission checks: random sets of failing checks, against `Runner.admit`. D-340's three states are also tested by name.
+- **Structural test** (`test/evidence/override-refusals.test.ts`, reading the source as D-266's does):
+  - every line in any package that refuses an Override (journals `override_refused` or says "the Override is refused") states `decision.why`;
+  - every file that refuses decides with `const decision = acceptOverride(`;
+  - the runner's apply path has no throw, return or other refusal between reading the request and the shared decision, and no refusal after it;
+  - the runner's holder is built by `runnerHolder`.
+
+  A refusal added anywhere else fails the build. This was checked by planting one.
+- **Autopilot rulings within it (restrictive):**
+  - `acceptOverride` judges what the screen shows first. A section that offers no Override is refused with its own reason and remedy (`refusalOf`), before the surface, the code or the justification are judged. So a refusal of a park the screen shows as not overridable is always the screen's own words.
+  - The console service's refusal of a non-park entry also takes the decision's reason.
+
+## D-343 — Review rounds 9 to 11 on PR #78 (operator ruling on D-340, 3)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling)
+- Review rounds 9 to 11 on PR #78 are authorised. A finding that the screen and the apply path disagree is fixed under D-342, never by a case-by-case refusal.
+- On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits.

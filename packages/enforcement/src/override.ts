@@ -35,6 +35,44 @@ function field(payload: unknown, name: string): unknown {
 }
 
 /**
+ * The facts a runner holds about one park (operator ruling D-341), and the one place they become whether it can apply
+ * an Override. Every condition under which the runner could not apply one is here, so its screen and its apply path
+ * decide from the same answer: the runner refuses nothing outside the shared decision.
+ */
+export type RunnerFacts = {
+  readonly record: string;
+  readonly park_seq: number;
+  /** The runner holds the task in memory. */
+  readonly held: boolean;
+  /** The task's journal verifies now, and no earlier failure to verify was recorded. */
+  readonly verifies: boolean;
+  /** The task's TTL has run out (§6.4). */
+  readonly ttl_expired: boolean;
+  /** The task is parked, on this very entry. */
+  readonly parked_here: boolean;
+  /** Another task the runner is running now, or null. */
+  readonly other_running: string | null;
+};
+
+export function runnerHolder(facts: RunnerFacts): OverrideHolder {
+  if (!facts.held) return { applies: false, why: `this runner holds no task ${JSON.stringify(facts.record)}; a task is overridden only by the runner that holds it, parked`, remedy: "nothing on this screen: it is decided where the task is parked" };
+  if (!facts.verifies) return { applies: false, why: "the task's journal does not verify, so it is never resumed (§3.4.5)", remedy: "nothing: the task is failed with journal_unverifiable" };
+  if (facts.ttl_expired) return { applies: false, why: "the task's TTL has expired, so it is never overridden (§6.4)", remedy: "nothing: the task fails on its next resume (§6.4)" };
+  if (!facts.parked_here) return { applies: false, why: `task ${facts.record} is not parked on entry ${String(facts.park_seq)}`, remedy: "nothing on this screen: present the park it is parked on now" };
+  if (facts.other_running !== null) return { applies: false, why: `task ${facts.other_running} is running; this runner runs one task at a time, so nothing would apply the Override now`, remedy: "nothing now: present the park again once that task stops" };
+  return { applies: true };
+}
+
+/**
+ * The presentation of a park whose record does not verify (D-341): nothing of it is shown, and its Override section,
+ * built by the one decision from the runner's facts, says it cannot be overridden and why.
+ */
+export function unverifiedPresentation(record: string, parkSeq: number, holder: OverrideHolder, hash: (text: string) => string): ParkPresentation {
+  const offer: OverrideOffer = holder.applies ? { offered: false, why: NO_PARK, remedy: "nothing: there is no park to decide", remedy_kind: "none" } : { offered: false, why: holder.why, remedy: holder.remedy, remedy_kind: "none" };
+  return { record, park_seq: parkSeq, reason: null, effect: null, admission: null, mark: "[DOES NOT VERIFY]", override: overrideSection(offer, () => ({ risk_statement: "", accountability: "" }), hash) };
+}
+
+/**
  * Exactly what an Override of a scope or sensitivity park waives (D-339): the violations its park recorded (each
  * argument, the resolved path it reached, the grant and that grant's scope), or the aggregate its park recorded and the
  * ceiling it exceeded. The presentation shows it, the risk statement names every item of it, and the runner's waiver is
@@ -176,9 +214,11 @@ export function overrideSection(offer: OverrideOffer, words: () => { readonly ri
  * and what is accepted cannot differ.
  */
 export function acceptOverride(section: OverrideSection, surface: Surface | null, request: { readonly risk_hash: string; readonly justification: string }): { readonly accepted: true; readonly risk_disclosed: string; readonly justification: string } | { readonly accepted: false; readonly why: string } {
+  // D-342: what the screen says comes first, so a refusal of a park the screen shows as not overridable is always the
+  // screen's own reason and remedy, word for word; only then is the request itself judged.
+  if (!section.offered) return { accepted: false, why: refusalOf(section) };
   if (surface === null) return { accepted: false, why: "no open surface sent it" };
   if (surface.kind !== "console") return { accepted: false, why: `a ${surface.kind} surface makes no decision; only the principal's console does (D-277)` };
-  if (!section.offered) return { accepted: false, why: `${section.why}; remedy: ${section.remedy}` };
   if (request.risk_hash !== section.risk_hash) return { accepted: false, why: "the risk statement it names is not the one this presentation shows now (§8.2)" };
   const justification = Justification.safeParse(request.justification);
   if (!justification.success) return { accepted: false, why: "a justification is mandatory free text; an empty or blank one is refused (§8.2)" };
@@ -190,6 +230,11 @@ function waivesLines(waives: Waives | null): string[] {
   if (waives === null) return [];
   if (waives.kind === "sensitivity_ceiling") return [`waives: the capability's sensitivity ceiling ${quoted(waives.ceiling)}, for data up to ${quoted(waives.aggregate)}`];
   return waives.violations.map((v) => `waives: ${quoted(v.argument)} reaching ${quoted(v.path)}, outside grant ${quoted(v.grant)} (scope ${quoted(v.scope)})`);
+}
+
+/** The refusal of an Override a section does not offer: its reason and its remedy, as the screen shows them (D-342). */
+export function refusalOf(section: Extract<OverrideSection, { offered: false }>): string {
+  return `${section.why}; remedy: ${section.remedy}`;
 }
 
 /** The lines every screen prints for an Override section (D-334): the only renderer of one. */

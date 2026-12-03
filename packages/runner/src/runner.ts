@@ -60,7 +60,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, type OverrideHolder, type OverrideSection, type ParkPresentation, type Surfaces, acceptOverride, admissionOverrideOffer, admissionWords, callDigest, overrideSection, presentPark, scopeKey, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, type OverrideSection, type ParkPresentation, type Surfaces, acceptOverride, admissionOverrideOffer, admissionWords, callDigest, overrideSection, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -442,11 +442,10 @@ export class Runner {
       const shown = this.presentAdmission(input);
       // D-334: accepted or refused by the one decision the admission's screen was built from.
       const decision = acceptOverride(shown.override, surface, override);
-      const why = decision.accepted ? null : decision.why;
       if (!decision.accepted) {
         if (!readTrajectory(this.#layer.root, id).length) {
           this.#layer.refuse(id, { failures: result.failures, request: input }, RUNNER_ACTOR);
-          this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", admission_check: "5.3", surface: override.surfaceId, why });
+          this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", admission_check: "5.3", surface: override.surfaceId, why: decision.why });
         }
         return result;
       }
@@ -595,45 +594,52 @@ export class Runner {
    * so only when this runner holds the task, parked on that very entry.
    */
   presentPark(record: string, parkSeq: number): ParkPresentation {
+    const hash = (text: string): string => contentAddress(new TextEncoder().encode(text));
+    let trajectory: readonly TrajectoryEntry[] | null;
+    try {
+      trajectory = readTrajectory(this.#layer.root, record);
+    } catch (error: unknown) {
+      if (!(error instanceof JournalIntegrityError)) throw error;
+      trajectory = null;
+    }
+    // D-341: the runner's facts, made into whether it can apply an Override by the one shared function.
     const run = this.#runs.get(record);
-    const holder: OverrideHolder = run !== undefined && run.task.state === "parked" && this.#lastPark(run)?.seq === parkSeq
-      ? { applies: true }
-      : { applies: false, why: run === undefined ? `this runner holds no task ${JSON.stringify(record)}` : `task ${run.task.id} is not parked on entry ${String(parkSeq)}`, remedy: "nothing on this screen: it is decided where the task is parked" };
-    const entries = readTrajectory(this.#layer.root, record).map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
-    return presentPark(record, entries, parkSeq, "own_loop", holder, (capability) => this.#registry.capability(capability)?.side_effect ?? null, (text) => contentAddress(new TextEncoder().encode(text)));
+    const last = run === undefined || trajectory === null ? null : trajectory.findLast((entry) => entry.kind === "park") ?? null;
+    const holder = runnerHolder({
+      record,
+      park_seq: parkSeq,
+      held: run !== undefined,
+      verifies: trajectory !== null && !this.#unverifiable.has(record),
+      ttl_expired: run !== undefined && this.#ttlExpired(run),
+      parked_here: run !== undefined && run.task.state === "parked" && last?.seq === parkSeq,
+      other_running: this.#active !== null && this.#active !== record ? this.#active : null,
+    });
+    if (trajectory === null) return unverifiedPresentation(record, parkSeq, holder, hash);
+    const entries = trajectory.map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
+    return presentPark(record, entries, parkSeq, "own_loop", holder, (capability) => this.#registry.capability(capability)?.side_effect ?? null, hash);
   }
 
   async override(surfaces: Surfaces, surfaceId: string, request: { readonly record: string; readonly park_seq: number; readonly risk_hash: string; readonly justification: string }): Promise<RunOutcome> {
-    const refuse = (id: string, why: string): never => {
+    // D-341: the one refusal of the apply path. Its reason is the shared decision's own, the same words its screen shows;
+    // it is journalled in the record wherever the journal holds that record.
+    const refuse = (decision: { readonly why: string }): never => {
       try {
-        this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: request.park_seq, surface: surfaceId, why });
+        if (!request.record.startsWith(RESERVED_ID_PREFIX) && readTrajectory(this.#layer.root, request.record).length > 0) {
+          this.#append(request.record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: request.park_seq, surface: surfaceId, why: decision.why });
+        }
       } catch {
         // A refusal that cannot be journalled is still a refusal.
       }
-      throw new RunnerError(`the Override is refused: ${why}`);
+      throw new RunnerError(`the Override is refused: ${decision.why}`);
     };
-    // D-329: the Override names its task; it is never matched to another task by its entry number.
-    const named = this.#runs.get(request.record);
-    if (named === undefined) {
-      // D-339: a record this runner does not hold is refused; where the journal holds it, the refusal is journalled there.
-      const why = `this runner holds no task ${JSON.stringify(request.record)}; a task is overridden only by the runner that holds it, parked`;
-      if (readTrajectory(this.#layer.root, request.record).length > 0 && !request.record.startsWith(RESERVED_ID_PREFIX)) return refuse(request.record, why);
-      throw new RunnerError(`the Override is refused: ${why}`);
-    }
-    const id = named.task.id;
-    if (named.task.state !== "parked" || this.#lastPark(named)?.seq !== request.park_seq) return refuse(id, `task ${id} is not parked on entry ${String(request.park_seq)}`);
+    // D-329: the Override names its task, and is decided for that task alone, never matched to another by its entry.
+    // D-334, D-341: the screen the operator is shown, and the one decision its Override section was built from, decide.
+    const presentation = this.presentPark(request.record, request.park_seq);
     const surface = surfaces.get(surfaceId);
-    const run = this.#runs.get(id) as TaskRun;
-    // D-334: the presentation is the one the operator is shown, and the Override is accepted or refused by the one
-    // decision its Override section was built from; this runner holds the task, parked, so it can apply one.
-    const presentation = this.presentPark(id, request.park_seq);
     const decision = acceptOverride(presentation.override, surface, request);
-    if (!decision.accepted) return refuse(id, decision.why);
-    // D-338: an Override is journalled only when the resume it is for can start: never while another task runs, never
-    // for a record that does not verify, never after the task's TTL (which fails it on its next resume, §6.4).
-    if (this.#active !== null) return refuse(id, `task ${this.#active} is running; this runner runs one task at a time, so nothing would apply the Override now`);
-    if (this.#unverifiable.has(id)) return refuse(id, "the task's journal does not verify, so it is never resumed");
-    if (this.#ttlExpired(run)) return refuse(id, "the task's TTL has expired; it fails on its next resume and is never overridden (§6.4)");
+    if (!decision.accepted) return refuse(decision);
+    const id = request.record;
+    const run = this.#runs.get(id) as TaskRun;
     const override = OverrideRecord.parse({
       id: `override-${contentAddress(new TextEncoder().encode(`${id}#${String(request.park_seq)}#${this.#clock().toISOString()}`)).slice(7, 39)}`,
       target: { kind: "park", record: id, park_seq: request.park_seq },
