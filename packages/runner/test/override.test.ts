@@ -120,7 +120,8 @@ describe("§11.2, D-326, D-332: the statement says what the Override does", () =
     expect(results()).toBe(1);
     const shown = presented();
     expect(shown.override).toMatchObject({ offered: true });
-    expect(offered(shown).risk_statement).toContain("resumes the task; no check is waived");
+    expect(offered(shown).risk_statement).toContain("resumes the task. No check is waived.");
+    expect(offered(shown).risk_statement).toContain("The Override does not make the parked call");
     expect(offered(shown).risk_statement).not.toContain("run once");
     expect(offered(shown).accountability).toContain("nothing waived");
     expect(await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "resume it" })).toMatchObject({ state: "parked", reason: "awaiting_grant" });
@@ -388,8 +389,8 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
     admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = runner.presentPark("task-1", parkSeq());
-    expect(offered(shown).risk_statement).toContain("the task's next call is judged once with this one check waived if it is exactly the parked call");
-    expect(offered(shown).risk_statement).toContain("Every other check still applies to it, and it may park on one of them.");
+    expect(offered(shown).risk_statement).toContain("It waives this one check, once, for the task's next call if that call is exactly the parked call");
+    expect(offered(shown).risk_statement).toContain("every other check still applies to the next call, so it may park on one of them.");
     expect(hashOf(shown)).toBe(hashOf(presented()));
     expect((await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "once" })).state).toBe("complete_unverified");
     expect(results()).toBe(1);

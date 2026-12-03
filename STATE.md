@@ -108,7 +108,13 @@
   - A park made by a call already judged with a waiver now names that waiver, and no second Override is offered for it.
   - The remedy is a grant.
   - The generator now builds such two-cause calls, and presents the next park after an applied Override.
-- **Left, in order:** `make verify`; review round 13; the gate; then Increment 4.
+- `make verify` on de35c0a: GREEN (unit 1744 in 88 files; containers 160 in 23 files). CI green there.
+- **Review round 13** (de35c0a): DO NOT MERGE. The statement for an Override that waives nothing said the parked call would run, or the task would park again; in fact the model chooses its next call. The same wrong assumption had been fixed earlier for waiving Overrides only. Per your standing instruction, the class is closed structurally rather than stopped on (D-351):
+  - Every statement is now made of named claims, each saying only what is guaranteed.
+  - The test checks every claim of every applied Override against what then happened.
+  - A claim without a checker fails to compile.
+  - The generator also builds real rejection-limit parks, and next turns other than the parked call.
+- **Left, in order:** `make verify`; review round 14 (the last authorised, D-349); the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

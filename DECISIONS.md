@@ -4503,3 +4503,38 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Mutation check.** With the decision's new rule removed, the differential test fails on the two-cause kind.
   - **A named runner test** reproduces round 12's case: the first Override is applied, and the ceiling park names the waived scope check and its Override. No second Override is offered or applied, and nothing runs.
 - Reason: §8.2, §8.4, §11.2; D-342, D-344, D-348, D-349.
+
+## D-351 — A risk statement is made of claims, each checked against what the Override's resume did (autopilot ruling, from review round 13 of PR #78; the class closed structurally)
+- Date: 2026-12-03
+- Status: Accepted (autopilot ruling); built with tests
+- Applies to: `packages/enforcement/src/override.ts` (`CLAIMS`, `statementOf`, `presentPark`, `admissionWords`), `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **The finding (verified):** the statement of an Override that waives nothing said "the parked call runs only if its cause has cleared by then; otherwise the task parks again". That is untrue: on resume the model decides its next call, and for `rejection_limit` the "parked call" was rejected, never parked.
+  - This is the mechanism D-338(c) fixed only in the waiving branch: the statement presuming the parked call is the next call.
+  - Under the operator's standing instruction (a repeated mechanism is fixed by closing its class structurally, with a test, and is not a STOP) and D-349 (fixed through the generator), the class is closed, not the instance.
+- **Closed structurally:**
+  - **Statements are made of claims.** Every risk statement, of a park or of an admission, is now a list of claims (`CLAIMS`), each saying one guaranteed thing:
+    - the Override resumes the task;
+    - it waives this check once, for the next call, if that call is exactly the parked call;
+    - exactly what it waives;
+    - the model decides the next call, and every other check still applies;
+    - no check is waived;
+    - the Override does not make the parked call;
+    - the parked call's declared effect;
+    - the admission Override admits the task.
+
+    The statement is their words joined (`statementOf`), and a structural test checks no other code writes one.
+  - **Claims are checked against the outcome.** The differential test has one checker per claim, typed over `CLAIMS`, so a claim without a checker fails to compile. For every Override it applies, it checks each claim of the statement against what the Override's resume then did, as read from the journal. A claim that does not hold fails the test.
+  - **The generator (D-348) gains:**
+    - a real `rejection_limit` park (three calls to a capability JUNO does not know);
+    - the model's first turn after an applied Override being the parked call, another call, or a claim of done.
+
+    It also asserts that real parks of every kind's reason were presented.
+  - **Mutation check:** giving the "waives nothing" branch a waiving claim fails the test.
+- **Wording now:**
+  - For an Override that waives nothing: "… resumes the task. No check is waived. The Override does not make the parked call, …; the model decides the task's next call, and any call it makes is judged in full."
+  - The effect line now reads "The parked call's effect, if it is ever allowed, is …".
+- **The reviewer's notes:**
+  - N1: D-350's remedy now says that a grant clears what was waived, the call is judged afresh, and an Override of the one remaining check may then be offered.
+  - N2 (a crash between an `override` entry and the waiver's use leaves no `override_not_applied` note) is recorded here. It fails closed, since the waiver lives only in memory.
+  - N3 (a rejected call shown as possibly irreversible) is restrictive and left as is.
+- Reason: §8.2, §11.2; D-332, D-338, D-342, D-344, D-348, D-349, D-350.

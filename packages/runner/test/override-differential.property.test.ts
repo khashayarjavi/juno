@@ -3,7 +3,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { PARK_REASONS, type ParkReason } from "../../contracts/src/index.js";
-import { type OverrideSection, Surfaces, overrideLines, refusalOf } from "../../enforcement/src/index.js";
+import { type Claim, type ClaimId, type OverrideSection, Surfaces, callDigest, overrideLines, refusalOf } from "../../enforcement/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { renderAnswer } from "../../mediated/src/console-cli.js";
 import { CALL_POINTS, type CallPoint, type Runner } from "../src/runner.js";
@@ -22,7 +22,7 @@ const NOTES = { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project
 const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
 
 /** How the task's real park is made: one per kind of park the runner produces today. */
-const KINDS = ["scope_resolved", "scope_unresolved", "scope_untrusted", "sensitivity_ceiling", "sensitivity_grant_limit", "scope_and_ceiling", "integrity_floor", "awaiting_grant"] as const;
+const KINDS = ["scope_resolved", "scope_unresolved", "scope_untrusted", "sensitivity_ceiling", "sensitivity_grant_limit", "scope_and_ceiling", "integrity_floor", "awaiting_grant", "rejection_limit"] as const;
 type Kind = (typeof KINDS)[number];
 
 type State = {
@@ -46,7 +46,57 @@ type State = {
   readonly restarted: boolean;
   /** The first model turn after an applied Override fails, so its resume parks before any call (D-345). */
   readonly first_turn_fails: boolean;
+  /** What the model does on its first turn after an applied Override: the parked call again, another call, or claim done (D-351). */
+  readonly next_turn: "same" | "other_call" | "done";
 };
+
+/** Everything a claim is checked against: what the Override's resume did, read from the journal (D-351). */
+type ClaimContext = {
+  readonly override_id: string;
+  /** The entries after the `override` entry, up to the end of the Override's own resume. */
+  readonly window: readonly { readonly seq: number; readonly kind: string; readonly payload: Record<string, unknown> }[];
+  readonly parked_digest: string | null;
+  readonly reason: string | null;
+  readonly shown_side_effect: string | null;
+  readonly declared_side_effect: string | null;
+};
+
+const verdictOf = (payload: Record<string, unknown>): Record<string, unknown> => (payload["verdict"] as Record<string, unknown> | undefined) ?? {};
+const digestOf = (payload: Record<string, unknown>): string => callDigest(((payload["arguments"] as { argument: string; value: unknown }[] | undefined) ?? []).map(({ argument, value }) => ({ argument, value })));
+
+/**
+ * One checker per claim a statement can make (D-351): typed over every claim, so a claim added without one fails to
+ * compile. Each answers whether its claim held of what the Override's resume did.
+ */
+const CHECKERS: Readonly<Record<ClaimId, (c: ClaimContext) => boolean>> = {
+  resumes: (c) => c.window.some((entry) => entry.kind === "resume"),
+  waives_next_exact_call: (c) => {
+    const calls = c.window.filter((entry) => entry.kind === "capability_call");
+    const first = calls[0];
+    if (first !== undefined && digestOf(first.payload) === c.parked_digest) return verdictOf(first.payload)["override"] === c.override_id && calls.slice(1).every((call) => verdictOf(call.payload)["override"] !== c.override_id);
+    return calls.every((call) => verdictOf(call.payload)["override"] !== c.override_id);
+  },
+  waived_items: (c) => c.window.filter((entry) => entry.kind === "capability_call" && verdictOf(entry.payload)["override"] === c.override_id).every((call) => Array.isArray(verdictOf(call.payload)["waived"]) && (verdictOf(call.payload)["waived"] as unknown[]).includes(c.reason)),
+  model_decides: (c) => {
+    const calls = c.window.filter((entry) => entry.kind === "capability_call");
+    const turn = c.window.find((entry) => entry.kind === "turn");
+    return calls.every((call, index) => (turn !== undefined && turn.seq < call.seq) && (index === 0 && digestOf(call.payload) === c.parked_digest ? true : verdictOf(call.payload)["override"] !== c.override_id));
+  },
+  nothing_waived: (c) => c.window.every((entry) => entry.kind !== "capability_call" || (verdictOf(entry.payload)["override"] === undefined && verdictOf(entry.payload)["waived"] === undefined)),
+  parked_call_not_made: (c) => {
+    const first = c.window.find((entry) => entry.kind === "capability_call");
+    const turn = c.window.find((entry) => entry.kind === "turn");
+    return first === undefined || (turn !== undefined && turn.seq < first.seq);
+  },
+  effect: (c) => c.shown_side_effect === (c.declared_side_effect ?? "unknown"),
+  // An admission's claim: checked by the admission property, never part of a park's statement.
+  admits_whole_namespace: () => false,
+};
+
+/** Every claim of an applied Override's statement that did not hold (D-351). */
+function falseClaims(claims: readonly Claim[], context: ClaimContext): ClaimId[] {
+  return claims.filter((claim) => !CHECKERS[claim.id](context)).map((claim) => claim.id);
+}
 
 /** Whether a screen shows any Override words. */
 function showsOverride(text: string): boolean {
@@ -61,7 +111,7 @@ function screenOf(presentation: ReturnType<Runner["presentPark"]>): string {
 const codeOf = (section: OverrideSection): string => (section.offered ? section.risk_hash : "sha256:no-code-is-shown");
 
 /** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened. */
-type Attempt = { screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; leaked: boolean; point: unknown; next?: Omit<Attempt, "point" | "leaked" | "next"> | undefined };
+type Attempt = { screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; falseClaims: readonly ClaimId[]; reason: string | null; leaked: boolean; point: unknown; next?: Omit<Attempt, "point" | "leaked" | "next"> | undefined };
 
 /**
  * How many invocations the verifier's grant allows so that its call at each verifier point is the first one refused
@@ -127,6 +177,9 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     case "integrity_floor":
       program = "/usr/bin/cat";
       break;
+    case "rejection_limit":
+      // D-351: a real rejection_limit park: the model's calls to a capability JUNO does not know are rejected, three times.
+      break;
     case "awaiting_grant":
       h.grants.add(grant({ id: "grant-once", max_invocations: 1, ...expiry }));
       grants = ["grant-once"];
@@ -137,12 +190,15 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     verifierGrant(h, VERIFIER_BUDGET[state.point] ?? 0, expiry);
     grants = ["grant-verify"];
   }
-  const call = shellRun([slot], program);
+  const call = state.kind === "rejection_limit" && !atVerifier ? { id: `call-unknown-${String(Math.random()).slice(2, 10)}`, capability: "fs.nothing", arguments: {} } : shellRun([slot], program);
   // At a verifier point the model makes no call: it claims done, and the verifier's calls are the task's only ones.
   const first_ = atVerifier ? turn([]) : turn([call]);
-  const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), first_, turn([]), turn([])] : [first_, turn([]), turn([]), turn([])];
+  // D-351: what the model does on its first turn after an applied Override.
+  const next_ = atVerifier || state.next_turn === "same" ? first_ : state.next_turn === "other_call" ? turn([shellRun([{ slot: "project" }])]) : turn([]);
+  const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), next_, turn([]), turn([])] : [next_, turn([]), turn([]), turn([])];
   const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([]))] : [first_, ...after];
   if (state.kind === "awaiting_grant" && !atVerifier) steps.unshift(turn([call]));
+  if (state.kind === "rejection_limit" && !atVerifier) steps.unshift(turn([call]), turn([call]));
   let { runner } = h.runner(steps, options);
   const turns = state.kind === "awaiting_grant" ? 2 : 1;
   const ok = runner.admit(request({ grants, constants, sources, ...shapeFields(state.shape), ...(state.budget_spent ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
@@ -197,10 +253,25 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
       if (message.startsWith("the Override is refused: ")) refusal = message.slice("the Override is refused: ".length);
       else applied = !state.tampered && h.entries().filter((entry) => entry.kind === "override").length > before;
     }
-    const last = applied ? h.entries().filter((entry) => entry.kind === "override").map(h.payload).at(-1) : undefined;
+    const overrideEntry = applied ? h.entries().filter((entry) => entry.kind === "override").at(-1) : undefined;
+    const last = overrideEntry === undefined ? undefined : h.payload(overrideEntry);
     // The waiver was used: a call was judged naming this Override, whether it then proceeded or parked (D-344, D-350).
     const waiverUsed = last !== undefined && h.entries().filter((entry) => entry.kind === "capability_call").some((entry) => (h.payload(entry)["verdict"] as Record<string, unknown> | undefined)?.["override"] === last["id"]);
-    return { screen, section: shown.override, applied, refusal, disclosed: last?.["risk_disclosed"], waiverUsed };
+    // D-351: every claim of the applied Override's statement, checked against what its resume did.
+    let claimsFalse: ClaimId[] = [];
+    if (overrideEntry !== undefined && last !== undefined && shown.override.offered) {
+      const parkedCall = shown.effect === null ? undefined : h.entries().find((entry) => entry.seq === shown.effect?.call_seq);
+      const window = h.entries().filter((entry) => entry.seq > overrideEntry.seq).map((entry) => ({ seq: entry.seq, kind: entry.kind, payload: h.payload(entry) }));
+      claimsFalse = falseClaims(shown.override.claims, {
+        override_id: String(last["id"]),
+        window,
+        parked_digest: parkedCall === undefined ? null : digestOf(h.payload(parkedCall)),
+        reason: shown.reason,
+        shown_side_effect: shown.effect?.side_effect ?? null,
+        declared_side_effect: shown.effect === null ? null : (h.registry.capability(shown.effect.capability)?.side_effect ?? null),
+      });
+    }
+    return { screen, section: shown.override, applied, refusal, disclosed: last?.["risk_disclosed"], waiverUsed, falseClaims: claimsFalse, reason: shown.reason };
   };
   const first_attempt = await once(seq);
   const { applied } = first_attempt;
@@ -283,6 +354,7 @@ const state = (): fc.Arbitrary<State> =>
       budget_spent: sometimes,
       restarted: sometimes,
       first_turn_fails: sometimes,
+      next_turn: fc.constantFrom("same" as const, "same" as const, "other_call" as const, "done" as const),
     })
     // A restarted runner holds no running task of the old one; a verifier point is reached only by a shape the verifier
     // closes, so such a state takes one.
@@ -293,7 +365,7 @@ const state = (): fc.Arbitrary<State> =>
 const PLAIN: Shape = { criterion: null, verification: null, closure_mode: "accepted", attendance: "autonomous", strategy: "direct" };
 
 /** A state in which nothing but the park itself stands in the way. */
-const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false };
+const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false, next_turn: "same" };
 
 describe("D-342: the screen and the apply path agree, for random states, through the real runner", () => {
   // proves D-334, D-341, D-342: for random states (the park's reason, how it was made, a TTL left or run out, another
@@ -303,7 +375,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
   it("shows Override words exactly when the Override applies, and the refusal's own reason otherwise", async () => {
     await prepare();
     expect(Object.keys(VERIFIER_BUDGET).sort(), "every verifier point is reached").toEqual([...VERIFIER_POINTS].sort());
-    const seen = { applied: 0, refused: 0, points: new Set<unknown>(), shapes: new Set<string>() };
+    const seen = { applied: 0, refused: 0, points: new Set<unknown>(), shapes: new Set<string>(), reasons: new Set<string | null>() };
     await fc.assert(
       fc.asyncProperty(state(), async (s) => {
         const h = await harness();
@@ -313,8 +385,9 @@ describe("D-342: the screen and the apply path agree, for random states, through
           const label = JSON.stringify(s);
           seen.points.add(result.point);
           seen.shapes.add(JSON.stringify(s.shape));
+          seen.reasons.add(result.reason);
           /** The property, for one presentation and its attempt. */
-          const agree = (r: Omit<Attempt, "point" | "leaked" | "next">, used: boolean, at: string): void => {
+          const agree = (r: Omit<Attempt, "point" | "leaked" | "next">, used: boolean | undefined, at: string): void => {
             expect(showsOverride(r.screen), at).toBe(r.applied);
             if (r.applied) {
               seen.applied += 1;
@@ -323,7 +396,9 @@ describe("D-342: the screen and the apply path agree, for random states, through
                 expect(r.disclosed, at).toBe(r.section.risk_statement);
                 // D-344, D-350: an applied Override that waives a check reaches the parked call with that waiver (the
                 // script's next call is the parked call), whether the call then proceeds or parks on another check.
-                if (r.section.waives !== null) expect(r.waiverUsed, at).toBe(used);
+                if (r.section.waives !== null && used !== undefined) expect(r.waiverUsed, at).toBe(used);
+                // D-351: every claim of the statement held of what the Override's resume did.
+                expect(r.falseClaims, at).toEqual([]);
               }
             } else {
               seen.refused += 1;
@@ -335,11 +410,12 @@ describe("D-342: the screen and the apply path agree, for random states, through
               }
             }
           };
-          agree(result, !s.first_turn_fails, label);
+          agree(result, !s.first_turn_fails && (s.next_turn === "same" || s.point !== "executing"), label);
           // D-330, D-345: a waiver never outlives its resume.
           expect(result.leaked, label).toBe(false);
           // D-350: the park an applied Override's resume made, presented and attempted in turn.
-          if (result.next !== undefined) agree(result.next, true, `${label} (the next park)`);
+          // What its next call is was not scripted to match it, so only its claims, not their use, are expected of it.
+          if (result.next !== undefined) agree(result.next, undefined, `${label} (the next park)`);
         } finally {
           h.cleanup();
         }
@@ -354,6 +430,8 @@ describe("D-342: the screen and the apply path agree, for random states, through
           [{ ...CLEAR, kind: "scope_resolved", first_turn_fails: true }],
           [{ ...CLEAR, kind: "sensitivity_ceiling", first_turn_fails: true }],
           [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, kind: "scope_and_ceiling" }],
+          // D-351: the model's next turn after an applied Override is another call, or a claim of done.
+          ...(["other_call", "done"] as const).flatMap((next_turn) => (["scope_resolved", "awaiting_grant", "rejection_limit", "sensitivity_ceiling"] as const).map((kind): [State] => [{ ...CLEAR, kind, next_turn }])),
           ...ACCEPTED.map((shape): [State] => [{ ...CLEAR, shape }]),
           ...VERIFIER_POINTS.flatMap((point) => [null, "scope_violation", "sensitivity_ceiling"].map((waiving): [State] => [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, point, verifier_waiving: waiving as State["verifier_waiving"] }])),
         ],
@@ -364,6 +442,8 @@ describe("D-342: the screen and the apply path agree, for random states, through
     expect(seen.refused).toBeGreaterThan(0);
     expect([...seen.points].filter((point) => typeof point === "string").sort(), "every call point parked at least once").toEqual([...CALL_POINTS].sort());
     expect(seen.shapes.size, "every accepted shape was built").toBe(ACCEPTED.length);
+    // D-351: the real parks the kinds make, each reached.
+    for (const reason of ["scope_violation", "sensitivity_ceiling", "integrity_floor", "awaiting_grant", "rejection_limit"]) expect(seen.reasons.has(reason), `a real ${reason} park was presented`).toBe(true);
   }, 400_000);
 
   // proves D-341, D-344: the states D-340 and review round 9 named, each by name, through the real runner: an expired
@@ -419,7 +499,12 @@ describe("D-342: the admission's screen and `admit` agree, for random admission 
           expect(showsOverride(screen), label).toBe(applied);
           const refused = payloads.find((p) => p["type"] === "override_refused");
           if (refused !== undefined && !shown.override.offered) expect(refused["why"], label).toBe(refusalOf(shown.override));
-          if (applied && shown.override.offered) expect(payloads.find((p) => p["overridden_check"] === "5.3")?.["risk_disclosed"], label).toBe(shown.override.risk_statement);
+          if (applied && shown.override.offered) {
+            expect(payloads.find((p) => p["overridden_check"] === "5.3")?.["risk_disclosed"], label).toBe(shown.override.risk_statement);
+            // D-351: the admission statement's one claim, that the Override admits the task, held.
+            expect(shown.override.claims.map((claim) => claim.id), label).toEqual(["admits_whole_namespace"]);
+            expect(payloads.some((p) => p["type"] === "admission" && p["outcome"] === "admitted"), label).toBe(true);
+          }
         } finally {
           h.cleanup();
         }

@@ -96,4 +96,16 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     const blocked = runner.slice(runner.indexOf("  #blockedBeforeNextCall("), runner.indexOf("  async #continue("));
     for (const [helper] of helpers) expect(blocked, helper).toContain(`this.${helper}(`);
   });
+
+  // proves D-351: a risk statement is only ever made of claims (each with a checker in the differential test): the one
+  // place it is written joins them, and no other source file writes one
+  it("makes every risk statement of its claims", () => {
+    const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");
+    expect(override.match(/risk_statement = /g) ?? []).toHaveLength(1);
+    expect(override).toMatch(/const risk_statement = statementOf\(claims\);/);
+    for (const { file, lines } of sources()) {
+      if (file === "enforcement/src/override.ts") continue;
+      expect(lines.filter((line) => /risk_statement\s*[:=]\s*`|risk_statement\s*[:=]\s*"/.test(line)), file).toEqual([]);
+    }
+  });
 });

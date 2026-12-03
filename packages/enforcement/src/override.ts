@@ -80,7 +80,7 @@ export function runnerHolder(facts: RunnerFacts): OverrideHolder {
  */
 export function unverifiedPresentation(record: string, parkSeq: number, holder: OverrideHolder, hash: (text: string) => string): ParkPresentation {
   const offer: OverrideOffer = holder.applies ? { offered: false, why: NO_PARK, remedy: "nothing: there is no park to decide", remedy_kind: "none" } : { offered: false, why: holder.why, remedy: holder.remedy, remedy_kind: "none" };
-  return { record, park_seq: parkSeq, reason: null, effect: null, admission: null, mark: "[DOES NOT VERIFY]", override: overrideSection(offer, () => ({ risk_statement: "", accountability: "" }), hash) };
+  return { record, park_seq: parkSeq, reason: null, effect: null, admission: null, mark: "[DOES NOT VERIFY]", override: overrideSection(offer, () => ({ claims: [], accountability: "" }), hash) };
 }
 
 /**
@@ -151,7 +151,7 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   // clears one check, once (§8.2), so a call that fails a second check can never proceed by Override.
   const waivedBefore = field(park, "waived") ?? field(field(park, "detail"), "waived");
   if (Array.isArray(waivedBefore) && waivedBefore.length > 0) {
-    return no(`this call was already judged with ${waivedBefore.map(String).join(", ")} waived by an Override, and parked on another check; one Override clears one check, once (§8.2), so no second one is offered for it (D-350)`, "issue a grant that covers the call, then resume", "grant");
+    return no(`this call was already judged with ${waivedBefore.map(String).join(", ")} waived by an Override, and parked on another check; one Override clears one check, once (§8.2), so no second one is offered for it (D-350)`, "issue a grant that covers what was waived, then resume: the call is judged afresh, and an Override of the one remaining check may then be offered", "grant");
   }
   const untrusted = field(park, "untrusted") ?? field(field(park, "detail"), "untrusted");
   if (reason === "scope_violation" && (field(park, "remedy") === "grant" || untrusted === true || (Array.isArray(untrusted) && untrusted.length > 0))) {
@@ -194,11 +194,26 @@ export function admissionOverrideOffer(check: string): OverrideOffer {
 }
 
 /** The words of an admission Override (§5.3, D-283, D-331), given to `overrideSection`, which uses them only if one is offered. */
-export function admissionWords(taskId: string, namespace: string, failures: readonly string[]): { readonly risk_statement: string; readonly accountability: string } {
+export function admissionWords(taskId: string, namespace: string, failures: readonly string[]): { readonly claims: readonly Claim[]; readonly accountability: string } {
   return {
-    risk_statement: `Overriding §5.3 admits task ${quoted(taskId)} with a grant over the whole capability namespace ${namespace}: ${failures.join("; ") || "(none)"}. It clears this check for this admission only.`,
+    claims: [{ id: "admits_whole_namespace", text: `Overriding §5.3 admits task ${quoted(taskId)} with a grant over the whole capability namespace ${namespace}: ${failures.join("; ") || "(none)"}. It clears this check for this admission only.` }],
     accountability: "By overriding you take responsibility for admitting this task with a grant over the whole capability namespace; your justification and this risk statement are journalled verbatim.",
   };
+}
+
+/**
+ * The claims a risk statement is made of (D-351). Each says one thing an applied Override does, or one fact about the
+ * parked call, and only what is guaranteed; the differential test (D-342, D-348) checks each claim of every Override it
+ * applies against what then happened, through a checker typed over this list, so a claim added without a checker fails
+ * to compile, and a claim that does not hold fails the test.
+ */
+export const CLAIMS = ["resumes", "waives_next_exact_call", "waived_items", "model_decides", "nothing_waived", "parked_call_not_made", "effect", "admits_whole_namespace"] as const;
+export type ClaimId = (typeof CLAIMS)[number];
+export type Claim = { readonly id: ClaimId; readonly text: string };
+
+/** The risk statement a section stores: its claims' words, in order (D-351). */
+export function statementOf(claims: readonly Claim[]): string {
+  return claims.map((claim) => claim.text).join(" ");
 }
 
 /**
@@ -212,6 +227,8 @@ export type OverrideSection =
       /** The structured risk statement an Override stores verbatim (§8.2), and its hash, which an Override must name. */
       readonly risk_statement: string;
       readonly risk_hash: string;
+      /** The claims the statement is made of, each checked against the outcome by the differential test (D-351). */
+      readonly claims: readonly Claim[];
       /** The responsibility line (§11.1 accountability framing). */
       readonly accountability: string;
       /** Exactly what the Override waives (D-339); null when it waives nothing and only resumes the task. */
@@ -228,12 +245,13 @@ export type OverrideSection =
       readonly choices: readonly string[];
     };
 
-export function overrideSection(offer: OverrideOffer, words: () => { readonly risk_statement: string; readonly accountability: string; readonly waives?: Waives | null }, hash: (text: string) => string, subject = "This park"): OverrideSection {
+export function overrideSection(offer: OverrideOffer, words: () => { readonly claims: readonly Claim[]; readonly accountability: string; readonly waives?: Waives | null }, hash: (text: string) => string, subject = "This park"): OverrideSection {
   if (!offer.offered) {
     return { offered: false, statement: `${subject} cannot be overridden.`, why: offer.why, remedy: offer.remedy, remedy_kind: offer.remedy_kind, choices: ["leave it as it is", `remedy (${offer.remedy_kind === "new_session" ? "a new session" : offer.remedy_kind === "grant" ? "a grant" : "nothing on this screen"}): ${offer.remedy}`] };
   }
-  const { risk_statement, accountability, waives } = words();
-  return { offered: true, risk_statement, risk_hash: hash(risk_statement), accountability, waives: waives ?? null, choices: ["override <justification> (typed; nothing is pre-selected)", "leave it as it is"] };
+  const { claims, accountability, waives } = words();
+  const risk_statement = statementOf(claims);
+  return { offered: true, risk_statement, risk_hash: hash(risk_statement), claims, accountability, waives: waives ?? null, choices: ["override <justification> (typed; nothing is pre-selected)", "leave it as it is"] };
 }
 
 /**
@@ -352,31 +370,31 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
   // sensitivity park's check is waived, once, for the call shown; for every other reason the task resumes, nothing is
   // waived, and the call runs only if its cause has cleared by then. D-334: these words exist only when an Override is
   // offered. D-336: every name and value the model wrote is quoted by the one helper.
-  const words = (): { risk_statement: string; accountability: string; waives: Waives | null } => {
+  const words = (): { claims: Claim[]; accountability: string; waives: Waives | null } => {
     // D-339: what is waived is read from the park once, shown in full here, and is what the runner's waiver holds.
     const cleared = effect === null ? null : parkWaives(park);
-    const waives = cleared !== null;
     const callNamed = effect === null ? "" : `${quoted(effect.capability)} (call entry ${String(effect.call_seq)}), with ${effect.arguments.map((a) => `${quoted(a.argument)} = ${quoted(a.value)}`).join(", ") || "no arguments"}`;
-    const effectLine = effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`;
-    const risk_statement = (waives
-      ? [
-          `Overriding ${String(reason)} (park entry ${String(parkSeq)} of task ${quoted(record)}) resumes the task, and the task's next call is judged once with this one check waived if it is exactly the parked call: ${callNamed}. Every other check still applies to it, and it may park on one of them.`,
-          cleared === null ? "" : cleared.kind === "scope_violation"
-            ? `It waives the scope check for exactly these values outside their grant's scope: ${cleared.violations.map((v) => `${quoted(v.argument)} reaches ${quoted(v.path)}, outside grant ${quoted(v.grant)} (its scope: ${quoted(v.scope)})`).join("; ")}.`
-            : `It waives the capability's sensitivity ceiling, ${quoted(cleared.ceiling)}, for this call reading data up to ${quoted(cleared.aggregate)}; a call reading anything more sensitive is judged in full.`,
-          effectLine,
-          "The model decides that next call; any other call, or this one again later, is judged in full. The check stays in force for every other call.",
-        ]
-      : [
-          `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of task ${quoted(record)}) resumes the task; no check is waived.`,
-          effect === null ? "" : `The parked call, ${callNamed}, runs only if its cause has cleared by then; otherwise the task parks again.`,
-          effectLine,
-        ]).filter((line) => line !== "").join(" ");
+    // D-351: only what is guaranteed. The Override resumes the task; the model, not the Override, decides the next call.
+    const claims: Claim[] = [{ id: "resumes", text: `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of task ${quoted(record)}) resumes the task.` }];
+    if (cleared !== null) {
+      claims.push({ id: "waives_next_exact_call", text: `It waives this one check, once, for the task's next call if that call is exactly the parked call: ${callNamed}.` });
+      claims.push({
+        id: "waived_items",
+        text: cleared.kind === "scope_violation"
+          ? `It waives the scope check for exactly these values outside their grant's scope: ${cleared.violations.map((v) => `${quoted(v.argument)} reaches ${quoted(v.path)}, outside grant ${quoted(v.grant)} (its scope: ${quoted(v.scope)})`).join("; ")}.`
+          : `It waives the capability's sensitivity ceiling, ${quoted(cleared.ceiling)}, for this call reading data up to ${quoted(cleared.aggregate)}; a call reading anything more sensitive is judged in full.`,
+      });
+      claims.push({ id: "model_decides", text: "The model decides that next call; any other call, or this one again later, is judged in full, and every other check still applies to the next call, so it may park on one of them." });
+    } else {
+      claims.push({ id: "nothing_waived", text: "No check is waived." });
+      if (effect !== null) claims.push({ id: "parked_call_not_made", text: `The Override does not make the parked call, ${callNamed}; the model decides the task's next call, and any call it makes is judged in full.` });
+    }
+    if (effect !== null) claims.push({ id: "effect", text: `The parked call's effect, if it is ever allowed, is ${effect.irreversible ? `${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone` : effect.side_effect}.` });
     return {
-      risk_statement,
+      claims,
       waives: cleared,
-      accountability: waives
-        ? "By overriding you take responsibility for this one call proceeding despite the check; your justification and this risk statement are journalled verbatim."
+      accountability: cleared !== null
+        ? "By overriding you take responsibility for the task's next call proceeding past this check, if it is exactly the parked call; your justification and this risk statement are journalled verbatim."
         : "By overriding you take responsibility for resuming this task with nothing waived; your justification and this risk statement are journalled verbatim.",
     };
   };
