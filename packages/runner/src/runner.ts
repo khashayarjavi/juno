@@ -624,6 +624,11 @@ export class Runner {
     const presentation = this.presentPark(id, request.park_seq);
     const decision = acceptOverride(presentation.override, surface, request);
     if (!decision.accepted) return refuse(id, decision.why);
+    // D-338: an Override is journalled only when the resume it is for can start: never while another task runs, never
+    // for a record that does not verify, never after the task's TTL (which fails it on its next resume, §6.4).
+    if (this.#active !== null) return refuse(id, `task ${this.#active} is running; this runner runs one task at a time, so nothing would apply the Override now`);
+    if (this.#unverifiable.has(id)) return refuse(id, "the task's journal does not verify, so it is never resumed");
+    if (this.#ttlExpired(run)) return refuse(id, "the task's TTL has expired; it fails on its next resume and is never overridden (§6.4)");
     const override = OverrideRecord.parse({
       id: `override-${contentAddress(new TextEncoder().encode(`${id}#${String(request.park_seq)}#${this.#clock().toISOString()}`)).slice(7, 39)}`,
       target: { kind: "park", record: id, park_seq: request.park_seq },
@@ -648,6 +653,14 @@ export class Runner {
     }
     try {
       return await this.resume(id);
+    } catch (error: unknown) {
+      // D-338: a resume that could not start after all leaves a record that the Override was not applied.
+      try {
+        this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_not_applied", override: override.id, why: error instanceof Error ? error.message : String(error) });
+      } catch {
+        // The throw below still reports it.
+      }
+      throw error;
     } finally {
       // D-329, D-330: a waiver never outlives the resume it was made for, whatever that resume ended in (a call, a new
       // park before any call, or a throw).

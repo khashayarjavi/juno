@@ -1,3 +1,5 @@
+import { mkdirSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { contentAddress } from "../../journal/src/index.js";
 import { type OverrideSection, Surfaces, overrideLines, presentPark } from "../../enforcement/src/index.js";
@@ -306,3 +308,78 @@ describe("D-334, D-335: the admission's screen and the admission's boundary agre
     expect(runner.task("task-only-53")).toBeDefined();
   });
 });
+
+describe("D-338: an offered Override's statement is what the boundary does", () => {
+  // proves D-329, D-338, §11.2 (review round 6 of PR #78, F1a): a scope violation whose path does not resolve offers no
+  // Override, names a grant as its remedy, and an Override sent anyway is refused, journalling nothing as overridden
+  it("offers none for a scope violation whose path does not resolve", async () => {
+    mkdirSync(join(h.dir, "work", "project"), { recursive: true });
+    symlinkSync("/nowhere/at/all", join(h.dir, "work", "project", "dangle"));
+    const constants = { ...NOTES, dangle: { value: "/work/project/dangle" } };
+    const { runner } = h.runner([turn([shellRun([{ slot: "dangle" }])]), turn([])]);
+    const ok = runner.admit(request({ grants: ["grant-inbox"], constants }));
+    if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    const shown = runner.presentPark("task-1", parkSeq());
+    expect(shown.override).toMatchObject({ offered: false, why: expect.stringContaining("D-338"), remedy_kind: "grant" });
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "x" })).rejects.toThrow(/D-338/);
+    expect(overrides()).toEqual([]);
+  });
+
+  // proves D-330, D-338, §11.2 (review round 6 of PR #78, F1b): a read above both the capability's ceiling and the task's
+  // grant's own bound parks naming the grant, so no Override is offered; the screen never promises a call that the
+  // grant's bound would stop
+  it("parks a read above both the ceiling and the grant's bound on the grant, offering no Override", async () => {
+    writeWork({ "/work/project/secret/s.txt": "s" });
+    const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
+    h.grants.add(grant({ id: "grant-internal", resource_scope: [{ kind: "path", prefix: "/work/project" }], data_class_bounds: { max_sensitivity: "internal", min_integrity: "untrusted" } }));
+    const { runner } = h.runner([turn([shellRun([{ slot: "secretfile" }])]), turn([])], { sources: [PROJECT_SOURCE, SECRET] });
+    const ok = runner.admit(request({ grants: ["grant-internal"], constants: { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } }, sources: ["project", "secret"] }));
+    if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("sensitivity_ceiling");
+    const shown = runner.presentPark("task-1", parkSeq());
+    expect(shown.override).toMatchObject({ offered: false, why: expect.stringContaining("D-046"), remedy_kind: "grant" });
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "x" })).rejects.toThrow(/D-046/);
+    expect(results()).toBe(0);
+  });
+
+  // proves §8.2, D-338: every offered scope or sensitivity Override's statement says the next call runs only if it is
+  // exactly the parked call, and the call shown does run once when it is
+  it("says the next call runs once only if it is exactly the parked call, and it does", async () => {
+    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
+    admitted(runner);
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    const shown = runner.presentPark("task-1", parkSeq());
+    expect(offered(shown).risk_statement).toContain("the task's next call runs once with this one check waived if it is exactly the parked call");
+    expect(hashOf(shown)).toBe(hashOf(presented()));
+    expect((await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "once" })).state).toBe("complete_unverified");
+    expect(results()).toBe(1);
+  });
+
+  // proves §8.2, D-338 (review round 6 of PR #78, F3): an Override that no resume could apply now (another task runs) is
+  // refused before anything is journalled as overridden, and the task stays parked
+  it("journals no Override while another task runs", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // task-1 takes the first turn and parks; task-2's turn waits until released, so task-2 is running meanwhile.
+    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), () => held.then(() => turn([])), turn([])]);
+    for (const id of ["task-1", "task-2"]) {
+      const ok = runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
+      if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    }
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    const shown = runner.presentPark("task-1", parkSeq());
+    // task-2 runs while the Override arrives: its first turn waits until released.
+    const running = runner.run("task-2");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "once" })).rejects.toThrow(/one task at a time/);
+    release();
+    await running;
+    expect(overrides()).toEqual([]);
+    expect(runner.task("task-1")?.state).toBe("parked");
+    expect(refusals()).toEqual([expect.objectContaining({ why: expect.stringContaining("one task at a time") })]);
+  });
+});
+

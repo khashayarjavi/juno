@@ -804,29 +804,17 @@ export class EnforcementBoundary {
       return park({ reason: "integrity_floor", violations: [], grants: [], effects: effects.map(({ grant, refused }) => ({ grant: grant.id, refused })) });
     }
 
-    // Step 5, mediated modes (§4.3 V6-7, D-150): a read above the session provider's clearance parks before it runs. It is
-    // judged here, after steps 3 and 4, so an integrity_floor or scope_violation park is never turned into this one.
-    const gate = context.readGate;
-    // D-329: only up to the aggregate the park recorded; a call reading anything more sensitive is judged in full.
-    const aggregateNow = callInputClass(records.map((item) => item.data_class), synthesized).sensitivity;
-    const ceilingWaived = waiver?.reason === "sensitivity_ceiling" && waiver.aggregate !== undefined && compareSensitivity(aggregateNow, waiver.aggregate) <= 0;
-    if (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0 && !ceilingWaived) {
-      return park({ reason: "sensitivity_ceiling", aggregate: gate.reads, ceiling: gate.clearance, grants: [], read_gate: true });
-    }
-
-    // Step 5: the capability's ceiling, then each remaining candidate's lower ceiling.
+    // Step 5. The aggregate the call reads.
     const inputClass = callInputClass(
       records.map((item) => item.data_class),
       synthesized,
     );
     const aggregate = inputClass.sensitivity;
     const ceiling = capability.max_input_sensitivity;
-    if (compareSensitivity(aggregate, ceiling) > 0 && !ceilingWaived) {
-      return park({ reason: "sensitivity_ceiling", aggregate, ceiling, grants: [] });
-    }
-    // D-330: a waiver never passes a grant's own limit: the call proceeds only under a grant whose bounds it meets (D-046).
+    // D-330, D-338: first each remaining candidate's own bound (D-046). No Override passes a grant's own limit, so a call
+    // no grant's bound covers parks naming those grants, whatever else it exceeds: the park records the cause no
+    // Override clears, and so a ceiling park (one naming no grant) is one an Override's waiver lets run.
     const chosen = permitted.find((grant) => compareSensitivity(aggregate, grant.data_class_bounds.max_sensitivity) <= 0);
-    if (ceilingWaived && (compareSensitivity(aggregate, ceiling) > 0 || (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0))) waived.push("sensitivity_ceiling");
     if (chosen === undefined) {
       return park({
         reason: "sensitivity_ceiling",
@@ -835,6 +823,21 @@ export class EnforcementBoundary {
         grants: permitted.map((grant) => ({ grant: grant.id, max_sensitivity: grant.data_class_bounds.max_sensitivity })),
       });
     }
+
+    // Step 5, mediated modes (§4.3 V6-7, D-150): a read above the session provider's clearance parks before it runs. It is
+    // judged here, after steps 3 and 4, so an integrity_floor or scope_violation park is never turned into this one.
+    const gate = context.readGate;
+    // D-329: only up to the aggregate the park recorded; a call reading anything more sensitive is judged in full.
+    const ceilingWaived = waiver?.reason === "sensitivity_ceiling" && waiver.aggregate !== undefined && compareSensitivity(aggregate, waiver.aggregate) <= 0;
+    if (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0 && !ceilingWaived) {
+      return park({ reason: "sensitivity_ceiling", aggregate: gate.reads, ceiling: gate.clearance, grants: [], read_gate: true });
+    }
+
+    // Step 5: the capability's ceiling.
+    if (compareSensitivity(aggregate, ceiling) > 0 && !ceilingWaived) {
+      return park({ reason: "sensitivity_ceiling", aggregate, ceiling, grants: [] });
+    }
+    if (ceilingWaived && (compareSensitivity(aggregate, ceiling) > 0 || (gate !== undefined && compareSensitivity(gate.reads, gate.clearance) > 0))) waived.push("sensitivity_ceiling");
 
     // Step 6.
     const planned = this.#plan(capability, parsedCall);

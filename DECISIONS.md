@@ -4269,3 +4269,17 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: Accepted (operator ruling)
 - Review rounds 6 to 8 on PR #78 are authorised, under the rules as they stand. A finding of D-334's class is fixed under D-334.
 - On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits.
+
+## D-338 — What an offered Override clears is what the boundary waives; a restart keeps each review's presentation; no Override is journalled that cannot apply (autopilot rulings, restrictive, from review round 6 of PR #78; F1 fixed under D-334, as D-337 says)
+- Date: 2026-12-03
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/override.ts`, `packages/enforcement/src/boundary.ts`, `packages/enforcement/src/queue.ts`, `packages/runner/src/runner.ts`
+- **F1 (verified), the class of D-334:** for two kinds of park, the one decision offered an Override whose statement said the call runs once, and the boundary then would not waive it. A scope violation whose path did not resolve (D-329 never waives one). A read above both the capability's ceiling and the task's grant bound (D-330 never passes a grant's bound; the park had recorded only the ceiling).
+- **Now:**
+  - **(a) Scope violations:** the one decision offers an Override only for a scope violation that records the violations it found, each resolved, which is exactly what the waiver clears. Otherwise there is no Override, and the remedy is a grant.
+  - **(b) Sensitivity:** the boundary checks the grants' own bounds before the read gate and the capability's ceiling. A call no grant's bound covers parks naming those grants, whatever else it exceeds. So a park naming no grant is one the waiver lets run, and a park naming grants offers no Override (D-330). This is more restrictive: such a call used to park on the ceiling, which could be overridden.
+  - **(c) The statement:** the waiving statement now says the task resumes, and its next call runs once with that check waived if it is exactly the parked call. The model decides that next call, and any other call is judged in full (the runner hands the turn back to the model on resume).
+  - **Tests:** the operator's exhaustiveness test (D-335) gains the unresolved scope violation as a fifth kind. Runner tests cover (a), (b) and (c) through `Runner.presentPark` and `Runner.override`.
+- **F2 (verified):** a restarted queue marked every policy review of a check presented when one was. A presentation now names the review it presents (`review_at`), and a rebuild marks that one alone. Tested across a restart.
+- **F3 (verified):** an Override was journalled before the resume it was for was known to start, so another task running left an `override` entry never applied. `Runner.override` now refuses, journalling only the refusal, when another task runs, when the record does not verify, or after the task's TTL. A resume that still throws leaves an `override_not_applied` note. Such an Override is still counted by §8.4 (restrictive: the operator decided it). Tested with a task running alongside.
+- Reason: §8.2, §8.4, §11.2; D-282, D-327, D-329, D-330, D-334, D-337.

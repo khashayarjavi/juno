@@ -151,6 +151,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:surface_read": { not_counted: "a trajectory read on a console surface, with the floor and sensitivity_max it left (§7.5, D-301)" },
   "note:queue_item": { not_counted: "the decision queue's own record: a park enqueued (Slice 2, D-316)" },
   "note:queue_skipped": { not_counted: "the decision queue's own record: a park seen and not enqueued: its task had already ended, its record was never admitted, or its admission records no TTL (D-316, D-318, D-319)" },
+  "note:override_not_applied": { not_counted: "an Override journalled whose resume could not start after all: nothing was applied (D-338)" },
   "note:override_refused": { not_counted: "an Override refused: not from the console, not offered, a blank justification, or another risk statement (§8.2, §8.3, D-277, D-326)" },
   "note:policy_review": { not_counted: "the decision queue's own record: a policy-review artifact, 3 overrides of one check in 7 days (§8.4, D-282)" },
   "note:policy_review_addressed": { not_counted: "the decision queue's own record: the principal addressed a policy review at the console (§8.4, D-327)" },

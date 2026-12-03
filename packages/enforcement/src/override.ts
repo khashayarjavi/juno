@@ -60,9 +60,14 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   if (reason === "scope_violation" && (field(park, "remedy") === "grant" || untrusted === true || (Array.isArray(untrusted) && untrusted.length > 0))) {
     return no("a scope violation caused by an untrusted value is not overridden (§8.2 A2)", "issue or widen a grant covering it, then resume", "grant");
   }
+  // D-338: a scope violation is waived only for the exact paths the park recorded, each resolved (D-329); one whose
+  // path did not resolve is never waived, so no Override is offered for it, and its remedy is a grant.
+  const limits = field(park, "grants") ?? field(field(park, "detail"), "grants");
+  if (reason === "scope_violation" && (!Array.isArray(limits) || limits.length === 0 || limits.some((g) => !Array.isArray(field(g, "outside")) || (field(g, "outside") as unknown[]).length === 0 || (field(g, "outside") as unknown[]).some((v) => field(v, "unresolved") !== undefined)))) {
+    return no("a scope violation whose recorded paths did not all resolve is never waived (D-329, D-338)", "issue or widen a grant covering it, then resume", "grant");
+  }
   // D-330: a sensitivity park a grant's own limit caused is cleared by a grant, never an Override (D-046): no Override
   // passes a signed grant's bound.
-  const limits = field(park, "grants") ?? field(field(park, "detail"), "grants");
   if (reason === "sensitivity_ceiling" && Array.isArray(limits) && limits.length > 0) {
     return no("this sensitivity park was caused by a grant's own limit, which an Override never passes (D-046)", "issue a grant whose sensitivity bound covers this input, then resume", "grant");
   }
@@ -223,9 +228,9 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
     const effectLine = effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`;
     const risk_statement = (waives
       ? [
-          `Overriding ${String(reason)} (park entry ${String(parkSeq)} of task ${quoted(record)}) lets ${callNamed} run once, with this one check waived.`,
+          `Overriding ${String(reason)} (park entry ${String(parkSeq)} of task ${quoted(record)}) resumes the task, and the task's next call runs once with this one check waived if it is exactly the parked call: ${callNamed}.`,
           effectLine,
-          "The check stays in force for every other call; this Override clears it once, for this call only.",
+          "The model decides that next call; any other call, or this one again later, is judged in full. The check stays in force for every other call.",
         ]
       : [
           `Overriding ${reason ?? "this park"} (park entry ${String(parkSeq)} of task ${quoted(record)}) resumes the task; no check is waived.`,

@@ -81,6 +81,8 @@ export type Presentation = {
   readonly waiting?: number;
   /** A policy review's check (§8.4): a park reason, public words only (D-288). */
   readonly review?: string;
+  /** Which review of that check it presents, by its time, so a rebuild marks that one review alone (D-338). */
+  readonly review_at?: number;
 };
 
 /**
@@ -482,7 +484,7 @@ export class DecisionQueue {
       if (this.#reviewAddressed.has(index) || this.#reviewPresented.has(index) || now < review.at + 2 * POLICY_REVIEW.windowMs) continue;
       if (!this.#normalRoom(now)) break;
       this.#reviewPresented.add(index);
-      this.#send({ kind: "policy_review", slot: "normal", at: now, items: [], review: review.check }, due);
+      this.#send({ kind: "policy_review", slot: "normal", at: now, items: [], review: review.check, review_at: review.at }, due);
     }
   }
 
@@ -547,7 +549,12 @@ export class DecisionQueue {
         this.#sent.push(presentation);
         for (const listed of presentation.items) this.#presented.add(listed.id);
         if (presentation.kind === "escalation") for (const listed of presentation.items) this.#escalated.add(listed.id);
-        if (presentation.kind === "policy_review") for (const [index, review] of this.#reviews.entries()) if (review.check === presentation.review) this.#reviewPresented.add(index);
+        // D-338: exactly the one review it presented, as the live queue marks it: the one of its check and time, or (a
+        // presentation that names no time) the first of its check not yet presented.
+        if (presentation.kind === "policy_review") {
+          const index = this.#reviews.findIndex((review, at) => review.check === presentation.review && !this.#reviewPresented.has(at) && (presentation.review_at === undefined || review.at === presentation.review_at));
+          if (index !== -1) this.#reviewPresented.add(index);
+        }
       } else if (type === "digest_moment") this.#digestDay = String(field(payload, "day"));
       else if (type === "queue_record_unverified") this.#unverified.add(String(field(payload, "item")));
       else if (type === "policy_review") this.#reviews.push(field(payload, "review") as PolicyReview);

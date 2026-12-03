@@ -593,6 +593,27 @@ describe("§8.4, D-282, D-327: the override rate has a response", () => {
     expect(maxInAnyDay(sent.filter((p) => p.slot === "normal"))).toBeLessThanOrEqual(1);
   });
 
+  // proves §8.4, D-327, D-338 (review round 6 of PR #78): a queue rebuilt after a restart marks presented only the review
+  // it presented, so a later review of the same check is still presented on its own, once
+  it("still presents a later review of the same check after a restart", () => {
+    const start = now;
+    admit("task-a", "own_loop");
+    for (const hour of [0, 1, 2]) override("task-a", "budget_exceeded", start + hour * HOUR, "first run");
+    for (const hour of [0, 1, 2]) override("task-a", "budget_exceeded", start + 10 * DAY + hour * HOUR, "second run");
+    const q = queue();
+    q.tick(start + 10 * DAY + 3 * HOUR);
+    expect(q.reviews()).toHaveLength(2);
+    now = start + 15 * DAY;
+    q.tick(now);
+    expect(sent.filter((p) => p.kind === "policy_review")).toHaveLength(1);
+    // The queue restarts: a new one rebuilds from its record.
+    const again = queue();
+    for (now = start + 15 * DAY; now <= start + 30 * DAY; now += 6 * HOUR) again.tick(now);
+    const reviews = sent.filter((p) => p.kind === "policy_review");
+    expect(reviews).toHaveLength(2);
+    expect(reviews.map((p) => p.review_at)).toEqual([start + 2 * HOUR, start + 10 * DAY + 2 * HOUR]);
+  });
+
   // proves §8.4, D-280: a review left unaddressed two windows is presented on its own, within the budget; one addressed
   // at the console is not; addressing it from the phone is refused
   it("presents an unaddressed review after two windows, and none once the console addressed it", () => {

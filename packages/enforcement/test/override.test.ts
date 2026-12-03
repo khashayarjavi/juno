@@ -5,6 +5,9 @@ import { type OverrideHolder, type ParkPresentation, admissionOverrideOffer, ove
 /** The one asking holds the task and can apply an Override (D-334). */
 const HOLDS: OverrideHolder = { applies: true };
 
+/** A scope violation's record of what it found outside the grant: one resolved path (D-329, D-338). */
+const RESOLVED = [{ grant: "g", outside: [{ argument: "path", path: "/work/a.txt" }] }];
+
 /** The Override section of a presentation that offers one; fails the test if it offers none. */
 function offeredSection(p: ParkPresentation) {
   if (!p.override.offered) throw new Error(`no Override offered: ${p.override.why}`);
@@ -31,14 +34,25 @@ describe("§8.3, §8.2, D-306: when an Override is offered", () => {
   it("offers none for an untrusted scope violation, and one for an operator-integrity one", () => {
     expect(overrideOffer({ reason: "scope_violation", overridable: false, remedy: "grant" }, "own_loop", HOLDS)).toMatchObject({ offered: false, why: expect.stringContaining("§8.2 A2"), remedy: expect.stringContaining("grant") });
     expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: ["/work/x"] }, "own_loop", HOLDS)).toMatchObject({ offered: false });
-    expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: [] }, "own_loop", HOLDS)).toEqual({ offered: true });
+    expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: [], grants: RESOLVED }, "own_loop", HOLDS)).toEqual({ offered: true });
+  });
+
+  // proves D-329, D-338 (review round 6 of PR #78): a scope violation whose recorded path did not resolve is never waived,
+  // so no Override is offered for it; nor for one that records no violation to waive
+  it("offers none for a scope violation whose path did not resolve, or that records none", () => {
+    const unresolved = [{ grant: "g", outside: [{ argument: "path", path: "/work/dangle", unresolved: "a dangling symlink" }] }];
+    expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: [], grants: unresolved }, "own_loop", HOLDS)).toMatchObject({ offered: false, why: expect.stringContaining("D-338"), remedy_kind: "grant" });
+    expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: [], grants: [] }, "own_loop", HOLDS)).toMatchObject({ offered: false, remedy_kind: "grant" });
+    expect(overrideOffer({ reason: "scope_violation", overridable: true, untrusted: [] }, "own_loop", HOLDS)).toMatchObject({ offered: false });
   });
 
   // proves §6.2: every other §6.2 reason is overridable in JUNO's own loop when its park was recorded so; a park recorded
   // not overridable, one with no recognised reason, or one in a record with no readable admission, is not
   it("offers one for every other §6.2 reason recorded overridable, and none otherwise", () => {
     for (const reason of PARK_REASONS.filter((r) => !(NEVER_OVERRIDABLE as readonly string[]).includes(r))) {
-      expect(overrideOffer({ reason, overridable: true }, "own_loop", HOLDS), reason).toEqual({ offered: true });
+      // A scope violation is waived only for the resolved paths it records (D-338), so its park records one.
+      const recorded = reason === "scope_violation" ? { grants: RESOLVED } : {};
+      expect(overrideOffer({ reason, overridable: true, ...recorded }, "own_loop", HOLDS), reason).toEqual({ offered: true });
       expect(overrideOffer({ reason, overridable: false }, "own_loop", HOLDS), reason).toMatchObject({ offered: false });
       expect(overrideOffer({ reason, overridable: true }, null, HOLDS), reason).toMatchObject({ offered: false });
     }

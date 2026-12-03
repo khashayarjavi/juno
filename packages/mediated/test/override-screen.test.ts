@@ -58,6 +58,7 @@ const CONSOLE = { kind: "console", principal: "operator" } as unknown as Surface
 const hash = (text: string): string => `sha256:${Buffer.from(text).toString("hex").slice(0, 32)}:${String(text.length)}`;
 
 const cls = (integrity: string) => ({ sensitivity: "internal", integrity });
+const RESOLVED = [{ grant: "g", outside: [{ argument: "path", path: "/work/a.txt" }] }];
 
 /** A record parked on `park`, with a call of `args` before it. */
 function record(park: Record<string, unknown>, args: readonly { argument: string; value: unknown; origin?: unknown; class?: string }[] = [{ argument: "path", value: "/work/a.txt" }]): PresentationEntry[] {
@@ -71,7 +72,9 @@ function record(park: Record<string, unknown>, args: readonly { argument: string
 
 /** The park a writer records for `reason`, as overridable as §6.2 lets it be. */
 function parkOf(reason: string, mode: Mode): Record<string, unknown> {
-  return { reason, overridable: PLACED[reason as ParkReason] === "overridable", ...(mode === "own_loop" ? {} : { mode, answer: "deny" }) };
+  // A scope violation records the resolved paths it found outside the grant, the only ones a waiver clears (D-338).
+  const recorded = reason === "scope_violation" ? { untrusted: [], grants: RESOLVED } : {};
+  return { reason, overridable: PLACED[reason as ParkReason] === "overridable", ...recorded, ...(mode === "own_loop" ? {} : { mode, answer: "deny" }) };
 }
 
 /** The screen the console prints for `presentation`. */
@@ -130,6 +133,7 @@ describe("D-334, D-335: the screen shows Override text if and only if the bounda
       ["a Claude Code (hook) park", presentPark("session-a", record({ reason: "scope_violation", overridable: false, mode: "hook", answer: "deny" }), 3, "hook", HOLDS, () => "write", hash), "a grant"],
       ["an integrity_floor park", presentPark("task-1", record({ reason: "integrity_floor", overridable: false }), 3, "own_loop", HOLDS, () => "write", hash), "a new session"],
       ["an untrusted scope violation", presentPark("task-1", record({ reason: "scope_violation", overridable: true, untrusted: ["/elsewhere/x"] }), 3, "own_loop", HOLDS, () => "write", hash), "a grant"],
+      ["a scope violation whose path did not resolve (D-338)", presentPark("task-1", record({ reason: "scope_violation", overridable: true, untrusted: [], grants: [{ grant: "g", outside: [{ argument: "path", path: "/work/dangle", unresolved: "a dangling symlink" }] }] }), 3, "own_loop", HOLDS, () => "write", hash), "a grant"],
       ["a grant-limit sensitivity park", presentPark("task-1", record({ reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "internal", ceiling: "confidential", grants: [{ grant: "g", max_sensitivity: "public" }] } }), 3, "own_loop", HOLDS, () => "write", hash), "a grant"],
     ];
     for (const [name, presentation, remedy] of kinds) {
@@ -144,7 +148,7 @@ describe("D-334, D-335: the screen shows Override text if and only if the bounda
   // proves D-334: the other half of the same kinds is overridable, and there the screen shows the Override and the
   // boundary takes exactly the code it shows
   it("shows the Override, and takes its code, where one is offered", () => {
-    for (const park of [{ reason: "scope_violation", overridable: true, untrusted: [] }, { reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "confidential", ceiling: "internal", grants: [] } }, { reason: "awaiting_grant", overridable: true }]) {
+    for (const park of [{ reason: "scope_violation", overridable: true, untrusted: [], grants: RESOLVED }, { reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "confidential", ceiling: "internal", grants: [] } }, { reason: "awaiting_grant", overridable: true }]) {
       const presentation = presentPark("task-1", record(park), 3, "own_loop", HOLDS, () => "write", hash);
       expect(agree(presentation, park.reason)).toBe(true);
       if (!presentation.override.offered) throw new Error("offered");
@@ -189,7 +193,7 @@ describe("D-336: every name and value the model or a workspace wrote is shown th
   it("never shows a model-written name or value unquoted or unescaped", () => {
     fc.assert(
       fc.property(fc.array(fc.record({ argument: fc.oneof(word, anyText), value }), { minLength: 1, maxLength: 4 }), fc.boolean(), (args, overridable) => {
-        const park = overridable ? { reason: "scope_violation", overridable: true, untrusted: [] } : { reason: "integrity_floor", overridable: false };
+        const park = overridable ? { reason: "scope_violation", overridable: true, untrusted: [], grants: RESOLVED } : { reason: "integrity_floor", overridable: false };
         const presentation = presentPark("task-1", record(park, args), 3, "own_loop", HOLDS, () => "write", hash);
         const shownPark = screen(presentation);
         const shownEntries = renderAnswer({ surface: null, total: 1, entries: [{ seq: 2, kind: "capability_call", actor: "juno.runner", data_class: cls("derived"), timestamp: "2026-12-02T10:00:00Z", payload: { arguments: args } }] });
