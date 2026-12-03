@@ -96,7 +96,9 @@
   - A named test proves it again.
   - The differential test now also generates that state.
   - Both fail if the waiver-clearing step is removed.
-- **Left, in order:** `make verify`; review round 11 (the last authorised, D-343); the gate; then Increment 4.
+- `make verify` on f748000: RED. The differential test's own both-outcomes guard failed: no random state that run let an Override apply. Fixed: each kind of park is always tried first with nothing blocking (D-345).
+- `make verify` on 3cdce7e: GREEN (unit 1738 in 86 files; containers 160 in 23 files). CI green there (runs 144022045179, 144022044936, 144022045286).
+- **Left, in order:** review round 11 (the last authorised, D-343); the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.
