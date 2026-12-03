@@ -130,20 +130,33 @@ describe("§11.2, D-326, D-332: the statement says what the Override does", () =
 });
 
 describe("D-330: a waiver never outlives its resume, and never passes a grant's own limit", () => {
-  // proves D-329, D-330: an Override whose resume parks again before any call leaves no waiver behind: a later, ordinary
-  // resume judges the same call in full
+  // proves D-329, D-330, D-344: where the resume would park before any call (the task's grant has expired), no Override is
+  // offered and one sent is refused, journalling nothing as overridden; where an Override is applied and the resumed
+  // task's next call is another, the waiver is not used, that is recorded, and a later ordinary resume judges the
+  // parked call in full: the waiver never outlives its resume
   it("leaves no waiver after a resume that parks again", async () => {
     h.grants.add(grant({ id: "grant-short", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }], expires_at: new Date(h.now.value.getTime() + 60_000).toISOString() }));
     h.grants.add(grant({ id: "grant-later", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }] }));
-    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
+    // Turns: the call that parks; the same call again after a plain resume (it parks again); after the Override, another
+    // call (judged in full: it parks); after a plain resume, the first call again (judged in full: it parks).
+    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "project" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
     const result = runner.admit(request({ grants: ["grant-short"], constants: NOTES }));
     if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     h.now.value = new Date(h.now.value.getTime() + 120_000);
-    // The grant has expired: the Override is journalled, and its resume parks awaiting_grant before any call.
-    expect(await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(presented()), justification: "once" })).toMatchObject({ state: "parked", reason: "awaiting_grant" });
-    // An ordinary resume with a new inbox-only grant judges the call in full: it parks scope_violation again.
+    // The grant has expired: the resume would park awaiting_grant before any call, so no Override is offered (D-344).
+    const blocked = runner.presentPark("task-1", parkSeq());
+    expect(blocked.override).toMatchObject({ offered: false, why: expect.stringContaining("awaiting_grant before its next call"), remedy_kind: "grant" });
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(blocked), justification: "once" })).rejects.toThrow(/awaiting_grant before its next call/);
+    expect(overrides()).toEqual([]);
+    // With a new inbox-only grant the Override is offered and applied; the model's next call is another one, judged in
+    // full (it parks), so the waiver is unused, and that is recorded.
     expect(await runner.resume("task-1", { grants: ["grant-later"], remove_grants: ["grant-short"] })).toMatchObject({ state: "parked", reason: "scope_violation" });
+    const shown = runner.presentPark("task-1", parkSeq());
+    expect(await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "once" })).toMatchObject({ state: "parked", reason: "scope_violation" });
+    expect(h.entries().map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_not_applied" }));
+    // An ordinary resume: the original call again is judged in full, and parks.
+    expect(await runner.resume("task-1")).toMatchObject({ state: "parked", reason: "scope_violation" });
     expect(results()).toBe(0);
     const calls = h.entries().filter((entry) => entry.kind === "capability_call").map(h.payload);
     expect(JSON.stringify(calls)).not.toContain("waived");
@@ -350,7 +363,8 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
     admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = runner.presentPark("task-1", parkSeq());
-    expect(offered(shown).risk_statement).toContain("the task's next call runs once with this one check waived if it is exactly the parked call");
+    expect(offered(shown).risk_statement).toContain("the task's next call is judged once with this one check waived if it is exactly the parked call");
+    expect(offered(shown).risk_statement).toContain("Every other check still applies to it, and it may park on one of them.");
     expect(hashOf(shown)).toBe(hashOf(presented()));
     expect((await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "once" })).state).toBe("complete_unverified");
     expect(results()).toBe(1);
@@ -432,8 +446,8 @@ describe("D-339: an Override waives exactly what its screen shows", () => {
     const { runner } = h.runner([turn([])]);
     h.layer.append("task-elsewhere", "note", { sensitivity: "internal", integrity: "derived" }, { type: "context" }, { actor: "juno.test" });
     const seq = h.layer.append("task-elsewhere", "park", { sensitivity: "internal", integrity: "derived" }, { reason: "awaiting_grant", overridable: true }, { actor: "juno.test" });
-    expect(runner.presentPark("task-elsewhere", seq).override).toMatchObject({ offered: false, why: expect.stringContaining("holds no task") });
-    await expect(runner.override(surfaces, consoleId, { record: "task-elsewhere", park_seq: seq, risk_hash: "sha256:x", justification: "x" })).rejects.toThrow(/holds no task/);
+    expect(runner.presentPark("task-elsewhere", seq).override).toMatchObject({ offered: false, why: expect.stringContaining("has not loaded task") });
+    await expect(runner.override(surfaces, consoleId, { record: "task-elsewhere", park_seq: seq, risk_hash: "sha256:x", justification: "x" })).rejects.toThrow(/has not loaded task/);
     expect(h.entries("task-elsewhere").map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused" }));
   });
 });

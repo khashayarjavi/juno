@@ -613,6 +613,7 @@ export class Runner {
       ttl_expired: run !== undefined && this.#ttlExpired(run),
       parked_here: run !== undefined && run.task.state === "parked" && last?.seq === parkSeq,
       other_running: this.#active !== null && this.#active !== record ? this.#active : null,
+      blocked_before_next_call: run === undefined ? null : this.#blockedBeforeNextCall(run),
     });
     if (trajectory === null) return unverifiedPresentation(record, parkSeq, holder, hash);
     const entries = trajectory.map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
@@ -662,7 +663,13 @@ export class Runner {
         : { reason: "sensitivity_ceiling", capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside: [], aggregate: shownWaives.aggregate as "public" | "internal" | "confidential" | "secret" };
     }
     try {
-      return await this.resume(id);
+      const outcome = await this.resume(id);
+      // D-344: a waiver the resumed task did not use (its next call was another, or something the runner cannot know
+      // beforehand stopped it first) leaves a record that the Override was not applied.
+      if (shownWaives !== null && !this.#waiverUsed(id, override.id)) {
+        this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_not_applied", override: override.id, why: `the task did not make the parked call with the check waived; it is now ${outcome.state}${outcome.reason === undefined ? "" : ` (${String(outcome.reason)})`}` });
+      }
+      return outcome;
     } catch (error: unknown) {
       // D-338: a resume that could not start after all leaves a record that the Override was not applied.
       try {
@@ -731,9 +738,9 @@ export class Runner {
     run.task = TaskSchema.parse({ ...run.task, grants });
 
     const now = this.#clock();
-    const refused = this.#grants.validity(run.task, now);
+    const refused = this.#refusedGrants(run, now);
     const provider = run.provider;
-    const routing = provider !== null && routable(run.task.model_policy, run.task.sensitivity_floor, provider.profile);
+    const routing = this.#routable(run);
     const status = run.task.grants.map((grantId) => ({
       grant: grantId,
       refused: refused.find((item) => item.grant === grantId)?.reason ?? null,
@@ -766,6 +773,41 @@ export class Runner {
       this.#pushContext(run, { role: "tool", content: { tool_call: park.tool_call, outcome: "parked", reason: park.reason, park_seq: park.seq, resumed: true } }, this.#runnerClass(run));
     }
     return this.#continue(run);
+  }
+
+  /** Whether a call of task `id` was authorized with the waiver of Override `overrideId` (D-344). */
+  #waiverUsed(id: string, overrideId: string): boolean {
+    return readTrajectory(this.#layer.root, id).some((entry) => entry.kind === "capability_call" && (this.#payloadOf(entry.payload_ref) as { verdict?: { override?: unknown } } | null)?.verdict?.override === overrideId);
+  }
+
+  /**
+   * The checks a resumed task meets before its next model call, each in the one place `#resume` and `#loop` make it
+   * (§6.3 steps 1 and 2, §3.1), so that what the runner's screen says of an Override (D-343) is what resuming does.
+   */
+  #refusedGrants(run: TaskRun, now: Date): ReturnType<GrantStore["validity"]> {
+    return this.#grants.validity(run.task, now);
+  }
+
+  #routable(run: TaskRun): boolean {
+    const provider = run.provider;
+    return provider !== null && routable(run.task.model_policy, run.task.sensitivity_floor, provider.profile);
+  }
+
+  #exhausted(run: TaskRun): readonly BudgetAxis[] {
+    return run.session.exhausted();
+  }
+
+  /**
+   * What would stop a resumed task before its next model call, in the order `#resume` then `#loop` apply them, or
+   * null (D-344): the runner's screen offers no Override whose waiver is for that next call while one stands.
+   */
+  #blockedBeforeNextCall(run: TaskRun): { readonly why: string; readonly remedy: string; readonly remedy_kind: "grant" | "none" } | null {
+    const refused = this.#refusedGrants(run, this.#clock());
+    if (refused.length > 0) return { why: `the task's grants no longer authorize it (${refused.map((item) => `${item.grant}: ${item.reason}`).join("; ")}), so resuming parks it awaiting_grant before its next call (§6.3)`, remedy: "issue a grant, add it on resume, then present the park it parks on", remedy_kind: "grant" };
+    if (!this.#routable(run)) return { why: "no provider the task's model policy permits can serve it now, so resuming parks it routing_unavailable before its next call (§6.3)", remedy: "nothing on this screen: present the park again once routing is available", remedy_kind: "none" };
+    const spent = this.#exhausted(run);
+    if (spent.length > 0) return { why: `the task's budget is spent (${spent.join(", ")}), so resuming parks it budget_exceeded before its next call (§3.1)`, remedy: "nothing: a task's budget is not raised; start a new task", remedy_kind: "none" };
+    return null;
   }
 
   async #continue(run: TaskRun): Promise<RunOutcome> {
@@ -873,10 +915,10 @@ export class Runner {
       if (this.#ttlExpired(run)) return this.#fail(run, "ttl_expired");
       // §3.4.1 (D-122): at most one interval passes between anchors; a running task whose head cannot be anchored stops.
       if (this.#anchorDue(run.task.id) && !(await this.#anchorRecords(run.task.id))) return this.#fail(run, "anchor_unavailable");
-      const before = run.session.exhausted();
+      const before = this.#exhausted(run);
       if (before.length > 0) return this.#budgetPark(run, before);
       const provider = run.provider;
-      if (provider === null || !routable(run.task.model_policy, run.task.sensitivity_floor, provider.profile)) {
+      if (provider === null || !this.#routable(run)) {
         return this.#park(run, "routing_unavailable", this.#runnerClass(run), { provider: run.admission.provider.id, sensitivity_floor: run.task.sensitivity_floor });
       }
 

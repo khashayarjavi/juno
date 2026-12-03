@@ -40,9 +40,9 @@
 |---|---|---|
 | `integrity_floor`, `adapter_quarantined`, `steer_routing_violation` | Call denied; never overridden (§8.3). Remedy: a typed capability or a bound value; repair the adapter; re-route or withdraw the steer | Never overridden; never resumed. Same remedies |
 | `scope_violation` caused by an untrusted value | Call denied. Remedy: a grant | No Override (§8.2 A2). Remedy: a grant covering it, added on resume |
-| `scope_violation` caused by your own value, every path resolved | Call denied. Remedy: a grant | Override: the task resumes, and its next call runs once if it is exactly the parked call, with the scope check waived for exactly the paths shown (each argument, the path it reaches, the grant and its scope) (D-326, D-338, D-339); or a grant on resume |
+| `scope_violation` caused by your own value, every path resolved | Call denied. Remedy: a grant | Override (only where nothing would stop the task before its next call, D-344): the task resumes, and its next call, if it is exactly the parked call, is judged once with the scope check waived for exactly the paths shown (each argument, the path it reaches, the grant and its scope); every other check still applies (D-326, D-338, D-339); or a grant on resume |
 | `scope_violation` whose path did not resolve | Call denied. Remedy: a grant | No Override: a grant covering it, on resume (D-338) |
-| `sensitivity_ceiling`, the capability's ceiling only | Call denied | Override: the task resumes, and its next call runs once past the ceiling if it is exactly the parked call, up to the sensitivity read that is shown, with the ceiling (D-329, D-338, D-339) |
+| `sensitivity_ceiling`, the capability's ceiling only | Call denied | Override (only where nothing would stop the task before its next call, D-344): the task resumes, and its next call, if it is exactly the parked call, is judged once with the ceiling waived, up to the sensitivity read that is shown; every other check still applies (D-329, D-338, D-339) |
 | `sensitivity_ceiling`, a grant's own limit (whatever else the read exceeds) | Call denied. Remedy: a grant | No Override: a grant with a higher bound, on resume (D-330, D-338) |
 | `awaiting_grant` | Call denied. Remedy: a grant | A grant added on resume. An Override is journalled and resumes, with nothing waived (D-326) |
 | `rejection_limit`, `budget_exceeded`, `routing_unavailable`, `awaiting_classification`, `gate_unmet`, `resource_deadlock`, `resource_starved`, `estate_budget_exceeded`, `steer_conflict`, `steer_undeliverable` | Call denied | Resume once the cause is fixed. An Override is journalled and resumes, with nothing waived (D-326) |
@@ -83,7 +83,15 @@
   - A path held inside a map is marked unresolved.
   - A differential property test builds random task states for real and proves the screen shows Override words exactly when the Override applies, with the refusal's reason matching the screen's.
   - A structural test fails the build if any refusal anywhere bypasses the shared decision.
-- **Left, in order:** `make verify`; review rounds 9 to 11 (D-343); the gate; then Increment 4.
+- `make verify` on 73beb47: GREEN (unit 1736 in 86 files; containers 160 in 23 files). CI green there.
+- **Review round 9** (73beb47): DO NOT MERGE. The screen offered a scope or sensitivity Override, and the runner journalled it, even when resuming would stop the task before its next call: the task's grant had expired or run out, routing was unavailable, or the budget was spent. The waiver could then never apply. Fixed under your ruling D-343 by extending D-342 (D-344):
+  - The runner's checks before the next call (grants, routing, budget) are now each made in one shared place. Resuming, the run loop and the screen's decision all use them.
+  - The screen offers no waiving Override while one of them would stop the task.
+  - An unused waiver is recorded.
+  - The differential test now also generates expired grants, a spent budget and a restarted runner, and checks that an applied waiver is really used.
+  - A structural test keeps the checks in one place.
+  - The wording now says the next call is judged once with the check waived and may still park on another check.
+- **Left, in order:** `make verify`; review round 10; the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

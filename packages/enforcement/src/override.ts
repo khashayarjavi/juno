@@ -17,7 +17,16 @@ export type OverrideOffer =
   | { readonly offered: false; readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind };
 
 /** Whether the one asking can apply an Override at all: it holds the task, live, and can resume it (D-326, D-334). */
-export type OverrideHolder = { readonly applies: true } | { readonly applies: false; readonly why: string; readonly remedy: string };
+export type OverrideHolder =
+  | {
+      readonly applies: true;
+      /**
+       * What would stop the task before its next model call once resumed, if anything (D-344). An Override whose waiver
+       * is for that next call is then not offered: its waiver could never reach the call.
+       */
+      readonly blocked_before_next_call?: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
+    }
+  | { readonly applies: false; readonly why: string; readonly remedy: string };
 
 const NEVER: ReadonlySet<string> = new Set(NEVER_OVERRIDABLE);
 
@@ -52,15 +61,17 @@ export type RunnerFacts = {
   readonly parked_here: boolean;
   /** Another task the runner is running now, or null. */
   readonly other_running: string | null;
+  /** What would stop the task before its next model call once resumed (the runner's own checks, D-344), or null. */
+  readonly blocked_before_next_call: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
 };
 
 export function runnerHolder(facts: RunnerFacts): OverrideHolder {
-  if (!facts.held) return { applies: false, why: `this runner holds no task ${JSON.stringify(facts.record)}; a task is overridden only by the runner that holds it, parked`, remedy: "nothing on this screen: it is decided where the task is parked" };
+  if (!facts.held) return { applies: false, why: `this runner has not loaded task ${JSON.stringify(facts.record)}: it holds in memory only the tasks it admitted or resumed since it started, and overrides only those`, remedy: "nothing on this screen: a task is loaded from the journal when it is resumed" };
   if (!facts.verifies) return { applies: false, why: "the task's journal does not verify, so it is never resumed (§3.4.5)", remedy: "nothing: the task is failed with journal_unverifiable" };
   if (facts.ttl_expired) return { applies: false, why: "the task's TTL has expired, so it is never overridden (§6.4)", remedy: "nothing: the task fails on its next resume (§6.4)" };
   if (!facts.parked_here) return { applies: false, why: `task ${facts.record} is not parked on entry ${String(facts.park_seq)}`, remedy: "nothing on this screen: present the park it is parked on now" };
   if (facts.other_running !== null) return { applies: false, why: `task ${facts.other_running} is running; this runner runs one task at a time, so nothing would apply the Override now`, remedy: "nothing now: present the park again once that task stops" };
-  return { applies: true };
+  return { applies: true, blocked_before_next_call: facts.blocked_before_next_call };
 }
 
 /**
@@ -156,6 +167,10 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   }
   if (field(park, "overridable") !== true) return no("the park was recorded as not overridable", "nothing: remedy its cause, then resume", "none");
   if (!holder.applies) return no(holder.why, holder.remedy, "none");
+  // D-344: a scope or sensitivity Override's waiver is for the task's next call; where the task would stop before that
+  // call once resumed, the waiver could never reach it, so none is offered.
+  const blocked = holder.blocked_before_next_call ?? null;
+  if ((reason === "scope_violation" || reason === "sensitivity_ceiling") && blocked !== null) return no(blocked.why, blocked.remedy, blocked.remedy_kind);
   return { offered: true };
 }
 
@@ -331,7 +346,7 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
     const effectLine = effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`;
     const risk_statement = (waives
       ? [
-          `Overriding ${String(reason)} (park entry ${String(parkSeq)} of task ${quoted(record)}) resumes the task, and the task's next call runs once with this one check waived if it is exactly the parked call: ${callNamed}.`,
+          `Overriding ${String(reason)} (park entry ${String(parkSeq)} of task ${quoted(record)}) resumes the task, and the task's next call is judged once with this one check waived if it is exactly the parked call: ${callNamed}. Every other check still applies to it, and it may park on one of them.`,
           cleared === null ? "" : cleared.kind === "scope_violation"
             ? `It waives the scope check for exactly these values outside their grant's scope: ${cleared.violations.map((v) => `${quoted(v.argument)} reaches ${quoted(v.path)}, outside grant ${quoted(v.grant)} (its scope: ${quoted(v.scope)})`).join("; ")}.`
             : `It waives the capability's sensitivity ceiling, ${quoted(cleared.ceiling)}, for this call reading data up to ${quoted(cleared.aggregate)}; a call reading anything more sensitive is judged in full.`,

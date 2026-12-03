@@ -30,6 +30,12 @@ type State = {
   readonly ttl_expired: boolean;
   readonly other_running: boolean;
   readonly tampered: boolean;
+  /** The task's grants expire between the park and the Override (D-344). */
+  readonly grant_expired: boolean;
+  /** The task's turn budget is spent by the turn that parked (D-344). */
+  readonly budget_spent: boolean;
+  /** The runner restarts between the park and the Override (D-344). */
+  readonly restarted: boolean;
 };
 
 /** Whether a screen shows any Override words. */
@@ -45,8 +51,10 @@ function screenOf(presentation: ReturnType<Runner["presentPark"]>): string {
 const codeOf = (section: OverrideSection): string => (section.offered ? section.risk_hash : "sha256:no-code-is-shown");
 
 /** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened. */
-async function attempt(h: Harness, state: State): Promise<{ screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown }> {
-  h.grants.add(grant({ id: "grant-inbox", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }] }));
+async function attempt(h: Harness, state: State): Promise<{ screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean }> {
+  // Every grant of the task expires an hour from now when the state says so; the clock then passes it.
+  const expiry = state.grant_expired ? { expires_at: new Date(h.now.value.getTime() + 60 * 60 * 1000).toISOString() } : {};
+  h.grants.add(grant({ id: "grant-inbox", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }], ...expiry }));
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -72,7 +80,7 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
     case "sensitivity_ceiling":
     case "sensitivity_grant_limit":
       writeWork({ "/work/project/secret/s.txt": "s" });
-      h.grants.add(grant({ id: "grant-wide", resource_scope: [{ kind: "path", prefix: "/work/project" }], ...(state.kind === "sensitivity_grant_limit" ? { data_class_bounds: { max_sensitivity: "internal", min_integrity: "untrusted" } } : {}) }));
+      h.grants.add(grant({ id: "grant-wide", resource_scope: [{ kind: "path", prefix: "/work/project" }], ...expiry, ...(state.kind === "sensitivity_grant_limit" ? { data_class_bounds: { max_sensitivity: "internal", min_integrity: "untrusted" } } : {}) }));
       constants = { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } };
       grants = ["grant-wide"];
       sources = ["project", "secret"];
@@ -83,15 +91,16 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
       program = "/usr/bin/cat";
       break;
     case "awaiting_grant":
-      h.grants.add(grant({ id: "grant-once", max_invocations: 1 }));
+      h.grants.add(grant({ id: "grant-once", max_invocations: 1, ...expiry }));
       grants = ["grant-once"];
       break;
   }
   const call = shellRun([slot], program);
   const steps: unknown[] = state.other_running ? [turn([call]), () => held.then(() => turn([]))] : [turn([call]), turn([call]), turn([]), turn([]), turn([])];
   if (state.kind === "awaiting_grant") steps.unshift(turn([call]));
-  const { runner } = h.runner(steps, options);
-  const ok = runner.admit(request({ grants, constants, sources }));
+  let { runner } = h.runner(steps, options);
+  const turns = state.kind === "awaiting_grant" ? 2 : 1;
+  const ok = runner.admit(request({ grants, constants, sources, ...(state.budget_spent ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
   if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
   const first = await runner.run("task-1");
   expect(first.state, state.kind).toBe("parked");
@@ -107,6 +116,11 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
     running = runner.run("task-2").catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+  if (state.restarted) {
+    runner.close();
+    runner = h.runner([turn([call]), turn([]), turn([])], options).runner;
+  }
+  if (state.grant_expired) h.now.value = new Date(h.now.value.getTime() + 2 * 60 * 60 * 1000);
   if (state.ttl_expired) h.now.value = new Date(h.now.value.getTime() + 2 * DAY_MS);
   if (state.tampered) appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
 
@@ -126,19 +140,28 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
     if (message.startsWith("the Override is refused: ")) refusal = message.slice("the Override is refused: ".length);
     else applied = !state.tampered && h.entries().filter((entry) => entry.kind === "override").length > before;
   }
-  const disclosed = applied ? h.entries().filter((entry) => entry.kind === "override").map(h.payload).at(-1)?.["risk_disclosed"] : undefined;
+  const last = applied ? h.entries().filter((entry) => entry.kind === "override").map(h.payload).at(-1) : undefined;
+  const disclosed = last?.["risk_disclosed"];
+  // The waiver was used: a call was authorized naming this Override (D-344).
+  const waiverUsed = last !== undefined && h.entries().filter((entry) => entry.kind === "capability_call").some((entry) => (h.payload(entry)["verdict"] as Record<string, unknown> | undefined)?.["override"] === last["id"]);
   release();
   if (running !== null) await running;
-  return { screen, section: shown.override, applied, refusal, disclosed };
+  return { screen, section: shown.override, applied, refusal, disclosed, waiverUsed };
 }
 
-const state: fc.Arbitrary<State> = fc.record({
-  kind: fc.constantFrom(...KINDS),
-  injected: fc.option(fc.record({ reason: fc.constantFrom(...PARK_REASONS), overridable: fc.boolean() }), { freq: 2 }),
-  ttl_expired: fc.boolean(),
-  other_running: fc.boolean(),
-  tampered: fc.boolean(),
-});
+const state: fc.Arbitrary<State> = fc
+  .record({
+    kind: fc.constantFrom(...KINDS),
+    injected: fc.option(fc.record({ reason: fc.constantFrom(...PARK_REASONS), overridable: fc.boolean() }), { freq: 2 }),
+    ttl_expired: fc.boolean(),
+    other_running: fc.boolean(),
+    tampered: fc.boolean(),
+    grant_expired: fc.boolean(),
+    budget_spent: fc.boolean(),
+    restarted: fc.boolean(),
+  })
+  // A restarted runner holds no running task of the old one.
+  .map((s) => (s.restarted ? { ...s, other_running: false } : s));
 
 describe("D-342: the screen and the apply path agree, for random states, through the real runner", () => {
   // proves D-334, D-341, D-342: for random states (the park's reason, how it was made, a TTL left or run out, another
@@ -157,7 +180,12 @@ describe("D-342: the screen and the apply path agree, for random states, through
           if (result.applied) {
             seen.applied += 1;
             expect(result.section.offered, label).toBe(true);
-            if (result.section.offered) expect(result.disclosed, label).toBe(result.section.risk_statement);
+            if (result.section.offered) {
+              expect(result.disclosed, label).toBe(result.section.risk_statement);
+              // D-344: an applied Override that waives a check reaches the parked call with that waiver (the script's
+              // next call is the parked call).
+              if (result.section.waives !== null) expect(result.waiverUsed, label).toBe(true);
+            }
           } else {
             seen.refused += 1;
             expect(result.section.offered, label).toBe(false);
@@ -178,18 +206,22 @@ describe("D-342: the screen and the apply path agree, for random states, through
     expect(seen.refused).toBeGreaterThan(0);
   }, 240_000);
 
-  // proves D-341: the states D-340 named, each by name, through the real runner: an expired TTL, another task running,
-  // and a journal that does not verify each show "cannot be overridden" with the reason the apply path then refuses with
-  it("refuses, as its screen says, after the TTL, while another task runs, and when the journal does not verify", async () => {
+  // proves D-341, D-344: the states D-340 and review round 9 named, each by name, through the real runner: an expired
+  // TTL, another task running, a journal that does not verify, an expired grant, a spent budget and a restarted runner
+  // each show "cannot be overridden" with the reason the apply path then refuses with
+  it("refuses, as its screen says, after the TTL, while another task runs, when the journal does not verify, after a grant expires, with the budget spent, and after a restart", async () => {
     const named: readonly [Partial<State>, RegExp][] = [
       [{ ttl_expired: true }, /TTL has expired/],
       [{ other_running: true }, /one task at a time/],
       [{ tampered: true }, /does not verify/],
+      [{ grant_expired: true }, /awaiting_grant before its next call/],
+      [{ budget_spent: true }, /budget_exceeded before its next call/],
+      [{ restarted: true }, /has not loaded task/],
     ];
     for (const [change, why] of named) {
       const h = await harness();
       try {
-        const result = await attempt(h, { kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, ...change });
+        const result = await attempt(h, { kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, ...change });
         expect(result.applied).toBe(false);
         expect(showsOverride(result.screen)).toBe(false);
         expect(result.refusal ?? "").toMatch(why);

@@ -74,4 +74,26 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // The holder the decision reads is built by the one shared function from the runner's facts.
     expect(runner).toMatch(/const holder = runnerHolder\(\{/);
   });
+
+  // proves D-344: the checks a resumed task meets before its next call (grants, routing, budget) are each made in one
+  // helper, which resuming, the run loop and the runner's screen all use, so the screen cannot judge them differently
+  it("checks grants, routing and budget before the next call in one place each", () => {
+    const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
+    const helpers: readonly [string, RegExp][] = [
+      ["#refusedGrants", /this\.#grants\.validity\(/g],
+      ["#routable", /\broutable\(run\.task\.model_policy/g],
+      ["#exhausted", /run\.session\.exhausted\(\)/g],
+    ];
+    for (const [helper, check] of helpers) {
+      expect(runner.match(check) ?? [], `${helper}'s check is made once, in ${helper}`).toHaveLength(1);
+      const at = runner.search(check);
+      const owner = runner.lastIndexOf(`  ${helper}(`, at);
+      expect(owner, `${helper} holds its check`).toBeGreaterThan(-1);
+      expect(runner.slice(owner, at)).not.toMatch(/\n  [#a-zA-Z]+\(/);
+    }
+    // The screen's facts read the same helpers, through the one composition of them.
+    expect(runner).toMatch(/blocked_before_next_call: run === undefined \? null : this\.#blockedBeforeNextCall\(run\)/);
+    const blocked = runner.slice(runner.indexOf("  #blockedBeforeNextCall("), runner.indexOf("  async #continue("));
+    for (const [helper] of helpers) expect(blocked, helper).toContain(`this.${helper}(`);
+  });
 });
