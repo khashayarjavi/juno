@@ -77,8 +77,8 @@
   - A park that does not record them offers no Override.
   - The every-reason test now checks every waived item is on the screen.
 - `make verify` on 4cd498b: GREEN (unit 1730 in 84 files; containers 160 in 23 files). CI on 4cd498b: `verify-rootless` and `verify-rootless-operator` green; `verify` was still running when last read.
-- **Review round 8** (4cd498b, the last authorised, D-337): **not run.** The reviewer was stopped by a usage limit before it reported, so there is no verdict. The next session starts round 8 again on the head, with a fresh reviewer.
-- **Left, in order:** review round 8 on 4cd498b; the gate (read all three CI jobs on the head); then Increment 4.
+- **Review round 8** (4cd498b, the last authorised, D-337): interrupted by a usage limit, then resumed after the limit reset. All three CI jobs on 4cd498b are green (runs 143901051408, 143901051220, 143901051693).
+- **Left, in order:** review round 8's verdict; the gate (read all three CI jobs on the head); then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.
