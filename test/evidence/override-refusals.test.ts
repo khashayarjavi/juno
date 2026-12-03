@@ -89,7 +89,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
       const at = runner.search(check);
       const owner = runner.lastIndexOf(`  ${helper}(`, at);
       expect(owner, `${helper} holds its check`).toBeGreaterThan(-1);
-      expect(runner.slice(owner, at)).not.toMatch(/\n  [#a-zA-Z]+\(/);
+      expect(runner.slice(owner, at)).not.toMatch(/\n {2}[#a-zA-Z]+\(/);
     }
     // The screen's facts read the same helpers, through the one composition of them.
     expect(runner).toMatch(/blocked_before_next_call: run === undefined \? null : this\.#blockedBeforeNextCall\(run\)/);
