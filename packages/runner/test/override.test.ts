@@ -5,7 +5,7 @@ import { contentAddress } from "../../journal/src/index.js";
 import { type OverrideSection, Surfaces, overrideLines, presentPark } from "../../enforcement/src/index.js";
 import type { Runner } from "../src/runner.js";
 import { WORKLOAD_EXECFILE } from "../../registry/src/index.js";
-import { type Harness, PROJECT_SOURCE, grant, harness, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
+import { type Harness, OPERATOR_CRITERION, PROJECT_SOURCE, grant, harness, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
 
 /**
  * Slice 2 Increment 3: Override in JUNO's own loop (spec §8.1, §8.2, §8.3; D-277, D-326). A decision arrives only from
@@ -474,6 +474,32 @@ describe("D-339: an Override waives exactly what its screen shows", () => {
     expect(runner.presentPark("task-elsewhere", seq).override).toMatchObject({ offered: false, why: expect.stringContaining("has not loaded task") });
     await expect(runner.override(surfaces, consoleId, { record: "task-elsewhere", park_seq: seq, risk_hash: "sha256:x", justification: "x" })).rejects.toThrow(/has not loaded task/);
     expect(h.entries("task-elsewhere").map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused" }));
+  });
+});
+
+describe("D-347: no Override waives a check for a park the verifier's own call made", () => {
+  // proves D-347 (operator ruling, review round 11 of PR #78): the verifier's protected-path listing parks scope_violation
+  // on operator-integrity values (the criterion's directory leads, through a link, outside the task's grant); the park
+  // names its call point, its screen says it cannot be overridden, why and the remedy (a grant covering the verifier's
+  // call, or a corrected criterion), and an Override sent anyway is refused with that reason, journalling none
+  it("offers none for the verifier's own park, and refuses one sent", async () => {
+    mkdirSync(join(h.dir, "work", "other"), { recursive: true });
+    mkdirSync(join(h.dir, "work", "project"), { recursive: true });
+    symlinkSync("../other", join(h.dir, "work", "project", "sub"));
+    h.grants.add(grant({ id: "grant-project", resource_scope: [{ kind: "path", prefix: "/work/project" }] }));
+    const { runner, provider } = h.runner([turn([]), turn([])]);
+    const criterion = { ...OPERATOR_CRITERION, statement: { ...OPERATOR_CRITERION.statement, command: { ...OPERATOR_CRITERION.statement.command, arguments: { ...OPERATOR_CRITERION.statement.command.arguments, cwd: "/work/project/sub" } } } };
+    const ok = runner.admit(request({ grants: ["grant-project"], constants: NOTES, criterion, verification: "command_exit" }));
+    if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    const park = h.entries().filter((entry) => entry.kind === "park").map(h.payload).at(-1);
+    expect(park).toMatchObject({ reason: "scope_violation", overridable: true, call_point: expect.stringMatching(/^(protected|pin)_baseline$|^verification$/) });
+    expect(provider.requests).toEqual([]);
+    const shown = runner.presentPark("task-1", parkSeq());
+    expect(shown.override).toMatchObject({ offered: false, why: expect.stringContaining("D-347"), remedy: expect.stringContaining("grant that covers the verifier's call, or correct the criterion"), remedy_kind: "grant" });
+    expect(overrideLines(shown.override).join("\n")).toContain("This park cannot be overridden.");
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "I trust the criterion" })).rejects.toThrow(/D-347/);
+    expect(overrides()).toEqual([]);
   });
 });
 

@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. STOPPED (D-346): review round 11, the last authorised, ended DO NOT MERGE.
+**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Review rounds 12 to 14 authorised (D-349).
 
 ### Progress
 - Started. Builds (plan §3, Increment 3): the presentation of a park (§11.1, §11.2); Override (§8.1, §8.2), never for a non-overridable park (§8.3) or an informational hook or gateway park (D-306), and of admission checks only §5.3's (D-283); §8.4's response (D-282); decisions only from the console (D-277).
@@ -99,12 +99,11 @@
 - `make verify` on f748000: RED. The differential test's own both-outcomes guard failed: no random state that run let an Override apply. Fixed: each kind of park is always tried first with nothing blocking (D-345).
 - `make verify` on 3cdce7e: GREEN (unit 1738 in 86 files; containers 160 in 23 files). CI green there (runs 144022045179, 144022044936, 144022045286).
 - **Review round 11** (897fa25, the last authorised, D-343): DO NOT MERGE. **STOP (D-346).**
-- **STOPPED — the finding, in plain words:** when a task has a check that the runner itself carries out (the verifier listing protected files or fingerprinting pinned files), a call of that check can park on scope or sensitivity. For such a park, the screen still offers an Override that would "waive the check once for the model's next call". The Override is accepted and journalled, but the waiver goes only to the model's calls, never to the runner's own check. So the check parks again at once, the screen offers the same Override again, and each round counts toward the policy review. Nothing unsafe runs, but the screen and what happens disagree. The differential test never builds such a park (it uses no criterion, so no runner check).
-- **The fix, ready to build if you authorise more rounds, by extending your D-342 tests:**
-  - The shared decision offers no waiving Override for a park whose call was not the model's. Its screen says so, with the remedy: a grant that covers the runner's own check, or a corrected criterion.
-  - The differential test gains parks made by the runner's own check, at each of its four points (listing at the start and at the end, pinning at the start and at the end).
-  - The alternative, letting the waiver reach the runner's own re-run of that check, would need your ruling.
-- **What you need to decide:** authorise further review rounds on PR #78, and which of the two directions you want, or rule otherwise. PR #78 stays a draft. Increments 4 to 9 are not started.
+- **Your rulings on D-346 (D-347 to D-349), built:**
+  - **No Override for the verifier's own calls.** No Override that waives a check is offered for a park made by one of the verifier's own calls. The screen says why and names the remedy: a grant covering the verifier's call, or a corrected criterion. Every park now records which call made it.
+  - **A generator over every task shape.** The screen-versus-outcome test now draws from every task shape admission accepts (criterion or none, every author, every verification method, every closure, attendance, strategy), from JUNO's own loop, Claude Code and gateway records, and from every point a call is made, including the verifier's five.
+  - **A coverage check.** A new test fails if admission comes to accept a shape the generator cannot produce.
+- **Left, in order:** `make verify`; review rounds 12 to 14 (D-349); the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

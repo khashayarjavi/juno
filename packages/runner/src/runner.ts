@@ -95,6 +95,14 @@ export const VERIFIER_ACTOR = "juno.verifier";
 /** The runner's own record of adapter quarantines, so they survive a restart (D-064). */
 export const REGISTRY_RECORD = `${RESERVED_ID_PREFIX}registry`;
 /** The runner's own record of grant charges and of tasks it failed because their journal does not verify (D-066). */
+/**
+ * Every point at which the runner makes a call through the boundary (D-347): the executing model's call, and the
+ * verifier's own calls, which check the task's closure: the criterion's command, and the protected-path listing and the
+ * pin hashing, each at the baseline and at the check. A park records the point its call was made at.
+ */
+export const CALL_POINTS = ["executing", "verification", "protected_baseline", "protected_check", "pin_baseline", "pin_check"] as const;
+export type CallPoint = (typeof CALL_POINTS)[number];
+
 export const RUNNER_RECORD = `${RESERVED_ID_PREFIX}runner`;
 
 /** Parks the boundary produces and the runner adds (§6.2). */
@@ -985,7 +993,7 @@ export class Runner {
         if (clock.length > 0) return this.#budgetPark(run, clock, { turn_seq: turnSeq, not_acted_on: [call.id, ...rest] });
 
         const verdict = await this.#authorize(run, toProposal(call), turnClass.sensitivity, "executing");
-        if (verdict.outcome === "park") return this.#boundaryPark(run, verdict, call.capability, { tool_call: call.id, not_acted_on: rest });
+        if (verdict.outcome === "park") return this.#boundaryPark(run, verdict, call.capability, "executing", { tool_call: call.id, not_acted_on: rest });
         if (verdict.outcome === "reject") {
           // The rejection's text can name an instruction field's allowed values (for example a registry message listing
           // the program enum); the model is shown it with those values hidden (D-075). The journal keeps the full detail.
@@ -1032,7 +1040,7 @@ export class Runner {
 
     const verdict = await this.#authorize(run, { capability: criterion.command.capability, arguments: args }, run.task.sensitivity_floor, "verifier");
     if (verdict.outcome === "park") {
-      return this.#boundaryPark(run, verdict, criterion.command.capability, { phase: "verification" });
+      return this.#boundaryPark(run, verdict, criterion.command.capability, "verification", { phase: "verification" });
     }
     let result: "pass" | "fail" | "inconclusive" = "inconclusive";
     let resultSeq: number | null = null;
@@ -1105,7 +1113,7 @@ export class Runner {
     }
     const verdict = await this.#authorize(run, { capability: PROTECTED_LISTING.capability, arguments: args }, run.task.sensitivity_floor, "verifier");
     if (verdict.outcome === "park") {
-      return { ok: false, outcome: this.#boundaryPark(run, verdict, PROTECTED_LISTING.capability, { phase: ["protected", phase].join("_") }) };
+      return { ok: false, outcome: this.#boundaryPark(run, verdict, PROTECTED_LISTING.capability, `protected_${phase}`, { phase: `protected_${phase}` }) };
     }
     if (verdict.outcome === "reject") return { ok: false, outcome: this.#fail(run, "protected_listing_rejected") };
     const performed = await this.#perform(run, verdict.authorization);
@@ -1149,7 +1157,7 @@ export class Runner {
       const args = { program: { class: "constant", slot: "criterion.pin.program" }, argv, cwd: { class: "constant", slot: "criterion.pin.cwd" } };
       const verdict = await this.#authorize(run, { capability: PROTECTED_LISTING.capability, arguments: args }, run.task.sensitivity_floor, "verifier");
       if (verdict.outcome === "park") {
-        return { ok: false, outcome: this.#boundaryPark(run, verdict, PROTECTED_LISTING.capability, { phase: ["pin", phase].join("_") }) };
+        return { ok: false, outcome: this.#boundaryPark(run, verdict, PROTECTED_LISTING.capability, `pin_${phase}`, { phase: `pin_${phase}` }) };
       }
       if (verdict.outcome === "reject") return this.#pinsFailed(run, phase, `the hashing call was rejected: ${verdict.detail.reason}`);
       const performed = await this.#perform(run, verdict.authorization);
@@ -1283,13 +1291,14 @@ export class Runner {
    * never by a plain resume, on every one of these paths (D-109). The park names the capability, so a resume can check
    * a grant covers the parked paths, and the source of each value that caused it (§11.1).
    */
-  #boundaryPark(run: TaskRun, verdict: Extract<Verdict, { outcome: "park" }>, capability: string, extra: Record<string, unknown>): RunOutcome {
+  #boundaryPark(run: TaskRun, verdict: Extract<Verdict, { outcome: "park" }>, capability: string, point: CallPoint, extra: Record<string, unknown>): RunOutcome {
     const grantOnly = verdict.detail.reason === "scope_violation" && verdict.detail.untrusted.length > 0;
     return this.#park(
       run,
       verdict.detail.reason,
       this.#entryClass(run.task.id, verdict.call_seq),
-      { call_seq: verdict.call_seq, capability, ...extra, detail: verdict.detail, sources: this.#parkSources(run, verdict.call_seq, verdict.detail) },
+      // D-347: the park names the point its call was made at: the model's own call, or one of the verifier's.
+      { call_seq: verdict.call_seq, capability, call_point: point, ...extra, detail: verdict.detail, sources: this.#parkSources(run, verdict.call_seq, verdict.detail) },
       grantOnly ? "grant" : null,
     );
   }

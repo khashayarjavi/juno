@@ -200,7 +200,9 @@ export type ShownEntry = {
   readonly payload: unknown;
 };
 
-const MODES = new Set(["hook", "gateway", "own_loop"]);
+/** Every mode a record is governed in: JUNO's own loop, a Claude Code (hook) session, an MCP gateway session (D-348). */
+export const RECORD_MODES = ["own_loop", "hook", "gateway"] as const;
+const MODES: ReadonlySet<string> = new Set(RECORD_MODES);
 const STATES: ReadonlySet<string> = new Set(TASK_STATES);
 const REASONS: ReadonlySet<string> = new Set(PARK_REASONS);
 

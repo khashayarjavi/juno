@@ -6,8 +6,10 @@ import { PARK_REASONS, type ParkReason } from "../../contracts/src/index.js";
 import { type OverrideSection, Surfaces, overrideLines, refusalOf } from "../../enforcement/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { renderAnswer } from "../../mediated/src/console-cli.js";
-import type { Runner } from "../src/runner.js";
-import { DAY_MS, type Harness, PROJECT_SOURCE, grant, harness, request, shellRun, turn, writeWork } from "./helpers.js";
+import { CALL_POINTS, type CallPoint, type Runner } from "../src/runner.js";
+import { admit as admitPure } from "../src/admission.js";
+import { INBOX_FILES, type Shape, allShapes, shapeFields, verifies } from "./override-generator.js";
+import { DAY_MS, type Harness, PROFILE, PROJECT_SOURCE, grant, harness, request, shellRun, turn, writeWork } from "./helpers.js";
 
 /**
  * Operator ruling D-342 (from D-340): the class "the screen and the apply path disagree" made mechanical. Random states
@@ -24,6 +26,12 @@ const KINDS = ["scope_resolved", "scope_unresolved", "scope_untrusted", "sensiti
 type Kind = (typeof KINDS)[number];
 
 type State = {
+  /** The task's shape, one admission accepts (D-348). */
+  readonly shape: Shape;
+  /** The point the park is made at (D-347, D-348): the model's call (by `kind`), or one of the verifier's. */
+  readonly point: CallPoint;
+  /** At a verifier point: a waiving park (scope or sensitivity, fully recorded) written over the real one (D-347). */
+  readonly verifier_waiving: "scope_violation" | "sensitivity_ceiling" | null;
   readonly kind: Kind;
   /** A park of this §6.2 reason written over the real one (every reason, including those the runner cannot yet produce). */
   readonly injected: { readonly reason: ParkReason; readonly overridable: boolean } | null;
@@ -53,7 +61,26 @@ function screenOf(presentation: ReturnType<Runner["presentPark"]>): string {
 const codeOf = (section: OverrideSection): string => (section.offered ? section.risk_hash : "sha256:no-code-is-shown");
 
 /** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened. */
-async function attempt(h: Harness, state: State): Promise<{ screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; leaked: boolean }> {
+type Attempt = { screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; leaked: boolean; point: unknown };
+
+/**
+ * How many invocations the verifier's grant allows so that its call at each verifier point is the first one refused
+ * (it parks awaiting_grant there); `0` means the grant is revoked after admission. Found once, by running real tasks.
+ */
+let VERIFIER_BUDGET: Partial<Record<CallPoint, number>> = {};
+
+/** The verifier's grant, covering the criterion's inbox, allowing `limit` invocations (or revoked, for 0). */
+function verifierGrant(h: Harness, limit: number, expiry: Record<string, unknown>): void {
+  h.grants.add(grant({ id: "grant-verify", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }], ...(limit > 0 ? { max_invocations: limit } : {}), ...expiry }));
+}
+
+/** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened, or null when the task did not park. */
+async function attempt(h: Harness, state: State): Promise<Attempt | null> {
+  writeWork(INBOX_FILES);
+  // A real park at a verifier point (its grant refuses the call there); a waiving park at a verifier point is written
+  // over a real park of the model's call instead, so the task's grants still stand and only D-347 can refuse it.
+  const atVerifier = state.point !== "executing" && state.verifier_waiving === null;
+  const verifierWaiving = state.point !== "executing" && state.verifier_waiving !== null;
   // Every grant of the task expires an hour from now when the state says so; the clock then passes it.
   const expiry = state.grant_expired ? { expires_at: new Date(h.now.value.getTime() + 60 * 60 * 1000).toISOString() } : {};
   h.grants.add(grant({ id: "grant-inbox", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }], ...expiry }));
@@ -97,18 +124,35 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
       grants = ["grant-once"];
       break;
   }
+  if (atVerifier) {
+    // D-347, D-348: the verifier's own call at this point is the first its grant refuses.
+    verifierGrant(h, VERIFIER_BUDGET[state.point] ?? 0, expiry);
+    grants = ["grant-verify"];
+  }
   const call = shellRun([slot], program);
-  const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), turn([call]), turn([])] : [turn([call]), turn([]), turn([]), turn([])];
-  const steps: unknown[] = state.other_running ? [turn([call]), () => held.then(() => turn([]))] : [turn([call]), ...after];
-  if (state.kind === "awaiting_grant") steps.unshift(turn([call]));
+  // At a verifier point the model makes no call: it claims done, and the verifier's calls are the task's only ones.
+  const first_ = atVerifier ? turn([]) : turn([call]);
+  const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), first_, turn([]), turn([])] : [first_, turn([]), turn([]), turn([])];
+  const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([]))] : [first_, ...after];
+  if (state.kind === "awaiting_grant" && !atVerifier) steps.unshift(turn([call]));
   let { runner } = h.runner(steps, options);
   const turns = state.kind === "awaiting_grant" ? 2 : 1;
-  const ok = runner.admit(request({ grants, constants, sources, ...(state.budget_spent ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
+  const ok = runner.admit(request({ grants, constants, sources, ...shapeFields(state.shape), ...(state.budget_spent ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
   if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+  if (atVerifier && (VERIFIER_BUDGET[state.point] ?? 0) === 0) h.grants.revoke("grant-verify", h.now.value);
   const first = await runner.run("task-1");
-  expect(first.state, state.kind).toBe("parked");
+  // A task this state does not park (it closed, or failed) has nothing to override.
+  if (first.state !== "parked") {
+    release();
+    return null;
+  }
   let seq = h.entries().filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
-  if (state.injected !== null) {
+  if (verifierWaiving) {
+    // D-347: a waiving park, recorded in full, at the verifier's point: no Override may waive JUNO's own check.
+    const callSeq = h.entries().filter((entry) => entry.kind === "capability_call").at(-1)?.seq;
+    const data = state.verifier_waiving === "scope_violation" ? { untrusted: [], grants: [{ grant: grants[0] ?? "grant-inbox", scope: [{ kind: "path", prefix: "/work/project/inbox" }], outside: [{ argument: "cwd", path: "/work/elsewhere" }] }] } : { aggregate: "confidential", ceiling: "internal", grants: [] };
+    seq = h.layer.append("task-1", "park", { sensitivity: "internal", integrity: "derived" }, { reason: state.verifier_waiving, overridable: true, call_point: state.point, ...(callSeq === undefined ? {} : { call_seq: callSeq }), detail: data }, { actor: "juno.runner" });
+  } else if (state.injected !== null) {
     const callSeq = h.entries().filter((entry) => entry.kind === "capability_call").at(-1)?.seq;
     seq = h.layer.append("task-1", "park", { sensitivity: "internal", integrity: "derived" }, { reason: state.injected.reason, overridable: state.injected.overridable, ...(callSeq === undefined ? {} : { call_seq: callSeq }) }, { actor: "juno.runner" });
   }
@@ -157,29 +201,78 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
   const waiverUsed = last !== undefined && h.entries().filter((entry) => entry.kind === "capability_call").some((entry) => (h.payload(entry)["verdict"] as Record<string, unknown> | undefined)?.["override"] === last["id"]);
   release();
   if (running !== null) await running;
-  return { screen, section: shown.override, applied, refusal, disclosed, waiverUsed, leaked };
+  const parkEntry = state.tampered ? undefined : h.entries().find((entry) => entry.seq === seq && entry.kind === "park");
+  return { screen, section: shown.override, applied, refusal, disclosed, waiverUsed, leaked, point: parkEntry === undefined ? undefined : h.payload(parkEntry)["call_point"] };
 }
 
 /** A condition that blocks an Override, present in about one state in four, so states where nothing blocks one occur. */
 const sometimes = fc.oneof({ arbitrary: fc.constant(false), weight: 3 }, { arbitrary: fc.constant(true), weight: 1 });
 
-const state: fc.Arbitrary<State> = fc
-  .record({
-    kind: fc.constantFrom(...KINDS),
-    injected: fc.option(fc.record({ reason: fc.constantFrom(...PARK_REASONS), overridable: fc.boolean() }), { freq: 2 }),
-    ttl_expired: sometimes,
-    other_running: sometimes,
-    tampered: sometimes,
-    grant_expired: sometimes,
-    budget_spent: sometimes,
-    restarted: sometimes,
-    first_turn_fails: sometimes,
-  })
-  // A restarted runner holds no running task of the old one.
-  .map((s) => (s.restarted ? { ...s, other_running: false } : s));
+/** The shapes admission accepts, found once by admission itself (D-348); and those whose task the verifier closes. */
+let ACCEPTED: Shape[] = [];
+let VERIFIED: Shape[] = [];
+
+const VERIFIER_POINTS = CALL_POINTS.filter((point) => point !== "executing");
+
+/** Finds the accepted shapes and, by running real tasks, how many invocations put the verifier's first refused call at each point. */
+async function prepare(): Promise<void> {
+  const h = await harness();
+  try {
+    writeWork(INBOX_FILES);
+    const env = { registry: h.registry, grants: h.grants, providers: [PROFILE], sources: [PROJECT_SOURCE], now: h.now.value };
+    ACCEPTED = allShapes().filter((shape, index) => admitPure(request({ id: `task-shape-${String(index)}`, ...shapeFields(shape) }), env).admitted);
+    VERIFIED = ACCEPTED.filter(verifies);
+  } finally {
+    h.cleanup();
+  }
+  const found: Partial<Record<CallPoint, number>> = {};
+  for (let limit = 0; limit <= 12 && VERIFIER_POINTS.some((point) => found[point] === undefined); limit += 1) {
+    const h = await harness();
+    try {
+      writeWork(INBOX_FILES);
+      verifierGrant(h, limit, {});
+      const { runner } = h.runner([turn([]), turn([]), turn([])]);
+      const shape = VERIFIED[0];
+      if (shape === undefined) throw new Error("admission accepts no shape the verifier closes");
+      const ok = runner.admit(request({ grants: ["grant-verify"], ...shapeFields(shape) }));
+      if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+      if (limit === 0) h.grants.revoke("grant-verify", h.now.value);
+      await runner.run("task-1");
+      const point = h.entries().filter((entry) => entry.kind === "park").map(h.payload).at(-1)?.["call_point"];
+      if (typeof point === "string" && found[point as CallPoint] === undefined) found[point as CallPoint] = limit;
+    } finally {
+      h.cleanup();
+    }
+  }
+  VERIFIER_BUDGET = found;
+}
+
+const state = (): fc.Arbitrary<State> =>
+  fc
+    .record({
+      shape: fc.constantFrom(...ACCEPTED),
+      point: fc.oneof({ arbitrary: fc.constant<CallPoint>("executing"), weight: 2 }, { arbitrary: fc.constantFrom<CallPoint>(...VERIFIER_POINTS), weight: 1 }),
+      verifier_waiving: fc.constantFrom(null, "scope_violation" as const, "sensitivity_ceiling" as const),
+      kind: fc.constantFrom(...KINDS),
+      injected: fc.option(fc.record({ reason: fc.constantFrom(...PARK_REASONS), overridable: fc.boolean() }), { freq: 2 }),
+      ttl_expired: sometimes,
+      other_running: sometimes,
+      tampered: sometimes,
+      grant_expired: sometimes,
+      budget_spent: sometimes,
+      restarted: sometimes,
+      first_turn_fails: sometimes,
+    })
+    // A restarted runner holds no running task of the old one; a verifier point is reached only by a shape the verifier
+    // closes, so such a state takes one.
+    .chain((s) => (s.point === "executing" ? fc.constant(s) : fc.constantFrom(...VERIFIED).map((shape) => ({ ...s, shape }))))
+    .map((s) => (s.restarted ? { ...s, other_running: false } : s));
+
+/** The plain shape: no criterion, closure accepted. */
+const PLAIN: Shape = { criterion: null, verification: null, closure_mode: "accepted", attendance: "autonomous", strategy: "direct" };
 
 /** A state in which nothing but the park itself stands in the way. */
-const CLEAR: State = { kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false };
+const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false };
 
 describe("D-342: the screen and the apply path agree, for random states, through the real runner", () => {
   // proves D-334, D-341, D-342: for random states (the park's reason, how it was made, a TTL left or run out, another
@@ -187,13 +280,18 @@ describe("D-342: the screen and the apply path agree, for random states, through
   // words are on the screen if and only if `Runner.override` applies it; where they are not, the screen's reason is the
   // refusal's reason, word for word; where they are, the statement journalled is the one shown
   it("shows Override words exactly when the Override applies, and the refusal's own reason otherwise", async () => {
-    const seen = { applied: 0, refused: 0 };
+    await prepare();
+    expect(Object.keys(VERIFIER_BUDGET).sort(), "every verifier point is reached").toEqual([...VERIFIER_POINTS].sort());
+    const seen = { applied: 0, refused: 0, points: new Set<unknown>(), shapes: new Set<string>() };
     await fc.assert(
-      fc.asyncProperty(state, async (s) => {
+      fc.asyncProperty(state(), async (s) => {
         const h = await harness();
         try {
           const result = await attempt(h, s);
+          if (result === null) return;
           const label = JSON.stringify(s);
+          seen.points.add(result.point);
+          seen.shapes.add(JSON.stringify(s.shape));
           expect(showsOverride(result.screen), label).toBe(result.applied);
           if (result.applied) {
             seen.applied += 1;
@@ -223,17 +321,22 @@ describe("D-342: the screen and the apply path agree, for random states, through
         numRuns: 60,
         // Every kind of park with nothing blocking, and the waiving kinds with their first turn failing, always run
         // first, so both outcomes always occur, whatever the random states are.
+        // D-348: every accepted shape, and every verifier point with and without a waiving park, also always run.
         examples: [
           ...KINDS.map((kind): [State] => [{ ...CLEAR, kind }]),
           [{ ...CLEAR, kind: "scope_resolved", first_turn_fails: true }],
           [{ ...CLEAR, kind: "sensitivity_ceiling", first_turn_fails: true }],
+          ...ACCEPTED.map((shape): [State] => [{ ...CLEAR, shape }]),
+          ...VERIFIER_POINTS.flatMap((point) => [null, "scope_violation", "sensitivity_ceiling"].map((waiving): [State] => [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, point, verifier_waiving: waiving as State["verifier_waiving"] }])),
         ],
       },
     );
-    // Both outcomes occurred, so neither half of the property held vacuously.
+    // Both outcomes occurred, so neither half of the property held vacuously; every point and every shape was reached.
     expect(seen.applied).toBeGreaterThan(0);
     expect(seen.refused).toBeGreaterThan(0);
-  }, 240_000);
+    expect([...seen.points].filter((point) => typeof point === "string").sort(), "every call point parked at least once").toEqual([...CALL_POINTS].sort());
+    expect(seen.shapes.size, "every accepted shape was built").toBe(ACCEPTED.length);
+  }, 400_000);
 
   // proves D-341, D-344: the states D-340 and review round 9 named, each by name, through the real runner: an expired
   // TTL, another task running, a journal that does not verify, an expired grant, a spent budget and a restarted runner
@@ -251,6 +354,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
       const h = await harness();
       try {
         const result = await attempt(h, { ...CLEAR, ...change });
+        if (result === null) throw new Error(`the task did not park: ${JSON.stringify(change)}`);
         expect(result.applied).toBe(false);
         expect(showsOverride(result.screen)).toBe(false);
         expect(result.refusal ?? "").toMatch(why);

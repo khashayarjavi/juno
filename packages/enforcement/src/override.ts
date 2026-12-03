@@ -157,6 +157,14 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   if (reason === "sensitivity_ceiling" && Array.isArray(limits) && limits.length > 0) {
     return no("this sensitivity park was caused by a grant's own limit, which an Override never passes (D-046)", "issue a grant whose sensitivity bound covers this input, then resume", "grant");
   }
+  // D-347 (operator ruling): no Override waives a check for a park the verifier's own call made (the criterion's command,
+  // the protected-path listing, the pin hashing; at baseline or check). The verifier is JUNO's own check, and waiving it
+  // would weaken what makes a closure verified. In JUNO's own loop a waiving Override is offered only for the executing
+  // model's call, which the park must name.
+  if ((reason === "scope_violation" || reason === "sensitivity_ceiling") && field(park, "call_point") !== "executing") {
+    const point = field(park, "call_point");
+    return no(typeof point === "string" ? `this park was made by JUNO's verifier's own call (${point}), which checks the task's closure; no Override waives JUNO's own check (D-347)` : "this park does not name the executing model's call, and only that call's check is ever waived (D-347)", "issue a grant that covers the verifier's call, or correct the criterion, then resume", "grant");
+  }
   // D-338, D-339: a scope or sensitivity Override waives exactly what its park recorded, and that is what is shown. A
   // park that does not record it in full (a path that did not resolve, a violation with no grant, no aggregate or
   // ceiling) offers no Override: nothing could be shown that the waiver would clear.

@@ -4430,3 +4430,62 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - (a) The shared decision offers no waiving Override for a park whose call is not the model's, saying why, with the remedy: a grant covering the verifier's call, or a corrected criterion.
   - The differential test generates verifier parks at each of the four phases.
   - (b) The alternative, a waiver defined for the verifier's re-run of its call, needs an operator ruling: §8.2 speaks of the call shown, and the verifier is JUNO's own check.
+
+## D-347 — No Override that waives a check is ever offered for a park the verifier's own call made (operator ruling on D-346, 1)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/enforcement/src/override.ts` (`overrideOffer`), `packages/runner/src/runner.ts` (`CALL_POINTS`, `#boundaryPark`)
+- **Ruling:** direction (a). No Override that waives a check is ever offered for a park caused by the verifier's own call (listing or fingerprinting, at start or end). The verifier is JUNO's own check, and waiving it would weaken what makes a closure verified. The screen says the park cannot be overridden, why, and the remedy: a grant that covers the verifier's call, or a corrected criterion. Routed through the shared decision (D-334, D-342), not a separate refusal.
+- **As built:**
+  - Every park the runner's boundary makes records `call_point`, one of `CALL_POINTS`: `executing` (the model's call), or one of the verifier's calls.
+  - The verifier's calls are `verification` (the criterion's command, a fifth verifier point, treated the same), `protected_baseline`, `protected_check`, `pin_baseline` and `pin_check`.
+  - `overrideOffer` offers a scope or sensitivity Override only for a park that names `call_point: "executing"`. Any other park gets no Override, with the reason (the verifier's point, D-347) and the remedy "issue a grant that covers the verifier's call, or correct the criterion, then resume" (kind `grant`).
+  - A park that names no call point is treated the same (restrictive).
+  - The existing tests' synthetic own-loop parks now name `call_point: "executing"`, as real ones do.
+- **Tests:**
+  - A runner test reproduces round 11's case: the criterion's directory is a link outside the grant, so the verifier's baseline listing parks. The screen offers no Override and names D-347 and the remedy, and an Override sent is refused, journalling none.
+  - The differential test writes waiving parks at every verifier point over a live task. With the rule removed, it fails (mutation checked).
+
+## D-348 — The differential test's generator ranges over every task shape admission accepts, and a test fails if admission accepts one it cannot produce (operator ruling on D-346, 2)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/runner/test/override-generator.ts`, `packages/runner/test/override-shapes.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `packages/mediated/test/override-differential.property.test.ts`, `packages/runner/src/admission.ts` (`VERIFICATION_METHODS`, `STRATEGIES`), `packages/enforcement/src/journal-read.ts` (`RECORD_MODES`)
+- **The generator's domains** are written out by hand (`GENERATOR_DOMAINS`):
+  - the criterion: none, the operator's, the model's;
+  - the verification method: none, `command_exit`;
+  - the closure asked for;
+  - the attendance;
+  - the strategy;
+  - the mode: JUNO's own loop, hook, gateway;
+  - every call point.
+- **The coverage test** (`override-shapes.test.ts`) reads what admission accepts from admission's own schema and lists:
+  - the `AdmissionRequest` enums;
+  - the new exported `VERIFICATION_METHODS` and `STRATEGIES`, which admission itself now checks against;
+  - `RECORD_MODES`;
+  - `CALL_POINTS`.
+
+  It fails if any value is not in the generator's domains, or if any combination that admission (`admit`) accepts is not a shape the generator produces. It also checks, from the runner's source, that every `#boundaryPark` call site names a point in `CALL_POINTS`, and that every point is used.
+- **The runner's differential test** draws each state's shape from the shapes admission accepts, and its call point:
+  - the model's call, by the existing kinds of park;
+  - or each verifier point, reached for real by a grant that allows just enough invocations for the verifier's call there to be the first refused (found once, by running real tasks);
+  - or a waiving park written at a verifier point over a live task (D-347).
+
+  It always runs every accepted shape and every verifier point first. It asserts that every call point parked and every accepted shape was built.
+- **A new mediated differential test** builds real Claude Code sessions (admitted by `MediatedSessions`, with a real call denied and parked) and gateway records, with parks of every §6.2 reason written over them. Through the real console service it asserts no Override words and a refusal in the screen's own words.
+- **Autopilot rulings within it (restrictive):**
+  - A task's "shape" is what admission's request lets an operator choose:
+    - the criterion's author;
+    - the verification method;
+    - the closure asked for;
+    - attendance;
+    - strategy;
+    - mode, and each call point.
+
+    The criterion's command and paths are fixed by the generator, inside the inbox its grants cover, so that a verified task's own checks are in scope.
+  - The gateway has no console of its own in this increment, so a gateway record reaches a console only through the journal. The generator writes it with the gateway's admission note and `mode: "gateway"`, rather than through an MCP call.
+
+## D-349 — Review rounds 12 to 14 on PR #78 (operator ruling on D-346, 3)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling)
+- Review rounds 12 to 14 on PR #78 are authorised. A screen-versus-outcome finding is fixed under D-348's generator, never as a single case.
+- On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits.
