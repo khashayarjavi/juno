@@ -4411,3 +4411,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The reviewer's minor note:** the `override_not_applied` text now says "no call proceeded on the waiver". The parked call can be made with the waiver and still park on another check, so the old wording ("did not make the parked call…") could be untrue.
 - **The test always sees both outcomes:** the differential test now always runs fixed examples first: each kind of park with nothing blocking, and the waiving kinds with a failing first turn. Each blocking condition appears in about one random state in four. Before this, `make verify` on f748000 once drew no state in which an Override applied, and the test's own both-outcomes guard failed.
 - Reason: D-326, D-330, §8.2; CLAUDE.md rule 5.
+
+## D-346 — STOP: review round 11 of PR #78, the last the operator authorised (D-343), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-03
+- Status: STOP; awaiting the operator
+- Applies to: PR #78 (Slice 2 Increment 3), head 897fa25 (code of 3cdce7e; CI green: runs 144022045179, 144022044936, 144022045286; `make verify: GREEN` on 3cdce7e)
+- **The finding, verified in the code:**
+  - `#authorize` hands the waiver only to the executing model's calls (`packages/runner/src/runner.ts`, `actor === "executing" ? run.waiver : undefined`).
+  - The verifier's own calls (`#listProtected`, `#pin`: phases `protected_baseline`, `protected_check`, `pin_baseline`, `pin_check`) can park `scope_violation` or `sensitivity_ceiling` with operator-integrity values, so the shared decision offers a waiving Override for them.
+  - The Override is accepted and journalled, and then:
+    - after a baseline park, the verifier re-runs its call with no waiver and parks again at once;
+    - after a check-phase park, the model's next call takes the waiver.
+  - The reviewer reproduced it: the screen offers the same Override again every time, each one counted by §8.4.
+  - It fails closed. It is still a screen/apply mismatch (D-342, D-343), the stored statement ("the model decides that next call") is untrue (§11.2, §8.2), and the differential test builds no verifier park.
+  - This is a new mechanism within D-344's class.
+- **Why STOP:** D-343 authorised rounds 9 to 11. Round 11 ends DO NOT MERGE, and no round is left. PR #78 stays a draft.
+- **Proposed fix (not built), under D-342:**
+  - (a) The shared decision offers no waiving Override for a park whose call is not the model's, saying why, with the remedy: a grant covering the verifier's call, or a corrected criterion.
+  - The differential test generates verifier parks at each of the four phases.
+  - (b) The alternative, a waiver defined for the verifier's re-run of its call, needs an operator ruling: §8.2 speaks of the call shown, and the verifier is JUNO's own check.
