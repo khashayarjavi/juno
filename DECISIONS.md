@@ -4409,4 +4409,5 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Both fail with the clear removed (mutation checked) and pass with it.
   - D-344's rewritten test is kept as well.
 - **The reviewer's minor note:** the `override_not_applied` text now says "no call proceeded on the waiver". The parked call can be made with the waiver and still park on another check, so the old wording ("did not make the parked call…") could be untrue.
+- **The test always sees both outcomes:** the differential test now always runs fixed examples first: each kind of park with nothing blocking, and the waiving kinds with a failing first turn. Each blocking condition appears in about one random state in four. Before this, `make verify` on f748000 once drew no state in which an Override applied, and the test's own both-outcomes guard failed.
 - Reason: D-326, D-330, §8.2; CLAUDE.md rule 5.

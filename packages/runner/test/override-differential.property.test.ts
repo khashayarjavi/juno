@@ -160,20 +160,26 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
   return { screen, section: shown.override, applied, refusal, disclosed, waiverUsed, leaked };
 }
 
+/** A condition that blocks an Override, present in about one state in four, so states where nothing blocks one occur. */
+const sometimes = fc.oneof({ arbitrary: fc.constant(false), weight: 3 }, { arbitrary: fc.constant(true), weight: 1 });
+
 const state: fc.Arbitrary<State> = fc
   .record({
     kind: fc.constantFrom(...KINDS),
     injected: fc.option(fc.record({ reason: fc.constantFrom(...PARK_REASONS), overridable: fc.boolean() }), { freq: 2 }),
-    ttl_expired: fc.boolean(),
-    other_running: fc.boolean(),
-    tampered: fc.boolean(),
-    grant_expired: fc.boolean(),
-    budget_spent: fc.boolean(),
-    restarted: fc.boolean(),
-    first_turn_fails: fc.boolean(),
+    ttl_expired: sometimes,
+    other_running: sometimes,
+    tampered: sometimes,
+    grant_expired: sometimes,
+    budget_spent: sometimes,
+    restarted: sometimes,
+    first_turn_fails: sometimes,
   })
   // A restarted runner holds no running task of the old one.
   .map((s) => (s.restarted ? { ...s, other_running: false } : s));
+
+/** A state in which nothing but the park itself stands in the way. */
+const CLEAR: State = { kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false };
 
 describe("D-342: the screen and the apply path agree, for random states, through the real runner", () => {
   // proves D-334, D-341, D-342: for random states (the park's reason, how it was made, a TTL left or run out, another
@@ -213,7 +219,16 @@ describe("D-342: the screen and the apply path agree, for random states, through
           h.cleanup();
         }
       }),
-      { numRuns: 60 },
+      {
+        numRuns: 60,
+        // Every kind of park with nothing blocking, and the waiving kinds with their first turn failing, always run
+        // first, so both outcomes always occur, whatever the random states are.
+        examples: [
+          ...KINDS.map((kind): [State] => [{ ...CLEAR, kind }]),
+          [{ ...CLEAR, kind: "scope_resolved", first_turn_fails: true }],
+          [{ ...CLEAR, kind: "sensitivity_ceiling", first_turn_fails: true }],
+        ],
+      },
     );
     // Both outcomes occurred, so neither half of the property held vacuously.
     expect(seen.applied).toBeGreaterThan(0);
@@ -235,7 +250,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
     for (const [change, why] of named) {
       const h = await harness();
       try {
-        const result = await attempt(h, { kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false, ...change });
+        const result = await attempt(h, { ...CLEAR, ...change });
         expect(result.applied).toBe(false);
         expect(showsOverride(result.screen)).toBe(false);
         expect(result.refusal ?? "").toMatch(why);
