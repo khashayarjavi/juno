@@ -103,7 +103,12 @@
   - **No Override for the verifier's own calls.** No Override that waives a check is offered for a park made by one of the verifier's own calls. The screen says why and names the remedy: a grant covering the verifier's call, or a corrected criterion. Every park now records which call made it.
   - **A generator over every task shape.** The screen-versus-outcome test now draws from every task shape admission accepts (criterion or none, every author, every verification method, every closure, attendance, strategy), from JUNO's own loop, Claude Code and gateway records, and from every point a call is made, including the verifier's five.
   - **A coverage check.** A new test fails if admission comes to accept a shape the generator cannot produce.
-- **Left, in order:** `make verify`; review rounds 12 to 14 (D-349); the gate; then Increment 4.
+- `make verify` on 140eca7: GREEN (unit 1743 in 88 files; containers 160 in 23 files). CI green there.
+- **Review round 12** (140eca7): DO NOT MERGE. A call that is both outside its grant's scope and above the capability's ceiling was offered one Override after another, forever, and never ran: an Override waives one check, and this call needs two. Fixed (D-350):
+  - A park made by a call already judged with a waiver now names that waiver, and no second Override is offered for it.
+  - The remedy is a grant.
+  - The generator now builds such two-cause calls, and presents the next park after an applied Override.
+- **Left, in order:** `make verify`; review round 13; the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

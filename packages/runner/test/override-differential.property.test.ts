@@ -22,7 +22,7 @@ const NOTES = { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project
 const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
 
 /** How the task's real park is made: one per kind of park the runner produces today. */
-const KINDS = ["scope_resolved", "scope_unresolved", "scope_untrusted", "sensitivity_ceiling", "sensitivity_grant_limit", "integrity_floor", "awaiting_grant"] as const;
+const KINDS = ["scope_resolved", "scope_unresolved", "scope_untrusted", "sensitivity_ceiling", "sensitivity_grant_limit", "scope_and_ceiling", "integrity_floor", "awaiting_grant"] as const;
 type Kind = (typeof KINDS)[number];
 
 type State = {
@@ -61,7 +61,7 @@ function screenOf(presentation: ReturnType<Runner["presentPark"]>): string {
 const codeOf = (section: OverrideSection): string => (section.offered ? section.risk_hash : "sha256:no-code-is-shown");
 
 /** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened. */
-type Attempt = { screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; leaked: boolean; point: unknown };
+type Attempt = { screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; leaked: boolean; point: unknown; next?: Omit<Attempt, "point" | "leaked" | "next"> | undefined };
 
 /**
  * How many invocations the verifier's grant allows so that its call at each verifier point is the first one refused
@@ -112,6 +112,14 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
       h.grants.add(grant({ id: "grant-wide", resource_scope: [{ kind: "path", prefix: "/work/project" }], ...expiry, ...(state.kind === "sensitivity_grant_limit" ? { data_class_bounds: { max_sensitivity: "internal", min_integrity: "untrusted" } } : {}) }));
       constants = { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } };
       grants = ["grant-wide"];
+      sources = ["project", "secret"];
+      slot = { slot: "secretfile" };
+      options["sources"] = [PROJECT_SOURCE, SECRET];
+      break;
+    case "scope_and_ceiling":
+      // D-350: one call that fails two waivable checks: outside the inbox grant's scope, and above the capability's ceiling.
+      writeWork({ "/work/project/secret/s.txt": "s" });
+      constants = { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } };
       sources = ["project", "secret"];
       slot = { slot: "secretfile" };
       options["sources"] = [PROJECT_SOURCE, SECRET];
@@ -174,35 +182,48 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   // The operator's console is opened now, at the state's time, as it would be to look at the park.
   const surfaces = new Surfaces(h.layer);
   const consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
-  const shown = runner.presentPark("task-1", seq);
-  const screen = screenOf(shown);
-  const before = state.tampered ? 0 : h.entries().filter((entry) => entry.kind === "override").length;
-  let refusal: string | null = null;
-  let applied = false;
-  try {
-    await runner.override(surfaces, consoleId, { record: "task-1", park_seq: seq, risk_hash: codeOf(shown.override), justification: "the operator's reason" });
-    applied = true;
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message.startsWith("the Override is refused: ")) refusal = message.slice("the Override is refused: ".length);
-    else applied = !state.tampered && h.entries().filter((entry) => entry.kind === "override").length > before;
-  }
-  const last = applied ? h.entries().filter((entry) => entry.kind === "override").map(h.payload).at(-1) : undefined;
-  const disclosed = last?.["risk_disclosed"];
+  /** Presents the park at `at` and attempts its Override through the real apply path. */
+  const once = async (at: number): Promise<Omit<Attempt, "point" | "leaked" | "next">> => {
+    const shown = runner.presentPark("task-1", at);
+    const screen = screenOf(shown);
+    const before = state.tampered ? 0 : h.entries().filter((entry) => entry.kind === "override").length;
+    let refusal: string | null = null;
+    let applied = false;
+    try {
+      await runner.override(surfaces, consoleId, { record: "task-1", park_seq: at, risk_hash: codeOf(shown.override), justification: "the operator's reason" });
+      applied = true;
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith("the Override is refused: ")) refusal = message.slice("the Override is refused: ".length);
+      else applied = !state.tampered && h.entries().filter((entry) => entry.kind === "override").length > before;
+    }
+    const last = applied ? h.entries().filter((entry) => entry.kind === "override").map(h.payload).at(-1) : undefined;
+    // The waiver was used: a call was judged naming this Override, whether it then proceeded or parked (D-344, D-350).
+    const waiverUsed = last !== undefined && h.entries().filter((entry) => entry.kind === "capability_call").some((entry) => (h.payload(entry)["verdict"] as Record<string, unknown> | undefined)?.["override"] === last["id"]);
+    return { screen, section: shown.override, applied, refusal, disclosed: last?.["risk_disclosed"], waiverUsed };
+  };
+  const first_attempt = await once(seq);
+  const { applied } = first_attempt;
+  const shownOverride = first_attempt.section;
   // D-345: where the Override's resume parked before any call, a plain resume whose next call is the parked call
   // judges it in full: the waiver ended with that resume.
   let leaked = false;
-  if (applied && state.first_turn_fails && shown.override.offered && shown.override.waives !== null) {
+  if (applied && state.first_turn_fails && shownOverride.offered && shownOverride.waives !== null) {
     const before = h.entries().filter((entry) => entry.kind === "capability_result").length;
     await runner.resume("task-1").catch(() => undefined);
     leaked = h.entries().filter((entry) => entry.kind === "capability_call").some((entry) => (h.payload(entry)["verdict"] as Record<string, unknown> | undefined)?.["waived"] !== undefined) || h.entries().filter((entry) => entry.kind === "capability_result").length > before;
   }
-  // The waiver was used: a call was authorized naming this Override (D-344).
-  const waiverUsed = last !== undefined && h.entries().filter((entry) => entry.kind === "capability_call").some((entry) => (h.payload(entry)["verdict"] as Record<string, unknown> | undefined)?.["override"] === last["id"]);
+  // D-350: where an applied Override's resume parked again, the park it made is presented and attempted too, as an
+  // operator would next.
+  let next: Attempt["next"];
+  if (applied && !state.first_turn_fails && !state.tampered && runner.task("task-1")?.state === "parked") {
+    const again = h.entries().filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
+    if (again > seq) next = await once(again);
+  }
   release();
   if (running !== null) await running;
   const parkEntry = state.tampered ? undefined : h.entries().find((entry) => entry.seq === seq && entry.kind === "park");
-  return { screen, section: shown.override, applied, refusal, disclosed, waiverUsed, leaked, point: parkEntry === undefined ? undefined : h.payload(parkEntry)["call_point"] };
+  return { ...first_attempt, leaked, next, point: parkEntry === undefined ? undefined : h.payload(parkEntry)["call_point"] };
 }
 
 /** A condition that blocks an Override, present in about one state in four, so states where nothing blocks one occur. */
@@ -292,27 +313,33 @@ describe("D-342: the screen and the apply path agree, for random states, through
           const label = JSON.stringify(s);
           seen.points.add(result.point);
           seen.shapes.add(JSON.stringify(s.shape));
-          expect(showsOverride(result.screen), label).toBe(result.applied);
-          if (result.applied) {
-            seen.applied += 1;
-            expect(result.section.offered, label).toBe(true);
-            if (result.section.offered) {
-              expect(result.disclosed, label).toBe(result.section.risk_statement);
-              // D-344: an applied Override that waives a check reaches the parked call with that waiver (the script's
-              // next call is the parked call).
-              if (result.section.waives !== null) expect(result.waiverUsed, label).toBe(!s.first_turn_fails);
-              // D-330, D-345: a waiver never outlives its resume.
-              expect(result.leaked, label).toBe(false);
+          /** The property, for one presentation and its attempt. */
+          const agree = (r: Omit<Attempt, "point" | "leaked" | "next">, used: boolean, at: string): void => {
+            expect(showsOverride(r.screen), at).toBe(r.applied);
+            if (r.applied) {
+              seen.applied += 1;
+              expect(r.section.offered, at).toBe(true);
+              if (r.section.offered) {
+                expect(r.disclosed, at).toBe(r.section.risk_statement);
+                // D-344, D-350: an applied Override that waives a check reaches the parked call with that waiver (the
+                // script's next call is the parked call), whether the call then proceeds or parks on another check.
+                if (r.section.waives !== null) expect(r.waiverUsed, at).toBe(used);
+              }
+            } else {
+              seen.refused += 1;
+              expect(r.section.offered, at).toBe(false);
+              if (!r.section.offered) {
+                expect(r.refusal, at).toBe(refusalOf(r.section));
+                expect(r.screen, at).toContain(`why: ${r.section.why}`);
+                expect(r.screen, at).toContain("cannot be overridden");
+              }
             }
-          } else {
-            seen.refused += 1;
-            expect(result.section.offered, label).toBe(false);
-            if (!result.section.offered) {
-              expect(result.refusal, label).toBe(refusalOf(result.section));
-              expect(result.screen, label).toContain(`why: ${result.section.why}`);
-              expect(result.screen, label).toContain("cannot be overridden");
-            }
-          }
+          };
+          agree(result, !s.first_turn_fails, label);
+          // D-330, D-345: a waiver never outlives its resume.
+          expect(result.leaked, label).toBe(false);
+          // D-350: the park an applied Override's resume made, presented and attempted in turn.
+          if (result.next !== undefined) agree(result.next, true, `${label} (the next park)`);
         } finally {
           h.cleanup();
         }
@@ -326,6 +353,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
           ...KINDS.map((kind): [State] => [{ ...CLEAR, kind }]),
           [{ ...CLEAR, kind: "scope_resolved", first_turn_fails: true }],
           [{ ...CLEAR, kind: "sensitivity_ceiling", first_turn_fails: true }],
+          [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, kind: "scope_and_ceiling" }],
           ...ACCEPTED.map((shape): [State] => [{ ...CLEAR, shape }]),
           ...VERIFIER_POINTS.flatMap((point) => [null, "scope_violation", "sensitivity_ceiling"].map((waiving): [State] => [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, point, verifier_waiving: waiving as State["verifier_waiving"] }])),
         ],

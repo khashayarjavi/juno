@@ -722,7 +722,13 @@ export class EnforcementBoundary {
     const judged = judgedArguments(leaves, records, failures);
     const record = (verdict: Readonly<Record<string, unknown>>, grant: string | null): number =>
       this.#recordCall(task.id, envelope.capability, records, judged, failures, unprovenanced, synthesized, verdict, grant);
-    const park = (detail: ParkDetail): Verdict => ({ outcome: "park", call_seq: record({ outcome: "park", ...detail }, null), detail });
+    // D-350: a check an Override's waiver already cleared for this call, and that Override; a park the call makes after
+    // it names them, in its call entry and its own detail, so no second Override is offered for the same call (§8.2).
+    const applied: { readonly waived: string[]; override: string | undefined } = { waived: [], override: undefined };
+    const park = (detail: ParkDetail): Verdict => {
+      const named = (applied.waived.length === 0 ? detail : { ...detail, waived: [...applied.waived], override: applied.override }) as ParkDetail;
+      return { outcome: "park", call_seq: record({ outcome: "park", ...named }, null), detail: named };
+    };
     const reject = (detail: RejectDetail): Verdict => ({ outcome: "reject", call_seq: record({ outcome: "reject", ...detail }, null), detail });
 
     const entry = this.#registry.entry(envelope.capability);
@@ -775,7 +781,8 @@ export class EnforcementBoundary {
 
     // D-326: an Override's waiver applies only to the call it was shown, judged by its argument values.
     const waiver = context.waiver !== undefined && context.waiver.capability === capability.id && context.waiver.digest === callDigest(records) ? context.waiver : undefined;
-    const waived: string[] = [];
+    const waived = applied.waived;
+    applied.override = waiver?.override;
 
     // Step 4.
     const canonical = context.canonical ?? new Map();

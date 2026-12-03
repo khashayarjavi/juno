@@ -147,6 +147,12 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   }
   if (mode === "hook" || mode === "gateway") return no("the call was already denied; nothing is pending to override (D-306)", "issue a grant; the model's next call is judged against it", "grant");
   if (mode !== "own_loop") return no("the park's record has no admission JUNO can read", "nothing: no decision on a screen clears it", "none");
+  // D-350: a park made by a call already judged with an Override's waiver offers no further Override: one Override
+  // clears one check, once (§8.2), so a call that fails a second check can never proceed by Override.
+  const waivedBefore = field(park, "waived") ?? field(field(park, "detail"), "waived");
+  if (Array.isArray(waivedBefore) && waivedBefore.length > 0) {
+    return no(`this call was already judged with ${waivedBefore.map(String).join(", ")} waived by an Override, and parked on another check; one Override clears one check, once (§8.2), so no second one is offered for it (D-350)`, "issue a grant that covers the call, then resume", "grant");
+  }
   const untrusted = field(park, "untrusted") ?? field(field(park, "detail"), "untrusted");
   if (reason === "scope_violation" && (field(park, "remedy") === "grant" || untrusted === true || (Array.isArray(untrusted) && untrusted.length > 0))) {
     return no("a scope violation caused by an untrusted value is not overridden (§8.2 A2)", "issue or widen a grant covering it, then resume", "grant");

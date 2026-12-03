@@ -4489,3 +4489,17 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: Accepted (operator ruling)
 - Review rounds 12 to 14 on PR #78 are authorised. A screen-versus-outcome finding is fixed under D-348's generator, never as a single case.
 - On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits.
+
+## D-350 — One Override clears one check, once: a park made by a call already judged with a waiver offers no second Override (autopilot ruling, from review round 12 of PR #78; fixed under D-348's generator, as D-349 says)
+- Date: 2026-12-03
+- Status: Accepted (autopilot ruling); built with tests
+- Applies to: `packages/enforcement/src/boundary.ts`, `packages/enforcement/src/override.ts`, `packages/runner/test/override-differential.property.test.ts`, `packages/runner/test/override.test.ts`
+- **The finding (verified):** a call both outside the grant's scope (an operator-integrity value) and above the capability's ceiling first parks on scope. Its Override is applied; the call, judged with the scope check waived, then parks on the ceiling. That park did not record the waived check, so a ceiling Override was offered and applied. Its waiver could never reach the call, which always fails the scope check first. The two kinds of Override alternated forever, each journalled and counted by §8.4, and nothing ever ran. The generator made only one-cause parks.
+- **Now:**
+  - **The boundary records a waived check.** A park made by a call judged with an Override's waiver names, in its call entry and its own detail, the check waived (`waived`) and the Override (`override`), as a call that proceeds already did. So the first Override's waiver is recorded as having reached the call. It did: the call was judged with it, and parked on another check, which its statement already says may happen (D-344).
+  - **The shared decision offers no Override for such a park:** one Override clears one check, once (§8.2), so a call that needs two waivers never proceeds by Override. The remedy is a grant covering the call. Restrictive: this applies whatever the second park's reason.
+  - **The generator (D-348)** gains the two-cause kind of park: outside scope and above the ceiling.
+  - **A second round.** After an applied Override whose resume parks again, the generator presents and attempts the park that resume made, with the same property.
+  - **Mutation check.** With the decision's new rule removed, the differential test fails on the two-cause kind.
+  - **A named runner test** reproduces round 12's case: the first Override is applied, and the ceiling park names the waived scope check and its Override. No second Override is offered or applied, and nothing runs.
+- Reason: §8.2, §8.4, §11.2; D-342, D-344, D-348, D-349.

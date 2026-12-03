@@ -503,3 +503,29 @@ describe("D-347: no Override waives a check for a park the verifier's own call m
   });
 });
 
+describe("D-350: one Override clears one check, once, for a call that fails two", () => {
+  // proves §8.2, D-350 (review round 12 of PR #78): a call outside the grant's scope and above the capability's ceiling
+  // parks on scope; that Override is applied and the call, judged with the scope check waived, parks on the ceiling; that
+  // park names the waived check and the Override, so no second Override is offered or applied; nothing runs
+  it("offers no second Override for a call already judged with a waiver", async () => {
+    writeWork({ "/work/project/secret/s.txt": "s" });
+    const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
+    const call = () => shellRun([{ slot: "secretfile" }]);
+    const { runner } = h.runner([turn([call()]), turn([call()]), turn([call()]), turn([])], { sources: [PROJECT_SOURCE, SECRET] });
+    const ok = runner.admit(request({ grants: ["grant-inbox"], constants: { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } }, sources: ["project", "secret"] }));
+    if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    const first = runner.presentPark("task-1", parkSeq());
+    expect(await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(first), justification: "the secret file is expected" })).toMatchObject({ state: "parked", reason: "sensitivity_ceiling" });
+    const park = h.entries().filter((entry) => entry.kind === "park").map(h.payload).at(-1);
+    expect(park?.["detail"]).toMatchObject({ waived: ["scope_violation"], override: overrides()[0]?.["id"] });
+    const second = runner.presentPark("task-1", parkSeq());
+    expect(second.override).toMatchObject({ offered: false, why: expect.stringContaining("D-350"), remedy_kind: "grant" });
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(second), justification: "and the ceiling too" })).rejects.toThrow(/D-350/);
+    expect(overrides()).toHaveLength(1);
+    expect(results()).toBe(0);
+    // The first Override's waiver did reach the call: no note says otherwise.
+    expect(h.entries().map(h.payload)).not.toContainEqual(expect.objectContaining({ type: "override_not_applied" }));
+  });
+});
+
