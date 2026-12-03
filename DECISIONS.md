@@ -4283,3 +4283,23 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **F2 (verified):** a restarted queue marked every policy review of a check presented when one was. A presentation now names the review it presents (`review_at`), and a rebuild marks that one alone. Tested across a restart.
 - **F3 (verified):** an Override was journalled before the resume it was for was known to start, so another task running left an `override` entry never applied. `Runner.override` now refuses, journalling only the refusal, when another task runs, when the record does not verify, or after the task's TTL. A resume that still throws leaves an `override_not_applied` note. Such an Override is still counted by §8.4 (restrictive: the operator decided it). Tested with a task running alongside.
 - Reason: §8.2, §8.4, §11.2; D-282, D-327, D-329, D-330, D-334, D-337.
+
+## D-339 — An Override waives exactly what its screen shows, item by item (autopilot rulings, restrictive, from review round 7 of PR #78; fixed under D-334, as D-337 says)
+- Date: 2026-12-03
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/override.ts`, `packages/enforcement/src/boundary.ts`, `packages/runner/src/runner.ts`, `packages/mediated/src/console-cli.ts`
+- **The finding (verified), the class of D-334 and D-338, the other direction:** for an offered scope or sensitivity Override, the boundary waived more than the screen and the stored statement disclosed. A constant inside the grant that a link carried outside it was shown only by the path it named, never the path it reached or the grant's scope. A capability-ceiling park never showed the sensitivity read or the ceiling. This is against §11.1 (the specific effect, what the operator takes responsibility for), §8.2 (it can be seen afterwards what was disclosed) and §8.3 (a visible, bounded outcome).
+- **Now:**
+  - `parkWaives(park)` reads, once, exactly what an Override of a scope or sensitivity park would waive:
+    - for scope, each recorded violation: its argument, the resolved path it reaches, the grant, and that grant's scope (the boundary now records the scope in the park);
+    - for sensitivity, the aggregate read and the capability's ceiling.
+  - The one decision offers no Override for such a park unless all of that is recorded.
+  - The offered section holds it as `waives`. Its statement, stored verbatim, names every item, and every screen lists each item on its own `waives:` line.
+  - `Runner.override` builds the waiver from that section's `waives` and from nothing else. What is waived is what was shown.
+  - Every presented argument also shows its sensitivity.
+- **Tests:**
+  - The every-reason test (D-335) now asserts that every accepted scope or sensitivity Override names, on screen, every item its waiver clears.
+  - A runner test covers a link inside the inbox reaching a key file outside it. The screen and the stored statement name the reached path, the grant and its scope, and the call runs once.
+  - Another runner test shows and stores the sensitivity read and the ceiling.
+- **The minor note (UNCLEAR in the round):** an Override for a record this runner does not hold is refused. Where the journal holds that record, the refusal is journalled there.
+- Reason: §8.2, §8.3, §11.1, §11.2; D-329, D-334, D-337, D-338.

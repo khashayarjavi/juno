@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { contentAddress } from "../../journal/src/index.js";
@@ -380,6 +380,59 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
     expect(overrides()).toEqual([]);
     expect(runner.task("task-1")?.state).toBe("parked");
     expect(refusals()).toEqual([expect.objectContaining({ why: expect.stringContaining("one task at a time") })]);
+  });
+});
+
+describe("D-339: an Override waives exactly what its screen shows", () => {
+  // proves §11.1, §8.2, D-339 (review round 7 of PR #78): a value that looks inside the grant but resolves outside it (a
+  // link) is shown with the path it reaches and the grant's scope; the stored statement names them; the waiver clears
+  // exactly that path, and the call runs once
+  it("shows, stores and waives the path a link reaches, with the grant's scope", async () => {
+    mkdirSync(join(h.dir, "work", "project", "inbox"), { recursive: true });
+    mkdirSync(join(h.dir, "work", "project", "keys"), { recursive: true });
+    writeFileSync(join(h.dir, "work", "project", "keys", "id.txt"), "k");
+    symlinkSync("../keys/id.txt", join(h.dir, "work", "project", "inbox", "report.txt"));
+    writeWork({ "/work/project/inbox/report.txt": "k" });
+    const constants = { ...NOTES, report: { value: "/work/project/inbox/report.txt" } };
+    const { runner } = h.runner([turn([shellRun([{ slot: "report" }])]), turn([shellRun([{ slot: "report" }])]), turn([])]);
+    const ok = runner.admit(request({ grants: ["grant-inbox"], constants }));
+    if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    const shown = runner.presentPark("task-1", parkSeq());
+    const section = offered(shown);
+    expect(section.waives).toMatchObject({ kind: "scope_violation", violations: expect.arrayContaining([expect.objectContaining({ argument: "argv[0]", grant: "grant-inbox", path: "/work/project/keys/id.txt" })]) });
+    expect(section.risk_statement).toMatch(/keys\/id\.txt/);
+    expect(section.risk_statement).toContain("grant-inbox");
+    expect(section.risk_statement).toContain("/work/project/inbox");
+    expect(section.risk_statement).toContain("reaches");
+    expect((await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: section.risk_hash, justification: "the report link is mine" })).state).toBe("complete_unverified");
+    expect(results()).toBe(1);
+    expect(overrides()).toEqual([expect.objectContaining({ risk_disclosed: section.risk_statement })]);
+  });
+
+  // proves §11.1, §8.2, D-339: a capability-ceiling park shows the sensitivity read and the ceiling, and the statement
+  // stored names both
+  it("shows and stores the sensitivity read and the ceiling it exceeds", async () => {
+    writeWork({ "/work/project/secret/s.txt": "s" });
+    const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
+    h.grants.add(grant({ id: "grant-wide", resource_scope: [{ kind: "path", prefix: "/work/project" }] }));
+    const { runner } = h.runner([turn([shellRun([{ slot: "secretfile" }])]), turn([])], { sources: [PROJECT_SOURCE, SECRET] });
+    const ok = runner.admit(request({ grants: ["grant-wide"], constants: { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } }, sources: ["project", "secret"] }));
+    if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("sensitivity_ceiling");
+    const section = offered(runner.presentPark("task-1", parkSeq()));
+    expect(section.waives).toMatchObject({ kind: "sensitivity_ceiling", aggregate: "confidential" });
+    expect(section.risk_statement).toContain('"confidential"');
+    expect(section.risk_statement).toMatch(/ceiling, "(public|internal)"/);
+  });
+
+  // proves D-339 (review round 7 of PR #78, minor): an Override for a record this runner does not hold is refused, and
+  // where the journal holds the record the refusal is journalled there
+  it("journals a refusal for a record the journal holds but this runner does not", async () => {
+    const { runner } = h.runner([turn([])]);
+    h.layer.append("task-elsewhere", "note", { sensitivity: "internal", integrity: "derived" }, { type: "context" }, { actor: "juno.test" });
+    await expect(runner.override(surfaces, consoleId, { record: "task-elsewhere", park_seq: 0, risk_hash: "sha256:x", justification: "x" })).rejects.toThrow(/holds no task/);
+    expect(h.entries("task-elsewhere").map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused" }));
   });
 });
 

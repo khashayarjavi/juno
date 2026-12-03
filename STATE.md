@@ -40,9 +40,9 @@
 |---|---|---|
 | `integrity_floor`, `adapter_quarantined`, `steer_routing_violation` | Call denied; never overridden (§8.3). Remedy: a typed capability or a bound value; repair the adapter; re-route or withdraw the steer | Never overridden; never resumed. Same remedies |
 | `scope_violation` caused by an untrusted value | Call denied. Remedy: a grant | No Override (§8.2 A2). Remedy: a grant covering it, added on resume |
-| `scope_violation` caused by your own value, every path resolved | Call denied. Remedy: a grant | Override: the task resumes, and its next call runs once with the scope check waived if it is exactly the parked call (D-326, D-338); or a grant on resume |
+| `scope_violation` caused by your own value, every path resolved | Call denied. Remedy: a grant | Override: the task resumes, and its next call runs once if it is exactly the parked call, with the scope check waived for exactly the paths shown (each argument, the path it reaches, the grant and its scope) (D-326, D-338, D-339); or a grant on resume |
 | `scope_violation` whose path did not resolve | Call denied. Remedy: a grant | No Override: a grant covering it, on resume (D-338) |
-| `sensitivity_ceiling`, the capability's ceiling only | Call denied | Override: the task resumes, and its next call runs once past the ceiling if it is exactly the parked call, up to the sensitivity shown (D-329, D-338) |
+| `sensitivity_ceiling`, the capability's ceiling only | Call denied | Override: the task resumes, and its next call runs once past the ceiling if it is exactly the parked call, up to the sensitivity read that is shown, with the ceiling (D-329, D-338, D-339) |
 | `sensitivity_ceiling`, a grant's own limit (whatever else the read exceeds) | Call denied. Remedy: a grant | No Override: a grant with a higher bound, on resume (D-330, D-338) |
 | `awaiting_grant` | Call denied. Remedy: a grant | A grant added on resume. An Override is journalled and resumes, with nothing waived (D-326) |
 | `rejection_limit`, `budget_exceeded`, `routing_unavailable`, `awaiting_classification`, `gate_unmet`, `resource_deadlock`, `resource_starved`, `estate_budget_exceeded`, `steer_conflict`, `steer_undeliverable` | Call denied | Resume once the cause is fixed. An Override is journalled and resumes, with nothing waived (D-326) |
@@ -70,7 +70,13 @@
   - **Main finding:** for two kinds of park the screen promised the call would run once, and the Override was accepted, but the check was not then waived: a scope violation whose path did not resolve, and a read that a grant's own limit also stops. Neither offers an Override now; both name a grant as the remedy. A sensitivity park is now recorded as the grant's limit whenever that limit is crossed too. The statement now says the call runs only if it is exactly the model's next call.
   - **A restarted queue lost a later policy review.** It is now marked presented one by one, as the live queue does.
   - **An Override was journalled while another task was running, then never applied.** It is now refused before anything is journalled, and a note records any resume that still cannot start.
-- **Left, in order:** `make verify`; review round 7; the gate; then Increment 4.
+- `make verify` on 14b45b8: GREEN (unit 1726 in 84 files; containers 160 in 23 files).
+- **Review round 7** (14b45b8): DO NOT MERGE. An offered Override waived more than its screen showed: the real file a link reaches and the grant's scope it falls outside, or the sensitivity read and the ceiling it exceeds. Fixed (D-339):
+  - The screen and the stored statement now name each of those items.
+  - The runner's waiver is built from exactly what was shown.
+  - A park that does not record them offers no Override.
+  - The every-reason test now checks every waived item is on the screen.
+- **Left, in order:** `make verify`; review round 8 (the last authorised, D-337); the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

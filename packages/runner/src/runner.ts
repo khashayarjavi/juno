@@ -614,7 +614,12 @@ export class Runner {
     };
     // D-329: the Override names its task; it is never matched to another task by its entry number.
     const named = this.#runs.get(request.record);
-    if (named === undefined) throw new RunnerError(`this runner holds no task ${JSON.stringify(request.record)}`);
+    if (named === undefined) {
+      // D-339: a record this runner does not hold is refused; where the journal holds it, the refusal is journalled there.
+      const why = `this runner holds no task ${JSON.stringify(request.record)}; a task is overridden only by the runner that holds it, parked`;
+      if (readTrajectory(this.#layer.root, request.record).length > 0 && !request.record.startsWith(RESERVED_ID_PREFIX)) return refuse(request.record, why);
+      throw new RunnerError(`the Override is refused: ${why}`);
+    }
     const id = named.task.id;
     if (named.task.state !== "parked" || this.#lastPark(named)?.seq !== request.park_seq) return refuse(id, `task ${id} is not parked on entry ${String(request.park_seq)}`);
     const surface = surfaces.get(surfaceId);
@@ -643,13 +648,12 @@ export class Runner {
     // §8.2: the entry holds the risk statement shown, verbatim; it quotes the call's values, so it is journalled at their class.
     const callClass = presentation.effect === null ? this.#runnerClass(run) : this.#entryClass(id, presentation.effect.call_seq);
     this.#append(id, "override", callClass, { ...override });
-    if (presentation.effect !== null && (presentation.reason === "scope_violation" || presentation.reason === "sensitivity_ceiling")) {
-      // D-329: the waiver names exactly what the park recorded: the out-of-scope arguments and resolved paths, or the aggregate.
-      const parkEntry = readTrajectory(this.#layer.root, id).find((entry) => entry.seq === request.park_seq && entry.kind === "park");
-      const parked = (parkEntry === undefined ? undefined : this.#payloadOf(parkEntry.payload_ref)) as { detail?: { grants?: { outside?: { argument?: string; path?: string }[] }[]; aggregate?: string } } | undefined;
-      const outside = (parked?.detail?.grants ?? []).flatMap((g) => (g.outside ?? []).map((v) => scopeKey(String(v.argument), String(v.path))));
-      const aggregate = parked?.detail?.aggregate;
-      run.waiver = { reason: presentation.reason, capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside, ...(aggregate === "public" || aggregate === "internal" || aggregate === "confidential" || aggregate === "secret" ? { aggregate } : {}) };
+    // D-339: the waiver is built from what the section showed and the statement named, item by item, and from nothing else.
+    const shownWaives = presentation.override.offered ? presentation.override.waives : null;
+    if (presentation.effect !== null && shownWaives !== null) {
+      run.waiver = shownWaives.kind === "scope_violation"
+        ? { reason: "scope_violation", capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside: shownWaives.violations.map((v) => scopeKey(v.argument, v.path)) }
+        : { reason: "sensitivity_ceiling", capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside: [], aggregate: shownWaives.aggregate as "public" | "internal" | "confidential" | "secret" };
     }
     try {
       return await this.resume(id);

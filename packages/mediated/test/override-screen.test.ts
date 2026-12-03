@@ -58,7 +58,14 @@ const CONSOLE = { kind: "console", principal: "operator" } as unknown as Surface
 const hash = (text: string): string => `sha256:${Buffer.from(text).toString("hex").slice(0, 32)}:${String(text.length)}`;
 
 const cls = (integrity: string) => ({ sensitivity: "internal", integrity });
-const RESOLVED = [{ grant: "g", outside: [{ argument: "path", path: "/work/a.txt" }] }];
+const RESOLVED = [{ grant: "g", scope: [{ kind: "path", prefix: "/work/inbox" }], outside: [{ argument: "path", path: "/work/keys/id.txt" }] }];
+
+/** Every item an offered section's waiver clears, as the one helper shows it (D-339). */
+function waivedItems(presentation: ParkPresentation): string[] {
+  if (!presentation.override.offered || presentation.override.waives === null) return [];
+  const waives = presentation.override.waives;
+  return waives.kind === "sensitivity_ceiling" ? [quoted(waives.aggregate), quoted(waives.ceiling)] : waives.violations.flatMap((v) => [quoted(v.argument), quoted(v.path), quoted(v.grant), quoted(v.scope)]);
+}
 
 /** A record parked on `park`, with a call of `args` before it. */
 function record(park: Record<string, unknown>, args: readonly { argument: string; value: unknown; origin?: unknown; class?: string }[] = [{ argument: "path", value: "/work/a.txt" }]): PresentationEntry[] {
@@ -73,7 +80,7 @@ function record(park: Record<string, unknown>, args: readonly { argument: string
 /** The park a writer records for `reason`, as overridable as §6.2 lets it be. */
 function parkOf(reason: string, mode: Mode): Record<string, unknown> {
   // A scope violation records the resolved paths it found outside the grant, the only ones a waiver clears (D-338).
-  const recorded = reason === "scope_violation" ? { untrusted: [], grants: RESOLVED } : {};
+  const recorded = reason === "scope_violation" ? { untrusted: [], grants: RESOLVED } : reason === "sensitivity_ceiling" ? { aggregate: "confidential", ceiling: "internal", grants: [] } : {};
   return { reason, overridable: PLACED[reason as ParkReason] === "overridable", ...recorded, ...(mode === "own_loop" ? {} : { mode, answer: "deny" }) };
 }
 
@@ -121,8 +128,15 @@ describe("D-334, D-335: the screen shows Override text if and only if the bounda
   it("agrees for every reason, in every mode, held or not", () => {
     for (const reason of PARK_REASONS) for (const mode of MODES) for (const holder of [HOLDS, CONSOLE_HOLDS_NOTHING]) {
       const label = `${reason} / ${mode} / ${holder.applies ? "held" : "not held"}`;
-      const accepted = agree(presentPark("task-1", record(parkOf(reason, mode)), 3, mode, holder, () => "write", hash), label);
+      const presentation = presentPark("task-1", record(parkOf(reason, mode)), 3, mode, holder, () => "write", hash);
+      const accepted = agree(presentation, label);
       expect(accepted, label).toBe(mode === "own_loop" && holder.applies && PLACED[reason] === "overridable");
+      // D-339: an accepted scope or sensitivity Override names every item its waiver clears, on screen and in the statement.
+      if (accepted && (reason === "scope_violation" || reason === "sensitivity_ceiling")) {
+        const items = waivedItems(presentation);
+        expect(items.length, label).toBeGreaterThan(0);
+        for (const item of items) expect(screen(presentation), label).toContain(item);
+      }
     }
   });
 
@@ -148,11 +162,16 @@ describe("D-334, D-335: the screen shows Override text if and only if the bounda
   // proves D-334: the other half of the same kinds is overridable, and there the screen shows the Override and the
   // boundary takes exactly the code it shows
   it("shows the Override, and takes its code, where one is offered", () => {
-    for (const park of [{ reason: "scope_violation", overridable: true, untrusted: [], grants: RESOLVED }, { reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "confidential", ceiling: "internal", grants: [] } }, { reason: "awaiting_grant", overridable: true }]) {
+    for (const park of [{ reason: "scope_violation", overridable: true, untrusted: [], grants: RESOLVED }, { reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "confidential", ceiling: "internal", grants: [] } }, { reason: "awaiting_grant", overridable: true }] as readonly ({ reason: string } & Record<string, unknown>)[]) {
       const presentation = presentPark("task-1", record(park), 3, "own_loop", HOLDS, () => "write", hash);
       expect(agree(presentation, park.reason)).toBe(true);
       if (!presentation.override.offered) throw new Error("offered");
       expect(screen(presentation)).toContain(presentation.override.risk_hash);
+      // D-339: every item the waiver clears is on the screen and in the risk statement stored verbatim.
+      for (const item of waivedItems(presentation)) {
+        expect(screen(presentation), park.reason).toContain(item);
+        expect(presentation.override.risk_statement, park.reason).toContain(item);
+      }
       expect(acceptOverride(presentation.override, CONSOLE, { risk_hash: "sha256:another", justification: "x" }).accepted).toBe(false);
     }
   });

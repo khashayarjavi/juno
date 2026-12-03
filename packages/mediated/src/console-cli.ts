@@ -94,7 +94,7 @@ export function renderAnswer(answer: Record<string, unknown>): string {
   }
   const presentation = answer["presentation"] as Record<string, unknown> | undefined;
   if (presentation !== undefined) {
-    const effect = presentation["effect"] as { capability: string; side_effect: string; irreversible: boolean; call_seq: number; arguments: { argument: string; value: unknown; class: string; integrity: string; source: Record<string, unknown> }[] } | null;
+    const effect = presentation["effect"] as { capability: string; side_effect: string; irreversible: boolean; call_seq: number; arguments: { argument: string; value: unknown; class: string; integrity: string; sensitivity: string; source: Record<string, unknown> }[] } | null;
     lines.push(`${String(presentation["mark"])}  park ${quoted(String(presentation["record"]))} entry ${String(presentation["park_seq"])}: ${String(presentation["reason"] ?? "(a reason JUNO does not recognise)")}`);
     if (effect === null) lines.push("  the park names no call");
     else {
@@ -102,7 +102,7 @@ export function renderAnswer(answer: Record<string, unknown>): string {
       for (const arg of effect.arguments) {
         const source = "entry" in arg.source ? `from entry ${String(arg.source["entry"])}` : "possible_sources" in arg.source ? `typed by the model; untrusted content in context: ${(arg.source["possible_sources"] as { seq: number; kind: string }[]).map((p) => `entry ${String(p.seq)} (${displayLine(String(p.kind))})`).join(", ") || "none"}` : "constant" in arg.source ? `the operator's constant ${quoted(String(arg.source["constant"]))}` : "source unknown";
         // D-336: the argument's name and its value, both through the one quoting helper.
-        lines.push(`  ${quoted(arg.argument)} = ${quoted(arg.value)}  [${displayLine(String(arg.class))}, ${displayLine(String(arg.integrity))}; ${source}]`);
+        lines.push(`  ${quoted(arg.argument)} = ${quoted(arg.value)}  [${displayLine(String(arg.class))}, ${displayLine(String(arg.integrity))}, ${displayLine(String(arg.sensitivity))}; ${source}]`);
       }
     }
     lines.push(`  admission decided: ${shown(presentation["admission"])}`);

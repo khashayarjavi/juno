@@ -35,6 +35,48 @@ function field(payload: unknown, name: string): unknown {
 }
 
 /**
+ * Exactly what an Override of a scope or sensitivity park waives (D-339): the violations its park recorded (each
+ * argument, the resolved path it reached, the grant and that grant's scope), or the aggregate its park recorded and the
+ * ceiling it exceeded. The presentation shows it, the risk statement names every item of it, and the runner's waiver is
+ * built from it alone, so what is waived is what was shown.
+ */
+export type Waives =
+  | { readonly kind: "scope_violation"; readonly violations: readonly { readonly grant: string; readonly scope: unknown; readonly argument: string; readonly path: string }[] }
+  | { readonly kind: "sensitivity_ceiling"; readonly aggregate: string; readonly ceiling: string };
+
+const SENSITIVITY: ReadonlySet<string> = new Set(["public", "internal", "confidential", "secret"]);
+
+/** What a scope or sensitivity park's waiver would clear, read from the park alone; null when it records nothing it could. */
+export function parkWaives(park: unknown): Waives | null {
+  const reason = field(park, "reason");
+  const detail = field(park, "detail");
+  const pick = (name: string): unknown => field(park, name) ?? field(detail, name);
+  if (reason === "scope_violation") {
+    const grants = pick("grants");
+    if (!Array.isArray(grants) || grants.length === 0) return null;
+    const violations: { grant: string; scope: unknown; argument: string; path: string }[] = [];
+    for (const g of grants) {
+      const outside = field(g, "outside");
+      if (typeof field(g, "grant") !== "string" || !Array.isArray(outside) || outside.length === 0) return null;
+      for (const v of outside) {
+        if (typeof field(v, "argument") !== "string" || typeof field(v, "path") !== "string" || field(v, "unresolved") !== undefined) return null;
+        violations.push({ grant: field(g, "grant") as string, scope: field(g, "scope") ?? null, argument: field(v, "argument") as string, path: field(v, "path") as string });
+      }
+    }
+    return { kind: "scope_violation", violations };
+  }
+  if (reason === "sensitivity_ceiling") {
+    const aggregate = pick("aggregate");
+    const ceiling = pick("ceiling");
+    const limits = pick("grants");
+    if (typeof aggregate !== "string" || typeof ceiling !== "string" || !SENSITIVITY.has(aggregate) || !SENSITIVITY.has(ceiling)) return null;
+    if (Array.isArray(limits) && limits.length > 0) return null;
+    return { kind: "sensitivity_ceiling", aggregate, ceiling };
+  }
+  return null;
+}
+
+/**
  * THE decision whether an Override is offered for the park whose payload is `park`, in a record of `mode`, by `holder`
  * (operator ruling D-334). It is the only one: the boundary accepts or refuses an Override with it (`acceptOverride`),
  * and every presentation builds its Override section from it (`overrideSection`), so a screen shows Override text if
@@ -60,16 +102,19 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   if (reason === "scope_violation" && (field(park, "remedy") === "grant" || untrusted === true || (Array.isArray(untrusted) && untrusted.length > 0))) {
     return no("a scope violation caused by an untrusted value is not overridden (§8.2 A2)", "issue or widen a grant covering it, then resume", "grant");
   }
-  // D-338: a scope violation is waived only for the exact paths the park recorded, each resolved (D-329); one whose
-  // path did not resolve is never waived, so no Override is offered for it, and its remedy is a grant.
-  const limits = field(park, "grants") ?? field(field(park, "detail"), "grants");
-  if (reason === "scope_violation" && (!Array.isArray(limits) || limits.length === 0 || limits.some((g) => !Array.isArray(field(g, "outside")) || (field(g, "outside") as unknown[]).length === 0 || (field(g, "outside") as unknown[]).some((v) => field(v, "unresolved") !== undefined)))) {
-    return no("a scope violation whose recorded paths did not all resolve is never waived (D-329, D-338)", "issue or widen a grant covering it, then resume", "grant");
-  }
   // D-330: a sensitivity park a grant's own limit caused is cleared by a grant, never an Override (D-046): no Override
   // passes a signed grant's bound.
+  const limits = field(park, "grants") ?? field(field(park, "detail"), "grants");
   if (reason === "sensitivity_ceiling" && Array.isArray(limits) && limits.length > 0) {
     return no("this sensitivity park was caused by a grant's own limit, which an Override never passes (D-046)", "issue a grant whose sensitivity bound covers this input, then resume", "grant");
+  }
+  // D-338, D-339: a scope or sensitivity Override waives exactly what its park recorded, and that is what is shown. A
+  // park that does not record it in full (a path that did not resolve, a violation with no grant, no aggregate or
+  // ceiling) offers no Override: nothing could be shown that the waiver would clear.
+  if ((reason === "scope_violation" || reason === "sensitivity_ceiling") && parkWaives(park) === null) {
+    return reason === "scope_violation"
+      ? no("a scope violation whose recorded paths did not all resolve, or that records no violation, is never waived (D-329, D-338)", "issue or widen a grant covering it, then resume", "grant")
+      : no("this sensitivity park does not record the sensitivity and the ceiling an Override would waive (D-339)", "issue a grant, or remedy the read, then resume", "grant");
   }
   if (field(park, "overridable") !== true) return no("the park was recorded as not overridable", "nothing: remedy its cause, then resume", "none");
   if (!holder.applies) return no(holder.why, holder.remedy, "none");
@@ -102,6 +147,8 @@ export type OverrideSection =
       readonly risk_hash: string;
       /** The responsibility line (§11.1 accountability framing). */
       readonly accountability: string;
+      /** Exactly what the Override waives (D-339); null when it waives nothing and only resumes the task. */
+      readonly waives: Waives | null;
       /** The choices, none pre-selected (§11.1): an Override must be typed with a justification. */
       readonly choices: readonly string[];
     }
@@ -114,12 +161,12 @@ export type OverrideSection =
       readonly choices: readonly string[];
     };
 
-export function overrideSection(offer: OverrideOffer, words: () => { readonly risk_statement: string; readonly accountability: string }, hash: (text: string) => string, subject = "This park"): OverrideSection {
+export function overrideSection(offer: OverrideOffer, words: () => { readonly risk_statement: string; readonly accountability: string; readonly waives?: Waives | null }, hash: (text: string) => string, subject = "This park"): OverrideSection {
   if (!offer.offered) {
     return { offered: false, statement: `${subject} cannot be overridden.`, why: offer.why, remedy: offer.remedy, remedy_kind: offer.remedy_kind, choices: ["leave it as it is", `remedy (${offer.remedy_kind === "new_session" ? "a new session" : offer.remedy_kind === "grant" ? "a grant" : "nothing on this screen"}): ${offer.remedy}`] };
   }
-  const { risk_statement, accountability } = words();
-  return { offered: true, risk_statement, risk_hash: hash(risk_statement), accountability, choices: ["override <justification> (typed; nothing is pre-selected)", "leave it as it is"] };
+  const { risk_statement, accountability, waives } = words();
+  return { offered: true, risk_statement, risk_hash: hash(risk_statement), accountability, waives: waives ?? null, choices: ["override <justification> (typed; nothing is pre-selected)", "leave it as it is"] };
 }
 
 /**
@@ -138,10 +185,17 @@ export function acceptOverride(section: OverrideSection, surface: Surface | null
   return { accepted: true, risk_disclosed: section.risk_statement, justification: justification.data };
 }
 
+/** What an Override waives, item by item, as a screen lists it (D-339). */
+function waivesLines(waives: Waives | null): string[] {
+  if (waives === null) return [];
+  if (waives.kind === "sensitivity_ceiling") return [`waives: the capability's sensitivity ceiling ${quoted(waives.ceiling)}, for data up to ${quoted(waives.aggregate)}`];
+  return waives.violations.map((v) => `waives: ${quoted(v.argument)} reaching ${quoted(v.path)}, outside grant ${quoted(v.grant)} (scope ${quoted(v.scope)})`);
+}
+
 /** The lines every screen prints for an Override section (D-334): the only renderer of one. */
 export function overrideLines(section: OverrideSection): string[] {
   return section.offered
-    ? [section.accountability, `risk: ${section.risk_statement}`, `risk hash: ${section.risk_hash}`, `choices (none pre-selected): ${section.choices.join(" | ")}`]
+    ? [section.accountability, `risk: ${section.risk_statement}`, ...waivesLines(section.waives), `risk hash: ${section.risk_hash}`, `choices (none pre-selected): ${section.choices.join(" | ")}`]
     : [section.statement, `why: ${section.why}`, `choices: ${section.choices.join(" | ")}`];
 }
 
@@ -152,6 +206,8 @@ export type PresentedArgument = {
   readonly value: unknown;
   readonly class: string;
   readonly integrity: string;
+  /** The value's sensitivity, as the call recorded it (§11.1: which value a sensitivity park is about). */
+  readonly sensitivity: string;
   /** A bound value: the journal entry it came from (A3). A synthesized one: the possible sources (V6-8). A constant: its slot. */
   readonly source: { readonly entry: number } | { readonly possible_sources: readonly { readonly seq: number; readonly kind: string }[] } | { readonly constant: string } | { readonly unknown: true };
 };
@@ -209,7 +265,7 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
           ? { entry: field(origin, "bound_to") as number }
           : field(origin, "class") === "constant" ? { constant: String(field(origin, "slot")) }
           : kind === "synthesized" ? { possible_sources: possible } : { unknown: true };
-        return { argument: String(field(arg, "argument")), value: field(arg, "value"), class: kind, integrity: String(field(arg, "integrity")), source };
+        return { argument: String(field(arg, "argument")), value: field(arg, "value"), class: kind, integrity: String(field(arg, "integrity")), sensitivity: typeof field(arg, "sensitivity") === "string" ? (field(arg, "sensitivity") as string) : "unknown", source };
       }),
     };
   }
@@ -222,13 +278,18 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
   // sensitivity park's check is waived, once, for the call shown; for every other reason the task resumes, nothing is
   // waived, and the call runs only if its cause has cleared by then. D-334: these words exist only when an Override is
   // offered. D-336: every name and value the model wrote is quoted by the one helper.
-  const words = (): { risk_statement: string; accountability: string } => {
-    const waives = effect !== null && (reason === "scope_violation" || reason === "sensitivity_ceiling");
+  const words = (): { risk_statement: string; accountability: string; waives: Waives | null } => {
+    // D-339: what is waived is read from the park once, shown in full here, and is what the runner's waiver holds.
+    const cleared = effect === null ? null : parkWaives(park);
+    const waives = cleared !== null;
     const callNamed = effect === null ? "" : `${quoted(effect.capability)} (call entry ${String(effect.call_seq)}), with ${effect.arguments.map((a) => `${quoted(a.argument)} = ${quoted(a.value)}`).join(", ") || "no arguments"}`;
     const effectLine = effect === null ? "" : effect.irreversible ? `Its effect is ${effect.side_effect === "unknown" ? "one JUNO cannot tell" : "irreversible"}: it cannot be undone.` : `Its effect is ${effect.side_effect}.`;
     const risk_statement = (waives
       ? [
           `Overriding ${String(reason)} (park entry ${String(parkSeq)} of task ${quoted(record)}) resumes the task, and the task's next call runs once with this one check waived if it is exactly the parked call: ${callNamed}.`,
+          cleared === null ? "" : cleared.kind === "scope_violation"
+            ? `It waives the scope check for exactly these values outside their grant's scope: ${cleared.violations.map((v) => `${quoted(v.argument)} reaches ${quoted(v.path)}, outside grant ${quoted(v.grant)} (its scope: ${quoted(v.scope)})`).join("; ")}.`
+            : `It waives the capability's sensitivity ceiling, ${quoted(cleared.ceiling)}, for this call reading data up to ${quoted(cleared.aggregate)}; a call reading anything more sensitive is judged in full.`,
           effectLine,
           "The model decides that next call; any other call, or this one again later, is judged in full. The check stays in force for every other call.",
         ]
@@ -239,6 +300,7 @@ export function presentPark(record: string, entries: readonly PresentationEntry[
         ]).filter((line) => line !== "").join(" ");
     return {
       risk_statement,
+      waives: cleared,
       accountability: waives
         ? "By overriding you take responsibility for this one call proceeding despite the check; your justification and this risk statement are journalled verbatim."
         : "By overriding you take responsibility for resuming this task with nothing waived; your justification and this risk statement are journalled verbatim.",

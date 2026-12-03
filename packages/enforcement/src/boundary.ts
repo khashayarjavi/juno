@@ -789,7 +789,7 @@ export class EnforcementBoundary {
       const recorded = new Set(waiver?.outside ?? []);
       const exact = scoped.every(({ outside: values }) => values.every((violation) => violation.unresolved === undefined && recorded.has(scopeKey(violation.argument, violation.path))));
       if (waiver?.reason !== "scope_violation" || untrusted.length > 0 || !exact) {
-        return park({ reason: "scope_violation", grants: scoped.map(({ grant, outside: values }) => ({ grant: grant.id, outside: values })), untrusted });
+        return park({ reason: "scope_violation", grants: scoped.map(({ grant, outside: values }) => ({ grant: grant.id, scope: grant.resource_scope, outside: values })), untrusted });
       }
       waived.push("scope_violation");
       inScope = meetFloors;

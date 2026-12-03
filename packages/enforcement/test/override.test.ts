@@ -7,6 +7,8 @@ const HOLDS: OverrideHolder = { applies: true };
 
 /** A scope violation's record of what it found outside the grant: one resolved path (D-329, D-338). */
 const RESOLVED = [{ grant: "g", outside: [{ argument: "path", path: "/work/a.txt" }] }];
+/** A capability-ceiling park's record of what it would waive: the aggregate read and the ceiling (D-339). */
+const CEILING = { aggregate: "confidential", ceiling: "internal" };
 
 /** The Override section of a presentation that offers one; fails the test if it offers none. */
 function offeredSection(p: ParkPresentation) {
@@ -51,7 +53,7 @@ describe("§8.3, §8.2, D-306: when an Override is offered", () => {
   it("offers one for every other §6.2 reason recorded overridable, and none otherwise", () => {
     for (const reason of PARK_REASONS.filter((r) => !(NEVER_OVERRIDABLE as readonly string[]).includes(r))) {
       // A scope violation is waived only for the resolved paths it records (D-338), so its park records one.
-      const recorded = reason === "scope_violation" ? { grants: RESOLVED } : {};
+      const recorded = reason === "scope_violation" ? { grants: RESOLVED } : reason === "sensitivity_ceiling" ? CEILING : {};
       expect(overrideOffer({ reason, overridable: true, ...recorded }, "own_loop", HOLDS), reason).toEqual({ offered: true });
       expect(overrideOffer({ reason, overridable: false }, "own_loop", HOLDS), reason).toMatchObject({ offered: false });
       expect(overrideOffer({ reason, overridable: true }, null, HOLDS), reason).toMatchObject({ offered: false });
@@ -65,6 +67,14 @@ describe("§8.3, §8.2, D-306: when an Override is offered", () => {
   it("offers none for a sensitivity park a grant's limit caused", () => {
     expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "internal", ceiling: "internal", grants: [{ grant: "g", max_sensitivity: "public" }] } }, "own_loop", HOLDS)).toMatchObject({ offered: false, why: expect.stringContaining("D-046"), remedy: expect.stringContaining("grant") });
     expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, detail: { aggregate: "confidential", ceiling: "internal", grants: [] } }, "own_loop", HOLDS)).toEqual({ offered: true });
+  });
+
+  // proves D-339: a sensitivity park that does not record the sensitivity read and the ceiling offers no Override, since
+  // nothing could be shown that the waiver would clear
+  it("offers none for a sensitivity park that records no aggregate or ceiling", () => {
+    expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true }, "own_loop", HOLDS)).toMatchObject({ offered: false, why: expect.stringContaining("D-339") });
+    expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, aggregate: "confidential" }, "own_loop", HOLDS)).toMatchObject({ offered: false });
+    expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, ...CEILING }, "own_loop", HOLDS)).toEqual({ offered: true });
   });
 
   // proves §5.3, D-283: of the admission checks, only §5.3's whole-filesystem scope is overridable
@@ -102,7 +112,7 @@ describe("§11.1, §11.2, A3, V6-8: the presentation of a park", () => {
       { argument: "path", class: "bound", integrity: "untrusted", value: "/work/out.txt", origin: { class: "bound", reference: "r", bound_to: 1, binding_entry: 2 } },
       { argument: "content", class: "synthesized", integrity: "derived", value: injected, origin: { class: "synthesized" } },
     ] } },
-    { entry: { seq: 4, kind: "park", data_class: cls("untrusted") }, payload: { reason: "sensitivity_ceiling", overridable: true, call_seq: 3 } },
+    { entry: { seq: 4, kind: "park", data_class: cls("untrusted") }, payload: { reason: "sensitivity_ceiling", overridable: true, call_seq: 3, aggregate: "confidential", ceiling: "internal" } },
   ];
   const hash = (text: string): string => `h:${String(text.length)}`;
 
