@@ -4538,3 +4538,20 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - N2 (a crash between an `override` entry and the waiver's use leaves no `override_not_applied` note) is recorded here. It fails closed, since the waiver lives only in memory.
   - N3 (a rejected call shown as possibly irreversible) is restrictive and left as is.
 - Reason: §8.2, §11.2; D-332, D-338, D-342, D-344, D-348, D-349, D-350.
+
+## D-352 — STOP: review round 14 of PR #78, the last the operator authorised (D-349), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-03
+- Status: STOP; awaiting the operator
+- Applies to: PR #78 (Slice 2 Increment 3), head 3fa4681 (`make verify: GREEN`)
+- **F1 (verified in the code):** `Runner.presentAdmission` decides from the pure `admit()` alone. `Runner.admit`, after `acceptOverride` has accepted, refuses again when the task's id already has a trajectory ("an id is admitted once", `runner.ts`), with no `override` entry and no `override_refused` note.
+  - So after a plain admission refused on §5.3, which records that refusal under the id, the admission screen offers an Override, with its statement, its hash and the choice, and that Override is refused silently.
+  - This is against D-334, D-335 and D-342 (Override words iff the Override applies), §11.2, §8.2, and D-351's `admits_whole_namespace` claim.
+  - The reviewer reads it as D-340's mechanism (a refusal after the shared decision, outside it) repeated on the admission path, which D-341 fixed only for parks. D-342's structural test reads only `Runner.override`, and its admission property always uses a fresh id.
+- **F2 (minor, verified by the reviewer):** a real `budget_exceeded` park (and likewise any park whose resume stops before a model turn) is offered an Override that waives nothing. Applied, it resumes and parks on the same cause at once; this repeats, each round counted by §8.4.
+  - Every claim shown is true, and it fails closed.
+  - D-344 kept these Overrides on the premise that their statement said the task parks again, a sentence D-351 removed as not guaranteed.
+  - The generator builds no real `budget_exceeded` or `routing_unavailable` park, and no claim checks that the resumed task reaches a model turn.
+- **Why STOP:** D-349 authorised rounds 12 to 14. Round 14 ends DO NOT MERGE, and no round is left. PR #78 stays a draft.
+- **Proposed fix (not built), under D-342 and D-348:**
+  - **F1:** the admission's decision includes "the id already has a trajectory", with the remedy "admit it under a new id". `Runner.admit` refuses nothing outside it. The structural test covers `admit`, and the generator builds admission requests whose id already has a trajectory.
+  - **F2:** the runner's pre-turn checks (D-344's `#blockedBeforeNextCall`) decide every Override, waiving or not. The generator builds real `budget_exceeded` and `routing_unavailable` parks, and a claim checks that the resume reaches a model turn. The alternative, accepting F2 under D-344, is the operator's call.

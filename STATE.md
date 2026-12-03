@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Review rounds 12 to 14 authorised (D-349).
+**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. STOPPED (D-352): review round 14, the last authorised, ended DO NOT MERGE.
 
 ### Progress
 - Started. Builds (plan §3, Increment 3): the presentation of a park (§11.1, §11.2); Override (§8.1, §8.2), never for a non-overridable park (§8.3) or an informational hook or gateway park (D-306), and of admission checks only §5.3's (D-283); §8.4's response (D-282); decisions only from the console (D-277).
@@ -114,7 +114,15 @@
   - The test checks every claim of every applied Override against what then happened.
   - A claim without a checker fails to compile.
   - The generator also builds real rejection-limit parks, and next turns other than the parked call.
-- **Left, in order:** `make verify`; review round 14 (the last authorised, D-349); the gate; then Increment 4.
+- `make verify` on 3fa4681: GREEN (unit 1745 in 88 files; containers 160 in 23 files). CI: `verify-rootless`, `verify-rootless-operator` green; `verify` still running when last read.
+- **Review round 14** (3fa4681, the last authorised, D-349): DO NOT MERGE. **STOP (D-352).**
+- **STOPPED — the findings, in plain words:**
+  - **F1, the deciding one.** A task is refused at admission on the whole-filesystem check, and the refusal is recorded. When you then look at the admission and send the Override it offers, admission refuses again, silently: the task's id already has a record, and an id is admitted only once. The screen offered an Override that could never apply, and nothing recorded the refusal. This is the same kind of fault as round 8 (a refusal made after the shared decision, outside it), fixed then only for parks; the reviewer reads it as a repeat of an already-fixed mechanism. The test generator always used a fresh task id, so it never built this case.
+  - **F2, minor.** A task that has spent its budget is offered an Override that only resumes it, after which it parks on the budget again at once. This repeats with each round counted by the policy review. Every word on the screen is true and nothing unsafe runs, but the screen no longer says the task will park again.
+- **The fix, ready to build if you authorise more rounds:**
+  - **F1:** the admission's one decision includes "this id already has a record", with the remedy "admit the task again under a new id". The structural test is extended from parks to admission, and the generator builds admission requests whose id already has a record.
+  - **F2:** for an Override that waives nothing, the runner's checks before the next model turn (grants, routing, budget) also decide whether it is offered, so a resume that cannot reach a turn offers none. The generator builds real budget and routing parks, and a claim checks that the resumed task reaches a model turn.
+- **What you need to decide:** authorise further review rounds on PR #78 and rule on F2 (fix it, or accept it under D-344), or rule otherwise. PR #78 stays a draft. Increments 4 to 9 are not started.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.
