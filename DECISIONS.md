@@ -4303,3 +4303,21 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Another runner test shows and stores the sensitivity read and the ceiling.
 - **The minor note (UNCLEAR in the round):** an Override for a record this runner does not hold is refused. Where the journal holds that record, the refusal is journalled there.
 - Reason: §8.2, §8.3, §11.1, §11.2; D-329, D-334, D-337, D-338.
+
+## D-340 — STOP: review round 8 of PR #78, the last the operator authorised (D-337), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-03
+- Status: STOP; awaiting the operator
+- Applies to: PR #78 (Slice 2 Increment 3), code at 4cd498b (CI green: runs 143901051408, 143901051220, 143901051693)
+- **The finding, verified in the code:**
+  - `Runner.presentPark` builds its `OverrideHolder` only from "this runner holds the task, parked on this entry".
+  - `Runner.override` adds three refusals after `acceptOverride` has accepted: another task running, a record that does not verify, and an expired TTL (added by D-338's F3 fix).
+  - So for those three states the runner's screen offers an Override, with the risk statement, the responsibility line and the code, that the runner always refuses.
+  - It fails closed (the refusal is journalled, the task stays parked), and the runner has no console in real use (D-326). It is still a second decision point, against D-334 and D-335, and §11.2.
+  - D-335's test exercises abstract holders, not the runner's own screen.
+  - This is a new mechanism within D-334's class.
+- **Why STOP:** D-337 authorised rounds 6 to 8. Round 8 ends DO NOT MERGE, and no round is left. PR #78 stays a draft.
+- **Proposed fix (not built):**
+  - The runner's holder includes every condition `Runner.override` refuses on: another task running, unverifiable, TTL expired. TTL's remedy is "nothing: the task fails on its next resume (§6.4)".
+  - `Runner.override` refuses nothing outside the one decision.
+  - D-335's test is extended to the runner's own `presentPark` and `override` pair, after TTL expiry and with another task running.
+  - The reviewer's note N1: mark a map-held path violation `unresolved`, so it is never waived. It is unreachable today, since no proposal fills a map field.
