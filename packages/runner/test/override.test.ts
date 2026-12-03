@@ -163,6 +163,31 @@ describe("D-330: a waiver never outlives its resume, and never passes a grant's 
   });
 });
 
+describe("D-330, D-345: a waiver ends with its resume when that resume parks before any call", () => {
+  // proves D-330, D-345 (review round 10 of PR #78): an Override is applied, and its resume parks before any call for a
+  // reason no screen can know beforehand (the provider fails); the waiver ends with that resume, so a later, ordinary
+  // resume whose next call is exactly the parked call judges it in full: it parks again and nothing runs
+  it("leaves no waiver when the Override's resume parks before any call", async () => {
+    const parked = shellRun([{ slot: "notes" }]);
+    const { runner } = h.runner([
+      turn([parked]),
+      () => Promise.reject(new Error("the provider is unavailable")),
+      turn([shellRun([{ slot: "notes" }])]),
+      turn([]),
+    ]);
+    admitted(runner);
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    const shown = runner.presentPark("task-1", parkSeq());
+    expect(offered(shown).waives).not.toBeNull();
+    expect(await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "once" })).toMatchObject({ state: "parked", reason: "routing_unavailable" });
+    expect(overrides()).toHaveLength(1);
+    expect(h.entries().map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_not_applied" }));
+    expect(await runner.resume("task-1")).toMatchObject({ state: "parked", reason: "scope_violation" });
+    expect(results()).toBe(0);
+    expect(JSON.stringify(h.entries().filter((entry) => entry.kind === "capability_call").map(h.payload))).not.toContain("waived");
+  });
+});
+
 describe("§8.2, D-326, D-330: an Override of a sensitivity park", () => {
   const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
 

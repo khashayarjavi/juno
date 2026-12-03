@@ -36,6 +36,8 @@ type State = {
   readonly budget_spent: boolean;
   /** The runner restarts between the park and the Override (D-344). */
   readonly restarted: boolean;
+  /** The first model turn after an applied Override fails, so its resume parks before any call (D-345). */
+  readonly first_turn_fails: boolean;
 };
 
 /** Whether a screen shows any Override words. */
@@ -51,7 +53,7 @@ function screenOf(presentation: ReturnType<Runner["presentPark"]>): string {
 const codeOf = (section: OverrideSection): string => (section.offered ? section.risk_hash : "sha256:no-code-is-shown");
 
 /** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened. */
-async function attempt(h: Harness, state: State): Promise<{ screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean }> {
+async function attempt(h: Harness, state: State): Promise<{ screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; leaked: boolean }> {
   // Every grant of the task expires an hour from now when the state says so; the clock then passes it.
   const expiry = state.grant_expired ? { expires_at: new Date(h.now.value.getTime() + 60 * 60 * 1000).toISOString() } : {};
   h.grants.add(grant({ id: "grant-inbox", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }], ...expiry }));
@@ -96,7 +98,8 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
       break;
   }
   const call = shellRun([slot], program);
-  const steps: unknown[] = state.other_running ? [turn([call]), () => held.then(() => turn([]))] : [turn([call]), turn([call]), turn([]), turn([]), turn([])];
+  const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), turn([call]), turn([])] : [turn([call]), turn([]), turn([]), turn([])];
+  const steps: unknown[] = state.other_running ? [turn([call]), () => held.then(() => turn([]))] : [turn([call]), ...after];
   if (state.kind === "awaiting_grant") steps.unshift(turn([call]));
   let { runner } = h.runner(steps, options);
   const turns = state.kind === "awaiting_grant" ? 2 : 1;
@@ -118,7 +121,7 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
   }
   if (state.restarted) {
     runner.close();
-    runner = h.runner([turn([call]), turn([]), turn([])], options).runner;
+    runner = h.runner(after, options).runner;
   }
   if (state.grant_expired) h.now.value = new Date(h.now.value.getTime() + 2 * 60 * 60 * 1000);
   if (state.ttl_expired) h.now.value = new Date(h.now.value.getTime() + 2 * DAY_MS);
@@ -142,11 +145,19 @@ async function attempt(h: Harness, state: State): Promise<{ screen: string; sect
   }
   const last = applied ? h.entries().filter((entry) => entry.kind === "override").map(h.payload).at(-1) : undefined;
   const disclosed = last?.["risk_disclosed"];
+  // D-345: where the Override's resume parked before any call, a plain resume whose next call is the parked call
+  // judges it in full: the waiver ended with that resume.
+  let leaked = false;
+  if (applied && state.first_turn_fails && shown.override.offered && shown.override.waives !== null) {
+    const before = h.entries().filter((entry) => entry.kind === "capability_result").length;
+    await runner.resume("task-1").catch(() => undefined);
+    leaked = h.entries().filter((entry) => entry.kind === "capability_call").some((entry) => (h.payload(entry)["verdict"] as Record<string, unknown> | undefined)?.["waived"] !== undefined) || h.entries().filter((entry) => entry.kind === "capability_result").length > before;
+  }
   // The waiver was used: a call was authorized naming this Override (D-344).
   const waiverUsed = last !== undefined && h.entries().filter((entry) => entry.kind === "capability_call").some((entry) => (h.payload(entry)["verdict"] as Record<string, unknown> | undefined)?.["override"] === last["id"]);
   release();
   if (running !== null) await running;
-  return { screen, section: shown.override, applied, refusal, disclosed, waiverUsed };
+  return { screen, section: shown.override, applied, refusal, disclosed, waiverUsed, leaked };
 }
 
 const state: fc.Arbitrary<State> = fc
@@ -159,6 +170,7 @@ const state: fc.Arbitrary<State> = fc
     grant_expired: fc.boolean(),
     budget_spent: fc.boolean(),
     restarted: fc.boolean(),
+    first_turn_fails: fc.boolean(),
   })
   // A restarted runner holds no running task of the old one.
   .map((s) => (s.restarted ? { ...s, other_running: false } : s));
@@ -184,7 +196,9 @@ describe("D-342: the screen and the apply path agree, for random states, through
               expect(result.disclosed, label).toBe(result.section.risk_statement);
               // D-344: an applied Override that waives a check reaches the parked call with that waiver (the script's
               // next call is the parked call).
-              if (result.section.waives !== null) expect(result.waiverUsed, label).toBe(true);
+              if (result.section.waives !== null) expect(result.waiverUsed, label).toBe(!s.first_turn_fails);
+              // D-330, D-345: a waiver never outlives its resume.
+              expect(result.leaked, label).toBe(false);
             }
           } else {
             seen.refused += 1;
@@ -221,7 +235,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
     for (const [change, why] of named) {
       const h = await harness();
       try {
-        const result = await attempt(h, { kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, ...change });
+        const result = await attempt(h, { kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false, ...change });
         expect(result.applied).toBe(false);
         expect(showsOverride(result.screen)).toBe(false);
         expect(result.refusal ?? "").toMatch(why);

@@ -91,7 +91,12 @@
   - The differential test now also generates expired grants, a spent budget and a restarted runner, and checks that an applied waiver is really used.
   - A structural test keeps the checks in one place.
   - The wording now says the next call is judged once with the check waived and may still park on another check.
-- **Left, in order:** `make verify`; review round 10; the gate; then Increment 4.
+- `make verify` on e69fdbb: GREEN (unit 1737 in 86 files; containers 160 in 23 files). CI green there.
+- **Review round 10** (e69fdbb): DO NOT MERGE. My round-9 rewrite of an earlier test (D-330) stopped testing that an Override's waiver ends when its resume parks before any call, for example because the provider fails; the code was right, but the test no longer proved it. Fixed (D-345):
+  - A named test proves it again.
+  - The differential test now also generates that state.
+  - Both fail if the waiver-clearing step is removed.
+- **Left, in order:** `make verify`; review round 11 (the last authorised, D-343); the gate; then Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

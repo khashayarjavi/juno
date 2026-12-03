@@ -667,7 +667,7 @@ export class Runner {
       // D-344: a waiver the resumed task did not use (its next call was another, or something the runner cannot know
       // beforehand stopped it first) leaves a record that the Override was not applied.
       if (shownWaives !== null && !this.#waiverUsed(id, override.id)) {
-        this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_not_applied", override: override.id, why: `the task did not make the parked call with the check waived; it is now ${outcome.state}${outcome.reason === undefined ? "" : ` (${String(outcome.reason)})`}` });
+        this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_not_applied", override: override.id, why: `no call proceeded on the waiver; the task is now ${outcome.state}${outcome.reason === undefined ? "" : ` (${String(outcome.reason)})`}` });
       }
       return outcome;
     } catch (error: unknown) {
