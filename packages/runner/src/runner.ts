@@ -22,7 +22,13 @@ import {
   pathWithin,
   raiseSensitivityFloor,
   Override as OverrideRecord,
+  STEER_MIN_INTEGRITY,
+  STEER_TIMING_DEFAULTS,
+  Steer as SteerSchema,
+  type Steer,
+  SteerRequest,
   type Surface,
+  steerIntegrityAllows,
 } from "../../contracts/src/index.js";
 import {
   type Authorization,
@@ -105,10 +111,10 @@ export type CallPoint = (typeof CALL_POINTS)[number];
 export const RUNNER_RECORD = `${RESERVED_ID_PREFIX}runner`;
 
 /** Parks the boundary produces and the runner adds (§6.2). */
-export type ParkReason = ParkDetail["reason"] | "budget_exceeded" | "routing_unavailable" | "rejection_limit";
+export type ParkReason = ParkDetail["reason"] | "budget_exceeded" | "routing_unavailable" | "rejection_limit" | "steer_routing_violation" | "steer_conflict";
 
 /** §8.3: a park is not overridable when the operator cannot observe the consequence of proceeding. */
-export const NON_OVERRIDABLE: ReadonlySet<ParkReason> = new Set<ParkReason>(["integrity_floor", "adapter_quarantined"]);
+export const NON_OVERRIDABLE: ReadonlySet<ParkReason> = new Set<ParkReason>(["integrity_floor", "adapter_quarantined", "steer_routing_violation"]);
 
 export type RunOutcome = {
   readonly task_id: string;
@@ -178,7 +184,14 @@ type TaskRun = {
   pinFiles: { readonly files: readonly string[]; readonly data_class: DataClass } | null;
   /** The checkpoints of the task's reversible workspaces (§2.2.2, D-136), by root; empty until taken. */
   readonly checkpoints: Map<string, string>;
+  /** Steers received and not yet applied, in the order they arrived, each with its entry's seq (§7, Increment 4). */
+  steers?: { readonly steer: Steer; readonly seq: number }[];
+  /** The seq of the last journalled capability result: the safe checkpoint follows it (§7.2, D-284). */
+  lastResultSeq?: number;
 };
+
+/** The states a task does not leave: no steer reaches it. */
+const ENDED_STATES: ReadonlySet<TaskState> = new Set<TaskState>(["complete_unverified", "verified", "failed", "aborted", "accepted"]);
 
 const QuarantineRecord = z.strictObject({ type: z.literal("quarantine"), capability: z.string(), adapter: z.string(), observation: z.string() });
 
@@ -257,6 +270,8 @@ const RunnerRecordEntry = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stale_lock_cleared"), reason: z.string(), holder: z.record(z.string(), z.unknown()) }),
   // D-353: an admission Override, refused whatever surface sent it.
   z.object({ type: z.literal("override_refused"), task: z.string(), surface: z.string(), why: z.string() }),
+  // Slice 2 Increment 4: a steer refused for a task the journal does not hold.
+  z.object({ type: z.literal("steer_refused"), task: z.string(), surface: z.string(), why: z.string() }),
 ]);
 
 const PinFilesNote = z.object({ type: z.literal("pin_files"), files: z.array(z.string()), data_class: DataClassSchema });
@@ -753,9 +768,10 @@ export class Runner {
     return this.#grants.validity(run.task, now);
   }
 
-  #routable(run: TaskRun): boolean {
+  /** Whether the task's provider may serve it at `floor` (its own floor unless a steer would raise it, §7.7). */
+  #routable(run: TaskRun, floor: Sensitivity = run.task.sensitivity_floor): boolean {
     const provider = run.provider;
-    return provider !== null && routable(run.task.model_policy, run.task.sensitivity_floor, provider.profile);
+    return provider !== null && routable(run.task.model_policy, floor, provider.profile);
   }
 
   #exhausted(run: TaskRun): readonly BudgetAxis[] {
@@ -782,6 +798,117 @@ export class Runner {
   /** Whether resuming the task runs the verifier's baseline before any model turn (§3.4.4 B2, D-112): one place, for `#continue` and the screen. */
   #baselinePending(run: TaskRun): boolean {
     return run.task.closure_mode === "verified" && run.admission.criterion !== null && this.#baselinePins(run) === null;
+  }
+
+  /**
+   * A steer, composed on a surface, for a task this runner holds (spec §7; Slice 2 Increment 4). It is authorized
+   * separately from the task's grants (§7.4 rule 1): composed only on the principal's console (D-277, D-296); carrying
+   * the surface's floor as its integrity and the surface's `sensitivity_max`, joined with the payload's, as its
+   * sensitivity (§7.5, §7.1); its intent allowed at that integrity (§7.4 rule 3); only for a task that can receive it
+   * (§7.8). Accepted, it enters the task's trajectory as its own attributed entry (§7.4 rule 4) and waits for its timing
+   * (§7.3). Anything else is refused, and the refusal journalled.
+   */
+  steer(surfaces: Surfaces, surfaceId: string, input: unknown): { readonly steer: Steer; readonly seq: number } {
+    const target = typeof input === "object" && input !== null && typeof (input as Record<string, unknown>)["target_task"] === "string" ? String((input as Record<string, unknown>)["target_task"]) : null;
+    const refuse = (why: string): never => {
+      try {
+        if (target !== null && !target.startsWith(RESERVED_ID_PREFIX) && readTrajectory(this.#layer.root, target).length > 0) {
+          this.#append(target, "note", { sensitivity: "internal", integrity: "derived" }, { type: "steer_refused", surface: surfaceId, why });
+        } else {
+          this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "steer_refused", task: target ?? "(none)", surface: surfaceId, why });
+        }
+      } catch {
+        // A refusal that cannot be journalled is still a refusal.
+      }
+      throw new RunnerError(`the steer is refused: ${why}`);
+    };
+    const parsed = SteerRequest.safeParse(input);
+    if (!parsed.success) return refuse(`it is not a steer JUNO reads: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+    const request = parsed.data;
+    const surface = surfaces.get(surfaceId);
+    if (surface === null) return refuse("no open surface composed it");
+    // D-277, D-296: the phone composes nothing; only the principal's console composes a steer.
+    if (surface.kind !== "console") return refuse(`a ${surface.kind} surface composes no steer; only the principal's console does (D-277, D-296)`);
+    const run = this.#runs.get(request.target_task);
+    if (run === undefined) return refuse(`this runner holds no task ${JSON.stringify(request.target_task)}`);
+    if (ENDED_STATES.has(run.task.state)) return refuse(`task ${run.task.id} is ${run.task.state}; no steer reaches it`);
+    // §7.8: a task that cannot receive a steer is offered no steer control, and a steer sent anyway is refused.
+    if (run.task.steer_capability !== "full") return refuse(`task ${run.task.id} has steer_capability ${String(run.task.steer_capability)}; no steer reaches it (§7.8)`);
+    const intent = request.payload.intent;
+    const integrity = surface.integrity_floor;
+    // §7.4 rule 3, §7.5, §7.6: the steer carries the surface's floor; there is no clean compose in Slice 2 (D-285).
+    if (!steerIntegrityAllows(intent, integrity)) {
+      return refuse(`a ${intent} steer needs ${STEER_MIN_INTEGRITY[intent]} integrity, and this surface's floor is ${integrity}, lowered by what it read (§7.4, §7.5); there is no clean compose in Slice 2 (D-285): open a new surface that has read nothing`);
+    }
+    const now = this.#clock().toISOString();
+    const steer = SteerSchema.parse({
+      id: `steer-${contentAddress(new TextEncoder().encode(`${run.task.id}#${surfaceId}#${now}#${String(readTrajectory(this.#layer.root, run.task.id).length)}`)).slice(7, 39)}`,
+      target_task: run.task.id,
+      principal: surface.principal,
+      intent,
+      payload: request.payload,
+      integrity,
+      sensitivity: maxSensitivity(surface.sensitivity_max, request.payload_sensitivity ?? "public"),
+      timing: request.timing ?? STEER_TIMING_DEFAULTS[intent],
+      issued_at: now,
+      surface: surfaceId,
+    });
+    // §7.4 rule 4: its own attributed entry. D-357: at most `derived` integrity, so nothing in it can ever satisfy an
+    // instruction field (invariant 4, §7.6): a steer is quoted into the task as data, never instruction.
+    const seq = this.#append(run.task.id, "steer", { sensitivity: steer.sensitivity, integrity: minIntegrity(integrity, "derived") }, { ...steer, status: "received" });
+    (run.steers ??= []).push({ steer, seq });
+    return { steer, seq };
+  }
+
+  /** Applies, in the order they arrived, the steers due at this boundary (§7.2, §7.3, D-284); answers the outcome when one ended or parked the task. */
+  #applySteers(run: TaskRun): RunOutcome | null {
+    const pending = run.steers ?? [];
+    for (;;) {
+      const index = pending.findIndex(({ steer, seq }) => steer.timing === "next_turn" || (run.lastResultSeq ?? -1) > seq);
+      if (index === -1) return null;
+      const [due] = pending.splice(index, 1);
+      if (due === undefined) return null;
+      const outcome = this.#applySteer(run, due.steer, due.seq);
+      if (outcome !== null) return outcome;
+    }
+  }
+
+  #applySteer(run: TaskRun, steer: Steer, steerSeq: number): RunOutcome | null {
+    const provider = run.provider;
+    const floor = raiseSensitivityFloor(run.task.sensitivity_floor, steer.sensitivity);
+    // §7.7: evaluated against the task's model_policy before application, never applied and then discovered.
+    if (provider === null || !this.#routable(run, floor)) {
+      return this.#park(run, "steer_routing_violation", this.#runnerClass(run), { steer: steer.id, steer_seq: steerSeq, steer_sensitivity: steer.sensitivity, sensitivity_floor: run.task.sensitivity_floor, provider: provider?.profile.id ?? run.admission.provider.id });
+    }
+    // D-358: an objective change contradicts a task whose criterion was admitted: what "done" means was fixed then.
+    if ((steer.intent === "amend_objective" || steer.intent === "redirect") && run.admission.criterion !== null) {
+      return this.#park(run, "steer_conflict", this.#runnerClass(run), { steer: steer.id, steer_seq: steerSeq, intent: steer.intent, why: "the task's admitted criterion fixes what done means; the steer would change the objective under it" });
+    }
+    this.#raiseFloor(run, steer.sensitivity, steerSeq);
+    // D-357: the steer reaches the context as data, at most `derived` integrity (invariant 4).
+    const dataClass: DataClass = { sensitivity: steer.sensitivity, integrity: minIntegrity(steer.integrity, "derived") };
+    const payload = steer.payload;
+    let applied: Record<string, unknown> = {};
+    if (payload.intent === "narrow_authority") {
+      // §7.4 rule 2: only grants the task holds are removed; naming any other changes nothing.
+      const removed = payload.remove_grants.filter((grant) => run.task.grants.includes(grant));
+      run.task = TaskSchema.parse({ ...run.task, grants: run.task.grants.filter((grant) => !removed.includes(grant)) });
+      applied = { removed_grants: removed, not_held: payload.remove_grants.filter((grant) => !removed.includes(grant)) };
+    }
+    const appliedSeq = this.#append(run.task.id, "note", this.#runnerClass(run), { type: "steer_applied", steer: steer.id, steer_seq: steerSeq, intent: steer.intent, ...applied });
+    if (payload.intent === "abort") {
+      this.#setState(run, "aborted", "steer_abort", { steer: steer.id, steer_seq: steerSeq });
+      return this.#outcome(run, "steer_abort");
+    }
+    this.#pushContext(run, { role: "user", content: { steer: { id: steer.id, entry: steerSeq, applied_at_seq: appliedSeq, intent: steer.intent, payload } } }, dataClass);
+    return null;
+  }
+
+  /** §7.2: the calls of a step a next_turn steer interrupted, recorded as abandoned with the work already done referenced. */
+  #abandon(run: TaskRun, turnSeq: number, done: readonly string[], abandoned: readonly string[]): void {
+    const steers = (run.steers ?? []).filter((pending) => pending.steer.timing === "next_turn").map((pending) => pending.steer.id);
+    const seq = this.#append(run.task.id, "abandon", this.#runnerClass(run), { turn_seq: turnSeq, done, abandoned, steers });
+    for (const id of abandoned) this.#pushContext(run, { role: "tool", content: { tool_call: id, outcome: "abandoned", abandon_seq: seq, reason: "a steer arrived; this call was not made" } }, this.#runnerClass(run));
   }
 
   async #continue(run: TaskRun): Promise<RunOutcome> {
@@ -887,6 +1014,9 @@ export class Runner {
   async #loop(run: TaskRun): Promise<RunOutcome> {
     for (;;) {
       if (this.#ttlExpired(run)) return this.#fail(run, "ttl_expired");
+      // §7.2, §7.3, D-284: the steers due at this turn boundary are applied before the next turn is assembled.
+      const steered = this.#applySteers(run);
+      if (steered !== null) return steered;
       // §3.4.1 (D-122): at most one interval passes between anchors; a running task whose head cannot be anchored stops.
       if (this.#anchorDue(run.task.id) && !(await this.#anchorRecords(run.task.id))) return this.#fail(run, "anchor_unavailable");
       const before = this.#exhausted(run);
@@ -950,10 +1080,24 @@ export class Runner {
 
       const overrun = run.session.overrun();
       if (overrun.length > 0) return this.#budgetPark(run, overrun, { turn_seq: turnSeq, not_acted_on: response.tool_calls.map((call) => call.id) });
-      if (response.tool_calls.length === 0) return this.#complete(run, turnSeq);
+      // D-358: a task never closes over a steer it has not applied: a claim of done is a safe checkpoint, so every
+      // pending steer lands first, and the model takes another turn.
+      if (response.tool_calls.length === 0) {
+        if ((run.steers ?? []).length > 0) {
+          for (const pending of run.steers ?? []) if (pending.steer.timing === "checkpoint") run.lastResultSeq = Math.max(run.lastResultSeq ?? -1, turnSeq);
+          continue;
+        }
+        return this.#complete(run, turnSeq);
+      }
 
       for (const [index, call] of response.tool_calls.entries()) {
         const rest = response.tool_calls.slice(index + 1).map((later) => later.id);
+        // §7.2: a next_turn steer that arrived during this step lands on the next turn; the calls of this step not yet
+        // made are abandoned and recorded, never discarded; a call in flight is never interrupted.
+        if ((run.steers ?? []).some((pending) => pending.steer.timing === "next_turn")) {
+          this.#abandon(run, turnSeq, response.tool_calls.slice(0, index).map((done) => done.id), [call.id, ...rest]);
+          break;
+        }
         if (this.#ttlExpired(run)) return this.#fail(run, "ttl_expired");
         const clock = run.session.exhausted(["wall_clock_ms"]);
         if (clock.length > 0) return this.#budgetPark(run, clock, { turn_seq: turnSeq, not_acted_on: [call.id, ...rest] });
@@ -1239,6 +1383,7 @@ export class Runner {
       authorization.adapter,
     );
     this.#raiseFloor(run, sensitivity, seq);
+    run.lastResultSeq = seq;
     return { seq, dataClass, exitCode: result?.exitCode ?? null, payload };
   }
 

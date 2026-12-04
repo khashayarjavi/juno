@@ -4618,3 +4618,40 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Building it also found and fixed a fault: the runner's screen read the journal of a record that does not verify while composing its facts. Now nothing more of such a record is read, and the screen says only that it does not verify.
 - **Test fix:** fast-check counts the fixed examples within `numRuns`, and their number had grown past 60, so the later ones were not running. `numRuns` is now the number of examples plus 60, so every example runs, then 60 random states.
 - Reason: §3.4.4, §6.3, §8.2, §11.2; D-344, D-347, D-348, D-349, D-351, D-354.
+
+## D-357 — Steer's shape, who composes it, and how it reaches the task (autopilot rulings, restrictive, Slice 2 Increment 4)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/contracts/src/steer.ts`, `packages/runner/src/runner.ts` (`Runner.steer`, `#applySteers`, `#applySteer`, `#abandon`), `packages/mediated/src/console-service.ts`
+- **Payloads (§7.1 "structured"):**
+  - `amend_objective` and `redirect` carry an `objective`, `add_constraint` a `constraint`, `abort` a `reason`.
+  - `narrow_authority` carries `remove_grants` only: a steer can name nothing to add, so it cannot widen (§7.4 rule 2).
+  - A request with any other field (a `clean` flag, `add_grants`) is not a steer, and is refused.
+- **Who composes:** only the principal's console composes a steer. D-296 says the phone composes nothing, and the console is the only other surface. Any steer from another kind of surface, or one that is not open, is refused and journalled.
+- **Its class:**
+  - Integrity is the surface's floor (§7.5).
+  - Sensitivity is the surface's `sensitivity_max` joined with the payload's own (`payload_sensitivity`, default `public`) (§7.1).
+- **Where it is recorded:**
+  - An accepted steer is its own `steer` entry in the task's trajectory (§7.4 rule 4).
+  - A refused one is a `steer_refused` note in the task's record, or in the runner's own record when the journal holds no such task.
+- **Invariant 4:** a steer's entry, and the context item it lands as, are journalled at no more than `derived` integrity. Nothing in a steer can ever satisfy an instruction field, even through a bound reference. Untrusted material, and any steer, is quoted into the task as data, never instruction (§7.6).
+- **Delivery (§7.8):** mode A only, as the plan says. A task whose `steer_capability` is not `full` is offered no steer: one sent is refused and journalled. So `steer_undeliverable` cannot arise in Slice 2.
+- **Claude Code and gateway sessions:** the console service refuses a steer for any of its records (`steer_capability: none`), journals it, and the console has no steer command.
+- **`abort`:** it ends the task `aborted`. Its reversible workspaces' checkpoints stay for the operator's restore command. Rollback is not automatic: "marks for rollback" (§7.2) is recorded by the abort itself.
+- **`steer_routing_violation`:**
+  - The steer it parks on is not applied and is dropped from the pending steers.
+  - The park is never overridden (§8.3); the runner's own list of non-overridable reasons now includes it.
+  - It is never resumed, as for every non-overridable park.
+  - Re-routing and withdrawal (§7.7's remedies) are not built in Slice 2's own loop, so such a task stays parked until it ends at its TTL.
+
+## D-358 — When a steer lands, and what parks it (autopilot rulings, restrictive, Slice 2 Increment 4)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- **The safe checkpoint (D-284):** a `checkpoint` steer is due once a capability result has been journalled after the steer's own entry. Due steers are applied at the next turn boundary, before the next turn is assembled, in the order they arrived.
+- **`next_turn` steers:**
+  - A `next_turn` steer is due at the next turn boundary.
+  - If one is pending while a turn's calls are being made, the calls not yet made are recorded in an `abandon` entry, with the calls already done named, and are told to the model as abandoned. It lands next. A call already running is never interrupted (§7.2).
+- **A task never closes over a steer it has not applied.** When the model claims done with a steer pending, that claim is treated as a safe checkpoint: every pending steer lands, and the model takes another turn.
+- **`steer_conflict` (§6.2: "applied steer contradicts the admitted criterion"):** an `amend_objective` or `redirect` for a task whose criterion was admitted parks `steer_conflict`, before anything of it is applied. The criterion fixed what done means, and the steer would change the objective under it. The steer is dropped. The park is overridable (§6.2): an Override resumes the task with nothing waived, as for every such park (D-354).
+- **Sensitivity:** an applied steer raises the task's `sensitivity_floor` to the steer's sensitivity (§7.7) after the routing check passes.
+- Reason: §7.2, §7.3, §7.7, §6.2; D-284, D-354.
