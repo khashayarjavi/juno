@@ -54,6 +54,8 @@ type State = {
   readonly pending_steer: null | "secret_constraint" | "objective_change" | "narrow" | "abort";
   /** The task's provider holds the conversation (JUNO still starts its turns), so it may not hold confidential material. */
   readonly held_provider: boolean;
+  /** The pending steer's timing (D-360): it lands on the next turn, or after the next journalled result. */
+  readonly steer_timing: "next_turn" | "checkpoint";
 };
 
 /** Everything a claim is checked against: what the Override's resume did, read from the journal (D-351). */
@@ -264,7 +266,7 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     if (state.pending_steer === "secret_constraint") steering.read(steerConsole, { sensitivity: "secret", integrity: "operator" }, { record: "task-elsewhere", read: "test" });
     const payload = state.pending_steer === "objective_change" ? { intent: "amend_objective", objective: "also list the inbox" } : state.pending_steer === "narrow" ? { intent: "narrow_authority", remove_grants: grants } : state.pending_steer === "abort" ? { intent: "abort", reason: "not needed" } : { intent: "add_constraint", constraint: "keep the plan in mind" };
     try {
-      runner.steer(steering, steerConsole, { target_task: "task-1", payload, timing: "next_turn" });
+      runner.steer(steering, steerConsole, { target_task: "task-1", payload, timing: state.steer_timing });
     } catch {
       // A steer this task cannot take (its park is never resumed, or it cannot receive one) is refused: no steer is pending.
     }
@@ -404,6 +406,7 @@ const state = (): fc.Arbitrary<State> =>
       grants_dropped: sometimes,
       pending_steer: fc.oneof({ arbitrary: fc.constant(null), weight: 3 }, { arbitrary: fc.constantFrom("secret_constraint" as const, "objective_change" as const, "narrow" as const, "abort" as const), weight: 1 }),
       held_provider: sometimes,
+      steer_timing: fc.constantFrom("next_turn" as const, "checkpoint" as const),
     })
     // A restarted runner holds no running task of the old one, and a resume that drops grants would take the turn the
     // other task waits on; a verifier point is reached only by a shape the verifier closes, so such a state takes one.
@@ -414,7 +417,7 @@ const state = (): fc.Arbitrary<State> =>
 const PLAIN: Shape = { criterion: null, verification: null, closure_mode: "accepted", attendance: "autonomous", strategy: "direct" };
 
 /** A state in which nothing but the park itself stands in the way. */
-const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false, next_turn: "same", grants_dropped: false, pending_steer: null, held_provider: false };
+const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false, next_turn: "same", grants_dropped: false, pending_steer: null, held_provider: false, steer_timing: "next_turn" };
 
 describe("D-342: the screen and the apply path agree, for random states, through the real runner", () => {
   // proves D-334, D-341, D-342: for random states (the park's reason, how it was made, a TTL left or run out, another
@@ -436,6 +439,8 @@ describe("D-342: the screen and the apply path agree, for random states, through
           // verified task, and across a restart.
           ...(["secret_constraint", "objective_change", "narrow", "abort"] as const).flatMap((pending_steer) => [false, true].flatMap((held_provider) => [PLAIN, VERIFIED[0] ?? PLAIN].map((shape): [State] => [{ ...CLEAR, kind: "routing_unavailable", shape, pending_steer, held_provider }]))),
           ...(["secret_constraint", "narrow"] as const).map((pending_steer): [State] => [{ ...CLEAR, kind: "routing_unavailable", pending_steer, held_provider: true, restarted: true }]),
+          // D-360: checkpoint steers too, whose content no call can reach before they land.
+          ...(["secret_constraint", "objective_change", "narrow", "abort"] as const).flatMap((pending_steer) => (["scope_resolved", "routing_unavailable"] as const).map((kind): [State] => [{ ...CLEAR, kind, pending_steer, held_provider: true, steer_timing: "checkpoint" }])),
           // D-356: at every verifier point, and for every kind, a plain resume that drops the task's grants comes first.
           ...VERIFIER_POINTS.map((point): [State] => [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, point, grants_dropped: true }]),
           ...KINDS.map((kind): [State] => [{ ...CLEAR, kind, grants_dropped: true }]),

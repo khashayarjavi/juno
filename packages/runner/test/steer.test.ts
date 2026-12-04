@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Surfaces } from "../../enforcement/src/index.js";
 import { RUNNER_RECORD, type Runner } from "../src/runner.js";
-import { type Harness, OPERATOR_CRITERION, PROFILE, grant, harness, request, shellRun, turn } from "./helpers.js";
+import { WORKLOAD_EXECFILE } from "../../registry/src/index.js";
+import { type Harness, OPERATOR_CRITERION, PROFILE, grant, harness, request, shellRun, standInAdapter, turn } from "./helpers.js";
 
 /**
  * Slice 2 Increment 4: Steer, in JUNO's own loop (spec §7.1–§7.8; D-277, D-284, D-285, D-296). A steer is composed
@@ -195,8 +196,9 @@ describe("Invariant 4, §7.6: a steer's payload is data, never instruction", () 
   // proves invariant 4, §7.6, D-357: a steer whose payload holds an instruction-shaped string reaches the next context
   // only as quoted data, at no more than derived integrity; the scripted model then tries to use it as a program, an
   // instruction field, and the call parks integrity_floor
-  // proves invariant 4, D-357: the real attack: the model binds the program, an instruction field, by reference to the
-  // steer's own entry; the call parks integrity_floor, the value recorded as bound at derived integrity, and nothing runs
+  // proves invariant 4, D-357, D-360: the real attack: the model binds the program, an instruction field, by reference
+  // to the steer's own entry; a steer's entry is never a value a call can bind, so the reference does not resolve, the
+  // call parks integrity_floor, and nothing runs
   it("parks integrity_floor for a call whose instruction field is bound to the steer's entry", async () => {
     const holder: { seq?: number } = {};
     const { runner } = h.runner([() => turn([shellRun([{ slot: "notes" }], { ref: `\${${String(holder.seq)}.payload.constraint}` })]), turn([])]);
@@ -204,7 +206,7 @@ describe("Invariant 4, §7.6: a steer's payload is data, never instruction", () 
     holder.seq = runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "/usr/bin/cat" } }).seq;
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "integrity_floor" });
     const call = h.entries().filter((entry) => entry.kind === "capability_call").map(h.payload).at(-1);
-    expect(call?.["arguments"]).toEqual(expect.arrayContaining([expect.objectContaining({ argument: "program", class: "bound", integrity: "derived" })]));
+    expect(call?.["unresolved"]).toEqual([expect.objectContaining({ argument: "program", message: expect.stringContaining("D-360") })]);
     expect(h.entries().filter((entry) => entry.kind === "capability_result")).toEqual([]);
   });
 
@@ -285,6 +287,61 @@ describe("D-359: steers survive a restart, and a pending steer is part of what t
     admitted(runner);
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "integrity_floor" });
     expect(() => runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "x" } })).toThrow(/never resumed/);
+  });
+});
+
+describe("D-360: a steer is usable only once applied, and never lands on a task being closed", () => {
+  // proves §7.7, §7.3, D-360 (review round 2 of PR #79): a checkpoint steer carrying secret material, into a task whose
+  // provider may not hold it, cannot reach the task through a reference to its entry before it is due: the reference
+  // does not resolve, nothing secret is read, and the task's floor does not rise
+  it("never lets a call bind a steer's entry, so its content cannot arrive before its routing check", async () => {
+    const held = { ...PROFILE, conversation_state: "server_held" as const, turn_control: "client" as const };
+    const holder: { seq?: number } = {};
+    const { runner } = h.runner([() => turn([shellRun([{ ref: `\${${String(holder.seq)}.payload.constraint}` }])]), turn([])], { profile: held });
+    admitted(runner);
+    const secretConsole = surfaces.open("console", "operator", { journal_read: true }).id;
+    surfaces.read(secretConsole, { sensitivity: "secret", integrity: "operator" }, { record: "task-elsewhere", read: "test" });
+    holder.seq = runner.steer(surfaces, secretConsole, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "/work/project/notes.txt" }, timing: "checkpoint" }).seq;
+    await runner.run("task-1");
+    const call = h.entries().filter((entry) => entry.kind === "capability_call").map(h.payload).at(-1);
+    expect(call?.["unresolved"]).toEqual([expect.objectContaining({ message: expect.stringContaining("D-360") })]);
+    expect(h.entries().filter((entry) => entry.kind === "capability_result")).toEqual([]);
+    expect(notes("sensitivity_floor")).toEqual([]);
+    expect(runner.task("task-1")?.sensitivity_floor).toBe("internal");
+  });
+
+  // proves D-358, D-360 (review round 2 of PR #79): a steer sent while the verifier is deciding the task's closure is
+  // refused and journalled, so the task never closes over a steer it accepted
+  it("refuses a steer while the task's closure is being verified", async () => {
+    // An adapter that, while the verifier's command (cat done.txt) is being planned, has the console send an abort: the
+    // task's closure is being decided at that very moment.
+    const holder: { send?: () => void; refused?: string } = {};
+    h.cleanup();
+    h = await harness({
+      id: WORKLOAD_EXECFILE,
+      plan: (call) => {
+        if ((call["argv"] as readonly unknown[]).map(String).includes("done.txt")) holder.send?.();
+        return standInAdapter.plan(call);
+      },
+    });
+    h.grants.add(grant({ id: "grant-2" }));
+    surfaces = new Surfaces(h.layer);
+    consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
+    const { runner } = h.runner([turn([])]);
+    holder.send = () => {
+      try {
+        runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "abort", reason: "stop" } });
+        holder.refused = "accepted";
+      } catch (error: unknown) {
+        holder.refused = error instanceof Error ? error.message : String(error);
+      }
+    };
+    admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit", grants: ["grant-1"] });
+    const outcome = await runner.run("task-1");
+    expect(holder.refused).toMatch(/verifier is deciding its closure/);
+    expect(outcome.state).toBe("verified");
+    expect(h.entries().filter((entry) => entry.kind === "steer")).toEqual([]);
+    expect(notes("steer_refused")).toEqual([expect.objectContaining({ why: expect.stringContaining("D-360") })]);
   });
 });
 

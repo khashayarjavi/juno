@@ -15,7 +15,12 @@
   - A steer waiting to land could park the task again before any model turn, yet the screen still offered an Override. It now counts among the checks the screen decides from, and while a steer is due no Override that waives a check is offered.
   - The test that a steer is never an instruction now includes the real attack, a call bound by reference to the steer.
   - The generator of the screen-versus-outcome test also builds waiting steers.
-- **Left, in order:** `make verify`; review round 2; the gate; then Increment 5.
+- `make verify` on 32d43e6: GREEN (unit 1765 in 89 files; containers 160 in 23 files). CI green there.
+- **Review round 2** (32d43e6): DO NOT MERGE. Fixed (D-360):
+  - A call could reach a steer's content through a reference to it, before the steer was due and before its sensitivity was checked. A steer can now never be referenced; it reaches the task only when it lands.
+  - A steer sent while the verifier was deciding the task's closure was accepted and never applied. It is now refused and recorded.
+  - An Override's waiver now ends when a steer lands.
+- **Left, in order:** `make verify`; review round 3; the gate; then Increment 5.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
@@ -33,7 +38,8 @@
   - A steer from a console that read material more sensitive than the task's provider may hold parks the task `steer_routing_violation`, and nothing of it is applied (§7.7). This park is never overridden and never resumed (§8.3); re-routing and withdrawing a steer are not built in Slice 2, so such a task stays parked until its TTL ends it (D-357).
   - A steer sent to a parked task waits and lands when the task resumes; it survives a restart, and so does what it removed (D-359). A task parked where it is never resumed accepts no steer.
   - An objective change for a task with an admitted criterion parks `steer_conflict` (D-358).
-- **Safety.** What a steer says reaches the model only as quoted data, at no more than `derived` integrity, so it can never fill an instruction field (invariant 4, D-357).
+- **Safety.** What a steer says reaches the model only as quoted data, at no more than `derived` integrity, so it can never fill an instruction field (invariant 4, D-357); no call can reference a steer at all (D-360).
+- **While the task is being verified** (it claimed done and the verifier runs), no steer is accepted; one sent is refused and recorded (D-360).
 
 ### Increment 3, in plain words (merged)
 - **Where you can act today.**

@@ -4684,3 +4684,20 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - N3: §7.1's `applied_at_seq` is the seq of the `steer_applied` note, also carried in the context item. It is not a field of the `steer` entry, which is written when the steer arrives.
   - N4: `steer_routing_violation`'s remedy now says that re-routing and withdrawal are not built in Slice 2, so the task stays parked until its TTL (D-357).
 - Reason: §3.4.5, §7.4, §7.7, §7.8; D-066, D-342, D-343, D-344, D-348, D-349, D-354, D-356, D-357, D-358.
+
+## D-360 — A steer is usable only once applied; no steer lands on a task being closed; a steer ends any waiver (autopilot rulings, restrictive, from review round 2 of PR #79)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/binding.ts`, `packages/runner/src/runner.ts`, `packages/runner/test/steer.test.ts`, `packages/runner/test/override-differential.property.test.ts`
+- **F2 (verified): a steer's content reached the task early.** A call could bind a value from a steer's own entry by reference, before the steer was due and before its §7.7 routing check. Secret material could then reach the workload through an overridable `sensitivity_ceiling` park, ahead of the non-overridable `steer_routing_violation` it would have made. This is against §7.7 ("applying and then discovering the violation is prohibited"), §7.3 and D-357.
+  - Now a steer's own entry is never a value a call can bind: a reference to a `steer` entry does not resolve.
+  - A steer reaches the task only when applied, as its context item, after its routing check and at its timing.
+  - This also closes round 1's F4 route more strictly than D-357's `derived` class did: the reference now does not resolve at all.
+  - Tested: a checkpoint steer carrying secret material, referenced before it is due, reads nothing, and the floor stays.
+- **F1 (verified): a steer sent during verification was lost.** A steer sent while the verifier decided the task's closure was accepted and never applied, and the task closed over it (D-358).
+  - Now no steer is accepted while the task's closure is being decided (the model claimed done and the verifier runs). One sent is refused and journalled, never silently lost. A verifier park opens the task to steers again, and they land on its resume.
+  - Restrictive: an `abort` sent then is refused too. The closure is already being decided, and a call in flight is never interrupted (§7.2).
+  - Tested deterministically: the steer is sent from inside the verifier's command.
+- **N1: a steer ends any waiver.** An Override's waiver now ends when a steer is applied, and when a steer abandons the step of the waived call. The task has changed, so the park it reaches next is decided again (D-359's reason).
+- **The generator (D-348)** now sends pending steers with either timing, `next_turn` or `checkpoint`. Checkpoint steers run always, of every kind, with a provider that holds the conversation.
+- Reason: §7.2, §7.3, §7.7, §8.2; D-326, D-330, D-357, D-358, D-359.

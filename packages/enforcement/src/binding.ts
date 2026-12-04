@@ -67,6 +67,11 @@ export function resolveReference(text: string, trajectory: readonly TrajectoryEn
   if (entry === undefined) {
     return { ok: false, code: "unresolvable", message: `this task's trajectory has no entry ${String(seq)}` };
   }
+  // D-360: a steer's own entry is never a value a call can bind. A steer reaches the task only when it is applied, as
+  // its context item, after its routing check and at its timing (§7.3, §7.7); before that nothing of it is usable.
+  if (entry.kind === "steer") {
+    return { ok: false, code: "unresolvable", message: `entry ${String(seq)} is a steer; a steer is never a value a call can bind (D-360)` };
+  }
   const value = valueAt(payloadOf(entry), path);
   if (value === undefined) {
     return {

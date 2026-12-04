@@ -188,6 +188,8 @@ type TaskRun = {
   steers?: { readonly steer: Steer; readonly seq: number }[];
   /** The seq of the last journalled capability result: the safe checkpoint follows it (§7.2, D-284). */
   lastResultSeq?: number;
+  /** The task's closure is being decided (the model claimed done and the verifier runs): no steer is accepted (D-360). */
+  closing?: boolean;
 };
 
 /** The states a task does not leave: no steer reaches it. */
@@ -837,6 +839,7 @@ export class Runner {
     const run = this.#runs.get(request.target_task);
     if (run === undefined) return refuse(`this runner holds no task ${JSON.stringify(request.target_task)}`);
     if (ENDED_STATES.has(run.task.state)) return refuse(`task ${run.task.id} is ${run.task.state}; no steer reaches it`);
+    if (run.closing === true) return refuse(`task ${run.task.id} claimed done and the verifier is deciding its closure; no steer lands on it now (D-360)`);
     // D-359: a task parked on a park it is never resumed from (§8.3) would never receive a steer: none is accepted.
     const parkedOn = run.task.state === "parked" ? this.#lastPark(run) : null;
     if (parkedOn !== null && !parkedOn.overridable && parkedOn.remedy !== "grant") return refuse(`task ${run.task.id} is parked ${parkedOn.reason}, which it is never resumed from (§8.3); no steer reaches it`);
@@ -919,6 +922,8 @@ export class Runner {
       return this.#park(run, verdict.reason, this.#runnerClass(run), { steer: steer.id, steer_seq: steerSeq, intent: steer.intent, steer_sensitivity: steer.sensitivity, sensitivity_floor: run.task.sensitivity_floor, provider: run.provider?.profile.id ?? run.admission.provider.id, why: verdict.why });
     }
     this.#raiseFloor(run, steer.sensitivity, steerSeq);
+    // D-360: a steer changes the task; no Override's waiver outlives it.
+    run.waiver = undefined;
     // D-357: the steer reaches the context as data, at most `derived` integrity (invariant 4).
     const dataClass: DataClass = { sensitivity: steer.sensitivity, integrity: minIntegrity(steer.integrity, "derived") };
     const payload = steer.payload;
@@ -940,6 +945,9 @@ export class Runner {
 
   /** §7.2: the calls of a step a next_turn steer interrupted, recorded as abandoned with the work already done referenced. */
   #abandon(run: TaskRun, turnSeq: number, done: readonly string[], abandoned: readonly string[]): void {
+    // D-360: a steer interrupted the step; an Override's waiver does not outlive it: the park the task reaches next is
+    // decided again.
+    run.waiver = undefined;
     const steers = (run.steers ?? []).filter((pending) => pending.steer.timing === "next_turn").map((pending) => pending.steer.id);
     const seq = this.#append(run.task.id, "abandon", this.#runnerClass(run), { turn_seq: turnSeq, done, abandoned, steers });
     for (const id of abandoned) this.#pushContext(run, { role: "tool", content: { tool_call: id, outcome: "abandoned", abandon_seq: seq, reason: "a steer arrived; this call was not made" } }, this.#runnerClass(run));
@@ -1163,7 +1171,14 @@ export class Runner {
       this.#setState(run, "complete_unverified", "model_claimed_done", { turn_seq: turnSeq });
       return this.#outcome(run, "model_claimed_done");
     }
-    return this.#verify(run, criterion, turnSeq);
+    // D-360: while the verifier decides the task's closure, no steer is accepted; one sent is refused and journalled, so
+    // the task never closes over a steer it accepted (D-358). A verifier park opens it again.
+    run.closing = true;
+    try {
+      return await this.#verify(run, criterion, turnSeq);
+    } finally {
+      run.closing = false;
+    }
   }
 
   /**
