@@ -577,7 +577,8 @@ export class Runner {
       ttl_expired: run !== undefined && this.#ttlExpired(run),
       parked_here: run !== undefined && run.task.state === "parked" && last?.seq === parkSeq,
       other_running: this.#active !== null && this.#active !== record ? this.#active : null,
-      blocked_before_next_call: run === undefined ? null : this.#blockedBeforeNextCall(run),
+      // A record that does not verify is refused for that (above); nothing more of it is read.
+      blocked_before_next_call: run === undefined || trajectory === null ? null : this.#blockedBeforeNextCall(run),
     });
     if (trajectory === null) return unverifiedPresentation(record, parkSeq, holder, hash);
     const entries = trajectory.map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
@@ -771,7 +772,16 @@ export class Runner {
     if (!this.#routable(run)) return { why: "no provider the task's model policy permits can serve it now, so resuming parks it routing_unavailable before its next model turn (§6.3)", remedy: "nothing on this screen: present the park again once routing is available", remedy_kind: "none" };
     const spent = this.#exhausted(run);
     if (spent.length > 0) return { why: `the task's budget is spent (${spent.join(", ")}), so resuming parks it budget_exceeded before its next model turn (§3.1)`, remedy: "nothing: a task's budget is not raised; start a new task", remedy_kind: "none" };
+    // D-356: a task whose verification baseline is not yet taken runs the verifier's baseline calls (the protected-path
+    // listing, then the pin hashing) on resume, before any model turn. An Override changes nothing for them (D-347), so
+    // a resume does as much, and none is offered.
+    if (this.#baselinePending(run)) return { why: "the task's verification baseline is not yet taken, so resuming runs the verifier's baseline calls before any model turn, and an Override changes nothing for them (D-347, D-356)", remedy: "issue a grant that covers the verifier's calls, then resume", remedy_kind: "grant" };
     return null;
+  }
+
+  /** Whether resuming the task runs the verifier's baseline before any model turn (§3.4.4 B2, D-112): one place, for `#continue` and the screen. */
+  #baselinePending(run: TaskRun): boolean {
+    return run.task.closure_mode === "verified" && run.admission.criterion !== null && this.#baselinePins(run) === null;
   }
 
   async #continue(run: TaskRun): Promise<RunOutcome> {
@@ -787,7 +797,7 @@ export class Runner {
       }
       // §3.4.4 B2 / §5.1 (D-112): before the first turn of a task the verifier will check, pin its verification scope.
       // A task whose pinning parked has no pins yet, so they are taken when the task runs again (D-067).
-      if (run.task.closure_mode === "verified" && run.admission.criterion !== null && this.#baselinePins(run) === null) {
+      if (this.#baselinePending(run)) {
         const baseline = await this.#pin(run, "baseline");
         if (!baseline.ok) return baseline.outcome;
         // Pins that were not taken protect nothing: the task fails before any turn (D-067, D-112).

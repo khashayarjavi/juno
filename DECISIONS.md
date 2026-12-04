@@ -4598,3 +4598,23 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Review rounds 15 to 17 on PR #78 are authorised, the last for this increment.
 - On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward.
 - If round 17 ends DO NOT MERGE: STOP with the finding in one plain paragraph, and do not start Increment 4.
+
+## D-356 — The verifier's pending baseline is one more check the runner makes before a model turn, and decides every Override (autopilot ruling, from review round 15 of PR #78; the class closed through D-348's generator, as D-349 says)
+- Date: 2026-12-04
+- Status: Accepted (autopilot ruling); built with tests
+- Applies to: `packages/runner/src/runner.ts` (`#baselinePending`, `#blockedBeforeNextCall`, `presentPark`), `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **The finding (verified by the reviewer through the real runner):**
+  - A verified task is parked `awaiting_grant` at `protected_baseline`. The operator resumes it dropping its grants (dropping is always allowed), and it parks there again, now with no invalid grant.
+  - That park is offered an Override, which waives nothing. Applied, its resume re-runs the verifier's baseline calls before any model turn and parks again, and this repeats, against D-354 and D-351's `model_decides` and `parked_call_not_made`.
+  - D-354's composition left out one step `#continue` takes before the first turn: the verifier's baseline.
+  - The generator built verifier parks only through a spent or revoked grant, never through a resume that changes grants.
+- **Classification:** the reviewer reads it as D-354's mechanism by a new route. Under the operator's standing instruction (a repeated mechanism is closed structurally, with a test, and is not a STOP) and D-349 (a screen-versus-outcome finding is fixed through the generator), it is closed so.
+- **Now:**
+  - `#baselinePending(run)` is the one place that says whether resuming runs the verifier's baseline before any model turn. `#continue` uses it.
+  - `#blockedBeforeNextCall` includes it after grants, routing and budget. The reason: the baseline is not yet taken, the verifier's calls run first, and an Override changes nothing for them (D-347). The remedy is a grant covering the verifier's calls, then a resume. No Override is offered while it stands.
+  - The structural test (D-344) now also asserts that this check is made in its one helper and read by the screen's facts.
+- **The generator (D-348)** gains a state where, before the park is presented, a plain resume drops every grant the task holds. It always runs that state at every verifier point and for every kind.
+  - Mutation check: removing the new check fails the test on the reviewer's state.
+  - Building it also found and fixed a fault: the runner's screen read the journal of a record that does not verify while composing its facts. Now nothing more of such a record is read, and the screen says only that it does not verify.
+- **Test fix:** fast-check counts the fixed examples within `numRuns`, and their number had grown past 60, so the later ones were not running. `numRuns` is now the number of examples plus 60, so every example runs, then 60 random states.
+- Reason: §3.4.4, §6.3, §8.2, §11.2; D-344, D-347, D-348, D-349, D-351, D-354.

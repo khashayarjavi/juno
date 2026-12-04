@@ -119,7 +119,13 @@
 - **Your rulings on D-352 (D-353 to D-355), built:**
   - **No admission Override.** No admission check can be overridden in Slice 2: the whole-filesystem check is refused at admission, with the remedy "narrow the task's scope". The admission Override and its screen are gone, and one sent from any surface is refused and recorded (D-353; it amends D-283 — your ruling's text said D-286, which is the relay's).
   - **No Override that leads back to a park.** No Override is offered while the task would park again before its next model turn (its grants, routing or budget). The test generator builds real budget and routing parks, and checks that every accepted Override's task reaches a model turn or finishes (D-354).
-- **Left, in order:** `make verify`; review rounds 15 to 17 (D-355, the last for this increment); the gate; then Increment 4. If round 17 ends DO NOT MERGE: STOP, and do not start Increment 4.
+- `make verify` on 9c0f195: GREEN (unit 1747 in 88 files; containers 160 in 23 files). CI green there (runs 145153971306, 145153971954, 145153971897).
+- **Review round 15** (9c0f195): DO NOT MERGE. A verified task whose first check by the verifier parked, after the operator resumed it dropping its grants, was still offered an Override that only led back to the same park before any model turn. Fixed (D-356):
+  - The verifier's pending first check now counts among the things that stop a task before its next model turn, so no Override is offered there.
+  - The test generator now also tries resumes that drop the task's grants.
+  - The generator also found, and I fixed, a crash on the screen of a task whose journal does not verify.
+  - The reviewer read this as round 14's fault reached a new way; per your standing instruction it is closed structurally, not stopped on.
+- **Left, in order:** `make verify`; review rounds 16 and 17 (D-355, the last for this increment); the gate; then Increment 4. If round 17 ends DO NOT MERGE: STOP, and do not start Increment 4.
 
 ## Merged this session
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

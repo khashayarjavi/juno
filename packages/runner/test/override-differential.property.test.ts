@@ -48,6 +48,8 @@ type State = {
   readonly first_turn_fails: boolean;
   /** What the model does on its first turn after an applied Override: the parked call again, another call, or claim done (D-351). */
   readonly next_turn: "same" | "other_call" | "done";
+  /** Before the park is presented, a plain resume drops every grant the task holds (dropping one is always allowed, D-356). */
+  readonly grants_dropped: boolean;
 };
 
 /** Everything a claim is checked against: what the Override's resume did, read from the journal (D-351). */
@@ -218,6 +220,14 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     release();
     return null;
   }
+  if (state.grants_dropped) {
+    // D-356: the operator resumes the task dropping all its grants; whatever it then parks on is what is presented.
+    const dropped = await runner.resume("task-1", { remove_grants: grants }).catch(() => null);
+    if (dropped !== null && dropped.state !== "parked") {
+      release();
+      return null;
+    }
+  }
   let seq = h.entries().filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
   if (verifierWaiving) {
     // D-347: a waiving park, recorded in full, at the verifier's point: no Override may waive JUNO's own check.
@@ -367,17 +377,18 @@ const state = (): fc.Arbitrary<State> =>
       restarted: sometimes,
       first_turn_fails: sometimes,
       next_turn: fc.constantFrom("same" as const, "same" as const, "other_call" as const, "done" as const),
+      grants_dropped: sometimes,
     })
-    // A restarted runner holds no running task of the old one; a verifier point is reached only by a shape the verifier
-    // closes, so such a state takes one.
+    // A restarted runner holds no running task of the old one, and a resume that drops grants would take the turn the
+    // other task waits on; a verifier point is reached only by a shape the verifier closes, so such a state takes one.
     .chain((s) => (s.point === "executing" ? fc.constant(s) : fc.constantFrom(...VERIFIED).map((shape) => ({ ...s, shape }))))
-    .map((s) => (s.restarted ? { ...s, other_running: false } : s));
+    .map((s) => (s.restarted || s.grants_dropped ? { ...s, other_running: false } : s));
 
 /** The plain shape: no criterion, closure accepted. */
 const PLAIN: Shape = { criterion: null, verification: null, closure_mode: "accepted", attendance: "autonomous", strategy: "direct" };
 
 /** A state in which nothing but the park itself stands in the way. */
-const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false, next_turn: "same" };
+const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false, next_turn: "same", grants_dropped: false };
 
 describe("D-342: the screen and the apply path agree, for random states, through the real runner", () => {
   // proves D-334, D-341, D-342: for random states (the park's reason, how it was made, a TTL left or run out, another
@@ -388,6 +399,20 @@ describe("D-342: the screen and the apply path agree, for random states, through
     await prepare();
     expect(Object.keys(VERIFIER_BUDGET).sort(), "every verifier point is reached").toEqual([...VERIFIER_POINTS].sort());
     const seen = { applied: 0, refused: 0, points: new Set<unknown>(), shapes: new Set<string>(), reasons: new Set<string | null>() };
+    const examples: [State][] = [
+      [{ ...CLEAR, shape: { criterion: "operator", verification: "command_exit", closure_mode: "verified", attendance: "autonomous", strategy: "direct" }, tampered: true, first_turn_fails: true, grants_dropped: true }],
+          ...KINDS.map((kind): [State] => [{ ...CLEAR, kind }]),
+          [{ ...CLEAR, kind: "scope_resolved", first_turn_fails: true }],
+          [{ ...CLEAR, kind: "sensitivity_ceiling", first_turn_fails: true }],
+          [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, kind: "scope_and_ceiling" }],
+          // D-356: at every verifier point, and for every kind, a plain resume that drops the task's grants comes first.
+          ...VERIFIER_POINTS.map((point): [State] => [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, point, grants_dropped: true }]),
+          ...KINDS.map((kind): [State] => [{ ...CLEAR, kind, grants_dropped: true }]),
+          // D-351: the model's next turn after an applied Override is another call, or a claim of done.
+          ...(["other_call", "done"] as const).flatMap((next_turn) => (["scope_resolved", "awaiting_grant", "rejection_limit", "sensitivity_ceiling"] as const).map((kind): [State] => [{ ...CLEAR, kind, next_turn }])),
+          ...ACCEPTED.map((shape): [State] => [{ ...CLEAR, shape }]),
+          ...VERIFIER_POINTS.flatMap((point) => [null, "scope_violation", "sensitivity_ceiling"].map((waiving): [State] => [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, point, verifier_waiving: waiving as State["verifier_waiving"] }])),
+    ];
     await fc.assert(
       fc.asyncProperty(state(), async (s) => {
         const h = await harness();
@@ -435,20 +460,12 @@ describe("D-342: the screen and the apply path agree, for random states, through
         }
       }),
       {
-        numRuns: 60,
+        // fast-check counts the fixed examples within `numRuns`: every one of them runs, then 60 random states.
+        numRuns: examples.length + 60,
         // Every kind of park with nothing blocking, and the waiving kinds with their first turn failing, always run
         // first, so both outcomes always occur, whatever the random states are.
         // D-348: every accepted shape, and every verifier point with and without a waiving park, also always run.
-        examples: [
-          ...KINDS.map((kind): [State] => [{ ...CLEAR, kind }]),
-          [{ ...CLEAR, kind: "scope_resolved", first_turn_fails: true }],
-          [{ ...CLEAR, kind: "sensitivity_ceiling", first_turn_fails: true }],
-          [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, kind: "scope_and_ceiling" }],
-          // D-351: the model's next turn after an applied Override is another call, or a claim of done.
-          ...(["other_call", "done"] as const).flatMap((next_turn) => (["scope_resolved", "awaiting_grant", "rejection_limit", "sensitivity_ceiling"] as const).map((kind): [State] => [{ ...CLEAR, kind, next_turn }])),
-          ...ACCEPTED.map((shape): [State] => [{ ...CLEAR, shape }]),
-          ...VERIFIER_POINTS.flatMap((point) => [null, "scope_violation", "sensitivity_ceiling"].map((waiving): [State] => [{ ...CLEAR, shape: VERIFIED[0] ?? PLAIN, point, verifier_waiving: waiving as State["verifier_waiving"] }])),
-        ],
+        examples,
       },
     );
     // Both outcomes occurred, so neither half of the property held vacuously; every point and every shape was reached.

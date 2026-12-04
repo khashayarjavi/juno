@@ -75,7 +75,8 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(runner).toMatch(/const holder = runnerHolder\(\{/);
   });
 
-  // proves D-344: the checks a resumed task meets before its next call (grants, routing, budget) are each made in one
+  // proves D-344, D-356: the checks a resumed task meets before its next call (grants, routing, budget, the verifier's
+  // baseline) are each made in one
   // helper, which resuming, the run loop and the runner's screen all use, so the screen cannot judge them differently
   it("checks grants, routing and budget before the next call in one place each", () => {
     const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
@@ -83,6 +84,8 @@ describe("D-342: every refusal of an Override goes through the shared decision",
       ["#refusedGrants", /this\.#grants\.validity\(/g],
       ["#routable", /\broutable\(run\.task\.model_policy/g],
       ["#exhausted", /run\.session\.exhausted\(\)/g],
+      // D-356: whether resuming runs the verifier's baseline before any model turn.
+      ["#baselinePending", /this\.#baselinePins\(run\) === null/g],
     ];
     for (const [helper, check] of helpers) {
       expect(runner.match(check) ?? [], `${helper}'s check is made once, in ${helper}`).toHaveLength(1);
@@ -92,7 +95,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
       expect(runner.slice(owner, at)).not.toMatch(/\n {2}[#a-zA-Z]+\(/);
     }
     // The screen's facts read the same helpers, through the one composition of them.
-    expect(runner).toMatch(/blocked_before_next_call: run === undefined \? null : this\.#blockedBeforeNextCall\(run\)/);
+    expect(runner).toMatch(/blocked_before_next_call: run === undefined \|\| trajectory === null \? null : this\.#blockedBeforeNextCall\(run\)/);
     const blocked = runner.slice(runner.indexOf("  #blockedBeforeNextCall("), runner.indexOf("  async #continue("));
     for (const [helper] of helpers) expect(blocked, helper).toContain(`this.${helper}(`);
   });
