@@ -22,7 +22,7 @@ const NOTES = { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project
 const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
 
 /** How the task's real park is made: one per kind of park the runner produces today. */
-const KINDS = ["scope_resolved", "scope_unresolved", "scope_untrusted", "sensitivity_ceiling", "sensitivity_grant_limit", "scope_and_ceiling", "integrity_floor", "awaiting_grant", "rejection_limit"] as const;
+const KINDS = ["scope_resolved", "scope_unresolved", "scope_untrusted", "sensitivity_ceiling", "sensitivity_grant_limit", "scope_and_ceiling", "integrity_floor", "awaiting_grant", "rejection_limit", "budget_exceeded", "routing_unavailable"] as const;
 type Kind = (typeof KINDS)[number];
 
 type State = {
@@ -109,7 +109,7 @@ function screenOf(presentation: ReturnType<Runner["presentPark"]>): string {
 const codeOf = (section: OverrideSection): string => (section.offered ? section.risk_hash : "sha256:no-code-is-shown");
 
 /** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened. */
-type Attempt = { screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; falseClaims: readonly ClaimId[]; reason: string | null; leaked: boolean; point: unknown; next?: Omit<Attempt, "point" | "leaked" | "next"> | undefined };
+type Attempt = { screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; falseClaims: readonly ClaimId[]; reason: string | null; reached: boolean; leaked: boolean; point: unknown; next?: Omit<Attempt, "point" | "leaked" | "next"> | undefined };
 
 /**
  * How many invocations the verifier's grant allows so that its call at each verifier point is the first one refused
@@ -178,6 +178,14 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     case "rejection_limit":
       // D-351: a real rejection_limit park: the model's calls to a capability JUNO does not know are rejected, three times.
       break;
+    case "budget_exceeded":
+      // D-354: a real budget_exceeded park: the one turn the budget allows makes a call that proceeds.
+      h.grants.add(grant({ id: "grant-project", resource_scope: [{ kind: "path", prefix: "/work/project" }], ...expiry }));
+      grants = ["grant-project"];
+      break;
+    case "routing_unavailable":
+      // D-354: a real routing_unavailable park: the provider fails on the task's first turn.
+      break;
     case "awaiting_grant":
       h.grants.add(grant({ id: "grant-once", max_invocations: 1, ...expiry }));
       grants = ["grant-once"];
@@ -197,9 +205,11 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([]))] : [first_, ...after];
   if (state.kind === "awaiting_grant" && !atVerifier) steps.unshift(turn([call]));
   if (state.kind === "rejection_limit" && !atVerifier) steps.unshift(turn([call]), turn([call]));
-  let { runner } = h.runner(steps, options);
+  if (state.kind === "routing_unavailable" && !atVerifier) steps.unshift(() => Promise.reject(new Error("the provider is unavailable")));
+  let { runner, provider } = h.runner(steps, options);
   const turns = state.kind === "awaiting_grant" ? 2 : 1;
-  const ok = runner.admit(request({ grants, constants, sources, ...shapeFields(state.shape), ...(state.budget_spent ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
+  const spendAll = state.budget_spent || (state.kind === "budget_exceeded" && !atVerifier);
+  const ok = runner.admit(request({ grants, constants, sources, ...shapeFields(state.shape), ...(spendAll ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
   if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
   if (atVerifier && (VERIFIER_BUDGET[state.point] ?? 0) === 0) h.grants.revoke("grant-verify", h.now.value);
   const first = await runner.run("task-1");
@@ -227,7 +237,7 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   }
   if (state.restarted) {
     runner.close();
-    runner = h.runner(after, options).runner;
+    ({ runner, provider } = h.runner(after, options));
   }
   if (state.grant_expired) h.now.value = new Date(h.now.value.getTime() + 2 * 60 * 60 * 1000);
   if (state.ttl_expired) h.now.value = new Date(h.now.value.getTime() + 2 * DAY_MS);
@@ -243,6 +253,7 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     const before = state.tampered ? 0 : h.entries().filter((entry) => entry.kind === "override").length;
     let refusal: string | null = null;
     let applied = false;
+    const asked = provider.requests.length;
     try {
       await runner.override(surfaces, consoleId, { record: "task-1", park_seq: at, risk_hash: codeOf(shown.override), justification: "the operator's reason" });
       applied = true;
@@ -269,7 +280,10 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
         declared_side_effect: shown.effect === null ? null : (h.registry.capability(shown.effect.capability)?.side_effect ?? null),
       });
     }
-    return { screen, section: shown.override, applied, refusal, disclosed: last?.["risk_disclosed"], waiverUsed, falseClaims: claimsFalse, reason: shown.reason };
+    // D-354: the task an applied Override resumed reached a model turn (the provider was asked), or a closure.
+    const state_ = runner.task("task-1")?.state;
+    const reached = provider.requests.length > asked || state_ === "verified" || state_ === "complete_unverified";
+    return { screen, section: shown.override, applied, refusal, disclosed: last?.["risk_disclosed"], waiverUsed, falseClaims: claimsFalse, reason: shown.reason, reached };
   };
   const first_attempt = await once(seq);
   const { applied } = first_attempt;
@@ -397,6 +411,8 @@ describe("D-342: the screen and the apply path agree, for random states, through
                 if (r.section.waives !== null && used !== undefined) expect(r.waiverUsed, at).toBe(used);
                 // D-351: every claim of the statement held of what the Override's resume did.
                 expect(r.falseClaims, at).toEqual([]);
+                // D-354: every accepted Override's task reached a model turn or a closure, never only another park.
+                expect(r.reached, at).toBe(true);
               }
             } else {
               seen.refused += 1;
@@ -441,7 +457,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
     expect([...seen.points].filter((point) => typeof point === "string").sort(), "every call point parked at least once").toEqual([...CALL_POINTS].sort());
     expect(seen.shapes.size, "every accepted shape was built").toBe(ACCEPTED.length);
     // D-351: the real parks the kinds make, each reached.
-    for (const reason of ["scope_violation", "sensitivity_ceiling", "integrity_floor", "awaiting_grant", "rejection_limit"]) expect(seen.reasons.has(reason), `a real ${reason} park was presented`).toBe(true);
+    for (const reason of ["scope_violation", "sensitivity_ceiling", "integrity_floor", "awaiting_grant", "rejection_limit", "budget_exceeded", "routing_unavailable"]) expect(seen.reasons.has(reason), `a real ${reason} park was presented`).toBe(true);
   }, 400_000);
 
   // proves D-341, D-344: the states D-340 and review round 9 named, each by name, through the real runner: an expired
@@ -452,8 +468,8 @@ describe("D-342: the screen and the apply path agree, for random states, through
       [{ ttl_expired: true }, /TTL has expired/],
       [{ other_running: true }, /one task at a time/],
       [{ tampered: true }, /does not verify/],
-      [{ grant_expired: true }, /awaiting_grant before its next call/],
-      [{ budget_spent: true }, /budget_exceeded before its next call/],
+      [{ grant_expired: true }, /awaiting_grant before its next model turn/],
+      [{ budget_spent: true }, /budget_exceeded before its next model turn/],
       [{ restarted: true }, /has not loaded task/],
     ];
     for (const [change, why] of named) {

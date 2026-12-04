@@ -181,10 +181,10 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   }
   if (field(park, "overridable") !== true) return no("the park was recorded as not overridable", "nothing: remedy its cause, then resume", "none");
   if (!holder.applies) return no(holder.why, holder.remedy, "none");
-  // D-344: a scope or sensitivity Override's waiver is for the task's next call; where the task would stop before that
-  // call once resumed, the waiver could never reach it, so none is offered.
+  // D-344, D-354 (operator ruling): where the task, once resumed, would stop before its next model turn (its grants, its
+  // routing, its budget), no Override is offered, whatever it waives: it would only lead back to a park.
   const blocked = holder.blocked_before_next_call ?? null;
-  if ((reason === "scope_violation" || reason === "sensitivity_ceiling") && blocked !== null) return no(blocked.why, blocked.remedy, blocked.remedy_kind);
+  if (blocked !== null) return no(blocked.why, blocked.remedy, blocked.remedy_kind);
   return { offered: true };
 }
 

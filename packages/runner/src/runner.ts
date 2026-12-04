@@ -762,15 +762,15 @@ export class Runner {
   }
 
   /**
-   * What would stop a resumed task before its next model call, in the order `#resume` then `#loop` apply them, or
-   * null (D-344): the runner's screen offers no Override whose waiver is for that next call while one stands.
+   * What would stop a resumed task before its next model turn, in the order `#resume` then `#loop` apply them, or null
+   * (D-344, D-354): the runner's screen offers no Override at all while one stands.
    */
   #blockedBeforeNextCall(run: TaskRun): { readonly why: string; readonly remedy: string; readonly remedy_kind: "grant" | "none" } | null {
     const refused = this.#refusedGrants(run, this.#clock());
-    if (refused.length > 0) return { why: `the task's grants no longer authorize it (${refused.map((item) => `${item.grant}: ${item.reason}`).join("; ")}), so resuming parks it awaiting_grant before its next call (§6.3)`, remedy: "issue a grant, add it on resume, then present the park it parks on", remedy_kind: "grant" };
-    if (!this.#routable(run)) return { why: "no provider the task's model policy permits can serve it now, so resuming parks it routing_unavailable before its next call (§6.3)", remedy: "nothing on this screen: present the park again once routing is available", remedy_kind: "none" };
+    if (refused.length > 0) return { why: `the task's grants no longer authorize it (${refused.map((item) => `${item.grant}: ${item.reason}`).join("; ")}), so resuming parks it awaiting_grant before its next model turn (§6.3)`, remedy: "issue a grant, add it on resume, then present the park it parks on", remedy_kind: "grant" };
+    if (!this.#routable(run)) return { why: "no provider the task's model policy permits can serve it now, so resuming parks it routing_unavailable before its next model turn (§6.3)", remedy: "nothing on this screen: present the park again once routing is available", remedy_kind: "none" };
     const spent = this.#exhausted(run);
-    if (spent.length > 0) return { why: `the task's budget is spent (${spent.join(", ")}), so resuming parks it budget_exceeded before its next call (§3.1)`, remedy: "nothing: a task's budget is not raised; start a new task", remedy_kind: "none" };
+    if (spent.length > 0) return { why: `the task's budget is spent (${spent.join(", ")}), so resuming parks it budget_exceeded before its next model turn (§3.1)`, remedy: "nothing: a task's budget is not raised; start a new task", remedy_kind: "none" };
     return null;
   }
 

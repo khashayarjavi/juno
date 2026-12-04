@@ -4555,3 +4555,46 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Proposed fix (not built), under D-342 and D-348:**
   - **F1:** the admission's decision includes "the id already has a trajectory", with the remedy "admit it under a new id". `Runner.admit` refuses nothing outside it. The structural test covers `admit`, and the generator builds admission requests whose id already has a trajectory.
   - **F2:** the runner's pre-turn checks (D-344's `#blockedBeforeNextCall`) decide every Override, waiving or not. The generator builds real `budget_exceeded` and `routing_unavailable` parks, and a claim checks that the resume reaches a model turn. The alternative, accepting F2 under D-344, is the operator's call.
+
+## D-353 — No admission check is overridable in Slice 2; §5.3's Override is deferred, not rejected (operator ruling on D-352, 1; amends D-283)
+- Date: 2026-12-04
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/contracts/src/override.ts`, `packages/runner/src/admission.ts`, `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`, `docs/plans/slice-2-build-plan.md` (Increment 3, S2-8)
+- **Ruling:** F1, by removal. No admission check is overridable in Slice 2. The ruling amends S2-8: the whole-filesystem scope check (§5.3) is refused at admission with the remedy "narrow the task's scope", and no surface offers or accepts an admission Override. The admission Override path and its screen text are removed. Every test that proves a refusal is kept, and the tests of the removed path are replaced with tests that it cannot be reached: an admission Override sent through any surface is refused and journalled. §5.3's Override is deferred, not rejected.
+- **The D-number:** the ruling's text says "Amend D-286 (S2-8)". S2-8, and the ruling's content (the whole-filesystem admission Override), are D-283's; D-286 is S2-11 (the relay). D-283 is the one amended.
+- **As built:**
+  - Removed:
+    - `Runner.presentAdmission`;
+    - the admission branch of `Runner.admit`;
+    - `admissionOverrideOffer`, `admissionWords` and the `admits_whole_namespace` claim;
+    - the `overridable` mark on admission failures, and `wholeNamespaceOverridden`;
+    - the `admission` variant of `OverrideTarget` and `OVERRIDABLE_ADMISSION_CHECKS`. An Override record now targets a park only.
+  - §5.3's failure message names the remedy "narrow the task's scope" and D-353.
+  - `Runner.admit(input, override)` still takes an Override sent from a surface, so that one can be refused. Whatever surface sent it (console, phone, none), it is refused by the one decision `ADMISSION_OVERRIDE_REFUSED`, and an `override_refused` note is journalled in the runner's own record, naming the task and the surface. The runner's record is used because the task's id may already have a trajectory, and nothing is written to one. The task is admitted or refused exactly as admission alone decides.
+- **Tests:**
+  - Kept and restated: the whole-filesystem scope is refused at admission, with the remedy, and the refusal journalled.
+  - New: an admission Override from the console, the phone or no open surface, for a new id or one already refused, for §5.3 alone or with other checks, or for a task that fails nothing, is refused and journalled, and no Override entry is written. The runner has no admission presentation.
+  - An Override record naming an admission target, §5.3's included, does not parse.
+  - The differential test's admission property is replaced by one over random admissions and surfaces asserting the same, and that the outcome equals admission alone.
+  - The structural test reads `Runner.admit`'s refusal as the shared decision's reason. It no longer counts a schema declaration as a refusal.
+- **Earlier rulings:** D-328 and D-331 (the admission Override and its statement) are superseded by this ruling.
+
+## D-354 — The runner's pre-turn checks decide every Override; every accepted Override's task reaches a model turn or a closure (operator ruling on D-352, 2)
+- Date: 2026-12-04
+- Status: Accepted (operator ruling); built with tests
+- **Ruling:** F2, fixed as proposed. The checks the runner makes before the next model turn (grants, routing, budget) decide every Override, not only those that waive a check. No Override is offered for a park the task would reach again before its next model turn. The generator builds real budget and routing parks, and a test asserts that every accepted Override's task reaches a model turn or a closure.
+- **As built:**
+  - `overrideOffer` refuses any Override while the runner's `blocked_before_next_call` stands (D-344's composition of `#refusedGrants`, `#routable`, `#exhausted`), whatever it waives. Its reasons now say "before its next model turn".
+  - The differential test:
+    - gains real `budget_exceeded` parks (the one turn the budget allows makes a call that proceeds) and real `routing_unavailable` parks (the provider fails on the first turn);
+    - asserts that real parks of both reasons are presented;
+    - asserts, for every applied Override, that the resumed task reached a model turn (the provider was asked) or a closure.
+  - Mutation check: with the old, waiving-only rule, the test fails.
+- **The awaiting_grant test:** its old case, the task's only grant spent, is now refused before anything is journalled, and the test asserts that. A new case proves the statement for an Override that waives nothing, and that the task reaches a model turn: the task's grant takes effect a minute after the call, so it parks `awaiting_grant`, and by the time the park is shown nothing stops it.
+
+## D-355 — Review rounds 15 to 17 on PR #78, the last for Increment 3 (operator ruling on D-352, 3)
+- Date: 2026-12-04
+- Status: Accepted (operator ruling)
+- Review rounds 15 to 17 on PR #78 are authorised, the last for this increment.
+- On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward.
+- If round 17 ends DO NOT MERGE: STOP with the finding in one plain paragraph, and do not start Increment 4.

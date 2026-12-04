@@ -108,24 +108,47 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
   });
 });
 
-describe("§11.2, D-326, D-332: the statement says what the Override does", () => {
-  // proves §11.2, §8.2, D-332: for a reason that waives nothing (awaiting_grant), the statement shown and stored says the
-  // task resumes with no check waived, and that is what happens: the call parks again and nothing runs
-  it("says, for awaiting_grant, that nothing is waived, and nothing is", async () => {
+describe("§11.2, D-326, D-332, D-354: the statement says what the Override does", () => {
+  // proves D-354 (operator ruling): where the task, once resumed, would park again before its next model turn (here its
+  // only grant is spent), no Override is offered, whatever it waives, and one sent is refused with the screen's reason;
+  // nothing is journalled as overridden and nothing runs
+  it("offers no Override for awaiting_grant while the task's grant is spent", async () => {
     h.grants.add(grant({ id: "grant-once", max_invocations: 1 }));
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])])]);
     const ok = runner.admit(request({ grants: ["grant-once"], constants: NOTES }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("awaiting_grant");
     expect(results()).toBe(1);
-    const shown = presented();
+    const shown = runner.presentPark("task-1", parkSeq());
+    expect(shown.override).toMatchObject({ offered: false, why: expect.stringContaining("awaiting_grant before its next model turn"), remedy_kind: "grant" });
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "resume it" })).rejects.toThrow(/before its next model turn/);
+    expect(results()).toBe(1);
+    expect(overrides()).toEqual([]);
+  });
+
+  // proves §11.2, §8.2, D-332, D-351, D-354: for a reason that waives nothing, where nothing stops the task before its
+  // next model turn (its grants stand; no grant covers this capability), the statement says the task resumes with no
+  // check waived and the Override does not make the parked call; and that is what happens: the task reaches a model turn
+  it("says, for awaiting_grant, that nothing is waived, and nothing is", async () => {
+    // The task's grant takes effect a minute from now: the first call parks awaiting_grant; by the time the park is
+    // presented the grant is in force, so nothing stops the resumed task before its next model turn.
+    h.grants.add(grant({ id: "grant-soon", issued_at: new Date(h.now.value.getTime() + 60_000).toISOString() }));
+    const { runner, provider } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([]), turn([])]);
+    const ok = runner.admit(request({ grants: ["grant-soon"], constants: NOTES }));
+    if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+    expect((await runner.run("task-1")).reason).toBe("awaiting_grant");
+    h.now.value = new Date(h.now.value.getTime() + 120_000);
+    const shown = runner.presentPark("task-1", parkSeq());
     expect(shown.override).toMatchObject({ offered: true });
     expect(offered(shown).risk_statement).toContain("resumes the task. No check is waived.");
     expect(offered(shown).risk_statement).toContain("The Override does not make the parked call");
     expect(offered(shown).risk_statement).not.toContain("run once");
     expect(offered(shown).accountability).toContain("nothing waived");
-    expect(await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "resume it" })).toMatchObject({ state: "parked", reason: "awaiting_grant" });
-    expect(results()).toBe(1);
+    const asked = provider.requests.length;
+    expect(await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "resume it" })).toMatchObject({ state: "complete_unverified" });
+    // D-354: the task reached a model turn.
+    expect(provider.requests.length).toBeGreaterThan(asked);
+    expect(results()).toBe(0);
     expect(overrides()).toEqual([expect.objectContaining({ overridden_check: "awaiting_grant", risk_disclosed: offered(shown).risk_statement })]);
   });
 });
@@ -147,8 +170,8 @@ describe("D-330: a waiver never outlives its resume, and never passes a grant's 
     h.now.value = new Date(h.now.value.getTime() + 120_000);
     // The grant has expired: the resume would park awaiting_grant before any call, so no Override is offered (D-344).
     const blocked = runner.presentPark("task-1", parkSeq());
-    expect(blocked.override).toMatchObject({ offered: false, why: expect.stringContaining("awaiting_grant before its next call"), remedy_kind: "grant" });
-    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(blocked), justification: "once" })).rejects.toThrow(/awaiting_grant before its next call/);
+    expect(blocked.override).toMatchObject({ offered: false, why: expect.stringContaining("awaiting_grant before its next model turn"), remedy_kind: "grant" });
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(blocked), justification: "once" })).rejects.toThrow(/awaiting_grant before its next model turn/);
     expect(overrides()).toEqual([]);
     // With a new inbox-only grant the Override is offered and applied; the model's next call is another one, judged in
     // full (it parks), so the waiver is unused, and that is recorded.
