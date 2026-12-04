@@ -345,3 +345,28 @@ describe("D-360: a steer is usable only once applied, and never lands on a task 
   });
 });
 
+describe("D-361: nothing of a steer reaches the task but its applied context item", () => {
+  // proves §7.5, §7.7, D-361 (review round 3 of PR #79): a refused steer's note quotes nothing of the request (a key
+  // naming a secret is not written), and no steer note (refused, applied, dropped) is a value a call can bind
+  it("quotes nothing of a refused request, and no steer note can be bound", async () => {
+    const holder: { seqs: number[] } = { seqs: [] };
+    // At the first turn the steer has landed: the model binds the refusal note's text and the applied note's intent.
+    const appliedSeq = (): number => h.entries().find((entry) => entry.kind === "note" && h.payload(entry)["type"] === "steer_applied")?.seq ?? -1;
+    const { runner } = h.runner([() => turn([shellRun([{ ref: `\${${String(holder.seqs[0])}.why}` }, { ref: `\${${String(appliedSeq())}.intent}` }])]), turn([])]);
+    admitted(runner);
+    const secretConsole = surfaces.open("console", "operator", { journal_read: true }).id;
+    surfaces.read(secretConsole, { sensitivity: "secret", integrity: "untrusted" }, { record: "task-elsewhere", read: "test" });
+    expect(() => runner.steer(surfaces, secretConsole, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "x" }, "THE-SECRET-LAUNCH-CODE-4711": true })).toThrow(/not a steer/);
+    const refused = h.entries().filter((entry) => entry.kind === "note" && h.payload(entry)["type"] === "steer_refused");
+    expect(JSON.stringify(refused.map(h.payload))).not.toContain("THE-SECRET");
+    holder.seqs.push(refused[0]?.seq ?? -1);
+    runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "y" } });
+    await runner.run("task-1").catch(() => undefined);
+    const applied = h.entries().find((entry) => entry.kind === "note" && h.payload(entry)["type"] === "steer_applied");
+    expect(applied).toBeDefined();
+    const call = h.entries().filter((entry) => entry.kind === "capability_call").map(h.payload).at(-1);
+    expect(call?.["unresolved"]).toEqual([expect.objectContaining({ message: expect.stringContaining("D-361") }), expect.objectContaining({ message: expect.stringContaining("steer_applied note") })]);
+    expect(h.entries().filter((entry) => entry.kind === "capability_result")).toEqual([]);
+  });
+});
+

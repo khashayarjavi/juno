@@ -816,7 +816,10 @@ export class Runner {
    * (§7.3). Anything else is refused, and the refusal journalled.
    */
   steer(surfaces: Surfaces, surfaceId: string, input: unknown): { readonly steer: Steer; readonly seq: number } {
-    const target = typeof input === "object" && input !== null && typeof (input as Record<string, unknown>)["target_task"] === "string" ? String((input as Record<string, unknown>)["target_task"]) : null;
+    // D-361: the target is taken from the request only when it is a well-formed task id; nothing else of the request is
+    // ever written in a refusal.
+    const named = typeof input === "object" && input !== null ? (input as Record<string, unknown>)["target_task"] : undefined;
+    const target = typeof named === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(named) ? named : null;
     const refuse = (why: string): never => {
       try {
         if (target !== null && !target.startsWith(RESERVED_ID_PREFIX) && readTrajectory(this.#layer.root, target).length > 0) {
@@ -830,7 +833,8 @@ export class Runner {
       throw new RunnerError(`the steer is refused: ${why}`);
     };
     const parsed = SteerRequest.safeParse(input);
-    if (!parsed.success) return refuse(`it is not a steer JUNO reads: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+    // D-361: the refusal never quotes the request: its fields are named by JUNO's own words only.
+    if (!parsed.success) return refuse("it is not a steer JUNO reads: its fields do not match a steer request (a target task, one of the five intents with its payload, and optionally a timing and the payload's sensitivity) (§7.1, D-357)");
     const request = parsed.data;
     const surface = surfaces.get(surfaceId);
     if (surface === null) return refuse("no open surface composed it");
@@ -934,11 +938,14 @@ export class Runner {
       run.task = TaskSchema.parse({ ...run.task, grants: run.task.grants.filter((grant) => !removed.includes(grant)) });
       applied = { removed_grants: removed, not_held: payload.remove_grants.filter((grant) => !removed.includes(grant)) };
     }
-    const appliedSeq = this.#append(run.task.id, "note", this.#runnerClass(run), { type: "steer_applied", steer: steer.id, steer_seq: steerSeq, intent: steer.intent, ...applied });
     if (payload.intent === "abort") {
+      // D-361: the task's end is journalled before the steer is marked applied, so a crash between them never leaves an
+      // applied abort on a task that did not end.
       this.#setState(run, "aborted", "steer_abort", { steer: steer.id, steer_seq: steerSeq });
+      this.#append(run.task.id, "note", this.#runnerClass(run), { type: "steer_applied", steer: steer.id, steer_seq: steerSeq, intent: steer.intent });
       return this.#outcome(run, "steer_abort");
     }
+    const appliedSeq = this.#append(run.task.id, "note", this.#runnerClass(run), { type: "steer_applied", steer: steer.id, steer_seq: steerSeq, intent: steer.intent, ...applied });
     this.#pushContext(run, { role: "user", content: { steer: { id: steer.id, entry: steerSeq, applied_at_seq: appliedSeq, intent: steer.intent, payload } } }, dataClass);
     return null;
   }

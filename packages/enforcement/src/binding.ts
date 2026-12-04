@@ -72,7 +72,14 @@ export function resolveReference(text: string, trajectory: readonly TrajectoryEn
   if (entry.kind === "steer") {
     return { ok: false, code: "unresolvable", message: `entry ${String(seq)} is a steer; a steer is never a value a call can bind (D-360)` };
   }
-  const value = valueAt(payloadOf(entry), path);
+  // D-361: nor is any note a steer leaves (its refusal, its application, its drop): a steer reaches the task only as the
+  // context item it lands as, after its routing check and at its timing.
+  const payload = payloadOf(entry);
+  const noteType = entry.kind === "note" && typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>)["type"] : undefined;
+  if (noteType === "steer_refused" || noteType === "steer_applied" || noteType === "steer_dropped") {
+    return { ok: false, code: "unresolvable", message: `entry ${String(seq)} is a steer's ${String(noteType)} note; it is never a value a call can bind (D-361)` };
+  }
+  const value = valueAt(payload, path);
   if (value === undefined) {
     return {
       ok: false,

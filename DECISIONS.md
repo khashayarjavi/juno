@@ -4701,3 +4701,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **N1: a steer ends any waiver.** An Override's waiver now ends when a steer is applied, and when a steer abandons the step of the waived call. The task has changed, so the park it reaches next is decided again (D-359's reason).
 - **The generator (D-348)** now sends pending steers with either timing, `next_turn` or `checkpoint`. Checkpoint steers run always, of every kind, with a provider that holds the conversation.
 - Reason: §7.2, §7.3, §7.7, §8.2; D-326, D-330, D-357, D-358, D-359.
+
+## D-361 — A steer reaches the task only as its applied context item; its refusal quotes nothing of the request (autopilot rulings, restrictive, from review round 3 of PR #79; D-360's class closed by its notes too)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/binding.ts`, `packages/runner/src/runner.ts`, `packages/runner/test/steer.test.ts`
+- **The finding (verified), D-360's class (steer content reaching the task outside its application), by a new route:**
+  - A refused steer's note quoted the request: a key's name, through the schema's message.
+  - The note was written into the task's record at a fixed internal/derived class, and the task could bind it.
+  - So text from a surface that read secret, untrusted material reached a provider that may not hold it, skipping §7.5 and §7.7.
+- **Now:**
+  - **Fixed wording:** a steer's refusal never quotes the request. The parse refusal is fixed text, and the target is used only when it is a well-formed task id.
+  - **No steer note is bindable:** no note a steer leaves (`steer_refused`, `steer_applied`, `steer_dropped`) is a value a call can bind, any more than the `steer` entry itself (D-360). A steer reaches the task only as the context item it lands as, after its routing check and at its timing.
+  - **Tested:** a request naming a secret in a key is refused without writing it, and a call binding the refusal note or the applied note does not resolve and runs nothing.
+- **Notes:**
+  - N1: an `abort`'s `aborted` state is journalled before its `steer_applied` note, so a crash between them never leaves an applied abort on a task that did not end.
+  - N2: the refusal's target is bounded (a task id of at most 128 characters).
+  - N3: a refusal names the surface id the caller passed. As with Override (D-326), the runner has no service yet; once it does, the id comes from the connection.
+  - N4: an `amend_objective` or `redirect` does not change the Task's admitted `objective` field. The admitted objective stays as the record of what was admitted, and the change reaches the model as the steer's context item (D-357).
+- Reason: §7.1, §7.5, §7.7; D-357, D-360.

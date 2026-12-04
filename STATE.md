@@ -20,7 +20,9 @@
   - A call could reach a steer's content through a reference to it, before the steer was due and before its sensitivity was checked. A steer can now never be referenced; it reaches the task only when it lands.
   - A steer sent while the verifier was deciding the task's closure was accepted and never applied. It is now refused and recorded.
   - An Override's waiver now ends when a steer lands.
-- **Left, in order:** `make verify`; review round 3; the gate; then Increment 5.
+- `make verify` on e53262e: GREEN (unit 1767 in 89 files; containers 160 in 23 files).
+- **Review round 3** (e53262e): DO NOT MERGE. A refused steer's note quoted part of the request, and the task could read it, so text from a console that had read secret material could reach the task unchecked. Fixed (D-361): a refusal never quotes the request, and no note a steer leaves can be read by a call; a steer reaches the task only when it lands.
+- **Left, in order:** `make verify`; review round 4; the gate; then Increment 5.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
