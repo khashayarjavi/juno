@@ -153,6 +153,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:queue_skipped": { not_counted: "the decision queue's own record: a park seen and not enqueued: its task had already ended, its record was never admitted, or its admission records no TTL (D-316, D-318, D-319)" },
   "note:override_not_applied": { not_counted: "an Override journalled whose resume could not start after all: nothing was applied (D-338)" },
   "note:steer_applied": { not_counted: "a steer applied to its task at its timing (§7.2, §7.3, D-284)" },
+  "note:steer_dropped": { not_counted: "a steer not applied because applying it parked the task (§7.7, D-358, D-359)" },
   "note:steer_refused": { not_counted: "a steer refused: not from the console, an intent its integrity does not allow, a task that cannot receive it (§7.4, §7.8, D-277, D-296)" },
   "note:override_refused": { not_counted: "an Override refused: not from the console, not offered, a blank justification, or another risk statement (§8.2, §8.3, D-277, D-326)" },
   "note:policy_review": { not_counted: "the decision queue's own record: a policy-review artifact, 3 overrides of one check in 7 days (§8.4, D-282)" },

@@ -594,6 +594,8 @@ export class Runner {
       other_running: this.#active !== null && this.#active !== record ? this.#active : null,
       // A record that does not verify is refused for that (above); nothing more of it is read.
       blocked_before_next_call: run === undefined || trajectory === null ? null : this.#blockedBeforeNextCall(run),
+      // D-359: a steer due at the next turn boundary lands before the task's next call.
+      steer_pending: run !== undefined && (run.steers ?? []).some((pending) => this.#steerDue(run, pending)),
     });
     if (trajectory === null) return unverifiedPresentation(record, parkSeq, holder, hash);
     const entries = trajectory.map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
@@ -786,12 +788,15 @@ export class Runner {
     const refused = this.#refusedGrants(run, this.#clock());
     if (refused.length > 0) return { why: `the task's grants no longer authorize it (${refused.map((item) => `${item.grant}: ${item.reason}`).join("; ")}), so resuming parks it awaiting_grant before its next model turn (§6.3)`, remedy: "issue a grant, add it on resume, then present the park it parks on", remedy_kind: "grant" };
     if (!this.#routable(run)) return { why: "no provider the task's model policy permits can serve it now, so resuming parks it routing_unavailable before its next model turn (§6.3)", remedy: "nothing on this screen: present the park again once routing is available", remedy_kind: "none" };
-    const spent = this.#exhausted(run);
-    if (spent.length > 0) return { why: `the task's budget is spent (${spent.join(", ")}), so resuming parks it budget_exceeded before its next model turn (§3.1)`, remedy: "nothing: a task's budget is not raised; start a new task", remedy_kind: "none" };
     // D-356: a task whose verification baseline is not yet taken runs the verifier's baseline calls (the protected-path
     // listing, then the pin hashing) on resume, before any model turn. An Override changes nothing for them (D-347), so
     // a resume does as much, and none is offered.
     if (this.#baselinePending(run)) return { why: "the task's verification baseline is not yet taken, so resuming runs the verifier's baseline calls before any model turn, and an Override changes nothing for them (D-347, D-356)", remedy: "issue a grant that covers the verifier's calls, then resume", remedy_kind: "grant" };
+    // D-359: the steers due at the next turn boundary land before it, and one may park the task.
+    const steered = this.#pendingSteerPark(run);
+    if (steered !== null) return steered;
+    const spent = this.#exhausted(run);
+    if (spent.length > 0) return { why: `the task's budget is spent (${spent.join(", ")}), so resuming parks it budget_exceeded before its next model turn (§3.1)`, remedy: "nothing: a task's budget is not raised; start a new task", remedy_kind: "none" };
     return null;
   }
 
@@ -832,6 +837,9 @@ export class Runner {
     const run = this.#runs.get(request.target_task);
     if (run === undefined) return refuse(`this runner holds no task ${JSON.stringify(request.target_task)}`);
     if (ENDED_STATES.has(run.task.state)) return refuse(`task ${run.task.id} is ${run.task.state}; no steer reaches it`);
+    // D-359: a task parked on a park it is never resumed from (§8.3) would never receive a steer: none is accepted.
+    const parkedOn = run.task.state === "parked" ? this.#lastPark(run) : null;
+    if (parkedOn !== null && !parkedOn.overridable && parkedOn.remedy !== "grant") return refuse(`task ${run.task.id} is parked ${parkedOn.reason}, which it is never resumed from (§8.3); no steer reaches it`);
     // §7.8: a task that cannot receive a steer is offered no steer control, and a steer sent anyway is refused.
     if (run.task.steer_capability !== "full") return refuse(`task ${run.task.id} has steer_capability ${String(run.task.steer_capability)}; no steer reaches it (§7.8)`);
     const intent = request.payload.intent;
@@ -864,7 +872,7 @@ export class Runner {
   #applySteers(run: TaskRun): RunOutcome | null {
     const pending = run.steers ?? [];
     for (;;) {
-      const index = pending.findIndex(({ steer, seq }) => steer.timing === "next_turn" || (run.lastResultSeq ?? -1) > seq);
+      const index = pending.findIndex((candidate) => this.#steerDue(run, candidate));
       if (index === -1) return null;
       const [due] = pending.splice(index, 1);
       if (due === undefined) return null;
@@ -873,16 +881,42 @@ export class Runner {
     }
   }
 
-  #applySteer(run: TaskRun, steer: Steer, steerSeq: number): RunOutcome | null {
-    const provider = run.provider;
-    const floor = raiseSensitivityFloor(run.task.sensitivity_floor, steer.sensitivity);
+  /**
+   * Whether applying `steer` to the task, at sensitivity floor `floor`, parks it instead (§7.7, D-358): the one place
+   * that says so, for applying it and for the runner's screen (D-359).
+   */
+  #steerVerdict(run: TaskRun, steer: Steer, floor: Sensitivity): { readonly reason: "steer_routing_violation" | "steer_conflict"; readonly why: string } | null {
     // §7.7: evaluated against the task's model_policy before application, never applied and then discovered.
-    if (provider === null || !this.#routable(run, floor)) {
-      return this.#park(run, "steer_routing_violation", this.#runnerClass(run), { steer: steer.id, steer_seq: steerSeq, steer_sensitivity: steer.sensitivity, sensitivity_floor: run.task.sensitivity_floor, provider: provider?.profile.id ?? run.admission.provider.id });
-    }
+    if (!this.#routable(run, raiseSensitivityFloor(floor, steer.sensitivity))) return { reason: "steer_routing_violation", why: `the steer carries ${steer.sensitivity} material, which the task's provider may not hold (§7.7)` };
     // D-358: an objective change contradicts a task whose criterion was admitted: what "done" means was fixed then.
-    if ((steer.intent === "amend_objective" || steer.intent === "redirect") && run.admission.criterion !== null) {
-      return this.#park(run, "steer_conflict", this.#runnerClass(run), { steer: steer.id, steer_seq: steerSeq, intent: steer.intent, why: "the task's admitted criterion fixes what done means; the steer would change the objective under it" });
+    if ((steer.intent === "amend_objective" || steer.intent === "redirect") && run.admission.criterion !== null) return { reason: "steer_conflict", why: "the task's admitted criterion fixes what done means; the steer would change the objective under it" };
+    return null;
+  }
+
+  /** Whether a steer is due at the next turn boundary (§7.3, D-284). */
+  #steerDue(run: TaskRun, pending: { readonly steer: Steer; readonly seq: number }): boolean {
+    return pending.steer.timing === "next_turn" || (run.lastResultSeq ?? -1) > pending.seq;
+  }
+
+  /** D-359: whether the steers due at the next turn boundary would park the task before its next model turn, as `#applySteers` would apply them. */
+  #pendingSteerPark(run: TaskRun): { readonly why: string; readonly remedy: string; readonly remedy_kind: "grant" | "none" } | null {
+    let floor = run.task.sensitivity_floor;
+    for (const pending of run.steers ?? []) {
+      if (!this.#steerDue(run, pending)) continue;
+      const verdict = this.#steerVerdict(run, pending.steer, floor);
+      if (verdict !== null) return { why: `a pending steer (${pending.steer.intent}, entry ${String(pending.seq)}) would park the task ${verdict.reason} before its next model turn: ${verdict.why} (D-359)`, remedy: "nothing on this screen: the steer lands when the task resumes, and parks it", remedy_kind: "none" };
+      if (pending.steer.intent === "abort") return null;
+      floor = raiseSensitivityFloor(floor, pending.steer.sensitivity);
+    }
+    return null;
+  }
+
+  #applySteer(run: TaskRun, steer: Steer, steerSeq: number): RunOutcome | null {
+    const verdict = this.#steerVerdict(run, steer, run.task.sensitivity_floor);
+    if (verdict !== null) {
+      // D-359: the steer is dropped, and that is journalled, so a restart does not make it pending again.
+      this.#append(run.task.id, "note", this.#runnerClass(run), { type: "steer_dropped", steer: steer.id, steer_seq: steerSeq, reason: verdict.reason });
+      return this.#park(run, verdict.reason, this.#runnerClass(run), { steer: steer.id, steer_seq: steerSeq, intent: steer.intent, steer_sensitivity: steer.sensitivity, sensitivity_floor: run.task.sensitivity_floor, provider: run.provider?.profile.id ?? run.admission.provider.id, why: verdict.why });
     }
     this.#raiseFloor(run, steer.sensitivity, steerSeq);
     // D-357: the steer reaches the context as data, at most `derived` integrity (invariant 4).
@@ -1681,6 +1715,15 @@ export class Runner {
       }
       if (entry.kind === "capability_result") {
         run.executingActors.add(entry.actor);
+        // D-359: the safe checkpoint follows the last journalled result, after a restart as before it (D-284).
+        run.lastResultSeq = entry.seq;
+        continue;
+      }
+      if (entry.kind === "steer") {
+        // D-359: a steer received and not yet applied or dropped is pending again after a restart, never lost.
+        const { status: _status, ...received } = this.#payloadOf(entry.payload_ref) as Record<string, unknown>;
+        void _status;
+        (run.steers ??= []).push({ steer: SteerSchema.parse(received), seq: entry.seq });
         continue;
       }
       if (entry.kind !== "note" && entry.kind !== "park" && entry.kind !== "resume") continue;
@@ -1691,6 +1734,11 @@ export class Runner {
         state = "running";
         for (const grant of body.added_grants ?? []) if (!grants.includes(grant)) grants.push(grant);
         for (const grant of body.removed_grants ?? []) if (grants.includes(grant)) grants.splice(grants.indexOf(grant), 1);
+      } else if (body.type === "steer_applied" || body.type === "steer_dropped") {
+        // D-359: a steer's grant removal stands after a restart (§7.4 rule 2: never widened by one); it is no longer pending.
+        for (const grant of body.removed_grants ?? []) if (grants.includes(grant)) grants.splice(grants.indexOf(grant), 1);
+        const steerId = (this.#payloadOf(entry.payload_ref) as Record<string, unknown>)["steer"];
+        run.steers = (run.steers ?? []).filter((pending) => pending.steer.id !== steerId);
       } else if (body.type === "state" && body.to !== undefined) state = TaskStateSchema.parse(body.to);
       else if (body.type === "sensitivity_floor" && body.to !== undefined) floor = SensitivitySchema.parse(body.to);
       else if (body.type === "context" && body.item !== undefined && body.data_class !== undefined) run.context.push({ item: body.item, data_class: body.data_class, seq: entry.seq });

@@ -269,7 +269,8 @@ export class ConsoleService {
         const why = "this service's records are Claude Code and gateway sessions, whose steer_capability is none: no steer reaches them (§7.8)";
         let held = false;
         try {
-          held = readTrajectory(this.#layer.root, record).length > 0;
+          // A record of JUNO's own (its name starts with `juno.`) takes no note from a steer (D-299).
+          held = !record.startsWith("juno.") && readTrajectory(this.#layer.root, record).length > 0;
         } catch {
           held = false;
         }

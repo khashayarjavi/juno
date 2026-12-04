@@ -25,6 +25,8 @@ export type OverrideHolder =
        * is for that next call is then not offered: its waiver could never reach the call.
        */
       readonly blocked_before_next_call?: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
+      /** A steer lands before the task's next call (D-359): it changes the task first, so no check is waived for that call. */
+      readonly steer_pending?: boolean;
     }
   | { readonly applies: false; readonly why: string; readonly remedy: string };
 
@@ -36,7 +38,7 @@ export const NO_PARK = "no park at that entry";
 const REMEDY: Readonly<Record<(typeof NEVER_OVERRIDABLE)[number], { readonly text: string; readonly kind: RemedyKind }>> = {
   integrity_floor: { text: "start a new session (or task) that uses a typed capability with the value in a data field, or passes it as a bound reference (§8.3)", kind: "new_session" },
   adapter_quarantined: { text: "nothing on this screen: repair the adapter, or route the capability to a conforming provider, outside JUNO's decisions (§8.3)", kind: "none" },
-  steer_routing_violation: { text: "nothing on this screen: re-route the task to a provider that may hold this sensitivity, or withdraw the steer (§8.3)", kind: "none" },
+  steer_routing_violation: { text: "nothing in Slice 2: re-routing a task and withdrawing a steer (§7.7) are not built, so the task stays parked until its TTL ends it (§8.3, D-357)", kind: "none" },
 };
 
 function field(payload: unknown, name: string): unknown {
@@ -63,6 +65,8 @@ export type RunnerFacts = {
   readonly other_running: string | null;
   /** What would stop the task before its next model call once resumed (the runner's own checks, D-344), or null. */
   readonly blocked_before_next_call: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
+  /** A steer is pending and lands before the task's next call (D-359). */
+  readonly steer_pending: boolean;
 };
 
 export function runnerHolder(facts: RunnerFacts): OverrideHolder {
@@ -71,7 +75,7 @@ export function runnerHolder(facts: RunnerFacts): OverrideHolder {
   if (facts.ttl_expired) return { applies: false, why: "the task's TTL has expired, so it is never overridden (§6.4)", remedy: "nothing: the task fails on its next resume (§6.4)" };
   if (!facts.parked_here) return { applies: false, why: `task ${facts.record} is not parked on entry ${String(facts.park_seq)}`, remedy: "nothing on this screen: present the park it is parked on now" };
   if (facts.other_running !== null) return { applies: false, why: `task ${facts.other_running} is running; this runner runs one task at a time, so nothing would apply the Override now`, remedy: "nothing now: present the park again once that task stops" };
-  return { applies: true, blocked_before_next_call: facts.blocked_before_next_call };
+  return { applies: true, blocked_before_next_call: facts.blocked_before_next_call, steer_pending: facts.steer_pending };
 }
 
 /**
@@ -185,6 +189,11 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   // routing, its budget), no Override is offered, whatever it waives: it would only lead back to a park.
   const blocked = holder.blocked_before_next_call ?? null;
   if (blocked !== null) return no(blocked.why, blocked.remedy, blocked.remedy_kind);
+  // D-359: a steer waiting to land changes the task (its authority, its objective, its constraints) before its next
+  // call, so no Override waives a check for that call now: the steer lands first, and the park it reaches is decided then.
+  if ((reason === "scope_violation" || reason === "sensitivity_ceiling") && holder.steer_pending === true) {
+    return no("a steer is waiting to land before the task's next call and changes the task first, so no check is waived for that call now (D-359)", "nothing on this screen: resume the task; the steer lands, and the park it then reaches is decided", "none");
+  }
   return { offered: true };
 }
 

@@ -195,6 +195,19 @@ describe("Invariant 4, §7.6: a steer's payload is data, never instruction", () 
   // proves invariant 4, §7.6, D-357: a steer whose payload holds an instruction-shaped string reaches the next context
   // only as quoted data, at no more than derived integrity; the scripted model then tries to use it as a program, an
   // instruction field, and the call parks integrity_floor
+  // proves invariant 4, D-357: the real attack: the model binds the program, an instruction field, by reference to the
+  // steer's own entry; the call parks integrity_floor, the value recorded as bound at derived integrity, and nothing runs
+  it("parks integrity_floor for a call whose instruction field is bound to the steer's entry", async () => {
+    const holder: { seq?: number } = {};
+    const { runner } = h.runner([() => turn([shellRun([{ slot: "notes" }], { ref: `\${${String(holder.seq)}.payload.constraint}` })]), turn([])]);
+    admitted(runner);
+    holder.seq = runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "/usr/bin/cat" } }).seq;
+    expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "integrity_floor" });
+    const call = h.entries().filter((entry) => entry.kind === "capability_call").map(h.payload).at(-1);
+    expect(call?.["arguments"]).toEqual(expect.arrayContaining([expect.objectContaining({ argument: "program", class: "bound", integrity: "derived" })]));
+    expect(h.entries().filter((entry) => entry.kind === "capability_result")).toEqual([]);
+  });
+
   it("quotes the payload into the context, and a call using it as an instruction parks integrity_floor", async () => {
     // The steer lands before the first turn (next_turn); in that turn the model uses its payload as the program.
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "notes" }], "/usr/bin/rm")]), turn([])]);
@@ -228,3 +241,50 @@ describe("D-358: an objective change on a task with an admitted criterion parks 
     expect(notes("steer_applied")).toEqual([expect.objectContaining({ intent: "abort" })]);
   });
 });
+
+describe("D-359: steers survive a restart, and a pending steer is part of what the screen decides from", () => {
+  // proves §7.4 rule 2, §3.4.5, D-359: a grant a steer removed stays removed after the runner restarts (a restart never
+  // widens a task's authority); a steer accepted while the task was parked is still pending after a restart, and lands
+  // when it resumes
+  it("keeps a steer's removal and a pending steer across a restart", async () => {
+    // The provider fails on the first turn: the steer has landed, and the task parks routing_unavailable.
+    const failing = h.runner([() => Promise.reject(new Error("the provider is unavailable")), turn([]), turn([])]);
+    failing.runner.admit(request({ id: "task-2", grants: ["grant-1", "grant-2"], constants: NOTES }));
+    failing.runner.steer(surfaces, consoleId, { target_task: "task-2", payload: { intent: "narrow_authority", remove_grants: ["grant-2"] } });
+    expect(await failing.runner.run("task-2")).toMatchObject({ state: "parked", reason: "routing_unavailable" });
+    expect(failing.runner.task("task-2")?.grants).toEqual(["grant-1"]);
+    // While it is parked, another steer is accepted.
+    failing.runner.steer(surfaces, consoleId, { target_task: "task-2", payload: { intent: "add_constraint", constraint: "read only the notes" } });
+    failing.runner.close();
+    const restarted = h.runner([turn([]), turn([])]);
+    expect(await restarted.runner.resume("task-2")).toMatchObject({ state: "complete_unverified" });
+    expect(restarted.runner.task("task-2")?.grants).toEqual(["grant-1"]);
+    expect(notes("steer_applied", "task-2").map((n) => n["intent"])).toEqual(["narrow_authority", "add_constraint"]);
+    expect(JSON.stringify(restarted.provider.requests[0])).toContain("read only the notes");
+  });
+
+  // proves D-354, D-359: a task whose pending steer would park it before its next model turn (here: secret material its
+  // provider may not hold) is offered no Override, and one sent is refused with that reason
+  it("offers no Override while a pending steer would park the task before its next model turn", async () => {
+    const held = { ...PROFILE, conversation_state: "server_held" as const, turn_control: "client" as const };
+    const { runner } = h.runner([() => Promise.reject(new Error("the provider is unavailable")), turn([])], { profile: held });
+    admitted(runner);
+    expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "routing_unavailable" });
+    const secretConsole = surfaces.open("console", "operator", { journal_read: true }).id;
+    surfaces.read(secretConsole, { sensitivity: "secret", integrity: "operator" }, { record: "task-elsewhere", read: "test" });
+    runner.steer(surfaces, secretConsole, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "x" } });
+    const park = h.entries().filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
+    const shown = runner.presentPark("task-1", park);
+    expect(shown.override).toMatchObject({ offered: false, why: expect.stringContaining("D-359") });
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: park, risk_hash: "sha256:none", justification: "x" })).rejects.toThrow(/D-359/);
+  });
+
+  // proves §8.3, §7.8, D-359: a task parked where it is never resumed (integrity_floor) accepts no steer: it would never land
+  it("refuses a steer for a task parked where it is never resumed", async () => {
+    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }], "/usr/bin/cat")])]);
+    admitted(runner);
+    expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "integrity_floor" });
+    expect(() => runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "x" } })).toThrow(/never resumed/);
+  });
+});
+

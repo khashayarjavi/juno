@@ -4655,3 +4655,32 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **`steer_conflict` (§6.2: "applied steer contradicts the admitted criterion"):** an `amend_objective` or `redirect` for a task whose criterion was admitted parks `steer_conflict`, before anything of it is applied. The criterion fixed what done means, and the steer would change the objective under it. The steer is dropped. The park is overridable (§6.2): an Override resumes the task with nothing waived, as for every such park (D-354).
 - **Sensitivity:** an applied steer raises the task's `sensitivity_floor` to the steer's sensitivity (§7.7) after the routing check passes.
 - Reason: §7.2, §7.3, §7.7, §6.2; D-284, D-354.
+
+## D-359 — Steers survive a restart, and a pending steer is part of what the screen decides from (autopilot rulings, from review round 1 of PR #79; F3 closed through D-348's generator, as D-343 and D-349 say)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`, `packages/mediated/src/console-service.ts`, `packages/runner/test/steer.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **F1 (verified):** a restart undid a steer's grant removal (§7.4 rule 2, §3.4.5). `#load` now replays `steer_applied` (and `steer_dropped`) notes: a grant a steer removed stays removed.
+- **F2 (verified):** a steer accepted but not yet applied was lost at a restart, and the task could close over it (D-358, §7.8).
+  - `#load` now replays every `steer` entry not yet applied or dropped as pending, and the last journalled result as the safe checkpoint's start.
+  - A steer whose application parked the task is journalled `steer_dropped`, so it is not pending again.
+  - A steer sent to a parked task lands when the task resumes.
+- **F3 (verified), the class of D-344, D-354 and D-356, by a new route:** the screen offered Overrides for tasks whose pending steer would park them again before their next model turn.
+  - Whether a due steer parks the task (`#steerVerdict`: routing, §7.7; an objective change under a criterion, D-358) and whether it is due (`#steerDue`) are each decided in one place, used both to apply steers and by the runner's screen.
+  - `#blockedBeforeNextCall` now follows the runner's real order (grants and routing on resume, the verifier's baseline, the due steers, the budget) and includes `#pendingSteerPark`. No Override is offered while a due steer would park the task.
+  - Restrictive: while any steer is due at the next turn boundary, no Override that waives a check is offered. The steer changes the task (its authority, objective or constraints) before its next call, so the waiver could not be relied on to reach it; the steer lands first, and the park the task then reaches is decided.
+  - Building this in the generator found exactly that case: a pending `narrow_authority` removed the grant the waived call needed.
+  - The structural test asserts each of these is decided in its one place.
+- **The generator (D-348)** gains:
+  - pending steers of each kind (secret material, an objective change, a narrowing, an abort);
+  - a provider that holds the conversation;
+  - pending steers across a restart.
+
+  An `aborted` task counts as a closure for D-354's "reaches a model turn or a closure". A state that admission refuses because the provider may not hold the task's material has no park, and is skipped.
+- **F4:** the invariant 4 test now also builds the real attack: the model binds the program, an instruction field, by reference to the steer's own entry. The call parks `integrity_floor`, its value recorded `bound`/`derived`, and nothing runs. The literal case is kept.
+- **Notes:**
+  - N1: a task parked where it is never resumed accepts no steer; it would never land.
+  - N2: the console's steer refusal writes no note into a record of JUNO's own (`juno.`).
+  - N3: §7.1's `applied_at_seq` is the seq of the `steer_applied` note, also carried in the context item. It is not a field of the `steer` entry, which is written when the steer arrives.
+  - N4: `steer_routing_violation`'s remedy now says that re-routing and withdrawal are not built in Slice 2, so the task stays parked until its TTL (D-357).
+- Reason: §3.4.5, §7.4, §7.7, §7.8; D-066, D-342, D-343, D-344, D-348, D-349, D-354, D-356, D-357, D-358.
