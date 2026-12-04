@@ -370,3 +370,45 @@ describe("D-361: nothing of a steer reaches the task but its applied context ite
   });
 });
 
+describe("D-362: a restart finds the same checkpoints the running task had", () => {
+  // proves §3.4.5, D-066, D-358, D-362 (review round 4 of PR #79): a claim of done is a safe checkpoint, read from the
+  // journal itself; a checkpoint steer due at that claim, still pending when the task parked on another steer, is due
+  // again after a restart, exactly as without one: the narrowing lands before the model's next call, and the call made
+  // then runs under no grant (it parks awaiting_grant), with no result, restart or not
+  it("lands the same pending steer at the same point with and without a restart", async () => {
+    const outcomes: unknown[] = [];
+    for (const restart of [false, true]) {
+      h.cleanup();
+      h = await harness();
+      surfaces = new Surfaces(h.layer);
+      consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
+      const holder: { runner?: Runner } = {};
+      const first = h.runner([
+        () => {
+          holder.runner?.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "amend_objective", objective: "something else" } });
+          holder.runner?.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "narrow_authority", remove_grants: ["grant-1"] }, timing: "checkpoint" });
+          return turn([]);
+        },
+        turn([shellRun([{ slot: "notes" }])]),
+        turn([]),
+      ]);
+      holder.runner = first.runner;
+      const ok = first.runner.admit(request({ grants: ["grant-1"], constants: NOTES, criterion: OPERATOR_CRITERION, verification: "command_exit" }));
+      if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
+      expect(await first.runner.run("task-1")).toMatchObject({ state: "parked", reason: "steer_conflict" });
+      const parkedAt = h.entries().filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
+      let runner = first.runner;
+      if (restart) {
+        first.runner.close();
+        runner = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([])]).runner;
+      }
+      outcomes.push(await runner.resume("task-1"));
+      // No call of the model's ran after the park (the verifier's baseline calls ran before the first turn).
+      expect(h.entries().filter((entry) => entry.kind === "capability_result" && entry.seq > parkedAt), `restart: ${String(restart)}`).toEqual([]);
+      expect(notes("steer_applied").map((n) => n["intent"]), `restart: ${String(restart)}`).toEqual(["narrow_authority"]);
+    }
+    expect(outcomes[1]).toEqual(outcomes[0]);
+    expect(outcomes[0]).toMatchObject({ state: "parked", reason: "awaiting_grant" });
+  });
+});
+

@@ -22,7 +22,9 @@
   - An Override's waiver now ends when a steer lands.
 - `make verify` on e53262e: GREEN (unit 1767 in 89 files; containers 160 in 23 files).
 - **Review round 3** (e53262e): DO NOT MERGE. A refused steer's note quoted part of the request, and the task could read it, so text from a console that had read secret material could reach the task unchecked. Fixed (D-361): a refusal never quotes the request, and no note a steer leaves can be read by a call; a steer reaches the task only when it lands.
-- **Left, in order:** `make verify`; review round 4; the gate; then Increment 5.
+- `make verify` on 083ef4b: GREEN (unit 1768 in 89 files; containers 160 in 23 files).
+- **Review round 4** (083ef4b): DO NOT MERGE. After a restart, a steer that had become due when the model claimed done was treated as not yet due, so the task could take another turn under a grant the steer removes. Fixed (D-362): the claim of done is read back from the journal, and a test shows the same outcome with and without a restart.
+- **Left, in order:** `make verify`; review round 5 (this PR's last, D-307); the gate; then Increment 5.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
@@ -47,11 +49,11 @@
 - **Where you can act today.**
   - In real use, `juno console` reaches only `juno hook serve` (Claude Code). There every park is a Claude Code park: its call was already denied, and no Override is offered (D-306). `override` there is always refused and journalled.
   - JUNO's own loop has no service you run, so its Overrides are built and tested in its code (`Runner`), and reach no console until the runner becomes a service (D-326).
-- **What you can do about each park, and from where (§6.2).** In JUNO's own loop, no Override is ever offered while the task, once resumed, would stop again before its next model turn: its grants no longer authorize it, routing is unavailable, its budget is spent, or the verifier's first check is still pending (D-344, D-354, D-356). Every Override offered there is one whose task reaches a model turn or finishes.
+- **What you can do about each park, and from where (§6.2).** In JUNO's own loop, no Override is ever offered while the task, once resumed, would stop again before its next model turn: its grants no longer authorize it, routing is unavailable, the verifier's first check is still pending, a steer due to land would park it, or its budget is spent (D-344, D-354, D-356, D-359). While a steer is due, no Override that waives a check is offered. Every Override offered there is one whose task reaches a model turn or finishes.
 
 | Park reason | Claude Code or gateway (`juno hook serve`; console: `present`, `clear`) | JUNO's own loop (`Runner`; no console in real use yet) |
 |---|---|---|
-| `integrity_floor`, `adapter_quarantined`, `steer_routing_violation` | Call denied; never overridden (§8.3). Remedy: a typed capability or a bound value; repair the adapter; re-route or withdraw the steer | Never overridden; never resumed. Same remedies |
+| `integrity_floor`, `adapter_quarantined`, `steer_routing_violation` | Call denied; never overridden (§8.3). Remedy: a typed capability or a bound value; repair the adapter | Never overridden; never resumed. Same remedies; for `steer_routing_violation`, re-routing and withdrawing a steer are not built in Slice 2, so the task stays parked until its TTL ends it (D-357) |
 | Any park made by the verifier's own call (its listing or fingerprinting, at the start or the end, or the criterion's command) | Not applicable | No Override that waives a check (D-347): a grant covering the verifier's call, or a corrected criterion |
 | `scope_violation` caused by an untrusted value | Call denied. Remedy: a grant | No Override (§8.2 A2). Remedy: a grant covering it, added on resume |
 | `scope_violation` caused by your own value, every path resolved, made by the model's own call | Call denied. Remedy: a grant | Override: the task resumes, and its next call, if it is exactly the parked call, is judged once with the scope check waived for exactly the paths shown (each argument, the path it reaches, the grant and its scope); every other check still applies (D-326, D-338, D-339); or a grant on resume |

@@ -841,7 +841,7 @@ export class Runner {
     // D-277, D-296: the phone composes nothing; only the principal's console composes a steer.
     if (surface.kind !== "console") return refuse(`a ${surface.kind} surface composes no steer; only the principal's console does (D-277, D-296)`);
     const run = this.#runs.get(request.target_task);
-    if (run === undefined) return refuse(`this runner holds no task ${JSON.stringify(request.target_task)}`);
+    if (run === undefined) return refuse("this runner holds no task of that id");
     if (ENDED_STATES.has(run.task.state)) return refuse(`task ${run.task.id} is ${run.task.state}; no steer reaches it`);
     if (run.closing === true) return refuse(`task ${run.task.id} claimed done and the verifier is deciding its closure; no steer lands on it now (D-360)`);
     // D-359: a task parked on a park it is never resumed from (§8.3) would never receive a steer: none is accepted.
@@ -878,6 +878,9 @@ export class Runner {
   /** Applies, in the order they arrived, the steers due at this boundary (§7.2, §7.3, D-284); answers the outcome when one ended or parked the task. */
   #applySteers(run: TaskRun): RunOutcome | null {
     const pending = run.steers ?? [];
+    // D-362: when the task's provider cannot serve it at its own floor already, no steer is the cause: none is applied
+    // now, and the turn's routing check parks the task routing_unavailable (§6.2), its steers still pending.
+    if (!this.#routable(run)) return null;
     for (;;) {
       const index = pending.findIndex((candidate) => this.#steerDue(run, candidate));
       if (index === -1) return null;
@@ -1132,10 +1135,10 @@ export class Runner {
       // D-358: a task never closes over a steer it has not applied: a claim of done is a safe checkpoint, so every
       // pending steer lands first, and the model takes another turn.
       if (response.tool_calls.length === 0) {
-        if ((run.steers ?? []).length > 0) {
-          for (const pending of run.steers ?? []) if (pending.steer.timing === "checkpoint") run.lastResultSeq = Math.max(run.lastResultSeq ?? -1, turnSeq);
-          continue;
-        }
+        // D-362: a claim of done is a safe checkpoint, and it is the turn entry itself that says so, so a rebuilt task
+        // finds the same checkpoint in its journal (§3.4.5).
+        run.lastResultSeq = Math.max(run.lastResultSeq ?? -1, turnSeq);
+        if ((run.steers ?? []).length > 0) continue;
         return this.#complete(run, turnSeq);
       }
 
@@ -1733,12 +1736,16 @@ export class Runner {
       if (entry.kind === "turn") {
         run.turns += 1;
         run.executingActors.add(entry.actor);
+        // D-362: a turn that claimed done (no tool calls) is a safe checkpoint, as it was when the task ran.
+        const turnBody = this.#payloadOf(entry.payload_ref) as { response?: { tool_calls?: unknown } | null } | null;
+        const calls = turnBody?.response?.tool_calls;
+        if (Array.isArray(calls) && calls.length === 0) run.lastResultSeq = Math.max(run.lastResultSeq ?? -1, entry.seq);
         continue;
       }
       if (entry.kind === "capability_result") {
         run.executingActors.add(entry.actor);
         // D-359: the safe checkpoint follows the last journalled result, after a restart as before it (D-284).
-        run.lastResultSeq = entry.seq;
+        run.lastResultSeq = Math.max(run.lastResultSeq ?? -1, entry.seq);
         continue;
       }
       if (entry.kind === "steer") {

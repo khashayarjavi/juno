@@ -4720,3 +4720,24 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - N3: a refusal names the surface id the caller passed. As with Override (D-326), the runner has no service yet; once it does, the id comes from the connection.
   - N4: an `amend_objective` or `redirect` does not change the Task's admitted `objective` field. The admitted objective stays as the record of what was admitted, and the change reaches the model as the steer's context item (D-357).
 - Reason: §7.1, §7.5, §7.7; D-357, D-360.
+
+## D-362 — A claim of done is a checkpoint the journal itself records; a rebuilt task finds it (autopilot rulings, from review round 4 of PR #79; D-359's class)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts` (`#loop`, `#load`, `#applySteers`, `Runner.steer`), `packages/runner/test/steer.test.ts`, STATE.md
+- **The finding (verified), D-359's class (steer state across a restart), by a new route:**
+  - D-358 treats a claim of done as a safe checkpoint, but the running task marked it only in memory.
+  - After a restart, a checkpoint steer due at that claim, still pending because an earlier steer parked the task, was no longer due.
+  - The task could then take a turn, and make a call under a grant the steer removes, before the steer landed. That is against §3.4.5, D-066, D-358 and §7.4 rule 2.
+- **Now:** a turn with no tool calls (a claim of done) is a safe checkpoint, read from that turn entry. This holds both in the running task, where it is now recorded whenever the claim is made, and in `#load`, where it is rebuilt. A rebuilt task therefore finds exactly the checkpoints the running task had.
+- **Test:** the same scenario, with and without a restart, gives the same outcome:
+  - the narrowing lands before the model's next call;
+  - that call parks `awaiting_grant`;
+  - no call of the model's runs.
+
+  With the replay removed, the test fails.
+- **Notes:**
+  - N1: a refusal for a task the runner does not hold no longer names the requested id (D-361's wording).
+  - N2: when the task's provider cannot serve it at its own floor already, no steer is the cause. None is applied then, and the turn's routing check parks the task `routing_unavailable` (§6.2), its steers still pending. A steer parks `steer_routing_violation` only when it is the steer that would raise the floor past the provider.
+  - N3: STATE.md's park table no longer offers re-routing or withdrawal as remedies, and the list of what blocks an Override includes pending steers (D-359).
+- Reason: §3.4.5, §6.2, §7.4, §7.7; D-066, D-358, D-359, D-361.
