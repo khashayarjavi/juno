@@ -4741,3 +4741,19 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - N2: when the task's provider cannot serve it at its own floor already, no steer is the cause. None is applied then, and the turn's routing check parks the task `routing_unavailable` (§6.2), its steers still pending. A steer parks `steer_routing_violation` only when it is the steer that would raise the floor past the provider.
   - N3: STATE.md's park table no longer offers re-routing or withdrawal as remedies, and the list of what blocks an Override includes pending steers (D-359).
 - Reason: §3.4.5, §6.2, §7.4, §7.7; D-066, D-358, D-359, D-361.
+
+## D-363 — STOP: review round 5 of PR #79, the last allowed (D-307), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-04
+- Status: STOP; awaiting the operator
+- Applies to: PR #79 (Slice 2 Increment 4), head 178379e (`make verify: GREEN`; CI green, verify run 145359631577)
+- **The finding, verified in the code:**
+  - In `#loop`, a turn that overruns the budget parks `budget_exceeded` (`runner.ts` about line 1134) before D-362's line records a claim of done as the safe checkpoint (about line 1140).
+  - `#load` records every turn with no tool calls as a checkpoint, with no such exception.
+  - So, for a claim of done on a turn that overran the budget, the running and the rebuilt task disagree on the checkpoint. A pending checkpoint steer (an `abort`, or an objective change) lands after a restart and not without one, and the same task ends differently. That is against §3.4.5, D-358 and D-362's stated property.
+  - It fails closed: no call runs under authority a steer removed, because the budget stays spent either way.
+  - The reviewer reads it as D-362's mechanism (a checkpoint the running and the rebuilt task disagree on at a claim of done), on a branch D-362 missed.
+- **Why STOP:** D-307 allows up to 5 review rounds per PR, and round 5 ends DO NOT MERGE. PR #79 stays a draft.
+- **Proposed fix (not built):**
+  - Record the done-claim checkpoint before the budget-overrun check, so the running task and `#load` agree on every branch.
+  - Extend D-362's restart test to a turn that overruns the budget.
+  - Close the class structurally: a test that, for every way a turn can end, compares the checkpoint the running task records with the one `#load` rebuilds.
