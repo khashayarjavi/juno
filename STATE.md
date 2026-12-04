@@ -7,7 +7,9 @@
 - **Built, with tests** (`packages/runner/test/steer.test.ts`, `packages/mediated/test/console-service.test.ts`):
   - the Steer object and its five intents, with §7.3's timing defaults, overridable per steer (`packages/contracts/src/steer.ts`);
   - `Runner.steer`, the console's own-loop steer.
-- **Left, in order:** `make verify`; the PR; review rounds (up to 5); the gate; then Increment 5.
+- PR [khashayarjavi/juno#79](https://github.com/khashayarjavi/juno/pull/79) opened (draft).
+- `make verify` on a657889: RED. One test failed: the console's new steer refusal read a record through one of the journal layer's two raw reads, which only the read interface may use. Fixed: it now reads the record the way the rest of the console service does.
+- **Left, in order:** `make verify`; review rounds (up to 5); the gate; then Increment 5.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
@@ -55,7 +57,7 @@
 - **PR [khashayarjavi/juno#78](https://github.com/khashayarjavi/juno/pull/78) (Slice 2 Increment 3: the approval surface and Override): merged** as `6eb1669efeb53717f2c6625316cfa8a1394dc12a`, pinned to head `0016aa21c10ef470f65afbf244423068041eb81e`.
   - **Reviewer:** rounds 1 to 15 DO NOT MERGE, each fixed (D-329 to D-356, with your rulings D-334 to D-337, D-341 to D-343, D-347 to D-349 and D-353 to D-355); **round 16 MERGE** on 0016aa2, all six checks PASS.
   - **CI on 0016aa2:** workflow run 47369769315 (`verify`, `verify-rootless`, `verify-rootless-operator` green). **Locally:** `make verify: GREEN` on 0016aa2 (1,747 unit, 160 container).
-  - **CI on main for 6eb1669:** workflow run 47372990667: `verify-rootless`, `verify-rootless-operator` green; `verify` still running when last read.
+  - **CI on main for 6eb1669:** workflow run 47372990667: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
   - **Round 16's notes, not blocking:** this file's per-reason table lagged D-347, D-350 and D-354 (now corrected, above); the screen's "why" names the budget before the verifier's pending baseline, though resuming would meet the baseline first (no Override is offered either way).
   - **Your upgrade steps:** none needed.
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.

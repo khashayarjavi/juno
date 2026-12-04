@@ -6,6 +6,7 @@ import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
 import { type DecisionQueue, JournalRead, NO_PARK, type OverrideHolder, QueueError, SessionLayer, SurfaceError, Surfaces, acceptOverride } from "../../enforcement/src/index.js";
 import type { Surface } from "../../contracts/src/index.js";
+import { readTrajectory } from "../../journal/src/index.js";
 
 /**
  * This service holds no task an Override could resume: its records are Claude Code sessions (or, read from the journal,
@@ -266,7 +267,13 @@ export class ConsoleService {
         // steer sent anyway is refused, and the refusal journalled in the record it named, if the journal holds it.
         const record = request.steer.target_task;
         const why = "this service's records are Claude Code and gateway sessions, whose steer_capability is none: no steer reaches them (§7.8)";
-        if (this.#layer.verifiedRecord(record) !== null) this.#layer.append(record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "steer_refused", surface: surfaceId, why }, { actor: "juno.console" });
+        let held = false;
+        try {
+          held = readTrajectory(this.#layer.root, record).length > 0;
+        } catch {
+          held = false;
+        }
+        if (held) this.#layer.append(record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "steer_refused", surface: surfaceId, why }, { actor: "juno.console" });
         return { surface: this.#surfaces.get(surfaceId), error: `the steer is refused: ${why}` };
       }
       if ("review" in request) {
