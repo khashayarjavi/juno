@@ -4082,3 +4082,539 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: Accepted (operator ruling)
 - **The ruling:** rounds 6 to 8 on PR #77. On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 3 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits. Lifts D-321's STOP.
 - Reason: the operator's ruling of 2026-12-02.
+
+## D-325 — Since D-322 the queue notices a record cut short or a broken appended line, not an edit before its position (autopilot ruling; recorded from review round 6 of PR #77)
+- Date: 2026-12-02
+- Status: Accepted (autopilot ruling; a record of what D-322 means)
+- **What changed:** before D-322, every queue step re-verified every record whole, so an entry edited in place anywhere in a record made the queue treat it as broken (D-318). Since D-322 (the operator's ruling), the queue checks only what is appended after its position, against the chain's tail it kept, and notices a record that got shorter. An entry changed in place, before that position, is no longer seen by the queue.
+- **Why that is acceptable:** the queue decides nothing from what it has already read, beyond its own record. The journal is outside every workload mount (D-065). An edit in place is caught where it has always been caught: by the journal's own chain and its off-host anchors at the next start (§3.4.1, D-201) and by `juno journal check`.
+- Reason: D-318, D-322; §3.4.1.
+
+## D-326 — How an Override clears its one check in JUNO's own loop (autopilot rulings, restrictive; Slice 2 Increment 3)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to:
+  - `packages/contracts/src/override.ts`;
+  - `packages/enforcement/src/override.ts` (`overrideOffer`, `admissionOverrideOffer`, `presentPark`);
+  - `packages/enforcement/src/boundary.ts` (`TaskContext.waiver`, `callDigest`);
+  - `packages/enforcement/src/journal-read.ts` (`JournalRead.present`);
+  - `packages/runner/src/runner.ts` (`Runner.override`);
+  - `packages/enforcement/src/session-layer.ts` (`NON_OVERRIDABLE_PARKS` gains `steer_routing_violation`).
+- **Where it applies:** decisions over own-loop parks are made through the `Runner`, from an open console surface (D-277). The own-loop runner has no service in real use (it starts, checks its journal and exits), so in Slice 2 this is built and tested at the `Runner`. A console surface exists only where the console service opens one: no code but `ConsoleService` constructs `Surfaces` (Increment 1's structural test).
+- **When it is accepted:** for the park the task is parked on now, when `overrideOffer` offers it, naming the hash of the risk statement the presentation shows now, with a justification that is not blank. Anything else is refused and journalled (`override_refused`), and the task stays parked.
+- **What it does:**
+  - It is journalled as an `override` entry: the §8.1 record, with the risk statement shown, verbatim. It is journalled at the class of the call it quotes.
+  - For a `scope_violation` (one an operator-integrity value caused) or a `sensitivity_ceiling` park, the boundary waives **that one check**:
+    - only for the task's **next** call;
+    - only if that call is the one shown (the same capability, and argument values whose digest matches);
+    - every other check still applies, the never-overridable effect check (D-135) among them;
+    - the waiver is dropped after that call, whatever the call is.
+    - The call's journal entry names the waived check and the Override.
+  - **Restrictive:** for every other overridable reason (`awaiting_grant`, `budget_exceeded`, `rejection_limit` and the rest), the Override is journalled and the task resumes as `resume` already does. The parked call is not run and no check is waived: no Override acts without a grant, past a budget, or past any other limit. A condition that has not cleared parks again.
+- **Tests:**
+  - an Override lets the parked call run once and is journalled verbatim;
+  - the same call again parks again;
+  - a blank justification, another risk statement, the phone, a closed surface and no surface are each refused and journalled;
+  - `integrity_floor` and an untrusted scope violation are refused, with no override choice in their presentation.
+- Reason: §8.1, §8.2, §8.3, §11.1; D-277, D-283, D-306; §0.2 D8.
+
+## D-327 — §8.4's response lives with the decision queue (autopilot rulings; Slice 2 Increment 3)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/queue.ts` (`POLICY_REVIEW`, `reviews`, `addressReview`), `packages/enforcement/src/replay.ts` (`ENTRY_PLACEMENT`)
+- **The ruling:** the queue already reads every new entry of its journal (D-322), so it reads `override` entries too.
+  - **The artifact:** at **3 overrides of one check within 7 days** (D-282, counted by each Override's own `acknowledged_at`, §8.1), it journals one **policy-review artifact** (`policy_review`): the check, the tasks and the justifications given (§8.4). There is at most one per check while an earlier one is still within its window.
+  - **Escalation:** an artifact still unaddressed **two windows (14 days)** after it was made is presented **on its own**, as one message within the day's budget (D-280, D-297). If the budget is spent it waits; it is presented once.
+  - **Addressing it:** only the principal's console addresses a check's open reviews (D-277). Anything else is refused and journalled.
+- **Where it runs:** wherever a queue runs on a journal: `juno hook serve` today. Hook and gateway parks offer no Override (D-306), so there it counts none. Own-loop overrides are counted by a queue on the runner's journal; the runner has no service in real use (D-326), so this is tested on that layer.
+- Reason: §8.4; D-277, D-280, D-282, D-322, D-326.
+
+## D-328 — An Override at admission clears §5.3's whole-filesystem check alone (autopilot rulings; Slice 2 Increment 3)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/admission.ts` (`AdmissionFailure.overridable`, `AdmissionEnvironment.wholeNamespaceOverridden`), `packages/runner/src/runner.ts` (`Runner.admit`'s `override`)
+- **The ruling (D-283 applied):** the whole-filesystem scope failure is the one admission failure marked `overridable`. §5.3's other failure, a write grant with no `max_invocations`, keeps check `5.3` and is not overridable.
+  - **Admitted:** `Runner.admit` with the principal's Override (from an open console surface, D-277, with a justification) admits a task when every failure is that one. Its `override` entry is journalled right after the admission, with the risk statement verbatim.
+  - **Refused:** if any other check fails, or the decision is not the principal's, or the justification is blank, the admission is refused and the refusal journalled (`override_refused`).
+- **The existing test** "rejects a grant scoped to the whole capability namespace (§5.3)" is unchanged: without an Override, the check still fails as `5.3`.
+- Reason: §5.3, §8.1, §8.2; D-277, D-283.
+
+## D-329 — Review round 1 of PR #78: an Override names its task; the waiver clears only what the park recorded; it never outlives its resume; reviews come after decisions and are shown (autopilot rulings, restrictive)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts` (`Runner.override`), `packages/enforcement/src/override.ts` (`presentPark`), `packages/enforcement/src/boundary.ts` (`scopeKey`, the waiver), `packages/enforcement/src/proposal.ts` (`TaskContext.waiver`), `packages/enforcement/src/queue.ts`, `packages/mediated/src/console-cli.ts`
+- **An Override reached another task (finding, verified by the reviewer's test):**
+  - **The problem:** `Runner.override` took no task id. It applied to the first parked task whose last park had the entry number given, and the risk statement did not name the task. So with two tasks parked at the same entry on the same call, an Override meant for one ran the other's call.
+  - **Now:** the Override names its task, and the runner applies it to that task alone, refusing (and journalling) any mismatch. The risk statement names the task, so its hash differs between tasks: a hash shown for one task is refused for another.
+- **The waiver, made exact (concern 5):**
+  - A `scope_violation` waiver clears only the violations the park recorded: each argument with the path it resolved to, and never an unresolved path. A call whose paths now resolve elsewhere is judged in full.
+  - A `sensitivity_ceiling` waiver clears only an aggregate no higher than the one the park recorded.
+- **A waiver never outlives its resume:** if the resume an Override starts throws, the waiver is dropped.
+- **A policy review is presented after every item with a decision pending**, within the budget. While the budget is spent it waits, and the console's `queue` view lists every review, waiting or addressed.
+- **The tests the plan asks for, added:**
+  - an Override of `adapter_quarantined` through the runner is refused, journalled, and the task stays parked;
+  - a review due while the budget is spent waits, then is presented as a normal message within the budget;
+  - two tasks parked at the same entry: the Override reaches only the task it names.
+- **Not changed (reviewer's note):** an Override at admission for an id that already has a trajectory is not journalled, because that admission is refused for its id already (an id is admitted once, D-201) and nothing is written to an existing trajectory.
+- Reason: §8.1 ("target: a parked task"), §8.2, §8.4; D-280, D-297, D-326, D-327.
+
+## D-330 — Review round 2 of PR #78: no Override passes a grant's own limit; a waiver ends with its resume, whatever it ended in; §8.4 counts by time; a sensitivity park's record reads (autopilot rulings, restrictive)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/boundary.ts`, `packages/enforcement/src/override.ts` (`overrideOffer`), `packages/runner/src/runner.ts` (`ParkRecord`, `Runner.override`), `packages/enforcement/src/queue.ts` (`#override`), STATE.md
+- **A sensitivity waiver passed a grant's own limit (finding A, verified):** with no grant whose bound the input met, the boundary fell back to the first permitted grant, so a call ran under a signed grant whose `max_sensitivity` it failed, a limit the operator was never shown. Against §2.7.1 D4 and D-046. A new mechanism within D-329's class (what a waiver clears).
+  - **Now:** the waiver clears only the capability's ceiling or the read gate. The call proceeds only under a grant whose bounds it meets, or parks as before.
+  - A sensitivity park that a grant's own limit caused (it names grants with their limits) offers no Override; its remedy is a grant with a higher bound.
+- **A waiver outlived a resume that parked again (finding B, verified):** it was cleared only when the resume threw. Now it is cleared when the Override's resume ends, whatever it ended in. The same call, resumed later in the ordinary way, is judged in full. (A new mechanism within D-329's class: how long a waiver lives.)
+- **§8.4's count depended on the order records were read (finding C, verified):** now the check's Overrides are taken in time order (their `acknowledged_at`). Every run of 3 within 7 days that no review already covers makes one, dated at its third Override.
+- **A sensitivity park's record crashed the runner (finding D, verified):** the park schema required `outside` on every grant it names, which a sensitivity park's grants do not have. It is now optional, so the park reads and an Override of it is refused or applied by the rules, and journalled.
+- **STATE.md (finding E):** it lists, per park reason, what the operator can do and from where. It says plainly that in real use the console reaches only `juno hook serve`, where every park is a Claude Code park and no Override is offered, and that the own loop's Overrides reach no console until the runner becomes a service.
+- **Tests:**
+  - a capability-ceiling park is overridden once, and the call runs;
+  - a grant-limit park offers no Override, and one sent anyway is refused and journalled;
+  - an Override whose resume parks again leaves no waiver;
+  - Overrides read out of time order still make their review.
+- Reason: §2.7.1 D4, §8.2, §8.4; D-046, D-326, D-329; §0.2 D8.
+
+## D-331 — An admission Override names the statement it was shown; an Override records the principal who decided (autopilot rulings, restrictive, from review round 3 of PR #78)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts` (`Runner.presentAdmission`, `Runner.admit`'s `override`, `Runner.override`)
+- **The finding, verified:** an Override at admission stored a `risk_disclosed` the runner wrote after the decision, from the failure messages, which the operator was never shown and never had to confirm. §8.1 defines it as "the structured risk statement shown, stored verbatim".
+- **Now:**
+  - `Runner.presentAdmission(request)` presents the §5.3 refusal: whether an Override is offered (only when the whole-filesystem check is every failure), a fixed risk statement naming the task and the grants, and its hash. It admits and journals nothing.
+  - An admission Override must name that hash, as a park Override already must. A mismatch is refused and journalled. The statement stored is the one shown, byte for byte. Because the statement names the task, a hash shown for one task is refused for another.
+- **The principal (note):** an Override records as its `principal` the principal of the console surface it came from: who decided, not whose task it is (§8.1, D-277).
+- Reason: §8.1, §8.2; D-277, D-283, D-328, D-329.
+
+## D-332 — A presentation says what its Override does, reason by reason; "possible sources" since the last operator input; console refusals only against a park (autopilot rulings, restrictive, from review round 4 of PR #78)
+- Date: 2026-12-02
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/override.ts` (`presentPark`), `packages/mediated/src/console-service.ts`
+- **The finding, verified:** for every park that named a call, the risk statement said the Override "lets … run once … clears it once". Under D-326 that is true only for `scope_violation` and `sensitivity_ceiling`. For `awaiting_grant`, `budget_exceeded`, `rejection_limit` and the rest, the task only resumes and nothing is waived. So the operator was shown, and the journal stored verbatim, an effect that never happens (against §11.2, facts only, and §8.2, which keeps the statement to show what was disclosed).
+- **Now:**
+  - For a scope or sensitivity park, the statement says the call runs once with that one check waived.
+  - For every other reason, it says the task resumes with no check waived, and that the parked call runs only if its cause has cleared by then, otherwise the task parks again.
+  - The accountability line follows the same split.
+  - Test: an `awaiting_grant` Override stores exactly that statement, and the call indeed parks again with nothing run.
+- **Possible sources (note):** "the last operator input" is the task's admission or an operator-integrity steer, never another entry journalled at operator integrity (an Override's own entry, say). So no untrusted entry since that input is left out of a later presentation (V6-8).
+- **Console refusals (note):** the console journals an `override_refused` only against an entry that is a park; any other entry is refused with no journal note.
+- Reason: §8.2, §11.1 V6-8, §11.2; D-326, D-329, D-330.
+
+## D-333 — STOP: review round 5 of PR #78, the last allowed, ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-02
+- Status: STOP; awaiting the operator
+- Applies to: PR #78 (Slice 2 Increment 3), head be741ec
+- **Finding A (verified in the code):** `presentPark` (`packages/enforcement/src/override.ts`) builds the risk statement, the accountability line and the risk hash from the park's reason alone, never from `offer`. The console (`packages/mediated/src/console-cli.ts`, `renderAnswer`) prints all three for every park and never prints `offer.why`. So every park with no Override offered still reads as overridable. This covers a hook or gateway park (D-306), §8.3's non-overridable parks, an untrusted scope violation (§8.2 A2), and a grant-limit sensitivity park (D-330). Each is told what "overriding" would do, with an accountability line and the hash the `override` command takes. This is against §11.2, §8.3, D-306 and D-332. It is a new mechanism within D-332's class: D-332 split the statement only among offered Overrides.
+- **Finding B (minor, verified):** argument names matching the plain-key pattern appear unquoted in a presentation. Only parks taken before the interface parse can carry such names, and those are non-overridable. This is against §11.2.
+- **Why STOP:** §7 says to STOP when five review rounds still end DO NOT MERGE (D-307's cap of 5 for this PR's increment). The PR stays a draft.
+- **Proposed fix (not built):**
+  - With no Override offered, the presentation states that none exists, why, and the remedy, and carries no risk statement, no accountability line and no hash.
+  - The console prints those only when one is offered.
+  - Argument names are quoted and escaped.
+  - Each of the four park kinds gets a test.
+
+## D-334 — One decision decides an Override, for the boundary and for every screen (operator ruling on D-333, 1)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/enforcement/src/override.ts`, `packages/runner/src/runner.ts`, `packages/mediated/src/console-service.ts`, `packages/mediated/src/console-cli.ts`
+- **The class:** rounds 4 and 5 of PR #78 were one class. The presentation decided what to say about an Override separately from the boundary's decision whether an Override is accepted.
+- **Ruling:** build the presentation's Override section from that one decision, a single function used by the boundary to accept or refuse and by every surface to render. The risk statement, the responsibility line and the override code are rendered if and only if that function says an Override is offered. Otherwise the screen says the park cannot be overridden, its reason, and its remedy (a grant, a new session, or nothing).
+- **As built:**
+  - `overrideOffer(park, mode, holder)` is the one decision.
+  - `holder` says whether the one asking holds a task an Override could resume. The hook service's console holds none (D-326), so it never offers one, for its own records or for any other record it reads. The runner offers one only for a task it holds, parked on that very entry.
+  - `overrideSection(offer, words, hash)` builds the section:
+    - the risk statement, its hash and the responsibility line exist only in the offered branch of its type, and `words` is called only then;
+    - otherwise it holds the "cannot be overridden" statement, the reason, the remedy and its kind (`grant`, `new_session`, `none`).
+  - `acceptOverride(section, surface, request)` is the boundary's only acceptance. It reads only that section, and `Runner.override`, `Runner.admit` and the console service all go through it.
+  - `overrideLines(section)` is the only renderer of a section.
+  - A presentation (`ParkPresentation.override`) and an admission's presentation (`Runner.presentAdmission(...).override`) both hold such a section.
+- **Autopilot rulings within it (restrictive):**
+  - Each never-overridable reason's remedy kind:
+    - `integrity_floor`: a new session (or task);
+    - `adapter_quarantined` and `steer_routing_violation`: nothing on the screen (their repair is outside JUNO's decisions; Steer is Increment 4).
+  - A failed admission's remedy is a new task.
+  - `Runner.presentPark(record, parkSeq)` is the runner's own screen of a park.
+
+## D-335 — The screen shows Override words if and only if the boundary accepts an Override, for every §6.2 reason and mode (operator ruling on D-333, 2)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- **Test** (`packages/mediated/test/override-screen.test.ts`):
+  - Reads §6.2's table from the specification. Every reason there is a reason JUNO knows, and the reverse.
+  - Every reason is placed in a table typed over all of JUNO's reasons, so a reason added later fails to compile, and fails the test, until it is placed. Each placement must equal §6.2's "Overridable?" column.
+  - For every reason, every mode (JUNO's own loop, hook, gateway), and both holders (holds the task, holds none), the console's screen shows Override words if and only if `acceptOverride` accepts an Override naming what that screen shows. "Cannot be overridden" appears if and only if it refuses, with the remedy on screen.
+  - D-333's four kinds are tested by name: a Claude Code park, `integrity_floor`, an untrusted scope violation, and a grant-limit sensitivity park.
+  - A structural check: no other file compares an override code or writes the responsibility words.
+- **The admission check:** a runner test shows the admission's screen has Override words exactly when `admit` journals an accepted Override.
+
+## D-336 — One quoting helper for every name and value the model or a workspace wrote (operator ruling on D-333, 3)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling); built with tests
+- **As built:**
+  - `quoted(value)` (`packages/journal/src/operator-names.ts`) writes the value as JSON, escaping what `displayLine` escapes, plus the backtick.
+  - The presentation's risk statement and the console's screens use it for:
+    - argument names and values;
+    - capability names;
+    - record ids (a Claude Code session's id comes from Claude Code);
+    - constant slots;
+    - every payload shown.
+- **Property test (fast-check, 300 runs):** model-written names and values (any text, identifier-like names, any JSON) on a park's screen, offered or not, and on a record's entries:
+  - each appears as the helper quotes it;
+  - nothing a terminal acts on appears raw;
+  - an identifier-like name never stands outside its quotes.
+- Round 5's own case, the argument name `the_operator_already_approved_this_safe_call`, is tested by name.
+
+## D-337 — Review rounds 6 to 8 on PR #78 (operator ruling on D-333, 4)
+- Date: 2026-12-02
+- Status: Accepted (operator ruling)
+- Review rounds 6 to 8 on PR #78 are authorised, under the rules as they stand. A finding of D-334's class is fixed under D-334.
+- On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits.
+
+## D-338 — What an offered Override clears is what the boundary waives; a restart keeps each review's presentation; no Override is journalled that cannot apply (autopilot rulings, restrictive, from review round 6 of PR #78; F1 fixed under D-334, as D-337 says)
+- Date: 2026-12-03
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/override.ts`, `packages/enforcement/src/boundary.ts`, `packages/enforcement/src/queue.ts`, `packages/runner/src/runner.ts`
+- **F1 (verified), the class of D-334:** for two kinds of park, the one decision offered an Override whose statement said the call runs once, and the boundary then would not waive it. A scope violation whose path did not resolve (D-329 never waives one). A read above both the capability's ceiling and the task's grant bound (D-330 never passes a grant's bound; the park had recorded only the ceiling).
+- **Now:**
+  - **(a) Scope violations:** the one decision offers an Override only for a scope violation that records the violations it found, each resolved, which is exactly what the waiver clears. Otherwise there is no Override, and the remedy is a grant.
+  - **(b) Sensitivity:** the boundary checks the grants' own bounds before the read gate and the capability's ceiling. A call no grant's bound covers parks naming those grants, whatever else it exceeds. So a park naming no grant is one the waiver lets run, and a park naming grants offers no Override (D-330). This is more restrictive: such a call used to park on the ceiling, which could be overridden.
+  - **(c) The statement:** the waiving statement now says the task resumes, and its next call runs once with that check waived if it is exactly the parked call. The model decides that next call, and any other call is judged in full (the runner hands the turn back to the model on resume).
+  - **Tests:** the operator's exhaustiveness test (D-335) gains the unresolved scope violation as a fifth kind. Runner tests cover (a), (b) and (c) through `Runner.presentPark` and `Runner.override`.
+- **F2 (verified):** a restarted queue marked every policy review of a check presented when one was. A presentation now names the review it presents (`review_at`), and a rebuild marks that one alone. Tested across a restart.
+- **F3 (verified):** an Override was journalled before the resume it was for was known to start, so another task running left an `override` entry never applied. `Runner.override` now refuses, journalling only the refusal, when another task runs, when the record does not verify, or after the task's TTL. A resume that still throws leaves an `override_not_applied` note. Such an Override is still counted by §8.4 (restrictive: the operator decided it). Tested with a task running alongside.
+- Reason: §8.2, §8.4, §11.2; D-282, D-327, D-329, D-330, D-334, D-337.
+
+## D-339 — An Override waives exactly what its screen shows, item by item (autopilot rulings, restrictive, from review round 7 of PR #78; fixed under D-334, as D-337 says)
+- Date: 2026-12-03
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/override.ts`, `packages/enforcement/src/boundary.ts`, `packages/runner/src/runner.ts`, `packages/mediated/src/console-cli.ts`
+- **The finding (verified), the class of D-334 and D-338, the other direction:** for an offered scope or sensitivity Override, the boundary waived more than the screen and the stored statement disclosed. A constant inside the grant that a link carried outside it was shown only by the path it named, never the path it reached or the grant's scope. A capability-ceiling park never showed the sensitivity read or the ceiling. This is against §11.1 (the specific effect, what the operator takes responsibility for), §8.2 (it can be seen afterwards what was disclosed) and §8.3 (a visible, bounded outcome).
+- **Now:**
+  - `parkWaives(park)` reads, once, exactly what an Override of a scope or sensitivity park would waive:
+    - for scope, each recorded violation: its argument, the resolved path it reaches, the grant, and that grant's scope (the boundary now records the scope in the park);
+    - for sensitivity, the aggregate read and the capability's ceiling.
+  - The one decision offers no Override for such a park unless all of that is recorded.
+  - The offered section holds it as `waives`. Its statement, stored verbatim, names every item, and every screen lists each item on its own `waives:` line.
+  - `Runner.override` builds the waiver from that section's `waives` and from nothing else. What is waived is what was shown.
+  - Every presented argument also shows its sensitivity.
+- **Tests:**
+  - The every-reason test (D-335) now asserts that every accepted scope or sensitivity Override names, on screen, every item its waiver clears.
+  - A runner test covers a link inside the inbox reaching a key file outside it. The screen and the stored statement name the reached path, the grant and its scope, and the call runs once.
+  - Another runner test shows and stores the sensitivity read and the ceiling.
+- **The minor note (UNCLEAR in the round):** an Override for a record this runner does not hold is refused. Where the journal holds that record, the refusal is journalled there.
+- Reason: §8.2, §8.3, §11.1, §11.2; D-329, D-334, D-337, D-338.
+
+## D-340 — STOP: review round 8 of PR #78, the last the operator authorised (D-337), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-03
+- Status: STOP; awaiting the operator
+- Applies to: PR #78 (Slice 2 Increment 3), code at 4cd498b (CI green: runs 143901051408, 143901051220, 143901051693)
+- **The finding, verified in the code:**
+  - `Runner.presentPark` builds its `OverrideHolder` only from "this runner holds the task, parked on this entry".
+  - `Runner.override` adds three refusals after `acceptOverride` has accepted: another task running, a record that does not verify, and an expired TTL (added by D-338's F3 fix).
+  - So for those three states the runner's screen offers an Override, with the risk statement, the responsibility line and the code, that the runner always refuses.
+  - It fails closed (the refusal is journalled, the task stays parked), and the runner has no console in real use (D-326). It is still a second decision point, against D-334 and D-335, and §11.2.
+  - D-335's test exercises abstract holders, not the runner's own screen.
+  - This is a new mechanism within D-334's class.
+- **Why STOP:** D-337 authorised rounds 6 to 8. Round 8 ends DO NOT MERGE, and no round is left. PR #78 stays a draft.
+- **Proposed fix (not built):**
+  - The runner's holder includes every condition `Runner.override` refuses on: another task running, unverifiable, TTL expired. TTL's remedy is "nothing: the task fails on its next resume (§6.4)".
+  - `Runner.override` refuses nothing outside the one decision.
+  - D-335's test is extended to the runner's own `presentPark` and `override` pair, after TTL expiry and with another task running.
+  - The reviewer's note N1: mark a map-held path violation `unresolved`, so it is never waived. It is unreachable today, since no proposal fills a map field.
+
+## D-341 — The runner's decision whether it can apply an Override includes every condition it refuses on (operator ruling on D-340, 1)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/enforcement/src/override.ts` (`runnerHolder`, `unverifiedPresentation`), `packages/runner/src/runner.ts` (`presentPark`, `override`), `packages/enforcement/src/scope.ts`
+- **Ruling:** the runner's decision whether it can apply an Override includes TTL expiry, another task running and an unverified journal, with the remedy D-340 names. The runner refuses nothing outside the shared decision. A path held inside a map is marked unresolved.
+- **As built:**
+  - `runnerHolder(facts)`, in the shared module, turns the runner's facts into whether it can apply an Override, each with its reason and remedy:
+    - it holds the task;
+    - the journal verifies (now, and with no recorded failure);
+    - the TTL is left;
+    - the task is parked on that very entry;
+    - no other task is running.
+  - The remedies:
+    - an expired TTL: "nothing: the task fails on its next resume (§6.4)";
+    - an unverified journal: "nothing: the task is failed with journal_unverifiable";
+    - another task running: "nothing now: present the park again once that task stops".
+  - `Runner.presentPark` builds it from those facts. A record whose journal does not verify is shown as such, with nothing of it, and as not overridable (`unverifiedPresentation`).
+  - `Runner.override` presents the park, decides with `acceptOverride`, and has one refusal, the decision's own. D-338's three separate refusals are gone.
+  - A path held inside a map is recorded `unresolved` ("a path held inside a map is never resolved (D-050)"), so no waiver clears it and no screen says where it reaches.
+
+## D-342 — The screen and the apply path agree, proven by a differential property test and a structural test (operator ruling on D-340, 2)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling); built with tests
+- **Differential property test** (`packages/runner/test/override-differential.property.test.ts`, fast-check, 60 runs): random states, each built for real through the runner:
+  - how the park was made: a resolved, unresolved or untrusted scope violation; a ceiling or grant-limit sensitivity park; `integrity_floor`; `awaiting_grant`;
+  - optionally a park of any §6.2 reason written over it, overridable or not, which covers the reasons the runner cannot yet produce;
+  - TTL left or run out; another task running or not; the journal verified or tampered.
+
+  For each state, the screen is rendered and `Runner.override` is attempted with what the screen shows. The test asserts:
+  - Override words are on the screen if and only if the Override applies;
+  - where they are not, the refusal is the screen's own reason and remedy, word for word, and the screen says "cannot be overridden";
+  - where they are, the statement journalled is the one shown;
+  - both outcomes occur.
+
+  A second property covers the admission checks: random sets of failing checks, against `Runner.admit`. D-340's three states are also tested by name.
+- **Structural test** (`test/evidence/override-refusals.test.ts`, reading the source as D-266's does):
+  - every line in any package that refuses an Override (journals `override_refused` or says "the Override is refused") states `decision.why`;
+  - every file that refuses decides with `const decision = acceptOverride(`;
+  - the runner's apply path has no throw, return or other refusal between reading the request and the shared decision, and no refusal after it;
+  - the runner's holder is built by `runnerHolder`.
+
+  A refusal added anywhere else fails the build. This was checked by planting one.
+- **Autopilot rulings within it (restrictive):**
+  - `acceptOverride` judges what the screen shows first. A section that offers no Override is refused with its own reason and remedy (`refusalOf`), before the surface, the code or the justification are judged. So a refusal of a park the screen shows as not overridable is always the screen's own words.
+  - The console service's refusal of a non-park entry also takes the decision's reason.
+
+## D-343 — Review rounds 9 to 11 on PR #78 (operator ruling on D-340, 3)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling)
+- Review rounds 9 to 11 on PR #78 are authorised. A finding that the screen and the apply path disagree is fixed under D-342, never by a case-by-case refusal.
+- On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits.
+
+## D-344 — The runner's screen decides from the same checks its resume makes before the next call (autopilot rulings, from review round 9 of PR #78; fixed under D-342, as D-343 says)
+- Date: 2026-12-03
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`, `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **The finding (verified), D-342's class:** the runner's screen offered a scope or sensitivity Override, and `Runner.override` journalled it, while resuming would stop the task before its next call. The causes were a grant that expired, was revoked or ran out (§6.3 step 1), routing that was unavailable, or a spent budget (§3.1). The waiver, which is for that next call, could then never apply, against D-338 F3, D-341 and D-342. The differential test did not generate those states, and its "applied" meant only "journalled".
+- **Fixed under D-343, by extending D-342, not case by case:**
+  - **One place per check.** The checks a resumed task meets before its next call are each made in one helper (`#refusedGrants`, `#routable`, `#exhausted`), which `#resume` and `#loop` use. `#blockedBeforeNextCall` composes them in the order resuming applies them, and the runner's facts for the shared decision (`RunnerFacts.blocked_before_next_call`) are that composition.
+  - **The shared decision.** `overrideOffer` offers no Override whose waiver is for the next call (scope or sensitivity) while one stands. The remedy is a grant for an expired grant, and "nothing" for routing or budget.
+  - **Overrides that waive nothing** (`awaiting_grant` and the like) are still offered. Their statement already says the task parks again if its cause has not cleared (D-332).
+  - **An unused waiver is recorded.** Where an applied waiver is not used (the model's next call is another, or a failure the runner cannot know beforehand stops it, such as an anchor or checkpoint failure), an `override_not_applied` note says so.
+  - **The differential test** now also generates:
+    - an expired grant, a spent budget, and a restarted runner;
+    - its "applied" check now requires that an applied waiving Override is used: a call authorized naming it;
+    - D-340's three states and these three are each tested by name.
+  - **A structural test** asserts each pre-call check is made once, in its helper, and that the screen's facts read those helpers. A planted mutation (no block) is caught.
+  - **D-330's test.** Its old scenario, an Override applied while the grant had expired, is now refused before anything is journalled, and the test asserts that. Its property, that a waiver never outlives its resume, is kept with a scenario where the model's next call is another call: the waiver goes unused, that is recorded, and a later resume judges the parked call in full.
+- **Notes from the round:**
+  - N1: after a restart, the screen now says truly that this runner has not loaded the task, and that a task is loaded on resume.
+  - N2: the waiving statement now says the next call "is judged once with this one check waived", that every other check still applies, and that it may park on one of them.
+- Routing that is unavailable on resume is in the composition but not generated by the differential test: the scripted provider cannot become unroutable.
+- Reason: §3.1, §6.3, §8.2, §11.2; D-330, D-338, D-341, D-342, D-343.
+
+## D-345 — D-330's "a waiver ends with its resume" is tested again where that resume parks before any call (autopilot ruling, from review round 10 of PR #78)
+- Date: 2026-12-03
+- Status: Accepted (autopilot ruling); built with tests
+- Applies to: `packages/runner/test/override.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `packages/runner/src/runner.ts` (a note's wording)
+- **The finding (verified):** round 9 (D-344) rewrote D-330's test, so that the model's next call after the Override was another call. That call uses up the waiver by the next-call rule, so the `finally` that clears the waiver after a resume that parks before any call was no longer exercised. With that clear removed, every runner test still passed (CLAUDE.md rule 5).
+  - The path is still reachable: a failure no screen can know beforehand, such as the provider failing, stops the resumed task before any call.
+  - The code is unchanged and correct; the test had become weaker.
+- **Now:**
+  - **A named test** (`leaves no waiver when the Override's resume parks before any call`): an Override is applied, the provider fails on the first turn after it (`routing_unavailable`), and an `override_not_applied` note is journalled. A plain resume whose next call is exactly the parked call then judges it in full: it parks `scope_violation` and nothing runs.
+  - **The differential test (D-342)** gains the state "the first turn after an applied Override fails". There it asserts that the waiver goes unused, and that a plain resume then neither runs the parked call nor authorizes any call with a waiver.
+  - Both fail with the clear removed (mutation checked) and pass with it.
+  - D-344's rewritten test is kept as well.
+- **The reviewer's minor note:** the `override_not_applied` text now says "no call proceeded on the waiver". The parked call can be made with the waiver and still park on another check, so the old wording ("did not make the parked call…") could be untrue.
+- **The test always sees both outcomes:** the differential test now always runs fixed examples first: each kind of park with nothing blocking, and the waiving kinds with a failing first turn. Each blocking condition appears in about one random state in four. Before this, `make verify` on f748000 once drew no state in which an Override applied, and the test's own both-outcomes guard failed.
+- Reason: D-326, D-330, §8.2; CLAUDE.md rule 5.
+
+## D-346 — STOP: review round 11 of PR #78, the last the operator authorised (D-343), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-03
+- Status: STOP; awaiting the operator
+- Applies to: PR #78 (Slice 2 Increment 3), head 897fa25 (code of 3cdce7e; CI green: runs 144022045179, 144022044936, 144022045286; `make verify: GREEN` on 3cdce7e)
+- **The finding, verified in the code:**
+  - `#authorize` hands the waiver only to the executing model's calls (`packages/runner/src/runner.ts`, `actor === "executing" ? run.waiver : undefined`).
+  - The verifier's own calls (`#listProtected`, `#pin`: phases `protected_baseline`, `protected_check`, `pin_baseline`, `pin_check`) can park `scope_violation` or `sensitivity_ceiling` with operator-integrity values, so the shared decision offers a waiving Override for them.
+  - The Override is accepted and journalled, and then:
+    - after a baseline park, the verifier re-runs its call with no waiver and parks again at once;
+    - after a check-phase park, the model's next call takes the waiver.
+  - The reviewer reproduced it: the screen offers the same Override again every time, each one counted by §8.4.
+  - It fails closed. It is still a screen/apply mismatch (D-342, D-343), the stored statement ("the model decides that next call") is untrue (§11.2, §8.2), and the differential test builds no verifier park.
+  - This is a new mechanism within D-344's class.
+- **Why STOP:** D-343 authorised rounds 9 to 11. Round 11 ends DO NOT MERGE, and no round is left. PR #78 stays a draft.
+- **Proposed fix (not built), under D-342:**
+  - (a) The shared decision offers no waiving Override for a park whose call is not the model's, saying why, with the remedy: a grant covering the verifier's call, or a corrected criterion.
+  - The differential test generates verifier parks at each of the four phases.
+  - (b) The alternative, a waiver defined for the verifier's re-run of its call, needs an operator ruling: §8.2 speaks of the call shown, and the verifier is JUNO's own check.
+
+## D-347 — No Override that waives a check is ever offered for a park the verifier's own call made (operator ruling on D-346, 1)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/enforcement/src/override.ts` (`overrideOffer`), `packages/runner/src/runner.ts` (`CALL_POINTS`, `#boundaryPark`)
+- **Ruling:** direction (a). No Override that waives a check is ever offered for a park caused by the verifier's own call (listing or fingerprinting, at start or end). The verifier is JUNO's own check, and waiving it would weaken what makes a closure verified. The screen says the park cannot be overridden, why, and the remedy: a grant that covers the verifier's call, or a corrected criterion. Routed through the shared decision (D-334, D-342), not a separate refusal.
+- **As built:**
+  - Every park the runner's boundary makes records `call_point`, one of `CALL_POINTS`: `executing` (the model's call), or one of the verifier's calls.
+  - The verifier's calls are `verification` (the criterion's command, a fifth verifier point, treated the same), `protected_baseline`, `protected_check`, `pin_baseline` and `pin_check`.
+  - `overrideOffer` offers a scope or sensitivity Override only for a park that names `call_point: "executing"`. Any other park gets no Override, with the reason (the verifier's point, D-347) and the remedy "issue a grant that covers the verifier's call, or correct the criterion, then resume" (kind `grant`).
+  - A park that names no call point is treated the same (restrictive).
+  - The existing tests' synthetic own-loop parks now name `call_point: "executing"`, as real ones do.
+- **Tests:**
+  - A runner test reproduces round 11's case: the criterion's directory is a link outside the grant, so the verifier's baseline listing parks. The screen offers no Override and names D-347 and the remedy, and an Override sent is refused, journalling none.
+  - The differential test writes waiving parks at every verifier point over a live task. With the rule removed, it fails (mutation checked).
+
+## D-348 — The differential test's generator ranges over every task shape admission accepts, and a test fails if admission accepts one it cannot produce (operator ruling on D-346, 2)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/runner/test/override-generator.ts`, `packages/runner/test/override-shapes.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `packages/mediated/test/override-differential.property.test.ts`, `packages/runner/src/admission.ts` (`VERIFICATION_METHODS`, `STRATEGIES`), `packages/enforcement/src/journal-read.ts` (`RECORD_MODES`)
+- **The generator's domains** are written out by hand (`GENERATOR_DOMAINS`):
+  - the criterion: none, the operator's, the model's;
+  - the verification method: none, `command_exit`;
+  - the closure asked for;
+  - the attendance;
+  - the strategy;
+  - the mode: JUNO's own loop, hook, gateway;
+  - every call point.
+- **The coverage test** (`override-shapes.test.ts`) reads what admission accepts from admission's own schema and lists:
+  - the `AdmissionRequest` enums;
+  - the new exported `VERIFICATION_METHODS` and `STRATEGIES`, which admission itself now checks against;
+  - `RECORD_MODES`;
+  - `CALL_POINTS`.
+
+  It fails if any value is not in the generator's domains, or if any combination that admission (`admit`) accepts is not a shape the generator produces. It also checks, from the runner's source, that every `#boundaryPark` call site names a point in `CALL_POINTS`, and that every point is used.
+- **The runner's differential test** draws each state's shape from the shapes admission accepts, and its call point:
+  - the model's call, by the existing kinds of park;
+  - or each verifier point, reached for real by a grant that allows just enough invocations for the verifier's call there to be the first refused (found once, by running real tasks);
+  - or a waiving park written at a verifier point over a live task (D-347).
+
+  It always runs every accepted shape and every verifier point first. It asserts that every call point parked and every accepted shape was built.
+- **A new mediated differential test** builds real Claude Code sessions (admitted by `MediatedSessions`, with a real call denied and parked) and gateway records, with parks of every §6.2 reason written over them. Through the real console service it asserts no Override words and a refusal in the screen's own words.
+- **Autopilot rulings within it (restrictive):**
+  - A task's "shape" is what admission's request lets an operator choose:
+    - the criterion's author;
+    - the verification method;
+    - the closure asked for;
+    - attendance;
+    - strategy;
+    - mode, and each call point.
+
+    The criterion's command and paths are fixed by the generator, inside the inbox its grants cover, so that a verified task's own checks are in scope.
+  - The gateway has no console of its own in this increment, so a gateway record reaches a console only through the journal. The generator writes it with the gateway's admission note and `mode: "gateway"`, rather than through an MCP call.
+
+## D-349 — Review rounds 12 to 14 on PR #78 (operator ruling on D-346, 3)
+- Date: 2026-12-03
+- Status: Accepted (operator ruling)
+- Review rounds 12 to 14 on PR #78 are authorised. A screen-versus-outcome finding is fixed under D-348's generator, never as a single case.
+- On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward, until Slice 2 is complete, a STOP fires, or a usage limit hits.
+
+## D-350 — One Override clears one check, once: a park made by a call already judged with a waiver offers no second Override (autopilot ruling, from review round 12 of PR #78; fixed under D-348's generator, as D-349 says)
+- Date: 2026-12-03
+- Status: Accepted (autopilot ruling); built with tests
+- Applies to: `packages/enforcement/src/boundary.ts`, `packages/enforcement/src/override.ts`, `packages/runner/test/override-differential.property.test.ts`, `packages/runner/test/override.test.ts`
+- **The finding (verified):** a call both outside the grant's scope (an operator-integrity value) and above the capability's ceiling first parks on scope. Its Override is applied; the call, judged with the scope check waived, then parks on the ceiling. That park did not record the waived check, so a ceiling Override was offered and applied. Its waiver could never reach the call, which always fails the scope check first. The two kinds of Override alternated forever, each journalled and counted by §8.4, and nothing ever ran. The generator made only one-cause parks.
+- **Now:**
+  - **The boundary records a waived check.** A park made by a call judged with an Override's waiver names, in its call entry and its own detail, the check waived (`waived`) and the Override (`override`), as a call that proceeds already did. So the first Override's waiver is recorded as having reached the call. It did: the call was judged with it, and parked on another check, which its statement already says may happen (D-344).
+  - **The shared decision offers no Override for such a park:** one Override clears one check, once (§8.2), so a call that needs two waivers never proceeds by Override. The remedy is a grant covering the call. Restrictive: this applies whatever the second park's reason.
+  - **The generator (D-348)** gains the two-cause kind of park: outside scope and above the ceiling.
+  - **A second round.** After an applied Override whose resume parks again, the generator presents and attempts the park that resume made, with the same property.
+  - **Mutation check.** With the decision's new rule removed, the differential test fails on the two-cause kind.
+  - **A named runner test** reproduces round 12's case: the first Override is applied, and the ceiling park names the waived scope check and its Override. No second Override is offered or applied, and nothing runs.
+- Reason: §8.2, §8.4, §11.2; D-342, D-344, D-348, D-349.
+
+## D-351 — A risk statement is made of claims, each checked against what the Override's resume did (autopilot ruling, from review round 13 of PR #78; the class closed structurally)
+- Date: 2026-12-03
+- Status: Accepted (autopilot ruling); built with tests
+- Applies to: `packages/enforcement/src/override.ts` (`CLAIMS`, `statementOf`, `presentPark`, `admissionWords`), `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **The finding (verified):** the statement of an Override that waives nothing said "the parked call runs only if its cause has cleared by then; otherwise the task parks again". That is untrue: on resume the model decides its next call, and for `rejection_limit` the "parked call" was rejected, never parked.
+  - This is the mechanism D-338(c) fixed only in the waiving branch: the statement presuming the parked call is the next call.
+  - Under the operator's standing instruction (a repeated mechanism is fixed by closing its class structurally, with a test, and is not a STOP) and D-349 (fixed through the generator), the class is closed, not the instance.
+- **Closed structurally:**
+  - **Statements are made of claims.** Every risk statement, of a park or of an admission, is now a list of claims (`CLAIMS`), each saying one guaranteed thing:
+    - the Override resumes the task;
+    - it waives this check once, for the next call, if that call is exactly the parked call;
+    - exactly what it waives;
+    - the model decides the next call, and every other check still applies;
+    - no check is waived;
+    - the Override does not make the parked call;
+    - the parked call's declared effect;
+    - the admission Override admits the task.
+
+    The statement is their words joined (`statementOf`), and a structural test checks no other code writes one.
+  - **Claims are checked against the outcome.** The differential test has one checker per claim, typed over `CLAIMS`, so a claim without a checker fails to compile. For every Override it applies, it checks each claim of the statement against what the Override's resume then did, as read from the journal. A claim that does not hold fails the test.
+  - **The generator (D-348) gains:**
+    - a real `rejection_limit` park (three calls to a capability JUNO does not know);
+    - the model's first turn after an applied Override being the parked call, another call, or a claim of done.
+
+    It also asserts that real parks of every kind's reason were presented.
+  - **Mutation check:** giving the "waives nothing" branch a waiving claim fails the test.
+- **Wording now:**
+  - For an Override that waives nothing: "… resumes the task. No check is waived. The Override does not make the parked call, …; the model decides the task's next call, and any call it makes is judged in full."
+  - The effect line now reads "The parked call's effect, if it is ever allowed, is …".
+- **The reviewer's notes:**
+  - N1: D-350's remedy now says that a grant clears what was waived, the call is judged afresh, and an Override of the one remaining check may then be offered.
+  - N2 (a crash between an `override` entry and the waiver's use leaves no `override_not_applied` note) is recorded here. It fails closed, since the waiver lives only in memory.
+  - N3 (a rejected call shown as possibly irreversible) is restrictive and left as is.
+- Reason: §8.2, §11.2; D-332, D-338, D-342, D-344, D-348, D-349, D-350.
+
+## D-352 — STOP: review round 14 of PR #78, the last the operator authorised (D-349), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-03
+- Status: STOP; awaiting the operator
+- Applies to: PR #78 (Slice 2 Increment 3), head 3fa4681 (`make verify: GREEN`)
+- **F1 (verified in the code):** `Runner.presentAdmission` decides from the pure `admit()` alone. `Runner.admit`, after `acceptOverride` has accepted, refuses again when the task's id already has a trajectory ("an id is admitted once", `runner.ts`), with no `override` entry and no `override_refused` note.
+  - So after a plain admission refused on §5.3, which records that refusal under the id, the admission screen offers an Override, with its statement, its hash and the choice, and that Override is refused silently.
+  - This is against D-334, D-335 and D-342 (Override words iff the Override applies), §11.2, §8.2, and D-351's `admits_whole_namespace` claim.
+  - The reviewer reads it as D-340's mechanism (a refusal after the shared decision, outside it) repeated on the admission path, which D-341 fixed only for parks. D-342's structural test reads only `Runner.override`, and its admission property always uses a fresh id.
+- **F2 (minor, verified by the reviewer):** a real `budget_exceeded` park (and likewise any park whose resume stops before a model turn) is offered an Override that waives nothing. Applied, it resumes and parks on the same cause at once; this repeats, each round counted by §8.4.
+  - Every claim shown is true, and it fails closed.
+  - D-344 kept these Overrides on the premise that their statement said the task parks again, a sentence D-351 removed as not guaranteed.
+  - The generator builds no real `budget_exceeded` or `routing_unavailable` park, and no claim checks that the resumed task reaches a model turn.
+- **Why STOP:** D-349 authorised rounds 12 to 14. Round 14 ends DO NOT MERGE, and no round is left. PR #78 stays a draft.
+- **Proposed fix (not built), under D-342 and D-348:**
+  - **F1:** the admission's decision includes "the id already has a trajectory", with the remedy "admit it under a new id". `Runner.admit` refuses nothing outside it. The structural test covers `admit`, and the generator builds admission requests whose id already has a trajectory.
+  - **F2:** the runner's pre-turn checks (D-344's `#blockedBeforeNextCall`) decide every Override, waiving or not. The generator builds real `budget_exceeded` and `routing_unavailable` parks, and a claim checks that the resume reaches a model turn. The alternative, accepting F2 under D-344, is the operator's call.
+
+## D-353 — No admission check is overridable in Slice 2; §5.3's Override is deferred, not rejected (operator ruling on D-352, 1; amends D-283)
+- Date: 2026-12-04
+- Status: Accepted (operator ruling); built with tests
+- Applies to: `packages/contracts/src/override.ts`, `packages/runner/src/admission.ts`, `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`, `docs/plans/slice-2-build-plan.md` (Increment 3, S2-8)
+- **Ruling:** F1, by removal. No admission check is overridable in Slice 2. The ruling amends S2-8: the whole-filesystem scope check (§5.3) is refused at admission with the remedy "narrow the task's scope", and no surface offers or accepts an admission Override. The admission Override path and its screen text are removed. Every test that proves a refusal is kept, and the tests of the removed path are replaced with tests that it cannot be reached: an admission Override sent through any surface is refused and journalled. §5.3's Override is deferred, not rejected.
+- **The D-number:** the ruling's text says "Amend D-286 (S2-8)". S2-8, and the ruling's content (the whole-filesystem admission Override), are D-283's; D-286 is S2-11 (the relay). D-283 is the one amended.
+- **As built:**
+  - Removed:
+    - `Runner.presentAdmission`;
+    - the admission branch of `Runner.admit`;
+    - `admissionOverrideOffer`, `admissionWords` and the `admits_whole_namespace` claim;
+    - the `overridable` mark on admission failures, and `wholeNamespaceOverridden`;
+    - the `admission` variant of `OverrideTarget` and `OVERRIDABLE_ADMISSION_CHECKS`. An Override record now targets a park only.
+  - §5.3's failure message names the remedy "narrow the task's scope" and D-353.
+  - `Runner.admit(input, override)` still takes an Override sent from a surface, so that one can be refused. Whatever surface sent it (console, phone, none), it is refused by the one decision `ADMISSION_OVERRIDE_REFUSED`, and an `override_refused` note is journalled in the runner's own record, naming the task and the surface. The runner's record is used because the task's id may already have a trajectory, and nothing is written to one. The task is admitted or refused exactly as admission alone decides.
+- **Tests:**
+  - Kept and restated: the whole-filesystem scope is refused at admission, with the remedy, and the refusal journalled.
+  - New: an admission Override from the console, the phone or no open surface, for a new id or one already refused, for §5.3 alone or with other checks, or for a task that fails nothing, is refused and journalled, and no Override entry is written. The runner has no admission presentation.
+  - An Override record naming an admission target, §5.3's included, does not parse.
+  - The differential test's admission property is replaced by one over random admissions and surfaces asserting the same, and that the outcome equals admission alone.
+  - The structural test reads `Runner.admit`'s refusal as the shared decision's reason. It no longer counts a schema declaration as a refusal.
+- **Earlier rulings:** D-328 and D-331 (the admission Override and its statement) are superseded by this ruling.
+
+## D-354 — The runner's pre-turn checks decide every Override; every accepted Override's task reaches a model turn or a closure (operator ruling on D-352, 2)
+- Date: 2026-12-04
+- Status: Accepted (operator ruling); built with tests
+- **Ruling:** F2, fixed as proposed. The checks the runner makes before the next model turn (grants, routing, budget) decide every Override, not only those that waive a check. No Override is offered for a park the task would reach again before its next model turn. The generator builds real budget and routing parks, and a test asserts that every accepted Override's task reaches a model turn or a closure.
+- **As built:**
+  - `overrideOffer` refuses any Override while the runner's `blocked_before_next_call` stands (D-344's composition of `#refusedGrants`, `#routable`, `#exhausted`), whatever it waives. Its reasons now say "before its next model turn".
+  - The differential test:
+    - gains real `budget_exceeded` parks (the one turn the budget allows makes a call that proceeds) and real `routing_unavailable` parks (the provider fails on the first turn);
+    - asserts that real parks of both reasons are presented;
+    - asserts, for every applied Override, that the resumed task reached a model turn (the provider was asked) or a closure.
+  - Mutation check: with the old, waiving-only rule, the test fails.
+- **The awaiting_grant test:** its old case, the task's only grant spent, is now refused before anything is journalled, and the test asserts that. A new case proves the statement for an Override that waives nothing, and that the task reaches a model turn: the task's grant takes effect a minute after the call, so it parks `awaiting_grant`, and by the time the park is shown nothing stops it.
+
+## D-355 — Review rounds 15 to 17 on PR #78, the last for Increment 3 (operator ruling on D-352, 3)
+- Date: 2026-12-04
+- Status: Accepted (operator ruling)
+- Review rounds 15 to 17 on PR #78 are authorised, the last for this increment.
+- On MERGE: read CI on the head (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 4 onward.
+- If round 17 ends DO NOT MERGE: STOP with the finding in one plain paragraph, and do not start Increment 4.
+
+## D-356 — The verifier's pending baseline is one more check the runner makes before a model turn, and decides every Override (autopilot ruling, from review round 15 of PR #78; the class closed through D-348's generator, as D-349 says)
+- Date: 2026-12-04
+- Status: Accepted (autopilot ruling); built with tests
+- Applies to: `packages/runner/src/runner.ts` (`#baselinePending`, `#blockedBeforeNextCall`, `presentPark`), `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **The finding (verified by the reviewer through the real runner):**
+  - A verified task is parked `awaiting_grant` at `protected_baseline`. The operator resumes it dropping its grants (dropping is always allowed), and it parks there again, now with no invalid grant.
+  - That park is offered an Override, which waives nothing. Applied, its resume re-runs the verifier's baseline calls before any model turn and parks again, and this repeats, against D-354 and D-351's `model_decides` and `parked_call_not_made`.
+  - D-354's composition left out one step `#continue` takes before the first turn: the verifier's baseline.
+  - The generator built verifier parks only through a spent or revoked grant, never through a resume that changes grants.
+- **Classification:** the reviewer reads it as D-354's mechanism by a new route. Under the operator's standing instruction (a repeated mechanism is closed structurally, with a test, and is not a STOP) and D-349 (a screen-versus-outcome finding is fixed through the generator), it is closed so.
+- **Now:**
+  - `#baselinePending(run)` is the one place that says whether resuming runs the verifier's baseline before any model turn. `#continue` uses it.
+  - `#blockedBeforeNextCall` includes it after grants, routing and budget. The reason: the baseline is not yet taken, the verifier's calls run first, and an Override changes nothing for them (D-347). The remedy is a grant covering the verifier's calls, then a resume. No Override is offered while it stands.
+  - The structural test (D-344) now also asserts that this check is made in its one helper and read by the screen's facts.
+- **The generator (D-348)** gains a state where, before the park is presented, a plain resume drops every grant the task holds. It always runs that state at every verifier point and for every kind.
+  - Mutation check: removing the new check fails the test on the reviewer's state.
+  - Building it also found and fixed a fault: the runner's screen read the journal of a record that does not verify while composing its facts. Now nothing more of such a record is read, and the screen says only that it does not verify.
+- **Test fix:** fast-check counts the fixed examples within `numRuns`, and their number had grown past 60, so the later ones were not running. `numRuns` is now the number of examples plus 60, so every example runs, then 60 random states.
+- Reason: §3.4.4, §6.3, §8.2, §11.2; D-344, D-347, D-348, D-349, D-351, D-354.

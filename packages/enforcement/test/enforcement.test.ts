@@ -940,8 +940,9 @@ describe("D-050 and D-051: scope edge cases", () => {
     const call = (mounts: Record<string, string>): Parameters<typeof scopeViolations>[1] => ({ program: CAT, argv: [], cwd: "/work", mounts, labels: { a: "/etc" } });
     const known = (value: Parameters<typeof scopeViolations>[1]): CanonicalPaths => lexical(scopePaths(entry, value).map((path) => path.raw));
     expect(scopeViolations(entry, call({ data: "/work/data", etc: "/etc" }), scope, known(call({ data: "/work/data", etc: "/etc" })))).toEqual([
-      { argument: 'mounts["data"]', value: "/work/data", path: "/work/data" },
-      { argument: 'mounts["etc"]', value: "/etc", path: "/etc" },
+      // D-341: recorded as never resolved, so no waiver clears it and no screen says where it reaches.
+      { argument: 'mounts["data"]', value: "/work/data", path: "/work/data", unresolved: "a path held inside a map is never resolved (D-050)" },
+      { argument: 'mounts["etc"]', value: "/etc", path: "/etc", unresolved: "a path held inside a map is never resolved (D-050)" },
     ]);
     expect(scopeViolations(entry, call({}), scope, known(call({})))).toEqual([]);
   });

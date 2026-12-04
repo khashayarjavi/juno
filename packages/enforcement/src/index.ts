@@ -18,3 +18,4 @@ export * from "./session-layer.js";
 export * from "./anchoring.js";
 export * from "./journal-read.js";
 export * from "./queue.js";
+export * from "./override.js";

@@ -21,6 +21,8 @@ import {
   parseAtBoundary,
   pathWithin,
   raiseSensitivityFloor,
+  Override as OverrideRecord,
+  type Surface,
 } from "../../contracts/src/index.js";
 import {
   type Authorization,
@@ -57,7 +59,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -92,6 +94,14 @@ export const VERIFIER_ACTOR = "juno.verifier";
 /** The runner's own record of adapter quarantines, so they survive a restart (D-064). */
 export const REGISTRY_RECORD = `${RESERVED_ID_PREFIX}registry`;
 /** The runner's own record of grant charges and of tasks it failed because their journal does not verify (D-066). */
+/**
+ * Every point at which the runner makes a call through the boundary (D-347): the executing model's call, and the
+ * verifier's own calls, which check the task's closure: the criterion's command, and the protected-path listing and the
+ * pin hashing, each at the baseline and at the check. A park records the point its call was made at.
+ */
+export const CALL_POINTS = ["executing", "verification", "protected_baseline", "protected_check", "pin_baseline", "pin_check"] as const;
+export type CallPoint = (typeof CALL_POINTS)[number];
+
 export const RUNNER_RECORD = `${RESERVED_ID_PREFIX}runner`;
 
 /** Parks the boundary produces and the runner adds (§6.2). */
@@ -149,6 +159,8 @@ type Contextual = { readonly item: ContextItem; readonly data_class: DataClass; 
 
 type TaskRun = {
   task: Task;
+  /** D-326: the one check an Override clears for the next call only, when that call is the one the operator was shown. */
+  waiver?: TaskContext["waiver"] | undefined;
   readonly admission: AdmittedTask;
   /** `null` when a rebuilt task names a provider this runner does not serve; it cannot run until one does. */
   readonly provider: Provider | null;
@@ -190,7 +202,8 @@ const ParkRecord = z
     overridable: z.boolean().optional(),
     remedy: z.string().optional(),
     capability: z.string().optional(),
-    detail: z.object({ grants: z.array(z.object({ outside: z.array(z.object({ path: z.string(), unresolved: z.string().optional() })) })).optional() }).optional(),
+    // A scope park's grants name what is outside; a sensitivity park's name their limits (D-330): `outside` is optional.
+    detail: z.object({ grants: z.array(z.object({ outside: z.array(z.object({ path: z.string(), unresolved: z.string().optional() })).optional() })).optional() }).optional(),
   })
   .transform((park) => ({ ...park, reason: park.reason as ParkReason }));
 
@@ -242,6 +255,8 @@ const RunnerRecordEntry = z.discriminatedUnion("type", [
   z.object({ type: z.literal("grant_charge"), grant: z.string(), task: z.string(), call_seq: z.number() }),
   z.object({ type: z.literal("task_failed"), task: z.string(), reason: z.string() }),
   z.object({ type: z.literal("stale_lock_cleared"), reason: z.string(), holder: z.record(z.string(), z.unknown()) }),
+  // D-353: an admission Override, refused whatever surface sent it.
+  z.object({ type: z.literal("override_refused"), task: z.string(), surface: z.string(), why: z.string() }),
 ]);
 
 const PinFilesNote = z.object({ type: z.literal("pin_files"), files: z.array(z.string()), data_class: DataClassSchema });
@@ -402,10 +417,21 @@ export class Runner {
   }
 
   /** Admission (§5). Every outcome is journalled under the task's id; a rejected task can never be admitted again under it. */
-  admit(input: unknown): AdmissionResult {
+  /**
+   * Admits a task. `override` is an admission Override sent from a surface. No admission check is overridable in Slice 2
+   * (D-353, amending D-283; §5.3's Override is deferred, not rejected): whatever surface sent it, it is refused and the
+   * refusal journalled in the runner's own record, and the task is admitted or refused exactly as without it.
+   */
+  admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly risk_hash: string; readonly justification: string }): AdmissionResult {
     const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : null;
     const now = this.#clock();
-    let result = admit(input, { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now });
+    const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now };
+    const result = admit(input, env);
+    if (override !== undefined) {
+      // D-353: the one decision for an admission Override in Slice 2 is a refusal, journalled.
+      const decision = ADMISSION_OVERRIDE_REFUSED;
+      this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", task: id ?? "(no id)", surface: override.surfaceId, why: decision.why });
+    }
     if (id === null || id.startsWith(RESERVED_ID_PREFIX)) return result;
     let existing: boolean;
     try {
@@ -457,8 +483,7 @@ export class Runner {
       pinFiles: null,
       checkpoints: new Map(),
     });
-    result = { admitted: true, admission };
-    return result;
+    return { admitted: true, admission };
   }
 
   /** Starts an admitted task and runs its turn loop until it parks or ends; its head is anchored when it stops (§3.4.1). */
@@ -518,6 +543,113 @@ export class Runner {
     return outcome.reason === "journal_unverifiable" ? outcome : this.#anchoredOutcome(id, outcome);
   }
 
+  /**
+   * The operator's Override of the park a task is parked on (spec §8.1, §8.2; Slice 2 Increment 3; D-277, D-326). It is
+   * accepted only from an open console surface (the principal's, D-277), for the park the task is parked on now, when
+   * an Override is offered for it (§8.3, §8.2 A2), naming the hash of the risk statement the operator was shown, with a
+   * justification that is not blank. It is journalled as an `override` entry, with that risk statement verbatim. For a
+   * `scope_violation` or `sensitivity_ceiling` park, the check is then waived for the parked call alone, once (the task's
+   * next call, if it is that call); for any other overridable park the task resumes as `resume` does (D-326). Anything
+   * else is refused and journalled, and the task stays parked.
+   */
+  /**
+   * The presentation of the park at entry `parkSeq` of task `record`, as this runner shows it (§11.1, §11.2). Its
+   * Override section comes from the one decision (D-334): it offers an Override only where `override` would accept one,
+   * so only when this runner holds the task, parked on that very entry.
+   */
+  presentPark(record: string, parkSeq: number): ParkPresentation {
+    const hash = (text: string): string => contentAddress(new TextEncoder().encode(text));
+    let trajectory: readonly TrajectoryEntry[] | null;
+    try {
+      trajectory = readTrajectory(this.#layer.root, record);
+    } catch (error: unknown) {
+      if (!(error instanceof JournalIntegrityError)) throw error;
+      trajectory = null;
+    }
+    // D-341: the runner's facts, made into whether it can apply an Override by the one shared function.
+    const run = this.#runs.get(record);
+    const last = run === undefined || trajectory === null ? null : trajectory.findLast((entry) => entry.kind === "park") ?? null;
+    const holder = runnerHolder({
+      record,
+      park_seq: parkSeq,
+      held: run !== undefined,
+      verifies: trajectory !== null && !this.#unverifiable.has(record),
+      ttl_expired: run !== undefined && this.#ttlExpired(run),
+      parked_here: run !== undefined && run.task.state === "parked" && last?.seq === parkSeq,
+      other_running: this.#active !== null && this.#active !== record ? this.#active : null,
+      // A record that does not verify is refused for that (above); nothing more of it is read.
+      blocked_before_next_call: run === undefined || trajectory === null ? null : this.#blockedBeforeNextCall(run),
+    });
+    if (trajectory === null) return unverifiedPresentation(record, parkSeq, holder, hash);
+    const entries = trajectory.map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
+    return presentPark(record, entries, parkSeq, "own_loop", holder, (capability) => this.#registry.capability(capability)?.side_effect ?? null, hash);
+  }
+
+  async override(surfaces: Surfaces, surfaceId: string, request: { readonly record: string; readonly park_seq: number; readonly risk_hash: string; readonly justification: string }): Promise<RunOutcome> {
+    // D-341: the one refusal of the apply path. Its reason is the shared decision's own, the same words its screen shows;
+    // it is journalled in the record wherever the journal holds that record.
+    const refuse = (decision: { readonly why: string }): never => {
+      try {
+        if (!request.record.startsWith(RESERVED_ID_PREFIX) && readTrajectory(this.#layer.root, request.record).length > 0) {
+          this.#append(request.record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: request.park_seq, surface: surfaceId, why: decision.why });
+        }
+      } catch {
+        // A refusal that cannot be journalled is still a refusal.
+      }
+      throw new RunnerError(`the Override is refused: ${decision.why}`);
+    };
+    // D-329: the Override names its task, and is decided for that task alone, never matched to another by its entry.
+    // D-334, D-341: the screen the operator is shown, and the one decision its Override section was built from, decide.
+    const presentation = this.presentPark(request.record, request.park_seq);
+    const surface = surfaces.get(surfaceId);
+    const decision = acceptOverride(presentation.override, surface, request);
+    if (!decision.accepted) return refuse(decision);
+    const id = request.record;
+    const run = this.#runs.get(id) as TaskRun;
+    const override = OverrideRecord.parse({
+      id: `override-${contentAddress(new TextEncoder().encode(`${id}#${String(request.park_seq)}#${this.#clock().toISOString()}`)).slice(7, 39)}`,
+      target: { kind: "park", record: id, park_seq: request.park_seq },
+      overridden_check: presentation.reason,
+      // §8.1: the principal who decided, as the console surface names them (D-277, D-331).
+      principal: (surface as Surface).principal,
+      justification: decision.justification,
+      risk_disclosed: decision.risk_disclosed,
+      acknowledged_at: this.#clock().toISOString(),
+      surface: surfaceId,
+    });
+    // §8.2: the entry holds the risk statement shown, verbatim; it quotes the call's values, so it is journalled at their class.
+    const callClass = presentation.effect === null ? this.#runnerClass(run) : this.#entryClass(id, presentation.effect.call_seq);
+    this.#append(id, "override", callClass, { ...override });
+    // D-339: the waiver is built from what the section showed and the statement named, item by item, and from nothing else.
+    const shownWaives = presentation.override.offered ? presentation.override.waives : null;
+    if (presentation.effect !== null && shownWaives !== null) {
+      run.waiver = shownWaives.kind === "scope_violation"
+        ? { reason: "scope_violation", capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside: shownWaives.violations.map((v) => scopeKey(v.argument, v.path)) }
+        : { reason: "sensitivity_ceiling", capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside: [], aggregate: shownWaives.aggregate as "public" | "internal" | "confidential" | "secret" };
+    }
+    try {
+      const outcome = await this.resume(id);
+      // D-344: a waiver the resumed task did not use (its next call was another, or something the runner cannot know
+      // beforehand stopped it first) leaves a record that the Override was not applied.
+      if (shownWaives !== null && !this.#waiverUsed(id, override.id)) {
+        this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_not_applied", override: override.id, why: `no call proceeded on the waiver; the task is now ${outcome.state}${outcome.reason === undefined ? "" : ` (${String(outcome.reason)})`}` });
+      }
+      return outcome;
+    } catch (error: unknown) {
+      // D-338: a resume that could not start after all leaves a record that the Override was not applied.
+      try {
+        this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_not_applied", override: override.id, why: error instanceof Error ? error.message : String(error) });
+      } catch {
+        // The throw below still reports it.
+      }
+      throw error;
+    } finally {
+      // D-329, D-330: a waiver never outlives the resume it was made for, whatever that resume ended in (a call, a new
+      // park before any call, or a throw).
+      run.waiver = undefined;
+    }
+  }
+
   async #resume(id: string, options: { readonly grants?: readonly string[]; readonly remove_grants?: readonly string[] }): Promise<RunOutcome> {
     if (this.#active !== null) throw new RunnerError(`task ${this.#active} is running; this runner runs one task at a time`);
     const failure = this.#unverifiable.get(id);
@@ -571,9 +703,9 @@ export class Runner {
     run.task = TaskSchema.parse({ ...run.task, grants });
 
     const now = this.#clock();
-    const refused = this.#grants.validity(run.task, now);
+    const refused = this.#refusedGrants(run, now);
     const provider = run.provider;
-    const routing = provider !== null && routable(run.task.model_policy, run.task.sensitivity_floor, provider.profile);
+    const routing = this.#routable(run);
     const status = run.task.grants.map((grantId) => ({
       grant: grantId,
       refused: refused.find((item) => item.grant === grantId)?.reason ?? null,
@@ -608,6 +740,50 @@ export class Runner {
     return this.#continue(run);
   }
 
+  /** Whether a call of task `id` was authorized with the waiver of Override `overrideId` (D-344). */
+  #waiverUsed(id: string, overrideId: string): boolean {
+    return readTrajectory(this.#layer.root, id).some((entry) => entry.kind === "capability_call" && (this.#payloadOf(entry.payload_ref) as { verdict?: { override?: unknown } } | null)?.verdict?.override === overrideId);
+  }
+
+  /**
+   * The checks a resumed task meets before its next model call, each in the one place `#resume` and `#loop` make it
+   * (§6.3 steps 1 and 2, §3.1), so that what the runner's screen says of an Override (D-343) is what resuming does.
+   */
+  #refusedGrants(run: TaskRun, now: Date): ReturnType<GrantStore["validity"]> {
+    return this.#grants.validity(run.task, now);
+  }
+
+  #routable(run: TaskRun): boolean {
+    const provider = run.provider;
+    return provider !== null && routable(run.task.model_policy, run.task.sensitivity_floor, provider.profile);
+  }
+
+  #exhausted(run: TaskRun): readonly BudgetAxis[] {
+    return run.session.exhausted();
+  }
+
+  /**
+   * What would stop a resumed task before its next model turn, in the order `#resume` then `#loop` apply them, or null
+   * (D-344, D-354): the runner's screen offers no Override at all while one stands.
+   */
+  #blockedBeforeNextCall(run: TaskRun): { readonly why: string; readonly remedy: string; readonly remedy_kind: "grant" | "none" } | null {
+    const refused = this.#refusedGrants(run, this.#clock());
+    if (refused.length > 0) return { why: `the task's grants no longer authorize it (${refused.map((item) => `${item.grant}: ${item.reason}`).join("; ")}), so resuming parks it awaiting_grant before its next model turn (§6.3)`, remedy: "issue a grant, add it on resume, then present the park it parks on", remedy_kind: "grant" };
+    if (!this.#routable(run)) return { why: "no provider the task's model policy permits can serve it now, so resuming parks it routing_unavailable before its next model turn (§6.3)", remedy: "nothing on this screen: present the park again once routing is available", remedy_kind: "none" };
+    const spent = this.#exhausted(run);
+    if (spent.length > 0) return { why: `the task's budget is spent (${spent.join(", ")}), so resuming parks it budget_exceeded before its next model turn (§3.1)`, remedy: "nothing: a task's budget is not raised; start a new task", remedy_kind: "none" };
+    // D-356: a task whose verification baseline is not yet taken runs the verifier's baseline calls (the protected-path
+    // listing, then the pin hashing) on resume, before any model turn. An Override changes nothing for them (D-347), so
+    // a resume does as much, and none is offered.
+    if (this.#baselinePending(run)) return { why: "the task's verification baseline is not yet taken, so resuming runs the verifier's baseline calls before any model turn, and an Override changes nothing for them (D-347, D-356)", remedy: "issue a grant that covers the verifier's calls, then resume", remedy_kind: "grant" };
+    return null;
+  }
+
+  /** Whether resuming the task runs the verifier's baseline before any model turn (§3.4.4 B2, D-112): one place, for `#continue` and the screen. */
+  #baselinePending(run: TaskRun): boolean {
+    return run.task.closure_mode === "verified" && run.admission.criterion !== null && this.#baselinePins(run) === null;
+  }
+
   async #continue(run: TaskRun): Promise<RunOutcome> {
     if (this.#active !== null && this.#active !== run.task.id) throw new RunnerError(`task ${this.#active} is running; this runner runs one task at a time`);
     this.#active = run.task.id;
@@ -621,7 +797,7 @@ export class Runner {
       }
       // §3.4.4 B2 / §5.1 (D-112): before the first turn of a task the verifier will check, pin its verification scope.
       // A task whose pinning parked has no pins yet, so they are taken when the task runs again (D-067).
-      if (run.task.closure_mode === "verified" && run.admission.criterion !== null && this.#baselinePins(run) === null) {
+      if (this.#baselinePending(run)) {
         const baseline = await this.#pin(run, "baseline");
         if (!baseline.ok) return baseline.outcome;
         // Pins that were not taken protect nothing: the task fails before any turn (D-067, D-112).
@@ -713,10 +889,10 @@ export class Runner {
       if (this.#ttlExpired(run)) return this.#fail(run, "ttl_expired");
       // §3.4.1 (D-122): at most one interval passes between anchors; a running task whose head cannot be anchored stops.
       if (this.#anchorDue(run.task.id) && !(await this.#anchorRecords(run.task.id))) return this.#fail(run, "anchor_unavailable");
-      const before = run.session.exhausted();
+      const before = this.#exhausted(run);
       if (before.length > 0) return this.#budgetPark(run, before);
       const provider = run.provider;
-      if (provider === null || !routable(run.task.model_policy, run.task.sensitivity_floor, provider.profile)) {
+      if (provider === null || !this.#routable(run)) {
         return this.#park(run, "routing_unavailable", this.#runnerClass(run), { provider: run.admission.provider.id, sensitivity_floor: run.task.sensitivity_floor });
       }
 
@@ -783,7 +959,7 @@ export class Runner {
         if (clock.length > 0) return this.#budgetPark(run, clock, { turn_seq: turnSeq, not_acted_on: [call.id, ...rest] });
 
         const verdict = await this.#authorize(run, toProposal(call), turnClass.sensitivity, "executing");
-        if (verdict.outcome === "park") return this.#boundaryPark(run, verdict, call.capability, { tool_call: call.id, not_acted_on: rest });
+        if (verdict.outcome === "park") return this.#boundaryPark(run, verdict, call.capability, "executing", { tool_call: call.id, not_acted_on: rest });
         if (verdict.outcome === "reject") {
           // The rejection's text can name an instruction field's allowed values (for example a registry message listing
           // the program enum); the model is shown it with those values hidden (D-075). The journal keeps the full detail.
@@ -830,7 +1006,7 @@ export class Runner {
 
     const verdict = await this.#authorize(run, { capability: criterion.command.capability, arguments: args }, run.task.sensitivity_floor, "verifier");
     if (verdict.outcome === "park") {
-      return this.#boundaryPark(run, verdict, criterion.command.capability, { phase: "verification" });
+      return this.#boundaryPark(run, verdict, criterion.command.capability, "verification", { phase: "verification" });
     }
     let result: "pass" | "fail" | "inconclusive" = "inconclusive";
     let resultSeq: number | null = null;
@@ -903,7 +1079,7 @@ export class Runner {
     }
     const verdict = await this.#authorize(run, { capability: PROTECTED_LISTING.capability, arguments: args }, run.task.sensitivity_floor, "verifier");
     if (verdict.outcome === "park") {
-      return { ok: false, outcome: this.#boundaryPark(run, verdict, PROTECTED_LISTING.capability, { phase: ["protected", phase].join("_") }) };
+      return { ok: false, outcome: this.#boundaryPark(run, verdict, PROTECTED_LISTING.capability, `protected_${phase}`, { phase: `protected_${phase}` }) };
     }
     if (verdict.outcome === "reject") return { ok: false, outcome: this.#fail(run, "protected_listing_rejected") };
     const performed = await this.#perform(run, verdict.authorization);
@@ -947,7 +1123,7 @@ export class Runner {
       const args = { program: { class: "constant", slot: "criterion.pin.program" }, argv, cwd: { class: "constant", slot: "criterion.pin.cwd" } };
       const verdict = await this.#authorize(run, { capability: PROTECTED_LISTING.capability, arguments: args }, run.task.sensitivity_floor, "verifier");
       if (verdict.outcome === "park") {
-        return { ok: false, outcome: this.#boundaryPark(run, verdict, PROTECTED_LISTING.capability, { phase: ["pin", phase].join("_") }) };
+        return { ok: false, outcome: this.#boundaryPark(run, verdict, PROTECTED_LISTING.capability, `pin_${phase}`, { phase: `pin_${phase}` }) };
       }
       if (verdict.outcome === "reject") return this.#pinsFailed(run, phase, `the hashing call was rejected: ${verdict.detail.reason}`);
       const performed = await this.#perform(run, verdict.authorization);
@@ -1007,7 +1183,10 @@ export class Runner {
     const base: TaskContext = { task: run.task, constants, synthesis: { sensitivity }, reversible: [...run.checkpoints.keys()] };
     // §2.7.1 C4 (D-113): the paths the call names are resolved where the effect will run, then the boundary judges them.
     const canonical = await this.#resolver.resolve(this.#boundary.pathsToResolve(base, proposal));
-    const context: TaskContext = { ...base, canonical };
+    // D-326: an Override's waiver goes with the next call only, and is dropped after it, whatever that call was.
+    const waiver = actor === "executing" ? run.waiver : undefined;
+    if (actor === "executing") run.waiver = undefined;
+    const context: TaskContext = { ...base, canonical, ...(waiver === undefined ? {} : { waiver }) };
     const verdict = this.#boundary.authorize(context, proposal);
     this.#recordQuarantines();
     return verdict;
@@ -1078,13 +1257,14 @@ export class Runner {
    * never by a plain resume, on every one of these paths (D-109). The park names the capability, so a resume can check
    * a grant covers the parked paths, and the source of each value that caused it (§11.1).
    */
-  #boundaryPark(run: TaskRun, verdict: Extract<Verdict, { outcome: "park" }>, capability: string, extra: Record<string, unknown>): RunOutcome {
+  #boundaryPark(run: TaskRun, verdict: Extract<Verdict, { outcome: "park" }>, capability: string, point: CallPoint, extra: Record<string, unknown>): RunOutcome {
     const grantOnly = verdict.detail.reason === "scope_violation" && verdict.detail.untrusted.length > 0;
     return this.#park(
       run,
       verdict.detail.reason,
       this.#entryClass(run.task.id, verdict.call_seq),
-      { call_seq: verdict.call_seq, capability, ...extra, detail: verdict.detail, sources: this.#parkSources(run, verdict.call_seq, verdict.detail) },
+      // D-347: the park names the point its call was made at: the model's own call, or one of the verifier's.
+      { call_seq: verdict.call_seq, capability, call_point: point, ...extra, detail: verdict.detail, sources: this.#parkSources(run, verdict.call_seq, verdict.detail) },
       grantOnly ? "grant" : null,
     );
   }
@@ -1231,7 +1411,7 @@ export class Runner {
       capability: payload.capability ?? null,
       outside: [
         ...new Map(
-          (payload.detail?.grants ?? []).flatMap((item) => item.outside.map((violation) => [violation.path, { path: violation.path, unresolved: violation.unresolved !== undefined }] as const)),
+          (payload.detail?.grants ?? []).flatMap((item) => (item.outside ?? []).map((violation) => [violation.path, { path: violation.path, unresolved: violation.unresolved !== undefined }] as const)),
         ).values(),
       ],
     };

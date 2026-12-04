@@ -74,6 +74,7 @@ export {
   operatorText,
   ownerName,
   quoteArgument,
+  quoted,
   removeCommand,
   removeIfNoJunoRuns,
   serviceCommand,

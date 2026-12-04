@@ -1,48 +1,147 @@
 # STATE
 
 ## Current increment
-**Slice 2 Increment 2, PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77): review rounds 6 to 8 authorised (D-324).** D-321's STOP is lifted. Main at 6fbf031. Branch `claude/busy-edison-uuvxw8`. Spec v0.6.1. No objection open.
-
-### Your rulings on D-321, built
-- **D-322: each step reads only what is new.** The queue keeps its place in every record and reads only what was appended since its last step, each new entry checked against the chain where it left off. After a restart it reads the journal once, then only what is new. Proven: on a journal 100 times larger, a step after the same 3 new entries reads the same 3 entries from the same 2 records. The 3-day test now takes well under its 5-second limit, which is unchanged.
-- **D-323: the queue never holds up Claude Code.** The queue runs in short slices that let hook calls through between them, one step at a time, and holds no lock. Proven through the real hook service:
-  - calls are answered in their normal time while a step reads a large journal;
-  - a stalled step or a failed one never stops the answers, and each is journalled.
-- **D-324:** review rounds 6 to 8 authorised.
+**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Review rounds 15 to 17 authorised (D-355), the last for this increment.
 
 ### Progress
-- Built, with tests (D-316):
-  - the queue, which reads every park from the journal;
-  - the interruption budget;
-  - escalation;
-  - informational items;
-  - the daily digest;
-  - `queue.clear` from the console;
-  - the console's `queue` view and `clear` command;
-  - `juno hook serve` runs the queue every minute.
-- **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77)** (draft). The first `make verify` (e3e620e) was RED on two journal-report tests: after 18:00, a service's idle queue wrote a record at start, so a fresh journal held one more record. Fixed in the queue (an idle queue writes nothing, D-316); the tests are unchanged.
-- **Review round 1** (d9e9390; `make verify: GREEN` there, 1,665 unit, 160 container; CI green): DO NOT MERGE. A day's digest could be dropped when the last one went out late; a park in a record with no mode (every own-loop record) was treated as information only; a resume counted as a decision; the queue's reach was overstated. All fixed (D-317), with tests; the budget is now `--interruption-budget`.
-- **Review round 2** (397db19; `make verify: GREEN` there, 1,670 unit, 160 container; CI green): DO NOT MERGE. If a parked task's journal record stopped verifying, the queue dropped its item and journalled that the task had ended, which is untrue and a fourth way out of the queue. Now the item stays, and the queue says why, once (D-318). D-316's wording on resumed tasks is corrected to match the code.
-- **Review round 3** (89b842f): DO NOT MERGE. A parked shell command from a Claude Code session took the effect of an earlier, allowed `Read`, so it would have been listed in a digest instead of only counted; and a park from a session that was never admitted had no time limit, so it would have waited for ever and caused a digest every day. Fixed: a park takes its effect only from its own call, otherwise it counts as irreversible; only parks of admitted sessions with a TTL are queued (D-319). Tested through the real hook service.
-- **Review round 4** (7af6193): DO NOT MERGE. An item whose record stopped verifying never reached its time limit, so it would have caused a digest every day for ever; and the test that should prove a Claude Code item never escalates stopped before the escalation window. Fixed: an item's time limit applies first, whatever its record says; a new test inside the window; and a digest held back past midnight now still goes (D-320).
-- **Review round 5** (ed556c3; `make verify: GREEN` there, 1,677 unit, 160 container): DO NOT MERGE. CI's `verify` is red (the three-day test times out, because each step re-reads the whole journal). STOP (D-321).
-- **After D-322 to D-324:** the fixes are built and tested (above).
-- **Left, in order:** `make verify`; review round 6; the gate; then Increment 3.
+- Started. Builds (plan §3, Increment 3): the presentation of a park (§11.1, §11.2); Override (§8.1, §8.2), never for a non-overridable park (§8.3) or an informational hook or gateway park (D-306), and of admission checks only §5.3's (D-283); §8.4's response (D-282); decisions only from the console (D-277).
+- **Design (to build, in this order; each step committed and pushed):**
+  1. **The Override record** (`packages/contracts/src/override.ts`, §8.1): `target` (a park: record and park seq; or an admission check: §5.3 only, D-283), `overridden_check`, `principal`, `justification` (mandatory, not blank), `risk_disclosed` (stored verbatim), `acknowledged_at`, the console surface it came from.
+  2. **When Override is offered** (`packages/enforcement/src/override.ts`), one rule for every surface and the boundary:
+     - never for `integrity_floor`, `adapter_quarantined` or `steer_routing_violation` (§8.3);
+     - never for a `scope_violation` caused by an untrusted value (§8.2 A2: its remedy is a grant);
+     - never for a hook or gateway park (D-306);
+     - of admission checks, only §5.3's whole-filesystem check (D-283).
+  3. **The presentation of a park** (§11.1, §11.2), built from the journal by the read interface:
+     - the effect with its arguments, quoted;
+     - irreversibility stated;
+     - each argument's provenance and integrity, with the journal entry it came from, or the "possible sources" for a synthesized value;
+     - what admission decided;
+     - the accountability framing;
+     - no pre-selected approve;
+     - the side-effect class marked.
+     Its risk statement is fixed text with a hash. An Override must name that hash, so what was shown is what is stored.
+  4. **Applying an Override in JUNO's own loop:** the `Runner` takes it only from an open console surface (D-277). It journals an `override` entry, then resumes the task with exactly that one check cleared for exactly the parked call, once (§8.2). The own-loop runner has no service of its own in real use (it starts, checks and exits; tasks run through the `Runner` class, as in Slice 1's evidence), so this is built and tested at the `Runner`; the console reaches it when the runner becomes a service.
+  5. **§8.4:** at 3 overrides of one check in 7 days, a policy-review artifact is journalled. Left unaddressed for two windows, it is presented on its own, within the day's budget (D-282, D-297).
+  6. **The console:** `present <item>` and `override <item> <presentation hash> <justification>`; it refuses what the rules refuse, and journals each refusal.
+- **Done:** steps 1 and 2 (the Override record; when Override is offered), with tests; `steer_routing_violation` joins the layer's never-overridable parks (§8.3).
+- **Done:** step 3 (the presentation of a park, §11.1, §11.2, A3, V6-8; the read interface's `present`, which lowers the surface's floor to what it shows), with tests.
+- **Done:** step 4 (Override in JUNO's own loop: from the console only; journalled verbatim; for scope and sensitivity parks, the one check waived once for the call shown; otherwise a resume; D-326), with tests.
+- **Done:** step 5 (§8.4: a policy review at 3 overrides of one check in 7 days, presented on its own if unaddressed two windows, addressed only from the console; D-327), with tests.
+- **Done:** step 6 (the console's `present`, `override` and `review`; on `juno hook serve` every Override is refused and journalled, since its parks offer none, D-306), with tests.
 
-### What Increment 2 does, in plain words
-- **Every park waits in a queue; nothing interrupts you for it on its own.** The queue reads each park from the journal it runs on. In this increment only the Claude Code service (`juno hook serve`) runs one; the gateway and the own loop get theirs in later increments (D-317).
-- **At most 5 messages reach you in any 24 hours,** one of them kept for the daily digest (D-280, D-297). You can change the 5 with `--interruption-budget` (D-317).
-- **What can take a message of its own:**
-  - a parked action that cannot be undone and needs your decision, presented on its own (§12);
-  - an item whose task is in the last 10% of its life (escalation, D-281).
-  Both come only while the budget has room.
-- **The daily digest** goes out at 18:00, only if something waits. It lists at most 10 items, never an irreversible one (only their count), and says how many still wait (D-295, D-302).
-- **A Claude Code or gateway park** (the call was already denied) is information only. It is never sent on its own and never escalates; it appears in a digest after everything that needs a decision (D-306, D-308, D-309).
-- **An item leaves the queue only** when you decide it at the console (`clear`), when its task or session ends, or when its time runs out. Being sent to you removes nothing (D-311).
-- **Only your console can clear the queue** (D-277). The phone, or anything else, is refused and journalled.
-- **Until Increment 5, nothing leaves your machine:** what the queue would send is journalled and shown in `juno console`'s `queue` view.
+### What Increment 3 does, in plain words
+- **Where you can act today.**
+  - In real use, `juno console` reaches only `juno hook serve` (Claude Code). There every park is a Claude Code park: its call was already denied, and no Override is offered (D-306). `override` there is always refused and journalled.
+  - JUNO's own loop has no service you run (it starts, checks its journal and exits), so its Overrides are built and tested in its code (`Runner`), and reach no console until the runner becomes a service (D-326).
+- **What you can do about each park, and from where (§6.2):**
+
+| Park reason | Claude Code or gateway (`juno hook serve`; console: `present`, `clear`) | JUNO's own loop (`Runner`; no console in real use yet) |
+|---|---|---|
+| `integrity_floor`, `adapter_quarantined`, `steer_routing_violation` | Call denied; never overridden (§8.3). Remedy: a typed capability or a bound value; repair the adapter; re-route or withdraw the steer | Never overridden; never resumed. Same remedies |
+| `scope_violation` caused by an untrusted value | Call denied. Remedy: a grant | No Override (§8.2 A2). Remedy: a grant covering it, added on resume |
+| `scope_violation` caused by your own value, every path resolved | Call denied. Remedy: a grant | Override (only where nothing would stop the task before its next call, D-344): the task resumes, and its next call, if it is exactly the parked call, is judged once with the scope check waived for exactly the paths shown (each argument, the path it reaches, the grant and its scope); every other check still applies (D-326, D-338, D-339); or a grant on resume |
+| `scope_violation` whose path did not resolve | Call denied. Remedy: a grant | No Override: a grant covering it, on resume (D-338) |
+| `sensitivity_ceiling`, the capability's ceiling only | Call denied | Override (only where nothing would stop the task before its next call, D-344): the task resumes, and its next call, if it is exactly the parked call, is judged once with the ceiling waived, up to the sensitivity read that is shown; every other check still applies (D-329, D-338, D-339) |
+| `sensitivity_ceiling`, a grant's own limit (whatever else the read exceeds) | Call denied. Remedy: a grant | No Override: a grant with a higher bound, on resume (D-330, D-338) |
+| `awaiting_grant` | Call denied. Remedy: a grant | A grant added on resume. An Override is journalled and resumes, with nothing waived (D-326) |
+| `rejection_limit`, `budget_exceeded`, `routing_unavailable`, `awaiting_classification`, `gate_unmet`, `resource_deadlock`, `resource_starved`, `estate_budget_exceeded`, `steer_conflict`, `steer_undeliverable` | Call denied | Resume once the cause is fixed. An Override is journalled and resumes, with nothing waived (D-326) |
+
+- **`present <record> <park>`** shows one park as §11.1 asks:
+  - the effect, marked by its side-effect class, saying when it cannot be undone;
+  - each value, quoted, with where it came from;
+  - what admission decided;
+  - the responsibility you would take;
+  - a risk statement naming the task, and its hash;
+  - nothing pre-selected.
+  Showing it lowers the console's floor.
+- **An Override** names its task and the risk statement you were shown, needs a justification, is journalled word for word, and clears its one check once, for that one call.
+- **At admission**, nothing is overridable in Slice 2 (D-353): a grant over the whole work volume (§5.3) is refused, with the remedy "narrow the task's scope"; an admission Override sent from any surface is refused and recorded.
+- **At 3 overrides of one check in 7 days** (counted by when they happened), JUNO journals a policy review. Left two weeks, it reaches you on its own, within the day's budget and after any decision. `queue` at the console lists it; `review <check>` addresses it.
+
+- **Review round 2** (cbfdd98; `make verify: GREEN` there, 1,707 unit, 160 container): DO NOT MERGE. A sensitivity Override could pass a signed grant's own limit; a waiver could outlive a resume that parked again; the policy-review count depended on the order records were read; one overridable park crashed without a journal entry; and STATE.md lacked the per-reason table. All fixed, with tests (D-330).
+- **Review round 3** (484e372): DO NOT MERGE. An Override at admission stored a risk statement you were never shown. Fixed: admission presents its statement with a hash, and the Override must name it; the statement stored is the one shown. An Override now records the principal who decided (D-331).
+- **Review round 4** (fb1d342): DO NOT MERGE. For reasons that waive nothing (a missing grant, a spent budget and the rest), the statement you would be shown said the call would run once, but the task only resumes. Fixed: the statement and the accountability line now say what each kind of Override does, and a test proves it for `awaiting_grant` (D-332).
+- `make verify` on cbe023c: GREEN (unit 1712 passed in 83 files; containers 160 passed in 23 files).
+- **Review round 5** (be741ec): DO NOT MERGE. STOP (D-333): a park that cannot be overridden was still shown Override words (a risk sentence, a responsibility line, the override code), and argument names the model wrote were shown unquoted.
+- **Your rulings on D-333 (D-334 to D-337), built:** one decision now says whether an Override is offered, and both the code that accepts or refuses one and every screen use it. A screen shows Override words only where an Override would be accepted; otherwise it says the park cannot be overridden, why, and the remedy (a grant, a new session, or nothing). A test checks this for every §6.2 reason in every mode, and for admission. Every name and value from the model or a workspace goes through one quoting helper, with a randomised test.
+- `make verify` on 8357301: GREEN (unit 1720 in 84 files; containers 160 in 23 files).
+- **Review round 6** (8357301): DO NOT MERGE. Fixed (D-338):
+  - **Main finding:** for two kinds of park the screen promised the call would run once, and the Override was accepted, but the check was not then waived: a scope violation whose path did not resolve, and a read that a grant's own limit also stops. Neither offers an Override now; both name a grant as the remedy. A sensitivity park is now recorded as the grant's limit whenever that limit is crossed too. The statement now says the call runs only if it is exactly the model's next call.
+  - **A restarted queue lost a later policy review.** It is now marked presented one by one, as the live queue does.
+  - **An Override was journalled while another task was running, then never applied.** It is now refused before anything is journalled, and a note records any resume that still cannot start.
+- `make verify` on 14b45b8: GREEN (unit 1726 in 84 files; containers 160 in 23 files).
+- **Review round 7** (14b45b8): DO NOT MERGE. An offered Override waived more than its screen showed: the real file a link reaches and the grant's scope it falls outside, or the sensitivity read and the ceiling it exceeds. Fixed (D-339):
+  - The screen and the stored statement now name each of those items.
+  - The runner's waiver is built from exactly what was shown.
+  - A park that does not record them offers no Override.
+  - The every-reason test now checks every waived item is on the screen.
+- `make verify` on 4cd498b: GREEN (unit 1730 in 84 files; containers 160 in 23 files). CI on 4cd498b: `verify-rootless` and `verify-rootless-operator` green; `verify` was still running when last read.
+- **Review round 8** (4cd498b, the last authorised, D-337): interrupted by a usage limit, resumed, and ended DO NOT MERGE. **STOP (D-340).** All three CI jobs on 4cd498b are green (runs 143901051408, 143901051220, 143901051693).
+- **Your rulings on D-340 (D-341 to D-343), built:**
+  - The runner's decision whether it can apply an Override now includes an expired TTL, another task running and an unverified journal. Its screen then says the park cannot be overridden, why, and the remedy, and the runner refuses only through that one decision.
+  - A path held inside a map is marked unresolved.
+  - A differential property test builds random task states for real and proves the screen shows Override words exactly when the Override applies, with the refusal's reason matching the screen's.
+  - A structural test fails the build if any refusal anywhere bypasses the shared decision.
+- `make verify` on 73beb47: GREEN (unit 1736 in 86 files; containers 160 in 23 files). CI green there.
+- **Review round 9** (73beb47): DO NOT MERGE. The screen offered a scope or sensitivity Override, and the runner journalled it, even when resuming would stop the task before its next call: the task's grant had expired or run out, routing was unavailable, or the budget was spent. The waiver could then never apply. Fixed under your ruling D-343 by extending D-342 (D-344):
+  - The runner's checks before the next call (grants, routing, budget) are now each made in one shared place. Resuming, the run loop and the screen's decision all use them.
+  - The screen offers no waiving Override while one of them would stop the task.
+  - An unused waiver is recorded.
+  - The differential test now also generates expired grants, a spent budget and a restarted runner, and checks that an applied waiver is really used.
+  - A structural test keeps the checks in one place.
+  - The wording now says the next call is judged once with the check waived and may still park on another check.
+- `make verify` on e69fdbb: GREEN (unit 1737 in 86 files; containers 160 in 23 files). CI green there.
+- **Review round 10** (e69fdbb): DO NOT MERGE. My round-9 rewrite of an earlier test (D-330) stopped testing that an Override's waiver ends when its resume parks before any call, for example because the provider fails; the code was right, but the test no longer proved it. Fixed (D-345):
+  - A named test proves it again.
+  - The differential test now also generates that state.
+  - Both fail if the waiver-clearing step is removed.
+- `make verify` on f748000: RED. The differential test's own both-outcomes guard failed: no random state that run let an Override apply. Fixed: each kind of park is always tried first with nothing blocking (D-345).
+- `make verify` on 3cdce7e: GREEN (unit 1738 in 86 files; containers 160 in 23 files). CI green there (runs 144022045179, 144022044936, 144022045286).
+- **Review round 11** (897fa25, the last authorised, D-343): DO NOT MERGE. **STOP (D-346).**
+- **Your rulings on D-346 (D-347 to D-349), built:**
+  - **No Override for the verifier's own calls.** No Override that waives a check is offered for a park made by one of the verifier's own calls. The screen says why and names the remedy: a grant covering the verifier's call, or a corrected criterion. Every park now records which call made it.
+  - **A generator over every task shape.** The screen-versus-outcome test now draws from every task shape admission accepts (criterion or none, every author, every verification method, every closure, attendance, strategy), from JUNO's own loop, Claude Code and gateway records, and from every point a call is made, including the verifier's five.
+  - **A coverage check.** A new test fails if admission comes to accept a shape the generator cannot produce.
+- `make verify` on 140eca7: GREEN (unit 1743 in 88 files; containers 160 in 23 files). CI green there.
+- **Review round 12** (140eca7): DO NOT MERGE. A call that is both outside its grant's scope and above the capability's ceiling was offered one Override after another, forever, and never ran: an Override waives one check, and this call needs two. Fixed (D-350):
+  - A park made by a call already judged with a waiver now names that waiver, and no second Override is offered for it.
+  - The remedy is a grant.
+  - The generator now builds such two-cause calls, and presents the next park after an applied Override.
+- `make verify` on de35c0a: GREEN (unit 1744 in 88 files; containers 160 in 23 files). CI green there.
+- **Review round 13** (de35c0a): DO NOT MERGE. The statement for an Override that waives nothing said the parked call would run, or the task would park again; in fact the model chooses its next call. The same wrong assumption had been fixed earlier for waiving Overrides only. Per your standing instruction, the class is closed structurally rather than stopped on (D-351):
+  - Every statement is now made of named claims, each saying only what is guaranteed.
+  - The test checks every claim of every applied Override against what then happened.
+  - A claim without a checker fails to compile.
+  - The generator also builds real rejection-limit parks, and next turns other than the parked call.
+- `make verify` on 3fa4681: GREEN (unit 1745 in 88 files; containers 160 in 23 files). CI: `verify-rootless`, `verify-rootless-operator` green; `verify` still running when last read.
+- **Review round 14** (3fa4681, the last authorised, D-349): DO NOT MERGE. **STOP (D-352).**
+- **Your rulings on D-352 (D-353 to D-355), built:**
+  - **No admission Override.** No admission check can be overridden in Slice 2: the whole-filesystem check is refused at admission, with the remedy "narrow the task's scope". The admission Override and its screen are gone, and one sent from any surface is refused and recorded (D-353; it amends D-283 — your ruling's text said D-286, which is the relay's).
+  - **No Override that leads back to a park.** No Override is offered while the task would park again before its next model turn (its grants, routing or budget). The test generator builds real budget and routing parks, and checks that every accepted Override's task reaches a model turn or finishes (D-354).
+- `make verify` on 9c0f195: GREEN (unit 1747 in 88 files; containers 160 in 23 files). CI green there (runs 145153971306, 145153971954, 145153971897).
+- **Review round 15** (9c0f195): DO NOT MERGE. A verified task whose first check by the verifier parked, after the operator resumed it dropping its grants, was still offered an Override that only led back to the same park before any model turn. Fixed (D-356):
+  - The verifier's pending first check now counts among the things that stop a task before its next model turn, so no Override is offered there.
+  - The test generator now also tries resumes that drop the task's grants.
+  - The generator also found, and I fixed, a crash on the screen of a task whose journal does not verify.
+  - The reviewer read this as round 14's fault reached a new way; per your standing instruction it is closed structurally, not stopped on.
+- **Left, in order:** `make verify`; review rounds 16 and 17 (D-355, the last for this increment); the gate; then Increment 4. If round 17 ends DO NOT MERGE: STOP, and do not start Increment 4.
 
 ## Merged this session
+- **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.
+  - **Reviewer:**
+    - rounds 1 to 5 DO NOT MERGE, each finding fixed (D-317 to D-320);
+    - round 5's STOP (D-321) was lifted by your rulings D-322 to D-324;
+    - **round 6 MERGE** on 3cfb10a, all six checks PASS.
+  - **CI on 3cfb10a:** run 46808670783, all three jobs green. **Locally:** `make verify: GREEN` on 3cfb10a (1,682 unit, 160 container).
+  - **CI on main for 36c2f11:** run 46809825162: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
+  - **Round 6's notes, not blocking:**
+    - each step re-opens the records the queue holds items of (its cost grows with queue items, not with the journal);
+    - the 3-day test runs at about 3 s of its 5 s limit;
+    - a record edited in place, before the queue's position, is no longer noticed by the queue (D-325; the journal's anchors catch it);
+    - for Increment 5's phone notifier: a failed send is not resent, and a notifier that never answers holds the queue's steps (journalled), so D-302's resend rule must be built there.
+  - **Your upgrade steps:** none needed. `juno hook serve` now runs the queue every minute, and `--interruption-budget` is optional.
+
 - **PR [khashayarjavi/juno#76](https://github.com/khashayarjavi/juno/pull/76) (Slice 2 Increment 1: surfaces, the journal read interface and the console): merged** as `6fbf0315c30baf20e007869f7d4a1dfb07282a05`, pinned to head `13e6dbf99c49840b98393acd9a810bbacd3c7963`.
   - **Reviewer:** round 1 DO NOT MERGE (a model-written parked command shown at floor `derived`; fixed, D-315); **round 2 MERGE** on 13e6dbf, all six checks PASS.
   - **Round 2's notes, not blocking (left as they are):**
@@ -62,6 +161,20 @@
   - **CI on main for 0e1dac5:** run 46500192636: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
   - PR #74 is left open and untouched; #75 carried its commits.
   - **Your upgrade steps:** none. The plan changes no code JUNO runs.
+
+### Increment 2, in plain words (merged)
+- **Every park waits in a queue; nothing interrupts you for it on its own.** The queue reads each park from the journal it runs on. In this increment only the Claude Code service (`juno hook serve`) runs one; the gateway and the own loop get theirs in later increments (D-317).
+- **At most 5 messages reach you in any 24 hours,** one of them kept for the daily digest (D-280, D-297). You can change the 5 with `--interruption-budget` (D-317).
+- **What can take a message of its own:**
+  - a parked action that cannot be undone and needs your decision, presented on its own (§12);
+  - an item whose task is in the last 10% of its life (escalation, D-281).
+  Both come only while the budget has room.
+- **The daily digest** goes out at 18:00, only if something waits. It lists at most 10 items, never an irreversible one (only their count), and says how many still wait (D-295, D-302).
+- **A Claude Code or gateway park** (the call was already denied) is information only. It is never sent on its own and never escalates; it appears in a digest after everything that needs a decision (D-306, D-308, D-309).
+- **An item leaves the queue only** when you decide it at the console (`clear`), when its task or session ends, or when its time runs out. Being sent to you removes nothing (D-311).
+- **Only your console can clear the queue** (D-277). The phone, or anything else, is refused and journalled.
+- **Until Increment 5, nothing leaves your machine:** what the queue would send is journalled and shown in `juno console`'s `queue` view.
+
 
 ### Increment 1, in plain words (merged)
 **Slice 2, Increment 1 — Surfaces and the journal read interface.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 0e1dac5 after the plan merged, with the Increment 1 draft rebased onto it (its copy on `claude/busy-edison-uuvxw8-inc1`, D-304, is left as it was). Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).

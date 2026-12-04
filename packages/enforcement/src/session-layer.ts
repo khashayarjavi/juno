@@ -158,7 +158,7 @@ export function overrunAxes(spent: Readonly<Spend>, budget: Budget, axes: readon
 }
 
 /** §8.3: parks the operator can never override, in every mode. */
-export const NON_OVERRIDABLE_PARKS: ReadonlySet<string> = new Set(["integrity_floor", "adapter_quarantined"]);
+export const NON_OVERRIDABLE_PARKS: ReadonlySet<string> = new Set(["integrity_floor", "adapter_quarantined", "steer_routing_violation"]);
 
 /** A refused admission is recorded at the most restrictive class (as mode A always has). */
 export const REFUSED_ADMISSION_CLASS: DataClass = { sensitivity: "secret", integrity: "untrusted" };

@@ -119,6 +119,23 @@ export function displayLine(text: string): string {
 }
 
 /**
+ * The one way a value or a name that came from the model or a workspace is put on any screen (operator ruling D-336):
+ * as quoted JSON, so it reads as data and never as JUNO's own words, with every character a terminal may act on
+ * escaped (what `displayLine` escapes) and a backtick escaped too, so it cannot look like a command JUNO gives. A
+ * string is always shown between double quotes; any other value as its JSON. What cannot be written as JSON is shown
+ * as JUNO's own words saying so.
+ */
+export function quoted(value: unknown): string {
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(value);
+  } catch {
+    json = undefined;
+  }
+  return json === undefined ? "(a value that cannot be shown)" : displayLine(json).replace(/`/g, escaped);
+}
+
+/**
  * A name that is not JUNO's to choose (a file or folder in a workspace, what a program printed about one) as a refusal
  * shows it (D-249): what `displayLine` escapes, and a backtick too, so no such name can look like a command JUNO gives.
  */

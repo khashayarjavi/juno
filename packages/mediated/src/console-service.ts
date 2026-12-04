@@ -4,8 +4,15 @@ import { basename, dirname, join } from "node:path";
 import { type Server, type Socket, connect, createServer } from "node:net";
 import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
-import { type DecisionQueue, JournalRead, QueueError, SessionLayer, SurfaceError, Surfaces } from "../../enforcement/src/index.js";
+import { type DecisionQueue, JournalRead, NO_PARK, type OverrideHolder, QueueError, SessionLayer, SurfaceError, Surfaces, acceptOverride } from "../../enforcement/src/index.js";
 import type { Surface } from "../../contracts/src/index.js";
+
+/**
+ * This service holds no task an Override could resume: its records are Claude Code sessions (or, read from the journal,
+ * tasks another process runs), so for it the one decision offers no Override, and no screen it serves shows one (D-326,
+ * D-334).
+ */
+const CONSOLE_HOLDER: OverrideHolder = { applies: false, why: "this service holds no task an Override could resume (D-326)", remedy: "nothing on this screen: it is decided where the task runs" };
 
 /**
  * The console's control socket (Slice 2 Increment 1; D-276, D-277, D-300). A Unix-domain socket owned by the runner,
@@ -41,6 +48,9 @@ const Request = z.union([
   z.strictObject({ view: z.literal("parks") }),
   z.strictObject({ view: z.literal("trajectory"), record: z.string().min(1).max(256), from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
   z.strictObject({ view: z.literal("queue") }),
+  z.strictObject({ view: z.literal("present"), record: z.string().min(1).max(256), park_seq: z.number().int().min(0) }),
+  z.strictObject({ override: z.strictObject({ record: z.string().min(1).max(256), park_seq: z.number().int().min(0), risk_hash: z.string().min(1).max(100), justification: z.string().max(4000) }) }),
+  z.strictObject({ review: z.string().min(1).max(64) }),
   z.strictObject({ clear: z.array(z.string().min(1).max(300)).min(1).max(100) }),
   z.strictObject({ close: z.literal(true) }),
 ]);
@@ -79,14 +89,16 @@ export class ConsoleService {
   readonly #uid: number;
   readonly #challengeMs: number;
   readonly #queue: DecisionQueue | null;
+  readonly #sideEffect: (capability: string) => string | null;
 
-  constructor(layer: unknown, options: { readonly uid?: number; readonly challengeTimeoutMs?: number; readonly queue?: DecisionQueue } = {}) {
+  constructor(layer: unknown, options: { readonly uid?: number; readonly challengeTimeoutMs?: number; readonly queue?: DecisionQueue; readonly sideEffect?: (capability: string) => string | null } = {}) {
     // D-194: only on a hook layer the shared start-up check opened.
     this.#layer = SessionLayer.require(layer, "hook");
     this.#surfaces = new Surfaces(this.#layer);
     this.#read = new JournalRead(this.#layer, this.#surfaces);
     this.#uid = options.uid ?? process.getuid?.() ?? -1;
     this.#queue = options.queue ?? null;
+    this.#sideEffect = options.sideEffect ?? (() => null);
     this.#challengeMs = Math.min(options.challengeTimeoutMs ?? CHALLENGE_TIMEOUT_MS, CHALLENGE_TIMEOUT_MS);
     // D-278: a surface that closes (expired, or the service stopping) ends its connection.
     this.#surfaces.onClose((surface) => {
@@ -224,6 +236,32 @@ export class ConsoleService {
         this.#surfaces.close(surfaceId, "closed");
         return { closed: true, surface };
       }
+      if ("view" in request && request.view === "present") {
+        // §11.1: the presentation of one park; it shows content, so the surface's floor falls to it first (§7.5, D-315).
+        // D-334: its Override section comes from the one decision, for this service, which holds no task to resume.
+        return { ...this.#read.present(surfaceId, request.record, request.park_seq, CONSOLE_HOLDER, this.#sideEffect) };
+      }
+      if ("override" in request) {
+        // §8.2, §8.3, D-306, D-326: a decision is checked against the one rule wherever it arrives. This service holds no
+        // own-loop task (its parks are hook or gateway parks, which offer no Override), so every Override it receives is
+        // refused, and the refusal is journalled in the park's record.
+        const { record, park_seq: parkSeq } = request.override;
+        const shown = this.#read.present(surfaceId, record, parkSeq, CONSOLE_HOLDER, this.#sideEffect);
+        const section = shown.presentation.override;
+        // D-334, D-341, D-342: accepted or refused by the one decision the screen was built from, in its own words. This
+        // service applies none (CONSOLE_HOLDER), so the decision never accepts one here; if it ever did, that is a
+        // fault, not a decision, and nothing is applied.
+        const decision = acceptOverride(section, shown.surface, request.override);
+        if (decision.accepted) throw new Error("the console service's holder never applies an Override (D-326), yet one was accepted");
+        // D-332: a refusal is journalled only against a park; an entry that is not one is refused without a journal note.
+        if (!section.offered && section.why === NO_PARK) return { surface: shown.surface, error: `the Override is refused: ${decision.why}` };
+        this.#layer.append(record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: parkSeq, surface: surfaceId, why: decision.why }, { actor: "juno.console" });
+        return { surface: shown.surface, error: `the Override is refused: ${decision.why}` };
+      }
+      if ("review" in request) {
+        if (this.#queue === null) return { surface: this.#surfaces.get(surfaceId), error: "this service holds no decision queue" };
+        return { surface: this.#surfaces.get(surfaceId), addressed: this.#queue.addressReview(this.#surfaces, surfaceId, request.review) };
+      }
       if ("clear" in request) {
         // §12: queue.clear is the principal's; the queue checks the surface itself (D-277, D-316).
         if (this.#queue === null) return { surface: this.#surfaces.get(surfaceId), error: "this service holds no decision queue" };
@@ -233,7 +271,7 @@ export class ConsoleService {
         if (this.#queue === null) return { surface: this.#surfaces.get(surfaceId), error: "this service holds no decision queue" };
         // JUNO's own words only (ids, reasons, kinds, times): it changes nothing (D-298).
         if (this.#surfaces.get(surfaceId)?.journal_read !== true) return { surface: this.#surfaces.get(surfaceId), error: "this surface has no journal_read, so it reads nothing (§3.4.1)" };
-        return { surface: this.#surfaces.get(surfaceId), queue: this.#queue.items(), presentations: this.#queue.sent().slice(-20) };
+        return { surface: this.#surfaces.get(surfaceId), queue: this.#queue.items(), presentations: this.#queue.sent().slice(-20), reviews: this.#queue.reviews() };
       }
       if (request.view === "tasks") return { ...this.#read.tasks(surfaceId) };
       if (request.view === "parks") return { ...this.#read.parks(surfaceId) };

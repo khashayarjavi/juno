@@ -41,6 +41,12 @@ export const DIRECT_STRATEGY = "direct";
 /** The one verification method in Slice 1: run the criterion's command and compare its exit code (§3.4.4, D-062). */
 export const COMMAND_EXIT_METHOD = "command_exit";
 
+/** Every verification method admission accepts (D-348: the task shapes the Override generator must cover read it). */
+export const VERIFICATION_METHODS: readonly string[] = [COMMAND_EXIT_METHOD];
+
+/** Every strategy admission accepts (D-348). */
+export const STRATEGIES: readonly string[] = [DIRECT_STRATEGY];
+
 /** Ids under this prefix name the runner's own records; no task may take one. */
 export const RESERVED_ID_PREFIX = "juno.";
 
@@ -274,9 +280,10 @@ export function grantChecks(grant: Grant, principal: string, env: AdmissionEnvir
     }
   }
   for (const selector of grant.resource_scope) {
-    // §5.3: a whole-filesystem scope needs an Override, which Slice 1 does not have. The whole capability namespace is that scope (D-061).
+    // §5.3: a whole-filesystem scope is refused. Its Override is deferred past Slice 2 (D-353, amending D-283): no admission
+    // check is overridable, so the remedy is to narrow the task's scope. The whole capability namespace is that scope (D-061).
     if (selector.kind === "path" && selector.prefix === WORK_NAMESPACE) {
-      failures.push({ check: "5.3", message: `grant ${grant.id} scopes the whole capability namespace ${WORK_NAMESPACE}; that needs an Override (§8), which Slice 1 does not have` });
+      failures.push({ check: "5.3", message: `grant ${grant.id} scopes the whole capability namespace ${WORK_NAMESPACE}; narrow the task's scope (no admission check is overridable in Slice 2, D-353)` });
     }
     // §5.4 check 4: whatever a grant reaches must lie within a referenced source with a declared class.
     if (!sources.some((source) => selectorWithin(selector, source.selector))) {
@@ -300,7 +307,7 @@ export function admit(input: unknown, env: AdmissionEnvironment): AdmissionResul
 
   if (request.id.startsWith(RESERVED_ID_PREFIX)) fail("id", `task ids under ${RESERVED_ID_PREFIX} are reserved for the runner's own records`);
   if (request.parent !== null) fail("3.1", "Slice 1 has no delegation between tasks, so a task has no parent");
-  if (request.strategy !== DIRECT_STRATEGY) fail("4.1", `strategy ${request.strategy} is not available; Slice 1 has only ${DIRECT_STRATEGY}`);
+  if (!STRATEGIES.includes(request.strategy)) fail("4.1", `strategy ${request.strategy} is not available; Slice 1 has only ${DIRECT_STRATEGY}`);
 
   // Check 1.
   if (request.objective.trim() === "") fail("1", "the objective is missing");
@@ -308,7 +315,7 @@ export function admit(input: unknown, env: AdmissionEnvironment): AdmissionResul
   // Checks 2 and 3: the criterion's integrity is its author's; only an operator criterion with a method licenses `verified`.
   const criterion = request.criterion?.statement ?? null;
   const criterionIntegrity: Integrity = request.criterion === null ? "untrusted" : request.criterion.author === "operator" ? "operator" : "derived";
-  if (request.verification !== null && request.verification !== COMMAND_EXIT_METHOD) fail("2", `verification method ${request.verification} is not available; Slice 1 has only ${COMMAND_EXIT_METHOD}`);
+  if (request.verification !== null && !VERIFICATION_METHODS.includes(request.verification)) fail("2", `verification method ${request.verification} is not available; Slice 1 has only ${COMMAND_EXIT_METHOD}`);
   if (request.verification !== null && criterion === null) fail("2", "a verification method needs a criterion to establish");
   const licensed = criterion !== null && request.verification !== null && criterionIntegrity === "operator";
   if (criterion !== null) {

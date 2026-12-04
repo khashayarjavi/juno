@@ -47,6 +47,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** §12 and the rulings' defaults: configurable constants, never derived. */
 export const QUEUE_DEFAULTS = Object.freeze({ budget: 5, maxBatch: 10, digestMinuteOfDay: 18 * 60, escalateShare: 0.1 });
 
+/** §8.4 (D-282): a policy review at 3 overrides of one check within 7 days; left unaddressed two windows, it is presented. */
+export const POLICY_REVIEW = Object.freeze({ threshold: 3, windowMs: 7 * 24 * 60 * 60 * 1000 });
+
+/** A policy-review artifact (§8.4): the check, the tasks and the justifications given. */
+export type PolicyReview = { readonly check: string; readonly at: number; readonly tasks: readonly string[]; readonly justifications: readonly string[] };
+
 export type QueueItem = {
   /** `<record>#<park seq>`. */
   readonly id: string;
@@ -64,7 +70,7 @@ export type QueueItem = {
 };
 
 export type Presentation = {
-  readonly kind: "individual" | "escalation" | "digest";
+  readonly kind: "individual" | "escalation" | "digest" | "policy_review";
   /** `reserved` is the digest's own slot (D-280); every other message is `normal`. */
   readonly slot: "reserved" | "normal";
   readonly at: number;
@@ -73,6 +79,10 @@ export type Presentation = {
   /** A digest piece: how many irreversible items wait (counted, never listed) and how many items it does not list. */
   readonly irreversible_count?: number;
   readonly waiting?: number;
+  /** A policy review's check (§8.4): a park reason, public words only (D-288). */
+  readonly review?: string;
+  /** Which review of that check it presents, by its time, so a rebuild marks that one review alone (D-338). */
+  readonly review_at?: number;
 };
 
 /**
@@ -136,6 +146,12 @@ export class DecisionQueue {
   /** The journal as this queue has read it so far (D-322). */
   readonly #feed: QueueFeed;
   readonly #records = new Map<string, RecordState>();
+  /** Every Override read from the journal (§8.4). */
+  readonly #overrides: { readonly check: string; readonly at: number; readonly task: string; readonly justification: string }[] = [];
+  /** Policy reviews generated, by check; addressed ones and those already presented (§8.4, D-327). */
+  readonly #reviews: PolicyReview[] = [];
+  readonly #reviewAddressed = new Set<number>();
+  readonly #reviewPresented = new Set<number>();
   readonly #sent: Presentation[] = [];
   /** The local day (as `YYYY-MM-DD`) whose digest moment was last acted on. */
   #digestDay: string | null = null;
@@ -300,6 +316,53 @@ export class DecisionQueue {
       state.calls_counted += 1;
     }
     if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload, state);
+    if (entry.kind === "override") {
+      // §8.1: an Override's time is its own `acknowledged_at`; the entry's stamp only when that cannot be read.
+      const acknowledged = Date.parse(String(field(payload, "acknowledged_at")));
+      this.#override(record, Number.isNaN(acknowledged) ? Date.parse(entry.timestamp) : acknowledged, payload);
+    }
+  }
+
+  /**
+   * §8.4 (D-282, D-327): an Override read from the journal. At 3 of one check within 7 days, a policy-review artifact is
+   * journalled, naming the check, the tasks and the justifications; one per check while an earlier one is still within
+   * its window.
+   */
+  #override(record: string, at: number, payload: unknown): void {
+    const check = field(payload, "overridden_check");
+    if (typeof check !== "string") return;
+    this.#overrides.push({ check, at, task: record, justification: String(field(payload, "justification") ?? "") });
+    // D-330: judged on the check's overrides in time order, whatever order the records were read in: every run of 3
+    // within 7 days that no review already covers makes one, dated at its third override.
+    const ofCheck = this.#overrides.filter((o) => o.check === check).sort((a, b) => a.at - b.at);
+    for (let i = POLICY_REVIEW.threshold - 1; i < ofCheck.length; i += 1) {
+      const third = ofCheck[i] as (typeof ofCheck)[number];
+      const first = ofCheck[i - POLICY_REVIEW.threshold + 1] as (typeof ofCheck)[number];
+      if (third.at - first.at >= POLICY_REVIEW.windowMs) continue;
+      if (this.#reviews.some((review) => review.check === check && Math.abs(review.at - third.at) < POLICY_REVIEW.windowMs)) continue;
+      const window = ofCheck.filter((o) => o.at > third.at - POLICY_REVIEW.windowMs && o.at <= third.at);
+      const review: PolicyReview = { check, at: third.at, tasks: [...new Set(window.map((o) => o.task))], justifications: window.map((o) => o.justification) };
+      this.#journal({ type: "policy_review", review });
+      this.#reviews.push(review);
+    }
+  }
+
+  /** The policy reviews generated, with whether each was addressed (§8.4). */
+  reviews(): readonly (PolicyReview & { readonly addressed: boolean })[] {
+    return this.#reviews.map((review, index) => ({ ...review, addressed: this.#reviewAddressed.has(index) }));
+  }
+
+  /** The principal addresses a check's open policy reviews at the console (§8.4, D-277, D-327); anything else is refused. */
+  addressReview(surfaces: Surfaces, surfaceId: string, check: string): number {
+    const surface = surfaces.get(surfaceId);
+    if (surface === null || surface.kind !== "console") {
+      this.#journal({ type: "policy_review_refused", surface: surfaceId, check });
+      throw new SurfaceError("only the principal's console addresses a policy review (D-277)");
+    }
+    const open = this.#reviews.map((review, index) => ({ review, index })).filter(({ review, index }) => review.check === check && !this.#reviewAddressed.has(index));
+    for (const { index } of open) this.#reviewAddressed.add(index);
+    this.#journal({ type: "policy_review_addressed", surface: surfaceId, check, count: open.length });
+    return open.length;
   }
 
   /** Items whose TTL expired, or whose task or session ended, leave (D-311, D-318, D-320). */
@@ -414,6 +477,18 @@ export class DecisionQueue {
   }
 
   #individual(now: number, due: Presentation[]): void {
+    this.#decisions(now, due);
+    // §8.4: a review unaddressed for two windows is presented on its own, within the budget, after every item with a
+    // decision pending (D-280, D-327, D-329).
+    for (const [index, review] of this.#reviews.entries()) {
+      if (this.#reviewAddressed.has(index) || this.#reviewPresented.has(index) || now < review.at + 2 * POLICY_REVIEW.windowMs) continue;
+      if (!this.#normalRoom(now)) break;
+      this.#reviewPresented.add(index);
+      this.#send({ kind: "policy_review", slot: "normal", at: now, items: [], review: review.check, review_at: review.at }, due);
+    }
+  }
+
+  #decisions(now: number, due: Presentation[]): void {
     for (const item of this.items()) {
       if (item.informational) continue;
       const escalate = item.ttl_end !== null && item.ttl_ms !== null && now >= item.ttl_end - QUEUE_DEFAULTS.escalateShare * item.ttl_ms && !this.#escalated.has(item.id);
@@ -474,8 +549,18 @@ export class DecisionQueue {
         this.#sent.push(presentation);
         for (const listed of presentation.items) this.#presented.add(listed.id);
         if (presentation.kind === "escalation") for (const listed of presentation.items) this.#escalated.add(listed.id);
+        // D-338: exactly the one review it presented, as the live queue marks it: the one of its check and time, or (a
+        // presentation that names no time) the first of its check not yet presented.
+        if (presentation.kind === "policy_review") {
+          const index = this.#reviews.findIndex((review, at) => review.check === presentation.review && !this.#reviewPresented.has(at) && (presentation.review_at === undefined || review.at === presentation.review_at));
+          if (index !== -1) this.#reviewPresented.add(index);
+        }
       } else if (type === "digest_moment") this.#digestDay = String(field(payload, "day"));
       else if (type === "queue_record_unverified") this.#unverified.add(String(field(payload, "item")));
+      else if (type === "policy_review") this.#reviews.push(field(payload, "review") as PolicyReview);
+      else if (type === "policy_review_addressed") {
+        for (const [index, review] of this.#reviews.entries()) if (review.check === field(payload, "check")) this.#reviewAddressed.add(index);
+      }
     }
   }
 }

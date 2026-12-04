@@ -112,7 +112,8 @@ export function scopeViolations(entry: RegistryEntry, call: CapabilityCall, gran
     const value = call[name];
     // D-050: no ruling says what a path held in a map names, so each one fails closed, in scope or not.
     if (field.role === "data" && field.type.kind === "map" && isPath(field.type.values) && typeof value === "object" && value !== null && !Array.isArray(value)) {
-      for (const [key, item] of Object.entries(value)) violations.push({ argument: `${name}[${JSON.stringify(key)}]`, value: String(item), path: String(item) });
+      // D-341: such a path is never resolved, and is recorded so: no waiver clears it, and no screen says where it reaches.
+      for (const [key, item] of Object.entries(value)) violations.push({ argument: `${name}[${JSON.stringify(key)}]`, value: String(item), path: String(item), unresolved: "a path held inside a map is never resolved (D-050)" });
     }
   }
   return violations;
