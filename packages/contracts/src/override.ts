@@ -10,13 +10,12 @@ import { SurfaceId } from "./surface.js";
 /** §8.3: parks the operator can never override, because the consequence of proceeding cannot be observed. */
 export const NEVER_OVERRIDABLE = ["integrity_floor", "adapter_quarantined", "steer_routing_violation"] as const;
 
-/** D-283: the one admission check an Override may clear, §5.3's whole-filesystem scope. */
-export const OVERRIDABLE_ADMISSION_CHECKS = ["5.3"] as const;
-
-export const OverrideTarget = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("park"), record: Ref, park_seq: z.int().min(0) }),
-  z.strictObject({ kind: z.literal("admission"), task_id: Ref, check: z.enum(OVERRIDABLE_ADMISSION_CHECKS) }),
-]);
+/**
+ * D-353 (operator ruling, amending D-283): no admission check is overridable in Slice 2. §5.3's whole-filesystem scope
+ * is refused at admission, with the remedy "narrow the task's scope"; its Override is deferred, not rejected. An Override
+ * targets a park only.
+ */
+export const OverrideTarget = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("park"), record: Ref, park_seq: z.int().min(0) })]);
 export type OverrideTarget = z.infer<typeof OverrideTarget>;
 
 /** A justification is free text with something in it: never empty or only whitespace (§8.2). */
@@ -28,7 +27,7 @@ export const Justification = z
 export const Override = z.strictObject({
   id: Ref,
   target: OverrideTarget,
-  /** The park reason, or the admission check, being cleared. */
+  /** The park reason being cleared. */
   overridden_check: z.string().min(1).max(64),
   principal: Ref,
   justification: Justification,

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { contentAddress } from "../../journal/src/index.js";
 import { type OverrideSection, Surfaces, overrideLines, presentPark } from "../../enforcement/src/index.js";
-import type { Runner } from "../src/runner.js";
+import { RUNNER_RECORD, type Runner } from "../src/runner.js";
 import { WORKLOAD_EXECFILE } from "../../registry/src/index.js";
 import { type Harness, OPERATOR_CRITERION, PROJECT_SOURCE, grant, harness, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
 
@@ -295,56 +295,52 @@ describe("§8.3, §8.2 A2: what is never overridden", () => {
   });
 });
 
-describe("§5.3, D-283, D-328: an Override at admission", () => {
-  // proves §5.3, D-283: the principal's Override clears the whole-filesystem scope check, journalled, and no other check
-  it("clears §5.3's whole-filesystem check, and refuses an Override when another check fails", async () => {
+describe("§5.3, D-353: no admission Override in Slice 2; the whole-filesystem check is refused", () => {
+  // proves §5.3, D-353 (operator ruling, amending D-283): a grant over the whole work volume is refused at admission,
+  // with the remedy "narrow the task's scope", and the refusal is journalled under the task's id
+  it("refuses §5.3's whole-filesystem scope at admission, naming the remedy", async () => {
     h.grants.add(grant({ id: "grant-all", resource_scope: [{ kind: "path", prefix: "/work" }] }));
     // A source registered over the whole work volume, so §5.3 is the only check such a grant fails.
     const { runner } = h.runner([turn([])], { sources: [PROJECT_SOURCE, { id: "work", selector: { kind: "path", prefix: "/work" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }] });
-    expect(runner.admit(request({ id: "task-plain", grants: ["grant-all"], constants: NOTES, sources: ["work"] }))).toMatchObject({ admitted: false, failures: [expect.objectContaining({ check: "5.3" })] });
-    const asked = request({ id: "task-all", grants: ["grant-all"], constants: NOTES, sources: ["work"] });
-    const shown = runner.presentAdmission(asked);
-    expect(shown).toMatchObject({ task_id: "task-all", override: { offered: true, risk_statement: expect.stringContaining("task-all") } });
-    // §8.2 (D-331): an Override naming another statement than the one shown is refused.
-    expect(runner.admit(request({ id: "task-wrong", grants: ["grant-all"], constants: NOTES, sources: ["work"] }), { surfaces, surfaceId: consoleId, risk_hash: hashOf(shown), justification: "x" }).admitted).toBe(false);
-    const admitted = runner.admit(asked, { surfaces, surfaceId: consoleId, risk_hash: hashOf(shown), justification: "this task tidies the whole work volume" });
-    expect(admitted.admitted).toBe(true);
-    const journalled = h.entries("task-all").filter((entry) => entry.kind === "override").map(h.payload);
-    // §8.2: the statement stored is the one shown, byte for byte.
-    expect(journalled).toEqual([expect.objectContaining({ target: { kind: "admission", task_id: "task-all", check: "5.3" }, justification: "this task tidies the whole work volume", risk_disclosed: offered(shown).risk_statement })]);
-    // Another failing check (a grant that does not exist) is not cleared, and the Override is refused and journalled.
-    expect(runner.admit(request({ id: "task-mixed", grants: ["grant-all", "grant-missing"], constants: NOTES, sources: ["work"] }), { surfaces, surfaceId: consoleId, risk_hash: "sha256:any", justification: "x" }).admitted).toBe(false);
-    expect(h.entries("task-mixed").map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused", why: expect.stringContaining("D-283") }));
-    // The phone makes no decision (D-277).
-    const phone = surfaces.open("phone", "operator", { journal_read: false }).id;
-    expect(runner.admit(request({ id: "task-phone", grants: ["grant-all"], constants: NOTES, sources: ["work"] }), { surfaces, surfaceId: phone, risk_hash: hashOf(shown), justification: "x" }).admitted).toBe(false);
+    expect(runner.admit(request({ id: "task-plain", grants: ["grant-all"], constants: NOTES, sources: ["work"] }))).toMatchObject({ admitted: false, failures: [expect.objectContaining({ check: "5.3", message: expect.stringContaining("narrow the task's scope") })] });
+    expect(h.entries("task-plain").map(h.payload)).toContainEqual(expect.objectContaining({ type: "admission", outcome: "rejected" }));
   });
-});
 
-describe("D-334, D-335: the admission's screen and the admission's boundary agree", () => {
-  // proves D-334, D-335 (the admission check): the admission's screen shows Override words if and only if `admit`
-  // accepts an Override naming what that screen shows; where none is offered it says so and names a new task as remedy
-  it("shows Override words for an admission exactly when admit accepts the Override", async () => {
+  // proves D-353: an admission Override cannot be reached: sent through any surface (the console, the phone, a surface
+  // that does not exist), for a new id or one already refused, for a task that fails §5.3 alone or with other checks, it
+  // is refused and journalled; the task is admitted or refused exactly as it would be without it, and no Override entry
+  // is ever written
+  it("refuses an admission Override sent through any surface, and journals the refusal", async () => {
     h.grants.add(grant({ id: "grant-all", resource_scope: [{ kind: "path", prefix: "/work" }] }));
     const { runner } = h.runner([turn([])], { sources: [PROJECT_SOURCE, { id: "work", selector: { kind: "path", prefix: "/work" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }] });
-    const cases = [
-      { id: "task-only-53", grants: ["grant-all"] },
-      { id: "task-53-and-more", grants: ["grant-all", "grant-missing"] },
-      { id: "task-no-failure", grants: ["grant-inbox"] },
+    const phone = surfaces.open("phone", "operator", { journal_read: false }).id;
+    const refusalsInRunner = () => h.entries(RUNNER_RECORD).map(h.payload).filter((p) => p["type"] === "override_refused");
+    const cases: readonly [string, readonly string[], string][] = [
+      ["task-53", ["grant-all"], consoleId],
+      ["task-53", ["grant-all"], consoleId],
+      ["task-mixed", ["grant-all", "grant-missing"], consoleId],
+      ["task-phone", ["grant-all"], phone],
+      ["task-nobody", ["grant-all"], "surface-nobody"],
     ];
-    for (const { id, grants } of cases) {
-      const asked = request({ id, grants, constants: NOTES, sources: ["work"] });
-      const shown = runner.presentAdmission(asked);
-      const text = overrideLines(shown.override).join("\n");
-      const showsOverride = /risk:|risk hash:|responsibility|none pre-selected/.test(text);
-      runner.admit(asked, { surfaces, surfaceId: consoleId, risk_hash: hashOf(shown), justification: "the operator's reason" });
-      // Accepted: the Override is journalled. (An admission that fails nothing is admitted with no Override at all.)
-      const accepted = h.entries(id).some((entry) => entry.kind === "override");
-      expect(showsOverride, id).toBe(accepted);
-      expect(text.includes("This admission cannot be overridden."), id).toBe(!accepted);
-      if (!accepted) expect(text, id).toContain("remedy (a new session)");
+    for (const [id, grants, surfaceId] of cases) {
+      const before = refusalsInRunner().length;
+      const result = runner.admit(request({ id, grants, constants: NOTES, sources: ["work"] }), { surfaces, surfaceId, risk_hash: "sha256:any", justification: "this task tidies the whole work volume" });
+      expect(result.admitted, id).toBe(false);
+      expect(refusalsInRunner(), id).toHaveLength(before + 1);
+      expect(refusalsInRunner().at(-1), id).toMatchObject({ task: id, surface: surfaceId, why: expect.stringContaining("D-353") });
+      expect(h.entries(id).filter((entry) => entry.kind === "override"), id).toEqual([]);
     }
-    expect(runner.task("task-only-53")).toBeDefined();
+    // A task that fails nothing is admitted as it would be without the Override, and the Override is still refused.
+    const ok = runner.admit(request({ id: "task-fine", grants: ["grant-inbox"], constants: NOTES }), { surfaces, surfaceId: consoleId, risk_hash: "sha256:any", justification: "x" });
+    expect(ok.admitted).toBe(true);
+    expect(refusalsInRunner().at(-1)).toMatchObject({ task: "task-fine", why: expect.stringContaining("D-353") });
+    expect(h.entries("task-fine").filter((entry) => entry.kind === "override")).toEqual([]);
+  });
+
+  // proves D-353: nothing that shows an admission offers an Override of it: the runner has no admission presentation
+  it("offers no admission Override anywhere", () => {
+    const { runner } = h.runner([turn([])]);
+    expect("presentAdmission" in runner).toBe(false);
   });
 });
 

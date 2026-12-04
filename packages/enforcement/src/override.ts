@@ -188,18 +188,14 @@ export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loo
   return { offered: true };
 }
 
-/** D-283: an Override clears only §5.3's whole-filesystem admission check; every other admission check is not overridable. */
-export function admissionOverrideOffer(check: string): OverrideOffer {
-  return check === "5.3" ? { offered: true } : { offered: false, why: `admission check ${check} is not overridable (D-283)`, remedy: "start a new task: change the task or its grants and admit it again", remedy_kind: "new_session" };
-}
-
-/** The words of an admission Override (§5.3, D-283, D-331), given to `overrideSection`, which uses them only if one is offered. */
-export function admissionWords(taskId: string, namespace: string, failures: readonly string[]): { readonly claims: readonly Claim[]; readonly accountability: string } {
-  return {
-    claims: [{ id: "admits_whole_namespace", text: `Overriding §5.3 admits task ${quoted(taskId)} with a grant over the whole capability namespace ${namespace}: ${failures.join("; ") || "(none)"}. It clears this check for this admission only.` }],
-    accountability: "By overriding you take responsibility for admitting this task with a grant over the whole capability namespace; your justification and this risk statement are journalled verbatim.",
-  };
-}
+/**
+ * D-353 (operator ruling, amending D-283): no admission check is overridable in Slice 2; §5.3's Override is deferred, not
+ * rejected. An admission Override sent through any surface is refused with this decision, and the refusal journalled.
+ */
+export const ADMISSION_OVERRIDE_REFUSED: { readonly accepted: false; readonly why: string } = {
+  accepted: false,
+  why: "no admission check is overridable in Slice 2 (D-353): §5.3's whole-filesystem scope is refused at admission; remedy: narrow the task's scope",
+};
 
 /**
  * The claims a risk statement is made of (D-351). Each says one thing an applied Override does, or one fact about the
@@ -207,7 +203,7 @@ export function admissionWords(taskId: string, namespace: string, failures: read
  * applies against what then happened, through a checker typed over this list, so a claim added without a checker fails
  * to compile, and a claim that does not hold fails the test.
  */
-export const CLAIMS = ["resumes", "waives_next_exact_call", "waived_items", "model_decides", "nothing_waived", "parked_call_not_made", "effect", "admits_whole_namespace"] as const;
+export const CLAIMS = ["resumes", "waives_next_exact_call", "waived_items", "model_decides", "nothing_waived", "parked_call_not_made", "effect"] as const;
 export type ClaimId = (typeof CLAIMS)[number];
 export type Claim = { readonly id: ClaimId; readonly text: string };
 

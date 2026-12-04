@@ -23,7 +23,6 @@ import {
   raiseSensitivityFloor,
   Override as OverrideRecord,
   type Surface,
-  WORK_NAMESPACE,
 } from "../../contracts/src/index.js";
 import {
   type Authorization,
@@ -60,7 +59,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, type OverrideSection, type ParkPresentation, type Surfaces, acceptOverride, admissionOverrideOffer, admissionWords, callDigest, overrideSection, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -256,6 +255,8 @@ const RunnerRecordEntry = z.discriminatedUnion("type", [
   z.object({ type: z.literal("grant_charge"), grant: z.string(), task: z.string(), call_seq: z.number() }),
   z.object({ type: z.literal("task_failed"), task: z.string(), reason: z.string() }),
   z.object({ type: z.literal("stale_lock_cleared"), reason: z.string(), holder: z.record(z.string(), z.unknown()) }),
+  // D-353: an admission Override, refused whatever surface sent it.
+  z.object({ type: z.literal("override_refused"), task: z.string(), surface: z.string(), why: z.string() }),
 ]);
 
 const PinFilesNote = z.object({ type: z.literal("pin_files"), files: z.array(z.string()), data_class: DataClassSchema });
@@ -417,61 +418,19 @@ export class Runner {
 
   /** Admission (§5). Every outcome is journalled under the task's id; a rejected task can never be admitted again under it. */
   /**
-   * Admits a task. `override` (Slice 2, §5.3, D-283, D-328) is the principal's Override of §5.3's whole-filesystem scope
-   * check, from an open console surface (D-277), with a justification: it clears that one check for this admission only.
-   * If any other check fails, or the decision is not the principal's, the admission is refused and the refusal journalled.
+   * Admits a task. `override` is an admission Override sent from a surface. No admission check is overridable in Slice 2
+   * (D-353, amending D-283; §5.3's Override is deferred, not rejected): whatever surface sent it, it is refused and the
+   * refusal journalled in the runner's own record, and the task is admitted or refused exactly as without it.
    */
-  /**
-   * The presentation of an admission's §5.3 refusal (D-283, D-331): whether an Override is offered (only when the
-   * whole-filesystem check is every failure), and the risk statement an admission Override must name by its hash and
-   * stores verbatim. Nothing is admitted or journalled.
-   */
-  presentAdmission(input: unknown): { readonly task_id: string; readonly override: OverrideSection } {
-    const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : "";
-    const result = admit(input, { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now: this.#clock() });
-    const failures = result.admitted ? [] : result.failures;
-    const overridable = failures.filter((failure) => failure.overridable === true);
-    const others = failures.filter((failure) => failure.overridable !== true);
-    const why = overridable.length === 0 ? "admission does not fail §5.3's whole-filesystem check, so there is nothing to override" : others.length > 0 ? `admission check(s) ${[...new Set(others.map((f) => f.check))].join(", ")} failed too, and no Override clears them (D-283)` : null;
-    // D-334: the admission's Override section comes from the same one decision as a park's.
-    const offer = why === null ? admissionOverrideOffer("5.3") : { offered: false as const, why, remedy: "start a new task: change the task or its grants and admit it again", remedy_kind: "new_session" as const };
-    return { task_id: id, override: overrideSection(offer, () => admissionWords(id, WORK_NAMESPACE, overridable.map((failure) => failure.message)), (text) => contentAddress(new TextEncoder().encode(text)), "This admission") };
-  }
-
   admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly risk_hash: string; readonly justification: string }): AdmissionResult {
     const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : null;
     const now = this.#clock();
     const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now };
-    let result = admit(input, env);
-    let overridden: Record<string, unknown> | null = null;
-    if (override !== undefined && !result.admitted && id !== null && !id.startsWith(RESERVED_ID_PREFIX)) {
-      const surface = override.surfaces.get(override.surfaceId);
-      // D-331: the statement an admission Override stores is the one `presentAdmission` showed, named by its hash.
-      const shown = this.presentAdmission(input);
-      // D-334: accepted or refused by the one decision the admission's screen was built from.
-      const decision = acceptOverride(shown.override, surface, override);
-      if (!decision.accepted) {
-        if (!readTrajectory(this.#layer.root, id).length) {
-          this.#layer.refuse(id, { failures: result.failures, request: input }, RUNNER_ACTOR);
-          this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", admission_check: "5.3", surface: override.surfaceId, why: decision.why });
-        }
-        return result;
-      }
-      const disclosed = decision.risk_disclosed;
-      const retried = admit(input, { ...env, wholeNamespaceOverridden: true });
-      if (retried.admitted) {
-        result = retried;
-        overridden = {
-          id: `override-${contentAddress(new TextEncoder().encode(`${id}#5.3#${now.toISOString()}`)).slice(7, 39)}`,
-          target: { kind: "admission", task_id: id, check: "5.3" },
-          overridden_check: "5.3",
-          principal: (surface as Surface).principal,
-          justification: decision.justification,
-          risk_disclosed: disclosed,
-          acknowledged_at: now.toISOString(),
-          surface: override.surfaceId,
-        };
-      }
+    const result = admit(input, env);
+    if (override !== undefined) {
+      // D-353: the one decision for an admission Override in Slice 2 is a refusal, journalled.
+      const decision = ADMISSION_OVERRIDE_REFUSED;
+      this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", task: id ?? "(no id)", surface: override.surfaceId, why: decision.why });
     }
     if (id === null || id.startsWith(RESERVED_ID_PREFIX)) return result;
     let existing: boolean;
@@ -512,8 +471,6 @@ export class Runner {
       rejection_limit: admission.rejection_limit,
       reversible_workspaces: admission.reversible_workspaces,
     } });
-    // §8.2, D-328: the admission Override, journalled right after the admission it cleared, with its statement verbatim.
-    if (overridden !== null) this.#append(task.id, "override", { sensitivity: task.sensitivity_floor, integrity: "operator" }, { ...OverrideRecord.parse(overridden) });
     this.#runs.set(task.id, {
       task,
       admission,
@@ -526,8 +483,7 @@ export class Runner {
       pinFiles: null,
       checkpoints: new Map(),
     });
-    result = { admitted: true, admission };
-    return result;
+    return { admitted: true, admission };
   }
 
   /** Starts an admitted task and runs its turn loop until it parks or ends; its head is anchored when it stops (§3.4.1). */

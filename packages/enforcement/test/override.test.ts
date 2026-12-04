@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NEVER_OVERRIDABLE, Override, PARK_REASONS } from "../../contracts/src/index.js";
-import { type OverrideHolder, type ParkPresentation, admissionOverrideOffer, overrideOffer, presentPark } from "../src/index.js";
+import { ADMISSION_OVERRIDE_REFUSED, type OverrideHolder, type ParkPresentation, overrideOffer, presentPark } from "../src/index.js";
 
 /** The one asking holds the task and can apply an Override (D-334). */
 const HOLDS: OverrideHolder = { applies: true };
@@ -77,10 +77,11 @@ describe("§8.3, §8.2, D-306: when an Override is offered", () => {
     expect(overrideOffer({ reason: "sensitivity_ceiling", overridable: true, call_point: "executing", ...CEILING }, "own_loop", HOLDS)).toEqual({ offered: true });
   });
 
-  // proves §5.3, D-283: of the admission checks, only §5.3's whole-filesystem scope is overridable
-  it("offers an admission Override only for §5.3", () => {
-    expect(admissionOverrideOffer("5.3")).toEqual({ offered: true });
-    for (const check of ["3.2", "5.4.6", "D-136", "9"]) expect(admissionOverrideOffer(check)).toMatchObject({ offered: false, why: expect.stringContaining("D-283") });
+  // proves D-353 (operator ruling, amending D-283): no admission check is overridable in Slice 2; the one decision for an
+  // admission Override is a refusal, naming the remedy and that §5.3's Override is deferred
+  it("refuses every admission Override in Slice 2", () => {
+    expect(ADMISSION_OVERRIDE_REFUSED).toEqual({ accepted: false, why: expect.stringContaining("D-353") });
+    expect(ADMISSION_OVERRIDE_REFUSED.why).toContain("narrow the task's scope");
   });
 });
 
@@ -93,9 +94,11 @@ describe("§8.1, §8.2: an Override's record", () => {
     expect(Override.safeParse({ ...base, justification: "the grant is being reissued; this one write is expected" }).success).toBe(true);
   });
 
-  // proves D-283: an Override targets a park, or the §5.3 admission check, and nothing else
-  it("targets a park or §5.3 only", () => {
-    expect(Override.safeParse({ ...base, justification: "x", target: { kind: "admission", task_id: "task-a", check: "5.3" } }).success).toBe(true);
+  // proves D-353 (amending D-283): an Override targets a park and nothing else; no Override record can name an admission
+  // check, §5.3's included, in Slice 2
+  it("targets a park only", () => {
+    expect(Override.safeParse({ ...base, justification: "x" }).success).toBe(true);
+    expect(Override.safeParse({ ...base, justification: "x", target: { kind: "admission", task_id: "task-a", check: "5.3" } }).success).toBe(false);
     expect(Override.safeParse({ ...base, justification: "x", target: { kind: "admission", task_id: "task-a", check: "3.2" } }).success).toBe(false);
     expect(Override.safeParse({ ...base, justification: "x", target: { kind: "grant", id: "g" } }).success).toBe(false);
   });

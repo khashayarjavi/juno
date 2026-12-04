@@ -26,7 +26,7 @@ function sources(): { readonly file: string; readonly lines: readonly string[] }
   return out;
 }
 
-/** Lines that refuse an Override: they journal an `override_refused` note or say "the Override is refused". */
+/** Lines that refuse an Override: they journal an `override_refused` note or say "the Override is refused" (a schema that only reads such a note, `z.literal(...)`, refuses nothing). */
 const REFUSAL = /override_refused|the Override is refused/;
 
 /** The journal's table of what each entry kind is; it names the note, refusing nothing. */
@@ -36,7 +36,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   // proves D-334, D-341, D-342: each line in any package's source that refuses an Override states the shared
   // decision's own reason (`decision.why`), and nothing else; a refusal written with any other reason fails here
   it("refuses an Override only with the shared decision's reason", () => {
-    const refusals = sources().flatMap(({ file, lines }) => (file === PLACEMENT_TABLE ? [] : lines.map((line, index) => ({ file, line: index + 1, text: line.trim() })).filter(({ text }) => REFUSAL.test(text) && !text.startsWith("//") && !text.startsWith("*"))));
+    const refusals = sources().flatMap(({ file, lines }) => (file === PLACEMENT_TABLE ? [] : lines.map((line, index) => ({ file, line: index + 1, text: line.trim() })).filter(({ text }) => REFUSAL.test(text) && !text.startsWith("//") && !text.startsWith("*") && !text.includes("z.literal("))));
     expect(refusals.length).toBeGreaterThanOrEqual(4);
     const elsewhere = refusals.filter(({ text }) => !/decision\.why/.test(text));
     expect(elsewhere, "a refusal whose reason is not the shared decision's").toEqual([]);

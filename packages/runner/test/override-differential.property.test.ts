@@ -3,10 +3,10 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { PARK_REASONS, type ParkReason } from "../../contracts/src/index.js";
-import { type Claim, type ClaimId, type OverrideSection, Surfaces, callDigest, overrideLines, refusalOf } from "../../enforcement/src/index.js";
+import { ADMISSION_OVERRIDE_REFUSED, type Claim, type ClaimId, type OverrideSection, Surfaces, callDigest, overrideLines, refusalOf } from "../../enforcement/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { renderAnswer } from "../../mediated/src/console-cli.js";
-import { CALL_POINTS, type CallPoint, type Runner } from "../src/runner.js";
+import { CALL_POINTS, type CallPoint, RUNNER_RECORD, type Runner } from "../src/runner.js";
 import { admit as admitPure } from "../src/admission.js";
 import { INBOX_FILES, type Shape, allShapes, shapeFields, verifies } from "./override-generator.js";
 import { DAY_MS, type Harness, PROFILE, PROJECT_SOURCE, grant, harness, request, shellRun, turn, writeWork } from "./helpers.js";
@@ -89,8 +89,6 @@ const CHECKERS: Readonly<Record<ClaimId, (c: ClaimContext) => boolean>> = {
     return first === undefined || (turn !== undefined && turn.seq < first.seq);
   },
   effect: (c) => c.shown_side_effect === (c.declared_side_effect ?? "unknown"),
-  // An admission's claim: checked by the admission property, never part of a park's statement.
-  admits_whole_namespace: () => false,
 };
 
 /** Every claim of an applied Override's statement that did not hold (D-351). */
@@ -474,37 +472,36 @@ describe("D-342: the screen and the apply path agree, for random states, through
   }, 60_000);
 });
 
-describe("D-342: the admission's screen and `admit` agree, for random admission checks", () => {
-  // proves D-334, D-342 (the admission checks): for random sets of failing admission checks, the admission's screen
-  // shows Override words if and only if `admit` applies the Override, and a refusal journalled names the screen's reason
-  it("shows admission Override words exactly when admit applies the Override", async () => {
+describe("D-353: an admission Override cannot be reached, for random admissions and surfaces", () => {
+  // proves D-353 (operator ruling, amending D-283): for random admission requests (failing §5.3 alone, with other checks,
+  // or nothing; a new id or one already refused) sent with an Override from any surface (the console, the phone, none
+  // open), the Override is refused and the refusal journalled in the runner's record; no Override entry is ever written;
+  // and the task is admitted or refused exactly as admission alone decides
+  it("refuses every admission Override, and admits or refuses the task as admission alone does", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.subarray(["grant-all", "grant-missing", "grant-inbox", "grant-other-principal"], { minLength: 1 }), fc.boolean(), async (grants, wholeVolume) => {
+      fc.asyncProperty(fc.subarray(["grant-all", "grant-missing", "grant-inbox", "grant-other-principal"], { minLength: 1 }), fc.boolean(), fc.constantFrom("console", "phone", "none"), fc.boolean(), async (grants, wholeVolume, surfaceKind, refusedBefore) => {
         const h = await harness();
         try {
           h.grants.add(grant({ id: "grant-all", resource_scope: [{ kind: "path", prefix: "/work" }] }));
           h.grants.add(grant({ id: "grant-inbox", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }] }));
           h.grants.add(grant({ id: "grant-other-principal", principal: "someone-else", resource_scope: [{ kind: "path", prefix: "/work/project" }] }));
           const surfaces = new Surfaces(h.layer);
-          const consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
+          const surfaceId = surfaceKind === "none" ? "surface-nobody" : surfaces.open(surfaceKind, "operator", { journal_read: surfaceKind === "console" }).id;
           const work = { id: "work", selector: { kind: "path", prefix: "/work" }, data_class: { sensitivity: "internal", integrity: "untrusted" } } as const;
-          const { runner } = h.runner([turn([])], { sources: [PROJECT_SOURCE, work] });
+          const sources = [PROJECT_SOURCE, work];
+          const { runner } = h.runner([turn([])], { sources });
           const asked = request({ id: "task-a", grants, constants: NOTES, sources: wholeVolume ? ["work"] : ["project"] });
-          const shown = runner.presentAdmission(asked);
-          const screen = overrideLines(shown.override).join("\n");
-          runner.admit(asked, { surfaces, surfaceId: consoleId, risk_hash: codeOf(shown.override), justification: "the operator's reason" });
-          const payloads = h.entries("task-a").map(h.payload);
-          const applied = h.entries("task-a").some((entry) => entry.kind === "override");
-          const label = JSON.stringify({ grants, wholeVolume });
-          expect(showsOverride(screen), label).toBe(applied);
-          const refused = payloads.find((p) => p["type"] === "override_refused");
-          if (refused !== undefined && !shown.override.offered) expect(refused["why"], label).toBe(refusalOf(shown.override));
-          if (applied && shown.override.offered) {
-            expect(payloads.find((p) => p["overridden_check"] === "5.3")?.["risk_disclosed"], label).toBe(shown.override.risk_statement);
-            // D-351: the admission statement's one claim, that the Override admits the task, held.
-            expect(shown.override.claims.map((claim) => claim.id), label).toEqual(["admits_whole_namespace"]);
-            expect(payloads.some((p) => p["type"] === "admission" && p["outcome"] === "admitted"), label).toBe(true);
-          }
+          if (refusedBefore) runner.admit(asked);
+          const alone = admitPure(asked, { registry: h.registry, grants: h.grants, providers: [PROFILE], sources, now: h.now.value });
+          const label = JSON.stringify({ grants, wholeVolume, surfaceKind, refusedBefore });
+          const before = h.entries(RUNNER_RECORD).map(h.payload).filter((p) => p["type"] === "override_refused").length;
+          const result = runner.admit(asked, { surfaces, surfaceId, risk_hash: "sha256:any", justification: "the operator's reason" });
+          const refusals = h.entries(RUNNER_RECORD).map(h.payload).filter((p) => p["type"] === "override_refused");
+          expect(refusals, label).toHaveLength(before + 1);
+          expect(refusals.at(-1), label).toMatchObject({ task: "task-a", surface: surfaceId, why: ADMISSION_OVERRIDE_REFUSED.why });
+          expect(h.entries("task-a").filter((entry) => entry.kind === "override"), label).toEqual([]);
+          // Admitted exactly when admission alone admits it, and the id is new.
+          expect(result.admitted, label).toBe(alone.admitted && !refusedBefore);
         } finally {
           h.cleanup();
         }
