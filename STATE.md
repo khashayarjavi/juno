@@ -22,7 +22,12 @@
   - **Said first.** When the predicate says never, every screen says so first, ahead of anything the park says, with the only true remedy ("none: the task fails on its next resume"). This fixes main's expired-time-limit case too.
   - **Tests.** Parks that cannot be overridden on their own, on both screens, and every reason against every kind of park in D-342's differential test.
   - **The sealed container.** It is reported killed only when the container runtime confirms it no longer exists. Otherwise the kill is reported unconfirmed, and no further sealed run starts until it is confirmed. The real-runtime test ran 60 times in a row, all green, its assertion unchanged.
-- **In progress:** `make verify`, review round 6.
+- `make verify` on ed8e18e: GREEN (unit 1771 in 90 files; containers 160 in 23 files).
+- **Review round 6** (ed8e18e): DO NOT MERGE. Fixed (D-386):
+  - **The screen's facts.** For a task the runner held, the screen and resume read "does its journal verify" from different facts, so the screen could promise a failure that resume did not deliver. Now there is one source, and a broken journal fails the task wherever it is found.
+  - **The unconfirmed kill.** It was remembered only in one process. Now the container runtime itself holds the record (the container is renamed before it is killed), so no process starts a sealed run while it may exist.
+  - The real-runtime test ran 60 more times in a row, all green.
+- **In progress:** `make verify`, review round 7.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

@@ -1,33 +1,48 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { dockerSealedLauncher } from "../src/index.js";
+import { SEALED_KILLED_PREFIX, dockerSealedLauncher } from "../src/index.js";
 
 /**
- * Operator ruling D-383 (from D-381): JUNO reports a sealed container killed only once the container runtime confirms
- * it no longer exists, within a bounded wait; if it cannot confirm, it reports the kill as unconfirmed and refuses to go
- * on as if the container were gone. Proven here against a stand-in runtime whose answers the test controls; the real
- * runtime is proven by `test/containers/sealed-copy.test.ts`.
+ * Operator ruling D-383 (from D-381), D-386 (round 6 of PR #80): JUNO reports a sealed container killed only once the
+ * container runtime confirms it no longer exists, within a bounded wait; if it cannot confirm, it reports the kill as
+ * unconfirmed and refuses to go on as if the container were gone, in every process, since the runtime itself holds the
+ * record (the container is renamed `juno-sealed-killed-…` before it is killed). Proven here against a stand-in runtime
+ * whose answers the test controls; the real runtime is proven by `test/containers/sealed-copy.test.ts`.
  */
 
 let dir: string;
 let docker: string;
 
-/** A stand-in for the container runtime: `run` lasts until `kill`; `ps` lists the container until the test says it is gone. */
+/**
+ * A stand-in for the container runtime. It keeps its containers by name in a file: `run` adds one and lasts until it is
+ * killed; `rename` renames one; `kill` ends it and removes it, unless the test made the runtime keep it (`sticky`); `ps
+ * -a --filter name=X --format …` lists the names that contain X.
+ */
 const STAND_IN = `#!${process.execPath}
 const fs = require("node:fs"); const path = require("node:path");
 const dir = path.dirname(process.argv[1]);
-const [command] = process.argv.slice(2);
-fs.appendFileSync(path.join(dir, "calls"), process.argv.slice(2).join(" ") + "\\n");
+const file = path.join(dir, "containers.json");
+const load = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : []);
+const save = (names) => fs.writeFileSync(file, JSON.stringify(names));
+const args = process.argv.slice(2);
+const [command] = args;
 if (command === "run") {
+  const name = args[args.indexOf("--name") + 1];
+  save([...load(), name]);
   const started = Date.now();
   const wait = () => { if (fs.existsSync(path.join(dir, "killed")) || Date.now() - started > 10000) process.exit(137); setTimeout(wait, 20); };
   wait();
+} else if (command === "rename") {
+  if (fs.existsSync(path.join(dir, "norename"))) process.exit(1);
+  save(load().map((name) => (name === args[1] ? args[2] : name)));
 } else if (command === "kill") {
   fs.writeFileSync(path.join(dir, "killed"), "");
+  if (!fs.existsSync(path.join(dir, "sticky"))) save(load().filter((name) => name !== args[1]));
 } else if (command === "ps") {
-  process.stdout.write(fs.existsSync(path.join(dir, "gone")) ? "" : "0123456789ab\\n");
+  const filter = args[args.indexOf("--filter") + 1].replace(/^name=/, "");
+  process.stdout.write(load().filter((name) => name.includes(filter)).map((name) => name + "\\n").join(""));
 }
 `;
 
@@ -42,33 +57,54 @@ afterEach(() => {
 });
 
 const request = { op: "restore" as const, workspace: "/work", root: "/work/project", dev: "1", ino: "1", input: "{}" };
+const containers = (): string[] => JSON.parse(readFileSync(join(dir, "containers.json"), "utf8")) as string[];
+/** A launcher as a new process would make it: nothing remembered. */
+const launcher = (confirmMs = 2_000): ReturnType<typeof dockerSealedLauncher> => dockerSealedLauncher({ rootless: false, docker, timeoutMs: 100, confirmMs, program: "0" });
 
-describe("D-383: a sealed container is reported killed only when the runtime confirms it is gone", () => {
-  // proves D-231, D-383: a container killed past its limit is reported killed once the runtime lists it no more
+describe("D-383, D-386: a sealed container is reported killed only when the runtime confirms it is gone", () => {
+  // proves D-231, D-383: a container killed past its limit is renamed, killed, and reported killed once the runtime lists
+  // it no more
   it("reports the kill once the runtime confirms the container no longer exists", async () => {
-    writeFileSync(join(dir, "gone"), "");
-    const launch = dockerSealedLauncher({ rootless: false, docker, timeoutMs: 100, confirmMs: 2_000, program: "0" });
-    const result = await launch(request);
+    const result = await launcher()(request);
     expect(result).toMatchObject({ exitCode: null, stdout: "" });
     expect(result.stderr).toContain("was killed; the container runtime confirmed it no longer exists");
+    expect(containers()).toEqual([]);
   });
 
-  // proves D-383: when the runtime does not confirm within the bounded wait, the kill is reported unconfirmed (never
-  // "killed"), and the launcher refuses every later run until the runtime confirms the container gone; then it runs
-  it("reports an unconfirmed kill as such, and refuses to go on until the runtime confirms it", async () => {
-    const launch = dockerSealedLauncher({ rootless: false, docker, timeoutMs: 100, confirmMs: 600, program: "0" });
+  // proves D-383, D-386: when the runtime does not confirm within the bounded wait, the kill is reported unconfirmed
+  // (never "killed"), the container is left under the killed prefix, and every launcher, a new process's included,
+  // refuses to run until the runtime confirms it gone; then it runs again
+  it("reports an unconfirmed kill as such, and refuses to go on, in any process, until the runtime confirms it", async () => {
+    writeFileSync(join(dir, "sticky"), "");
     const started = Date.now();
-    const result = await launch(request);
+    const result = await launcher(600)(request);
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(result).toMatchObject({ exitCode: null, stdout: "" });
     expect(result.stderr).toContain("the kill is unconfirmed");
     expect(result.stderr).not.toContain("was killed");
-    // Not gone: nothing else runs.
+    expect(containers()).toEqual([expect.stringMatching(new RegExp(`^${SEALED_KILLED_PREFIX}[0-9a-f]{16}$`))]);
+    // A new process (a new launcher, nothing remembered) refuses: the runtime holds the record.
     rmSync(join(dir, "killed"));
-    await expect(launch(request)).rejects.toThrow(/not confirmed gone by the container runtime, so no other sealed run starts/);
-    expect(existsSync(join(dir, "killed"))).toBe(false);
+    await expect(launcher()(request)).rejects.toThrow(/not confirmed gone by the container runtime \(juno-sealed-killed-[0-9a-f]{16}\), so no sealed run starts/);
+    expect(containers()).toHaveLength(1);
     // Confirmed gone: the next run goes ahead (and, past its limit, is killed and confirmed).
-    writeFileSync(join(dir, "gone"), "");
+    rmSync(join(dir, "sticky"));
+    writeFileSync(join(dir, "containers.json"), "[]");
+    expect((await launcher()(request)).stderr).toContain("was killed; the container runtime confirmed it no longer exists");
+  });
+
+  // proves D-383, D-386: a container that could not be renamed and whose end the runtime does not confirm is remembered
+  // by the launcher that gave up on it, which refuses to run until the runtime confirms it gone (the residual case D-386
+  // records: a launcher in another process cannot see it)
+  it("refuses, in the launcher that gave up on it, while a container it could not rename is not confirmed gone", async () => {
+    writeFileSync(join(dir, "sticky"), "");
+    writeFileSync(join(dir, "norename"), "");
+    const launch = launcher(600);
+    expect((await launch(request)).stderr).toContain("the kill is unconfirmed");
+    rmSync(join(dir, "killed"));
+    await expect(launch(request)).rejects.toThrow(/juno-sealed-[0-9a-f]{16}\), so no sealed run starts/);
+    rmSync(join(dir, "sticky"));
+    writeFileSync(join(dir, "containers.json"), "[]");
     expect((await launch(request)).stderr).toContain("was killed; the container runtime confirmed it no longer exists");
   });
 });

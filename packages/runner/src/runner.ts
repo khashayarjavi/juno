@@ -59,7 +59,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, neverRunsAgain, runAgainFactsOf, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, neverRunsAgain, runAgainFactsOf, type RunAgainFacts, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -528,12 +528,20 @@ export class Runner {
   /** D-380: the task's failure for a stop for good found mid-step; anything else is thrown on. */
   #stoppedOutcome(id: string, error: unknown): RunOutcome {
     const run = this.#runs.get(id);
+    // D-056, D-382: a journal found broken mid-step (a write refused by the chain) ends the task there, recorded failed.
+    if (error instanceof JournalIntegrityError && run !== undefined) {
+      if (this.#active === id) this.#active = null;
+      this.#journalVerifies(id, error);
+      return { task_id: id, state: "failed", reason: "journal_unverifiable" };
+    }
     if (!(error instanceof NeverRunsAgain) || run === undefined) throw error;
     if (this.#active === id) this.#active = null;
     return run.task.state === "failed" ? this.#outcome(run, error.reason) : this.#fail(run, error.reason);
   }
 
   async #startChecked(id: string): Promise<RunOutcome> {
+    // D-056, D-382: a task whose journal does not verify now never starts.
+    if (this.#runs.has(id) && !this.#journalVerifies(id)) return { task_id: id, state: "failed", reason: "journal_unverifiable" };
     const run = this.#runs.get(id);
     if (run === undefined) throw new RunnerError(`task ${id} was not admitted by this runner`);
     if (run.task.state !== "admitted") throw new RunnerError(`task ${id} is ${run.task.state}; only an admitted task starts (resume is Increment 6)`);
@@ -607,11 +615,13 @@ export class Runner {
   presentPark(record: string, parkSeq: number): ParkPresentation {
     const hash = (text: string): string => contentAddress(new TextEncoder().encode(text));
     let trajectory: readonly TrajectoryEntry[] | null;
+    let broken: JournalIntegrityError | undefined;
     try {
       trajectory = readTrajectory(this.#layer.root, record);
     } catch (error: unknown) {
       if (!(error instanceof JournalIntegrityError)) throw error;
       trajectory = null;
+      broken = error;
     }
     // D-341: the runner's facts, made into whether it can apply an Override by the one shared function.
     const run = this.#runs.get(record);
@@ -619,8 +629,10 @@ export class Runner {
     const entries = trajectory === null ? null : trajectory.map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
     // D-382: whether the task can ever run again, by THE predicate: from what this runner holds of it, or, for a task it
     // does not hold, from its journal, as every screen reads it.
+    // A held task's journal found broken here is recorded so (D-056), and its facts are then the ones every path reads.
+    if (run !== undefined && trajectory === null) this.#journalVerifies(record, broken);
     const verifies = trajectory !== null && !this.#unverifiable.has(record);
-    const runAgain = run !== undefined ? { verifies, stopped_for_good: run.session.stopped, ttl_expired: run.session.expired() } : entries === null ? { verifies: false, stopped_for_good: null, ttl_expired: false } : runAgainFactsOf(entries, verifies, this.#clock().getTime());
+    const runAgain = run !== undefined ? this.#runAgainFacts(run) : entries === null ? { verifies: false, stopped_for_good: null, ttl_expired: false } : runAgainFactsOf(entries, verifies, this.#clock().getTime());
     const holder = runnerHolder({
       record,
       park_seq: parkSeq,
@@ -711,6 +723,8 @@ export class Runner {
 
   async #resumeChecked(id: string, options: { readonly grants?: readonly string[]; readonly remove_grants?: readonly string[] }): Promise<RunOutcome> {
     if (this.#active !== null) throw new RunnerError(`task ${this.#active} is running; this runner runs one task at a time`);
+    // D-056, D-382: a task whose journal does not verify now never runs again; it is recorded failed where it is found.
+    if (this.#runs.has(id) && !this.#journalVerifies(id)) return { task_id: id, state: "failed", reason: "journal_unverifiable" };
     const failure = this.#unverifiable.get(id);
     if (failure !== undefined) return { task_id: id, state: "failed", reason: "journal_unverifiable" };
     const held = this.#runs.get(id);
@@ -720,12 +734,13 @@ export class Runner {
       if (!loaded.ok) return { task_id: id, state: "failed", reason: loaded.reason };
       run = loaded.run;
     } else run = held;
-    if (run.task.state !== "parked") throw new RunnerError(`task ${id} is ${run.task.state}; only a parked task resumes`);
     // D-203, D-372: a task stopped for good is never resumed: it fails, with its stop's reason, before anything runs.
     // Checked first, in the order the screen's shared decision applies (D-341).
-    // D-382: so does one whose time limit has run out (§6.4), whatever it is parked on, a non-overridable park included.
+    // D-382: so does one whose time limit has run out (§6.4), whatever it is parked on, a non-overridable park included;
+    // and one that completed unverified and can never be accepted now (D-377): what its screen says is true of it.
     const never = this.#neverRunsAgain(run);
-    if (never !== null) return this.#fail(run, never.reason);
+    if (never !== null && (run.task.state === "parked" || run.task.state === "complete_unverified")) return this.#fail(run, never.reason);
+    if (run.task.state !== "parked") throw new RunnerError(`task ${id} is ${run.task.state}; only a parked task resumes`);
     const park = this.#lastPark(run);
     // §8.2: only a scope violation is cleared by a grant; any other park recorded not overridable is never resumed (§8.3).
     const grantRemedy = park !== null && park.reason === "scope_violation" && park.remedy === "grant";
@@ -882,7 +897,36 @@ export class Runner {
    * model turn and every call (the model's and the verifier's), every outcome and every closure.
    */
   #neverRunsAgain(run: TaskRun): { readonly reason: string; readonly why: string } | null {
-    return neverRunsAgain({ verifies: !this.#unverifiable.has(run.task.id), stopped_for_good: run.session.stopped, ttl_expired: run.session.expired() });
+    return neverRunsAgain(this.#runAgainFacts(run));
+  }
+
+  /**
+   * D-382: the one source of the facts THE predicate reads, for a task this runner holds: the screen and every path read
+   * these. A journal that stopped verifying is recorded so where it is found (`#journalVerifies`), before they are read.
+   */
+  #runAgainFacts(run: TaskRun): RunAgainFacts {
+    return { verifies: !this.#unverifiable.has(run.task.id), stopped_for_good: run.session.stopped, ttl_expired: run.session.expired() };
+  }
+
+  /**
+   * D-056, D-382: whether a task's journal verifies now. One that does not is recorded as failed in the runner's own
+   * record (nothing can be appended to a broken chain), once, and so never runs again. Answers whether it verifies.
+   */
+  #journalVerifies(id: string, failure?: JournalIntegrityError): boolean {
+    if (this.#unverifiable.has(id)) return false;
+    let broken = failure;
+    if (broken === undefined) {
+      try {
+        readTrajectory(this.#layer.root, id);
+        return true;
+      } catch (error: unknown) {
+        if (!(error instanceof JournalIntegrityError)) throw error;
+        broken = error;
+      }
+    }
+    this.#append(RUNNER_RECORD, "note", { sensitivity: "secret", integrity: "derived" }, { type: "task_failed", task: id, reason: "journal_unverifiable", failure: { ...broken.failure } });
+    this.#unverifiable.set(id, "journal_unverifiable");
+    return false;
   }
 
   /** D-372, D-382: nothing more is done for a task that can never run again; the step ends as the task's failure. */
@@ -1618,8 +1662,7 @@ export class Runner {
       entries = readTrajectory(this.#layer.root, id);
     } catch (error: unknown) {
       if (!(error instanceof JournalIntegrityError)) throw error;
-      this.#append(RUNNER_RECORD, "note", { sensitivity: "secret", integrity: "derived" }, { type: "task_failed", task: id, reason: "journal_unverifiable", failure: { ...error.failure } });
-      this.#unverifiable.set(id, "journal_unverifiable");
+      this.#journalVerifies(id, error);
       return { ok: false, reason: "journal_unverifiable" };
     }
     const [first] = entries;

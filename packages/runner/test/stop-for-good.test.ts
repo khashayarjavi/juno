@@ -8,7 +8,7 @@ import { type Anchor, AnchorReadBackError } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall } from "../../registry/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { ScriptedProvider } from "../src/provider.js";
-import { Runner } from "../src/runner.js";
+import { RUNNER_RECORD, Runner } from "../src/runner.js";
 import { type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
 import { type PathResolver } from "../../enforcement/src/index.js";
 
@@ -422,5 +422,51 @@ describe("D-382: a task that can never run again is said so first, on every scre
     if (shown.offered) throw new Error("an Override was offered for a journal that does not verify");
     expect(shown.why).toMatch(/does not verify, so it never runs again/);
     expect(shown.remedy).toBe(NEVER_RUNS_AGAIN_REMEDY);
+    // D-382: what the screen says is what resume does: the task fails, recorded in the runner's own record (D-056).
+    expect(await runner.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "journal_unverifiable" });
+    expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "task_failed", task: "task-1", reason: "journal_unverifiable" }));
+  });
+
+  // proves D-056, D-382: resume finds a broken journal itself, with no screen shown before it: the task fails, recorded
+  it("fails, on resume alone, a task whose journal no longer verifies", async () => {
+    const { runner, provider } = h.runner([...scripts.integrity_floor, turn([])]);
+    admit(runner);
+    await parks.integrity_floor(runner);
+    appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
+    const asked = provider.requests.length;
+    expect(await runner.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "journal_unverifiable" });
+    expect(provider.requests.length).toBe(asked);
+    expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "task_failed", task: "task-1", reason: "journal_unverifiable" }));
+  });
+
+  // proves D-056, D-382: a journal broken while the task runs ends it there, recorded failed journal_unverifiable, with
+  // no raw error and no further turn
+  it("fails a task whose journal breaks while it runs", async () => {
+    const { runner, provider } = h.runner([
+      () => {
+        appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
+        return turn([shellRun([{ slot: "notes" }])]);
+      },
+      turn([]),
+    ]);
+    admit(runner);
+    expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "journal_unverifiable" });
+    expect(provider.requests).toHaveLength(1);
+    expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "task_failed", task: "task-1" }));
+  });
+
+  // proves D-377, D-382: a task that completed unverified and can never run again (stopped for good, or past its TTL) is
+  // never accepted, and resume fails it, as its screen's only remedy says
+  it("fails, on resume, a completed task that can never be accepted", async () => {
+    for (const [id, cause] of [["task-stopped", "stopped"], ["task-ttl", "ttl"]] as const) {
+      const { runner } = h.runner([turn([])]);
+      admit(runner, id);
+      expect((await runner.run(id)).state).toBe("complete_unverified");
+      if (cause === "stopped") stopForGood(id);
+      else h.now.value = new Date(h.now.value.getTime() + 2 * 24 * 60 * 60 * 1000);
+      await expect(runner.accept(id, "alireza")).rejects.toThrow(/never runs again/);
+      expect(await runner.resume(id)).toEqual({ task_id: id, state: "failed", reason: cause === "stopped" ? "anchor_unavailable" : "ttl_expired" });
+      runner.close();
+    }
   });
 });

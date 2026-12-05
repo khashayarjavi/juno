@@ -113,15 +113,26 @@ describe("D-342: every refusal of an Override goes through the shared decision",
       return runner.slice(start, runner.indexOf("\n  }\n", start));
     };
     // The one place the runner reads its facts, through the one predicate; no other read of a stop or a time limit.
-    expect(runner.match(/\.session\.stopped\b/g) ?? []).toHaveLength(2);
-    expect(runner.match(/\.session\.expired\(\)/g) ?? []).toHaveLength(2);
-    expect(body("#neverRunsAgain(run: TaskRun)")).toContain("return neverRunsAgain({ verifies: !this.#unverifiable.has(run.task.id), stopped_for_good: run.session.stopped, ttl_expired: run.session.expired() });");
-    // The screen: the same facts for a held task, the journal's for one not held, through the shared decision.
-    expect(body("presentPark(record: string,")).toContain("const runAgain = run !== undefined ? { verifies, stopped_for_good: run.session.stopped, ttl_expired: run.session.expired() } :");
+    // D-382 (round 6 of PR #80): one source of the facts for a held task, which the screen and every path read.
+    expect(runner.match(/\.session\.stopped\b/g) ?? []).toHaveLength(1);
+    expect(runner.match(/\.session\.expired\(\)/g) ?? []).toHaveLength(1);
+    expect(body("#runAgainFacts(run: TaskRun)")).toContain("return { verifies: !this.#unverifiable.has(run.task.id), stopped_for_good: run.session.stopped, ttl_expired: run.session.expired() };");
+    expect(body("#neverRunsAgain(run: TaskRun)")).toContain("return neverRunsAgain(this.#runAgainFacts(run));");
+    // The screen: the same facts for a held task (a broken journal recorded first), the journal's for one not held.
+    expect(body("presentPark(record: string,")).toContain("if (run !== undefined && trajectory === null) this.#journalVerifies(record, broken);");
+    expect(body("presentPark(record: string,")).toContain("const runAgain = run !== undefined ? this.#runAgainFacts(run) :");
+    // Resume and the start find a broken journal first; a step that meets one ends as the task's failure.
+    expect(body("async #resumeChecked(")).toContain("if (this.#runs.has(id) && !this.#journalVerifies(id)) return");
+    expect(body("async #startChecked(")).toContain("if (this.#runs.has(id) && !this.#journalVerifies(id)) return");
+    expect(body("#stoppedOutcome(id: string,")).toContain("if (error instanceof JournalIntegrityError && run !== undefined) {");
+    // A broken journal is recorded where it is found, and rebuilt from the runner's own record at a start; nowhere else.
+    expect(runner.match(/this\.#unverifiable\.set\(/g) ?? []).toHaveLength(2);
+    expect(body("#journalVerifies(id: string,")).toContain('this.#unverifiable.set(id, "journal_unverifiable");');
+    expect(body("#rebuildRunnerRecord(")).toContain('if (record.data.type === "task_failed") this.#unverifiable.set(record.data.task, record.data.reason);');
     expect(body("presentPark(record: string,")).toContain("runAgainFactsOf(entries, verifies, this.#clock().getTime())");
     expect(runner).not.toMatch(/#ttlExpired|#stoppedForGood/);
     // Resume and the start.
-    expect(body("async #resumeChecked(")).toMatch(/const never = this\.#neverRunsAgain\(run\);\n\s+if \(never !== null\) return this\.#fail\(run, never\.reason\);/);
+    expect(body("async #resumeChecked(")).toMatch(/const never = this\.#neverRunsAgain\(run\);\n\s+if \(never !== null && \(run\.task\.state === "parked" \|\| run\.task\.state === "complete_unverified"\)\) return this\.#fail\(run, never\.reason\);/);
     expect(body("async #startChecked(")).toContain("const never = this.#neverRunsAgain(run);");
     // Every model turn: the provider is asked in one place, right after the check, before the turn is charged.
     expect(runner.match(/provider\.complete\(/g) ?? []).toHaveLength(1);

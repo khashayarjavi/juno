@@ -4812,3 +4812,35 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
     - a stand-in runtime: confirmed; unconfirmed, then refused, then running again once confirmed;
     - the real runtime: `sealed-copy.test.ts`, its assertion unchanged, run repeatedly (the count is recorded in STATE.md).
 - Reason: D-382, D-383 (operator rulings); D-203, D-231, D-341, D-344, D-377, D-380; §3.4.5, §6.4, §8.2, §8.3.
+
+## D-386 — Review round 6 of PR #80: one source for the facts the predicate reads; an unconfirmed kill recorded in the container runtime itself (autopilot rulings)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/host-restore.ts`, `packages/runner/test/stop-for-good.test.ts`, `packages/enforcement/test/sealed-kill.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 6** (fresh reviewer, the P2 prompt verbatim; head ed8e18e; `make verify: GREEN` there, 1771 unit and 160 container tests): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL.
+  - **F1, a false remedy on the screen.** For a held task, the runner's screen and the runner's own predicate read whether the journal verifies from different facts. The screen read the journal now; resume and the gate read only a cache filled when a task is loaded. So for a held task whose journal stopped verifying, the screen said "the task fails on its next resume", while resume threw a raw error and left the task parked (nothing ran).
+  - **F2, a refusal only in memory.** The refusal after an unconfirmed kill lived in one launcher's memory. A new process (running `juno checkpoint restore` again, or restarting the hook service) started a new sealed run while the old container might still exist.
+  - **Note:** a `complete_unverified` task that can never be accepted (D-377) had no way out, though its screen said it fails on its next resume.
+- **F1, fixed: one source.**
+  - `#runAgainFacts(run)` is the one source of the predicate's facts for a held task. The screen and every path read it: `.session.stopped` and `.session.expired()` are each read once.
+  - A broken journal is recorded where it is found (`#journalVerifies`): a `task_failed` note in the runner's own record, as a rebuild records it (D-056), and the task never runs again. Where it is found:
+    - by the screen, before it reads the facts;
+    - by resume and the start, first;
+    - by any step that meets the broken chain (a write or read refused). That step ends the task `failed` `journal_unverifiable`, with no raw error.
+  - Resume fails a `complete_unverified` task that can never run again, as its screen's only remedy says.
+  - **Tests:**
+    - a broken journal, its screen, then resume: failed and recorded;
+    - resume alone after the break;
+    - a journal broken while the task runs: failed, recorded, and no further turn;
+    - a completed task stopped for good, or past its TTL: not accepted, and failed on resume.
+  - **The structural test pins:** the one source; the one read of each fact; resume, the start and the screen finding a broken journal first; and `#unverifiable` set only where a broken journal is found, or rebuilt from the runner's record at a start.
+- **F2, fixed: the runtime holds the record.**
+  - A sealed container JUNO gives up on (its run passed its limit) is renamed `juno-sealed-killed-…` (`SEALED_KILLED_PREFIX`) before it is killed, and is reported killed only when the runtime lists no container of either name.
+  - Every launcher, in every process, before every run, asks the runtime and refuses while any container of that prefix exists, or when the runtime cannot be asked. No process memory is needed, so a restart or another process forgets nothing.
+  - **Tests:**
+    - a stand-in runtime that keeps containers by name: confirmed;
+    - unconfirmed: a new launcher (a new process) refuses until the runtime confirms the container gone, then runs again;
+    - a container that could not be renamed.
+  - The real-runtime test `sealed-copy.test.ts`, its assertion unchanged, ran repeatedly green (the count is in STATE.md).
+- **Residual, recorded (restrictive as far as the runtime allows):** if the runtime refuses the rename and then does not confirm the kill, the container keeps its first name. Then only the launcher that gave up on it refuses to run until it is confirmed gone; a launcher in another process cannot tell it from a run in progress. Its run is still answered with the kill unconfirmed.
+- Reason: D-056, D-377, D-382, D-383; §3.4.5.
