@@ -4786,3 +4786,29 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-05
 - Status: operator ruling
 - **Ruling (verbatim):** "Review rounds 6 to 8 on PR #80 are authorised. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, merge the new main into PR #79, finish D-373's runner half and D-374's test extension, and continue with PR #79's rounds 9 to 11 as already authorised, then Increment 5 onward (D-307). If round 8 on #80 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-385 — How D-382 and D-383 are built (autopilot rulings)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/override.ts`, `packages/enforcement/src/journal-read.ts`, `packages/enforcement/src/host-restore.ts`, `packages/runner/src/runner.ts`, `packages/runner/test/stop-for-good.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `packages/enforcement/test/sealed-kill.test.ts`, `test/evidence/override-refusals.test.ts`
+- **D-382: the predicate.** `neverRunsAgain(facts)` in the shared decision is THE predicate of whether a task can ever run again. It holds every reason, in one order: a journal that does not verify, a stop for good, an expired TTL. Any later reason is added there. It answers the reason the task fails with and why, in the operator's words.
+  - **The runner** reads it in one place, `#neverRunsAgain(run)`, from what it holds of the task. Every path reads that: the write gate (D-380), resume, the start, every turn, every call, every outcome and closure, acceptance, and the runner's screen.
+  - **The runner's separate time-limit checks are gone.** The predicate makes them: a task past its time limit fails `ttl_expired` wherever the check finds it, as before, and is now never parked.
+  - **Screens with no task in hand.** The runner's screen for a task it does not hold, and the console's screen (`JournalRead.present`, every record it shows), read the same predicate from the journal (`runAgainFactsOf`): a stop for good by THE replay's rule (D-266), and the time limit the admission records, against the service's clock.
+  - **Said first.** The shared decision (`overrideOffer`) says "never runs again" first, ahead of anything the park says (§8.3, §8.2 A2, D-330, D-347, D-350, a park recorded as not overridable). The only remedy shown is "none: the task fails on its next resume", and no other choice. This fixes main's expired-time-limit case too.
+  - **Acceptance (restrictive):** a `complete_unverified` task past its time limit is no longer accepted. The predicate says it can never run again, and no closure is written for such a task (D-377).
+  - **Tests:**
+    - an untrusted scope violation and an integrity floor (both not overridable on their own), each stopped for good and each past its TTL: on the runner's screen and the console's, the predicate's reason, the only true remedy, and nothing of the park's own remedy; resume then fails the task;
+    - a journal that does not verify;
+    - D-342's differential test: every reason × every §6.2 park, written over the real one as not overridable, as fixed examples, and a property over every generated state that a task that can never run again is said so first, with the only remedy. It requires every reason presented.
+    - Removing the "first" line from the decision, or the console's read of the predicate, fails four tests each.
+  - **"Every terminal state"** in ruling 1 is read as every reason the predicate gives (each one a state the task never leaves except by failing).
+- **D-383: a confirmed kill.** `dockerSealedLauncher`, when a sealed container passes its limit, now:
+  1. waits for the `docker kill` to finish;
+  2. asks the runtime, every quarter second within a bounded wait (`SEALED_KILL_CONFIRM_MS`, 30 s), whether any container of that name still exists, running or not (`docker ps -a`). The container runs with `--rm`, so gone means gone.
+  - **Confirmed:** the run is answered "was killed; the container runtime confirmed it no longer exists".
+  - **Not confirmed:** the run is answered with the kill unconfirmed (never "killed"), and the launcher remembers the container. Every later sealed run first asks again, and is refused while any container it killed may still exist. JUNO never goes on as if it were gone.
+  - **Tests:**
+    - a stand-in runtime: confirmed; unconfirmed, then refused, then running again once confirmed;
+    - the real runtime: `sealed-copy.test.ts`, its assertion unchanged, run repeatedly (the count is recorded in STATE.md).
+- Reason: D-382, D-383 (operator rulings); D-203, D-231, D-341, D-344, D-377, D-380; §3.4.5, §6.4, §8.2, §8.3.

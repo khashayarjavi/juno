@@ -17,7 +17,12 @@
 - **The fix, ready to build if you authorise more rounds:** the screen shows "this task can never run again" (a stop for good, an expired time limit, a journal that does not verify) before any reason the park itself gives, with the only true remedy. Tested on parks that cannot be overridden on their own.
 - **What you need to decide:** authorise further review rounds on PR #80, or rule otherwise. PR #80 stays a draft. PR #79 (Increment 4) waits for it: the layer part of your ruling D-373 is committed on its branch, and the rest is not built.
 - **Operator rulings on D-381 (D-382 to D-384): STOP lifted.** One predicate for "can this task ever run again", read by the write gate and every screen (D-382). A sealed container is reported killed only when the runtime confirms it is gone (D-383). Rounds 6 to 8 authorised (D-384).
-- **In progress:** building D-382 and D-383.
+- **Built (D-385):**
+  - **One predicate.** Whether a task can ever run again (its journal does not verify, it is stopped for good, or its time limit expired) is decided in one place. The runner's write gate, resume, turns, calls and outcomes read it, and so do the runner's screen and the console's (from the journal).
+  - **Said first.** When the predicate says never, every screen says so first, ahead of anything the park says, with the only true remedy ("none: the task fails on its next resume"). This fixes main's expired-time-limit case too.
+  - **Tests.** Parks that cannot be overridden on their own, on both screens, and every reason against every kind of park in D-342's differential test.
+  - **The sealed container.** It is reported killed only when the container runtime confirms it no longer exists. Otherwise the kill is reported unconfirmed, and no further sealed run starts until it is confirmed. The real-runtime test ran 60 times in a row, all green, its assertion unchanged.
+- **In progress:** `make verify`, review round 6.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress
