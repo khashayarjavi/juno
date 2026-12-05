@@ -4885,3 +4885,27 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - CI on 428f16d stays that head's record.
   - `make verify` runs again on the commit that carries this fix.
 - Reason: D-364, D-365, D-366 (operator rulings); §6.4; D-268.
+
+## D-371 — STOP: review round 8 of PR #79, the last allowed (D-366), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-05
+- Status: STOP; awaiting the operator
+- Applies to: PR #79 (Slice 2 Increment 4), head e0f2a4d (`make verify: GREEN`: 1776 unit tests in 91 files, 160 container tests in 23 files; CI green on all three jobs, run 47480012589)
+- **Round 8** (fresh reviewer, the P2 prompt verbatim): checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL, on one root.
+- **The finding, verified in the code.**
+  - **Where the layer-wide stop reaches.** When the session layer stops every session for good, it reaches only the sessions it holds in memory (`#sessions`). It does this on a read-back failure (D-213, `session-layer.ts` about line 958) and when the journal's own record cannot be anchored (`anchorPending`, about line 991).
+  - **Which sessions are held is not derived from the journal.** A runner that never stopped holds every task it admitted. A restarted runner holds a task only from when it first touches it (D-367).
+  - **The reproduction:**
+    1. Two tasks are admitted.
+    2. The runner is restarted.
+    3. Another task's anchoring fails on read-back.
+    4. The first task is run.
+  - **The result.** The runner that never stopped had stopped that task for good, and it fails `anchor_unavailable`. The restarted one never stopped it, and it runs a model turn. A restarted run therefore does not end as the same run without the restart (D-365), and the error lets work through.
+  - **Why the test missed it.** The D-365 test drives one task and touches it right after every restart.
+- **Found alongside, already on main (not caused by this PR).** The own loop never enforces a stop for good on resume or Override: only `#start` honours it, through `session.anchor`. Reproduced by the reviewer without any restart: a task stopped for good by another task's read-back failure was still offered an Override and, resumed, took a model turn. That is against D-203 and §3.4.1.
+- **Minor:** `#spentNow` reads the clock twice, so a few milliseconds can be counted twice. Live state and the replay agree, and the error is in the restrictive direction.
+- **Why STOP:** D-366 authorised rounds 6 to 8, and said to STOP with the finding in one plain paragraph if round 8 ends DO NOT MERGE. PR #79 stays a draft; Increment 5 is not started.
+- **Proposed fix (not built), under ruling 1:**
+  - The layer-wide stop for good is journalled into every own-loop task the journal holds, not only the sessions in memory. Alternatively, a restarted runner rebuilds and registers every own-loop task at start. Either way, which tasks a stop reaches is derived from the journal.
+  - Every path that lets a task take another turn or call (`resume`, Override, the turn loop) refuses a task whose session is stopped for good, through one check that the screen also reads.
+  - The differential test drives two tasks, restarts without touching either, and fails another task's anchoring by read-back.
+  - `#spentNow` takes one clock reading.

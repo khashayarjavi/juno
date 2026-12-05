@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 4 — Steer, in JUNO's own loop.** Branch `claude/busy-edison-uuvxw8`, from main at 6eb1669 after Increment 3 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307); rounds 6 to 8 authorised (D-366).
+**Slice 2, Increment 4 — Steer, in JUNO's own loop.** Branch `claude/busy-edison-uuvxw8`, from main at 6eb1669 after Increment 3 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307); rounds 6 to 8 authorised (D-366). **STOPPED after round 8 (D-371).**
 
 ### Progress
 - **Built, with tests** (`packages/runner/test/steer.test.ts`, `packages/mediated/test/console-service.test.ts`):
@@ -47,7 +47,15 @@
   - the task is timed only from the recorded time, and a task timed otherwise is never held;
   - the test now compares the admission time and the limits, moves the clock during admission, and resumes exactly at the end of the time limit;
   - putting the old behaviour back fails it.
-- **In progress:** `make verify`, then review round 8, the last allowed (D-366). If round 8 ends DO NOT MERGE: STOP, with the finding in one plain paragraph.
+- `make verify` on e0f2a4d: GREEN (unit 1776 in 91 files; containers 160 in 23 files). CI green there, all three jobs (run 47480012589).
+- **Review round 8** (e0f2a4d, the last allowed, D-366): DO NOT MERGE. **STOP (D-371).**
+- **STOPPED — the finding, in plain words:** when the anchor destination's read-back fails, JUNO stops every open session for good, but "every open session" means the sessions held in memory. A runner that never restarted holds every task it admitted, so it stops them all. A runner restarted since only holds the tasks it has touched since. So with two tasks, a restart, and then another task's anchoring failing, the first task is stopped for good without the restart and still runs a model turn after it. The same run ends differently with and without a restart, and the difference lets work through that should have stopped. The reviewer also found that this is worse on main already: the runner never checks a stop for good when it resumes a task or applies an Override, so even without any restart, a task stopped this way can be resumed and run (against D-203).
+- **The fix, ready to build if you authorise more rounds:**
+  - the stop for good reaches every task the journal holds, not just those in memory;
+  - resume, Override and the turn loop all refuse a task stopped for good, through one check the screen also reads;
+  - the differential test drives two tasks and restarts without touching them;
+  - the spend snapshot reads the clock once.
+- **What you need to decide:** authorise further review rounds on PR #79 (and whether the main-branch gap, a stop for good not enforced on resume, is fixed in this PR), or rule otherwise. PR #79 stays a draft. Increments 5 to 9 are not started.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
