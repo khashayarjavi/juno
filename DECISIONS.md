@@ -4751,3 +4751,23 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
     - resume and the start ending a stopped step as its failure.
 - D-378's "resume setting the task running is no outcome" stands. The `resume` entry that precedes it is now refused for a stopped task, so nothing is written after the stop.
 - Reason: D-203, D-372, D-376 to D-379; §1.2, §3.4.1, §8.2.
+
+## D-381 — STOP: review round 5 of PR #80, the last allowed (D-372: up to 5), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-05
+- Status: STOP; awaiting the operator
+- Applies to: PR #80 (increment 2-stop-fix), head 0d523ea
+  - CI green on all three jobs (run 47545407347).
+  - Local `make verify` RED in one container test this PR does not touch: `test/containers/sealed-copy.test.ts > the sealed copy context can reach nothing of the runner's (D-228) > kills a sealed container that runs past its limit`, `AssertionError: expected '1478eb5b6f8d' to be ''` at line 279: the killed container was still listed by `docker ps` right after the kill.
+  - Unit: 1764 passed in 89 files. Containers: 159 of 160 passed in 23 files.
+- **Round 5** (fresh reviewer, the P2 prompt verbatim): checks 1, 2, 3, 4 and 6 PASS (1 with a gap); check 5 FAILS.
+  - The stop itself holds on every path: a stopped task is never resumed, never offered or accepted an Override, and takes no model turn or call.
+- **The finding (reproduced by the reviewer):**
+  - **Where the stop sits in the decision.** The stop is a fact of the runner's holder. The shared decision (`overrideOffer`) first refuses on the park's own properties, and reaches the holder only after them. Those properties are: §8.3 parks, a scope violation caused by an untrusted value, a grant's own sensitivity limit, the verifier's parks, an already-waived park, and a park recorded as not overridable.
+  - **Effect.** For a task stopped for good while parked on such a park, the screen shows that park's own reason and remedy (for example, "issue or widen a grant covering it, then resume"), and says nothing of the stop. An operator who follows it signs a lasting, wider grant, and the resume then fails the task `anchor_unavailable`.
+  - **Safety.** Nothing runs. But D-376 and the PR say the screen always shows the stop, and that is not so.
+  - **Same ordering on main.** It already exists there for an expired TTL (D-341, D-344).
+- **Why STOP:** D-372 allows up to 5 review rounds for this increment, and round 5 ends DO NOT MERGE. PR #80 stays a draft. PR #79 waits for it: its layer part of D-373 is committed on its branch (41c1f40), and its runner part and D-374's test are not built.
+- **Proposed fix (not built), restrictive:**
+  - In the shared decision, a holder that cannot apply any Override because the task can never run again (a stop for good, an expired TTL, a journal that does not verify) is shown before the park's own reasons. Its remedy is the only true one: nothing, the task fails on its next resume.
+  - Test it on a park that is not overridable on its own (an untrusted scope violation, a verifier park, an §8.3 park), in the path tests and in D-342's differential test.
+  - Correct D-376's wording.

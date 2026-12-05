@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
+**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. **STOPPED after round 5 (D-381).** Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
 
 ### This increment
 - **What it fixes:** a task stopped for good (its journal head could not be copied off the machine, §3.4.1, D-203) could still be resumed, offered and accepted an Override, and take model turns and calls. It is now stopped everywhere through one check.
@@ -11,7 +11,11 @@
 - **Review round 2** (06fdad9): DO NOT MERGE. A stop arriving after the last check (during the verifier's last call, or the model's last turn) could still let the task be closed verified, be parked, or be left complete_unverified. Fixed (D-378): every outcome passes the stop when it is written. A park fails instead, any state other than failed is recorded as failed, and no closure is written. A behaviour test covers each case; removing any gate fails one.
 - **Review round 3** (d3e3d93): DO NOT MERGE. A stop arriving during a turn that reached the rejection limit made the run throw a misleading internal error instead of failing the task cleanly. Fixed (D-379): that park checks the stop first; tested.
 - **Review round 4** (d59c91c): DO NOT MERGE. A stop arriving while a resume was still checking an added grant let the journal record the task as resumed (nothing ran). Fixed (D-380), at the one place every write passes: after a stop, the runner writes into the task's record only what already happened, its failure, and refusals. Every other write ends the step as the task's failure. Tested; removing the gate fails it.
-- **In progress:** `make verify`, review round 5 (the last for this increment).
+- `make verify` on 0d523ea: RED locally in one container test this PR does not touch (`sealed-copy.test.ts`, "kills a sealed container that runs past its limit": the killed container was still listed right after the kill). CI green there on all three jobs (run 47545407347).
+- **Review round 5** (0d523ea, the last allowed): DO NOT MERGE. **STOP (D-381).**
+- **STOPPED — the finding, in plain words:** the stop for good is enforced everywhere: a stopped task never runs, is never resumed, and is never offered or accepted an Override. But the screen does not always say so. When the task was parked on something that cannot be overridden anyway (for example a scope violation caused by a value the model read), the screen shows that park's own reason and remedy ("issue a grant covering it, then resume") instead of the stop. An operator following it would sign a wider grant for nothing, and the resume then fails the task. Nothing unsafe runs, but the screen misleads, and DECISIONS.md said it would always show the stop.
+- **The fix, ready to build if you authorise more rounds:** the screen shows "this task can never run again" (a stop for good, an expired time limit, a journal that does not verify) before any reason the park itself gives, with the only true remedy. Tested on parks that cannot be overridden on their own.
+- **What you need to decide:** authorise further review rounds on PR #80, or rule otherwise. PR #80 stays a draft. PR #79 (Increment 4) waits for it: the layer part of your ruling D-373 is committed on its branch, and the rest is not built.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress
