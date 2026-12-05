@@ -1,133 +1,113 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Review rounds 15 to 17 authorised (D-355), the last for this increment.
+**Slice 2, Increment 4 — Steer, in JUNO's own loop.** Branch `claude/busy-edison-uuvxw8`, from main at 6eb1669 after Increment 3 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307); rounds 6 to 8 authorised (D-366). **STOPPED after round 8 (D-371).**
 
 ### Progress
-- Started. Builds (plan §3, Increment 3): the presentation of a park (§11.1, §11.2); Override (§8.1, §8.2), never for a non-overridable park (§8.3) or an informational hook or gateway park (D-306), and of admission checks only §5.3's (D-283); §8.4's response (D-282); decisions only from the console (D-277).
-- **Design (to build, in this order; each step committed and pushed):**
-  1. **The Override record** (`packages/contracts/src/override.ts`, §8.1): `target` (a park: record and park seq; or an admission check: §5.3 only, D-283), `overridden_check`, `principal`, `justification` (mandatory, not blank), `risk_disclosed` (stored verbatim), `acknowledged_at`, the console surface it came from.
-  2. **When Override is offered** (`packages/enforcement/src/override.ts`), one rule for every surface and the boundary:
-     - never for `integrity_floor`, `adapter_quarantined` or `steer_routing_violation` (§8.3);
-     - never for a `scope_violation` caused by an untrusted value (§8.2 A2: its remedy is a grant);
-     - never for a hook or gateway park (D-306);
-     - of admission checks, only §5.3's whole-filesystem check (D-283).
-  3. **The presentation of a park** (§11.1, §11.2), built from the journal by the read interface:
-     - the effect with its arguments, quoted;
-     - irreversibility stated;
-     - each argument's provenance and integrity, with the journal entry it came from, or the "possible sources" for a synthesized value;
-     - what admission decided;
-     - the accountability framing;
-     - no pre-selected approve;
-     - the side-effect class marked.
-     Its risk statement is fixed text with a hash. An Override must name that hash, so what was shown is what is stored.
-  4. **Applying an Override in JUNO's own loop:** the `Runner` takes it only from an open console surface (D-277). It journals an `override` entry, then resumes the task with exactly that one check cleared for exactly the parked call, once (§8.2). The own-loop runner has no service of its own in real use (it starts, checks and exits; tasks run through the `Runner` class, as in Slice 1's evidence), so this is built and tested at the `Runner`; the console reaches it when the runner becomes a service.
-  5. **§8.4:** at 3 overrides of one check in 7 days, a policy-review artifact is journalled. Left unaddressed for two windows, it is presented on its own, within the day's budget (D-282, D-297).
-  6. **The console:** `present <item>` and `override <item> <presentation hash> <justification>`; it refuses what the rules refuse, and journals each refusal.
-- **Done:** steps 1 and 2 (the Override record; when Override is offered), with tests; `steer_routing_violation` joins the layer's never-overridable parks (§8.3).
-- **Done:** step 3 (the presentation of a park, §11.1, §11.2, A3, V6-8; the read interface's `present`, which lowers the surface's floor to what it shows), with tests.
-- **Done:** step 4 (Override in JUNO's own loop: from the console only; journalled verbatim; for scope and sensitivity parks, the one check waived once for the call shown; otherwise a resume; D-326), with tests.
-- **Done:** step 5 (§8.4: a policy review at 3 overrides of one check in 7 days, presented on its own if unaddressed two windows, addressed only from the console; D-327), with tests.
-- **Done:** step 6 (the console's `present`, `override` and `review`; on `juno hook serve` every Override is refused and journalled, since its parks offer none, D-306), with tests.
+- **Built, with tests** (`packages/runner/test/steer.test.ts`, `packages/mediated/test/console-service.test.ts`):
+  - the Steer object and its five intents, with §7.3's timing defaults, overridable per steer (`packages/contracts/src/steer.ts`);
+  - `Runner.steer`, the console's own-loop steer.
+- PR [khashayarjavi/juno#79](https://github.com/khashayarjavi/juno/pull/79) opened (draft).
+- `make verify` on a657889: RED. One test failed: the console's new steer refusal read a record through one of the journal layer's two raw reads, which only the read interface may use. Fixed: it now reads the record the way the rest of the console service does.
+- `make verify` on 281bb18: GREEN (unit 1760 in 89 files; containers 160 in 23 files). CI green there.
+- **Review round 1** (281bb18): DO NOT MERGE. Fixed (D-359):
+  - After a restart, a grant a steer had removed came back, and a steer waiting to land was lost. Both are now rebuilt from the journal.
+  - A steer waiting to land could park the task again before any model turn, yet the screen still offered an Override. It now counts among the checks the screen decides from, and while a steer is due no Override that waives a check is offered.
+  - The test that a steer is never an instruction now includes the real attack, a call bound by reference to the steer.
+  - The generator of the screen-versus-outcome test also builds waiting steers.
+- `make verify` on 32d43e6: GREEN (unit 1765 in 89 files; containers 160 in 23 files). CI green there.
+- **Review round 2** (32d43e6): DO NOT MERGE. Fixed (D-360):
+  - A call could reach a steer's content through a reference to it, before the steer was due and before its sensitivity was checked. A steer can now never be referenced; it reaches the task only when it lands.
+  - A steer sent while the verifier was deciding the task's closure was accepted and never applied. It is now refused and recorded.
+  - An Override's waiver now ends when a steer lands.
+- `make verify` on e53262e: GREEN (unit 1767 in 89 files; containers 160 in 23 files).
+- **Review round 3** (e53262e): DO NOT MERGE. A refused steer's note quoted part of the request, and the task could read it, so text from a console that had read secret material could reach the task unchecked. Fixed (D-361): a refusal never quotes the request, and no note a steer leaves can be read by a call; a steer reaches the task only when it lands.
+- `make verify` on 083ef4b: GREEN (unit 1768 in 89 files; containers 160 in 23 files).
+- **Review round 4** (083ef4b): DO NOT MERGE. After a restart, a steer that had become due when the model claimed done was treated as not yet due, so the task could take another turn under a grant the steer removes. Fixed (D-362): the claim of done is read back from the journal, and a test shows the same outcome with and without a restart.
+- `make verify` on 178379e: GREEN (unit 1769 in 89 files; containers 160 in 23 files). CI green there (verify run 145359631577).
+- **Review round 5** (178379e, this PR's last, D-307): DO NOT MERGE. **STOP (D-363).**
+- **STOPPED — the finding, in plain words:** when the model says it is done on a turn that also runs over its budget, the running task parks on the budget without counting that moment as a checkpoint, but a restarted runner reading the journal does count it. A steer waiting for that checkpoint (for example an abort) therefore lands after a restart and not without one, so the same task ends differently. Nothing runs under authority a steer removed (the budget stays spent either way), but round 4's fix (D-362) promised the same outcome with and without a restart, and this branch was missed. The reviewer reads it as the same mechanism D-362 fixed.
+- **The fix, ready to build if you authorise more rounds:** record the done-claim checkpoint before the budget check (one line moved), so the running and the rebuilt task agree on every branch; extend D-362's restart test to a turn that overruns the budget, and add a test that compares the running and the rebuilt task's checkpoints for every way a turn can end.
+- **What you need to decide:** authorise further review rounds on PR #79 (as you did for PR #78), or rule otherwise. PR #79 stays a draft. Increments 5 to 9 are not started.
+- **Operator rulings on D-363 (D-364 to D-366): STOP lifted.** The running task will keep no state of its own: it updates its state only by replaying each journal entry it writes, through the same code a restart uses (D-364). A random test will compare the running task with a fresh replay after every step, and a run restarted at any step with one never restarted (D-365). Review rounds 6 to 8 authorised (D-366).
+- **Built (D-364, D-367, D-368):** the running task now keeps no state of its own. Every journal entry written for a task the runner holds, whoever writes it (the runner, the enforcement boundary, the shared layer), is handed to one function that derives the task's state from it. A restart rebuilds the task by the same function from the same entries. Concretely:
+  - an Override's waiver now travels in the resume entry, and ends at the next call, park, state change, abandoned step, landed steer or resume;
+  - a claim of done is a checkpoint the moment its turn is written, before the budget check (D-363's case);
+  - the budget's wall clock is timed by times the journal records, so a replay counts it exactly;
+  - a restarted runner rebuilds a task on first touch, so a steer, an Override or a run sent after a restart is treated exactly as by a runner that never stopped (D-367).
+- **Tests (D-365, D-368):**
+  - a structural test that no line of the runner changes task state outside that one function;
+  - a random test that, after every step and at every model turn, compares the running task with a fresh replay of its journal in every field, and a run restarted at a random step with the same run never restarted (same outcomes, same state, same journal). It covers steers of each intent and timing at each point, parks of each reason, the budget running out on a claim of done, the verifier's closure, Overrides and slow turns.
+  - A planted divergence fails it on D-363's own example.
+- `make verify` on 911b7f3: RED. The new test's coverage check found that no plan had reached its "budget runs out on a claim of done" case: the example meant to reach it did not actually overrun. Fixed (the example now always reaches it).
+- **Review round 6** (911b7f3): DO NOT MERGE. After a real restart (everything reopened from disk), a task that had failed because its journal could not be copied off the machine was rebuilt as "stopped for good", while a fresh replay of its journal said it was not. The shared session layer still judged that by its own rule when it reopened a session. Nothing behaved differently (the task had already ended failed), but the running task and the replay must agree in every field. My test missed it because its "restart" kept the session layer.
+  - **Fixed (D-369), under ruling 1:** reopening a session now derives nothing; the one replay derives everything, judging a stop by the layer's own rule.
+  - The test now restarts for real, from disk, and adds an anchor outage, two more park reasons, and checks while the verifier decides. Putting the old behaviour back fails it.
+- **Review round 7** (428f16d): DO NOT MERGE. The running task's time limit was timed from a second clock reading taken a few milliseconds after the admission time its journal records. So a task resumed exactly at the end of its time limit ran on without a restart and failed after one. Fixed (D-370):
+  - the task is timed only from the recorded time, and a task timed otherwise is never held;
+  - the test now compares the admission time and the limits, moves the clock during admission, and resumes exactly at the end of the time limit;
+  - putting the old behaviour back fails it.
+- `make verify` on e0f2a4d: GREEN (unit 1776 in 91 files; containers 160 in 23 files). CI green there, all three jobs (run 47480012589).
+- **Review round 8** (e0f2a4d, the last allowed, D-366): DO NOT MERGE. **STOP (D-371).**
+- **STOPPED — the finding, in plain words:** when the anchor destination's read-back fails, JUNO stops every open session for good, but "every open session" means the sessions held in memory. A runner that never restarted holds every task it admitted, so it stops them all. A runner restarted since only holds the tasks it has touched since. So with two tasks, a restart, and then another task's anchoring failing, the first task is stopped for good without the restart and still runs a model turn after it. The same run ends differently with and without a restart, and the difference lets work through that should have stopped. The reviewer also found that this is worse on main already: the runner never checks a stop for good when it resumes a task or applies an Override, so even without any restart, a task stopped this way can be resumed and run (against D-203).
+- **The fix, ready to build if you authorise more rounds:**
+  - the stop for good reaches every task the journal holds, not just those in memory;
+  - resume, Override and the turn loop all refuse a task stopped for good, through one check the screen also reads;
+  - the differential test drives two tasks and restarts without touching them;
+  - the spend snapshot reads the clock once.
+- **What you need to decide:** authorise further review rounds on PR #79 (and whether the main-branch gap, a stop for good not enforced on resume, is fixed in this PR), or rule otherwise. PR #79 stays a draft. Increments 5 to 9 are not started.
 
-### What Increment 3 does, in plain words
+### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
+- **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
+- **From where.** Only the principal's console composes a steer (D-277, D-296). The phone composes nothing; any steer from it, or from a surface that is not open, is refused and recorded. In real use the console reaches only `juno hook serve`, whose sessions cannot be steered; own-loop steers are built and tested in the runner, and reach a console when the runner becomes a service (as with Override, D-326).
+- **With what.**
+  - Five intents (§7.1): `amend_objective`, `redirect`, `abort` (each needs the console's floor to still be `operator`), and `add_constraint`, `narrow_authority` (any floor).
+  - The steer carries the console's floor: once the console has read anything untrusted, it can no longer `amend_objective`, `redirect` or `abort`. There is no clean compose in Slice 2 (D-285); open a new console surface that has read nothing.
+  - `narrow_authority` only removes grants the task holds; naming one it lacks changes nothing, and nothing can add one (§7.4).
+- **When it lands** (§7.3, D-284):
+  - `add_constraint`, `narrow_authority` and `abort` land on the next turn. The calls of a step a steer interrupts are recorded as abandoned, never made; a call already running is never interrupted.
+  - `amend_objective` and `redirect` wait for the boundary after the next journalled capability result.
+  - A steer may name its own timing.
+  - A task never closes over a steer it has not applied (D-358).
+- **What can stop it.**
+  - A steer from a console that read material more sensitive than the task's provider may hold parks the task `steer_routing_violation`, and nothing of it is applied (§7.7). This park is never overridden and never resumed (§8.3); re-routing and withdrawing a steer are not built in Slice 2, so such a task stays parked until its TTL ends it (D-357).
+  - A steer sent to a parked task waits and lands when the task resumes; it survives a restart, and so does what it removed (D-359). A task parked where it is never resumed accepts no steer.
+  - An objective change for a task with an admitted criterion parks `steer_conflict` (D-358).
+- **Safety.** What a steer says reaches the model only as quoted data, at no more than `derived` integrity, so it can never fill an instruction field (invariant 4, D-357); no call can reference a steer at all (D-360).
+- **While the task is being verified** (it claimed done and the verifier runs), no steer is accepted; one sent is refused and recorded (D-360).
+
+### Increment 3, in plain words (merged)
 - **Where you can act today.**
   - In real use, `juno console` reaches only `juno hook serve` (Claude Code). There every park is a Claude Code park: its call was already denied, and no Override is offered (D-306). `override` there is always refused and journalled.
-  - JUNO's own loop has no service you run (it starts, checks its journal and exits), so its Overrides are built and tested in its code (`Runner`), and reach no console until the runner becomes a service (D-326).
-- **What you can do about each park, and from where (§6.2):**
+  - JUNO's own loop has no service you run, so its Overrides are built and tested in its code (`Runner`), and reach no console until the runner becomes a service (D-326).
+- **What you can do about each park, and from where (§6.2).** In JUNO's own loop, no Override is ever offered while the task, once resumed, would stop again before its next model turn: its grants no longer authorize it, routing is unavailable, the verifier's first check is still pending, a steer due to land would park it, or its budget is spent (D-344, D-354, D-356, D-359). While a steer is due, no Override that waives a check is offered. Every Override offered there is one whose task reaches a model turn or finishes.
 
 | Park reason | Claude Code or gateway (`juno hook serve`; console: `present`, `clear`) | JUNO's own loop (`Runner`; no console in real use yet) |
 |---|---|---|
-| `integrity_floor`, `adapter_quarantined`, `steer_routing_violation` | Call denied; never overridden (§8.3). Remedy: a typed capability or a bound value; repair the adapter; re-route or withdraw the steer | Never overridden; never resumed. Same remedies |
+| `integrity_floor`, `adapter_quarantined`, `steer_routing_violation` | Call denied; never overridden (§8.3). Remedy: a typed capability or a bound value; repair the adapter | Never overridden; never resumed. Same remedies; for `steer_routing_violation`, re-routing and withdrawing a steer are not built in Slice 2, so the task stays parked until its TTL ends it (D-357) |
+| Any park made by the verifier's own call (its listing or fingerprinting, at the start or the end, or the criterion's command) | Not applicable | No Override that waives a check (D-347): a grant covering the verifier's call, or a corrected criterion |
 | `scope_violation` caused by an untrusted value | Call denied. Remedy: a grant | No Override (§8.2 A2). Remedy: a grant covering it, added on resume |
-| `scope_violation` caused by your own value, every path resolved | Call denied. Remedy: a grant | Override (only where nothing would stop the task before its next call, D-344): the task resumes, and its next call, if it is exactly the parked call, is judged once with the scope check waived for exactly the paths shown (each argument, the path it reaches, the grant and its scope); every other check still applies (D-326, D-338, D-339); or a grant on resume |
+| `scope_violation` caused by your own value, every path resolved, made by the model's own call | Call denied. Remedy: a grant | Override: the task resumes, and its next call, if it is exactly the parked call, is judged once with the scope check waived for exactly the paths shown (each argument, the path it reaches, the grant and its scope); every other check still applies (D-326, D-338, D-339); or a grant on resume |
 | `scope_violation` whose path did not resolve | Call denied. Remedy: a grant | No Override: a grant covering it, on resume (D-338) |
-| `sensitivity_ceiling`, the capability's ceiling only | Call denied | Override (only where nothing would stop the task before its next call, D-344): the task resumes, and its next call, if it is exactly the parked call, is judged once with the ceiling waived, up to the sensitivity read that is shown; every other check still applies (D-329, D-338, D-339) |
+| `sensitivity_ceiling`, the capability's ceiling only, made by the model's own call | Call denied | Override: as for scope, with the ceiling waived, up to the sensitivity read that is shown (D-329, D-338, D-339) |
 | `sensitivity_ceiling`, a grant's own limit (whatever else the read exceeds) | Call denied. Remedy: a grant | No Override: a grant with a higher bound, on resume (D-330, D-338) |
-| `awaiting_grant` | Call denied. Remedy: a grant | A grant added on resume. An Override is journalled and resumes, with nothing waived (D-326) |
-| `rejection_limit`, `budget_exceeded`, `routing_unavailable`, `awaiting_classification`, `gate_unmet`, `resource_deadlock`, `resource_starved`, `estate_budget_exceeded`, `steer_conflict`, `steer_undeliverable` | Call denied | Resume once the cause is fixed. An Override is journalled and resumes, with nothing waived (D-326) |
+| A park made by a call already judged with one check waived | Not applicable | No second Override: one Override clears one check, once; a grant for the waived check, then resume (D-350) |
+| `awaiting_grant` | Call denied. Remedy: a grant | A grant added on resume. An Override, with nothing waived, only once nothing stops the task before its next model turn (D-326, D-354) |
+| `budget_exceeded` | Call denied | No Override while the budget is spent, which is always so for this park; a task's budget is not raised (D-354) |
+| `rejection_limit`, `routing_unavailable`, `awaiting_classification`, `gate_unmet`, `resource_deadlock`, `resource_starved`, `estate_budget_exceeded`, `steer_conflict`, `steer_undeliverable` | Call denied | Resume once the cause is fixed. An Override, with nothing waived, resumes the task, offered only once nothing stops it before its next model turn (D-326, D-354) |
 
-- **`present <record> <park>`** shows one park as §11.1 asks:
-  - the effect, marked by its side-effect class, saying when it cannot be undone;
-  - each value, quoted, with where it came from;
-  - what admission decided;
-  - the responsibility you would take;
-  - a risk statement naming the task, and its hash;
-  - nothing pre-selected.
-  Showing it lowers the console's floor.
-- **An Override** names its task and the risk statement you were shown, needs a justification, is journalled word for word, and clears its one check once, for that one call.
+- **`present <record> <park>`** shows one park as §11.1 asks: the effect, marked by its side-effect class; each value, quoted, with where it came from; what admission decided; and, only where an Override is offered, the responsibility you would take, the risk statement (made of claims, each checked by the tests against what then happens, D-351) and its code. Otherwise it says the park cannot be overridden, why, and the remedy. Showing it lowers the console's floor.
+- **An Override** names its task and the risk statement you were shown, needs a justification, is journalled word for word, and clears its one check once, for the model's next call if it is exactly the parked call.
 - **At admission**, nothing is overridable in Slice 2 (D-353): a grant over the whole work volume (§5.3) is refused, with the remedy "narrow the task's scope"; an admission Override sent from any surface is refused and recorded.
 - **At 3 overrides of one check in 7 days** (counted by when they happened), JUNO journals a policy review. Left two weeks, it reaches you on its own, within the day's budget and after any decision. `queue` at the console lists it; `review <check>` addresses it.
 
-- **Review round 2** (cbfdd98; `make verify: GREEN` there, 1,707 unit, 160 container): DO NOT MERGE. A sensitivity Override could pass a signed grant's own limit; a waiver could outlive a resume that parked again; the policy-review count depended on the order records were read; one overridable park crashed without a journal entry; and STATE.md lacked the per-reason table. All fixed, with tests (D-330).
-- **Review round 3** (484e372): DO NOT MERGE. An Override at admission stored a risk statement you were never shown. Fixed: admission presents its statement with a hash, and the Override must name it; the statement stored is the one shown. An Override now records the principal who decided (D-331).
-- **Review round 4** (fb1d342): DO NOT MERGE. For reasons that waive nothing (a missing grant, a spent budget and the rest), the statement you would be shown said the call would run once, but the task only resumes. Fixed: the statement and the accountability line now say what each kind of Override does, and a test proves it for `awaiting_grant` (D-332).
-- `make verify` on cbe023c: GREEN (unit 1712 passed in 83 files; containers 160 passed in 23 files).
-- **Review round 5** (be741ec): DO NOT MERGE. STOP (D-333): a park that cannot be overridden was still shown Override words (a risk sentence, a responsibility line, the override code), and argument names the model wrote were shown unquoted.
-- **Your rulings on D-333 (D-334 to D-337), built:** one decision now says whether an Override is offered, and both the code that accepts or refuses one and every screen use it. A screen shows Override words only where an Override would be accepted; otherwise it says the park cannot be overridden, why, and the remedy (a grant, a new session, or nothing). A test checks this for every §6.2 reason in every mode, and for admission. Every name and value from the model or a workspace goes through one quoting helper, with a randomised test.
-- `make verify` on 8357301: GREEN (unit 1720 in 84 files; containers 160 in 23 files).
-- **Review round 6** (8357301): DO NOT MERGE. Fixed (D-338):
-  - **Main finding:** for two kinds of park the screen promised the call would run once, and the Override was accepted, but the check was not then waived: a scope violation whose path did not resolve, and a read that a grant's own limit also stops. Neither offers an Override now; both name a grant as the remedy. A sensitivity park is now recorded as the grant's limit whenever that limit is crossed too. The statement now says the call runs only if it is exactly the model's next call.
-  - **A restarted queue lost a later policy review.** It is now marked presented one by one, as the live queue does.
-  - **An Override was journalled while another task was running, then never applied.** It is now refused before anything is journalled, and a note records any resume that still cannot start.
-- `make verify` on 14b45b8: GREEN (unit 1726 in 84 files; containers 160 in 23 files).
-- **Review round 7** (14b45b8): DO NOT MERGE. An offered Override waived more than its screen showed: the real file a link reaches and the grant's scope it falls outside, or the sensitivity read and the ceiling it exceeds. Fixed (D-339):
-  - The screen and the stored statement now name each of those items.
-  - The runner's waiver is built from exactly what was shown.
-  - A park that does not record them offers no Override.
-  - The every-reason test now checks every waived item is on the screen.
-- `make verify` on 4cd498b: GREEN (unit 1730 in 84 files; containers 160 in 23 files). CI on 4cd498b: `verify-rootless` and `verify-rootless-operator` green; `verify` was still running when last read.
-- **Review round 8** (4cd498b, the last authorised, D-337): interrupted by a usage limit, resumed, and ended DO NOT MERGE. **STOP (D-340).** All three CI jobs on 4cd498b are green (runs 143901051408, 143901051220, 143901051693).
-- **Your rulings on D-340 (D-341 to D-343), built:**
-  - The runner's decision whether it can apply an Override now includes an expired TTL, another task running and an unverified journal. Its screen then says the park cannot be overridden, why, and the remedy, and the runner refuses only through that one decision.
-  - A path held inside a map is marked unresolved.
-  - A differential property test builds random task states for real and proves the screen shows Override words exactly when the Override applies, with the refusal's reason matching the screen's.
-  - A structural test fails the build if any refusal anywhere bypasses the shared decision.
-- `make verify` on 73beb47: GREEN (unit 1736 in 86 files; containers 160 in 23 files). CI green there.
-- **Review round 9** (73beb47): DO NOT MERGE. The screen offered a scope or sensitivity Override, and the runner journalled it, even when resuming would stop the task before its next call: the task's grant had expired or run out, routing was unavailable, or the budget was spent. The waiver could then never apply. Fixed under your ruling D-343 by extending D-342 (D-344):
-  - The runner's checks before the next call (grants, routing, budget) are now each made in one shared place. Resuming, the run loop and the screen's decision all use them.
-  - The screen offers no waiving Override while one of them would stop the task.
-  - An unused waiver is recorded.
-  - The differential test now also generates expired grants, a spent budget and a restarted runner, and checks that an applied waiver is really used.
-  - A structural test keeps the checks in one place.
-  - The wording now says the next call is judged once with the check waived and may still park on another check.
-- `make verify` on e69fdbb: GREEN (unit 1737 in 86 files; containers 160 in 23 files). CI green there.
-- **Review round 10** (e69fdbb): DO NOT MERGE. My round-9 rewrite of an earlier test (D-330) stopped testing that an Override's waiver ends when its resume parks before any call, for example because the provider fails; the code was right, but the test no longer proved it. Fixed (D-345):
-  - A named test proves it again.
-  - The differential test now also generates that state.
-  - Both fail if the waiver-clearing step is removed.
-- `make verify` on f748000: RED. The differential test's own both-outcomes guard failed: no random state that run let an Override apply. Fixed: each kind of park is always tried first with nothing blocking (D-345).
-- `make verify` on 3cdce7e: GREEN (unit 1738 in 86 files; containers 160 in 23 files). CI green there (runs 144022045179, 144022044936, 144022045286).
-- **Review round 11** (897fa25, the last authorised, D-343): DO NOT MERGE. **STOP (D-346).**
-- **Your rulings on D-346 (D-347 to D-349), built:**
-  - **No Override for the verifier's own calls.** No Override that waives a check is offered for a park made by one of the verifier's own calls. The screen says why and names the remedy: a grant covering the verifier's call, or a corrected criterion. Every park now records which call made it.
-  - **A generator over every task shape.** The screen-versus-outcome test now draws from every task shape admission accepts (criterion or none, every author, every verification method, every closure, attendance, strategy), from JUNO's own loop, Claude Code and gateway records, and from every point a call is made, including the verifier's five.
-  - **A coverage check.** A new test fails if admission comes to accept a shape the generator cannot produce.
-- `make verify` on 140eca7: GREEN (unit 1743 in 88 files; containers 160 in 23 files). CI green there.
-- **Review round 12** (140eca7): DO NOT MERGE. A call that is both outside its grant's scope and above the capability's ceiling was offered one Override after another, forever, and never ran: an Override waives one check, and this call needs two. Fixed (D-350):
-  - A park made by a call already judged with a waiver now names that waiver, and no second Override is offered for it.
-  - The remedy is a grant.
-  - The generator now builds such two-cause calls, and presents the next park after an applied Override.
-- `make verify` on de35c0a: GREEN (unit 1744 in 88 files; containers 160 in 23 files). CI green there.
-- **Review round 13** (de35c0a): DO NOT MERGE. The statement for an Override that waives nothing said the parked call would run, or the task would park again; in fact the model chooses its next call. The same wrong assumption had been fixed earlier for waiving Overrides only. Per your standing instruction, the class is closed structurally rather than stopped on (D-351):
-  - Every statement is now made of named claims, each saying only what is guaranteed.
-  - The test checks every claim of every applied Override against what then happened.
-  - A claim without a checker fails to compile.
-  - The generator also builds real rejection-limit parks, and next turns other than the parked call.
-- `make verify` on 3fa4681: GREEN (unit 1745 in 88 files; containers 160 in 23 files). CI: `verify-rootless`, `verify-rootless-operator` green; `verify` still running when last read.
-- **Review round 14** (3fa4681, the last authorised, D-349): DO NOT MERGE. **STOP (D-352).**
-- **Your rulings on D-352 (D-353 to D-355), built:**
-  - **No admission Override.** No admission check can be overridden in Slice 2: the whole-filesystem check is refused at admission, with the remedy "narrow the task's scope". The admission Override and its screen are gone, and one sent from any surface is refused and recorded (D-353; it amends D-283 — your ruling's text said D-286, which is the relay's).
-  - **No Override that leads back to a park.** No Override is offered while the task would park again before its next model turn (its grants, routing or budget). The test generator builds real budget and routing parks, and checks that every accepted Override's task reaches a model turn or finishes (D-354).
-- `make verify` on 9c0f195: GREEN (unit 1747 in 88 files; containers 160 in 23 files). CI green there (runs 145153971306, 145153971954, 145153971897).
-- **Review round 15** (9c0f195): DO NOT MERGE. A verified task whose first check by the verifier parked, after the operator resumed it dropping its grants, was still offered an Override that only led back to the same park before any model turn. Fixed (D-356):
-  - The verifier's pending first check now counts among the things that stop a task before its next model turn, so no Override is offered there.
-  - The test generator now also tries resumes that drop the task's grants.
-  - The generator also found, and I fixed, a crash on the screen of a task whose journal does not verify.
-  - The reviewer read this as round 14's fault reached a new way; per your standing instruction it is closed structurally, not stopped on.
-- **Left, in order:** `make verify`; review rounds 16 and 17 (D-355, the last for this increment); the gate; then Increment 4. If round 17 ends DO NOT MERGE: STOP, and do not start Increment 4.
-
 ## Merged this session
+- **PR [khashayarjavi/juno#78](https://github.com/khashayarjavi/juno/pull/78) (Slice 2 Increment 3: the approval surface and Override): merged** as `6eb1669efeb53717f2c6625316cfa8a1394dc12a`, pinned to head `0016aa21c10ef470f65afbf244423068041eb81e`.
+  - **Reviewer:** rounds 1 to 15 DO NOT MERGE, each fixed (D-329 to D-356, with your rulings D-334 to D-337, D-341 to D-343, D-347 to D-349 and D-353 to D-355); **round 16 MERGE** on 0016aa2, all six checks PASS.
+  - **CI on 0016aa2:** workflow run 47369769315 (`verify`, `verify-rootless`, `verify-rootless-operator` green). **Locally:** `make verify: GREEN` on 0016aa2 (1,747 unit, 160 container).
+  - **CI on main for 6eb1669:** workflow run 47372990667: green (`verify`, `verify-rootless`, `verify-rootless-operator`).
+  - **Round 16's notes, not blocking:** this file's per-reason table lagged D-347, D-350 and D-354 (now corrected, above); the screen's "why" names the budget before the verifier's pending baseline, though resuming would meet the baseline first (no Override is offered either way).
+  - **Your upgrade steps:** none needed.
 - **PR [khashayarjavi/juno#77](https://github.com/khashayarjavi/juno/pull/77) (Slice 2 Increment 2: the decision queue and the interruption budget): merged** as `36c2f11f7c83333cfbcac0286a7d42ed2517355a`, pinned to head `3cfb10ab66fa247fb5f3e24fe17eb9aed6d7ad41`.
   - **Reviewer:**
     - rounds 1 to 5 DO NOT MERGE, each finding fixed (D-317 to D-320);

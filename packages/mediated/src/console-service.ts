@@ -6,6 +6,7 @@ import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
 import { type DecisionQueue, JournalRead, NO_PARK, type OverrideHolder, QueueError, SessionLayer, SurfaceError, Surfaces, acceptOverride } from "../../enforcement/src/index.js";
 import type { Surface } from "../../contracts/src/index.js";
+import { readTrajectory } from "../../journal/src/index.js";
 
 /**
  * This service holds no task an Override could resume: its records are Claude Code sessions (or, read from the journal,
@@ -50,6 +51,9 @@ const Request = z.union([
   z.strictObject({ view: z.literal("queue") }),
   z.strictObject({ view: z.literal("present"), record: z.string().min(1).max(256), park_seq: z.number().int().min(0) }),
   z.strictObject({ override: z.strictObject({ record: z.string().min(1).max(256), park_seq: z.number().int().min(0), risk_hash: z.string().min(1).max(100), justification: z.string().max(4000) }) }),
+  // §7.8: a steer sent for any record this service holds is refused: its records are Claude Code and gateway sessions,
+  // whose steer_capability is none. It is read only so the refusal can be journalled.
+  z.strictObject({ steer: z.strictObject({ target_task: z.string().min(1).max(256) }).passthrough() }),
   z.strictObject({ review: z.string().min(1).max(64) }),
   z.strictObject({ clear: z.array(z.string().min(1).max(300)).min(1).max(100) }),
   z.strictObject({ close: z.literal(true) }),
@@ -257,6 +261,21 @@ export class ConsoleService {
         if (!section.offered && section.why === NO_PARK) return { surface: shown.surface, error: `the Override is refused: ${decision.why}` };
         this.#layer.append(record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: parkSeq, surface: surfaceId, why: decision.why }, { actor: "juno.console" });
         return { surface: shown.surface, error: `the Override is refused: ${decision.why}` };
+      }
+      if ("steer" in request) {
+        // §7.8: no surface offers a steer control for a session JUNO sees only the calls of (steer_capability none); a
+        // steer sent anyway is refused, and the refusal journalled in the record it named, if the journal holds it.
+        const record = request.steer.target_task;
+        const why = "this service's records are Claude Code and gateway sessions, whose steer_capability is none: no steer reaches them (§7.8)";
+        let held = false;
+        try {
+          // A record of JUNO's own (its name starts with `juno.`) takes no note from a steer (D-299).
+          held = !record.startsWith("juno.") && readTrajectory(this.#layer.root, record).length > 0;
+        } catch {
+          held = false;
+        }
+        if (held) this.#layer.append(record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "steer_refused", surface: surfaceId, why }, { actor: "juno.console" });
+        return { surface: this.#surfaces.get(surfaceId), error: `the steer is refused: ${why}` };
       }
       if ("review" in request) {
         if (this.#queue === null) return { surface: this.#surfaces.get(surfaceId), error: "this service holds no decision queue" };

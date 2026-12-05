@@ -4618,3 +4618,294 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Building it also found and fixed a fault: the runner's screen read the journal of a record that does not verify while composing its facts. Now nothing more of such a record is read, and the screen says only that it does not verify.
 - **Test fix:** fast-check counts the fixed examples within `numRuns`, and their number had grown past 60, so the later ones were not running. `numRuns` is now the number of examples plus 60, so every example runs, then 60 random states.
 - Reason: §3.4.4, §6.3, §8.2, §11.2; D-344, D-347, D-348, D-349, D-351, D-354.
+
+## D-357 — Steer's shape, who composes it, and how it reaches the task (autopilot rulings, restrictive, Slice 2 Increment 4)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/contracts/src/steer.ts`, `packages/runner/src/runner.ts` (`Runner.steer`, `#applySteers`, `#applySteer`, `#abandon`), `packages/mediated/src/console-service.ts`
+- **Payloads (§7.1 "structured"):**
+  - `amend_objective` and `redirect` carry an `objective`, `add_constraint` a `constraint`, `abort` a `reason`.
+  - `narrow_authority` carries `remove_grants` only: a steer can name nothing to add, so it cannot widen (§7.4 rule 2).
+  - A request with any other field (a `clean` flag, `add_grants`) is not a steer, and is refused.
+- **Who composes:** only the principal's console composes a steer. D-296 says the phone composes nothing, and the console is the only other surface. Any steer from another kind of surface, or one that is not open, is refused and journalled.
+- **Its class:**
+  - Integrity is the surface's floor (§7.5).
+  - Sensitivity is the surface's `sensitivity_max` joined with the payload's own (`payload_sensitivity`, default `public`) (§7.1).
+- **Where it is recorded:**
+  - An accepted steer is its own `steer` entry in the task's trajectory (§7.4 rule 4).
+  - A refused one is a `steer_refused` note in the task's record, or in the runner's own record when the journal holds no such task.
+- **Invariant 4:** a steer's entry, and the context item it lands as, are journalled at no more than `derived` integrity. Nothing in a steer can ever satisfy an instruction field, even through a bound reference. Untrusted material, and any steer, is quoted into the task as data, never instruction (§7.6).
+- **Delivery (§7.8):** mode A only, as the plan says. A task whose `steer_capability` is not `full` is offered no steer: one sent is refused and journalled. So `steer_undeliverable` cannot arise in Slice 2.
+- **Claude Code and gateway sessions:** the console service refuses a steer for any of its records (`steer_capability: none`), journals it, and the console has no steer command.
+- **`abort`:** it ends the task `aborted`. Its reversible workspaces' checkpoints stay for the operator's restore command. Rollback is not automatic: "marks for rollback" (§7.2) is recorded by the abort itself.
+- **`steer_routing_violation`:**
+  - The steer it parks on is not applied and is dropped from the pending steers.
+  - The park is never overridden (§8.3); the runner's own list of non-overridable reasons now includes it.
+  - It is never resumed, as for every non-overridable park.
+  - Re-routing and withdrawal (§7.7's remedies) are not built in Slice 2's own loop, so such a task stays parked until it ends at its TTL.
+
+## D-358 — When a steer lands, and what parks it (autopilot rulings, restrictive, Slice 2 Increment 4)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- **The safe checkpoint (D-284):** a `checkpoint` steer is due once a capability result has been journalled after the steer's own entry. Due steers are applied at the next turn boundary, before the next turn is assembled, in the order they arrived.
+- **`next_turn` steers:**
+  - A `next_turn` steer is due at the next turn boundary.
+  - If one is pending while a turn's calls are being made, the calls not yet made are recorded in an `abandon` entry, with the calls already done named, and are told to the model as abandoned. It lands next. A call already running is never interrupted (§7.2).
+- **A task never closes over a steer it has not applied.** When the model claims done with a steer pending, that claim is treated as a safe checkpoint: every pending steer lands, and the model takes another turn.
+- **`steer_conflict` (§6.2: "applied steer contradicts the admitted criterion"):** an `amend_objective` or `redirect` for a task whose criterion was admitted parks `steer_conflict`, before anything of it is applied. The criterion fixed what done means, and the steer would change the objective under it. The steer is dropped. The park is overridable (§6.2): an Override resumes the task with nothing waived, as for every such park (D-354).
+- **Sensitivity:** an applied steer raises the task's `sensitivity_floor` to the steer's sensitivity (§7.7) after the routing check passes.
+- Reason: §7.2, §7.3, §7.7, §6.2; D-284, D-354.
+
+## D-359 — Steers survive a restart, and a pending steer is part of what the screen decides from (autopilot rulings, from review round 1 of PR #79; F3 closed through D-348's generator, as D-343 and D-349 say)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`, `packages/mediated/src/console-service.ts`, `packages/runner/test/steer.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **F1 (verified):** a restart undid a steer's grant removal (§7.4 rule 2, §3.4.5). `#load` now replays `steer_applied` (and `steer_dropped`) notes: a grant a steer removed stays removed.
+- **F2 (verified):** a steer accepted but not yet applied was lost at a restart, and the task could close over it (D-358, §7.8).
+  - `#load` now replays every `steer` entry not yet applied or dropped as pending, and the last journalled result as the safe checkpoint's start.
+  - A steer whose application parked the task is journalled `steer_dropped`, so it is not pending again.
+  - A steer sent to a parked task lands when the task resumes.
+- **F3 (verified), the class of D-344, D-354 and D-356, by a new route:** the screen offered Overrides for tasks whose pending steer would park them again before their next model turn.
+  - Whether a due steer parks the task (`#steerVerdict`: routing, §7.7; an objective change under a criterion, D-358) and whether it is due (`#steerDue`) are each decided in one place, used both to apply steers and by the runner's screen.
+  - `#blockedBeforeNextCall` now follows the runner's real order (grants and routing on resume, the verifier's baseline, the due steers, the budget) and includes `#pendingSteerPark`. No Override is offered while a due steer would park the task.
+  - Restrictive: while any steer is due at the next turn boundary, no Override that waives a check is offered. The steer changes the task (its authority, objective or constraints) before its next call, so the waiver could not be relied on to reach it; the steer lands first, and the park the task then reaches is decided.
+  - Building this in the generator found exactly that case: a pending `narrow_authority` removed the grant the waived call needed.
+  - The structural test asserts each of these is decided in its one place.
+- **The generator (D-348)** gains:
+  - pending steers of each kind (secret material, an objective change, a narrowing, an abort);
+  - a provider that holds the conversation;
+  - pending steers across a restart.
+
+  An `aborted` task counts as a closure for D-354's "reaches a model turn or a closure". A state that admission refuses because the provider may not hold the task's material has no park, and is skipped.
+- **F4:** the invariant 4 test now also builds the real attack: the model binds the program, an instruction field, by reference to the steer's own entry. The call parks `integrity_floor`, its value recorded `bound`/`derived`, and nothing runs. The literal case is kept.
+- **Notes:**
+  - N1: a task parked where it is never resumed accepts no steer; it would never land.
+  - N2: the console's steer refusal writes no note into a record of JUNO's own (`juno.`).
+  - N3: §7.1's `applied_at_seq` is the seq of the `steer_applied` note, also carried in the context item. It is not a field of the `steer` entry, which is written when the steer arrives.
+  - N4: `steer_routing_violation`'s remedy now says that re-routing and withdrawal are not built in Slice 2, so the task stays parked until its TTL (D-357).
+- Reason: §3.4.5, §7.4, §7.7, §7.8; D-066, D-342, D-343, D-344, D-348, D-349, D-354, D-356, D-357, D-358.
+
+## D-360 — A steer is usable only once applied; no steer lands on a task being closed; a steer ends any waiver (autopilot rulings, restrictive, from review round 2 of PR #79)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/binding.ts`, `packages/runner/src/runner.ts`, `packages/runner/test/steer.test.ts`, `packages/runner/test/override-differential.property.test.ts`
+- **F2 (verified): a steer's content reached the task early.** A call could bind a value from a steer's own entry by reference, before the steer was due and before its §7.7 routing check. Secret material could then reach the workload through an overridable `sensitivity_ceiling` park, ahead of the non-overridable `steer_routing_violation` it would have made. This is against §7.7 ("applying and then discovering the violation is prohibited"), §7.3 and D-357.
+  - Now a steer's own entry is never a value a call can bind: a reference to a `steer` entry does not resolve.
+  - A steer reaches the task only when applied, as its context item, after its routing check and at its timing.
+  - This also closes round 1's F4 route more strictly than D-357's `derived` class did: the reference now does not resolve at all.
+  - Tested: a checkpoint steer carrying secret material, referenced before it is due, reads nothing, and the floor stays.
+- **F1 (verified): a steer sent during verification was lost.** A steer sent while the verifier decided the task's closure was accepted and never applied, and the task closed over it (D-358).
+  - Now no steer is accepted while the task's closure is being decided (the model claimed done and the verifier runs). One sent is refused and journalled, never silently lost. A verifier park opens the task to steers again, and they land on its resume.
+  - Restrictive: an `abort` sent then is refused too. The closure is already being decided, and a call in flight is never interrupted (§7.2).
+  - Tested deterministically: the steer is sent from inside the verifier's command.
+- **N1: a steer ends any waiver.** An Override's waiver now ends when a steer is applied, and when a steer abandons the step of the waived call. The task has changed, so the park it reaches next is decided again (D-359's reason).
+- **The generator (D-348)** now sends pending steers with either timing, `next_turn` or `checkpoint`. Checkpoint steers run always, of every kind, with a provider that holds the conversation.
+- Reason: §7.2, §7.3, §7.7, §8.2; D-326, D-330, D-357, D-358, D-359.
+
+## D-361 — A steer reaches the task only as its applied context item; its refusal quotes nothing of the request (autopilot rulings, restrictive, from review round 3 of PR #79; D-360's class closed by its notes too)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/binding.ts`, `packages/runner/src/runner.ts`, `packages/runner/test/steer.test.ts`
+- **The finding (verified), D-360's class (steer content reaching the task outside its application), by a new route:**
+  - A refused steer's note quoted the request: a key's name, through the schema's message.
+  - The note was written into the task's record at a fixed internal/derived class, and the task could bind it.
+  - So text from a surface that read secret, untrusted material reached a provider that may not hold it, skipping §7.5 and §7.7.
+- **Now:**
+  - **Fixed wording:** a steer's refusal never quotes the request. The parse refusal is fixed text, and the target is used only when it is a well-formed task id.
+  - **No steer note is bindable:** no note a steer leaves (`steer_refused`, `steer_applied`, `steer_dropped`) is a value a call can bind, any more than the `steer` entry itself (D-360). A steer reaches the task only as the context item it lands as, after its routing check and at its timing.
+  - **Tested:** a request naming a secret in a key is refused without writing it, and a call binding the refusal note or the applied note does not resolve and runs nothing.
+- **Notes:**
+  - N1: an `abort`'s `aborted` state is journalled before its `steer_applied` note, so a crash between them never leaves an applied abort on a task that did not end.
+  - N2: the refusal's target is bounded (a task id of at most 128 characters).
+  - N3: a refusal names the surface id the caller passed. As with Override (D-326), the runner has no service yet; once it does, the id comes from the connection.
+  - N4: an `amend_objective` or `redirect` does not change the Task's admitted `objective` field. The admitted objective stays as the record of what was admitted, and the change reaches the model as the steer's context item (D-357).
+- Reason: §7.1, §7.5, §7.7; D-357, D-360.
+
+## D-362 — A claim of done is a checkpoint the journal itself records; a rebuilt task finds it (autopilot rulings, from review round 4 of PR #79; D-359's class)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts` (`#loop`, `#load`, `#applySteers`, `Runner.steer`), `packages/runner/test/steer.test.ts`, STATE.md
+- **The finding (verified), D-359's class (steer state across a restart), by a new route:**
+  - D-358 treats a claim of done as a safe checkpoint, but the running task marked it only in memory.
+  - After a restart, a checkpoint steer due at that claim, still pending because an earlier steer parked the task, was no longer due.
+  - The task could then take a turn, and make a call under a grant the steer removes, before the steer landed. That is against §3.4.5, D-066, D-358 and §7.4 rule 2.
+- **Now:** a turn with no tool calls (a claim of done) is a safe checkpoint, read from that turn entry. This holds both in the running task, where it is now recorded whenever the claim is made, and in `#load`, where it is rebuilt. A rebuilt task therefore finds exactly the checkpoints the running task had.
+- **Test:** the same scenario, with and without a restart, gives the same outcome:
+  - the narrowing lands before the model's next call;
+  - that call parks `awaiting_grant`;
+  - no call of the model's runs.
+
+  With the replay removed, the test fails.
+- **Notes:**
+  - N1: a refusal for a task the runner does not hold no longer names the requested id (D-361's wording).
+  - N2: when the task's provider cannot serve it at its own floor already, no steer is the cause. None is applied then, and the turn's routing check parks the task `routing_unavailable` (§6.2), its steers still pending. A steer parks `steer_routing_violation` only when it is the steer that would raise the floor past the provider.
+  - N3: STATE.md's park table no longer offers re-routing or withdrawal as remedies, and the list of what blocks an Override includes pending steers (D-359).
+- Reason: §3.4.5, §6.2, §7.4, §7.7; D-066, D-358, D-359, D-361.
+
+## D-363 — STOP: review round 5 of PR #79, the last allowed (D-307), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-04
+- Status: STOP; awaiting the operator
+- Applies to: PR #79 (Slice 2 Increment 4), head 178379e (`make verify: GREEN`; CI green, verify run 145359631577)
+- **The finding, verified in the code:**
+  - In `#loop`, a turn that overruns the budget parks `budget_exceeded` (`runner.ts` about line 1134) before D-362's line records a claim of done as the safe checkpoint (about line 1140).
+  - `#load` records every turn with no tool calls as a checkpoint, with no such exception.
+  - So, for a claim of done on a turn that overran the budget, the running and the rebuilt task disagree on the checkpoint. A pending checkpoint steer (an `abort`, or an objective change) lands after a restart and not without one, and the same task ends differently. That is against §3.4.5, D-358 and D-362's stated property.
+  - It fails closed: no call runs under authority a steer removed, because the budget stays spent either way.
+  - The reviewer reads it as D-362's mechanism (a checkpoint the running and the rebuilt task disagree on at a claim of done), on a branch D-362 missed.
+- **Why STOP:** D-307 allows up to 5 review rounds per PR, and round 5 ends DO NOT MERGE. PR #79 stays a draft.
+- **Proposed fix (not built):**
+  - Record the done-claim checkpoint before the budget-overrun check, so the running task and `#load` agree on every branch.
+  - Extend D-362's restart test to a turn that overruns the budget.
+  - Close the class structurally: a test that, for every way a turn can end, compares the checkpoint the running task records with the one `#load` rebuilds.
+
+## D-364 — Live state equals replay: the running task's state is only what replaying its own journal derives (operator ruling, from D-363)
+- Date: 2026-12-05
+- Status: operator ruling
+- Applies to: PR #79 (Slice 2 Increment 4) and every later increment of JUNO's own loop
+- **Ruling (verbatim):** "Close the class: live state equals replay. Rounds 4 and 5 (D-362, D-363) are one class: the running task computes its state by its own code, and a restart rebuilds it from the journal by other code. Make the running loop update its state only by applying each journal entry it writes through the same replay the restart uses (D-266's replay, extended as needed, read-only in what it judges). The running loop keeps no state of its own that the replay does not derive. Moving the checkpoint before the budget check is fine as part of this, but not instead of it."
+- Reason: D-362 and D-363 are one mechanism (two pieces of code computing the same state); closing it structurally removes the second piece.
+
+## D-365 — Differential test: the running task against a fresh replay, after every step, and restart at any step (operator ruling, from D-363)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Differential test: generate random turn sequences (tool calls, steers of each intent arriving at each point, parks of each reason, budget running out on the same turn as a claim of done, the verifier deciding closure, a restart at any point). After every step, assert that the running task's state equals a fresh replay of the journal in every field (checkpoints, pending steers, parks, budget, waivers), and that a run with a restart at step k ends exactly as the same run without one."
+
+## D-366 — Review rounds 6 to 8 on PR #79 (operator ruling, from D-363)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 6 to 8 on PR #79 are authorised. A live-versus-restart finding is fixed under ruling 1, never by moving one more line. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 5 onward. If round 8 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-367 — A restarted runner holds every task its journal holds in JUNO's own loop, rebuilt on first touch (autopilot ruling, from D-365)
+- Date: 2026-12-05
+- Status: autopilot ruling (required by D-365)
+- Applies to: `packages/runner/src/runner.ts` (`#held`), `packages/enforcement/src/override.ts` (`runnerHolder`), `packages/runner/test/override-differential.property.test.ts`, `packages/runner/test/override.test.ts`
+- **Why:** D-365 requires that a run with a restart before step k ends exactly as the same run without one. Before this, a restarted runner held a task only after `resume` rebuilt it: a steer, an Override, a `run` of an admitted task or an `accept` sent to it after a restart was refused ("this runner holds no task of that id", "has not loaded task"), where the runner that never stopped accepted it. The same steps then ended differently.
+- **Now:** every entry point that acts on a task (`run`, `resume`, `steer`, `accept`, `presentPark` and so `override`, `task`, `spent`) asks `#held(id)`. It answers the task this runner holds, or rebuilds it from the journal by the one replay (D-364) when the journal holds a task of that id admitted in JUNO's own loop and verifies. A record that is no such task (a mediated session, an unknown id, a rejected admission) is still not held, and the screen says so: "this runner holds no task …: the journal holds no task of that id admitted in JUNO's own loop".
+- A task the journal shows still running is failed `runner_interrupted` when it is rebuilt, as resume already did (D-066).
+- **Tests changed, not weakened:**
+  - D-344's named-state test listed "a restarted runner" among the states that refuse an Override. That state no longer refuses, by this ruling. It is replaced by a test that a restarted runner offers the same Override, applies it, and its waiver is used by the parked call, exactly as without the restart. The generic differential property test (D-342) still generates restarted states and still asserts that the screen and the apply path agree on each.
+  - `override.test.ts`'s refusal for a record that is no own-loop task now matches the new wording.
+- Reason: D-365 (operator ruling); §3.4.5 (derived state is rebuildable from the journal).
+
+## D-368 — How live state equals replay is built (autopilot rulings, implementing D-364 and D-365)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/journal/src/writer.ts`, `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`, `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`, `packages/runner/test/runner.test.ts`
+- **Which replay.** Ruling 1 names "the same replay the restart uses (D-266's replay, extended as needed)". For a task of JUNO's own loop, the restart's replay is the runner's rebuild (`#load`, D-066). D-266's `replaySession` rebuilds hook and gateway sessions and, by D-266's own autopilot ruling, never summarises an own-loop task. So the own loop's replay is extended here into the one reducer; like D-266's, it judges nothing (it reads what each entry records).
+- **One reducer.** `#reduce(run, entry, payload)` is the only place a held task's state changes. The rebuild (`#load`), a fresh replay (`replayState`) and admission start a task the same way (`#initialRun`, from the admission entry) and replay it by the same function (`#replay`).
+- **Every write reaches it.** The journal writer now hands every entry it appends, with its payload, to its observers once the entry is durable. The session layer exposes this as `observeEntries`, and covers the boundary's own `capability_call` writes too. The runner applies each entry of a task it holds as it is written. An observer that throws makes that write throw (the entry stays written), so a state that could not take in an entry never diverges silently.
+- **What each entry derives:**
+
+  | Entry | Derives |
+  |---|---|
+  | `turn` | Counts the turn, charges its recorded cost and one turn, adds its model to the executing actors. An unreadable turn counts one rejection. A claim of done is a safe checkpoint (D-362): recorded when the turn entry is written, so before the budget check (D-363's case). |
+  | `capability_call` | Ends any waiver, whichever actor made the call (restrictive: a verifier call ends it too). A rejection counts one; a call that proceeds resets the count (any actor). |
+  | `capability_result` | The checkpoint (D-284). Its adapter joins the executing actors: the verifier's adapters too, as a rebuilt task always had them (restrictive: more actors are barred from verifying). |
+  | `steer` | Pending. |
+  | `steer_applied` / `steer_dropped` | No longer pending; a narrowing's grants removed; any waiver ended. |
+  | `abandon` | Ends any waiver. |
+  | `park` | Parked; the last park (as resume reads it; a park it cannot read is not overridable); waiver ended; rejections reset; clock stopped. |
+  | `resume` | Running; grants added and removed; rejections reset; clock started; and the waiver, only if this resume carries one. |
+  | `state` | The state; the clock started or stopped; any waiver ended. |
+  | `sensitivity_floor`, `context`, `pin_files`, `checkpoint` | As before. |
+  | `verification` start | Closing: no steer is accepted (D-360) until the next park or state change. |
+  | `override_not_applied` | Ends the waiver. |
+  | `anchoring`, `stopped` | The session's anchoring and stop for good. |
+
+- **The waiver travels in the resume entry.** An Override's resume writes its waiver into its own `resume` entry, and the task holds it only as the replay of that entry derives it. It replaces the in-memory waiver and the `finally` that cleared it.
+- **Spend.** Every spend snapshot (`park`, `resume`, `state`) records `spent_at`, the runner's own time when it was taken. The replay sets the spend from the snapshot and starts or stops the wall clock at that recorded time, never at the time it replays, so a mid-run replay counts the running time exactly. Entries without it (journals written before this) fall back to the entry's own time.
+  - A turn the provider failed (no turn entry) is still counted: the park it causes records the spend with that turn included.
+- **Rejections** are counted by the replay. The layer's `atRejectionLimit` checks the limit and still requires the `rejection_limit` park to be journalled (D-194).
+- **Admission.** The task the runner holds after admission is the one its admission entry records, as a rebuilt task always was. Its criterion's fields are in the journal's canonical order, so the verifier now calls in that order, as a rebuilt task already did. `runner.test.ts`'s exact expectation of the verification call's argument order now follows it (still an exact equality).
+- **One visible change in a park.** A resume that parks at once (grants refused, routing unavailable) records `from: "running"`: the resume entry before it has set the task running.
+- **Structural test** (`test/evidence/live-equals-replay.test.ts`): every state change in the runner's source lies inside `#reduce` or `#initialRun`. A planted change of each kind is recognised, and reads are not. The observer, `#load`, `replayState` and admission use the one replay.
+- **Differential test** (`packages/runner/test/live-replay.property.test.ts`, D-365): random plans through the real runner.
+  - The turns: calls that proceed, a scope violation, rejections, an unreadable turn, a provider failure, a costly claim of done, costly and slow calls.
+  - The steers: each intent and timing, from a clean console or one that read secret material, arriving before the start, during a turn, and while parked.
+  - Operator steps: resume, Override, clock advance. Shapes: verified or not; a provider that holds conversation state; a tight budget.
+  - A restart before a random step.
+  - **What it asserts:** after every step, and at every turn the provider is asked for, `derivedState` equals `replayState` in every field. The run restarted before step k gives the same outcome at every step, the same final state, and the same journal, entry for entry. Only the host's real time, the hashes that chain it, random surface ids and the steer ids built from them, the test journal key, and file modification times are normalised.
+  - It requires every reachable park reason, each intent landing, D-363's overrun claim of done, an abort, a verifier decision, and restarts.
+  - A planted divergence (the live task skipping claims of done) fails it on D-363's own example.
+- Reason: D-364, D-365 (operator rulings); §3.1, §2.7.1, §3.4.5, §7.2–§7.4, §8.2.
+
+## D-369 — Review round 6 of PR #79: the layer's reopen derived a stop by its own rule; now nothing reopened holds task state, and the test's restart reopens the layer (autopilot rulings, under D-364 and D-366)
+- Date: 2026-12-05
+- Status: autopilot rulings (fixed under D-364, as D-366 directs)
+- Applies to: `packages/enforcement/src/session-layer.ts` (`restore`), `packages/runner/src/runner.ts` (`#reduce`), `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`
+- **Round 6** (fresh reviewer, the P2 prompt verbatim; head 911b7f3; CI green on all three jobs): **DO NOT MERGE.**
+  - Checks 2, 3, 4 and 6 PASS. Checks 1 and 5 FAIL, on one root.
+- **The finding (verified, reproduced by the reviewer):**
+  - **The restore derived state of its own.** The own loop's rebuild opened its session with `SessionLayer.restore`. That set the session's stop for good from the layer's recovered replay (`#stoppedIn`), which counts a `state: failed` note with reason `anchor_unavailable` as a stop. `#reduce` counted only `stopped` notes.
+  - **A real restart therefore diverged.** A task failed `anchor_unavailable` by the run loop's anchoring held `stopped: "anchor_unavailable"` after a real restart (a session layer opened again from disk), and `null` in a fresh replay and in the run never restarted.
+  - **The test missed it.** Its "restart" made a new runner on the same live layer.
+  - **Impact:** fail-closed (the task had already ended `failed`), but against D-365's "equal in every field".
+  - **Also noted:** the test generated no `integrity_floor` or `sensitivity_ceiling` park; it never compared `closing` while the verifier decided; and it counted waivers and closing without asserting them.
+- **Class:** D-364's own (two pieces of code computing the same state), at a site D-364's fix did not cover. D-366 directs: fixed under ruling 1, structurally.
+- **Fixed:**
+  - **Nothing reopened holds task state.** `SessionLayer.restore` now constructs and registers an empty session and derives nothing. The own loop's one replay derives the session's spend, rejections, anchoring note and stop for good, as it already did for the running task.
+  - **One rule for a stop.** `#reduce` judges a stop for good by the layer's own per-entry rule, `sessionEnd` (D-264, D-266): a `stopped` note, or `state: failed` with `anchor_unavailable`. The layer's report and the own loop cannot judge one differently. The layer's `#stoppedIn` is gone, unused.
+  - **Structural test.** It now also reads the session layer: `restore` and `detachedSession` only construct the session (no stop, anchoring, spend, rejections, recovered replay, record or append). The rebuild and the fresh replay start from exactly these, `#reduce` uses `sessionEnd`, and `restoreStop` is called once, in `#reduce`.
+  - **Differential test.** A restart is now a real one: the runner, the session layer, the grant store and the registry are dropped, and new ones are opened on the same journal from disk; the console's surfaces live on, as a separate service's would. It adds:
+    - an anchor-destination outage step (the task fails `anchor_unavailable`), with D-369's own case as a fixed example;
+    - an instruction filled with a literal (parks `integrity_floor`);
+    - a confidential source above `shell.run`'s ceiling (parks `sensitivity_ceiling`, overridden, its waiver with its aggregate carried by the resume);
+    - a check at every call the model or the verifier plans, so the task is compared while the verifier decides closure.
+
+    It now asserts that each kind of waiver was held and compared, that `closing` was compared while the verifier decided, and that a stop for good was rebuilt and compared. Two fields are normalised as the entries' real times are: a chain head's hash in an `anchor_failed` note, and a request's hash.
+  - **Proof the test catches it.** Putting the old `restore` back, with `#reduce` counting only `stopped` notes, fails the test on the reviewer's scenario: `stopped: null` against `"anchor_unavailable"`.
+  - **`make verify` on 911b7f3 was RED** on the new test's coverage check alone: no plan had reached the budget running out on a claim of done, because a costly turn (400 tokens) did not overrun the tight budget (500) by itself. A costly turn is now 600 tokens, and D-363's case has a fixed example that reaches it every run.
+- Reason: D-364, D-365, D-366 (operator rulings); §3.4.1, §3.4.5; D-203, D-264, D-266.
+
+## D-370 — Review round 7 of PR #79: the running task's time limit ran from a second clock reading; now only from the admission time its journal records (autopilot rulings, under D-364 and D-366)
+- Date: 2026-12-05
+- Status: autopilot rulings (fixed under D-364, as D-366 directs)
+- Applies to: `packages/enforcement/src/session-layer.ts` (`admit`), `packages/runner/src/runner.ts` (`admit`, `#initialRun`, `DerivedState`), `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`
+- **Round 7** (fresh reviewer, the P2 prompt verbatim; head 428f16d): **DO NOT MERGE.**
+  - Checks 2, 3, 4 and 6 PASS. Checks 1 and 5 FAIL, on one root.
+- **The finding (verified, reproduced by the reviewer; I had found it too, after round 7 began, and held the fix back so the reviewed head stayed fixed):**
+  - **Two clock readings.** `SessionLayer.admit` opened the running task's session with a second clock reading, taken after admission's checks. The admission entry records `admitted_at` from the first. A rebuild and a fresh replay time the task from the recorded one.
+  - **Effect.** On a real clock, the running task's time limit (§6.4) ended milliseconds later than its journal says. A task resumed exactly at the recorded end ran on in the runner that never stopped, and failed `ttl_expired` after a restart. This errs in the permissive direction.
+  - **Why the test missed it.** The D-365 test did not compare the admission time, and its clock never moved during admission.
+  - **Minor:** no generated step had more than one call, so a steer abandoning a step after one of its calls was made was never generated.
+- **Class:** D-364's own, at a site D-364 and D-369 did not cover (D-268 fixed the same for hook and gateway sessions). Fixed under ruling 1.
+- **Fixed:**
+  - **One clock reading.** `SessionLayer.admit` takes the admission time the mode records (`admittedAt`), and the runner passes the very reading its admission entry records.
+  - **A guard at the one start of every replay.** `#initialRun` refuses any session not timed from the journal's `admitted_at`, whoever opened it (admission, a rebuild, a fresh replay). No held task can be timed otherwise.
+  - **The compared state** (`DerivedState`) now includes the session's admission time and its limits.
+  - **Structural test:** admission reads the clock once and passes that reading both to the journal and to the session. `#initialRun` holds the guard, and the rebuild and the fresh replay open their sessions from the journal's time.
+  - **Differential test:**
+    - The runner's clock now moves on each reading during admission.
+    - A `ttl_edge` step sets the clock to exactly the recorded end of the time limit and resumes or runs the task, with fixed examples restarted before it and after it.
+    - A two-call turn whose steer arrives while the first call is planned: that call is made, the rest of the step abandoned (§7.2).
+    - It asserts that a step was abandoned after a call was made, and that a task failed `ttl_expired`.
+  - **Proof the test catches it.** Taking back `admittedAt` and the guard fails the test on its first example: an admission time 250 ms later live than in the journal.
+- **Verify records:**
+  - The local `make verify` started on 428f16d was stopped: the round-7 fix was applied to the same working tree while it ran, so its result would not have belonged to one commit.
+  - CI on 428f16d stays that head's record.
+  - `make verify` runs again on the commit that carries this fix.
+- Reason: D-364, D-365, D-366 (operator rulings); §6.4; D-268.
+
+## D-371 — STOP: review round 8 of PR #79, the last allowed (D-366), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-05
+- Status: STOP; awaiting the operator
+- Applies to: PR #79 (Slice 2 Increment 4), head e0f2a4d (`make verify: GREEN`: 1776 unit tests in 91 files, 160 container tests in 23 files; CI green on all three jobs, run 47480012589)
+- **Round 8** (fresh reviewer, the P2 prompt verbatim): checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL, on one root.
+- **The finding, verified in the code.**
+  - **Where the layer-wide stop reaches.** When the session layer stops every session for good, it reaches only the sessions it holds in memory (`#sessions`). It does this on a read-back failure (D-213, `session-layer.ts` about line 958) and when the journal's own record cannot be anchored (`anchorPending`, about line 991).
+  - **Which sessions are held is not derived from the journal.** A runner that never stopped holds every task it admitted. A restarted runner holds a task only from when it first touches it (D-367).
+  - **The reproduction:**
+    1. Two tasks are admitted.
+    2. The runner is restarted.
+    3. Another task's anchoring fails on read-back.
+    4. The first task is run.
+  - **The result.** The runner that never stopped had stopped that task for good, and it fails `anchor_unavailable`. The restarted one never stopped it, and it runs a model turn. A restarted run therefore does not end as the same run without the restart (D-365), and the error lets work through.
+  - **Why the test missed it.** The D-365 test drives one task and touches it right after every restart.
+- **Found alongside, already on main (not caused by this PR).** The own loop never enforces a stop for good on resume or Override: only `#start` honours it, through `session.anchor`. Reproduced by the reviewer without any restart: a task stopped for good by another task's read-back failure was still offered an Override and, resumed, took a model turn. That is against D-203 and §3.4.1.
+- **Minor:** `#spentNow` reads the clock twice, so a few milliseconds can be counted twice. Live state and the replay agree, and the error is in the restrictive direction.
+- **Why STOP:** D-366 authorised rounds 6 to 8, and said to STOP with the finding in one plain paragraph if round 8 ends DO NOT MERGE. PR #79 stays a draft; Increment 5 is not started.
+- **Proposed fix (not built), under ruling 1:**
+  - The layer-wide stop for good is journalled into every own-loop task the journal holds, not only the sessions in memory. Alternatively, a restarted runner rebuilds and registers every own-loop task at start. Either way, which tasks a stop reaches is derived from the journal.
+  - Every path that lets a task take another turn or call (`resume`, Override, the turn loop) refuses a task whose session is stopped for good, through one check that the screen also reads.
+  - The differential test drives two tasks, restarts without touching either, and fails another task's anchoring by read-back.
+  - `#spentNow` takes one clock reading.

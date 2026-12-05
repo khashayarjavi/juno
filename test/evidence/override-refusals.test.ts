@@ -111,4 +111,26 @@ describe("D-342: every refusal of an Override goes through the shared decision",
       expect(lines.filter((line) => /risk_statement\s*[:=]\s*`|risk_statement\s*[:=]\s*"/.test(line)), file).toEqual([]);
     }
   });
+
+  // proves D-359: whether a pending steer is due, and whether applying it parks the task, are each decided in one place,
+  // which applying steers and the runner's screen both use
+  it("decides a steer's landing and its park in one place each, for the runner and its screen", () => {
+    const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
+    const body = (name: string): string => {
+      const start = runner.indexOf(`  ${name}(`);
+      expect(start, name).toBeGreaterThan(-1);
+      return runner.slice(start, runner.indexOf("\n  }\n", start));
+    };
+    expect(body("#applySteer")).toContain("this.#steerVerdict(");
+    expect(body("#pendingSteerPark")).toContain("this.#steerVerdict(");
+    expect(body("#applySteers")).toContain("this.#steerDue(");
+    expect(body("#pendingSteerPark")).toContain("this.#steerDue(");
+    expect(body("#blockedBeforeNextCall")).toContain("this.#pendingSteerPark(");
+    // Nothing else decides a steer park: each reason is chosen once, in #steerVerdict.
+    for (const reason of ["steer_routing_violation", "steer_conflict"]) {
+      expect(runner.match(new RegExp(`reason: "${reason}", why`, "g")) ?? [], reason).toHaveLength(1);
+      expect(body("#steerVerdict"), reason).toContain(`reason: "${reason}"`);
+    }
+  });
 });
+
