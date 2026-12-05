@@ -115,8 +115,8 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(body("#stoppedForGood(run: TaskRun)")).toContain("return run.session.stopped;");
     // The screen's facts, resume and the start read it.
     expect(runner).toMatch(/stopped_for_good: run === undefined \? null : this\.#stoppedForGood\(run\),/);
-    expect(body("async #resume(")).toMatch(/const stopped = this\.#stoppedForGood\(run\);\n\s+if \(stopped !== null\) return this\.#fail\(run, stopped\);/);
-    expect(body("async #start(")).toContain("const stopped = this.#stoppedForGood(run);");
+    expect(body("async #resumeChecked(")).toMatch(/const stopped = this\.#stoppedForGood\(run\);\n\s+if \(stopped !== null\) return this\.#fail\(run, stopped\);/);
+    expect(body("async #startChecked(")).toContain("const stopped = this.#stoppedForGood(run);");
     // Every model turn: the provider is asked in one place, right after the check.
     expect(runner.match(/provider\.complete\(/g) ?? []).toHaveLength(1);
     expect(runner).toMatch(/this\.#requireNotStopped\(run\);\n\s+run\.session\.charge\(\{ turns: 1 \}\);\n\s+run\.turns \+= 1;\n\s+const started = this\.#clock\(\)\.getTime\(\);\n\s+let raw: unknown;\n\s+try \{\n\s+raw = await provider\.complete\(request\);/);
@@ -133,6 +133,17 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // recorded as failed; no closure is written. And every state change other than to failed answers what it recorded.
     expect(body("#park(run: TaskRun,").split("\n").slice(0, 6).join("\n")).toMatch(/const stopped = this\.#stoppedForGood\(run\);\n\s+if \(stopped !== null\) return this\.#fail\(run, stopped\);/);
     expect(body("#setState(run: TaskRun,")).toContain('const stopped = intended === "failed" ? null : this.#stoppedForGood(run);');
+    // D-380: every write the runner makes into a held task's record passes the stop, but the record of what already
+    // happened, the failure and refusals; and every step that writes (resume, the start, the run loop) ends a stopped
+    // run as the task's failure.
+    expect(body("#append(")).toContain("if (held !== undefined && !writableWhenStopped(kind, payload)) this.#requireNotStopped(held);");
+    // One way into the layer; only the record of a refusal is written past the gate.
+    expect(runner.match(/this\.#layer\.append\(/g) ?? []).toHaveLength(1);
+    expect(runner.match(/this\.#write\(/g) ?? []).toHaveLength(2);
+    expect(runner.match(/this\.#appendRefusal\(/g) ?? []).toHaveLength(1);
+    expect(body("async #resume(")).toContain("return this.#stoppedOutcome(id, error);");
+    expect(body("async #start(")).toContain("return this.#stoppedOutcome(id, error);");
+    expect(body("async #continue(")).toContain("if (error instanceof StoppedForGood) return this.#fail(run, error.reason);");
     // D-379: the rejection-limit park, which the layer requires of its callback, ends a stopped run before any park.
     expect(body("#rejectionPark(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireNotStopped(run);");
     expect(body("#writeClosure(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireNotStopped(run);");
@@ -144,7 +155,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // The state is set in three places: `#setState` and `#park` (both gated), and resume setting the task running, which
     // is no outcome: the turn loop's first act is the stop check.
     expect(runner.match(/run\.task = TaskSchema\.parse\(\{ \.\.\.run\.task, state:/g) ?? []).toHaveLength(3);
-    expect(body("async #resume(")).toContain('run.task = TaskSchema.parse({ ...run.task, state: "running", runtime_substate: "active" });');
+    expect(body("async #resumeChecked(")).toContain('run.task = TaskSchema.parse({ ...run.task, state: "running", runtime_substate: "active" });');
     // The shared decision refuses an Override for a task stopped for good.
     const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");
     expect(override).toMatch(/if \(facts\.stopped_for_good !== null\) return \{ applies: false,/);

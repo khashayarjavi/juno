@@ -154,6 +154,21 @@ export class RunnerError extends Error {
   override readonly name = "RunnerError";
 }
 
+/**
+ * D-380: the writes into a task's record the runner makes after its stop for good. What already happened is always
+ * journalled: a model turn already taken, a call's result (its effect ran), and what that result changed (the context
+ * item recording it, the sensitivity floor it raised, §1.2). Then the task's failure, and the record that an Override
+ * was not applied (a refusal is written by `#appendRefusal`). Every other write starts something new (a resume, a park,
+ * a verifier step, a checkpoint, a closure), and is refused for a stopped task.
+ */
+function writableWhenStopped(kind: EntryDraft["kind"], payload: unknown): boolean {
+  if (kind === "turn" || kind === "capability_result") return true;
+  if (kind !== "note" || typeof payload !== "object" || payload === null) return false;
+  const body = payload as Record<string, unknown>;
+  if (body["type"] === "state") return body["to"] === "failed";
+  return body["type"] === "context" || body["type"] === "sensitivity_floor" || body["type"] === "override_not_applied";
+}
+
 /** D-372: a task's session was found stopped for good before a model turn or a call; `#continue` fails the task. */
 class StoppedForGood extends Error {
   override readonly name = "StoppedForGood";
@@ -502,6 +517,23 @@ export class Runner {
   }
 
   async #start(id: string): Promise<RunOutcome> {
+    try {
+      return await this.#startChecked(id);
+    } catch (error: unknown) {
+      // D-380: a stop for good found while starting fails the task with its reason.
+      return this.#stoppedOutcome(id, error);
+    }
+  }
+
+  /** D-380: the task's failure for a stop for good found mid-step; anything else is thrown on. */
+  #stoppedOutcome(id: string, error: unknown): RunOutcome {
+    const run = this.#runs.get(id);
+    if (!(error instanceof StoppedForGood) || run === undefined) throw error;
+    if (this.#active === id) this.#active = null;
+    return run.task.state === "failed" ? this.#outcome(run, error.reason) : this.#fail(run, error.reason);
+  }
+
+  async #startChecked(id: string): Promise<RunOutcome> {
     const run = this.#runs.get(id);
     if (run === undefined) throw new RunnerError(`task ${id} was not admitted by this runner`);
     if (run.task.state !== "admitted") throw new RunnerError(`task ${id} is ${run.task.state}; only an admitted task starts (resume is Increment 6)`);
@@ -608,7 +640,7 @@ export class Runner {
     const refuse = (decision: { readonly why: string }): never => {
       try {
         if (!request.record.startsWith(RESERVED_ID_PREFIX) && readTrajectory(this.#layer.root, request.record).length > 0) {
-          this.#append(request.record, "note", { sensitivity: "internal", integrity: "derived" }, { type: "override_refused", park_seq: request.park_seq, surface: surfaceId, why: decision.why });
+          this.#appendRefusal(request.record, { type: "override_refused", park_seq: request.park_seq, surface: surfaceId, why: decision.why });
         }
       } catch {
         // A refusal that cannot be journalled is still a refusal.
@@ -668,6 +700,15 @@ export class Runner {
   }
 
   async #resume(id: string, options: { readonly grants?: readonly string[]; readonly remove_grants?: readonly string[] }): Promise<RunOutcome> {
+    try {
+      return await this.#resumeChecked(id, options);
+    } catch (error: unknown) {
+      // D-380: a stop for good found while resuming (a write refused, after a wait) fails the task with its reason.
+      return this.#stoppedOutcome(id, error);
+    }
+  }
+
+  async #resumeChecked(id: string, options: { readonly grants?: readonly string[]; readonly remove_grants?: readonly string[] }): Promise<RunOutcome> {
     if (this.#active !== null) throw new RunnerError(`task ${this.#active} is running; this runner runs one task at a time`);
     const failure = this.#unverifiable.get(id);
     if (failure !== undefined) return { task_id: id, state: "failed", reason: "journal_unverifiable" };
@@ -1459,6 +1500,20 @@ export class Runner {
     actor: string = RUNNER_ACTOR,
     provider: string | null = null,
   ): number {
+    // D-380: nothing the runner writes takes a task stopped for good one step further, whenever the stop arrived: into
+    // its record, only its failure and the record of a refusal are ever written after the stop. Anything else ends the
+    // run where it was, and resume, the start and the run loop make that the task's failure.
+    const held = this.#runs.get(taskId);
+    if (held !== undefined && !writableWhenStopped(kind, payload)) this.#requireNotStopped(held);
+    return this.#write(taskId, kind, dataClass, payload, cost, actor, provider);
+  }
+
+  /** D-380: the record of a refusal (D-341): written into a task's record whatever its state, its stop included. */
+  #appendRefusal(taskId: string, payload: Record<string, unknown>): number {
+    return this.#write(taskId, "note", { sensitivity: "internal", integrity: "derived" }, payload);
+  }
+
+  #write(taskId: string, kind: EntryDraft["kind"], dataClass: DataClass, payload: unknown, cost: EntryDraft["cost"] = NO_COST, actor: string = RUNNER_ACTOR, provider: string | null = null): number {
     // Every record goes through the shared session layer (D-194).
     return this.#layer.append(taskId, kind, dataClass, payload, { actor, provider, cost });
   }

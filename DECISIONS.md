@@ -4725,3 +4725,29 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - A call rejected at the limit was already safe: `#authorize`'s check runs first, as the reviewer confirmed.
 - **The reviewer's note (not a finding):** after a restart, the runner's screen for a task it has not yet loaded says the task is loaded on resume, not that it is stopped. It still offers no Override, and resume then fails the task. PR #79's D-367 changes which tasks a runner holds, so the screen there reads the stop for every task the journal holds.
 - Reason: D-194, D-203, D-372, D-378; §2.7.1.
+
+## D-380 — Review round 4 of PR #80: nothing the runner writes takes a stopped task one step further, whenever the stop arrives (autopilot rulings; the class of D-377 to D-379 closed at the one place every write passes)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts` (`#append`, `#appendRefusal`, `#write`, `writableWhenStopped`, `#resume`, `#start`, `#stoppedOutcome`), `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 4** (fresh reviewer, the P2 prompt verbatim; head d59c91c): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; check 1 FAILS, and check 5 PASSES with a caveat, on one finding.
+  - **The finding (reproduced):** a stop that arrived while a resume awaited the resolution of whether an added grant covered the parked paths (§8.2) was followed by the `resume` entry and a context note.
+  - **Effect:** no model turn or call was made, but the journal recorded a stopped task as resumed. That is against D-372 ("never resumed") and D-376's "no resume entry is written".
+- **Class:** D-377 to D-379's: checks at points, with a stop able to land after the last one. Rounds 1 to 4 each found a new point. The class is closed at the one place every write passes, not with one more point:
+  - **The gate.** Every write the runner makes into a held task's record (`#append`) checks the stop. Only these are written after it:
+    - what already happened: a model turn already taken, a call's result (its effect ran), and what that result changed (the context item recording it, the sensitivity floor it raised, §1.2), since what happened is always journalled;
+    - the task's failure;
+    - the record that an Override was not applied.
+
+    Every other write starts something new (a resume, a park, a verifier step, a checkpoint, a closure, a run's start), and is refused.
+  - **Refusals.** The record of a refusal (D-341) is written by its own way in, `#appendRefusal`, used only by the refusal of an Override. Both ways reach the layer through one call.
+  - **Ending the step.** A refused write ends the step where it was. Resume, the start (`#stoppedOutcome`) and the run loop (`#continue`) each make that the task's failure, with the stop's reason.
+- **Tests:**
+  - The reviewer's case: a stop arriving while a resume resolves an added grant's coverage writes no `resume` entry. After the stop, the task's record holds only its failure, and no model turn is taken. Removing the gate fails it.
+  - Every earlier test of a stop during a turn or a call's effect still records the turn or the result that happened.
+  - **Structural test:**
+    - the gate in `#append`;
+    - one way into the layer, reached by `#append` and `#appendRefusal` only, with `#appendRefusal` used once;
+    - resume and the start ending a stopped step as its failure.
+- D-378's "resume setting the task running is no outcome" stands. The `resume` entry that precedes it is now refused for a stopped task, so nothing is written after the stop.
+- Reason: D-203, D-372, D-376 to D-379; §1.2, §3.4.1, §8.2.

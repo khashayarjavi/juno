@@ -7,7 +7,8 @@ import { type Anchor, AnchorReadBackError } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall } from "../../registry/src/index.js";
 import { ScriptedProvider } from "../src/provider.js";
 import { Runner } from "../src/runner.js";
-import { type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
+import { type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
+import { type PathResolver } from "../../enforcement/src/index.js";
 
 /**
  * Increment "2-stop-fix" (operator ruling D-372, from D-371): D-203's stop for good, enforced through one check. A task
@@ -313,5 +314,39 @@ describe("D-377: a task stopped for good reaches no outcome but failed, whenever
     admit(runner, "task-1", { budget: { tokens: 1_000, currency: 100, wall_clock_ms: 3_600_000, turns: 50 } });
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(h.entries().filter((entry) => entry.kind === "park")).toEqual([]);
+  });
+});
+
+describe("D-380: nothing is written that takes a stopped task one step further, whenever the stop arrives", () => {
+  // proves D-203, D-372, D-380: a stop that arrives while a resume waits (resolving whether an added grant covers the
+  // parked paths, §8.2) never lets the task be resumed: no resume entry and nothing after the stop but its failure
+  it("writes no resume entry when the stop arrives while the resume checks an added grant", async () => {
+    const ELSEWHERE = { id: "elsewhere", selector: { kind: "path", prefix: "/work/elsewhere" }, data_class: { sensitivity: "internal", integrity: "untrusted" } } as const;
+    h.grants.add(grant({ id: "grant-elsewhere", resource_scope: [{ kind: "path", prefix: "/work/elsewhere" }] }));
+    const base = hostResolver(join(h.dir, "work"));
+    const armed: { stop: (() => void) | null } = { stop: null };
+    const resolver: PathResolver = {
+      hostRoot: base.hostRoot ?? null,
+      resolve: async (paths) => {
+        const answer = await base.resolve(paths);
+        const stop = armed.stop;
+        armed.stop = null;
+        stop?.();
+        return answer;
+      },
+    };
+    // A value the model read (untrusted) names a path outside the grant: the park's remedy is a grant (§8.2 A2).
+    const { runner, provider } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun(["/work/elsewhere/x.txt"])]), turn([])], { resolver, sources: [PROJECT_SOURCE, ELSEWHERE] });
+    admit(runner, "task-1", { sources: ["project", "elsewhere"] });
+    expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "scope_violation" });
+    const park = h.entries().filter((entry) => entry.kind === "park").map(h.payload).at(-1);
+    expect(park).toMatchObject({ remedy: "grant" });
+    const asked = provider.requests.length;
+    armed.stop = () => stopForGood();
+    expect(await runner.resume("task-1", { grants: ["grant-elsewhere"] })).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
+    expect(h.entries().filter((entry) => entry.kind === "resume")).toEqual([]);
+    const after = h.entries().filter((entry) => entry.seq > stoppedSeq());
+    expect(after.map((entry) => [entry.kind, h.payload(entry)["type"], h.payload(entry)["to"]])).toEqual([["note", "state", "failed"]]);
+    expect(provider.requests.length).toBe(asked);
   });
 });
