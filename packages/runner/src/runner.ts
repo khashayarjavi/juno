@@ -761,7 +761,7 @@ export class Runner {
       routable: routing,
       sensitivity_floor: run.task.sensitivity_floor,
       ttl_remaining_ms: run.task.ttl - (now.getTime() - run.session.admittedAt),
-      spent: run.session.spent(),
+      ...this.#spentNow(run),
       // D-326, D-364: the one check an Override clears for the next call only; no other resume carries one.
       ...(options.waiver === undefined ? {} : { waiver: options.waiver }),
     });
@@ -1489,11 +1489,11 @@ export class Runner {
 
   #park(run: TaskRun, reason: ParkReason, dataClass: DataClass, detail: Record<string, unknown>, remedy: "grant" | null = null, charged: { readonly turns?: number } = {}): RunOutcome {
     const entryClass = join([dataClass, this.#runnerClass(run)]);
-    const spent = run.session.spent();
+    const { spent, spent_at } = this.#spentNow(run);
     // §8.2 (A2): a park whose only remedy is a grant is not overridden; §8.3: some reasons never are (the shared layer
     // applies them). The layer journals the park; its replay (D-364) parks the task, stops its clock, resets the
     // rejection count (§2.7.1) and sets the spend it records.
-    run.session.park(reason, remedy === null, entryClass, RUNNER_ACTOR, { ...(remedy === null ? {} : { remedy }), from: run.task.state, ...detail, spent: { ...spent, turns: spent.turns + (charged.turns ?? 0) } });
+    run.session.park(reason, remedy === null, entryClass, RUNNER_ACTOR, { ...(remedy === null ? {} : { remedy }), from: run.task.state, ...detail, spent: { ...spent, turns: spent.turns + (charged.turns ?? 0) }, spent_at });
     return this.#outcome(run, reason);
   }
 
@@ -1509,7 +1509,13 @@ export class Runner {
 
   #setState(run: TaskRun, to: TaskState, reason: string, extra: Record<string, unknown> = {}): void {
     // D-364: the replay of the note changes the state, and starts or stops the clock.
-    this.#append(run.task.id, "note", this.#runnerClass(run), { type: "state", from: run.task.state, to, reason, ...extra, spent: run.session.spent() });
+    this.#append(run.task.id, "note", this.#runnerClass(run), { type: "state", from: run.task.state, to, reason, ...extra, ...this.#spentNow(run) });
+  }
+
+  /** The task's spend now, and the time it was taken on the runner's clock: what an entry records of it (§3.1, D-364). */
+  #spentNow(run: TaskRun): { readonly spent: Spend; readonly spent_at: string } {
+    const at = this.#clock();
+    return { spent: run.session.spent(), spent_at: at.toISOString() };
   }
 
   #outcome(run: TaskRun, reason: string | null): RunOutcome {
@@ -1777,17 +1783,20 @@ export class Runner {
     const setTask = (change: Partial<Task>): void => {
       run.task = TaskSchema.parse({ ...run.task, ...change });
     };
+    // The time the entry's spend was taken, on the runner's clock (`spent_at`); the entry's own time for one written
+    // before D-364. The replay's wall clock moves by these recorded times, never by when it is replayed.
+    const at = typeof body["spent_at"] === "string" ? Date.parse(body["spent_at"]) : Date.parse(entry.timestamp);
     const enter = (state: TaskState): void => {
       setTask({ state, runtime_substate: state === "running" ? "active" : null });
       // §3.1, D-025: the wall clock counts only while the task runs.
-      if (state === "running") run.session.startClock();
-      else run.session.stopClock();
+      if (state === "running") run.session.startClock(at);
+      else run.session.stopClock(at);
       // D-360: a closure being decided ends with any change of state, or a park.
       run.closing = false;
     };
     const spent = SpendRecord.safeParse(body["spent"]);
     // The spend an entry records is the task's spend as of that entry (§3.1).
-    if (spent.success) run.session.setSpent({ ...spent.data });
+    if (spent.success) run.session.setSpent({ ...spent.data }, at);
     switch (entry.kind) {
       case "turn": {
         run.turns += 1;
@@ -1918,13 +1927,13 @@ export class Runner {
     const held = this.#runs.get(id);
     if (held !== undefined) return held;
     if (id.startsWith(RESERVED_ID_PREFIX) || this.#unverifiable.has(id)) return undefined;
-    let first: TrajectoryEntry | undefined;
     try {
-      first = readTrajectory(this.#layer.root, id)[0];
+      const first = readTrajectory(this.#layer.root, id)[0];
+      if (first?.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
     } catch {
+      // A record that cannot be read here is no task this runner can hold; resume reports why (D-056).
       return undefined;
     }
-    if (first?.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
     this.#load(id);
     return this.#runs.get(id);
   }

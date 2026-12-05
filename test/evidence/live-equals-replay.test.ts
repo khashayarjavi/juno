@@ -1,0 +1,91 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Operator ruling D-364 (from D-363), its structural half: the running task keeps no state of its own. Every change to a
+ * held task's state is made in one place, `#reduce`, which applies one journal entry; the running loop changes it only
+ * by writing entries, which the journal hands to `#reduce` as they are written. The runner's source is read, as D-342's
+ * test does, so a state change written anywhere else fails the build.
+ */
+
+const runner = readFileSync(new URL("../../packages/runner/src/runner.ts", import.meta.url), "utf8");
+
+/** Anything that changes a held task's state: an assignment to one of its fields, a change to one of its collections, or a change to its session's spend, clock, rejection count, anchoring or stop. */
+const MUTATION =
+  /\brun\.(task|waiver|steers|turns|pinFiles|lastResultSeq|closing|park|context|checkpoints|executingActors|session)\s*(=[^=]|\+=|-=|\+\+|--)|\.(context|steers)\.(push|splice|pop|shift|unshift|length\s*=)|\bexecutingActors\.(add|delete|clear)\(|\bcheckpoints\.(set|delete|clear)\(|\.session\.(charge|setSpent|startClock|stopClock|clearRejections|noteRejection|reject|setRejections|noteAnchoring|restoreStop)\(/;
+
+/** The body of the class member whose declaration starts with `head`, up to its closing brace at member indentation. */
+function member(head: string): { readonly start: number; readonly end: number; readonly text: string } {
+  const start = runner.indexOf(`\n  ${head}`);
+  expect(start, head).toBeGreaterThan(-1);
+  const end = runner.indexOf("\n  }\n", start);
+  expect(end, head).toBeGreaterThan(start);
+  return { start, end, text: runner.slice(start, end) };
+}
+
+describe("D-364: the running task's state changes only by the replay of a journal entry", () => {
+  // proves D-364: the pattern catches each kind of state change it is meant to (a planted change of each), so the test
+  // below cannot pass vacuously
+  it("recognises every kind of state change", () => {
+    for (const planted of [
+      "run.task = TaskSchema.parse({ ...run.task, grants });",
+      "run.waiver = undefined;",
+      "run.steers.splice(index, 1);",
+      "run.context.push(item);",
+      "run.turns += 1;",
+      "run.executingActors.add(provider.profile.model);",
+      "run.checkpoints.set(root, checkpoint);",
+      "run.lastResultSeq = seq;",
+      "run.closing = true;",
+      "run.pinFiles = { files, data_class };",
+      "run.session.charge({ turns: 1 });",
+      "run.session.startClock();",
+      "run.session.clearRejections();",
+      "run.session.reject(mark, park);",
+    ]) {
+      expect(MUTATION.test(planted), planted).toBe(true);
+    }
+    // Reading the state is not changing it.
+    for (const read of ["run.task.state === \"parked\"", "run.steers.some((p) => p.seq > 1)", "run.session.spent()", "run.session.atRejectionLimit((marks) => park(marks))"]) {
+      expect(MUTATION.test(read), read).toBe(false);
+    }
+  });
+
+  // proves D-364: in the runner's source, every state change of a held task is inside `#reduce` (the one replay of one
+  // entry) or `#initialRun` (the task as its admission entry records it); none is anywhere else
+  it("changes a held task's state only in #reduce", () => {
+    const reduce = member("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {");
+    const initial = member("#initialRun(");
+    const lines = runner.split("\n");
+    let offset = 0;
+    const outside: string[] = [];
+    for (const [index, line] of lines.entries()) {
+      const at = offset;
+      offset += line.length + 1;
+      const trimmed = line.trim();
+      if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+      if (!MUTATION.test(line)) continue;
+      const inside = (at >= reduce.start && at < reduce.end) || (at >= initial.start && at < initial.end);
+      if (!inside) outside.push(`${String(index + 1)}: ${trimmed}`);
+    }
+    expect(outside, "a state change outside the replay").toEqual([]);
+    // Not vacuous: the replay itself makes them.
+    expect(reduce.text.split("\n").filter((line) => MUTATION.test(line)).length).toBeGreaterThanOrEqual(20);
+  });
+
+  // proves D-364: the replay is applied to every entry written to a held task, whoever writes it, and the rebuild, the
+  // fresh replay and admission all start a task the same way and replay it by the same function
+  it("applies the one replay live, on a rebuild and on a fresh replay", () => {
+    expect(runner).toMatch(/this\.#unobserve = this\.#layer\.observeEntries\(\(entry, bytes\) => this\.#observe\(entry, bytes\)\);/);
+    expect(member("#observe(").text).toContain("this.#reduce(run, entry,");
+    expect(member("#replay(").text).toContain("this.#reduce(run, entry,");
+    expect(member("#load(").text).toContain("this.#replay(id, entries,");
+    expect(member("replayState(").text).toContain("this.#replay(id, entries,");
+    expect(member("admit(").text).toContain("this.#initialRun(");
+    // A task held is made in one place: no TaskRun literal outside #initialRun.
+    expect(runner.match(/executingActors: new Set\(/g) ?? []).toHaveLength(1);
+    expect(member("#initialRun(").text).toContain("executingActors: new Set(");
+    // `#reduce` is called from nowhere else.
+    expect(runner.match(/this\.#reduce\(/g) ?? []).toHaveLength(2);
+  });
+});

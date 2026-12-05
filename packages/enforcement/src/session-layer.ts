@@ -1177,16 +1177,17 @@ export class GovernedSession {
   }
 
   /**
-   * Sets the spend a journal entry records, as of now (the own loop's replay, D-364): a running clock counts on from this
-   * moment, so the time the entry already holds is never counted twice.
+   * Sets the spend a journal entry records, as of `at` (the entry's own time; the own loop's replay, D-364): a running
+   * clock counts on from that moment, so the time the entry already holds is never counted twice.
    */
-  setSpent(spent: Spend): void {
+  setSpent(spent: Spend, at: number = this.#now()): void {
     Object.assign(this.#spent, spent);
-    if (this.#runningSince !== null && this.limits.clock === "while_running") this.#runningSince = this.#now();
+    if (this.#runningSince !== null && this.limits.clock === "while_running") this.#runningSince = at;
   }
 
-  startClock(): void {
-    if (this.#runningSince === null) this.#runningSince = this.#now();
+  /** Starts the wall clock, at `at` (an entry's own time, for a replay, D-364) or now. */
+  startClock(at: number = this.#now()): void {
+    if (this.#runningSince === null) this.#runningSince = at;
   }
 
   /** Whether the session's wall clock is counting now. */
@@ -1194,9 +1195,10 @@ export class GovernedSession {
     return this.#runningSince !== null;
   }
 
-  stopClock(): void {
+  /** Stops the wall clock, at `at` (an entry's own time, for a replay, D-364) or now. */
+  stopClock(at: number = this.#now()): void {
     if (this.#runningSince === null || this.limits.clock === "from_admission") return;
-    this.#spent.wall_clock_ms += Math.max(0, this.#now() - this.#runningSince);
+    this.#spent.wall_clock_ms += Math.max(0, at - this.#runningSince);
     this.#runningSince = null;
   }
 

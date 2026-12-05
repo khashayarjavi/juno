@@ -30,7 +30,16 @@
 - **The fix, ready to build if you authorise more rounds:** record the done-claim checkpoint before the budget check (one line moved), so the running and the rebuilt task agree on every branch; extend D-362's restart test to a turn that overruns the budget, and add a test that compares the running and the rebuilt task's checkpoints for every way a turn can end.
 - **What you need to decide:** authorise further review rounds on PR #79 (as you did for PR #78), or rule otherwise. PR #79 stays a draft. Increments 5 to 9 are not started.
 - **Operator rulings on D-363 (D-364 to D-366): STOP lifted.** The running task will keep no state of its own: it updates its state only by replaying each journal entry it writes, through the same code a restart uses (D-364). A random test will compare the running task with a fresh replay after every step, and a run restarted at any step with one never restarted (D-365). Review rounds 6 to 8 authorised (D-366).
-- **In progress:** building D-364 and D-365.
+- **Built (D-364, D-367, D-368):** the running task now keeps no state of its own. Every journal entry written for a task the runner holds, whoever writes it (the runner, the enforcement boundary, the shared layer), is handed to one function that derives the task's state from it. A restart rebuilds the task by the same function from the same entries. Concretely:
+  - an Override's waiver now travels in the resume entry, and ends at the next call, park, state change, abandoned step, landed steer or resume;
+  - a claim of done is a checkpoint the moment its turn is written, before the budget check (D-363's case);
+  - the budget's wall clock is timed by times the journal records, so a replay counts it exactly;
+  - a restarted runner rebuilds a task on first touch, so a steer, an Override or a run sent after a restart is treated exactly as by a runner that never stopped (D-367).
+- **Tests (D-365, D-368):**
+  - a structural test that no line of the runner changes task state outside that one function;
+  - a random test that, after every step and at every model turn, compares the running task with a fresh replay of its journal in every field, and a run restarted at a random step with the same run never restarted (same outcomes, same state, same journal). It covers steers of each intent and timing at each point, parks of each reason, the budget running out on a claim of done, the verifier's closure, Overrides and slow turns.
+  - A planted divergence fails it on D-363's own example.
+- **In progress:** `make verify`, then review round 6.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.

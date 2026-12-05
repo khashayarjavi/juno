@@ -4774,3 +4774,56 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-05
 - Status: operator ruling
 - **Ruling (verbatim):** "Review rounds 6 to 8 on PR #79 are authorised. A live-versus-restart finding is fixed under ruling 1, never by moving one more line. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 5 onward. If round 8 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-367 — A restarted runner holds every task its journal holds in JUNO's own loop, rebuilt on first touch (autopilot ruling, from D-365)
+- Date: 2026-12-05
+- Status: autopilot ruling (required by D-365)
+- Applies to: `packages/runner/src/runner.ts` (`#held`), `packages/enforcement/src/override.ts` (`runnerHolder`), `packages/runner/test/override-differential.property.test.ts`, `packages/runner/test/override.test.ts`
+- **Why:** D-365 requires that a run with a restart before step k ends exactly as the same run without one. Before this, a restarted runner held a task only after `resume` rebuilt it: a steer, an Override, a `run` of an admitted task or an `accept` sent to it after a restart was refused ("this runner holds no task of that id", "has not loaded task"), where the runner that never stopped accepted it. The same steps then ended differently.
+- **Now:** every entry point that acts on a task (`run`, `resume`, `steer`, `accept`, `presentPark` and so `override`, `task`, `spent`) asks `#held(id)`. It answers the task this runner holds, or rebuilds it from the journal by the one replay (D-364) when the journal holds a task of that id admitted in JUNO's own loop and verifies. A record that is no such task (a mediated session, an unknown id, a rejected admission) is still not held, and the screen says so: "this runner holds no task …: the journal holds no task of that id admitted in JUNO's own loop".
+- A task the journal shows still running is failed `runner_interrupted` when it is rebuilt, as resume already did (D-066).
+- **Tests changed, not weakened:**
+  - D-344's named-state test listed "a restarted runner" among the states that refuse an Override. That state no longer refuses, by this ruling. It is replaced by a test that a restarted runner offers the same Override, applies it, and its waiver is used by the parked call, exactly as without the restart. The generic differential property test (D-342) still generates restarted states and still asserts that the screen and the apply path agree on each.
+  - `override.test.ts`'s refusal for a record that is no own-loop task now matches the new wording.
+- Reason: D-365 (operator ruling); §3.4.5 (derived state is rebuildable from the journal).
+
+## D-368 — How live state equals replay is built (autopilot rulings, implementing D-364 and D-365)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/journal/src/writer.ts`, `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`, `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`, `packages/runner/test/runner.test.ts`
+- **One reducer.** `#reduce(run, entry, payload)` is the only place a held task's state changes. The rebuild (`#load`), a fresh replay (`replayState`) and admission start a task the same way (`#initialRun`, from the admission entry) and replay it by the same function (`#replay`).
+- **Every write reaches it.** The journal writer now hands every entry it appends, with its payload, to its observers once the entry is durable. The session layer exposes this as `observeEntries`, and covers the boundary's own `capability_call` writes too. The runner applies each entry of a task it holds as it is written. An observer that throws makes that write throw (the entry stays written), so a state that could not take in an entry never diverges silently.
+- **What each entry derives:**
+
+  | Entry | Derives |
+  |---|---|
+  | `turn` | Counts the turn, charges its recorded cost and one turn, adds its model to the executing actors. An unreadable turn counts one rejection. A claim of done is a safe checkpoint (D-362): recorded when the turn entry is written, so before the budget check (D-363's case). |
+  | `capability_call` | Ends any waiver, whichever actor made the call (restrictive: a verifier call ends it too). A rejection counts one; a call that proceeds resets the count (any actor). |
+  | `capability_result` | The checkpoint (D-284). Its adapter joins the executing actors: the verifier's adapters too, as a rebuilt task always had them (restrictive: more actors are barred from verifying). |
+  | `steer` | Pending. |
+  | `steer_applied` / `steer_dropped` | No longer pending; a narrowing's grants removed; any waiver ended. |
+  | `abandon` | Ends any waiver. |
+  | `park` | Parked; the last park (as resume reads it; a park it cannot read is not overridable); waiver ended; rejections reset; clock stopped. |
+  | `resume` | Running; grants added and removed; rejections reset; clock started; and the waiver, only if this resume carries one. |
+  | `state` | The state; the clock started or stopped; any waiver ended. |
+  | `sensitivity_floor`, `context`, `pin_files`, `checkpoint` | As before. |
+  | `verification` start | Closing: no steer is accepted (D-360) until the next park or state change. |
+  | `override_not_applied` | Ends the waiver. |
+  | `anchoring`, `stopped` | The session's anchoring and stop for good. |
+
+- **The waiver travels in the resume entry.** An Override's resume writes its waiver into its own `resume` entry, and the task holds it only as the replay of that entry derives it. It replaces the in-memory waiver and the `finally` that cleared it.
+- **Spend.** Every spend snapshot (`park`, `resume`, `state`) records `spent_at`, the runner's own time when it was taken. The replay sets the spend from the snapshot and starts or stops the wall clock at that recorded time, never at the time it replays, so a mid-run replay counts the running time exactly. Entries without it (journals written before this) fall back to the entry's own time.
+  - A turn the provider failed (no turn entry) is still counted: the park it causes records the spend with that turn included.
+- **Rejections** are counted by the replay. The layer's `atRejectionLimit` checks the limit and still requires the `rejection_limit` park to be journalled (D-194).
+- **Admission.** The task the runner holds after admission is the one its admission entry records, as a rebuilt task always was. Its criterion's fields are in the journal's canonical order, so the verifier now calls in that order, as a rebuilt task already did. `runner.test.ts`'s exact expectation of the verification call's argument order now follows it (still an exact equality).
+- **One visible change in a park.** A resume that parks at once (grants refused, routing unavailable) records `from: "running"`: the resume entry before it has set the task running.
+- **Structural test** (`test/evidence/live-equals-replay.test.ts`): every state change in the runner's source lies inside `#reduce` or `#initialRun`. A planted change of each kind is recognised, and reads are not. The observer, `#load`, `replayState` and admission use the one replay.
+- **Differential test** (`packages/runner/test/live-replay.property.test.ts`, D-365): random plans through the real runner.
+  - The turns: calls that proceed, a scope violation, rejections, an unreadable turn, a provider failure, a costly claim of done, costly and slow calls.
+  - The steers: each intent and timing, from a clean console or one that read secret material, arriving before the start, during a turn, and while parked.
+  - Operator steps: resume, Override, clock advance. Shapes: verified or not; a provider that holds conversation state; a tight budget.
+  - A restart before a random step.
+  - **What it asserts:** after every step, and at every turn the provider is asked for, `derivedState` equals `replayState` in every field. The run restarted before step k gives the same outcome at every step, the same final state, and the same journal, entry for entry. Only the host's real time, the hashes that chain it, random surface ids and the steer ids built from them, the test journal key, and file modification times are normalised.
+  - It requires every reachable park reason, each intent landing, D-363's overrun claim of done, an abort, a verifier decision, and restarts.
+  - A planted divergence (the live task skipping claims of done) fails it on D-363's own example.
+- Reason: D-364, D-365 (operator rulings); §3.1, §2.7.1, §3.4.5, §7.2–§7.4, §8.2.
