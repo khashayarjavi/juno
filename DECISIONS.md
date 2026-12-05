@@ -4771,3 +4771,18 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - In the shared decision, a holder that cannot apply any Override because the task can never run again (a stop for good, an expired TTL, a journal that does not verify) is shown before the park's own reasons. Its remedy is the only true one: nothing, the task fails on its next resume.
   - Test it on a park that is not overridable on its own (an untrusted scope violation, a verifier park, an §8.3 park), in the path tests and in D-342's differential test.
   - Correct D-376's wording.
+
+## D-382 — One predicate decides whether a task can ever run again; the write gate and every screen read it (operator ruling on D-381, 1)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Build the proposed fix, as a class. One predicate decides whether a task can ever run again (stopped for good, time limit expired, journal that does not verify, or any later reason), and both the write gate (D-380) and every screen read it. When it says never, the screen says so first, ahead of anything the park itself says, with the only true remedy (none: the task fails on its next resume), and shows no other remedy. Test it on parks that cannot be overridden on their own, and add every terminal state to D-342's differential test. This also fixes main's existing case of an expired time limit."
+
+## D-383 — A sealed container is reported killed only when the runtime confirms it is gone (operator ruling on D-381, 2)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "The local red test (sealed-copy.test.ts, "kills a sealed container that runs past its limit") is a defect, not noise: JUNO must not report a sealed container killed until the container runtime confirms it no longer exists (bounded wait; if it cannot confirm, report the kill as unconfirmed and refuse to continue as if it were gone). Fix JUNO, not the test's timing; the test's assertion stays. Prove it by running that test repeatedly (at least 50 times) green."
+
+## D-384 — Review rounds 6 to 8 on PR #80 (operator ruling on D-381, 3)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 6 to 8 on PR #80 are authorised. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, merge the new main into PR #79, finish D-373's runner half and D-374's test extension, and continue with PR #79's rounds 9 to 11 as already authorised, then Increment 5 onward (D-307). If round 8 on #80 ends DO NOT MERGE, STOP with the finding in one plain paragraph."

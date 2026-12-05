@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. **STOPPED after round 5 (D-381).** Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
+**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. STOPPED after round 5 (D-381); **rounds 6 to 8 authorised (D-384)**. Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
 
 ### This increment
 - **What it fixes:** a task stopped for good (its journal head could not be copied off the machine, §3.4.1, D-203) could still be resumed, offered and accepted an Override, and take model turns and calls. It is now stopped everywhere through one check.
@@ -16,6 +16,8 @@
 - **STOPPED — the finding, in plain words:** the stop for good is enforced everywhere: a stopped task never runs, is never resumed, and is never offered or accepted an Override. But the screen does not always say so. When the task was parked on something that cannot be overridden anyway (for example a scope violation caused by a value the model read), the screen shows that park's own reason and remedy ("issue a grant covering it, then resume") instead of the stop. An operator following it would sign a wider grant for nothing, and the resume then fails the task. Nothing unsafe runs, but the screen misleads, and DECISIONS.md said it would always show the stop.
 - **The fix, ready to build if you authorise more rounds:** the screen shows "this task can never run again" (a stop for good, an expired time limit, a journal that does not verify) before any reason the park itself gives, with the only true remedy. Tested on parks that cannot be overridden on their own.
 - **What you need to decide:** authorise further review rounds on PR #80, or rule otherwise. PR #80 stays a draft. PR #79 (Increment 4) waits for it: the layer part of your ruling D-373 is committed on its branch, and the rest is not built.
+- **Operator rulings on D-381 (D-382 to D-384): STOP lifted.** One predicate for "can this task ever run again", read by the write gate and every screen (D-382). A sealed container is reported killed only when the runtime confirms it is gone (D-383). Rounds 6 to 8 authorised (D-384).
+- **In progress:** building D-382 and D-383.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress
