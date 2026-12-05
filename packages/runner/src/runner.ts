@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, sessionEnd, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -1859,6 +1859,10 @@ export class Runner {
       default:
         return;
     }
+    // D-203, D-369: a stop for good (a `stopped` note, or a `state: failed` for `anchor_unavailable`), judged by the
+    // shared layer's own rule for every mode (D-264, D-266), so the own loop and the layer cannot judge one differently.
+    const end = sessionEnd(entry, payload);
+    if (end?.stop === true) run.session.restoreStop(end.reason);
     switch (body["type"]) {
       case "state":
         if (typeof body["to"] === "string") {
@@ -1902,9 +1906,6 @@ export class Runner {
         return;
       case "anchoring":
         run.session.noteAnchoring();
-        return;
-      case "stopped":
-        if (typeof body["reason"] === "string") run.session.restoreStop(body["reason"]);
         return;
       default:
         return;

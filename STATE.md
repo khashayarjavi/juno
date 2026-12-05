@@ -39,7 +39,11 @@
   - a structural test that no line of the runner changes task state outside that one function;
   - a random test that, after every step and at every model turn, compares the running task with a fresh replay of its journal in every field, and a run restarted at a random step with the same run never restarted (same outcomes, same state, same journal). It covers steers of each intent and timing at each point, parks of each reason, the budget running out on a claim of done, the verifier's closure, Overrides and slow turns.
   - A planted divergence fails it on D-363's own example.
-- **In progress:** `make verify`, then review round 6.
+- `make verify` on 911b7f3: RED. The new test's coverage check found that no plan had reached its "budget runs out on a claim of done" case: the example meant to reach it did not actually overrun. Fixed (the example now always reaches it).
+- **Review round 6** (911b7f3): DO NOT MERGE. After a real restart (everything reopened from disk), a task that had failed because its journal could not be copied off the machine was rebuilt as "stopped for good", while a fresh replay of its journal said it was not. The shared session layer still judged that by its own rule when it reopened a session. Nothing behaved differently (the task had already ended failed), but the running task and the replay must agree in every field. My test missed it because its "restart" kept the session layer.
+  - **Fixed (D-369), under ruling 1:** reopening a session now derives nothing; the one replay derives everything, judging a stop by the layer's own rule.
+  - The test now restarts for real, from disk, and adds an anchor outage, two more park reasons, and checks while the verifier decides. Putting the old behaviour back fails it.
+- **In progress:** `make verify`, then review round 7 (of 8).
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.

@@ -4791,6 +4791,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-05
 - Status: autopilot rulings (restrictive where a choice was open)
 - Applies to: `packages/journal/src/writer.ts`, `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`, `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`, `packages/runner/test/runner.test.ts`
+- **Which replay.** Ruling 1 names "the same replay the restart uses (D-266's replay, extended as needed)". For a task of JUNO's own loop, the restart's replay is the runner's rebuild (`#load`, D-066). D-266's `replaySession` rebuilds hook and gateway sessions and, by D-266's own autopilot ruling, never summarises an own-loop task. So the own loop's replay is extended here into the one reducer; like D-266's, it judges nothing (it reads what each entry records).
 - **One reducer.** `#reduce(run, entry, payload)` is the only place a held task's state changes. The rebuild (`#load`), a fresh replay (`replayState`) and admission start a task the same way (`#initialRun`, from the admission entry) and replay it by the same function (`#replay`).
 - **Every write reaches it.** The journal writer now hands every entry it appends, with its payload, to its observers once the entry is durable. The session layer exposes this as `observeEntries`, and covers the boundary's own `capability_call` writes too. The runner applies each entry of a task it holds as it is written. An observer that throws makes that write throw (the entry stays written), so a state that could not take in an entry never diverges silently.
 - **What each entry derives:**
@@ -4827,3 +4828,31 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - It requires every reachable park reason, each intent landing, D-363's overrun claim of done, an abort, a verifier decision, and restarts.
   - A planted divergence (the live task skipping claims of done) fails it on D-363's own example.
 - Reason: D-364, D-365 (operator rulings); §3.1, §2.7.1, §3.4.5, §7.2–§7.4, §8.2.
+
+## D-369 — Review round 6 of PR #79: the layer's reopen derived a stop by its own rule; now nothing reopened holds task state, and the test's restart reopens the layer (autopilot rulings, under D-364 and D-366)
+- Date: 2026-12-05
+- Status: autopilot rulings (fixed under D-364, as D-366 directs)
+- Applies to: `packages/enforcement/src/session-layer.ts` (`restore`), `packages/runner/src/runner.ts` (`#reduce`), `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`
+- **Round 6** (fresh reviewer, the P2 prompt verbatim; head 911b7f3; CI green on all three jobs): **DO NOT MERGE.**
+  - Checks 2, 3, 4 and 6 PASS. Checks 1 and 5 FAIL, on one root.
+- **The finding (verified, reproduced by the reviewer):**
+  - **The restore derived state of its own.** The own loop's rebuild opened its session with `SessionLayer.restore`. That set the session's stop for good from the layer's recovered replay (`#stoppedIn`), which counts a `state: failed` note with reason `anchor_unavailable` as a stop. `#reduce` counted only `stopped` notes.
+  - **A real restart therefore diverged.** A task failed `anchor_unavailable` by the run loop's anchoring held `stopped: "anchor_unavailable"` after a real restart (a session layer opened again from disk), and `null` in a fresh replay and in the run never restarted.
+  - **The test missed it.** Its "restart" made a new runner on the same live layer.
+  - **Impact:** fail-closed (the task had already ended `failed`), but against D-365's "equal in every field".
+  - **Also noted:** the test generated no `integrity_floor` or `sensitivity_ceiling` park; it never compared `closing` while the verifier decided; and it counted waivers and closing without asserting them.
+- **Class:** D-364's own (two pieces of code computing the same state), at a site D-364's fix did not cover. D-366 directs: fixed under ruling 1, structurally.
+- **Fixed:**
+  - **Nothing reopened holds task state.** `SessionLayer.restore` now constructs and registers an empty session and derives nothing. The own loop's one replay derives the session's spend, rejections, anchoring note and stop for good, as it already did for the running task.
+  - **One rule for a stop.** `#reduce` judges a stop for good by the layer's own per-entry rule, `sessionEnd` (D-264, D-266): a `stopped` note, or `state: failed` with `anchor_unavailable`. The layer's report and the own loop cannot judge one differently. The layer's `#stoppedIn` is gone, unused.
+  - **Structural test.** It now also reads the session layer: `restore` and `detachedSession` only construct the session (no stop, anchoring, spend, rejections, recovered replay, record or append). The rebuild and the fresh replay start from exactly these, `#reduce` uses `sessionEnd`, and `restoreStop` is called once, in `#reduce`.
+  - **Differential test.** A restart is now a real one: the runner, the session layer, the grant store and the registry are dropped, and new ones are opened on the same journal from disk; the console's surfaces live on, as a separate service's would. It adds:
+    - an anchor-destination outage step (the task fails `anchor_unavailable`), with D-369's own case as a fixed example;
+    - an instruction filled with a literal (parks `integrity_floor`);
+    - a confidential source above `shell.run`'s ceiling (parks `sensitivity_ceiling`, overridden, its waiver with its aggregate carried by the resume);
+    - a check at every call the model or the verifier plans, so the task is compared while the verifier decides closure.
+
+    It now asserts that each kind of waiver was held and compared, that `closing` was compared while the verifier decided, and that a stop for good was rebuilt and compared. Two fields are normalised as the entries' real times are: a chain head's hash in an `anchor_failed` note, and a request's hash.
+  - **Proof the test catches it.** Putting the old `restore` back, with `#reduce` counting only `stopped` notes, fails the test on the reviewer's scenario: `stopped: null` against `"anchor_unavailable"`.
+  - **`make verify` on 911b7f3 was RED** on the new test's coverage check alone: no plan had reached the budget running out on a claim of done, because a costly turn (400 tokens) did not overrun the tight budget (500) by itself. A costly turn is now 600 tokens, and D-363's case has a fixed example that reaches it every run.
+- Reason: D-364, D-365, D-366 (operator rulings); §3.4.1, §3.4.5; D-203, D-264, D-266.

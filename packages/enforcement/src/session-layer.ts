@@ -1050,22 +1050,16 @@ export class SessionLayer {
     return new GovernedSession(this, taskId, this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
   }
 
-  /** Reopens a session rebuilt from its journal (the own loop's resume); journals nothing. */
+  /**
+   * Reopens a session for the own loop's rebuild (the own loop's resume); journals nothing, and derives nothing. D-369
+   * (from round 6 of PR #79, under D-364): everything the session holds of the task (its spend, rejections, anchoring
+   * note and stop for good, D-201, D-203) is derived by the own loop's one replay of the task's journal, the same that
+   * keeps the running task's session, so a rebuilt session cannot hold state a replay of its journal does not.
+   */
   restore(taskId: string, limits: SessionLimits, state: { readonly admittedAt: number; readonly spent: Spend; readonly now?: () => number }): GovernedSession {
     const session = new GovernedSession(this, taskId, this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
-    // D-201: the `anchoring` note is written once per session; a session whose journal already holds it does not write it again.
-    if (this.#sessions.get(taskId)?.anchoringNoted === true || this.#noted(taskId)) session.noteAnchoring();
-    // D-203: a stop for good is for good; it is in the journal, and a session rebuilt from it is still stopped.
-    const stopped = this.#sessions.get(taskId)?.stopped ?? this.#stoppedIn(taskId);
-    if (stopped !== null) session.restoreStop(stopped);
     this.#sessions.set(taskId, session);
     return session;
-  }
-
-  /** The stop for good a record journals (`stopped`, or a mode's `state: failed` for `anchor_unavailable`), or null. */
-  #stoppedIn(taskId: string): string | null {
-    // D-264, D-266: by THE replay, which the report reads too.
-    return this.#recovered.get(taskId)?.replay.stop ?? null;
   }
 
   #noted(taskId: string): boolean {

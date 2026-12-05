@@ -88,4 +88,29 @@ describe("D-364: the running task's state changes only by the replay of a journa
     // `#reduce` is called from nowhere else.
     expect(runner.match(/this\.#reduce\(/g) ?? []).toHaveLength(2);
   });
+
+  // proves D-364, D-369 (round 6 of PR #79): the session a rebuild or a fresh replay starts from holds nothing of the
+  // task: the layer's `restore` and `detachedSession` only construct it (and `restore` registers it); everything the
+  // session holds of the task (spend, rejections, anchoring, a stop for good) is derived by `#reduce`, and a stop for
+  // good by the layer's own rule for it (`sessionEnd`), so the layer and the own loop cannot judge one differently
+  it("starts every rebuilt session empty, and judges a stop for good by the layer's one rule", () => {
+    const layer = readFileSync(new URL("../../packages/enforcement/src/session-layer.ts", import.meta.url), "utf8");
+    const body = (head: string): string => {
+      const start = layer.indexOf(`\n  ${head}`);
+      expect(start, head).toBeGreaterThan(-1);
+      return layer.slice(start, layer.indexOf("\n  }\n", start));
+    };
+    for (const head of ["restore(taskId: string,", "detachedSession(taskId: string,"]) {
+      const text = body(head);
+      expect(text, head).toContain("new GovernedSession(");
+      expect(text, head).not.toMatch(/restoreStop|noteAnchoring|setSpent|setRejections|#recovered|#noted|#stoppedIn|\.stopped\b|anchoringNoted|record\(|append\(/);
+    }
+    // The own loop's rebuild and fresh replay start from exactly these.
+    expect(member("#load(").text).toContain("this.#layer.restore(id,");
+    expect(member("replayState(").text).toContain("this.#layer.detachedSession(id,");
+    // A stop for good, in the replay, only by the layer's rule.
+    const reduce = member("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {").text;
+    expect(reduce).toContain("sessionEnd(entry, payload)");
+    expect(runner.match(/restoreStop\(/g) ?? []).toHaveLength(1);
+  });
 });
