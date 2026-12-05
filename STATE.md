@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 4 — Steer, in JUNO's own loop.** Branch `claude/busy-edison-uuvxw8`, from main at 6eb1669 after Increment 3 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307).
+**Slice 2, Increment 4 — Steer, in JUNO's own loop.** Branch `claude/busy-edison-uuvxw8`, from main at 6eb1669 after Increment 3 merged. Spec v0.6.1. No objection open. Up to 5 review rounds (D-307); rounds 6 to 8 authorised (D-366).
 
 ### Progress
 - **Built, with tests** (`packages/runner/test/steer.test.ts`, `packages/mediated/test/console-service.test.ts`):
@@ -29,6 +29,8 @@
 - **STOPPED — the finding, in plain words:** when the model says it is done on a turn that also runs over its budget, the running task parks on the budget without counting that moment as a checkpoint, but a restarted runner reading the journal does count it. A steer waiting for that checkpoint (for example an abort) therefore lands after a restart and not without one, so the same task ends differently. Nothing runs under authority a steer removed (the budget stays spent either way), but round 4's fix (D-362) promised the same outcome with and without a restart, and this branch was missed. The reviewer reads it as the same mechanism D-362 fixed.
 - **The fix, ready to build if you authorise more rounds:** record the done-claim checkpoint before the budget check (one line moved), so the running and the rebuilt task agree on every branch; extend D-362's restart test to a turn that overruns the budget, and add a test that compares the running and the rebuilt task's checkpoints for every way a turn can end.
 - **What you need to decide:** authorise further review rounds on PR #79 (as you did for PR #78), or rule otherwise. PR #79 stays a draft. Increments 5 to 9 are not started.
+- **Operator rulings on D-363 (D-364 to D-366): STOP lifted.** The running task will keep no state of its own: it updates its state only by replaying each journal entry it writes, through the same code a restart uses (D-364). A random test will compare the running task with a fresh replay after every step, and a run restarted at any step with one never restarted (D-365). Review rounds 6 to 8 authorised (D-366).
+- **In progress:** building D-364 and D-365.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.

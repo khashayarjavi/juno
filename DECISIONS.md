@@ -4757,3 +4757,20 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Record the done-claim checkpoint before the budget-overrun check, so the running task and `#load` agree on every branch.
   - Extend D-362's restart test to a turn that overruns the budget.
   - Close the class structurally: a test that, for every way a turn can end, compares the checkpoint the running task records with the one `#load` rebuilds.
+
+## D-364 — Live state equals replay: the running task's state is only what replaying its own journal derives (operator ruling, from D-363)
+- Date: 2026-12-05
+- Status: operator ruling
+- Applies to: PR #79 (Slice 2 Increment 4) and every later increment of JUNO's own loop
+- **Ruling (verbatim):** "Close the class: live state equals replay. Rounds 4 and 5 (D-362, D-363) are one class: the running task computes its state by its own code, and a restart rebuilds it from the journal by other code. Make the running loop update its state only by applying each journal entry it writes through the same replay the restart uses (D-266's replay, extended as needed, read-only in what it judges). The running loop keeps no state of its own that the replay does not derive. Moving the checkpoint before the budget check is fine as part of this, but not instead of it."
+- Reason: D-362 and D-363 are one mechanism (two pieces of code computing the same state); closing it structurally removes the second piece.
+
+## D-365 — Differential test: the running task against a fresh replay, after every step, and restart at any step (operator ruling, from D-363)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Differential test: generate random turn sequences (tool calls, steers of each intent arriving at each point, parks of each reason, budget running out on the same turn as a claim of done, the verifier deciding closure, a restart at any point). After every step, assert that the running task's state equals a fresh replay of the journal in every field (checkpoints, pending steers, parks, budget, waivers), and that a run with a restart at step k ends exactly as the same run without one."
+
+## D-366 — Review rounds 6 to 8 on PR #79 (operator ruling, from D-363)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 6 to 8 on PR #79 are authorised. A live-versus-restart finding is fixed under ruling 1, never by moving one more line. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 5 onward. If round 8 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
