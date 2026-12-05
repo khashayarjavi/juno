@@ -154,6 +154,16 @@ export class RunnerError extends Error {
   override readonly name = "RunnerError";
 }
 
+/** D-372: a task's session was found stopped for good before a model turn or a call; `#continue` fails the task. */
+class StoppedForGood extends Error {
+  override readonly name = "StoppedForGood";
+  readonly reason: string;
+  constructor(reason: string) {
+    super(`the task is stopped for good (${reason})`);
+    this.reason = reason;
+  }
+}
+
 /** A context item, its class, and the `seq` of the journal note that recorded it (§11.1 "possible sources"). */
 type Contextual = { readonly item: ContextItem; readonly data_class: DataClass; readonly seq: number };
 
@@ -518,6 +528,12 @@ export class Runner {
     );
     // §3.4.1 (D-122): the interval is recorded in the journal, and a task whose head cannot be anchored does not start.
     // The shared session layer journals the `anchoring` note and anchors the head, as in every mode (D-198).
+    // D-372: a task stopped for good never starts (the anchoring below would refuse it too; this is the one check).
+    const stopped = this.#stoppedForGood(run);
+    if (stopped !== null) {
+      this.#active = null;
+      return this.#fail(run, stopped);
+    }
     if (!(await run.session.anchor(this.#runnerClass(run), { force: true })) || !(await this.#layer.anchorHead(RUNNER_RECORD, { sensitivity: "internal", integrity: "derived" }))) {
       // The task never ran; the runner is free for the next one, as it is after a restart (D-203).
       this.#active = null;
@@ -574,6 +590,8 @@ export class Runner {
       park_seq: parkSeq,
       held: run !== undefined,
       verifies: trajectory !== null && !this.#unverifiable.has(record),
+      // D-372: a task stopped for good (D-203) is never offered or accepted an Override.
+      stopped_for_good: run === undefined ? null : this.#stoppedForGood(run),
       ttl_expired: run !== undefined && this.#ttlExpired(run),
       parked_here: run !== undefined && run.task.state === "parked" && last?.seq === parkSeq,
       other_running: this.#active !== null && this.#active !== record ? this.#active : null,
@@ -664,6 +682,9 @@ export class Runner {
     if (run.task.state !== "parked") throw new RunnerError(`task ${id} is ${run.task.state}; only a parked task resumes`);
     // TTL first (§6.4): an expired task fails whatever it is parked on, a non-overridable park included.
     if (this.#ttlExpired(run)) return this.#fail(run, "ttl_expired");
+    // D-203, D-372: a task stopped for good is never resumed: it fails, with its stop's reason, before anything runs.
+    const stopped = this.#stoppedForGood(run);
+    if (stopped !== null) return this.#fail(run, stopped);
     const park = this.#lastPark(run);
     // §8.2: only a scope violation is cleared by a grant; any other park recorded not overridable is never resumed (§8.3).
     const grantRemedy = park !== null && park.reason === "scope_violation" && park.remedy === "grant";
@@ -804,10 +825,28 @@ export class Runner {
         if (baseline.pins === null) return this.#fail(run, baseline.failure);
       }
       return await this.#loop(run);
+    } catch (error: unknown) {
+      // D-372: a stop for good found before a turn or a call (`#requireNotStopped`) ends the task there.
+      if (error instanceof StoppedForGood) return this.#fail(run, error.reason);
+      throw error;
     } finally {
       run.session.stopClock();
       this.#active = null;
     }
+  }
+
+  /**
+   * D-203, D-372: why the task's session is stopped for good, or null: the one check every path reads. Resume, the
+   * runner's screen (and so Override), the start, every model turn and every call (the model's and the verifier's).
+   */
+  #stoppedForGood(run: TaskRun): string | null {
+    return run.session.stopped;
+  }
+
+  /** D-372: no model turn and no call is made for a task stopped for good; the run ends in `#continue`. */
+  #requireNotStopped(run: TaskRun): void {
+    const stopped = this.#stoppedForGood(run);
+    if (stopped !== null) throw new StoppedForGood(stopped);
   }
 
   /**
@@ -902,6 +941,8 @@ export class Runner {
       run.turns += 1;
       const started = this.#clock().getTime();
       let raw: unknown;
+      // D-372: no model turn for a task stopped for good.
+      this.#requireNotStopped(run);
       try {
         raw = await provider.complete(request);
       } catch (error: unknown) {
@@ -1187,6 +1228,8 @@ export class Runner {
     const waiver = actor === "executing" ? run.waiver : undefined;
     if (actor === "executing") run.waiver = undefined;
     const context: TaskContext = { ...base, canonical, ...(waiver === undefined ? {} : { waiver }) };
+    // D-372: no call is judged for a task stopped for good, the verifier's included; checked after the last wait.
+    this.#requireNotStopped(run);
     const verdict = this.#boundary.authorize(context, proposal);
     this.#recordQuarantines();
     return verdict;
@@ -1194,6 +1237,8 @@ export class Runner {
 
   /** Performs an authorized call through the boundary and journals its result (§2.1 `output_class`). */
   async #perform(run: TaskRun, authorization: Authorization): Promise<{ seq: number; dataClass: DataClass; exitCode: number | null; payload: Record<string, unknown> }> {
+    // D-372: no call is made for a task stopped for good, even one judged before the stop.
+    this.#requireNotStopped(run);
     const capability = this.#registry.capability(authorization.capability);
     if (capability === undefined) throw new RunnerError(`capability ${authorization.capability} is no longer registered`);
     // The charge is made durable before the effect, so a restart never under-counts a grant (D-066).

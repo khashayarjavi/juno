@@ -40,6 +40,8 @@ type State = {
   readonly tampered: boolean;
   /** The task's grants expire between the park and the Override (D-344). */
   readonly grant_expired: boolean;
+  /** The task's session is stopped for good between the park and the Override (D-203, D-372). */
+  readonly stopped_for_good: boolean;
   /** The task's turn budget is spent by the turn that parked (D-344). */
   readonly budget_spent: boolean;
   /** The runner restarts between the park and the Override (D-344). */
@@ -250,6 +252,8 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     ({ runner, provider } = h.runner(after, options));
   }
   if (state.grant_expired) h.now.value = new Date(h.now.value.getTime() + 2 * 60 * 60 * 1000);
+  // D-372: the layer's own stop for good (D-203), journalled in the task's record as it happens.
+  if (state.stopped_for_good) h.layer.session("task-1")?.stop("anchor_unavailable");
   if (state.ttl_expired) h.now.value = new Date(h.now.value.getTime() + 2 * DAY_MS);
   if (state.tampered) appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
 
@@ -373,6 +377,7 @@ const state = (): fc.Arbitrary<State> =>
       other_running: sometimes,
       tampered: sometimes,
       grant_expired: sometimes,
+      stopped_for_good: sometimes,
       budget_spent: sometimes,
       restarted: sometimes,
       first_turn_fails: sometimes,
@@ -388,7 +393,7 @@ const state = (): fc.Arbitrary<State> =>
 const PLAIN: Shape = { criterion: null, verification: null, closure_mode: "accepted", attendance: "autonomous", strategy: "direct" };
 
 /** A state in which nothing but the park itself stands in the way. */
-const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, budget_spent: false, restarted: false, first_turn_fails: false, next_turn: "same", grants_dropped: false };
+const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, stopped_for_good: false, budget_spent: false, restarted: false, first_turn_fails: false, next_turn: "same", grants_dropped: false };
 
 describe("D-342: the screen and the apply path agree, for random states, through the real runner", () => {
   // proves D-334, D-341, D-342: for random states (the park's reason, how it was made, a TTL left or run out, another
@@ -478,14 +483,16 @@ describe("D-342: the screen and the apply path agree, for random states, through
   }, 400_000);
 
   // proves D-341, D-344: the states D-340 and review round 9 named, each by name, through the real runner: an expired
-  // TTL, another task running, a journal that does not verify, an expired grant, a spent budget and a restarted runner
-  // each show "cannot be overridden" with the reason the apply path then refuses with
+  // TTL, another task running, a journal that does not verify, an expired grant, a stop for good (D-372), a spent budget
+  // and a restarted runner each show "cannot be overridden" with the reason the apply path then refuses with
   it("refuses, as its screen says, after the TTL, while another task runs, when the journal does not verify, after a grant expires, with the budget spent, and after a restart", async () => {
     const named: readonly [Partial<State>, RegExp][] = [
       [{ ttl_expired: true }, /TTL has expired/],
       [{ other_running: true }, /one task at a time/],
       [{ tampered: true }, /does not verify/],
       [{ grant_expired: true }, /awaiting_grant before its next model turn/],
+      // D-372: a task stopped for good (D-203).
+      [{ stopped_for_good: true }, /stopped for good/],
       [{ budget_spent: true }, /budget_exceeded before its next model turn/],
       [{ restarted: true }, /has not loaded task/],
     ];

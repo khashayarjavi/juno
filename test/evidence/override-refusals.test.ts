@@ -100,6 +100,36 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     for (const [helper] of helpers) expect(blocked, helper).toContain(`this.${helper}(`);
   });
 
+  // proves D-203, D-372: a stop for good is read in one place (`#stoppedForGood`), and every path reads it: the runner's
+  // screen (and so every Override, through the one decision), resume, the start, every model turn (just before the
+  // provider is asked) and every call (just before the boundary judges it, and before it is made), the verifier's included
+  it("reads a stop for good in one place, which the screen, resume, the start, every turn and every call read", () => {
+    const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
+    const body = (head: string): string => {
+      const start = runner.indexOf(`\n  ${head}`);
+      expect(start, head).toBeGreaterThan(-1);
+      return runner.slice(start, runner.indexOf("\n  }\n", start));
+    };
+    // The one place the stop is read.
+    expect(runner.match(/\.session\.stopped\b/g) ?? []).toHaveLength(1);
+    expect(body("#stoppedForGood(run: TaskRun)")).toContain("return run.session.stopped;");
+    // The screen's facts, resume and the start read it.
+    expect(runner).toMatch(/stopped_for_good: run === undefined \? null : this\.#stoppedForGood\(run\),/);
+    expect(body("async #resume(")).toMatch(/const stopped = this\.#stoppedForGood\(run\);\n\s+if \(stopped !== null\) return this\.#fail\(run, stopped\);/);
+    expect(body("async #start(")).toContain("const stopped = this.#stoppedForGood(run);");
+    // Every model turn: the provider is asked in one place, right after the check.
+    expect(runner.match(/provider\.complete\(/g) ?? []).toHaveLength(1);
+    expect(runner).toMatch(/this\.#requireNotStopped\(run\);\n\s+try \{\n\s+raw = await provider\.complete\(request\);/);
+    // Every call: judged only in #authorize, right after the check; made only in #perform, which checks first.
+    expect(runner.match(/this\.#boundary\.authorize\(/g) ?? []).toHaveLength(1);
+    expect(runner).toMatch(/this\.#requireNotStopped\(run\);\n\s+const verdict = this\.#boundary\.authorize\(context, proposal\);/);
+    expect(runner.match(/this\.#boundary\.perform\(/g) ?? []).toHaveLength(1);
+    expect(body("async #perform(").split("\n").slice(0, 4).join("\n")).toContain("this.#requireNotStopped(run);");
+    // The shared decision refuses an Override for a task stopped for good.
+    const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");
+    expect(override).toMatch(/if \(facts\.stopped_for_good !== null\) return \{ applies: false,/);
+  });
+
   // proves D-351: a risk statement is only ever made of claims (each with a checker in the differential test): the one
   // place it is written joins them, and no other source file writes one
   it("makes every risk statement of its claims", () => {

@@ -4641,3 +4641,28 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-05
 - Status: operator ruling
 - **Ruling (verbatim):** "Review rounds 9 to 11 on PR #79 are authorised. A live-versus-restart finding is fixed under ruling 2. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 5 onward. If round 11 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-376 — How increment 2-stop-fix enforces a stop for good (autopilot rulings, implementing D-372)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`, `packages/runner/test/stop-for-good.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **One check.** `#stoppedForGood(run)` is the only place the runner reads a task's stop for good: its session's `stopped`, which the shared layer sets and journals (D-203). Every path reads it:
+  - **The screen and every Override.** A new fact of the shared decision, `RunnerFacts.stopped_for_good`, refuses after a journal that does not verify and before everything else. The screen therefore shows "cannot be overridden", with `stoppedForGoodWhy` ("the task is stopped for good: its journal head could not be copied off the machine (§3.4.1), so it never runs again: it is never resumed and never overridden (D-203)"). The apply path refuses with the same words, and journals the refusal.
+  - **Resume.** A task stopped for good fails, with the stop's reason, after the TTL check and before anything else. No resume entry is written and no model turn is taken.
+    - Restrictive reading of "never resumed": the task is ended `failed` rather than left parked. A stopped session never runs again, so its parked state would be one nothing can leave. Its screen says so: "the task fails on its next resume".
+  - **The start.** A task stopped before it starts fails at once. The start's own anchoring would refuse it too; this is the one check.
+  - **Every model turn.** `#requireNotStopped` runs just before the provider is asked, the one place it is asked.
+  - **Every call, the verifier's included.** `#requireNotStopped` runs in `#authorize` just before the boundary judges the call, after the path resolution's wait, and again at the start of `#perform`, before the grant charge and the effect.
+    - A call judged before a stop arrives is therefore never made. Its judged entry stays, and has no result.
+    - A stop found there ends the run in `#continue`, which fails the task with the stop's reason.
+- **Tests:**
+  - `stop-for-good.test.ts` covers each path: the screen and Override; resume; a stop made by the layer because another task's anchor could not be read back (D-213, the real mechanism); a restart; the start; a stop arriving during a model turn (the proposed call is never judged); a stop arriving as the model claims done (none of the verifier's calls is judged); and a stop arriving while a call is judged (it is never made).
+  - D-342's differential test generates a stop for good among its states, and names it among the states that refuse.
+  - A structural test asserts:
+    - the stop is read in one place, and that place is read by the screen's facts, resume and the start;
+    - the provider is asked in one place, right after the check;
+    - a call is judged in one place, right after the check, and made in one place, which checks first;
+    - the shared decision refuses for it.
+  - Making the screen blind to the stop, with the call check removed, fails four of the path tests.
+- **Not in this increment:** a stop for good reaches only the sessions the layer holds in memory. That is D-373's work on PR #79.
+- Reason: D-203, D-213, D-372; §3.4.1, §8.3.
