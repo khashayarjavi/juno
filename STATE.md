@@ -8,7 +8,8 @@
 - **Built (D-376):** one check, read by the runner's screen (so no Override is offered or accepted), resume (the task fails, with no model turn), the start, every model turn and every call (the verifier's too). Tested on each path, through the layer's real stop (another task's anchor not read back), across a restart, and in D-342's differential test. A structural test keeps every path on the one check.
 - PR [khashayarjavi/juno#80](https://github.com/khashayarjavi/juno/pull/80) opened (draft).
 - **Review round 1** (066ebd8): DO NOT MERGE. The turn loop's stop check had no behaviour test (a stop arriving while a call ran could let one more model turn through), and it ran after the turn was charged, so the journal would count a turn never taken. Fixed (D-377): the check runs at the top of every turn and before the charge, proven by behaviour tests; resume checks the stop before the TTL, as the screen does; acceptance is refused for a stopped task; the restart test reopens the journal from disk.
-- **In progress:** `make verify`, review round 2.
+- **Review round 2** (06fdad9): DO NOT MERGE. A stop arriving after the last check (during the verifier's last call, or the model's last turn) could still let the task be closed verified, be parked, or be left complete_unverified. Fixed (D-378): every outcome passes the stop when it is written. A park fails instead, any state other than failed is recorded as failed, and no closure is written. A behaviour test covers each case; removing any gate fails one.
+- **In progress:** `make verify`, review round 3.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

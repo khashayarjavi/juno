@@ -507,8 +507,13 @@ export class Runner {
     if (run.task.state !== "admitted") throw new RunnerError(`task ${id} is ${run.task.state}; only an admitted task starts (resume is Increment 6)`);
     // Slice 1 runs one task at a time (§18; concurrent tasks are out of scope).
     if (this.#active !== null) throw new RunnerError(`task ${this.#active} is running; this runner runs one task at a time`);
+    // D-372: a task stopped for good never starts.
+    const stopped = this.#stoppedForGood(run);
+    if (stopped !== null) return this.#fail(run, stopped);
+    const started = this.#setState(run, "running", "start");
+    // D-377: `#setState` records a task stopped for good as failed; then it does not start.
+    if (started !== "start") return this.#outcome(run, started);
     this.#active = id;
-    this.#setState(run, "running", "start");
     this.#pushContext(run, { role: "system", content: PREAMBLE }, { sensitivity: run.task.sensitivity_floor, integrity: "operator" });
     // The model is shown the constants by name only, and the criterion in plain words with its instruction-field values
     // hidden: a value it can read is a value it can copy as a literal, which parks (Slice 1.2, D-075), and a criterion
@@ -528,12 +533,6 @@ export class Runner {
     );
     // §3.4.1 (D-122): the interval is recorded in the journal, and a task whose head cannot be anchored does not start.
     // The shared session layer journals the `anchoring` note and anchors the head, as in every mode (D-198).
-    // D-372: a task stopped for good never starts (the anchoring below would refuse it too; this is the one check).
-    const stopped = this.#stoppedForGood(run);
-    if (stopped !== null) {
-      this.#active = null;
-      return this.#fail(run, stopped);
-    }
     if (!(await run.session.anchor(this.#runnerClass(run), { force: true })) || !(await this.#layer.anchorHead(RUNNER_RECORD, { sensitivity: "internal", integrity: "derived" }))) {
       // The task never ran; the runner is free for the next one, as it is after a restart (D-203).
       this.#active = null;
@@ -891,8 +890,7 @@ export class Runner {
     const stopped = this.#stoppedForGood(run);
     if (stopped !== null) throw new RunnerError(`task ${id} cannot be accepted: ${stoppedForGoodWhy(stopped)}`);
     this.#writeClosure(run, "accepted", "inconclusive", principal);
-    this.#setState(run, "accepted", "operator_accepted");
-    return this.#anchoredOutcome(id, this.#outcome(run, "operator_accepted"));
+    return this.#anchoredOutcome(id, this.#outcome(run, this.#setState(run, "accepted", "operator_accepted")));
   }
 
   /**
@@ -1031,8 +1029,8 @@ export class Runner {
   async #complete(run: TaskRun, turnSeq: number): Promise<RunOutcome> {
     const criterion = run.admission.criterion;
     if (run.task.closure_mode !== "verified" || criterion === null) {
-      this.#setState(run, "complete_unverified", "model_claimed_done", { turn_seq: turnSeq });
-      return this.#outcome(run, "model_claimed_done");
+      // D-377: a task stopped for good ends failed instead (`#setState` decides, and answers the reason it recorded).
+      return this.#outcome(run, this.#setState(run, "complete_unverified", "model_claimed_done", { turn_seq: turnSeq }));
     }
     return this.#verify(run, criterion, turnSeq);
   }
@@ -1099,15 +1097,19 @@ export class Runner {
       rejected: verdict.outcome === "reject" ? verdict.detail.reason : null,
     });
     if (result !== "pass") return this.#fail(run, `verification_${result}`);
+    // D-377: no closure for a task stopped for good: it fails instead (`#writeClosure` refuses one too).
+    const stopped = this.#stoppedForGood(run);
+    if (stopped !== null) return this.#fail(run, stopped);
     try {
       this.#writeClosure(run, "verified", "pass", this.#verifier);
     } catch (error: unknown) {
+      // D-377: a stop for good ends the run in `#continue`, with the stop's reason.
+      if (error instanceof StoppedForGood) throw error;
       // The closure was refused (§3.4.4): the task never becomes verified, and its trajectory ends in a terminal state.
       this.#setState(run, "failed", "closure_refused", { error: error instanceof Error ? error.message : String(error) });
       throw error;
     }
-    this.#setState(run, "verified", "verification_pass");
-    return this.#outcome(run, "verification_pass");
+    return this.#outcome(run, this.#setState(run, "verified", "verification_pass"));
   }
 
   /**
@@ -1203,6 +1205,8 @@ export class Runner {
 
   /** The closure (§3.4.4), written by the runner and checked against its executing actors at write time. */
   #writeClosure(run: TaskRun, mode: "verified" | "accepted", result: "pass" | "inconclusive", verifier: string): void {
+    // D-377: no closure is ever written for a task stopped for good, whoever closes it.
+    this.#requireNotStopped(run);
     const { task, admission } = run;
     const closure = parseAtBoundary("closure", closureSchemaFor([...run.executingActors]), {
       task_id: task.id,
@@ -1332,6 +1336,9 @@ export class Runner {
   }
 
   #park(run: TaskRun, reason: ParkReason, dataClass: DataClass, detail: Record<string, unknown>, remedy: "grant" | null = null): RunOutcome {
+    // D-377: a task stopped for good is never parked (nothing could resume it): it fails, with the stop's reason.
+    const stopped = this.#stoppedForGood(run);
+    if (stopped !== null) return this.#fail(run, stopped);
     run.session.stopClock();
     const entryClass = join([dataClass, this.#runnerClass(run)]);
     // §8.2 (A2): a park whose only remedy is a grant is not overridden; §8.3: some reasons never are (the shared layer
@@ -1351,12 +1358,22 @@ export class Runner {
     return this.#outcome(run, reason);
   }
 
-  #setState(run: TaskRun, to: TaskState, reason: string, extra: Record<string, unknown> = {}): void {
+  /**
+   * Changes the task's state and journals it; answers the reason it recorded. D-377: the one gate every outcome passes
+   * when it is written. A task stopped for good reaches no state but `failed`: any other is recorded as `failed`, with
+   * the stop's reason and the state it would have reached, whenever the stop arrived.
+   */
+  #setState(run: TaskRun, intended: TaskState, intendedReason: string, intendedExtra: Record<string, unknown> = {}): string {
+    const stopped = intended === "failed" ? null : this.#stoppedForGood(run);
+    const to: TaskState = stopped === null ? intended : "failed";
+    const reason = stopped ?? intendedReason;
+    const extra = stopped === null ? intendedExtra : { instead_of: intended };
     const from = run.task.state;
     if (to !== "running") run.session.stopClock();
     this.#append(run.task.id, "note", this.#runnerClass(run), { type: "state", from, to, reason, ...extra, spent: run.session.spent() });
     run.task = TaskSchema.parse({ ...run.task, state: to, runtime_substate: to === "running" ? "active" : null });
     if (to === "running") run.session.startClock();
+    return reason;
   }
 
   #outcome(run: TaskRun, reason: string | null): RunOutcome {

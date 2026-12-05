@@ -29,6 +29,8 @@ class ReadBackSink extends MemoryAnchorSink {
 let stopWhilePlanning: (() => void) | null = null;
 /** When set, the stop is made while the call's effect runs: scheduled as it is planned, it lands during the effect. */
 let stopDuringEffect: (() => void) | null = null;
+/** When set, the stop is made during the effect of the first call it picks (the verifier's last call, say). */
+let stopDuringEffectOf: { readonly pick: (call: CapabilityCall) => boolean; readonly stop: () => void } | null = null;
 const stoppingAdapter: Adapter = {
   ...standInAdapter,
   plan: (call: CapabilityCall) => {
@@ -38,6 +40,11 @@ const stoppingAdapter: Adapter = {
     const later = stopDuringEffect;
     stopDuringEffect = null;
     if (later !== null) setImmediate(later);
+    const picked = stopDuringEffectOf;
+    if (picked !== null && picked.pick(call)) {
+      stopDuringEffectOf = null;
+      setImmediate(picked.stop);
+    }
     return standInAdapter.plan(call);
   },
 };
@@ -51,6 +58,7 @@ beforeEach(async () => {
   sink = new ReadBackSink();
   stopWhilePlanning = null;
   stopDuringEffect = null;
+  stopDuringEffectOf = null;
   h = await harness(stoppingAdapter, { anchoring: { sink } });
   writeWork({ "/work/elsewhere/x.txt": "x\n" });
   surfaces = new Surfaces(h.layer);
@@ -230,5 +238,66 @@ describe("D-372: a task stopped for good takes no model turn and makes no call",
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(h.entries().filter((entry) => entry.kind === "capability_call").map(h.payload)).toEqual([expect.objectContaining({ verdict: expect.objectContaining({ outcome: "proceed" }) })]);
     expect(h.entries().filter((entry) => entry.kind === "capability_result")).toEqual([]);
+  });
+});
+
+describe("D-377: a task stopped for good reaches no outcome but failed, whenever the stop arrives", () => {
+  /** The task's last state note. */
+  const lastState = (): Record<string, unknown> | undefined => h.entries().map(h.payload).filter((payload) => payload["type"] === "state").at(-1);
+
+  // proves D-203, D-377 (§3.4.4): a stop that arrives during the verifier's last call (its check-phase hashing, after
+  // which no other call is made) never lets the task be closed verified: no closure is written, and the task fails
+  it("writes no closure when the stop arrives during the verifier's last call", async () => {
+    const { runner } = h.runner([turn([])]);
+    admit(runner, "task-1", { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    let hashing = 0;
+    stopDuringEffectOf = { pick: (call) => String(call["program"]).endsWith("sha256sum") && (hashing += 1) === 2, stop: () => stopForGood() };
+    expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
+    expect(hashing).toBe(2);
+    expect(h.entries().map(h.payload).filter((payload) => payload["type"] === "closure")).toEqual([]);
+    expect(lastState()).toMatchObject({ to: "failed", reason: "anchor_unavailable" });
+    expect(runner.task("task-1")?.state).toBe("failed");
+  });
+
+  // proves D-203, D-377: a stop that arrives during the model's last turn (it claims done) never leaves the task
+  // complete_unverified, a state no one could then close: it fails
+  it("ends failed, not complete_unverified, when the stop arrives during the last turn", async () => {
+    const { runner } = h.runner([
+      () => {
+        stopForGood();
+        return turn([]);
+      },
+    ]);
+    admit(runner);
+    expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
+    expect(lastState()).toMatchObject({ to: "failed", reason: "anchor_unavailable", instead_of: "complete_unverified" });
+  });
+
+  // proves D-203, D-377 (§6.2): a stop that arrives while the provider fails the turn never parks the task
+  // routing_unavailable: nothing could resume it, so it fails
+  it("fails, rather than parking routing_unavailable, when the stop arrives as the provider fails", async () => {
+    const { runner } = h.runner([
+      () => {
+        stopForGood();
+        throw new Error("the provider failed this turn");
+      },
+    ]);
+    admit(runner);
+    expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
+    expect(h.entries().filter((entry) => entry.kind === "park")).toEqual([]);
+  });
+
+  // proves D-203, D-377 (§3.1): a stop that arrives during a turn that runs over the budget never parks the task
+  // budget_exceeded: it fails
+  it("fails, rather than parking budget_exceeded, when the stop arrives during a turn that overruns", async () => {
+    const { runner } = h.runner([
+      () => {
+        stopForGood();
+        return turn([shellRun([{ slot: "notes" }])], { tokens_in: 2_000, tokens_out: 0, tokens_cached: 0 });
+      },
+    ]);
+    admit(runner, "task-1", { budget: { tokens: 1_000, currency: 100, wall_clock_ms: 3_600_000, turns: 50 } });
+    expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
+    expect(h.entries().filter((entry) => entry.kind === "park")).toEqual([]);
   });
 });

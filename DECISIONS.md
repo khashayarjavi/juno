@@ -4689,3 +4689,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **The structural test** also pins the check before the charge, the check at the top of the turn loop, and acceptance.
   - **D-344's named-state test title** names the stop for good.
 - Reason: D-203, D-372; §3.1, §3.4.1.
+
+## D-378 — Review round 2 of PR #80: every outcome passes the stop when it is written (autopilot rulings; a new mechanism within the class, closed structurally)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts` (`#park`, `#setState`, `#writeClosure`, `#verify`, `#complete`, `#start`, `accept`), `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 2** (fresh reviewer, the P2 prompt verbatim; head 06fdad9): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL, on one gap. A stop that lands after the last check still decided the outcome:
+  - **F1, closed `verified`.** A stop during the verifier's last call (its check-phase hashing) let the task be closed `verified`, with a closure written after the `stopped` note.
+  - **F2, parked.** A stop during a model turn, with the provider then failing (or the turn overrunning the budget, or the wall clock running out before a call), parked the task instead of failing it.
+  - **F3, stuck.** A stop during the last turn of a task with no verified closure left it `complete_unverified`, which D-377 forbids anyone to close.
+- **Class:** the same as round 1's (D-377), a new mechanism within it: checks at points, with a stop able to land after the last. Closed structurally, not with more points. **Every outcome a run reaches passes the stop at the moment it is written:**
+  - **`#park`** checks first. A task stopped for good is never parked (nothing could resume it); it fails with the stop's reason.
+  - **`#setState`** is the one gate for every state change. Any state other than `failed` is recorded as `failed`, with the stop's reason and `instead_of` naming the state it would have reached. It answers the reason it recorded, and every state change other than to `failed` returns that reason as the run's outcome.
+  - **`#writeClosure`** refuses for a task stopped for good, whoever closes it. The verifier checks the stop just before writing its closure, and fails the task.
+  - **`#start`'s change to `running`** goes through the gate too; a task the gate fails does not start.
+- **Tests:** a stop during the verifier's last call (no closure; failed); during the last turn (failed `instead_of` `complete_unverified`); as the provider fails (failed, never parked); during a turn that overruns the budget (failed, never parked).
+  - Mutations: removing the park gate fails two of these, removing the state gate one, and removing the closure gates one.
+  - The structural test pins all three gates. Every state change other than to `failed` returns what it recorded, and the state is set in exactly three places: the two gated ones, and resume setting the task running, which is no outcome (the turn loop's first act is the stop check).
+- **Not changed:** `restoreCheckpoint` still journals into a stopped task's record. It is an operator recovery action, not a run of the task, and D-372 does not name it (the reviewer agrees: not a finding).
+- Reason: D-203, D-372, D-376, D-377; §3.4.1, §3.4.4.

@@ -129,6 +129,20 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(runner).toMatch(/this\.#requireNotStopped\(run\);\n\s+const verdict = this\.#boundary\.authorize\(context, proposal\);/);
     expect(runner.match(/this\.#boundary\.perform\(/g) ?? []).toHaveLength(1);
     expect(body("async #perform(").split("\n").slice(0, 4).join("\n")).toContain("this.#requireNotStopped(run);");
+    // D-377: every outcome passes the stop when it is written: a park fails instead; a state other than failed is
+    // recorded as failed; no closure is written. And every state change other than to failed answers what it recorded.
+    expect(body("#park(run: TaskRun,").split("\n").slice(0, 6).join("\n")).toMatch(/const stopped = this\.#stoppedForGood\(run\);\n\s+if \(stopped !== null\) return this\.#fail\(run, stopped\);/);
+    expect(body("#setState(run: TaskRun,")).toContain('const stopped = intended === "failed" ? null : this.#stoppedForGood(run);');
+    expect(body("#writeClosure(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireNotStopped(run);");
+    const changes = runner.split("\n").filter((line) => line.includes("this.#setState(run, "));
+    for (const line of changes) {
+      if (/this\.#setState\(run, "failed",/.test(line)) continue;
+      expect(line.trim(), "a state change whose recorded reason is used").toMatch(/^(return this\.#outcome\(run, this\.#setState\(|return this\.#anchoredOutcome\(id, this\.#outcome\(run, this\.#setState\(|const started = this\.#setState\()/);
+    }
+    // The state is set in three places: `#setState` and `#park` (both gated), and resume setting the task running, which
+    // is no outcome: the turn loop's first act is the stop check.
+    expect(runner.match(/run\.task = TaskSchema\.parse\(\{ \.\.\.run\.task, state:/g) ?? []).toHaveLength(3);
+    expect(body("async #resume(")).toContain('run.task = TaskSchema.parse({ ...run.task, state: "running", runtime_substate: "active" });');
     // The shared decision refuses an Override for a task stopped for good.
     const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");
     expect(override).toMatch(/if \(facts\.stopped_for_good !== null\) return \{ applies: false,/);
