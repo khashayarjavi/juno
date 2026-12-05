@@ -163,10 +163,19 @@ export class RunnerError extends Error {
 /** A context item, its class, and the `seq` of the journal note that recorded it (§11.1 "possible sources"). */
 type Contextual = { readonly item: ContextItem; readonly data_class: DataClass; readonly seq: number };
 
+/**
+ * A task this runner holds. D-364: every field that changes is derived from the task's journal by `#reduce`, applied to
+ * each entry as it is written (live) and to each entry read (a rebuild, or a fresh replay): the running loop never sets
+ * one itself, so the running task and a replay of its journal cannot disagree.
+ */
 type TaskRun = {
   task: Task;
-  /** D-326: the one check an Override clears for the next call only, when that call is the one the operator was shown. */
-  waiver?: TaskContext["waiver"] | undefined;
+  /**
+   * D-326: the one check an Override clears for the next call only, when that call is the one the operator was shown.
+   * D-364: it is carried by the `resume` entry the Override's resume writes, and ends at the next call, park, state
+   * change, abandoned step, landed steer or resume, or when the Override is recorded not applied.
+   */
+  waiver: TaskContext["waiver"] | undefined;
   readonly admission: AdmittedTask;
   /** `null` when a rebuilt task names a provider this runner does not serve; it cannot run until one does. */
   readonly provider: Provider | null;
@@ -185,12 +194,23 @@ type TaskRun = {
   /** The checkpoints of the task's reversible workspaces (§2.2.2, D-136), by root; empty until taken. */
   readonly checkpoints: Map<string, string>;
   /** Steers received and not yet applied, in the order they arrived, each with its entry's seq (§7, Increment 4). */
-  steers?: { readonly steer: Steer; readonly seq: number }[];
-  /** The seq of the last journalled capability result: the safe checkpoint follows it (§7.2, D-284). */
-  lastResultSeq?: number;
-  /** The task's closure is being decided (the model claimed done and the verifier runs): no steer is accepted (D-360). */
-  closing?: boolean;
+  steers: { readonly steer: Steer; readonly seq: number }[];
+  /**
+   * The seq of the last safe checkpoint: a journalled capability result, or a turn that claimed done (§7.2, D-284,
+   * D-362); -1 before any.
+   */
+  lastResultSeq: number;
+  /**
+   * The task's closure is being decided (the verifier's `verification` start note is written, and no park or state
+   * change has followed it): no steer is accepted (D-360).
+   */
+  closing: boolean;
+  /** The last park entry of the task, as resume reads it, or null when it never parked. */
+  park: LastPark | null;
 };
+
+/** What resuming a task takes: grants added and dropped; and, for an Override's resume only, its waiver (D-326, D-364). */
+type ResumeOptions = { readonly grants?: readonly string[] | undefined; readonly remove_grants?: readonly string[] | undefined; readonly waiver?: TaskContext["waiver"] | undefined };
 
 /** The states a task does not leave: no steer reaches it. */
 const ENDED_STATES: ReadonlySet<TaskState> = new Set<TaskState>(["complete_unverified", "verified", "failed", "aborted", "accepted"]);
@@ -377,6 +397,8 @@ export class Runner {
   /** Tasks failed because their journal does not verify; never resumed (D-056). */
   readonly #unverifiable = new Map<string, string>();
   #active: string | null = null;
+  /** Stops this runner's observing of the journal (D-364). */
+  readonly #unobserve: () => void;
 
   /** Takes the journal's runner lock (one runner per journal) and reapplies the recorded quarantines. */
   constructor(options: RunnerOptions) {
@@ -416,21 +438,23 @@ export class Runner {
     }
     // The runner reaches capabilities only through this boundary.
     this.#boundary = this.#layer.boundary(this.#registry, this.#grants, this.#clock);
+    // D-364: the state of every task this runner holds follows its journal, entry by entry, whoever writes the entry.
+    this.#unobserve = this.#layer.observeEntries((entry, bytes) => this.#observe(entry, bytes));
   }
 
   /** Releases the journal's runner lock. */
   close(): void {
+    this.#unobserve();
     this.#lock.release();
   }
 
   task(id: string): Task | undefined {
-    return this.#runs.get(id)?.task;
+    return this.#held(id)?.task;
   }
 
   /** Spend so far, with the running time up to now. */
   spent(id: string): Spend | undefined {
-    const run = this.#runs.get(id);
-    return run?.session.spent();
+    return this.#held(id)?.session.spent();
   }
 
   /** Admission (§5). Every outcome is journalled under the task's id; a rejected task can never be admitted again under it. */
@@ -488,18 +512,10 @@ export class Runner {
       rejection_limit: admission.rejection_limit,
       reversible_workspaces: admission.reversible_workspaces,
     } });
-    this.#runs.set(task.id, {
-      task,
-      admission,
-      provider,
-      admissionClass,
-      session,
-      context: [],
-      executingActors: new Set([RUNNER_ACTOR, ENFORCEMENT_ACTOR]),
-      turns: 0,
-      pinFiles: null,
-      checkpoints: new Map(),
-    });
+    // D-364: the task held is the task its admission entry records, as every replay starts it.
+    const [first] = readTrajectory(this.#layer.root, task.id);
+    if (first === undefined) throw new RunnerError(`task ${task.id}'s admission was not journalled`);
+    this.#runs.set(task.id, this.#initialRun(task.id, first, this.#payloadOf(first.payload_ref), () => session));
     return { admitted: true, admission };
   }
 
@@ -509,7 +525,7 @@ export class Runner {
   }
 
   async #start(id: string): Promise<RunOutcome> {
-    const run = this.#runs.get(id);
+    const run = this.#held(id);
     if (run === undefined) throw new RunnerError(`task ${id} was not admitted by this runner`);
     if (run.task.state !== "admitted") throw new RunnerError(`task ${id} is ${run.task.state}; only an admitted task starts (resume is Increment 6)`);
     // Slice 1 runs one task at a time (§18; concurrent tasks are out of scope).
@@ -556,6 +572,10 @@ export class Runner {
    * resumed, and nor is one whose journal does not verify (D-056).
    */
   async resume(id: string, options: { readonly grants?: readonly string[]; readonly remove_grants?: readonly string[] } = {}): Promise<RunOutcome> {
+    return this.#resumeAnchored(id, { grants: options.grants, remove_grants: options.remove_grants });
+  }
+
+  async #resumeAnchored(id: string, options: ResumeOptions): Promise<RunOutcome> {
     const outcome = await this.#resume(id, options);
     return outcome.reason === "journal_unverifiable" ? outcome : this.#anchoredOutcome(id, outcome);
   }
@@ -583,8 +603,9 @@ export class Runner {
       if (!(error instanceof JournalIntegrityError)) throw error;
       trajectory = null;
     }
-    // D-341: the runner's facts, made into whether it can apply an Override by the one shared function.
-    const run = this.#runs.get(record);
+    // D-341: the runner's facts, made into whether it can apply an Override by the one shared function. D-367: a task
+    // the journal holds is held, rebuilt from it if need be, as by a runner that never restarted.
+    const run = trajectory === null ? this.#runs.get(record) : this.#held(record);
     const last = run === undefined || trajectory === null ? null : trajectory.findLast((entry) => entry.kind === "park") ?? null;
     const holder = runnerHolder({
       record,
@@ -597,7 +618,7 @@ export class Runner {
       // A record that does not verify is refused for that (above); nothing more of it is read.
       blocked_before_next_call: run === undefined || trajectory === null ? null : this.#blockedBeforeNextCall(run),
       // D-359: a steer due at the next turn boundary lands before the task's next call.
-      steer_pending: run !== undefined && (run.steers ?? []).some((pending) => this.#steerDue(run, pending)),
+      steer_pending: run !== undefined && run.steers.some((pending) => this.#steerDue(run, pending)),
     });
     if (trajectory === null) return unverifiedPresentation(record, parkSeq, holder, hash);
     const entries = trajectory.map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
@@ -640,14 +661,16 @@ export class Runner {
     const callClass = presentation.effect === null ? this.#runnerClass(run) : this.#entryClass(id, presentation.effect.call_seq);
     this.#append(id, "override", callClass, { ...override });
     // D-339: the waiver is built from what the section showed and the statement named, item by item, and from nothing else.
+    // D-364: it is carried by the resume entry, and the task holds it only as the replay of that entry derives it.
     const shownWaives = presentation.override.offered ? presentation.override.waives : null;
-    if (presentation.effect !== null && shownWaives !== null) {
-      run.waiver = shownWaives.kind === "scope_violation"
-        ? { reason: "scope_violation", capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside: shownWaives.violations.map((v) => scopeKey(v.argument, v.path)) }
-        : { reason: "sensitivity_ceiling", capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside: [], aggregate: shownWaives.aggregate as "public" | "internal" | "confidential" | "secret" };
-    }
+    const waiver: TaskRun["waiver"] =
+      presentation.effect === null || shownWaives === null
+        ? undefined
+        : shownWaives.kind === "scope_violation"
+          ? { reason: "scope_violation", capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside: shownWaives.violations.map((v) => scopeKey(v.argument, v.path)) }
+          : { reason: "sensitivity_ceiling", capability: presentation.effect.capability, digest: callDigest(presentation.effect.arguments), override: override.id, outside: [], aggregate: shownWaives.aggregate as "public" | "internal" | "confidential" | "secret" };
     try {
-      const outcome = await this.resume(id);
+      const outcome = await this.#resumeAnchored(id, { waiver });
       // D-344: a waiver the resumed task did not use (its next call was another, or something the runner cannot know
       // beforehand stopped it first) leaves a record that the Override was not applied.
       if (shownWaives !== null && !this.#waiverUsed(id, override.id)) {
@@ -662,14 +685,10 @@ export class Runner {
         // The throw below still reports it.
       }
       throw error;
-    } finally {
-      // D-329, D-330: a waiver never outlives the resume it was made for, whatever that resume ended in (a call, a new
-      // park before any call, or a throw).
-      run.waiver = undefined;
     }
   }
 
-  async #resume(id: string, options: { readonly grants?: readonly string[]; readonly remove_grants?: readonly string[] }): Promise<RunOutcome> {
+  async #resume(id: string, options: ResumeOptions): Promise<RunOutcome> {
     if (this.#active !== null) throw new RunnerError(`task ${this.#active} is running; this runner runs one task at a time`);
     const failure = this.#unverifiable.get(id);
     if (failure !== undefined) return { task_id: id, state: "failed", reason: "journal_unverifiable" };
@@ -719,13 +738,12 @@ export class Runner {
         );
       }
     }
-    run.task = TaskSchema.parse({ ...run.task, grants });
-
     const now = this.#clock();
-    const refused = this.#refusedGrants(run, now);
+    // The grants the task will hold once the resume entry records them (D-364: applied by the replay of that entry).
+    const refused = this.#refusedGrants(run, now, grants);
     const provider = run.provider;
     const routing = this.#routable(run);
-    const status = run.task.grants.map((grantId) => ({
+    const status = grants.map((grantId) => ({
       grant: grantId,
       refused: refused.find((item) => item.grant === grantId)?.reason ?? null,
       invocations: this.#grants.invocations(grantId),
@@ -744,15 +762,14 @@ export class Runner {
       sensitivity_floor: run.task.sensitivity_floor,
       ttl_remaining_ms: run.task.ttl - (now.getTime() - run.session.admittedAt),
       spent: run.session.spent(),
+      // D-326, D-364: the one check an Override clears for the next call only; no other resume carries one.
+      ...(options.waiver === undefined ? {} : { waiver: options.waiver }),
     });
+    // The resume entry's replay set the task running, its grants, and the rejection count reset (§2.7.1).
     if (refused.length > 0) return this.#park(run, "awaiting_grant", this.#runnerClass(run), { phase: "resume", refused });
     if (!routing) {
       return this.#park(run, "routing_unavailable", this.#runnerClass(run), { phase: "resume", provider: run.admission.provider.id, sensitivity_floor: run.task.sensitivity_floor });
     }
-    run.task = TaskSchema.parse({ ...run.task, state: "running", runtime_substate: "active" });
-    run.session.startClock();
-    // §2.7.1: the rejection count resets on resume.
-    run.session.clearRejections();
     if (park !== null && park.tool_call !== null) {
       this.#pushContext(run, { role: "tool", content: { tool_call: park.tool_call, outcome: "parked", reason: park.reason, park_seq: park.seq, resumed: true } }, this.#runnerClass(run));
     }
@@ -768,8 +785,8 @@ export class Runner {
    * The checks a resumed task meets before its next model call, each in the one place `#resume` and `#loop` make it
    * (§6.3 steps 1 and 2, §3.1), so that what the runner's screen says of an Override (D-343) is what resuming does.
    */
-  #refusedGrants(run: TaskRun, now: Date): ReturnType<GrantStore["validity"]> {
-    return this.#grants.validity(run.task, now);
+  #refusedGrants(run: TaskRun, now: Date, grants: readonly string[] = run.task.grants): ReturnType<GrantStore["validity"]> {
+    return this.#grants.validity({ ...run.task, grants: [...grants] }, now);
   }
 
   /** Whether the task's provider may serve it at `floor` (its own floor unless a steer would raise it, §7.7). */
@@ -840,10 +857,10 @@ export class Runner {
     if (surface === null) return refuse("no open surface composed it");
     // D-277, D-296: the phone composes nothing; only the principal's console composes a steer.
     if (surface.kind !== "console") return refuse(`a ${surface.kind} surface composes no steer; only the principal's console does (D-277, D-296)`);
-    const run = this.#runs.get(request.target_task);
+    const run = this.#held(request.target_task);
     if (run === undefined) return refuse("this runner holds no task of that id");
     if (ENDED_STATES.has(run.task.state)) return refuse(`task ${run.task.id} is ${run.task.state}; no steer reaches it`);
-    if (run.closing === true) return refuse(`task ${run.task.id} claimed done and the verifier is deciding its closure; no steer lands on it now (D-360)`);
+    if (run.closing) return refuse(`task ${run.task.id} claimed done and the verifier is deciding its closure; no steer lands on it now (D-360)`);
     // D-359: a task parked on a park it is never resumed from (§8.3) would never receive a steer: none is accepted.
     const parkedOn = run.task.state === "parked" ? this.#lastPark(run) : null;
     if (parkedOn !== null && !parkedOn.overridable && parkedOn.remedy !== "grant") return refuse(`task ${run.task.id} is parked ${parkedOn.reason}, which it is never resumed from (§8.3); no steer reaches it`);
@@ -870,24 +887,23 @@ export class Runner {
     });
     // §7.4 rule 4: its own attributed entry. D-357: at most `derived` integrity, so nothing in it can ever satisfy an
     // instruction field (invariant 4, §7.6): a steer is quoted into the task as data, never instruction.
+    // D-364: the replay of this entry makes it pending.
     const seq = this.#append(run.task.id, "steer", { sensitivity: steer.sensitivity, integrity: minIntegrity(integrity, "derived") }, { ...steer, status: "received" });
-    (run.steers ??= []).push({ steer, seq });
     return { steer, seq };
   }
 
   /** Applies, in the order they arrived, the steers due at this boundary (§7.2, §7.3, D-284); answers the outcome when one ended or parked the task. */
   #applySteers(run: TaskRun): RunOutcome | null {
-    const pending = run.steers ?? [];
     // D-362: when the task's provider cannot serve it at its own floor already, no steer is the cause: none is applied
     // now, and the turn's routing check parks the task routing_unavailable (§6.2), its steers still pending.
     if (!this.#routable(run)) return null;
     for (;;) {
-      const index = pending.findIndex((candidate) => this.#steerDue(run, candidate));
-      if (index === -1) return null;
-      const [due] = pending.splice(index, 1);
+      const due = run.steers.find((candidate) => this.#steerDue(run, candidate));
       if (due === undefined) return null;
       const outcome = this.#applySteer(run, due.steer, due.seq);
       if (outcome !== null) return outcome;
+      // D-364: the steer's `steer_applied` note, replayed, is what made it no longer pending.
+      if (run.steers.some((pending) => pending.steer.id === due.steer.id)) throw new RunnerError(`steer ${due.steer.id} was applied and is still pending`);
     }
   }
 
@@ -905,13 +921,13 @@ export class Runner {
 
   /** Whether a steer is due at the next turn boundary (§7.3, D-284). */
   #steerDue(run: TaskRun, pending: { readonly steer: Steer; readonly seq: number }): boolean {
-    return pending.steer.timing === "next_turn" || (run.lastResultSeq ?? -1) > pending.seq;
+    return pending.steer.timing === "next_turn" || run.lastResultSeq > pending.seq;
   }
 
   /** D-359: whether the steers due at the next turn boundary would park the task before its next model turn, as `#applySteers` would apply them. */
   #pendingSteerPark(run: TaskRun): { readonly why: string; readonly remedy: string; readonly remedy_kind: "grant" | "none" } | null {
     let floor = run.task.sensitivity_floor;
-    for (const pending of run.steers ?? []) {
+    for (const pending of run.steers) {
       if (!this.#steerDue(run, pending)) continue;
       const verdict = this.#steerVerdict(run, pending.steer, floor);
       if (verdict !== null) return { why: `a pending steer (${pending.steer.intent}, entry ${String(pending.seq)}) would park the task ${verdict.reason} before its next model turn: ${verdict.why} (D-359)`, remedy: "nothing on this screen: the steer lands when the task resumes, and parks it", remedy_kind: "none" };
@@ -929,16 +945,15 @@ export class Runner {
       return this.#park(run, verdict.reason, this.#runnerClass(run), { steer: steer.id, steer_seq: steerSeq, intent: steer.intent, steer_sensitivity: steer.sensitivity, sensitivity_floor: run.task.sensitivity_floor, provider: run.provider?.profile.id ?? run.admission.provider.id, why: verdict.why });
     }
     this.#raiseFloor(run, steer.sensitivity, steerSeq);
-    // D-360: a steer changes the task; no Override's waiver outlives it.
-    run.waiver = undefined;
+    // D-360: a steer changes the task; no Override's waiver outlives it (the replay of its `steer_applied` note ends it).
     // D-357: the steer reaches the context as data, at most `derived` integrity (invariant 4).
     const dataClass: DataClass = { sensitivity: steer.sensitivity, integrity: minIntegrity(steer.integrity, "derived") };
     const payload = steer.payload;
     let applied: Record<string, unknown> = {};
     if (payload.intent === "narrow_authority") {
       // §7.4 rule 2: only grants the task holds are removed; naming any other changes nothing.
+      // D-364: the replay of the `steer_applied` note below removes them.
       const removed = payload.remove_grants.filter((grant) => run.task.grants.includes(grant));
-      run.task = TaskSchema.parse({ ...run.task, grants: run.task.grants.filter((grant) => !removed.includes(grant)) });
       applied = { removed_grants: removed, not_held: payload.remove_grants.filter((grant) => !removed.includes(grant)) };
     }
     if (payload.intent === "abort") {
@@ -955,10 +970,9 @@ export class Runner {
 
   /** §7.2: the calls of a step a next_turn steer interrupted, recorded as abandoned with the work already done referenced. */
   #abandon(run: TaskRun, turnSeq: number, done: readonly string[], abandoned: readonly string[]): void {
-    // D-360: a steer interrupted the step; an Override's waiver does not outlive it: the park the task reaches next is
-    // decided again.
-    run.waiver = undefined;
-    const steers = (run.steers ?? []).filter((pending) => pending.steer.timing === "next_turn").map((pending) => pending.steer.id);
+    // D-360: a steer interrupted the step; an Override's waiver does not outlive it (the replay of the `abandon` entry
+    // ends it): the park the task reaches next is decided again.
+    const steers = run.steers.filter((pending) => pending.steer.timing === "next_turn").map((pending) => pending.steer.id);
     const seq = this.#append(run.task.id, "abandon", this.#runnerClass(run), { turn_seq: turnSeq, done, abandoned, steers });
     for (const id of abandoned) this.#pushContext(run, { role: "tool", content: { tool_call: id, outcome: "abandoned", abandon_seq: seq, reason: "a steer arrived; this call was not made" } }, this.#runnerClass(run));
   }
@@ -984,7 +998,6 @@ export class Runner {
       }
       return await this.#loop(run);
     } finally {
-      run.session.stopClock();
       this.#active = null;
     }
   }
@@ -1005,7 +1018,6 @@ export class Runner {
     for (const bytes of taken.snapshot.contents.values()) this.#checkpoints.store.put(bytes);
     const checkpoint = checkpointId(root, taken.snapshot.manifest);
     this.#append(run.task.id, "note", this.#runnerClass(run), { type: "checkpoint", root, checkpoint, manifest: taken.snapshot.manifest });
-    run.checkpoints.set(root, checkpoint);
     return null;
   }
 
@@ -1021,7 +1033,7 @@ export class Runner {
 
   /** The operator closes a task that completed unverified (§6, §6.1): `accepted`, the weakest closure; then anchors it. */
   async accept(id: string, principal: string): Promise<RunOutcome> {
-    const run = this.#runs.get(id);
+    const run = this.#held(id);
     if (run === undefined) throw new RunnerError(`task ${id} was not admitted by this runner`);
     if (run.task.state !== "complete_unverified") throw new RunnerError(`task ${id} is ${run.task.state}; only a complete_unverified task can be accepted`);
     if (principal !== run.task.principal) throw new RunnerError(`only the task's principal ${run.task.principal} can accept it`);
@@ -1080,31 +1092,31 @@ export class Runner {
 
       const request = this.#assemble(run, provider);
       const turnClass = join([{ sensitivity: run.task.sensitivity_floor, integrity: "derived" }, ...run.context.map((entry) => entry.data_class)]);
-      run.session.charge({ turns: 1 });
-      run.turns += 1;
       const started = this.#clock().getTime();
       let raw: unknown;
       try {
         raw = await provider.complete(request);
       } catch (error: unknown) {
+        // §3.1: the turn the provider was asked for counts, though it returned none: the park records it spent.
         return this.#park(run, "routing_unavailable", this.#runnerClass(run), {
           provider: provider.profile.id,
           error: error instanceof Error ? error.message : String(error),
-        });
+        }, null, { turns: 1 });
       }
       const duration = Math.max(0, this.#clock().getTime() - started);
       const parsed = ProviderResponse.safeParse(raw);
       const usage = parsed.success ? parsed.data.usage : { tokens_in: 0, tokens_out: 0, tokens_cached: 0 };
       const { cost } = provider.profile;
       const currency = usage.tokens_in * cost.per_token_in + usage.tokens_out * cost.per_token_out + usage.tokens_cached * cost.per_token_cached;
-      run.session.charge({ tokens: usage.tokens_in + usage.tokens_out + usage.tokens_cached, currency });
-      run.executingActors.add(provider.profile.model);
+      // D-364: the replay of the turn entry counts the turn, charges its cost, adds its model to the executing actors,
+      // counts an unreadable turn as a rejection, and makes a claim of done a safe checkpoint (D-362), before anything
+      // below reads the task: the budget check included (D-363).
       const turnSeq = this.#append(
         run.task.id,
         "turn",
         turnClass,
         {
-          turn: run.turns,
+          turn: run.turns + 1,
           provider: provider.profile.id,
           model: provider.profile.model,
           model_version: provider.profile.model_version,
@@ -1122,8 +1134,9 @@ export class Runner {
       );
       if (!parsed.success) {
         this.#pushContext(run, { role: "user", content: { turn_seq: turnSeq, error: "the runner could not read that turn", detail: parsed.error.message } }, turnClass);
-        // A turn the runner cannot read counts as one rejection and never resets the count (§2.7.1, D-102).
-        const counted = run.session.reject({ kind: "unreadable_turn", seq: turnSeq }, (marks) => this.#rejectionPark(run, marks, turnClass, { turn_seq: turnSeq, not_acted_on: [] }));
+        // A turn the runner cannot read counts as one rejection and never resets the count (§2.7.1, D-102); the turn
+        // entry's replay counted it.
+        const counted = run.session.atRejectionLimit((marks) => this.#rejectionPark(run, marks, turnClass, { turn_seq: turnSeq, not_acted_on: [] }));
         if (counted.parked) return counted.result;
         continue;
       }
@@ -1135,10 +1148,8 @@ export class Runner {
       // D-358: a task never closes over a steer it has not applied: a claim of done is a safe checkpoint, so every
       // pending steer lands first, and the model takes another turn.
       if (response.tool_calls.length === 0) {
-        // D-362: a claim of done is a safe checkpoint, and it is the turn entry itself that says so, so a rebuilt task
-        // finds the same checkpoint in its journal (§3.4.5).
-        run.lastResultSeq = Math.max(run.lastResultSeq ?? -1, turnSeq);
-        if ((run.steers ?? []).length > 0) continue;
+        // D-362, D-364: a claim of done is a safe checkpoint; the replay of the turn entry recorded it.
+        if (run.steers.length > 0) continue;
         return this.#complete(run, turnSeq);
       }
 
@@ -1146,7 +1157,7 @@ export class Runner {
         const rest = response.tool_calls.slice(index + 1).map((later) => later.id);
         // §7.2: a next_turn steer that arrived during this step lands on the next turn; the calls of this step not yet
         // made are abandoned and recorded, never discarded; a call in flight is never interrupted.
-        if ((run.steers ?? []).some((pending) => pending.steer.timing === "next_turn")) {
+        if (run.steers.some((pending) => pending.steer.timing === "next_turn")) {
           this.#abandon(run, turnSeq, response.tool_calls.slice(0, index).map((done) => done.id), [call.id, ...rest]);
           break;
         }
@@ -1161,14 +1172,13 @@ export class Runner {
           // the program enum); the model is shown it with those values hidden (D-075). The journal keeps the full detail.
           const shown = hideValues(rejection(call.id, verdict.call_seq, verdict.detail), this.#instructionValues(run));
           this.#pushContext(run, { role: "tool", content: shown }, this.#entryClass(run.task.id, verdict.call_seq));
-          const counted = run.session.reject({ kind: "call", seq: verdict.call_seq }, (marks) => this.#rejectionPark(run, marks, this.#entryClass(run.task.id, verdict.call_seq), { call_seq: verdict.call_seq, tool_call: call.id, not_acted_on: rest }));
+          // §2.7.1: the call entry's replay counted the rejection.
+          const counted = run.session.atRejectionLimit((marks) => this.#rejectionPark(run, marks, this.#entryClass(run.task.id, verdict.call_seq), { call_seq: verdict.call_seq, tool_call: call.id, not_acted_on: rest }));
           if (counted.parked) return counted.result;
           continue;
         }
-        // §2.7.1: the rejection count resets when a call proceeds.
-        run.session.clearRejections();
+        // §2.7.1: the rejection count reset when the call proceeded (its entry's replay).
         const { seq, dataClass, payload } = await this.#perform(run, verdict.authorization);
-        for (const actor of [verdict.authorization.adapter]) run.executingActors.add(actor);
         this.#pushContext(run, { role: "tool", content: { tool_call: call.id, call_seq: verdict.call_seq, result_seq: seq, ...payload } }, dataClass);
       }
     }
@@ -1182,13 +1192,9 @@ export class Runner {
       return this.#outcome(run, "model_claimed_done");
     }
     // D-360: while the verifier decides the task's closure, no steer is accepted; one sent is refused and journalled, so
-    // the task never closes over a steer it accepted (D-358). A verifier park opens it again.
-    run.closing = true;
-    try {
-      return await this.#verify(run, criterion, turnSeq);
-    } finally {
-      run.closing = false;
-    }
+    // the task never closes over a steer it accepted (D-358). A verifier park opens it again. D-364: the replay of the
+    // verifier's `verification` start note closes the task to steers, and of the next park or state change opens it.
+    return this.#verify(run, criterion, turnSeq);
   }
 
   /**
@@ -1313,8 +1319,8 @@ export class Runner {
       const files = filesToHash(parsed.entries, criterion.outputs);
       if (files.length > MAX_PINNED_FILES) return this.#pinsFailed(run, phase, `the verification scope has more than ${String(MAX_PINNED_FILES)} files to pin`);
       // Fixed now, before the first turn, as part of admission's pins (§5.1); journalled so a rebuilt task hashes the same files.
-      run.pinFiles = { files, data_class: this.#entryClass(run.task.id, listed_.result_seq) };
-      this.#append(run.task.id, "note", this.#runnerClass(run), { type: "pin_files", files, data_class: run.pinFiles.data_class });
+      // D-364: the replay of the `pin_files` note fixes them for the task.
+      this.#append(run.task.id, "note", this.#runnerClass(run), { type: "pin_files", files, data_class: this.#entryClass(run.task.id, listed_.result_seq) });
     }
     const files = run.pinFiles?.files ?? [];
     const hashes = new Map<string, string>();
@@ -1387,8 +1393,8 @@ export class Runner {
     // §2.7.1 C4 (D-113): the paths the call names are resolved where the effect will run, then the boundary judges them.
     const canonical = await this.#resolver.resolve(this.#boundary.pathsToResolve(base, proposal));
     // D-326: an Override's waiver goes with the next call only, and is dropped after it, whatever that call was.
+    // D-364: the call's entry, replayed, ends the waiver, whichever actor made it.
     const waiver = actor === "executing" ? run.waiver : undefined;
-    if (actor === "executing") run.waiver = undefined;
     const context: TaskContext = { ...base, canonical, ...(waiver === undefined ? {} : { waiver }) };
     const verdict = this.#boundary.authorize(context, proposal);
     this.#recordQuarantines();
@@ -1442,7 +1448,6 @@ export class Runner {
       authorization.adapter,
     );
     this.#raiseFloor(run, sensitivity, seq);
-    run.lastResultSeq = seq;
     return { seq, dataClass, exitCode: result?.exitCode ?? null, payload };
   }
 
@@ -1451,8 +1456,8 @@ export class Runner {
     const from = run.task.sensitivity_floor;
     const to = raiseSensitivityFloor(from, exposure);
     if (to === from) return;
-    run.task = TaskSchema.parse({ ...run.task, sensitivity_floor: to });
-    this.#append(run.task.id, "note", this.#runnerClass(run), { type: "sensitivity_floor", from, to, cause_seq: causeSeq });
+    // D-364: the replay of the note raises it; the note is written at the floor it raises to.
+    this.#append(run.task.id, "note", { sensitivity: to, integrity: "derived" }, { type: "sensitivity_floor", from, to, cause_seq: causeSeq });
   }
 
   /**
@@ -1482,13 +1487,13 @@ export class Runner {
     return this.#park(run, "budget_exceeded", this.#runnerClass(run), { axes, spent: run.session.spent(), budget: run.task.budget, ...extra });
   }
 
-  #park(run: TaskRun, reason: ParkReason, dataClass: DataClass, detail: Record<string, unknown>, remedy: "grant" | null = null): RunOutcome {
-    run.session.stopClock();
+  #park(run: TaskRun, reason: ParkReason, dataClass: DataClass, detail: Record<string, unknown>, remedy: "grant" | null = null, charged: { readonly turns?: number } = {}): RunOutcome {
     const entryClass = join([dataClass, this.#runnerClass(run)]);
+    const spent = run.session.spent();
     // §8.2 (A2): a park whose only remedy is a grant is not overridden; §8.3: some reasons never are (the shared layer
-    // applies them). The layer journals the park and resets the rejection count (§2.7.1; the task stops either way).
-    run.session.park(reason, remedy === null, entryClass, RUNNER_ACTOR, { ...(remedy === null ? {} : { remedy }), from: run.task.state, ...detail, spent: run.session.spent() });
-    run.task = TaskSchema.parse({ ...run.task, state: "parked", runtime_substate: null });
+    // applies them). The layer journals the park; its replay (D-364) parks the task, stops its clock, resets the
+    // rejection count (§2.7.1) and sets the spend it records.
+    run.session.park(reason, remedy === null, entryClass, RUNNER_ACTOR, { ...(remedy === null ? {} : { remedy }), from: run.task.state, ...detail, spent: { ...spent, turns: spent.turns + (charged.turns ?? 0) } });
     return this.#outcome(run, reason);
   }
 
@@ -1503,11 +1508,8 @@ export class Runner {
   }
 
   #setState(run: TaskRun, to: TaskState, reason: string, extra: Record<string, unknown> = {}): void {
-    const from = run.task.state;
-    if (to !== "running") run.session.stopClock();
-    this.#append(run.task.id, "note", this.#runnerClass(run), { type: "state", from, to, reason, ...extra, spent: run.session.spent() });
-    run.task = TaskSchema.parse({ ...run.task, state: to, runtime_substate: to === "running" ? "active" : null });
-    if (to === "running") run.session.startClock();
+    // D-364: the replay of the note changes the state, and starts or stops the clock.
+    this.#append(run.task.id, "note", this.#runnerClass(run), { type: "state", from: run.task.state, to, reason, ...extra, spent: run.session.spent() });
   }
 
   #outcome(run: TaskRun, reason: string | null): RunOutcome {
@@ -1596,17 +1598,25 @@ export class Runner {
 
   /** Adds an item to the task's context and journals it, so a rebuilt task sends exactly the same context (D-066). */
   #pushContext(run: TaskRun, item: ContextItem, dataClass: DataClass): void {
-    const seq = this.#append(run.task.id, "note", join([dataClass, this.#runnerClass(run)]), { type: "context", item, data_class: dataClass });
-    run.context.push({ item, data_class: dataClass, seq });
+    // D-364: the replay of the note adds it to the context.
+    this.#append(run.task.id, "note", join([dataClass, this.#runnerClass(run)]), { type: "context", item, data_class: dataClass });
   }
 
-  /** The park entry the task is parked on, with the call it stopped at. */
+  /** The park entry the task is parked on, with the call it stopped at (D-364: as the replay derived it). */
   #lastPark(run: TaskRun): LastPark | null {
-    const entry = readTrajectory(this.#layer.root, run.task.id).findLast((candidate) => candidate.kind === "park");
-    if (entry === undefined) return null;
-    const payload = ParkRecord.parse(this.#payloadOf(entry.payload_ref));
+    return run.park;
+  }
+
+  /** A park entry as resume reads it (§6.3, §8.2); a park it cannot read is never overridable (fail-closed). */
+  #parkOf(seq: number, body: unknown): LastPark {
+    const parsed = ParkRecord.safeParse(body);
+    if (!parsed.success) {
+      const reason = typeof body === "object" && body !== null && typeof (body as Record<string, unknown>)["reason"] === "string" ? ((body as Record<string, unknown>)["reason"] as ParkReason) : ("unreadable" as ParkReason);
+      return { seq, reason, tool_call: null, overridable: false, remedy: null, capability: null, outside: [] };
+    }
+    const payload = parsed.data;
     return {
-      seq: entry.seq,
+      seq,
       reason: payload.reason,
       tool_call: payload.tool_call ?? null,
       // Fail-closed: a park recorded as not overridable stays so, whatever its reason (§8.2, §8.3).
@@ -1701,9 +1711,32 @@ export class Runner {
       this.#unverifiable.set(id, "journal_unverifiable");
       return { ok: false, reason: "journal_unverifiable" };
     }
+    // §3.4.5: rebuilt from the journal; the shared layer reopens the session (D-194).
+    const run = this.#replay(id, entries, (record) => this.#layer.restore(id, this.#limits(record.task, record.rejection_limit), { admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
+    this.#runs.set(id, run);
+    if (run.task.state === "running") {
+      this.#fail(run, "runner_interrupted");
+      return { ok: false, reason: "runner_interrupted" };
+    }
+    return { ok: true, run };
+  }
+
+  /**
+   * D-364: THE replay of a task's journal: the task as admitted, then `#reduce` over every later entry, in order. A
+   * rebuild (`#load`), a fresh replay (`replayState`) and the running task itself (every entry it writes, as it is
+   * written) all derive the task's state by it, and by nothing else.
+   */
+  #replay(id: string, entries: readonly TrajectoryEntry[], session: (record: z.infer<typeof AdmissionRecord>) => GovernedSession): TaskRun {
     const [first] = entries;
     if (first === undefined) throw new RunnerError(`task ${id} has no trajectory`);
-    const admitted = AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref));
+    const run = this.#initialRun(id, first, this.#payloadOf(first.payload_ref), session);
+    for (const entry of entries.slice(1)) this.#reduce(run, entry, this.#payloadOf(entry.payload_ref));
+    return run;
+  }
+
+  /** The task as its admission entry records it (§5): the start of every replay (D-364). */
+  #initialRun(id: string, first: TrajectoryEntry, payload: unknown, session: (record: z.infer<typeof AdmissionRecord>) => GovernedSession): TaskRun {
+    const admitted = AdmissionRecord.safeParse(payload);
     if (first.kind !== "note" || !admitted.success) throw new RunnerError(`task ${id}'s trajectory does not start with its admission`);
     const record = admitted.data;
     const admission: AdmittedTask = {
@@ -1716,77 +1749,205 @@ export class Runner {
       rejection_limit: record.rejection_limit,
       reversible_workspaces: record.reversible_workspaces,
     };
-    const run: TaskRun = {
+    return {
       task: record.task,
+      waiver: undefined,
       admission,
       provider: this.#providers.find((candidate) => candidate.profile.id === record.provider) ?? null,
       admissionClass: first.data_class,
-      // §3.4.5: rebuilt from the journal; the shared layer reopens the session (D-194).
-      session: this.#layer.restore(id, this.#limits(record.task, record.rejection_limit), { admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }),
+      session: session(record),
       context: [],
       executingActors: new Set([RUNNER_ACTOR, ENFORCEMENT_ACTOR]),
       turns: 0,
       pinFiles: null,
       checkpoints: new Map(),
+      steers: [],
+      lastResultSeq: -1,
+      closing: false,
+      park: null,
     };
-    let state: TaskState = "admitted";
-    let floor = record.task.sensitivity_floor;
-    const grants = [...record.task.grants];
-    for (const entry of entries.slice(1)) {
-      if (entry.kind === "turn") {
+  }
+
+  /**
+   * D-364: what one journal entry changes in the task's state; the one place any of it changes. It judges nothing: it
+   * reads what the entry records, whoever wrote it (the runner, the boundary, the shared layer), and derives from it.
+   */
+  #reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {
+    const body: Record<string, unknown> = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : {};
+    const setTask = (change: Partial<Task>): void => {
+      run.task = TaskSchema.parse({ ...run.task, ...change });
+    };
+    const enter = (state: TaskState): void => {
+      setTask({ state, runtime_substate: state === "running" ? "active" : null });
+      // §3.1, D-025: the wall clock counts only while the task runs.
+      if (state === "running") run.session.startClock();
+      else run.session.stopClock();
+      // D-360: a closure being decided ends with any change of state, or a park.
+      run.closing = false;
+    };
+    const spent = SpendRecord.safeParse(body["spent"]);
+    // The spend an entry records is the task's spend as of that entry (§3.1).
+    if (spent.success) run.session.setSpent({ ...spent.data });
+    switch (entry.kind) {
+      case "turn": {
         run.turns += 1;
         run.executingActors.add(entry.actor);
-        // D-362: a turn that claimed done (no tool calls) is a safe checkpoint, as it was when the task ran.
-        const turnBody = this.#payloadOf(entry.payload_ref) as { response?: { tool_calls?: unknown } | null } | null;
-        const calls = turnBody?.response?.tool_calls;
-        if (Array.isArray(calls) && calls.length === 0) run.lastResultSeq = Math.max(run.lastResultSeq ?? -1, entry.seq);
-        continue;
+        // §3.1: a turn is charged as its entry records it.
+        run.session.charge({ turns: 1, tokens: entry.cost.tokens_in + entry.cost.tokens_out + entry.cost.tokens_cached, currency: entry.cost.currency });
+        const response = body["response"] as { tool_calls?: unknown } | null | undefined;
+        // §2.7.1, D-102: a turn the runner cannot read counts as one rejection.
+        if (response === null) run.session.noteRejection({ kind: "unreadable_turn", seq: entry.seq });
+        // D-362: a turn that claimed done (no tool calls) is a safe checkpoint.
+        else if (Array.isArray(response?.tool_calls) && response.tool_calls.length === 0) run.lastResultSeq = Math.max(run.lastResultSeq, entry.seq);
+        return;
       }
-      if (entry.kind === "capability_result") {
+      case "capability_call": {
+        // D-326: an Override's waiver goes with the next call only, whatever that call was.
+        run.waiver = undefined;
+        const outcome = (body["verdict"] as { outcome?: unknown } | undefined)?.outcome;
+        // §2.7.1: a rejected call counts one rejection; the count resets when a call proceeds.
+        if (outcome === "reject") run.session.noteRejection({ kind: "call", seq: entry.seq });
+        else if (outcome === "proceed") run.session.clearRejections();
+        return;
+      }
+      case "capability_result":
         run.executingActors.add(entry.actor);
-        // D-359: the safe checkpoint follows the last journalled result, after a restart as before it (D-284).
-        run.lastResultSeq = Math.max(run.lastResultSeq ?? -1, entry.seq);
-        continue;
-      }
-      if (entry.kind === "steer") {
-        // D-359: a steer received and not yet applied or dropped is pending again after a restart, never lost.
-        const { status: _status, ...received } = this.#payloadOf(entry.payload_ref) as Record<string, unknown>;
+        // D-284, D-359: the safe checkpoint follows the last journalled result.
+        run.lastResultSeq = Math.max(run.lastResultSeq, entry.seq);
+        return;
+      case "steer": {
+        // §7.4 rule 4: a steer received waits, in the order it arrived, until it is applied or dropped.
+        const { status: _status, ...received } = body;
         void _status;
-        (run.steers ??= []).push({ steer: SteerSchema.parse(received), seq: entry.seq });
-        continue;
+        run.steers.push({ steer: SteerSchema.parse(received), seq: entry.seq });
+        return;
       }
-      if (entry.kind !== "note" && entry.kind !== "park" && entry.kind !== "resume") continue;
-      const body = Replayed.parse(this.#payloadOf(entry.payload_ref));
-      if (body.spent !== undefined) run.session.setSpent({ ...body.spent });
-      if (entry.kind === "park") state = "parked";
-      else if (entry.kind === "resume") {
-        state = "running";
-        for (const grant of body.added_grants ?? []) if (!grants.includes(grant)) grants.push(grant);
-        for (const grant of body.removed_grants ?? []) if (grants.includes(grant)) grants.splice(grants.indexOf(grant), 1);
-      } else if (body.type === "steer_applied" || body.type === "steer_dropped") {
-        // D-359: a steer's grant removal stands after a restart (§7.4 rule 2: never widened by one); it is no longer pending.
-        for (const grant of body.removed_grants ?? []) if (grants.includes(grant)) grants.splice(grants.indexOf(grant), 1);
-        const steerId = (this.#payloadOf(entry.payload_ref) as Record<string, unknown>)["steer"];
-        run.steers = (run.steers ?? []).filter((pending) => pending.steer.id !== steerId);
-      } else if (body.type === "state" && body.to !== undefined) state = TaskStateSchema.parse(body.to);
-      else if (body.type === "sensitivity_floor" && body.to !== undefined) floor = SensitivitySchema.parse(body.to);
-      else if (body.type === "context" && body.item !== undefined && body.data_class !== undefined) run.context.push({ item: body.item, data_class: body.data_class, seq: entry.seq });
-      else if (body.type === "pin_files") {
-        // Read from the note itself: the replay record keeps only the fields every note shares.
-        const pinned = PinFilesNote.parse(this.#payloadOf(entry.payload_ref));
+      case "abandon":
+        // D-360: a steer interrupted the step; no Override's waiver outlives it.
+        run.waiver = undefined;
+        return;
+      case "park":
+        run.park = this.#parkOf(entry.seq, body);
+        run.waiver = undefined;
+        // §2.7.1: a park clears the rejection count.
+        run.session.clearRejections();
+        enter("parked");
+        return;
+      case "resume": {
+        const grants = [...run.task.grants];
+        for (const grant of asStrings(body["added_grants"])) if (!grants.includes(grant)) grants.push(grant);
+        for (const grant of asStrings(body["removed_grants"])) if (grants.includes(grant)) grants.splice(grants.indexOf(grant), 1);
+        setTask({ grants });
+        // D-364: the waiver an Override's resume carries, and no other.
+        run.waiver = body["waiver"] === undefined ? undefined : (body["waiver"] as TaskRun["waiver"]);
+        // §2.7.1: the rejection count resets on resume.
+        run.session.clearRejections();
+        enter("running");
+        return;
+      }
+      case "note":
+        break;
+      default:
+        return;
+    }
+    switch (body["type"]) {
+      case "state":
+        if (typeof body["to"] === "string") {
+          run.waiver = undefined;
+          enter(TaskStateSchema.parse(body["to"]));
+        }
+        return;
+      case "sensitivity_floor":
+        if (typeof body["to"] === "string") setTask({ sensitivity_floor: SensitivitySchema.parse(body["to"]) });
+        return;
+      case "context": {
+        const item = Replayed.parse(body).item;
+        const dataClass = DataClassSchema.safeParse(body["data_class"]);
+        if (item !== undefined && dataClass.success) run.context.push({ item: item as ContextItem, data_class: dataClass.data, seq: entry.seq });
+        return;
+      }
+      case "pin_files": {
+        const pinned = PinFilesNote.parse(body);
         run.pinFiles = { files: pinned.files, data_class: pinned.data_class };
-      } else if (body.type === "checkpoint") {
-        const taken = CheckpointNote.parse(this.#payloadOf(entry.payload_ref));
-        run.checkpoints.set(taken.root, taken.checkpoint);
+        return;
       }
+      case "checkpoint": {
+        const taken = CheckpointNote.parse(body);
+        run.checkpoints.set(taken.root, taken.checkpoint);
+        return;
+      }
+      case "steer_applied":
+      case "steer_dropped": {
+        // §7.4 rule 2: a steer only removes grants the task holds; it is no longer pending.
+        const removed = asStrings(body["removed_grants"]);
+        if (removed.length > 0) setTask({ grants: run.task.grants.filter((grant) => !removed.includes(grant)) });
+        run.steers = run.steers.filter((pending) => pending.steer.id !== body["steer"]);
+        run.waiver = undefined;
+        return;
+      }
+      case "verification":
+        if (body["phase"] === "start") run.closing = true;
+        return;
+      case "override_not_applied":
+        run.waiver = undefined;
+        return;
+      case "anchoring":
+        run.session.noteAnchoring();
+        return;
+      case "stopped":
+        if (typeof body["reason"] === "string") run.session.restoreStop(body["reason"]);
+        return;
+      default:
+        return;
     }
-    run.task = TaskSchema.parse({ ...record.task, state, runtime_substate: state === "running" ? "active" : null, sensitivity_floor: floor, grants });
-    this.#runs.set(id, run);
-    if (state === "running") {
-      this.#fail(run, "runner_interrupted");
-      return { ok: false, reason: "runner_interrupted" };
+  }
+
+  /** D-364: every entry written to a task this runner holds is applied to it as it is written. */
+  #observe(entry: TrajectoryEntry, bytes: Uint8Array): void {
+    const run = this.#runs.get(entry.task_id);
+    if (run === undefined) return;
+    this.#reduce(run, entry, JSON.parse(decoder.decode(bytes)));
+  }
+
+  /**
+   * The task of `id` as this runner holds it, rebuilt from its journal when it does not yet (§3.4.5, D-367): a runner
+   * restarted between two steps acts on a task exactly as the one that never stopped. Undefined for an id whose journal
+   * holds no task admitted in JUNO's own loop, or does not verify.
+   */
+  #held(id: string): TaskRun | undefined {
+    const held = this.#runs.get(id);
+    if (held !== undefined) return held;
+    if (id.startsWith(RESERVED_ID_PREFIX) || this.#unverifiable.has(id)) return undefined;
+    let first: TrajectoryEntry | undefined;
+    try {
+      first = readTrajectory(this.#layer.root, id)[0];
+    } catch {
+      return undefined;
     }
-    return { ok: true, run };
+    if (first?.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
+    this.#load(id);
+    return this.#runs.get(id);
+  }
+
+  /**
+   * D-365: the state of a task this runner holds, every field the replay derives, in one comparable form. Undefined for
+   * a task it does not hold.
+   */
+  derivedState(id: string): DerivedState | undefined {
+    const run = this.#runs.get(id);
+    return run === undefined ? undefined : snapshotOf(run);
+  }
+
+  /**
+   * D-365: the same state, from a fresh replay of the task's journal as it stands: nothing is registered, written or
+   * held by it. Undefined when the journal holds no task of that id admitted in JUNO's own loop.
+   */
+  replayState(id: string): DerivedState | undefined {
+    const entries = readTrajectory(this.#layer.root, id);
+    const first = entries[0];
+    if (first === undefined || first.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
+    const run = this.#replay(id, entries, (record) => this.#layer.detachedSession(id, this.#limits(record.task, record.rejection_limit), { admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
+    return snapshotOf(run);
   }
 
   /**
@@ -1829,6 +1990,54 @@ export class Runner {
       this.#recordedQuarantines.add(JSON.stringify([capability, adapter]));
     }
   }
+}
+
+/** D-365: every field of a task's state that the replay derives, as plain data that two states compare by. */
+export type DerivedState = {
+  readonly task: Task;
+  readonly waiver: TaskContext["waiver"] | null;
+  readonly context: readonly { readonly item: ContextItem; readonly data_class: DataClass; readonly seq: number }[];
+  readonly executing_actors: readonly string[];
+  readonly turns: number;
+  readonly pin_files: { readonly files: readonly string[]; readonly data_class: DataClass } | null;
+  readonly checkpoints: readonly (readonly [string, string])[];
+  readonly steers: readonly { readonly id: string; readonly seq: number; readonly intent: string; readonly timing: string }[];
+  readonly last_result_seq: number;
+  readonly closing: boolean;
+  readonly park: LastPark | null;
+  readonly spent: Spend;
+  readonly clock_running: boolean;
+  readonly rejections: readonly { readonly kind: string; readonly seq: number | null }[];
+  readonly stopped: string | null;
+  readonly anchoring_noted: boolean;
+};
+
+function snapshotOf(run: TaskRun): DerivedState {
+  return JSON.parse(
+    JSON.stringify({
+      task: run.task,
+      waiver: run.waiver ?? null,
+      context: run.context,
+      executing_actors: [...run.executingActors].sort(),
+      turns: run.turns,
+      pin_files: run.pinFiles,
+      checkpoints: [...run.checkpoints.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      steers: run.steers.map((pending) => ({ id: pending.steer.id, seq: pending.seq, intent: pending.steer.intent, timing: pending.steer.timing })),
+      last_result_seq: run.lastResultSeq,
+      closing: run.closing,
+      park: run.park,
+      spent: run.session.spent(),
+      clock_running: run.session.clockRunning,
+      rejections: run.session.rejections,
+      stopped: run.session.stopped,
+      anchoring_noted: run.session.anchoringNoted,
+    }),
+  ) as DerivedState;
+}
+
+/** The strings of a list a journal entry records; anything else is no string. */
+function asStrings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
 /**

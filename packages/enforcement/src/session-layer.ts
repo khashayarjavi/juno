@@ -687,6 +687,14 @@ export class SessionLayer {
     return () => this.#appendListeners.delete(listener);
   }
 
+  /**
+   * D-364: `observer` is given every entry written to this layer's journal, by the layer or by any boundary it made,
+   * with its payload, after the entry is durable. An observer that throws makes that write throw.
+   */
+  observeEntries(observer: (entry: TrajectoryEntry, payload: Uint8Array) => void): () => void {
+    return this.#journal.observe(observer);
+  }
+
   /** This journal's own record's id (D-202). */
   get journalRecord(): string {
     return this.#indexId;
@@ -1034,6 +1042,14 @@ export class SessionLayer {
     return session;
   }
 
+  /**
+   * D-365: a session for a fresh replay of a record, held by nobody: it is not registered, so opening it changes nothing
+   * the layer holds, and the replay writes nothing through it.
+   */
+  detachedSession(taskId: string, limits: SessionLimits, state: { readonly admittedAt: number; readonly spent: Spend; readonly now?: () => number }): GovernedSession {
+    return new GovernedSession(this, taskId, this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
+  }
+
   /** Reopens a session rebuilt from its journal (the own loop's resume); journals nothing. */
   restore(taskId: string, limits: SessionLimits, state: { readonly admittedAt: number; readonly spent: Spend; readonly now?: () => number }): GovernedSession {
     const session = new GovernedSession(this, taskId, this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
@@ -1160,13 +1176,22 @@ export class GovernedSession {
     this.#rejections = [...marks];
   }
 
-  /** Sets the spend recorded in the journal (the own loop's rebuild). */
+  /**
+   * Sets the spend a journal entry records, as of now (the own loop's replay, D-364): a running clock counts on from this
+   * moment, so the time the entry already holds is never counted twice.
+   */
   setSpent(spent: Spend): void {
     Object.assign(this.#spent, spent);
+    if (this.#runningSince !== null && this.limits.clock === "while_running") this.#runningSince = this.#now();
   }
 
   startClock(): void {
     if (this.#runningSince === null) this.#runningSince = this.#now();
+  }
+
+  /** Whether the session's wall clock is counting now. */
+  get clockRunning(): boolean {
+    return this.#runningSince !== null;
   }
 
   stopClock(): void {
@@ -1253,6 +1278,19 @@ export class GovernedSession {
    */
   reject<T>(mark: RejectionMark, park: (marks: readonly RejectionMark[]) => T): { readonly parked: false } | { readonly parked: true; readonly result: T } {
     this.#rejections.push(mark);
+    return this.atRejectionLimit(park);
+  }
+
+  /** D-364: one rejection the journal records, counted (the own loop's replay); the limit is checked by `atRejectionLimit`. */
+  noteRejection(mark: RejectionMark): void {
+    this.#rejections.push(mark);
+  }
+
+  /**
+   * At the limit, `park` is called with the marks counted and must journal the `rejection_limit` park through `park()`
+   * below; the layer refuses to go on if it did not. Under it: `parked: false`.
+   */
+  atRejectionLimit<T>(park: (marks: readonly RejectionMark[]) => T): { readonly parked: false } | { readonly parked: true; readonly result: T } {
     if (this.#rejections.length < this.limits.rejection_limit) return { parked: false };
     const before = this.#parks;
     const result = park([...this.#rejections]);

@@ -514,16 +514,16 @@ describe("D-342: the screen and the apply path agree, for random states, through
   }, 400_000);
 
   // proves D-341, D-344: the states D-340 and review round 9 named, each by name, through the real runner: an expired
-  // TTL, another task running, a journal that does not verify, an expired grant, a spent budget and a restarted runner
-  // each show "cannot be overridden" with the reason the apply path then refuses with
-  it("refuses, as its screen says, after the TTL, while another task runs, when the journal does not verify, after a grant expires, with the budget spent, and after a restart", async () => {
+  // TTL, another task running, a journal that does not verify, an expired grant and a spent budget each show "cannot be
+  // overridden" with the reason the apply path then refuses with. D-367 (from D-365): a restarted runner is no longer
+  // one of them; it acts as the runner that never stopped (the test below)
+  it("refuses, as its screen says, after the TTL, while another task runs, when the journal does not verify, after a grant expires, and with the budget spent", async () => {
     const named: readonly [Partial<State>, RegExp][] = [
       [{ ttl_expired: true }, /TTL has expired/],
       [{ other_running: true }, /one task at a time/],
       [{ tampered: true }, /does not verify/],
       [{ grant_expired: true }, /awaiting_grant before its next model turn/],
       [{ budget_spent: true }, /budget_exceeded before its next model turn/],
-      [{ restarted: true }, /has not loaded task/],
     ];
     for (const [change, why] of named) {
       const h = await harness();
@@ -538,6 +538,24 @@ describe("D-342: the screen and the apply path agree, for random states, through
         h.cleanup();
       }
     }
+  }, 60_000);
+
+  // proves D-365, D-367: a runner restarted between two steps acts on a parked task exactly as the runner that never
+  // stopped: its screen offers the same Override, the apply path applies it, and the waiver is used by the parked call
+  it("offers and applies after a restart exactly as without one", async () => {
+    const outcomes: { offered: boolean; applied: boolean; refusal: string | null; waiverUsed: boolean; reason: string | null }[] = [];
+    for (const restarted of [false, true]) {
+      const h = await harness();
+      try {
+        const result = await attempt(h, { ...CLEAR, restarted });
+        if (result === null) throw new Error("the task did not park");
+        outcomes.push({ offered: showsOverride(result.screen), applied: result.applied, refusal: result.refusal, waiverUsed: result.waiverUsed, reason: result.reason });
+      } finally {
+        h.cleanup();
+      }
+    }
+    expect(outcomes[0]).toMatchObject({ offered: true, applied: true, refusal: null, waiverUsed: true });
+    expect(outcomes[1]).toEqual(outcomes[0]);
   }, 60_000);
 });
 

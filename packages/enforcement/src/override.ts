@@ -70,7 +70,9 @@ export type RunnerFacts = {
 };
 
 export function runnerHolder(facts: RunnerFacts): OverrideHolder {
-  if (!facts.held) return { applies: false, why: `this runner has not loaded task ${JSON.stringify(facts.record)}: it holds in memory only the tasks it admitted or resumed since it started, and overrides only those`, remedy: "nothing on this screen: a task is loaded from the journal when it is resumed" };
+  // D-367: a runner holds every task the journal holds in its own loop (rebuilt from it when first asked), so this is a
+  // record that is no such task.
+  if (!facts.held) return { applies: false, why: `this runner holds no task ${JSON.stringify(facts.record)}: the journal holds no task of that id admitted in JUNO's own loop`, remedy: "nothing on this screen" };
   if (!facts.verifies) return { applies: false, why: "the task's journal does not verify, so it is never resumed (§3.4.5)", remedy: "nothing: the task is failed with journal_unverifiable" };
   if (facts.ttl_expired) return { applies: false, why: "the task's TTL has expired, so it is never overridden (§6.4)", remedy: "nothing: the task fails on its next resume (§6.4)" };
   if (!facts.parked_here) return { applies: false, why: `task ${facts.record} is not parked on entry ${String(facts.park_seq)}`, remedy: "nothing on this screen: present the park it is parked on now" };
