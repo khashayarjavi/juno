@@ -499,7 +499,7 @@ export class Runner {
       sensitivity: task.sensitivity_floor,
       integrity: admission.criterion === null ? "operator" : minIntegrity("operator", task.criterion_integrity),
     };
-    const session = this.#layer.admit(task.id, this.#limits(task, admission.rejection_limit), { dataClass: admissionClass, actor: RUNNER_ACTOR, now: () => this.#clock().getTime(), payload: {
+    const session = this.#layer.admit(task.id, this.#limits(task, admission.rejection_limit), { dataClass: admissionClass, actor: RUNNER_ACTOR, now: () => this.#clock().getTime(), admittedAt: now.getTime(), payload: {
       admitted_at: now.toISOString(),
       task,
       criterion: admission.criterion,
@@ -1745,6 +1745,10 @@ export class Runner {
     const admitted = AdmissionRecord.safeParse(payload);
     if (first.kind !== "note" || !admitted.success) throw new RunnerError(`task ${id}'s trajectory does not start with its admission`);
     const record = admitted.data;
+    const opened = session(record);
+    // D-370: the task's time limit runs from the admission time its journal records (§6.4), and from nothing else: a
+    // session timed otherwise is never held, whoever opened it (admission, a rebuild or a fresh replay).
+    if (opened.admittedAt !== Date.parse(record.admitted_at)) throw new RunnerError(`task ${id}'s session is timed from ${new Date(opened.admittedAt).toISOString()}, not from the admission time its journal records (${record.admitted_at})`);
     const admission: AdmittedTask = {
       task: record.task,
       constants: record.constants,
@@ -1761,7 +1765,7 @@ export class Runner {
       admission,
       provider: this.#providers.find((candidate) => candidate.profile.id === record.provider) ?? null,
       admissionClass: first.data_class,
-      session: session(record),
+      session: opened,
       context: [],
       executingActors: new Set([RUNNER_ACTOR, ENFORCEMENT_ACTOR]),
       turns: 0,
@@ -2020,6 +2024,10 @@ export type DerivedState = {
   readonly rejections: readonly { readonly kind: string; readonly seq: number | null }[];
   readonly stopped: string | null;
   readonly anchoring_noted: boolean;
+  /** When the session's time limit runs from (§6.4): the admission time the journal records (D-370). */
+  readonly admitted_at: number;
+  /** The limits the session enforces: budget, TTL, rejection limit, metered axes and clock (§3.1, §2.7.1, §6.4). */
+  readonly limits: unknown;
 };
 
 function snapshotOf(run: TaskRun): DerivedState {
@@ -2041,6 +2049,8 @@ function snapshotOf(run: TaskRun): DerivedState {
       rejections: run.session.rejections,
       stopped: run.session.stopped,
       anchoring_noted: run.session.anchoringNoted,
+      admitted_at: run.session.admittedAt,
+      limits: run.session.limits,
     }),
   ) as DerivedState;
 }

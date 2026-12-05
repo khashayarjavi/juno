@@ -18,23 +18,25 @@ import { CAT, type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, SHELL_R
  * the runner: capability calls that proceed, park or are rejected; turns the runner cannot read and turns the provider
  * fails; steers of each intent and timing arriving before the task starts, during a turn, and while it is parked; parks
  * of each reason; the budget running out on the same turn as a claim of done; the verifier deciding closure; Overrides;
- * the anchor destination lost while the task runs; and a restart before any step. A restart is a real one (D-369, from
+ * the anchor destination lost while the task runs; the clock reaching the end of the task's time limit, with a clock
+ * that moved during admission (D-370); and a restart before any step. A restart is a real one (D-369, from
  * round 6 of PR #79): the runner, the session layer, the grant store and the registry are dropped, and new ones are
  * opened on the same journal from disk. After every step, at every turn the provider is asked for, and at every call
  * the verifier or the model makes (so while the verifier decides closure too), the running task's state equals a fresh
  * replay of its journal in every field (checkpoints, pending steers, the park, budget, waivers, context, grants, floor,
- * rejections, clock, anchoring, a stop for good). And a run with a restart before step k ends exactly as the same run
- * without one: the same outcome of every step, the same state, and the same journal, entry for entry.
+ * rejections, clock, anchoring, a stop for good, the admission time the time limit runs from, the limits). And a run
+ * with a restart before step k ends exactly as the same run without one: the same outcome of every step, the same
+ * state, and the same journal, entry for entry.
  */
 
 const ID = "task-1";
 const INTENTS = ["amend_objective", "redirect", "add_constraint", "narrow_authority", "abort"] as const;
 type Intent = (typeof INTENTS)[number];
 type SteerSpec = { readonly intent: Intent; readonly timing: "default" | "checkpoint" | "next_turn"; readonly surface: "operator" | "secret" };
-const TURNS = ["done", "read", "outside", "reject", "garbage", "error", "costly_done", "costly_read", "slow", "literal_program", "secret_read"] as const;
+const TURNS = ["done", "read", "outside", "reject", "garbage", "error", "costly_done", "costly_read", "slow", "literal_program", "secret_read", "read_twice"] as const;
 type TurnKind = (typeof TURNS)[number];
 type TurnSpec = { readonly kind: TurnKind; readonly steer: SteerSpec | null };
-type Op = { readonly kind: "go" } | { readonly kind: "override" } | { readonly kind: "advance" } | { readonly kind: "outage" } | { readonly kind: "steer"; readonly steer: SteerSpec };
+type Op = { readonly kind: "go" } | { readonly kind: "override" } | { readonly kind: "advance" } | { readonly kind: "outage" } | { readonly kind: "ttl_edge" } | { readonly kind: "steer"; readonly steer: SteerSpec };
 type Plan = {
   /** A criterion the verifier checks (§3.4.4), or none. */
   readonly verified: boolean;
@@ -54,7 +56,7 @@ type Plan = {
 };
 
 /** What every run saw, so the property is shown not to hold vacuously. */
-const seen = { reasons: new Set<string>(), states: new Set<string>(), applied: new Set<string>(), overrunDone: 0, waivers: new Set<string>(), closing: 0, stopped: 0, midTurnChecks: 0, callChecks: 0, restarts: 0 };
+const seen = { reasons: new Set<string>(), states: new Set<string>(), applied: new Set<string>(), overrunDone: 0, waivers: new Set<string>(), closing: 0, stopped: 0, midTurnChecks: 0, callChecks: 0, restarts: 0, abandonedAfterCall: 0, ttlExpired: 0 };
 
 const NOTES = {
   cat: { value: CAT },
@@ -92,7 +94,10 @@ class PlanProvider implements Provider {
     // At every turn the provider is asked for, the running task equals a replay of its journal (D-365).
     this.#world.check(`turn ${String(this.#world.cursor)} (asked)`);
     seen.midTurnChecks += 1;
-    if (spec.steer !== null) {
+    if (spec.steer !== null && spec.kind === "read_twice") {
+      // A steer arriving while the step's first call is made (§7.2): the call in flight is made, the rest abandoned.
+      this.#world.armed = spec.steer;
+    } else if (spec.steer !== null) {
       // A steer arriving while the turn is taken (§7.2).
       this.#world.decisions.push({ during_turn: this.#world.cursor, steer: this.#world.steer(spec.steer) });
       this.#world.check(`turn ${String(this.#world.cursor)} (steered)`);
@@ -124,6 +129,8 @@ class PlanProvider implements Provider {
         return Promise.resolve(answer([call("shell.run", { program: CAT, argv: [{ slot: "notes" }], cwd: { slot: "project" } })]));
       case "secret_read":
         return Promise.resolve(answer([read("secretfile")]));
+      case "read_twice":
+        return Promise.resolve(answer([read("notes"), read("notes")]));
     }
   }
 }
@@ -132,6 +139,8 @@ type World = {
   readonly h: Harness;
   runner: Runner;
   cursor: number;
+  /** A steer to send while the next call is planned (§7.2: during a step, after its first call started). */
+  armed: SteerSpec | null;
   readonly decisions: unknown[];
   check(where: string): void;
   steer(spec: SteerSpec): unknown;
@@ -200,6 +209,7 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
       h,
       runner: undefined as unknown as Runner,
       cursor: 0,
+      armed: null,
       decisions: [],
       check(where: string): void {
         const live = this.runner.derivedState(ID);
@@ -235,12 +245,25 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
         if (!starting) {
           world.check("a call's planning");
           seen.callChecks += 1;
+          const armed = world.armed;
+          if (armed !== null) {
+            world.armed = null;
+            world.decisions.push({ during_call: world.cursor, steer: world.steer(armed) });
+            world.check("a call's planning (steered)");
+          }
         }
         return standInAdapter.plan(capabilityCall);
       },
     };
     /** Starts a runner, as the service does at start: a registry, a grant store and a runner, all new, on `layer`. */
     let starting = false;
+    // D-370: during admission the runner's clock moves on each reading (admission takes time on a real clock), so a
+    // session timed from any reading but the one its journal records shows in the TTL boundary step.
+    let ticking = false;
+    const clock = (): Date => {
+      if (ticking) h.now.value = new Date(h.now.value.getTime() + 250);
+      return h.now.value;
+    };
     const start = (): Runner => {
       const registry = new CapabilityRegistry();
       starting = true;
@@ -249,7 +272,7 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
       if (!registered.registered) throw new Error("shell.run did not register");
       const grants = new GrantStore(TEST_ANCHOR);
       grants.add(grant());
-      current = new Runner({ layer, registry, grants, providers: [provider], sources: [PROJECT_SOURCE, SECRET_SOURCE], clock: () => h.now.value, resolver: hostResolver(work) });
+      current = new Runner({ layer, registry, grants, providers: [provider], sources: [PROJECT_SOURCE, SECRET_SOURCE], clock, resolver: hostResolver(work) });
       return current;
     };
     /** A real restart (D-369): everything in memory is dropped, and the layer is opened again from the journal on disk. */
@@ -263,6 +286,7 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
       world.runner.task(ID);
     };
     world.runner = start();
+    ticking = true;
     const admitted = world.runner.admit(
       request({
         grants: ["grant-1"],
@@ -272,6 +296,7 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
         ...(plan.tight ? { budget: { tokens: 500, currency: 100, wall_clock_ms: 40 * 60 * 1000, turns: 8 } } : {}),
       }),
     );
+    ticking = false;
     if (!admitted.admitted) throw new Error(`not admitted: ${JSON.stringify(admitted.failures)}`);
     world.check("admission");
     for (const [index, op] of plan.ops.entries()) {
@@ -290,6 +315,8 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
       if (entry.kind === "park") seen.reasons.add(String(body["reason"]));
       if (entry.kind === "note" && body["type"] === "steer_applied") seen.applied.add(String(body["intent"]));
       if (entry.kind === "park" && body["reason"] === "budget_exceeded" && Array.isArray(body["not_acted_on"]) && body["not_acted_on"].length === 0) seen.overrunDone += 1;
+      if (entry.kind === "abandon" && Array.isArray(body["done"]) && body["done"].length > 0) seen.abandonedAfterCall += 1;
+      if (entry.kind === "note" && body["type"] === "state" && body["reason"] === "ttl_expired") seen.ttlExpired += 1;
     }
     return { decisions: normalized(world.decisions, h.dir), state: normalized(state, h.dir), journal: normalized(journalOf(h), h.dir) };
   } finally {
@@ -313,6 +340,18 @@ async function apply(world: World, op: Op, surfaces: Surfaces, consoleId: string
       case "advance":
         h.now.value = new Date(h.now.value.getTime() + 5 * 60 * 1000);
         return "advanced";
+      case "ttl_edge": {
+        // The clock reaches exactly the end of the task's time limit as its journal records it (§6.4, D-370), and the
+        // task is resumed or run: it fails ttl_expired, whatever runner holds it.
+        const first = readTrajectory(h.journal.root, ID)[0];
+        if (first === undefined) return "no task";
+        const admission = JSON.parse(new TextDecoder().decode((readPayload(h.journal.root, first.payload_ref) as { bytes: Uint8Array }).bytes)) as { admitted_at: string; task: { ttl: number } };
+        h.now.value = new Date(Date.parse(admission.admitted_at) + admission.task.ttl);
+        const state = runner.task(ID)?.state;
+        if (state === "admitted") return await runner.run(ID);
+        if (state === "parked") return await runner.resume(ID);
+        return `nothing to do: the task is ${String(state)}`;
+      }
       case "outage": {
         // The anchor destination is lost for one step (§3.4.1), after an anchoring interval has passed: a task that runs
         // now cannot have its head copied off the host, and fails anchor_unavailable, a stop for good (D-198, D-203).
@@ -354,6 +393,7 @@ const op: fc.Arbitrary<Op> = fc.oneof(
   { weight: 2, arbitrary: fc.constant({ kind: "override" as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: "advance" as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: "outage" as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: "ttl_edge" as const }) },
   { weight: 2, arbitrary: steerSpec.map((steer) => ({ kind: "steer" as const, steer })) },
 );
 const plan: fc.Arbitrary<Plan> = fc
@@ -397,6 +437,12 @@ const EXAMPLES: readonly Plan[] = [
   { verified: false, held: false, tight: false, confidential: false, turns: [T("literal_program"), T("done")], ops: [GO, OVERRIDE], restartAt: 1 },
   { verified: false, held: false, tight: false, confidential: true, turns: [T("secret_read"), T("secret_read"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 1 },
   { verified: false, held: false, tight: false, confidential: true, turns: [T("secret_read"), T("secret_read"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 2 },
+  // Round 7 of PR #79 (D-370): parked, then resumed exactly at the end of its time limit, restarted before or not.
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, { kind: "ttl_edge" }], restartAt: 1 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, { kind: "ttl_edge" }], restartAt: 2 },
+  // §7.2: a next_turn steer arrives while the step's first call is made: that call is made, the second abandoned.
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("read_twice", S("narrow_authority", "next_turn")), T("read"), T("done")], ops: [GO, GO], restartAt: 1 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("read_twice", S("add_constraint", "next_turn")), T("done")], ops: [GO], restartAt: 1 },
   // The verifier decides closure (its calls are compared while it does), with and without a restart before it.
   { verified: true, held: false, tight: false, confidential: false, turns: [T("read"), T("done")], ops: [GO, GO], restartAt: 0 },
 ];
@@ -433,5 +479,7 @@ describe("D-365: the running task equals a replay of its journal, and a restart 
     expect([...seen.waivers].sort(), "waivers held and compared").toEqual(["scope_violation", "sensitivity_ceiling"]);
     expect(seen.closing, "closing compared while the verifier decides").toBeGreaterThan(0);
     expect(seen.stopped, "a stop for good, compared").toBeGreaterThan(0);
+    expect(seen.abandonedAfterCall, "a step abandoned after one of its calls was made").toBeGreaterThan(0);
+    expect(seen.states.has("failed") && seen.ttlExpired > 0, "a task failed ttl_expired at its time limit").toBe(true);
   }, 600_000);
 });

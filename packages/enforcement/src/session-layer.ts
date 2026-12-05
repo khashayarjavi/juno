@@ -1032,11 +1032,13 @@ export class SessionLayer {
   }
 
   /** Admits a session: journals its admission and opens it. An id is admitted once, across restarts too (D-201). */
-  admit(taskId: string, limits: SessionLimits, admission: { readonly dataClass: DataClass; readonly payload: Record<string, unknown>; readonly actor: string; readonly now?: () => number }): GovernedSession {
+  admit(taskId: string, limits: SessionLimits, admission: { readonly dataClass: DataClass; readonly payload: Record<string, unknown>; readonly actor: string; readonly now?: () => number; readonly admittedAt?: number }): GovernedSession {
     if (this.#sessions.has(taskId)) throw new SessionLayerError(`session ${taskId} is already open`);
     if (this.admitted(taskId)) throw new SessionLayerError(`the journal already holds an admission of ${taskId}; an id is admitted once (D-201)`);
     const now = admission.now ?? (() => this.now());
-    const session = new GovernedSession(this, taskId, this.mode, limits, now(), { ...NO_SPEND }, now);
+    // D-370: a mode that records its admission time passes that very time, so the session's limits run from the time the
+    // journal records, as they do for a session rebuilt from it.
+    const session = new GovernedSession(this, taskId, this.mode, limits, admission.admittedAt ?? now(), { ...NO_SPEND }, now);
     this.append(taskId, "note", admission.dataClass, { type: "admission", outcome: "admitted", ...admission.payload }, { actor: admission.actor });
     this.#sessions.set(taskId, session);
     return session;

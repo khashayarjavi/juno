@@ -4856,3 +4856,32 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Proof the test catches it.** Putting the old `restore` back, with `#reduce` counting only `stopped` notes, fails the test on the reviewer's scenario: `stopped: null` against `"anchor_unavailable"`.
   - **`make verify` on 911b7f3 was RED** on the new test's coverage check alone: no plan had reached the budget running out on a claim of done, because a costly turn (400 tokens) did not overrun the tight budget (500) by itself. A costly turn is now 600 tokens, and D-363's case has a fixed example that reaches it every run.
 - Reason: D-364, D-365, D-366 (operator rulings); §3.4.1, §3.4.5; D-203, D-264, D-266.
+
+## D-370 — Review round 7 of PR #79: the running task's time limit ran from a second clock reading; now only from the admission time its journal records (autopilot rulings, under D-364 and D-366)
+- Date: 2026-12-05
+- Status: autopilot rulings (fixed under D-364, as D-366 directs)
+- Applies to: `packages/enforcement/src/session-layer.ts` (`admit`), `packages/runner/src/runner.ts` (`admit`, `#initialRun`, `DerivedState`), `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`
+- **Round 7** (fresh reviewer, the P2 prompt verbatim; head 428f16d): **DO NOT MERGE.**
+  - Checks 2, 3, 4 and 6 PASS. Checks 1 and 5 FAIL, on one root.
+- **The finding (verified, reproduced by the reviewer; I had found it too, after round 7 began, and held the fix back so the reviewed head stayed fixed):**
+  - **Two clock readings.** `SessionLayer.admit` opened the running task's session with a second clock reading, taken after admission's checks. The admission entry records `admitted_at` from the first. A rebuild and a fresh replay time the task from the recorded one.
+  - **Effect.** On a real clock, the running task's time limit (§6.4) ended milliseconds later than its journal says. A task resumed exactly at the recorded end ran on in the runner that never stopped, and failed `ttl_expired` after a restart. This errs in the permissive direction.
+  - **Why the test missed it.** The D-365 test did not compare the admission time, and its clock never moved during admission.
+  - **Minor:** no generated step had more than one call, so a steer abandoning a step after one of its calls was made was never generated.
+- **Class:** D-364's own, at a site D-364 and D-369 did not cover (D-268 fixed the same for hook and gateway sessions). Fixed under ruling 1.
+- **Fixed:**
+  - **One clock reading.** `SessionLayer.admit` takes the admission time the mode records (`admittedAt`), and the runner passes the very reading its admission entry records.
+  - **A guard at the one start of every replay.** `#initialRun` refuses any session not timed from the journal's `admitted_at`, whoever opened it (admission, a rebuild, a fresh replay). No held task can be timed otherwise.
+  - **The compared state** (`DerivedState`) now includes the session's admission time and its limits.
+  - **Structural test:** admission reads the clock once and passes that reading both to the journal and to the session. `#initialRun` holds the guard, and the rebuild and the fresh replay open their sessions from the journal's time.
+  - **Differential test:**
+    - The runner's clock now moves on each reading during admission.
+    - A `ttl_edge` step sets the clock to exactly the recorded end of the time limit and resumes or runs the task, with fixed examples restarted before it and after it.
+    - A two-call turn whose steer arrives while the first call is planned: that call is made, the rest of the step abandoned (§7.2).
+    - It asserts that a step was abandoned after a call was made, and that a task failed `ttl_expired`.
+  - **Proof the test catches it.** Taking back `admittedAt` and the guard fails the test on its first example: an admission time 250 ms later live than in the journal.
+- **Verify records:**
+  - The local `make verify` started on 428f16d was stopped: the round-7 fix was applied to the same working tree while it ran, so its result would not have belonged to one commit.
+  - CI on 428f16d stays that head's record.
+  - `make verify` runs again on the commit that carries this fix.
+- Reason: D-364, D-365, D-366 (operator rulings); §6.4; D-268.

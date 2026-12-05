@@ -113,4 +113,17 @@ describe("D-364: the running task's state changes only by the replay of a journa
     expect(reduce).toContain("sessionEnd(entry, payload)");
     expect(runner.match(/restoreStop\(/g) ?? []).toHaveLength(1);
   });
+
+  // proves D-370 (round 7 of PR #79): a held task's time limit runs from the admission time its journal records, and from
+  // nothing else: admission opens the session at the very time it journals, and the one start of every replay refuses a
+  // session timed otherwise, whoever opened it
+  it("times every held task from the admission time its journal records", () => {
+    const admit = member("admit(input: unknown,").text;
+    expect(admit).toContain("const now = this.#clock();");
+    expect(admit).toContain("admitted_at: now.toISOString(),");
+    expect(admit).toContain("admittedAt: now.getTime(),");
+    expect(member("#initialRun(").text).toMatch(/if \(opened\.admittedAt !== Date\.parse\(record\.admitted_at\)\) throw new RunnerError\(/);
+    // The rebuild and the fresh replay open theirs from the journal's admission time too.
+    for (const head of ["#load(", "replayState("]) expect(member(head).text, head).toContain("admittedAt: Date.parse(record.admitted_at)");
+  });
 });

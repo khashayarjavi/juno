@@ -43,7 +43,11 @@
 - **Review round 6** (911b7f3): DO NOT MERGE. After a real restart (everything reopened from disk), a task that had failed because its journal could not be copied off the machine was rebuilt as "stopped for good", while a fresh replay of its journal said it was not. The shared session layer still judged that by its own rule when it reopened a session. Nothing behaved differently (the task had already ended failed), but the running task and the replay must agree in every field. My test missed it because its "restart" kept the session layer.
   - **Fixed (D-369), under ruling 1:** reopening a session now derives nothing; the one replay derives everything, judging a stop by the layer's own rule.
   - The test now restarts for real, from disk, and adds an anchor outage, two more park reasons, and checks while the verifier decides. Putting the old behaviour back fails it.
-- **In progress:** `make verify`, then review round 7 (of 8).
+- **Review round 7** (428f16d): DO NOT MERGE. The running task's time limit was timed from a second clock reading taken a few milliseconds after the admission time its journal records. So a task resumed exactly at the end of its time limit ran on without a restart and failed after one. Fixed (D-370):
+  - the task is timed only from the recorded time, and a task timed otherwise is never held;
+  - the test now compares the admission time and the limits, moves the clock during admission, and resumes exactly at the end of the time limit;
+  - putting the old behaviour back fails it.
+- **In progress:** `make verify`, then review round 8, the last allowed (D-366). If round 8 ends DO NOT MERGE: STOP, with the finding in one plain paragraph.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
