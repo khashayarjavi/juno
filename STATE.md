@@ -6,7 +6,9 @@
 ### This increment
 - **What it fixes:** a task stopped for good (its journal head could not be copied off the machine, §3.4.1, D-203) could still be resumed, offered and accepted an Override, and take model turns and calls. It is now stopped everywhere through one check.
 - **Built (D-376):** one check, read by the runner's screen (so no Override is offered or accepted), resume (the task fails, with no model turn), the start, every model turn and every call (the verifier's too). Tested on each path, through the layer's real stop (another task's anchor not read back), across a restart, and in D-342's differential test. A structural test keeps every path on the one check.
-- **In progress:** `make verify`, the PR, review round 1.
+- PR [khashayarjavi/juno#80](https://github.com/khashayarjavi/juno/pull/80) opened (draft).
+- **Review round 1** (066ebd8): DO NOT MERGE. The turn loop's stop check had no behaviour test (a stop arriving while a call ran could let one more model turn through), and it ran after the turn was charged, so the journal would count a turn never taken. Fixed (D-377): the check runs at the top of every turn and before the charge, proven by behaviour tests; resume checks the stop before the TTL, as the screen does; acceptance is refused for a stopped task; the restart test reopens the journal from disk.
+- **In progress:** `make verify`, review round 2.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

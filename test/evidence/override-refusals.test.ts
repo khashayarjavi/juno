@@ -103,7 +103,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   // proves D-203, D-372: a stop for good is read in one place (`#stoppedForGood`), and every path reads it: the runner's
   // screen (and so every Override, through the one decision), resume, the start, every model turn (just before the
   // provider is asked) and every call (just before the boundary judges it, and before it is made), the verifier's included
-  it("reads a stop for good in one place, which the screen, resume, the start, every turn and every call read", () => {
+  it("reads a stop for good in one place, which the screen, resume, the start, every turn, every call and acceptance read", () => {
     const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
     const body = (head: string): string => {
       const start = runner.indexOf(`\n  ${head}`);
@@ -119,7 +119,11 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(body("async #start(")).toContain("const stopped = this.#stoppedForGood(run);");
     // Every model turn: the provider is asked in one place, right after the check.
     expect(runner.match(/provider\.complete\(/g) ?? []).toHaveLength(1);
-    expect(runner).toMatch(/this\.#requireNotStopped\(run\);\n\s+try \{\n\s+raw = await provider\.complete\(request\);/);
+    expect(runner).toMatch(/this\.#requireNotStopped\(run\);\n\s+run\.session\.charge\(\{ turns: 1 \}\);\n\s+run\.turns \+= 1;\n\s+const started = this\.#clock\(\)\.getTime\(\);\n\s+let raw: unknown;\n\s+try \{\n\s+raw = await provider\.complete\(request\);/);
+    // And at the top of every turn, before any park the turn could make.
+    expect(body("async #loop(")).toMatch(/for \(;;\) \{\n(\s+\/\/.*\n)*\s+this\.#requireNotStopped\(run\);/);
+    // Acceptance, the operator's closure, reads it too.
+    expect(body("async accept(")).toContain("const stopped = this.#stoppedForGood(run);");
     // Every call: judged only in #authorize, right after the check; made only in #perform, which checks first.
     expect(runner.match(/this\.#boundary\.authorize\(/g) ?? []).toHaveLength(1);
     expect(runner).toMatch(/this\.#requireNotStopped\(run\);\n\s+const verdict = this\.#boundary\.authorize\(context, proposal\);/);

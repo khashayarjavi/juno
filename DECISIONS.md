@@ -4666,3 +4666,26 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Making the screen blind to the stop, with the call check removed, fails four of the path tests.
 - **Not in this increment:** a stop for good reaches only the sessions the layer holds in memory. That is D-373's work on PR #79.
 - Reason: D-203, D-213, D-372; §3.4.1, §8.3.
+
+## D-377 — Review round 1 of PR #80: the turn loop's stop check is proven by behaviour and runs before the turn is charged; one order everywhere; acceptance refused (autopilot rulings)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts`, `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`, `packages/runner/test/override-differential.property.test.ts`
+- **Round 1** (fresh reviewer, the P2 prompt verbatim; head 066ebd8): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL.
+  - **F1.** The turn loop's own check had no behaviour test. With it deleted, a stop arriving while a call's effect ran let the task take another model turn and end `complete_unverified`; only the structural test noticed.
+  - **F2.** The check ran after the turn was charged. A task stopped there journalled one more model turn than it took.
+- **Fixed:**
+  - **Before the charge.** The check before a model turn now runs before the turn is charged, so a turn never taken is never counted.
+  - **At the top of every turn.** The check also runs first in every turn, before any budget or routing park the turn could make, so a task stopped for good fails rather than parking.
+  - **Behaviour tests:**
+    - a stop arriving during a call's effect: the call in flight finishes, no further model turn is taken, the task fails `anchor_unavailable`, and the spend it records counts exactly the turns taken;
+    - a stop with the budget spent: the task fails and never parks.
+
+    Removing both turn checks fails both.
+- **The reviewer's notes, taken (restrictive):**
+  - **One order everywhere.** Resume now checks the stop before the TTL, as the screen's shared decision does.
+  - **`accept` is refused for a task stopped for good.** No closure, the operator's included, is written for a task whose history is not known to be off the machine (§3.4.1, D-203). It is tested.
+  - **A real restart.** The restart test now drops the runner and the session layer and opens the layer again from the journal on disk, so the stop is found by replaying the journal.
+  - **The structural test** also pins the check before the charge, the check at the top of the turn loop, and acceptance.
+  - **D-344's named-state test title** names the stop for good.
+- Reason: D-203, D-372; §3.1, §3.4.1.

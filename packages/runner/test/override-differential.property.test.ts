@@ -485,7 +485,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
   // proves D-341, D-344: the states D-340 and review round 9 named, each by name, through the real runner: an expired
   // TTL, another task running, a journal that does not verify, an expired grant, a stop for good (D-372), a spent budget
   // and a restarted runner each show "cannot be overridden" with the reason the apply path then refuses with
-  it("refuses, as its screen says, after the TTL, while another task runs, when the journal does not verify, after a grant expires, with the budget spent, and after a restart", async () => {
+  it("refuses, as its screen says, after the TTL, while another task runs, when the journal does not verify, after a grant expires, when stopped for good, with the budget spent, and after a restart", async () => {
     const named: readonly [Partial<State>, RegExp][] = [
       [{ ttl_expired: true }, /TTL has expired/],
       [{ other_running: true }, /one task at a time/],

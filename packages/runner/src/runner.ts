@@ -59,7 +59,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, stoppedForGoodWhy, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -680,11 +680,12 @@ export class Runner {
       run = loaded.run;
     } else run = held;
     if (run.task.state !== "parked") throw new RunnerError(`task ${id} is ${run.task.state}; only a parked task resumes`);
-    // TTL first (§6.4): an expired task fails whatever it is parked on, a non-overridable park included.
-    if (this.#ttlExpired(run)) return this.#fail(run, "ttl_expired");
     // D-203, D-372: a task stopped for good is never resumed: it fails, with its stop's reason, before anything runs.
+    // Checked first, in the order the screen's shared decision applies (D-341).
     const stopped = this.#stoppedForGood(run);
     if (stopped !== null) return this.#fail(run, stopped);
+    // TTL next (§6.4): an expired task fails whatever it is parked on, a non-overridable park included.
+    if (this.#ttlExpired(run)) return this.#fail(run, "ttl_expired");
     const park = this.#lastPark(run);
     // §8.2: only a scope violation is cleared by a grant; any other park recorded not overridable is never resumed (§8.3).
     const grantRemedy = park !== null && park.reason === "scope_violation" && park.remedy === "grant";
@@ -885,6 +886,10 @@ export class Runner {
     if (run === undefined) throw new RunnerError(`task ${id} was not admitted by this runner`);
     if (run.task.state !== "complete_unverified") throw new RunnerError(`task ${id} is ${run.task.state}; only a complete_unverified task can be accepted`);
     if (principal !== run.task.principal) throw new RunnerError(`only the task's principal ${run.task.principal} can accept it`);
+    // D-372 (restrictive): a task stopped for good is closed by nothing, the operator's acceptance included: its history
+    // is not known to be off the machine (§3.4.1, D-203).
+    const stopped = this.#stoppedForGood(run);
+    if (stopped !== null) throw new RunnerError(`task ${id} cannot be accepted: ${stoppedForGoodWhy(stopped)}`);
     this.#writeClosure(run, "accepted", "inconclusive", principal);
     this.#setState(run, "accepted", "operator_accepted");
     return this.#anchoredOutcome(id, this.#outcome(run, "operator_accepted"));
@@ -925,6 +930,8 @@ export class Runner {
 
   async #loop(run: TaskRun): Promise<RunOutcome> {
     for (;;) {
+      // D-372: a stop for good first, as the screen and resume order it, before any park this turn could make.
+      this.#requireNotStopped(run);
       if (this.#ttlExpired(run)) return this.#fail(run, "ttl_expired");
       // §3.4.1 (D-122): at most one interval passes between anchors; a running task whose head cannot be anchored stops.
       if (this.#anchorDue(run.task.id) && !(await this.#anchorRecords(run.task.id))) return this.#fail(run, "anchor_unavailable");
@@ -937,12 +944,13 @@ export class Runner {
 
       const request = this.#assemble(run, provider);
       const turnClass = join([{ sensitivity: run.task.sensitivity_floor, integrity: "derived" }, ...run.context.map((entry) => entry.data_class)]);
+      // D-372: no model turn for a task stopped for good; checked again after the anchoring's wait, and before the turn
+      // is charged, so a turn never taken is never counted.
+      this.#requireNotStopped(run);
       run.session.charge({ turns: 1 });
       run.turns += 1;
       const started = this.#clock().getTime();
       let raw: unknown;
-      // D-372: no model turn for a task stopped for good.
-      this.#requireNotStopped(run);
       try {
         raw = await provider.complete(request);
       } catch (error: unknown) {
