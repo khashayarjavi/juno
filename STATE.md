@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. STOPPED after round 5 (D-381); **rounds 6 to 8 authorised (D-384)**. Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
+**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. STOPPED after round 5 (D-381); rounds 6 to 8 authorised (D-384); **STOPPED after round 8 (D-388)**. Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
 
 ### This increment
 - **What it fixes:** a task stopped for good (its journal head could not be copied off the machine, §3.4.1, D-203) could still be resumed, offered and accepted an Override, and take model turns and calls. It is now stopped everywhere through one check.
@@ -34,7 +34,14 @@
   - **A refused kill.** When the runtime refused to kill a sealed container, JUNO could wait without limit and then call it killed. The wait is now bounded, and a refused kill is never called a kill.
   - **Hook and gateway sessions** that can never run again are shown with the remedy true of them (every later call denied).
   - The real-runtime test ran 60 more times in a row, all green.
-- **In progress:** `make verify`, review round 8 (the last authorised, D-384).
+- `make verify` on e0a26b7: GREEN (unit 1783 in 91 files; containers 160 in 23 files). CI green there on all three jobs (run 47575574253).
+- **Review round 8** (e0a26b7, the last authorised): DO NOT MERGE. **STOP (D-388).**
+- **STOPPED — the finding, in plain words:** if the runner crashes while a task is running, the task can only ever be failed ("interrupted") when it is next touched. But its old park's screen, on the runner's screen after the restart and on the console's, still shows that park's own remedy ("issue or widen a grant, then resume"), and the decision queue keeps that park listed. An operator who follows it signs a wider grant for nothing, and the resume then fails the task. Nothing unsafe runs, but it is the same harm as round 5, by a new route. A smaller one: once a finished task's time limit passes, its screens say it "fails on its next resume", though it has already ended.
+- **The fix, ready to build if you authorise more rounds:**
+  - the reasons a task can never run again are taken from what the runner actually does next with it (broken journal, stop for good, time limit, interrupted run), read from the journal by the runner's own rule;
+  - a task that has ended is said so first, whatever else is also true;
+  - a structural test checks that every reason the runner fails a task with on resume is in the one predicate, and the differential test adds interrupted and ended-past-TTL tasks.
+- **What you need to decide:** authorise further review rounds on PR #80, or rule otherwise. PR #80 stays a draft. PR #79 (Increment 4) waits for it: the layer half of D-373 is committed on its branch, and the rest is not built.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

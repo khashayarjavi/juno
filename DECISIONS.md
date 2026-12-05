@@ -4874,3 +4874,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Found in my own audit before round 8, and fixed.** The console shows hook and gateway sessions too, and no one resumes those, so "the task fails on its next resume" is not true of them. For such a session the predicate gives the remedy that is true: `SESSION_NEVER_RUNS_AGAIN_REMEDY`, "none: every later call of this session is denied; start a new session".
   - **Tests (a real hook session on the console's screen):** stopped for good, and past its TTL, each said first with that remedy; a session that can still run keeps its own refusal (D-306).
 - Reason: D-382, D-383 (operator rulings); D-377, D-381, D-385, D-386; CLAUDE.md §7 step 3.
+
+## D-388 — STOP: review round 8 of PR #80, the last authorised (D-384), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-05
+- Status: STOP; awaiting the operator
+- Applies to: PR #80 (increment 2-stop-fix), head e0a26b7: `make verify: GREEN` (1783 unit tests in 91 files, 160 container tests in 23 files); CI green on all three jobs (run 47575574253)
+- **Round 8** (fresh reviewer, the P2 prompt verbatim): checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL.
+- **F1 (reproduced). A task interrupted by a crash keeps its park's false remedy.**
+  - **The scenario.** A task parks on an untrusted scope violation, is resumed, and the runner crashes while it runs, so its journal shows it running. After a restart, the runner's screen (for a task it does not hold) and the console's screen both show that park's own refusal, with the remedy "issue or widen a grant covering it, then resume".
+  - **What follows.** The decision queue keeps that park listed. An operator who signs the grant and resumes sees the task fail `runner_interrupted`, with no model turn. Nothing unsafe runs, but D-381's harm returns by a new route.
+  - **The cause.** The predicate does not know "interrupted" (a task the runner will only fail on its next resume), and the journal-derived facts read the state `running` as "can run".
+- **F2 (reproduced, lower). Ended tasks are told the wrong remedy once their TTL passes.**
+  - **The cause.** The predicate checks a stop and the TTL before the ended state. Every ended task eventually passes its TTL, and is then told "the task fails on its next resume", while resume refuses it as not parked. The remedy is still "none", but the text is untrue.
+  - **The differential test asserts it**, for ended tasks whose TTL has passed.
+- **Class:** D-381's (a screen showing a remedy that is not true of the task), by new mechanisms. The predicate's reasons and their order are not derived from what the runner actually does next with the task.
+- **Why STOP:** D-384 authorised review rounds 6 to 8 on PR #80, and said to STOP if round 8 ends DO NOT MERGE. PR #80 stays a draft. PR #79 waits for it.
+- **Proposed fix (not built), as a class:**
+  - **Derive the predicate's reasons from the runner's own transitions.** Every reason the runner fails a task with when it next touches it (a broken journal, a stop for good, its TTL, an interrupted run) is a `fails` reason, read from the journal by the same rule the runner rebuilds with. An ended state comes first, because what an ended task's screen must say is that it has ended, whatever else is also true.
+  - **A structural test** asserts that every reason the runner fails a task with on resume or rebuild appears in the predicate.
+  - **D-342's differential test** adds an interrupted task, and ended tasks past their TTL, each with the remedy true of it.
