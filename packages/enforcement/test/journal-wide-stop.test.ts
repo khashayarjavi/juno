@@ -1,0 +1,99 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type TrajectoryEntry } from "../../contracts/src/index.js";
+import { type Anchor, AnchorReadBackError, readPayload, readTrajectory } from "../../journal/src/index.js";
+import { LAYER_ACTOR, type SessionLayer, type SessionLimits, journalWideOf, journalWideStop, ownRecordEntry, recoveredRecord } from "../src/index.js";
+import { MemoryAnchorSink, testAnchoring } from "./anchoring.js";
+import { openTestLayer } from "./layer.js";
+
+/**
+ * Operator ruling D-373 (from D-371): a stop for good of every session reaches every session the journal holds, in
+ * memory or not. It is journalled first in the journal's own record (a journal-wide entry), then in each session's own
+ * record, in the order of their ids; and a session's stop is its own, or the first journal-wide one made after it was
+ * named, by the one rule a start, `juno journal report` and the own loop's replay share.
+ */
+
+const LIMITS: SessionLimits = { rejection_limit: 3, ttl: 3_600_000, budget: { tokens: 1, currency: 1, wall_clock_ms: 3_600_000, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" };
+const CLASS = { sensitivity: "internal" as const, integrity: "operator" as const };
+
+/** A destination whose read-back can be made to fail (D-213). */
+class ReadBackSink extends MemoryAnchorSink {
+  failing = false;
+  override append(anchor: Anchor): Promise<void> {
+    if (this.failing) return Promise.reject(new AnchorReadBackError("the anchor could not be read back from the pinned repository"));
+    return super.append(anchor);
+  }
+}
+
+let dir: string;
+let sink: ReadBackSink;
+const anchoring = (): ReturnType<typeof testAnchoring> => testAnchoring({ sink });
+let key: ReturnType<typeof testAnchoring>["journalKey"];
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "juno-journal-wide-"));
+  sink = new ReadBackSink();
+  key = testAnchoring().journalKey;
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const open = (): Promise<SessionLayer> => openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], anchoring: { ...anchoring(), journalKey: key } });
+const admit = (layer: SessionLayer, id: string): void => {
+  layer.admit(id, LIMITS, { dataClass: CLASS, actor: "test", payload: { admitted_at: new Date().toISOString(), task: { grants: ["g"] } } });
+};
+const payloads = (layer: SessionLayer, id: string): Record<string, unknown>[] =>
+  readTrajectory(layer.root, id).map((entry) => {
+    const blob = readPayload(layer.root, entry.payload_ref);
+    if (blob.status !== "present") throw new Error(`payload ${blob.status}`);
+    return JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>;
+  });
+
+describe("D-373: a stop for good of every session reaches every session the journal holds", () => {
+  // proves D-203, D-213, D-373: after a restart, with one session reopened and one not, a read-back failure stops both:
+  // the journal's own record holds the journal-wide stop, and each session's record its own stop, in memory or not; a
+  // session reopened later is stopped
+  it("stops sessions in memory and not, and journals the stop journal-wide first", async () => {
+    const first = await open();
+    admit(first, "session-a");
+    admit(first, "session-b");
+    expect(await first.close()).toEqual([]);
+    const second = await open();
+    // Only session-a is reopened; session-b is held by nobody.
+    expect(second.resume("session-a", LIMITS)).not.toBeNull();
+    expect(second.session("session-b")).toBeUndefined();
+    admit(second, "session-c");
+    sink.failing = true;
+    expect((await second.anchorPending()).length).toBeGreaterThan(0);
+    sink.failing = false;
+    const own = payloads(second, second.journalRecord).filter((payload) => payload["type"] === "journal_stopped");
+    expect(own).toEqual([{ type: "journal_stopped", reason: "anchor_unavailable" }]);
+    for (const id of ["session-a", "session-b", "session-c"]) {
+      expect(payloads(second, id).filter((payload) => payload["type"] === "stopped"), id).toEqual([{ type: "stopped", reason: "anchor_unavailable" }]);
+    }
+    // The one held by nobody is stopped when it is reopened, in this run and the next.
+    expect(second.resume("session-b", LIMITS)?.session.stopped).toBe("anchor_unavailable");
+    await second.close();
+    const third = await open();
+    for (const id of ["session-a", "session-b", "session-c"]) expect(third.resume(id, LIMITS)?.session.stopped, id).toBe("anchor_unavailable");
+    await third.close();
+  });
+
+  // proves D-373: a journal-wide stop reaches a record named before it and none named after it, by the one reading of
+  // the journal's own record; a record whose own stop was never written (a stop cut short) is stopped all the same
+  it("applies a journal-wide stop to the records named before it, even with no stop in their own record", () => {
+    const note = (seq: number, payload: Record<string, unknown>): { entry: TrajectoryEntry; payload: unknown } => ({ entry: { seq, kind: "note", actor: LAYER_ACTOR } as TrajectoryEntry, payload });
+    const own = [note(0, { type: "record", task: "session-a" }), note(1, { type: "journal_stopped", reason: "anchor_unavailable" }), note(2, { type: "record", task: "session-b" })];
+    expect(own.map(({ entry, payload }) => ownRecordEntry(entry, payload)?.kind)).toEqual(["record", "journal_stop", "record"]);
+    const wide = journalWideOf(own);
+    expect(journalWideStop(wide, "session-a")).toBe("anchor_unavailable");
+    expect(journalWideStop(wide, "session-b")).toBeNull();
+    expect(journalWideStop(wide, "never-named")).toBeNull();
+    // A record with no stop of its own takes the journal-wide one, as a start and the report rebuild it.
+    expect(recoveredRecord("session-a", [], wide).replay.stop).toBe("anchor_unavailable");
+    expect(recoveredRecord("session-b", [], wide).replay.stop).toBeNull();
+  });
+});
