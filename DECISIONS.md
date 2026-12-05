@@ -4618,3 +4618,26 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Building it also found and fixed a fault: the runner's screen read the journal of a record that does not verify while composing its facts. Now nothing more of such a record is read, and the screen says only that it does not verify.
 - **Test fix:** fast-check counts the fixed examples within `numRuns`, and their number had grown past 60, so the later ones were not running. `numRuns` is now the number of examples plus 60, so every example runs, then 60 random states.
 - Reason: §3.4.4, §6.3, §8.2, §11.2; D-344, D-347, D-348, D-349, D-351, D-354.
+
+## D-372 — Main's stop-for-good gap is fixed first, as its own increment, "2-stop-fix" (operator ruling on D-371, 1)
+- Date: 2026-12-05
+- Status: operator ruling
+- Note: D-357 to D-371 are recorded on PR #79's branch (`claude/busy-edison-uuvxw8`), not yet on main; they reach main when PR #79 merges.
+- **Ruling (verbatim):** "First, separately: fix main's gap as its own small increment, "2-stop-fix", branched from main, on a second branch as for PR #69 (permission given). D-203's stop for good is enforced through one check that resume, Override, the turn loop and every screen read: a task stopped for good is never resumed, never offered or accepted an Override, and never takes a model turn or a call. Test each path, and that the screen shows it cannot be overridden (the differential test of D-342 includes it). Up to 5 review rounds; merge through the gate first. Then rebase PR #79 onto the new main."
+- **The second branch:** `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669 (named as D-292's second branch was).
+- **Autopilot ruling (restrictive), on "rebase":** CLAUDE.md §4 and §7 forbid force-pushing. Rebasing PR #79's pushed branch would need a force-push. So PR #79 is brought onto the new main by merging main into its branch: the same content as a rebase, with no history rewritten.
+
+## D-373 — On PR #79, a task's state is the replay of its own entries plus every journal-wide entry that applies to it (operator ruling on D-371, 2)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Then on PR #79, close the class: a task's state is the replay of its own entries plus every journal-wide entry that applies to it (a stop for good, and any other entry that is not addressed to one task). A stop for good therefore reaches every task the journal holds, in memory or not. The structural test of D-364 also checks that no runner code reads a journal-wide fact outside the replay."
+
+## D-374 — D-365's differential test extended: several tasks, restarts touching none, some or all, journal-wide entries at any point; one clock reading for a spend snapshot (operator ruling on D-371, 3)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Extend D-365's differential test: several tasks; restarts that touch none, some or all of them; a journal-wide entry arriving at any point. A run restarted at step k still ends exactly as the same run without a restart. Take the spend snapshot from one clock reading."
+
+## D-375 — Review rounds 9 to 11 on PR #79 (operator ruling on D-371, 4)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 9 to 11 on PR #79 are authorised. A live-versus-restart finding is fixed under ruling 2. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 5 onward. If round 11 ends DO NOT MERGE, STOP with the finding in one plain paragraph."

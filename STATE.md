@@ -1,8 +1,13 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Review rounds 15 to 17 authorised (D-355), the last for this increment.
+**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
 
+### This increment
+- **What it fixes:** a task stopped for good (its journal head could not be copied off the machine, §3.4.1, D-203) could still be resumed, offered and accepted an Override, and take model turns and calls. It is now stopped everywhere through one check.
+- **In progress:** building.
+
+## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress
 - Started. Builds (plan §3, Increment 3): the presentation of a park (§11.1, §11.2); Override (§8.1, §8.2), never for a non-overridable park (§8.3) or an informational hook or gateway park (D-306), and of admission checks only §5.3's (D-283); §8.4's response (D-282); decisions only from the console (D-277).
 - **Design (to build, in this order; each step committed and pushed):**
