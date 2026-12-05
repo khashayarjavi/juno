@@ -100,6 +100,67 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     for (const [helper] of helpers) expect(blocked, helper).toContain(`this.${helper}(`);
   });
 
+  // proves D-203, D-372: a stop for good is read in one place (`#stoppedForGood`), and every path reads it: the runner's
+  // screen (and so every Override, through the one decision), resume, the start, every model turn (just before the
+  // provider is asked) and every call (just before the boundary judges it, and before it is made), the verifier's included
+  it("reads a stop for good in one place, which the screen, resume, the start, every turn, every call and acceptance read", () => {
+    const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
+    const body = (head: string): string => {
+      const start = runner.indexOf(`\n  ${head}`);
+      expect(start, head).toBeGreaterThan(-1);
+      return runner.slice(start, runner.indexOf("\n  }\n", start));
+    };
+    // The one place the stop is read.
+    expect(runner.match(/\.session\.stopped\b/g) ?? []).toHaveLength(1);
+    expect(body("#stoppedForGood(run: TaskRun)")).toContain("return run.session.stopped;");
+    // The screen's facts, resume and the start read it.
+    expect(runner).toMatch(/stopped_for_good: run === undefined \? null : this\.#stoppedForGood\(run\),/);
+    expect(body("async #resumeChecked(")).toMatch(/const stopped = this\.#stoppedForGood\(run\);\n\s+if \(stopped !== null\) return this\.#fail\(run, stopped\);/);
+    expect(body("async #startChecked(")).toContain("const stopped = this.#stoppedForGood(run);");
+    // Every model turn: the provider is asked in one place, right after the check.
+    expect(runner.match(/provider\.complete\(/g) ?? []).toHaveLength(1);
+    expect(runner).toMatch(/this\.#requireNotStopped\(run\);\n\s+run\.session\.charge\(\{ turns: 1 \}\);\n\s+run\.turns \+= 1;\n\s+const started = this\.#clock\(\)\.getTime\(\);\n\s+let raw: unknown;\n\s+try \{\n\s+raw = await provider\.complete\(request\);/);
+    // And at the top of every turn, before any park the turn could make.
+    expect(body("async #loop(")).toMatch(/for \(;;\) \{\n(\s+\/\/.*\n)*\s+this\.#requireNotStopped\(run\);/);
+    // Acceptance, the operator's closure, reads it too.
+    expect(body("async accept(")).toContain("const stopped = this.#stoppedForGood(run);");
+    // Every call: judged only in #authorize, right after the check; made only in #perform, which checks first.
+    expect(runner.match(/this\.#boundary\.authorize\(/g) ?? []).toHaveLength(1);
+    expect(runner).toMatch(/this\.#requireNotStopped\(run\);\n\s+const verdict = this\.#boundary\.authorize\(context, proposal\);/);
+    expect(runner.match(/this\.#boundary\.perform\(/g) ?? []).toHaveLength(1);
+    expect(body("async #perform(").split("\n").slice(0, 4).join("\n")).toContain("this.#requireNotStopped(run);");
+    // D-377: every outcome passes the stop when it is written: a park fails instead; a state other than failed is
+    // recorded as failed; no closure is written. And every state change other than to failed answers what it recorded.
+    expect(body("#park(run: TaskRun,").split("\n").slice(0, 6).join("\n")).toMatch(/const stopped = this\.#stoppedForGood\(run\);\n\s+if \(stopped !== null\) return this\.#fail\(run, stopped\);/);
+    expect(body("#setState(run: TaskRun,")).toContain('const stopped = intended === "failed" ? null : this.#stoppedForGood(run);');
+    // D-380: every write the runner makes into a held task's record passes the stop, but the record of what already
+    // happened, the failure and refusals; and every step that writes (resume, the start, the run loop) ends a stopped
+    // run as the task's failure.
+    expect(body("#append(")).toContain("if (held !== undefined && !writableWhenStopped(kind, payload)) this.#requireNotStopped(held);");
+    // One way into the layer; only the record of a refusal is written past the gate.
+    expect(runner.match(/this\.#layer\.append\(/g) ?? []).toHaveLength(1);
+    expect(runner.match(/this\.#write\(/g) ?? []).toHaveLength(2);
+    expect(runner.match(/this\.#appendRefusal\(/g) ?? []).toHaveLength(1);
+    expect(body("async #resume(")).toContain("return this.#stoppedOutcome(id, error);");
+    expect(body("async #start(")).toContain("return this.#stoppedOutcome(id, error);");
+    expect(body("async #continue(")).toContain("if (error instanceof StoppedForGood) return this.#fail(run, error.reason);");
+    // D-379: the rejection-limit park, which the layer requires of its callback, ends a stopped run before any park.
+    expect(body("#rejectionPark(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireNotStopped(run);");
+    expect(body("#writeClosure(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireNotStopped(run);");
+    const changes = runner.split("\n").filter((line) => line.includes("this.#setState(run, "));
+    for (const line of changes) {
+      if (/this\.#setState\(run, "failed",/.test(line)) continue;
+      expect(line.trim(), "a state change whose recorded reason is used").toMatch(/^(return this\.#outcome\(run, this\.#setState\(|return this\.#anchoredOutcome\(id, this\.#outcome\(run, this\.#setState\(|const started = this\.#setState\()/);
+    }
+    // The state is set in three places: `#setState` and `#park` (both gated), and resume setting the task running, which
+    // is no outcome: the turn loop's first act is the stop check.
+    expect(runner.match(/run\.task = TaskSchema\.parse\(\{ \.\.\.run\.task, state:/g) ?? []).toHaveLength(3);
+    expect(body("async #resumeChecked(")).toContain('run.task = TaskSchema.parse({ ...run.task, state: "running", runtime_substate: "active" });');
+    // The shared decision refuses an Override for a task stopped for good.
+    const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");
+    expect(override).toMatch(/if \(facts\.stopped_for_good !== null\) return \{ applies: false,/);
+  });
+
   // proves D-351: a risk statement is only ever made of claims (each with a checker in the differential test): the one
   // place it is written joins them, and no other source file writes one
   it("makes every risk statement of its claims", () => {

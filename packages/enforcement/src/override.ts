@@ -55,6 +55,11 @@ export type RunnerFacts = {
   readonly held: boolean;
   /** The task's journal verifies now, and no earlier failure to verify was recorded. */
   readonly verifies: boolean;
+  /**
+   * D-203, D-372: why the task's session is stopped for good (`anchor_unavailable`: its journal head could not be copied
+   * off the machine, §3.4.1), or null. A task stopped for good never runs again: it is never resumed and never overridden.
+   */
+  readonly stopped_for_good: string | null;
   /** The task's TTL has run out (§6.4). */
   readonly ttl_expired: boolean;
   /** The task is parked, on this very entry. */
@@ -65,9 +70,16 @@ export type RunnerFacts = {
   readonly blocked_before_next_call: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
 };
 
+/** D-203, D-372: why a task stopped for good is never resumed or overridden, in the operator's words. */
+export function stoppedForGoodWhy(reason: string): string {
+  const cause = reason === "anchor_unavailable" ? "its journal head could not be copied off the machine (§3.4.1)" : `its session stopped (${JSON.stringify(reason)})`;
+  return `the task is stopped for good: ${cause}, so it never runs again: it is never resumed and never overridden (D-203)`;
+}
+
 export function runnerHolder(facts: RunnerFacts): OverrideHolder {
   if (!facts.held) return { applies: false, why: `this runner has not loaded task ${JSON.stringify(facts.record)}: it holds in memory only the tasks it admitted or resumed since it started, and overrides only those`, remedy: "nothing on this screen: a task is loaded from the journal when it is resumed" };
   if (!facts.verifies) return { applies: false, why: "the task's journal does not verify, so it is never resumed (§3.4.5)", remedy: "nothing: the task is failed with journal_unverifiable" };
+  if (facts.stopped_for_good !== null) return { applies: false, why: stoppedForGoodWhy(facts.stopped_for_good), remedy: "nothing: a stop for good is for good; the task fails on its next resume (D-203)" };
   if (facts.ttl_expired) return { applies: false, why: "the task's TTL has expired, so it is never overridden (§6.4)", remedy: "nothing: the task fails on its next resume (§6.4)" };
   if (!facts.parked_here) return { applies: false, why: `task ${facts.record} is not parked on entry ${String(facts.park_seq)}`, remedy: "nothing on this screen: present the park it is parked on now" };
   if (facts.other_running !== null) return { applies: false, why: `task ${facts.other_running} is running; this runner runs one task at a time, so nothing would apply the Override now`, remedy: "nothing now: present the park again once that task stops" };

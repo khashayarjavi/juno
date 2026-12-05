@@ -4618,3 +4618,171 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Building it also found and fixed a fault: the runner's screen read the journal of a record that does not verify while composing its facts. Now nothing more of such a record is read, and the screen says only that it does not verify.
 - **Test fix:** fast-check counts the fixed examples within `numRuns`, and their number had grown past 60, so the later ones were not running. `numRuns` is now the number of examples plus 60, so every example runs, then 60 random states.
 - Reason: §3.4.4, §6.3, §8.2, §11.2; D-344, D-347, D-348, D-349, D-351, D-354.
+
+## D-372 — Main's stop-for-good gap is fixed first, as its own increment, "2-stop-fix" (operator ruling on D-371, 1)
+- Date: 2026-12-05
+- Status: operator ruling
+- Note: D-357 to D-371 are recorded on PR #79's branch (`claude/busy-edison-uuvxw8`), not yet on main; they reach main when PR #79 merges.
+- **Ruling (verbatim):** "First, separately: fix main's gap as its own small increment, "2-stop-fix", branched from main, on a second branch as for PR #69 (permission given). D-203's stop for good is enforced through one check that resume, Override, the turn loop and every screen read: a task stopped for good is never resumed, never offered or accepted an Override, and never takes a model turn or a call. Test each path, and that the screen shows it cannot be overridden (the differential test of D-342 includes it). Up to 5 review rounds; merge through the gate first. Then rebase PR #79 onto the new main."
+- **The second branch:** `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669 (named as D-292's second branch was).
+- **Autopilot ruling (restrictive), on "rebase":** CLAUDE.md §4 and §7 forbid force-pushing. Rebasing PR #79's pushed branch would need a force-push. So PR #79 is brought onto the new main by merging main into its branch: the same content as a rebase, with no history rewritten.
+
+## D-373 — On PR #79, a task's state is the replay of its own entries plus every journal-wide entry that applies to it (operator ruling on D-371, 2)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Then on PR #79, close the class: a task's state is the replay of its own entries plus every journal-wide entry that applies to it (a stop for good, and any other entry that is not addressed to one task). A stop for good therefore reaches every task the journal holds, in memory or not. The structural test of D-364 also checks that no runner code reads a journal-wide fact outside the replay."
+
+## D-374 — D-365's differential test extended: several tasks, restarts touching none, some or all, journal-wide entries at any point; one clock reading for a spend snapshot (operator ruling on D-371, 3)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Extend D-365's differential test: several tasks; restarts that touch none, some or all of them; a journal-wide entry arriving at any point. A run restarted at step k still ends exactly as the same run without a restart. Take the spend snapshot from one clock reading."
+
+## D-375 — Review rounds 9 to 11 on PR #79 (operator ruling on D-371, 4)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 9 to 11 on PR #79 are authorised. A live-versus-restart finding is fixed under ruling 2. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 5 onward. If round 11 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-376 — How increment 2-stop-fix enforces a stop for good (autopilot rulings, implementing D-372)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`, `packages/runner/test/stop-for-good.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **One check.** `#stoppedForGood(run)` is the only place the runner reads a task's stop for good: its session's `stopped`, which the shared layer sets and journals (D-203). Every path reads it:
+  - **The screen and every Override.** A new fact of the shared decision, `RunnerFacts.stopped_for_good`, refuses after a journal that does not verify and before everything else. The screen therefore shows "cannot be overridden", with `stoppedForGoodWhy` ("the task is stopped for good: its journal head could not be copied off the machine (§3.4.1), so it never runs again: it is never resumed and never overridden (D-203)"). The apply path refuses with the same words, and journals the refusal.
+  - **Resume.** A task stopped for good fails, with the stop's reason, after the TTL check and before anything else. No resume entry is written and no model turn is taken.
+    - Restrictive reading of "never resumed": the task is ended `failed` rather than left parked. A stopped session never runs again, so its parked state would be one nothing can leave. Its screen says so: "the task fails on its next resume".
+  - **The start.** A task stopped before it starts fails at once. The start's own anchoring would refuse it too; this is the one check.
+  - **Every model turn.** `#requireNotStopped` runs just before the provider is asked, the one place it is asked.
+  - **Every call, the verifier's included.** `#requireNotStopped` runs in `#authorize` just before the boundary judges the call, after the path resolution's wait, and again at the start of `#perform`, before the grant charge and the effect.
+    - A call judged before a stop arrives is therefore never made. Its judged entry stays, and has no result.
+    - A stop found there ends the run in `#continue`, which fails the task with the stop's reason.
+- **Tests:**
+  - `stop-for-good.test.ts` covers each path: the screen and Override; resume; a stop made by the layer because another task's anchor could not be read back (D-213, the real mechanism); a restart; the start; a stop arriving during a model turn (the proposed call is never judged); a stop arriving as the model claims done (none of the verifier's calls is judged); and a stop arriving while a call is judged (it is never made).
+  - D-342's differential test generates a stop for good among its states, and names it among the states that refuse.
+  - A structural test asserts:
+    - the stop is read in one place, and that place is read by the screen's facts, resume and the start;
+    - the provider is asked in one place, right after the check;
+    - a call is judged in one place, right after the check, and made in one place, which checks first;
+    - the shared decision refuses for it.
+  - Making the screen blind to the stop, with the call check removed, fails four of the path tests.
+- **Not in this increment:** a stop for good reaches only the sessions the layer holds in memory. That is D-373's work on PR #79.
+- Reason: D-203, D-213, D-372; §3.4.1, §8.3.
+
+## D-377 — Review round 1 of PR #80: the turn loop's stop check is proven by behaviour and runs before the turn is charged; one order everywhere; acceptance refused (autopilot rulings)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts`, `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`, `packages/runner/test/override-differential.property.test.ts`
+- **Round 1** (fresh reviewer, the P2 prompt verbatim; head 066ebd8): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL.
+  - **F1.** The turn loop's own check had no behaviour test. With it deleted, a stop arriving while a call's effect ran let the task take another model turn and end `complete_unverified`; only the structural test noticed.
+  - **F2.** The check ran after the turn was charged. A task stopped there journalled one more model turn than it took.
+- **Fixed:**
+  - **Before the charge.** The check before a model turn now runs before the turn is charged, so a turn never taken is never counted.
+  - **At the top of every turn.** The check also runs first in every turn, before any budget or routing park the turn could make, so a task stopped for good fails rather than parking.
+  - **Behaviour tests:**
+    - a stop arriving during a call's effect: the call in flight finishes, no further model turn is taken, the task fails `anchor_unavailable`, and the spend it records counts exactly the turns taken;
+    - a stop with the budget spent: the task fails and never parks.
+
+    Removing both turn checks fails both.
+- **The reviewer's notes, taken (restrictive):**
+  - **One order everywhere.** Resume now checks the stop before the TTL, as the screen's shared decision does.
+  - **`accept` is refused for a task stopped for good.** No closure, the operator's included, is written for a task whose history is not known to be off the machine (§3.4.1, D-203). It is tested.
+  - **A real restart.** The restart test now drops the runner and the session layer and opens the layer again from the journal on disk, so the stop is found by replaying the journal.
+  - **The structural test** also pins the check before the charge, the check at the top of the turn loop, and acceptance.
+  - **D-344's named-state test title** names the stop for good.
+- Reason: D-203, D-372; §3.1, §3.4.1.
+
+## D-378 — Review round 2 of PR #80: every outcome passes the stop when it is written (autopilot rulings; a new mechanism within the class, closed structurally)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts` (`#park`, `#setState`, `#writeClosure`, `#verify`, `#complete`, `#start`, `accept`), `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 2** (fresh reviewer, the P2 prompt verbatim; head 06fdad9): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL, on one gap. A stop that lands after the last check still decided the outcome:
+  - **F1, closed `verified`.** A stop during the verifier's last call (its check-phase hashing) let the task be closed `verified`, with a closure written after the `stopped` note.
+  - **F2, parked.** A stop during a model turn, with the provider then failing (or the turn overrunning the budget, or the wall clock running out before a call), parked the task instead of failing it.
+  - **F3, stuck.** A stop during the last turn of a task with no verified closure left it `complete_unverified`, which D-377 forbids anyone to close.
+- **Class:** the same as round 1's (D-377), a new mechanism within it: checks at points, with a stop able to land after the last. Closed structurally, not with more points. **Every outcome a run reaches passes the stop at the moment it is written:**
+  - **`#park`** checks first. A task stopped for good is never parked (nothing could resume it); it fails with the stop's reason.
+  - **`#setState`** is the one gate for every state change. Any state other than `failed` is recorded as `failed`, with the stop's reason and `instead_of` naming the state it would have reached. It answers the reason it recorded, and every state change other than to `failed` returns that reason as the run's outcome.
+  - **`#writeClosure`** refuses for a task stopped for good, whoever closes it. The verifier checks the stop just before writing its closure, and fails the task.
+  - **`#start`'s change to `running`** goes through the gate too; a task the gate fails does not start.
+- **Tests:** a stop during the verifier's last call (no closure; failed); during the last turn (failed `instead_of` `complete_unverified`); as the provider fails (failed, never parked); during a turn that overruns the budget (failed, never parked).
+  - Mutations: removing the park gate fails two of these, removing the state gate one, and removing the closure gates one.
+  - The structural test pins all three gates. Every state change other than to `failed` returns what it recorded, and the state is set in exactly three places: the two gated ones, and resume setting the task running, which is no outcome (the turn loop's first act is the stop check).
+- **Not changed:** `restoreCheckpoint` still journals into a stopped task's record. It is an operator recovery action, not a run of the task, and D-372 does not name it (the reviewer agrees: not a finding).
+- Reason: D-203, D-372, D-376, D-377; §3.4.1, §3.4.4.
+
+## D-379 — Review round 3 of PR #80: the rejection-limit park ends a stopped run before the layer's rule for it (autopilot ruling; D-378's class)
+- Date: 2026-12-05
+- Status: autopilot ruling
+- Applies to: `packages/runner/src/runner.ts` (`#rejectionPark`), `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 3** (fresh reviewer, the P2 prompt verbatim; head d3e3d93): **DO NOT MERGE.** Checks 2 to 6 PASS; check 1 FAILS.
+- **The finding (reproduced):** the layer requires its rejection-limit callback to journal a `rejection_limit` park (D-194).
+  - D-378's park gate turned that park into a failure when the task was stopped for good.
+  - So a stop arriving during a turn that reached the rejection limit made `run()` throw the layer's error ("no rejection_limit park was journalled"), with no outcome.
+  - The task was already failed and took no further turn or call, but the operator was given a crash with a false message.
+- **Class:** D-378's (an outcome gate); new mechanism: the gate meets the layer's own rule.
+- **Fixed:** `#rejectionPark` checks the stop first. A stopped run ends there, through `#continue`, failed with the stop's reason, before any park and before the layer's rule is reached.
+  - **Test:** a stop during an unreadable turn at `rejection_limit: 1` fails the task, parks nothing, and throws nothing. Removing the check fails it.
+  - **Structural test:** pins the check.
+  - A call rejected at the limit was already safe: `#authorize`'s check runs first, as the reviewer confirmed.
+- **The reviewer's note (not a finding):** after a restart, the runner's screen for a task it has not yet loaded says the task is loaded on resume, not that it is stopped. It still offers no Override, and resume then fails the task. PR #79's D-367 changes which tasks a runner holds, so the screen there reads the stop for every task the journal holds.
+- Reason: D-194, D-203, D-372, D-378; §2.7.1.
+
+## D-380 — Review round 4 of PR #80: nothing the runner writes takes a stopped task one step further, whenever the stop arrives (autopilot rulings; the class of D-377 to D-379 closed at the one place every write passes)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts` (`#append`, `#appendRefusal`, `#write`, `writableWhenStopped`, `#resume`, `#start`, `#stoppedOutcome`), `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 4** (fresh reviewer, the P2 prompt verbatim; head d59c91c): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; check 1 FAILS, and check 5 PASSES with a caveat, on one finding.
+  - **The finding (reproduced):** a stop that arrived while a resume awaited the resolution of whether an added grant covered the parked paths (§8.2) was followed by the `resume` entry and a context note.
+  - **Effect:** no model turn or call was made, but the journal recorded a stopped task as resumed. That is against D-372 ("never resumed") and D-376's "no resume entry is written".
+- **Class:** D-377 to D-379's: checks at points, with a stop able to land after the last one. Rounds 1 to 4 each found a new point. The class is closed at the one place every write passes, not with one more point:
+  - **The gate.** Every write the runner makes into a held task's record (`#append`) checks the stop. Only these are written after it:
+    - what already happened: a model turn already taken, a call's result (its effect ran), and what that result changed (the context item recording it, the sensitivity floor it raised, §1.2), since what happened is always journalled;
+    - the task's failure;
+    - the record that an Override was not applied.
+
+    Every other write starts something new (a resume, a park, a verifier step, a checkpoint, a closure, a run's start), and is refused.
+  - **Refusals.** The record of a refusal (D-341) is written by its own way in, `#appendRefusal`, used only by the refusal of an Override. Both ways reach the layer through one call.
+  - **Ending the step.** A refused write ends the step where it was. Resume, the start (`#stoppedOutcome`) and the run loop (`#continue`) each make that the task's failure, with the stop's reason.
+- **Tests:**
+  - The reviewer's case: a stop arriving while a resume resolves an added grant's coverage writes no `resume` entry. After the stop, the task's record holds only its failure, and no model turn is taken. Removing the gate fails it.
+  - Every earlier test of a stop during a turn or a call's effect still records the turn or the result that happened.
+  - **Structural test:**
+    - the gate in `#append`;
+    - one way into the layer, reached by `#append` and `#appendRefusal` only, with `#appendRefusal` used once;
+    - resume and the start ending a stopped step as its failure.
+- D-378's "resume setting the task running is no outcome" stands. The `resume` entry that precedes it is now refused for a stopped task, so nothing is written after the stop.
+- Reason: D-203, D-372, D-376 to D-379; §1.2, §3.4.1, §8.2.
+
+## D-381 — STOP: review round 5 of PR #80, the last allowed (D-372: up to 5), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-05
+- Status: STOP; awaiting the operator
+- Applies to: PR #80 (increment 2-stop-fix), head 0d523ea
+  - CI green on all three jobs (run 47545407347).
+  - Local `make verify` RED in one container test this PR does not touch: `test/containers/sealed-copy.test.ts > the sealed copy context can reach nothing of the runner's (D-228) > kills a sealed container that runs past its limit`, `AssertionError: expected '1478eb5b6f8d' to be ''` at line 279: the killed container was still listed by `docker ps` right after the kill.
+  - Unit: 1764 passed in 89 files. Containers: 159 of 160 passed in 23 files.
+- **Round 5** (fresh reviewer, the P2 prompt verbatim): checks 1, 2, 3, 4 and 6 PASS (1 with a gap); check 5 FAILS.
+  - The stop itself holds on every path: a stopped task is never resumed, never offered or accepted an Override, and takes no model turn or call.
+- **The finding (reproduced by the reviewer):**
+  - **Where the stop sits in the decision.** The stop is a fact of the runner's holder. The shared decision (`overrideOffer`) first refuses on the park's own properties, and reaches the holder only after them. Those properties are: §8.3 parks, a scope violation caused by an untrusted value, a grant's own sensitivity limit, the verifier's parks, an already-waived park, and a park recorded as not overridable.
+  - **Effect.** For a task stopped for good while parked on such a park, the screen shows that park's own reason and remedy (for example, "issue or widen a grant covering it, then resume"), and says nothing of the stop. An operator who follows it signs a lasting, wider grant, and the resume then fails the task `anchor_unavailable`.
+  - **Safety.** Nothing runs. But D-376 and the PR say the screen always shows the stop, and that is not so.
+  - **Same ordering on main.** It already exists there for an expired TTL (D-341, D-344).
+- **Why STOP:** D-372 allows up to 5 review rounds for this increment, and round 5 ends DO NOT MERGE. PR #80 stays a draft. PR #79 waits for it: its layer part of D-373 is committed on its branch (41c1f40), and its runner part and D-374's test are not built.
+- **Proposed fix (not built), restrictive:**
+  - In the shared decision, a holder that cannot apply any Override because the task can never run again (a stop for good, an expired TTL, a journal that does not verify) is shown before the park's own reasons. Its remedy is the only true one: nothing, the task fails on its next resume.
+  - Test it on a park that is not overridable on its own (an untrusted scope violation, a verifier park, an §8.3 park), in the path tests and in D-342's differential test.
+  - Correct D-376's wording.
+
+## D-382 — One predicate decides whether a task can ever run again; the write gate and every screen read it (operator ruling on D-381, 1)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Build the proposed fix, as a class. One predicate decides whether a task can ever run again (stopped for good, time limit expired, journal that does not verify, or any later reason), and both the write gate (D-380) and every screen read it. When it says never, the screen says so first, ahead of anything the park itself says, with the only true remedy (none: the task fails on its next resume), and shows no other remedy. Test it on parks that cannot be overridden on their own, and add every terminal state to D-342's differential test. This also fixes main's existing case of an expired time limit."
+
+## D-383 — A sealed container is reported killed only when the runtime confirms it is gone (operator ruling on D-381, 2)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "The local red test (sealed-copy.test.ts, "kills a sealed container that runs past its limit") is a defect, not noise: JUNO must not report a sealed container killed until the container runtime confirms it no longer exists (bounded wait; if it cannot confirm, report the kill as unconfirmed and refuse to continue as if it were gone). Fix JUNO, not the test's timing; the test's assertion stays. Prove it by running that test repeatedly (at least 50 times) green."
+
+## D-384 — Review rounds 6 to 8 on PR #80 (operator ruling on D-381, 3)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 6 to 8 on PR #80 are authorised. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, merge the new main into PR #79, finish D-373's runner half and D-374's test extension, and continue with PR #79's rounds 9 to 11 as already authorised, then Increment 5 onward (D-307). If round 8 on #80 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
