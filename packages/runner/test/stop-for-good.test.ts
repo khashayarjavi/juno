@@ -287,6 +287,20 @@ describe("D-377: a task stopped for good reaches no outcome but failed, whenever
     expect(h.entries().filter((entry) => entry.kind === "park")).toEqual([]);
   });
 
+  // proves D-203, D-379 (§2.7.1): a stop that arrives during a turn that reaches the rejection limit (a turn the runner
+  // cannot read) never parks the task rejection_limit and never breaks the run: it fails, with the stop's reason
+  it("fails, rather than parking rejection_limit, when the stop arrives during a turn that reaches the limit", async () => {
+    const { runner } = h.runner([
+      () => {
+        stopForGood();
+        return { not: "a turn" };
+      },
+    ]);
+    admit(runner, "task-1", { rejection_limit: 1 });
+    expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
+    expect(h.entries().filter((entry) => entry.kind === "park")).toEqual([]);
+  });
+
   // proves D-203, D-377 (§3.1): a stop that arrives during a turn that runs over the budget never parks the task
   // budget_exceeded: it fails
   it("fails, rather than parking budget_exceeded, when the stop arrives during a turn that overruns", async () => {

@@ -9,7 +9,8 @@
 - PR [khashayarjavi/juno#80](https://github.com/khashayarjavi/juno/pull/80) opened (draft).
 - **Review round 1** (066ebd8): DO NOT MERGE. The turn loop's stop check had no behaviour test (a stop arriving while a call ran could let one more model turn through), and it ran after the turn was charged, so the journal would count a turn never taken. Fixed (D-377): the check runs at the top of every turn and before the charge, proven by behaviour tests; resume checks the stop before the TTL, as the screen does; acceptance is refused for a stopped task; the restart test reopens the journal from disk.
 - **Review round 2** (06fdad9): DO NOT MERGE. A stop arriving after the last check (during the verifier's last call, or the model's last turn) could still let the task be closed verified, be parked, or be left complete_unverified. Fixed (D-378): every outcome passes the stop when it is written. A park fails instead, any state other than failed is recorded as failed, and no closure is written. A behaviour test covers each case; removing any gate fails one.
-- **In progress:** `make verify`, review round 3.
+- **Review round 3** (d3e3d93): DO NOT MERGE. A stop arriving during a turn that reached the rejection limit made the run throw a misleading internal error instead of failing the task cleanly. Fixed (D-379): that park checks the stop first; tested.
+- **In progress:** `make verify`, review round 4.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

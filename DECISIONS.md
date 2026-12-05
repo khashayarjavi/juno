@@ -4708,3 +4708,20 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - The structural test pins all three gates. Every state change other than to `failed` returns what it recorded, and the state is set in exactly three places: the two gated ones, and resume setting the task running, which is no outcome (the turn loop's first act is the stop check).
 - **Not changed:** `restoreCheckpoint` still journals into a stopped task's record. It is an operator recovery action, not a run of the task, and D-372 does not name it (the reviewer agrees: not a finding).
 - Reason: D-203, D-372, D-376, D-377; §3.4.1, §3.4.4.
+
+## D-379 — Review round 3 of PR #80: the rejection-limit park ends a stopped run before the layer's rule for it (autopilot ruling; D-378's class)
+- Date: 2026-12-05
+- Status: autopilot ruling
+- Applies to: `packages/runner/src/runner.ts` (`#rejectionPark`), `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 3** (fresh reviewer, the P2 prompt verbatim; head d3e3d93): **DO NOT MERGE.** Checks 2 to 6 PASS; check 1 FAILS.
+- **The finding (reproduced):** the layer requires its rejection-limit callback to journal a `rejection_limit` park (D-194).
+  - D-378's park gate turned that park into a failure when the task was stopped for good.
+  - So a stop arriving during a turn that reached the rejection limit made `run()` throw the layer's error ("no rejection_limit park was journalled"), with no outcome.
+  - The task was already failed and took no further turn or call, but the operator was given a crash with a false message.
+- **Class:** D-378's (an outcome gate); new mechanism: the gate meets the layer's own rule.
+- **Fixed:** `#rejectionPark` checks the stop first. A stopped run ends there, through `#continue`, failed with the stop's reason, before any park and before the layer's rule is reached.
+  - **Test:** a stop during an unreadable turn at `rejection_limit: 1` fails the task, parks nothing, and throws nothing. Removing the check fails it.
+  - **Structural test:** pins the check.
+  - A call rejected at the limit was already safe: `#authorize`'s check runs first, as the reviewer confirmed.
+- **The reviewer's note (not a finding):** after a restart, the runner's screen for a task it has not yet loaded says the task is loaded on resume, not that it is stopped. It still offers no Override, and resume then fails the task. PR #79's D-367 changes which tasks a runner holds, so the screen there reads the stop for every task the journal holds.
+- Reason: D-194, D-203, D-372, D-378; §2.7.1.

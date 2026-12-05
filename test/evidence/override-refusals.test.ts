@@ -133,6 +133,8 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // recorded as failed; no closure is written. And every state change other than to failed answers what it recorded.
     expect(body("#park(run: TaskRun,").split("\n").slice(0, 6).join("\n")).toMatch(/const stopped = this\.#stoppedForGood\(run\);\n\s+if \(stopped !== null\) return this\.#fail\(run, stopped\);/);
     expect(body("#setState(run: TaskRun,")).toContain('const stopped = intended === "failed" ? null : this.#stoppedForGood(run);');
+    // D-379: the rejection-limit park, which the layer requires of its callback, ends a stopped run before any park.
+    expect(body("#rejectionPark(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireNotStopped(run);");
     expect(body("#writeClosure(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireNotStopped(run);");
     const changes = runner.split("\n").filter((line) => line.includes("this.#setState(run, "));
     for (const line of changes) {

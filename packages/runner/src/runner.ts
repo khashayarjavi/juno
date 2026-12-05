@@ -1328,6 +1328,9 @@ export class Runner {
 
   /** §2.7.1 (A4): the limit's worth of consecutive rejections parks `rejection_limit` (overridable, §6.2), naming each one. */
   #rejectionPark(run: TaskRun, marks: readonly { readonly kind: string; readonly seq: number | null }[], dataClass: DataClass, extra: Record<string, unknown>): RunOutcome {
+    // D-379: called by the layer, which requires a rejection_limit park of it (D-194); a task stopped for good is never
+    // parked, so the run ends here, through `#continue`, failed with the stop's reason.
+    this.#requireNotStopped(run);
     return this.#park(run, "rejection_limit", dataClass, { limit: run.admission.rejection_limit, rejections: [...marks], ...extra });
   }
 
