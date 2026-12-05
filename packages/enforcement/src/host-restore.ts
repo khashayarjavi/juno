@@ -103,28 +103,67 @@ export function runProgram(file: string, args: readonly string[], input: string 
 /** How long one sealed run may take before its container is killed (D-231). */
 export const SEALED_TIMEOUT_MS = 180_000;
 
+/** How long JUNO waits for the container runtime to confirm a killed sealed container no longer exists (D-383). */
+export const SEALED_KILL_CONFIRM_MS = 30_000;
+
 /**
  * The sealed context on the runner's own container runtime (D-228). Each run's container has its own random name; one
  * still running after `timeoutMs` is killed by that name (`docker kill`: node, as the container's first process, ignores
  * the stop signal `docker run` passes on), and the run is answered as one with no answer, so a restore cut off is
  * `failed` and a checkpoint is refused (D-230, D-231). `program`: tests only, to run a probe in the same context.
+ *
+ * D-383 (operator ruling): a killed container is reported killed only once the container runtime confirms it no longer
+ * exists, within a bounded wait (`confirmMs`). If it cannot confirm, the run is answered as a kill that is unconfirmed,
+ * and the launcher refuses every later run while any container it killed may still exist: JUNO never goes on as if it
+ * were gone.
  */
-export function dockerSealedLauncher(options: { readonly rootless: boolean; readonly image?: string; readonly docker?: string; readonly timeoutMs?: number; readonly program?: string }): SealedLauncher {
+export function dockerSealedLauncher(options: { readonly rootless: boolean; readonly image?: string; readonly docker?: string; readonly timeoutMs?: number; readonly confirmMs?: number; readonly program?: string }): SealedLauncher {
   const docker = options.docker ?? "docker";
+  const confirmMs = options.confirmMs ?? SEALED_KILL_CONFIRM_MS;
+  /** Containers this launcher killed whose end the runtime has not yet confirmed. */
+  const unconfirmed = new Set<string>();
   return async (request) => {
+    for (const name of [...unconfirmed]) if (await sealedContainerGone(docker, name)) unconfirmed.delete(name);
+    if (unconfirmed.size > 0) {
+      throw new Error(`a sealed container JUNO killed (${[...unconfirmed].join(", ")}) is not confirmed gone by the container runtime, so no other sealed run starts until it is (D-383)`);
+    }
     const name = `juno-sealed-${randomBytes(8).toString("hex")}`;
-    let timedOut = false;
+    let killing: Promise<unknown> | null = null;
     const timer = setTimeout(() => {
-      timedOut = true;
-      execFile(docker, ["kill", name], { shell: false }, () => undefined);
+      killing = runProgram(docker, ["kill", name], null, confirmMs).catch(() => undefined);
     }, options.timeoutMs ?? SEALED_TIMEOUT_MS);
     try {
       const result = await runProgram(docker, sealedDockerArgs(request, { ...options, name }, options.program ?? sealedProgram()), request.input, 0);
-      return timedOut ? { exitCode: null, stdout: "", stderr: `the sealed container ran longer than ${String((options.timeoutMs ?? SEALED_TIMEOUT_MS) / 1000)} s and was killed` } : result;
+      if (killing === null) return result;
+      await killing;
+      const limit = `the sealed container ran longer than ${String((options.timeoutMs ?? SEALED_TIMEOUT_MS) / 1000)} s`;
+      if (await sealedContainerGoneWithin(docker, name, confirmMs)) return { exitCode: null, stdout: "", stderr: `${limit} and was killed; the container runtime confirmed it no longer exists` };
+      unconfirmed.add(name);
+      return { exitCode: null, stdout: "", stderr: `${limit}; a kill was sent, but the container runtime did not confirm within ${String(confirmMs / 1000)} s that it no longer exists, so the kill is unconfirmed and no other sealed run starts until it is (D-383)` };
     } finally {
       clearTimeout(timer);
     }
   };
+}
+
+/** D-383: whether the container runtime confirms, now, that no container of this name exists (running or not). */
+async function sealedContainerGone(docker: string, name: string): Promise<boolean> {
+  try {
+    const listed = await runProgram(docker, ["ps", "-a", "-q", "--filter", `name=${name}`], null, 10_000);
+    return listed.exitCode === 0 && listed.stdout.trim() === "";
+  } catch {
+    return false;
+  }
+}
+
+/** D-383: whether the runtime confirms the container gone within `ms`, asking again every quarter second. */
+async function sealedContainerGoneWithin(docker: string, name: string, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    if (await sealedContainerGone(docker, name)) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
 }
 
 /**

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { PARK_REASONS, type ParkReason } from "../../contracts/src/index.js";
-import { ADMISSION_OVERRIDE_REFUSED, type Claim, type ClaimId, type OverrideSection, Surfaces, callDigest, overrideLines, refusalOf } from "../../enforcement/src/index.js";
+import { ADMISSION_OVERRIDE_REFUSED, type Claim, type ClaimId, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, Surfaces, callDigest, overrideLines, refusalOf } from "../../enforcement/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { renderAnswer } from "../../mediated/src/console-cli.js";
 import { CALL_POINTS, type CallPoint, RUNNER_RECORD, type Runner } from "../src/runner.js";
@@ -403,8 +403,10 @@ describe("D-342: the screen and the apply path agree, for random states, through
   it("shows Override words exactly when the Override applies, and the refusal's own reason otherwise", async () => {
     await prepare();
     expect(Object.keys(VERIFIER_BUDGET).sort(), "every verifier point is reached").toEqual([...VERIFIER_POINTS].sort());
-    const seen = { applied: 0, refused: 0, points: new Set<unknown>(), shapes: new Set<string>(), reasons: new Set<string | null>() };
+    const seen = { applied: 0, refused: 0, points: new Set<unknown>(), shapes: new Set<string>(), reasons: new Set<string | null>(), never: new Set<string>() };
     const examples: [State][] = [
+      // D-382: every reason a task can never run again, on every §6.2 park, overridable or not on its own.
+      ...(["tampered", "stopped_for_good", "ttl_expired"] as const).flatMap((terminal) => PARK_REASONS.map((reason): [State] => [{ ...CLEAR, [terminal]: true, injected: { reason, overridable: false } }])),
       [{ ...CLEAR, shape: { criterion: "operator", verification: "command_exit", closure_mode: "verified", attendance: "autonomous", strategy: "direct" }, tampered: true, first_turn_fails: true, grants_dropped: true }],
           ...KINDS.map((kind): [State] => [{ ...CLEAR, kind }]),
           [{ ...CLEAR, kind: "scope_resolved", first_turn_fails: true }],
@@ -455,6 +457,16 @@ describe("D-342: the screen and the apply path agree, for random states, through
             }
           };
           agree(result, !s.first_turn_fails && (s.next_turn === "same" || s.point !== "executing"), label);
+          // D-382: a task that can never run again (its journal does not verify, a stop for good, an expired TTL) is said
+          // so first, whatever park it sits on, with the only true remedy and no other.
+          const never = s.tampered ? ["journal_unverifiable", /does not verify, so it never runs again/] as const : s.stopped_for_good ? ["stopped", /stopped for good/] as const : s.ttl_expired ? ["ttl_expired", /TTL has expired, so it never runs again/] as const : null;
+          if (never !== null) {
+            seen.never.add(never[0]);
+            if (result.section.offered) throw new Error(`${label}: an Override was offered for a task that can never run again`);
+            expect(result.section.why, label).toMatch(never[1]);
+            expect(result.section.remedy, label).toBe(NEVER_RUNS_AGAIN_REMEDY);
+            expect(result.section.choices, label).toEqual(["leave it as it is", `remedy (nothing on this screen): ${NEVER_RUNS_AGAIN_REMEDY}`]);
+          }
           // D-330, D-345: a waiver never outlives its resume.
           expect(result.leaked, label).toBe(false);
           // D-350: the park an applied Override's resume made, presented and attempted in turn.
@@ -475,6 +487,8 @@ describe("D-342: the screen and the apply path agree, for random states, through
     );
     // Both outcomes occurred, so neither half of the property held vacuously; every point and every shape was reached.
     expect(seen.applied).toBeGreaterThan(0);
+    // D-382: every reason a task can never run again was presented.
+    expect([...seen.never].sort()).toEqual(["journal_unverifiable", "stopped", "ttl_expired"]);
     expect(seen.refused).toBeGreaterThan(0);
     expect([...seen.points].filter((point) => typeof point === "string").sort(), "every call point parked at least once").toEqual([...CALL_POINTS].sort());
     expect(seen.shapes.size, "every accepted shape was built").toBe(ACCEPTED.length);

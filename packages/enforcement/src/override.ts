@@ -101,7 +101,7 @@ export const NEVER_RUNS_AGAIN_REMEDY = "none: the task fails on its next resume"
 export function neverRunsAgain(facts: RunAgainFacts): { readonly reason: string; readonly why: string } | null {
   if (!facts.verifies) return { reason: "journal_unverifiable", why: "the task's journal does not verify, so it never runs again: it is never resumed and never overridden (§3.4.5, D-056)" };
   if (facts.stopped_for_good !== null) return { reason: facts.stopped_for_good, why: stoppedForGoodWhy(facts.stopped_for_good) };
-  if (facts.ttl_expired) return { reason: "ttl_expired", why: "the task's time limit has expired, so it never runs again: it is never resumed and never overridden (§6.4)" };
+  if (facts.ttl_expired) return { reason: "ttl_expired", why: "the task's TTL has expired, so it never runs again: it is never resumed and never overridden (§6.4)" };
   return null;
 }
 

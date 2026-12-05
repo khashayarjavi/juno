@@ -1,10 +1,12 @@
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type SessionLayer, Surfaces, refusalOf, stoppedForGoodWhy } from "../../enforcement/src/index.js";
+import { JournalRead, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, type SessionLayer, Surfaces, overrideLines, refusalOf, stoppedForGoodWhy } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { MemoryAnchorSink } from "../../enforcement/test/anchoring.js";
 import { type Anchor, AnchorReadBackError } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall } from "../../registry/src/index.js";
+import { entriesFile } from "../../journal/src/layout.js";
 import { ScriptedProvider } from "../src/provider.js";
 import { Runner } from "../src/runner.js";
 import { type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
@@ -348,5 +350,77 @@ describe("D-380: nothing is written that takes a stopped task one step further, 
     const after = h.entries().filter((entry) => entry.seq > stoppedSeq());
     expect(after.map((entry) => [entry.kind, h.payload(entry)["type"], h.payload(entry)["to"]])).toEqual([["note", "state", "failed"]]);
     expect(provider.requests.length).toBe(asked);
+  });
+});
+
+describe("D-382: a task that can never run again is said so first, on every screen, with the only true remedy", () => {
+  const TTL_WHY = "the task's TTL has expired, so it never runs again: it is never resumed and never overridden (§6.4)";
+  /** Parks an Override never clears on its own: an untrusted scope violation (§8.2 A2), an integrity floor (§8.3). */
+  const parks = {
+    untrusted_scope: async (runner: Runner): Promise<string> => {
+      expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "scope_violation" });
+      return "scope_violation";
+    },
+    integrity_floor: async (runner: Runner): Promise<string> => {
+      expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "integrity_floor" });
+      return "integrity_floor";
+    },
+  } as const;
+  const scripts = {
+    // A value the model read (untrusted) names a path outside the grant: the park's own remedy is a grant (§8.2 A2).
+    untrusted_scope: [turn([shellRun([{ slot: "notes" }])]), turn([shellRun(["/work/elsewhere/x.txt"])])],
+    // A literal in the instruction field (invariant 4): never overridden (§8.3).
+    integrity_floor: [turn([shellRun([{ slot: "notes" }], "/usr/bin/cat")])],
+  } as const;
+  const why = { stopped: stoppedForGoodWhy("anchor_unavailable"), ttl: TTL_WHY } as const;
+  /** The screen shows the predicate's reason and the one true remedy, and nothing of the park's own remedy. */
+  const sayNeverFirst = (section: OverrideSection, expected: string, ownRemedy: RegExp): void => {
+    if (section.offered) throw new Error("an Override was offered for a task that can never run again");
+    expect(section.why).toBe(expected);
+    expect(section.remedy).toBe(NEVER_RUNS_AGAIN_REMEDY);
+    expect(section.choices).toEqual(["leave it as it is", `remedy (nothing on this screen): ${NEVER_RUNS_AGAIN_REMEDY}`]);
+    expect(overrideLines(section).join("\n")).not.toMatch(ownRemedy);
+  };
+
+  for (const kind of ["untrusted_scope", "integrity_floor"] as const) {
+    for (const cause of ["stopped", "ttl"] as const) {
+      // proves D-382 (§8.2, §8.3, §6.4, D-203): on a park that is not overridable on its own, a task that can never run
+      // again (stopped for good, or past its time limit) is said so first, on the runner's screen and the console's,
+      // with the only true remedy and no other; and resume fails it, as that remedy says
+      it(`says a ${cause === "stopped" ? "stop for good" : "expired TTL"} first on a ${kind} park, on the runner's screen and the console's`, async () => {
+        const { runner, provider } = h.runner([...scripts[kind]]);
+        admit(runner);
+        const reason = await parks[kind](runner);
+        // Before: the park's own refusal and remedy.
+        const before = runner.presentPark("task-1", parkSeq()).override;
+        if (before.offered) throw new Error(`${reason} offered an Override`);
+        expect(before.remedy).not.toBe(NEVER_RUNS_AGAIN_REMEDY);
+        const ownRemedy = new RegExp(before.remedy.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        if (cause === "stopped") stopForGood();
+        else h.now.value = new Date(h.now.value.getTime() + 2 * 24 * 60 * 60 * 1000);
+        sayNeverFirst(runner.presentPark("task-1", parkSeq()).override, why[cause], ownRemedy);
+        // The operator opens the console now, at this time (a surface lives at most a day, D-278).
+        const now = surfaces.open("console", "operator", { journal_read: true }).id;
+        const console = new JournalRead(h.layer, surfaces).present(now, "task-1", parkSeq(), { applies: false, why: "this service holds no task an Override could resume (D-326)", remedy: "nothing on this screen: it is decided where the task runs" }, () => "read");
+        sayNeverFirst(console.presentation.override, why[cause], ownRemedy);
+        const asked = provider.requests.length;
+        expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason: cause === "stopped" ? "anchor_unavailable" : "ttl_expired" });
+        expect(provider.requests.length).toBe(asked);
+      });
+    }
+  }
+
+  // proves D-382 (§3.4.5): a task whose journal no longer verifies is said to never run again, first, with the only true
+  // remedy, on the runner's screen
+  it("says a journal that does not verify first, with the only true remedy", async () => {
+    const { runner } = h.runner([...scripts.integrity_floor]);
+    admit(runner);
+    await parks.integrity_floor(runner);
+    const seq = parkSeq();
+    appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
+    const shown = runner.presentPark("task-1", seq).override;
+    if (shown.offered) throw new Error("an Override was offered for a journal that does not verify");
+    expect(shown.why).toMatch(/does not verify, so it never runs again/);
+    expect(shown.remedy).toBe(NEVER_RUNS_AGAIN_REMEDY);
   });
 });
