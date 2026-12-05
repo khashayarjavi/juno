@@ -14,7 +14,7 @@ import {
 } from "../../contracts/src/index.js";
 import { readAppended, readPayload, verifyAppended, type ChainTail } from "../../journal/src/index.js";
 import { replaySession } from "./replay.js";
-import { type OverrideHolder, type ParkPresentation, type RunAgainFacts, neverRunsAgain, neverRunsAgainHolder, presentPark } from "./override.js";
+import { ENDED_TASK_STATES, type OverrideHolder, type ParkPresentation, type RunAgainFacts, neverRunsAgain, neverRunsAgainHolder, presentPark } from "./override.js";
 import { contentAddress } from "../../journal/src/index.js";
 import { SessionLayer } from "./session-layer.js";
 
@@ -431,5 +431,7 @@ export function runAgainFactsOf(entries: readonly { readonly entry: TrajectoryEn
   const admission = replay.admission.kind === "admitted" ? replay.admission.payload : null;
   const ttl = field(field(admission, "task"), "ttl");
   const expired = replay.admitted_at !== null && typeof ttl === "number" && now - replay.admitted_at >= ttl;
-  return { verifies, stopped_for_good: replay.stop, ttl_expired: expired };
+  // D-387: the state it ended in, by its last state note, or a hook or gateway session's end (THE replay's).
+  const ended = replay.state !== null && ENDED_TASK_STATES.has(replay.state) ? replay.state : replay.end !== null ? "failed" : null;
+  return { verifies, stopped_for_good: replay.stop, ttl_expired: expired, ended, mediated: replay.mode === "hook" || replay.mode === "gateway" };
 }

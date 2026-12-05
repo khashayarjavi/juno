@@ -59,7 +59,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, neverRunsAgain, runAgainFactsOf, type RunAgainFacts, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, ENDED_TASK_STATES, type NeverRunsAgain as NeverRunsAgainVerdict, neverRunsAgain, runAgainFactsOf, type RunAgainFacts, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -548,7 +548,7 @@ export class Runner {
     // Slice 1 runs one task at a time (§18; concurrent tasks are out of scope).
     if (this.#active !== null) throw new RunnerError(`task ${this.#active} is running; this runner runs one task at a time`);
     // D-372: a task stopped for good never starts.
-    const never = this.#neverRunsAgain(run);
+    const never = this.#failsNow(run);
     if (never !== null) return this.#fail(run, never.reason);
     const started = this.#setState(run, "running", "start");
     // D-377: `#setState` records a task stopped for good as failed; then it does not start.
@@ -632,7 +632,7 @@ export class Runner {
     // A held task's journal found broken here is recorded so (D-056), and its facts are then the ones every path reads.
     if (run !== undefined && trajectory === null) this.#journalVerifies(record, broken);
     const verifies = trajectory !== null && !this.#unverifiable.has(record);
-    const runAgain = run !== undefined ? this.#runAgainFacts(run) : entries === null ? { verifies: false, stopped_for_good: null, ttl_expired: false } : runAgainFactsOf(entries, verifies, this.#clock().getTime());
+    const runAgain = run !== undefined ? this.#runAgainFacts(run) : entries === null ? { verifies: false, stopped_for_good: null, ttl_expired: false, ended: null } : runAgainFactsOf(entries, verifies, this.#clock().getTime());
     const holder = runnerHolder({
       record,
       park_seq: parkSeq,
@@ -738,7 +738,7 @@ export class Runner {
     // Checked first, in the order the screen's shared decision applies (D-341).
     // D-382: so does one whose time limit has run out (§6.4), whatever it is parked on, a non-overridable park included;
     // and one that completed unverified and can never be accepted now (D-377): what its screen says is true of it.
-    const never = this.#neverRunsAgain(run);
+    const never = this.#failsNow(run);
     if (never !== null && (run.task.state === "parked" || run.task.state === "complete_unverified")) return this.#fail(run, never.reason);
     if (run.task.state !== "parked") throw new RunnerError(`task ${id} is ${run.task.state}; only a parked task resumes`);
     const park = this.#lastPark(run);
@@ -896,8 +896,17 @@ export class Runner {
    * the one check every path reads. Resume, the runner's screen (and so Override), the start, every write (D-380), every
    * model turn and every call (the model's and the verifier's), every outcome and every closure.
    */
-  #neverRunsAgain(run: TaskRun): { readonly reason: string; readonly why: string } | null {
+  #neverRunsAgain(run: TaskRun): NeverRunsAgainVerdict | null {
     return neverRunsAgain(this.#runAgainFacts(run));
+  }
+
+  /**
+   * D-387: the predicate's answer where the task must still fail (a broken journal, a stop for good, its time limit): what
+   * every run path and the write gate act on. A task that has already ended is ended; nothing of a run reaches it.
+   */
+  #failsNow(run: TaskRun): NeverRunsAgainVerdict | null {
+    const never = this.#neverRunsAgain(run);
+    return never?.kind === "fails" ? never : null;
   }
 
   /**
@@ -905,7 +914,7 @@ export class Runner {
    * these. A journal that stopped verifying is recorded so where it is found (`#journalVerifies`), before they are read.
    */
   #runAgainFacts(run: TaskRun): RunAgainFacts {
-    return { verifies: !this.#unverifiable.has(run.task.id), stopped_for_good: run.session.stopped, ttl_expired: run.session.expired() };
+    return { verifies: !this.#unverifiable.has(run.task.id), stopped_for_good: run.session.stopped, ttl_expired: run.session.expired(), ended: ENDED_TASK_STATES.has(run.task.state) ? run.task.state : null };
   }
 
   /**
@@ -931,7 +940,7 @@ export class Runner {
 
   /** D-372, D-382: nothing more is done for a task that can never run again; the step ends as the task's failure. */
   #requireCanRun(run: TaskRun): void {
-    const never = this.#neverRunsAgain(run);
+    const never = this.#failsNow(run);
     if (never !== null) throw new NeverRunsAgain(never.reason);
   }
 
@@ -973,7 +982,7 @@ export class Runner {
     if (principal !== run.task.principal) throw new RunnerError(`only the task's principal ${run.task.principal} can accept it`);
     // D-372 (restrictive): a task stopped for good is closed by nothing, the operator's acceptance included: its history
     // is not known to be off the machine (§3.4.1, D-203).
-    const never = this.#neverRunsAgain(run);
+    const never = this.#failsNow(run);
     if (never !== null) throw new RunnerError(`task ${id} cannot be accepted: ${never.why}`);
     this.#writeClosure(run, "accepted", "inconclusive", principal);
     return this.#anchoredOutcome(id, this.#outcome(run, this.#setState(run, "accepted", "operator_accepted")));
@@ -1185,7 +1194,7 @@ export class Runner {
     });
     if (result !== "pass") return this.#fail(run, `verification_${result}`);
     // D-377: no closure for a task stopped for good: it fails instead (`#writeClosure` refuses one too).
-    const never = this.#neverRunsAgain(run);
+    const never = this.#failsNow(run);
     if (never !== null) return this.#fail(run, never.reason);
     try {
       this.#writeClosure(run, "verified", "pass", this.#verifier);
@@ -1427,7 +1436,7 @@ export class Runner {
 
   #park(run: TaskRun, reason: ParkReason, dataClass: DataClass, detail: Record<string, unknown>, remedy: "grant" | null = null): RunOutcome {
     // D-377: a task stopped for good is never parked (nothing could resume it): it fails, with the stop's reason.
-    const never = this.#neverRunsAgain(run);
+    const never = this.#failsNow(run);
     if (never !== null) return this.#fail(run, never.reason);
     run.session.stopClock();
     const entryClass = join([dataClass, this.#runnerClass(run)]);
@@ -1454,7 +1463,7 @@ export class Runner {
    * the stop's reason and the state it would have reached, whenever the stop arrived.
    */
   #setState(run: TaskRun, intended: TaskState, intendedReason: string, intendedExtra: Record<string, unknown> = {}): string {
-    const stopped = intended === "failed" ? null : (this.#neverRunsAgain(run)?.reason ?? null);
+    const stopped = intended === "failed" ? null : (this.#failsNow(run)?.reason ?? null);
     const to: TaskState = stopped === null ? intended : "failed";
     const reason = stopped ?? intendedReason;
     const extra = stopped === null ? intendedExtra : { instead_of: intended };

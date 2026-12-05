@@ -116,7 +116,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // D-382 (round 6 of PR #80): one source of the facts for a held task, which the screen and every path read.
     expect(runner.match(/\.session\.stopped\b/g) ?? []).toHaveLength(1);
     expect(runner.match(/\.session\.expired\(\)/g) ?? []).toHaveLength(1);
-    expect(body("#runAgainFacts(run: TaskRun)")).toContain("return { verifies: !this.#unverifiable.has(run.task.id), stopped_for_good: run.session.stopped, ttl_expired: run.session.expired() };");
+    expect(body("#runAgainFacts(run: TaskRun)")).toContain("return { verifies: !this.#unverifiable.has(run.task.id), stopped_for_good: run.session.stopped, ttl_expired: run.session.expired(), ended: ENDED_TASK_STATES.has(run.task.state) ? run.task.state : null };");
     expect(body("#neverRunsAgain(run: TaskRun)")).toContain("return neverRunsAgain(this.#runAgainFacts(run));");
     // The screen: the same facts for a held task (a broken journal recorded first), the journal's for one not held.
     expect(body("presentPark(record: string,")).toContain("if (run !== undefined && trajectory === null) this.#journalVerifies(record, broken);");
@@ -132,23 +132,26 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(body("presentPark(record: string,")).toContain("runAgainFactsOf(entries, verifies, this.#clock().getTime())");
     expect(runner).not.toMatch(/#ttlExpired|#stoppedForGood/);
     // Resume and the start.
-    expect(body("async #resumeChecked(")).toMatch(/const never = this\.#neverRunsAgain\(run\);\n\s+if \(never !== null && \(run\.task\.state === "parked" \|\| run\.task\.state === "complete_unverified"\)\) return this\.#fail\(run, never\.reason\);/);
-    expect(body("async #startChecked(")).toContain("const never = this.#neverRunsAgain(run);");
+    expect(body("async #resumeChecked(")).toMatch(/const never = this\.#failsNow\(run\);\n\s+if \(never !== null && \(run\.task\.state === "parked" \|\| run\.task\.state === "complete_unverified"\)\) return this\.#fail\(run, never\.reason\);/);
+    expect(body("async #startChecked(")).toContain("const never = this.#failsNow(run);");
     // Every model turn: the provider is asked in one place, right after the check, before the turn is charged.
     expect(runner.match(/provider\.complete\(/g) ?? []).toHaveLength(1);
     expect(runner).toMatch(/this\.#requireCanRun\(run\);\n\s+run\.session\.charge\(\{ turns: 1 \}\);\n\s+run\.turns \+= 1;\n\s+const started = this\.#clock\(\)\.getTime\(\);\n\s+let raw: unknown;\n\s+try \{\n\s+raw = await provider\.complete\(request\);/);
     expect(body("async #loop(")).toMatch(/for \(;;\) \{\n(\s+\/\/.*\n)*\s+this\.#requireCanRun\(run\);/);
-    expect(body("#requireCanRun(run: TaskRun)")).toContain("const never = this.#neverRunsAgain(run);");
+    expect(body("#requireCanRun(run: TaskRun)")).toContain("const never = this.#failsNow(run);");
+    // D-387: every run path acts on the predicate where the task must still fail; the screen reads every reason.
+    expect(body("#failsNow(run: TaskRun)")).toContain('return never?.kind === "fails" ? never : null;');
+    expect(runner.match(/this\.#neverRunsAgain\(run\)/g) ?? []).toHaveLength(1);
     // Acceptance.
-    expect(body("async accept(")).toContain("const never = this.#neverRunsAgain(run);");
+    expect(body("async accept(")).toContain("const never = this.#failsNow(run);");
     // Every call: judged only in #authorize, right after the check; made only in #perform, which checks first.
     expect(runner.match(/this\.#boundary\.authorize\(/g) ?? []).toHaveLength(1);
     expect(runner).toMatch(/this\.#requireCanRun\(run\);\n\s+const verdict = this\.#boundary\.authorize\(context, proposal\);/);
     expect(runner.match(/this\.#boundary\.perform\(/g) ?? []).toHaveLength(1);
     expect(body("async #perform(").split("\n").slice(0, 4).join("\n")).toContain("this.#requireCanRun(run);");
     // D-377, D-378: every outcome passes it when it is written.
-    expect(body("#park(run: TaskRun,").split("\n").slice(0, 6).join("\n")).toMatch(/const never = this\.#neverRunsAgain\(run\);\n\s+if \(never !== null\) return this\.#fail\(run, never\.reason\);/);
-    expect(body("#setState(run: TaskRun,")).toContain('const stopped = intended === "failed" ? null : (this.#neverRunsAgain(run)?.reason ?? null);');
+    expect(body("#park(run: TaskRun,").split("\n").slice(0, 6).join("\n")).toMatch(/const never = this\.#failsNow\(run\);\n\s+if \(never !== null\) return this\.#fail\(run, never\.reason\);/);
+    expect(body("#setState(run: TaskRun,")).toContain('const stopped = intended === "failed" ? null : (this.#failsNow(run)?.reason ?? null);');
     // D-380: every write the runner makes into a held task's record passes it, but the record of what already happened,
     // the failure and refusals; resume, the start and the run loop end such a step as the task's failure.
     expect(body("#append(")).toContain("if (held !== undefined && !writableWhenStopped(kind, payload)) this.#requireCanRun(held);");

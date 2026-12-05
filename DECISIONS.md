@@ -4844,3 +4844,33 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - The real-runtime test `sealed-copy.test.ts`, its assertion unchanged, ran repeatedly green (the count is in STATE.md).
 - **Residual, recorded (restrictive as far as the runtime allows):** if the runtime refuses the rename and then does not confirm the kill, the container keeps its first name. Then only the launcher that gave up on it refuses to run until it is confirmed gone; a launcher in another process cannot tell it from a run in progress. Its run is still answered with the kill unconfirmed.
 - Reason: D-056, D-377, D-382, D-383; §3.4.5.
+
+## D-387 — Review round 7 of PR #80: the predicate knows a task that has ended; a refused kill is waited on a bounded time and never called a kill; the test stand-ins answer `ps` (autopilot rulings)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/enforcement/src/override.ts`, `packages/enforcement/src/journal-read.ts`, `packages/enforcement/src/host-restore.ts`, `packages/runner/src/runner.ts`, `test/containers/hook-restore/driver.mjs`, `test/containers/remedies/driver.mjs`, and the tests named below
+- **Round 7** (fresh reviewer, the P2 prompt verbatim; head 72db428): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL.
+  - **F1, CI red.** On the head, `verify-rootless` and `verify-rootless-operator` were red, and so was the local `make verify`, in `hook-restore.test.ts` and `remedies.test.ts`. The test stacks' stand-in for `docker` answered only `info` and `run`. D-386's check before every sealed run asks `docker ps`, got no answer, and (as intended, fail-closed) refused every sealed run in those stacks.
+  - **F2, ended tasks.** The predicate knew three reasons only. A task that had already ended (failed, verified, accepted, aborted, `complete_unverified`) still showed, on the screen of a park it left, that park's own remedy ("issue or widen a grant…, then resume"), on the runner's screen and the console's. Resume then refused it as not parked: D-381's harm, by a new mechanism.
+    - D-385 had read "every terminal state" as the predicate's three reasons, which was the less restrictive reading.
+  - **F3, an unbounded wait.** When the runtime refused the kill, JUNO waited for the container to end by itself, with no bound, and then reported it "was killed".
+- **F1, fixed.**
+  - The two stand-ins answer `ps`, as a runtime holding no container does. They stand in for the runtime, so they answer what the runtime would. No assertion changed, and the check still refuses when the runtime cannot be asked.
+  - Both files pass: 14 of 14.
+- **F2, fixed: the more restrictive reading.** "Every terminal state" includes the states a task has ended in.
+  - **The predicate.** `neverRunsAgain` also takes `ended`: the task's state if it is one it never leaves to run again (`ENDED_TASK_STATES`), from the runner's own task, or from the journal's last state note (or a hook or gateway session's end). Each reason now carries its own only true remedy, and a kind:
+    - `fails` (a broken journal, a stop for good, an expired TTL): "none: the task fails on its next resume";
+    - `ended`: "none: the task has ended; start a new task for anything left to do", or, for `complete_unverified`, "none on this park: the task completed unverified, and only its principal's acceptance closes it".
+  - **Who reads what.** Every screen reads every reason, first. The write gate and every run path act on `fails` only (`#failsNow`): an ended task runs nothing anyway, and acceptance still closes a `complete_unverified` task.
+  - **Tests:**
+    - real tasks, each parked on an untrusted scope violation and then ended `complete_unverified`, `accepted`, `verified` or `failed`. The old park's screen, the runner's and the console's, says the task has ended, with no grant remedy and no other choice. Removing `ended` from the predicate fails all four.
+    - D-342's differential test generates every ending, and has fixed examples of each ending on every §6.2 park, read by a runner that rebuilds from the journal. Its property requires the ending said first with the only remedy, and every reason presented.
+  - **The structural test pins:** one read of the full predicate, and `#failsNow` as what the run paths act on.
+- **F3, fixed.** Once the limit passes, the container is renamed and killed, and JUNO waits for the run to end for at most `confirmMs` after that. A kill the runtime refused is never reported as a kill:
+  - confirmed gone, it is reported "refused the kill, then confirmed the container no longer exists";
+  - not confirmed, "refused the kill … unconfirmed", and nothing more runs.
+  - **Test:** a stand-in that refuses the kill and keeps the container: the launcher answers within the bound, reports the kill refused and unconfirmed, never "killed", and refuses the next run.
+  - The real-runtime test ran repeatedly green again (the count is in STATE.md).
+- **Found in my own audit before round 8, and fixed.** The console shows hook and gateway sessions too, and no one resumes those, so "the task fails on its next resume" is not true of them. For such a session the predicate gives the remedy that is true: `SESSION_NEVER_RUNS_AGAIN_REMEDY`, "none: every later call of this session is denied; start a new session".
+  - **Tests (a real hook session on the console's screen):** stopped for good, and past its TTL, each said first with that remedy; a session that can still run keeps its own refusal (D-306).
+- Reason: D-382, D-383 (operator rulings); D-377, D-381, D-385, D-386; CLAUDE.md §7 step 3.

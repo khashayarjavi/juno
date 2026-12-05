@@ -71,6 +71,8 @@ export type RunnerFacts = {
   readonly stopped_for_good: string | null;
   /** The task's TTL has run out (§6.4). */
   readonly ttl_expired: boolean;
+  /** D-387: the state the task has ended in, or null. */
+  readonly ended: string | null;
   /** The task is parked, on this very entry. */
   readonly parked_here: boolean;
   /** Another task the runner is running now, or null. */
@@ -87,27 +89,60 @@ export type RunAgainFacts = {
   readonly stopped_for_good: string | null;
   /** Its time limit has run out (§6.4). */
   readonly ttl_expired: boolean;
+  /** D-387: the state the task has ended in (failed, verified, accepted, aborted, complete_unverified), or null. */
+  readonly ended: string | null;
+  /**
+   * D-387: the record is a Claude Code (hook) or gateway session, never resumed by anyone: what is true of it then is
+   * that every later call of it is denied.
+   */
+  readonly mediated?: boolean;
 };
+
+/** D-387: the only true remedy for a hook or gateway session that can never run again. */
+export const SESSION_NEVER_RUNS_AGAIN_REMEDY = "none: every later call of this session is denied; start a new session";
+
+/** D-387: the task states a task never leaves to run again. */
+export const ENDED_TASK_STATES: ReadonlySet<string> = new Set(["failed", "verified", "accepted", "aborted", "complete_unverified"]);
 
 /** D-382: the only true remedy for a task that can never run again: there is none. */
 export const NEVER_RUNS_AGAIN_REMEDY = "none: the task fails on its next resume";
 
+/** D-382, D-387: why a task can never run again, its one true remedy, and whether it must still fail or has ended. */
+export type NeverRunsAgain = {
+  /** The reason it fails with (`fails`), or the state it ended in (`ended`). */
+  readonly reason: string;
+  readonly why: string;
+  /** The only true remedy (D-382): none. */
+  readonly remedy: string;
+  /** `fails`: the task has not ended, and fails at its next step (the write gate and every run path act on it). `ended`: it already has. */
+  readonly kind: "fails" | "ended";
+};
+
 /**
- * D-382 (operator ruling): THE predicate of whether a task can ever run again. Null when it can; else the reason it fails
- * with and why, in the operator's words. Every reason is here (a journal that does not verify, a stop for good, an
- * expired time limit; any later one is added here): the runner's write gate and every screen read it, and nothing else
- * decides it.
+ * D-382 (operator ruling), D-387: THE predicate of whether a task can ever run again. Null when it can; else why not,
+ * with the only true remedy. Every reason is here, in one order: a journal that does not verify, a stop for good, an
+ * expired time limit (the task fails at its next step), and a state the task has ended in (any later reason is added
+ * here). The runner's write gate and every run path act on a task that must fail; every screen reads every reason.
  */
-export function neverRunsAgain(facts: RunAgainFacts): { readonly reason: string; readonly why: string } | null {
-  if (!facts.verifies) return { reason: "journal_unverifiable", why: "the task's journal does not verify, so it never runs again: it is never resumed and never overridden (§3.4.5, D-056)" };
-  if (facts.stopped_for_good !== null) return { reason: facts.stopped_for_good, why: stoppedForGoodWhy(facts.stopped_for_good) };
-  if (facts.ttl_expired) return { reason: "ttl_expired", why: "the task's TTL has expired, so it never runs again: it is never resumed and never overridden (§6.4)" };
+export function neverRunsAgain(facts: RunAgainFacts): NeverRunsAgain | null {
+  const found = ownLoopNeverRunsAgain(facts);
+  return found === null || facts.mediated !== true ? found : { ...found, remedy: SESSION_NEVER_RUNS_AGAIN_REMEDY };
+}
+
+function ownLoopNeverRunsAgain(facts: RunAgainFacts): NeverRunsAgain | null {
+  if (!facts.verifies) return { reason: "journal_unverifiable", why: "the task's journal does not verify, so it never runs again: it is never resumed and never overridden (§3.4.5, D-056)", remedy: NEVER_RUNS_AGAIN_REMEDY, kind: "fails" };
+  if (facts.stopped_for_good !== null) return { reason: facts.stopped_for_good, why: stoppedForGoodWhy(facts.stopped_for_good), remedy: NEVER_RUNS_AGAIN_REMEDY, kind: "fails" };
+  if (facts.ttl_expired) return { reason: "ttl_expired", why: "the task's TTL has expired, so it never runs again: it is never resumed and never overridden (§6.4)", remedy: NEVER_RUNS_AGAIN_REMEDY, kind: "fails" };
+  if (facts.ended !== null) {
+    const remedy = facts.ended === "complete_unverified" ? "none on this park: the task completed unverified, and only its principal's acceptance closes it" : "none: the task has ended; start a new task for anything left to do";
+    return { reason: facts.ended, why: `the task has ended (${facts.ended}), so it never runs again: this park is never resumed and never overridden`, remedy, kind: "ended" };
+  }
   return null;
 }
 
 /** D-382: the holder a screen shows for a task that can never run again, whoever would otherwise hold it. */
-export function neverRunsAgainHolder(never: { readonly why: string }): OverrideHolder {
-  return { applies: false, why: never.why, remedy: NEVER_RUNS_AGAIN_REMEDY, never_runs_again: true };
+export function neverRunsAgainHolder(never: NeverRunsAgain): OverrideHolder {
+  return { applies: false, why: never.why, remedy: never.remedy, never_runs_again: true };
 }
 
 /** D-203, D-372: why a task stopped for good is never resumed or overridden, in the operator's words. */

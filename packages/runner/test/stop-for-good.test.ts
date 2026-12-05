@@ -410,6 +410,38 @@ describe("D-382: a task that can never run again is said so first, on every scre
     }
   }
 
+  for (const ending of ["complete_unverified", "accepted", "verified", "failed"] as const) {
+    // proves D-387 (round 7 of PR #80), D-382: a task that has ended is said so first on the screen of a park it left,
+    // on the runner's screen and the console's, with the only true remedy and nothing of the park's own (here an
+    // untrusted scope violation, whose own remedy is a grant)
+    it(`says a task ended ${ending} first, on an old park's screen, with no grant remedy`, async () => {
+      const ELSEWHERE = { id: "elsewhere", selector: { kind: "path", prefix: "/work/elsewhere" }, data_class: { sensitivity: "internal", integrity: "untrusted" } } as const;
+      h.grants.add(grant({ id: "grant-elsewhere", resource_scope: [{ kind: "path", prefix: "/work/elsewhere" }] }));
+      const criterion = ending === "verified" ? OPERATOR_CRITERION : ending === "failed" ? { ...OPERATOR_CRITERION, statement: { ...OPERATOR_CRITERION.statement, command: { ...OPERATOR_CRITERION.statement.command, arguments: { program: "/usr/bin/cat", argv: ["fail"], cwd: "/work/project" } } } } : null;
+      const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun(["/work/elsewhere/x.txt"])]), turn([])], { sources: [PROJECT_SOURCE, ELSEWHERE] });
+      admit(runner, "task-1", { sources: ["project", "elsewhere"], ...(criterion === null ? {} : { criterion, verification: "command_exit" }) });
+      expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "scope_violation" });
+      const old = parkSeq();
+      const before = runner.presentPark("task-1", old).override;
+      if (before.offered) throw new Error("an untrusted scope violation offered an Override");
+      expect(before.remedy).toMatch(/grant/);
+      const done = await runner.resume("task-1", { grants: ["grant-elsewhere"] });
+      if (ending === "accepted") {
+        expect(done.state).toBe("complete_unverified");
+        await runner.accept("task-1", "alireza");
+      }
+      expect(runner.task("task-1")?.state).toBe(ending);
+      const shown = [runner.presentPark("task-1", old).override, new JournalRead(h.layer, surfaces).present(consoleId, "task-1", old, { applies: false, why: "this service holds no task an Override could resume (D-326)", remedy: "nothing on this screen: it is decided where the task runs" }, () => "read").presentation.override];
+      for (const section of shown) {
+        if (section.offered) throw new Error("an Override was offered for a task that has ended");
+        expect(section.why).toBe(`the task has ended (${ending}), so it never runs again: this park is never resumed and never overridden`);
+        expect(section.choices).toEqual(["leave it as it is", `remedy (nothing on this screen): ${section.remedy}`]);
+        expect(section.remedy).not.toMatch(/grant/);
+        expect(overrideLines(section).join("\n")).not.toMatch(/issue or widen a grant/);
+      }
+    });
+  }
+
   // proves D-382 (§3.4.5): a task whose journal no longer verifies is said to never run again, first, with the only true
   // remedy, on the runner's screen
   it("says a journal that does not verify first, with the only true remedy", async () => {

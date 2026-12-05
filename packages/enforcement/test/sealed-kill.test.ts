@@ -38,6 +38,7 @@ if (command === "run") {
   if (fs.existsSync(path.join(dir, "norename"))) process.exit(1);
   save(load().map((name) => (name === args[1] ? args[2] : name)));
 } else if (command === "kill") {
+  if (fs.existsSync(path.join(dir, "killrefused"))) process.exit(1);
   fs.writeFileSync(path.join(dir, "killed"), "");
   if (!fs.existsSync(path.join(dir, "sticky"))) save(load().filter((name) => name !== args[1]));
 } else if (command === "ps") {
@@ -91,6 +92,20 @@ describe("D-383, D-386: a sealed container is reported killed only when the runt
     rmSync(join(dir, "sticky"));
     writeFileSync(join(dir, "containers.json"), "[]");
     expect((await launcher()(request)).stderr).toContain("was killed; the container runtime confirmed it no longer exists");
+  });
+
+  // proves D-383, D-387: when the runtime refuses the kill and the container goes on, JUNO waits a bounded time only (not
+  // until the container ends by itself), reports the kill refused and unconfirmed (never "killed"), and runs nothing more
+  it("waits a bounded time when the runtime refuses the kill, and never reports it killed", async () => {
+    writeFileSync(join(dir, "killrefused"), "");
+    const started = Date.now();
+    const result = await launcher(600)(request);
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(result).toMatchObject({ exitCode: null, stdout: "" });
+    expect(result.stderr).toContain("the container runtime refused the kill");
+    expect(result.stderr).toContain("the kill is unconfirmed");
+    expect(result.stderr).not.toContain("was killed");
+    await expect(launcher()(request)).rejects.toThrow(/so no sealed run starts/);
   });
 
   // proves D-383, D-386: a container that could not be renamed and whose end the runtime does not confirm is remembered

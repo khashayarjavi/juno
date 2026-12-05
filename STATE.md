@@ -27,7 +27,14 @@
   - **The screen's facts.** For a task the runner held, the screen and resume read "does its journal verify" from different facts, so the screen could promise a failure that resume did not deliver. Now there is one source, and a broken journal fails the task wherever it is found.
   - **The unconfirmed kill.** It was remembered only in one process. Now the container runtime itself holds the record (the container is renamed before it is killed), so no process starts a sealed run while it may exist.
   - The real-runtime test ran 60 more times in a row, all green.
-- **In progress:** `make verify`, review round 7.
+- `make verify` on 72db428: RED. Two container tests failed (`hook-restore.test.ts`, `remedies.test.ts`). The test stacks' stand-in for Docker did not answer the new "which killed containers still exist" question, so JUNO, correctly, refused every sealed run there. CI was red in the two rootless jobs for the same reason.
+- **Review round 7** (72db428): DO NOT MERGE. Fixed (D-387):
+  - **The stand-ins** now answer as a runtime with no such containers. Both container files pass.
+  - **Ended tasks.** A task that had already ended (failed, verified, accepted, aborted, completed unverified) still showed an old park's own remedy ("sign a grant, then resume"). Screens now say first that it has ended, with the only true remedy.
+  - **A refused kill.** When the runtime refused to kill a sealed container, JUNO could wait without limit and then call it killed. The wait is now bounded, and a refused kill is never called a kill.
+  - **Hook and gateway sessions** that can never run again are shown with the remedy true of them (every later call denied).
+  - The real-runtime test ran 60 more times in a row, all green.
+- **In progress:** `make verify`, review round 8 (the last authorised, D-384).
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress
