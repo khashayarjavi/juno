@@ -26,7 +26,16 @@ export type OverrideHolder =
        */
       readonly blocked_before_next_call?: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
     }
-  | { readonly applies: false; readonly why: string; readonly remedy: string };
+  | {
+      readonly applies: false;
+      readonly why: string;
+      readonly remedy: string;
+      /**
+       * D-382: the task can never run again (`neverRunsAgain`). The screen says so first, ahead of anything the park
+       * itself says, with the only true remedy and no other.
+       */
+      readonly never_runs_again?: true;
+    };
 
 const NEVER: ReadonlySet<string> = new Set(NEVER_OVERRIDABLE);
 
@@ -70,6 +79,37 @@ export type RunnerFacts = {
   readonly blocked_before_next_call: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
 };
 
+/** D-382: the facts that decide whether a task can ever run again, wherever they are read from. */
+export type RunAgainFacts = {
+  /** The task's journal verifies now, and no earlier failure to verify was recorded (§3.4.5, D-056). */
+  readonly verifies: boolean;
+  /** Why its session is stopped for good (D-203), or null. */
+  readonly stopped_for_good: string | null;
+  /** Its time limit has run out (§6.4). */
+  readonly ttl_expired: boolean;
+};
+
+/** D-382: the only true remedy for a task that can never run again: there is none. */
+export const NEVER_RUNS_AGAIN_REMEDY = "none: the task fails on its next resume";
+
+/**
+ * D-382 (operator ruling): THE predicate of whether a task can ever run again. Null when it can; else the reason it fails
+ * with and why, in the operator's words. Every reason is here (a journal that does not verify, a stop for good, an
+ * expired time limit; any later one is added here): the runner's write gate and every screen read it, and nothing else
+ * decides it.
+ */
+export function neverRunsAgain(facts: RunAgainFacts): { readonly reason: string; readonly why: string } | null {
+  if (!facts.verifies) return { reason: "journal_unverifiable", why: "the task's journal does not verify, so it never runs again: it is never resumed and never overridden (§3.4.5, D-056)" };
+  if (facts.stopped_for_good !== null) return { reason: facts.stopped_for_good, why: stoppedForGoodWhy(facts.stopped_for_good) };
+  if (facts.ttl_expired) return { reason: "ttl_expired", why: "the task's time limit has expired, so it never runs again: it is never resumed and never overridden (§6.4)" };
+  return null;
+}
+
+/** D-382: the holder a screen shows for a task that can never run again, whoever would otherwise hold it. */
+export function neverRunsAgainHolder(never: { readonly why: string }): OverrideHolder {
+  return { applies: false, why: never.why, remedy: NEVER_RUNS_AGAIN_REMEDY, never_runs_again: true };
+}
+
 /** D-203, D-372: why a task stopped for good is never resumed or overridden, in the operator's words. */
 export function stoppedForGoodWhy(reason: string): string {
   const cause = reason === "anchor_unavailable" ? "its journal head could not be copied off the machine (§3.4.1)" : `its session stopped (${JSON.stringify(reason)})`;
@@ -77,10 +117,10 @@ export function stoppedForGoodWhy(reason: string): string {
 }
 
 export function runnerHolder(facts: RunnerFacts): OverrideHolder {
+  // D-382: a task that can never run again is said so first, whatever else is true of it.
+  const never = neverRunsAgain(facts);
+  if (never !== null) return neverRunsAgainHolder(never);
   if (!facts.held) return { applies: false, why: `this runner has not loaded task ${JSON.stringify(facts.record)}: it holds in memory only the tasks it admitted or resumed since it started, and overrides only those`, remedy: "nothing on this screen: a task is loaded from the journal when it is resumed" };
-  if (!facts.verifies) return { applies: false, why: "the task's journal does not verify, so it is never resumed (§3.4.5)", remedy: "nothing: the task is failed with journal_unverifiable" };
-  if (facts.stopped_for_good !== null) return { applies: false, why: stoppedForGoodWhy(facts.stopped_for_good), remedy: "nothing: a stop for good is for good; the task fails on its next resume (D-203)" };
-  if (facts.ttl_expired) return { applies: false, why: "the task's TTL has expired, so it is never overridden (§6.4)", remedy: "nothing: the task fails on its next resume (§6.4)" };
   if (!facts.parked_here) return { applies: false, why: `task ${facts.record} is not parked on entry ${String(facts.park_seq)}`, remedy: "nothing on this screen: present the park it is parked on now" };
   if (facts.other_running !== null) return { applies: false, why: `task ${facts.other_running} is running; this runner runs one task at a time, so nothing would apply the Override now`, remedy: "nothing now: present the park again once that task stops" };
   return { applies: true, blocked_before_next_call: facts.blocked_before_next_call };
@@ -151,6 +191,9 @@ export function parkWaives(park: unknown): Waives | null {
  */
 export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loop" | null, holder: OverrideHolder): OverrideOffer {
   const no = (why: string, remedy: string, remedy_kind: RemedyKind): OverrideOffer => ({ offered: false, why, remedy, remedy_kind });
+  // D-382: a task that can never run again is said so first, ahead of anything the park itself says, with the only true
+  // remedy and no other.
+  if (!holder.applies && holder.never_runs_again === true) return no(holder.why, holder.remedy, "none");
   const reason = field(park, "reason");
   if (typeof reason !== "string") return no("the park names no reason JUNO recognises", "nothing: no decision on a screen clears it", "none");
   if (NEVER.has(reason)) {

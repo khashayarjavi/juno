@@ -14,7 +14,7 @@ import {
 } from "../../contracts/src/index.js";
 import { readAppended, readPayload, verifyAppended, type ChainTail } from "../../journal/src/index.js";
 import { replaySession } from "./replay.js";
-import { type OverrideHolder, type ParkPresentation, presentPark } from "./override.js";
+import { type OverrideHolder, type ParkPresentation, type RunAgainFacts, neverRunsAgain, neverRunsAgainHolder, presentPark } from "./override.js";
 import { contentAddress } from "../../journal/src/index.js";
 import { SessionLayer } from "./session-layer.js";
 
@@ -281,7 +281,9 @@ export class JournalRead {
     if (entries === null) throw new SurfaceError("the journal holds no record of that id that verifies now, so nothing of it is shown");
     const replay = replaySession(entries);
     const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as "hook" | "gateway" | "own_loop") : replay.admission.kind === "admitted" ? "own_loop" : null;
-    const presentation = presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, holder, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
+    // D-382: a task its journal shows can never run again is said so first, whoever would otherwise hold it.
+    const never = neverRunsAgain(runAgainFactsOf(entries, true, this.#layer.now()));
+    const presentation = presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, never === null ? holder : neverRunsAgainHolder(never), sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
     const shownSeqs = new Set([parkSeq, ...(presentation.effect === null ? [] : [presentation.effect.call_seq])]);
     const shown = entries.filter(({ entry, payload }) => shownSeqs.has(entry.seq) || (entry.kind === "note" && field(payload, "type") === "admission"));
     if (shown.length === 0) throw new SurfaceError("no park at that entry");
@@ -417,4 +419,17 @@ export class QueueFeed {
 export function queueRecord(layer: SessionLayer, id: string): readonly { readonly payload: unknown; readonly at: number }[] {
   if (!SessionLayer.genuine(layer)) throw new SurfaceError("the decision queue reads only a session layer the shared start-up check opened (D-194)");
   return (layer.verifiedRecord(id) ?? []).map(({ entry, payload }) => ({ payload, at: Date.parse(entry.timestamp) }));
+}
+
+/**
+ * D-382: whether a task can ever run again, as its journal alone shows it, for a screen that holds no task: a stop for
+ * good by THE replay's rule (D-264, D-266), and the time limit its admission records (§6.4), at `now`. `verifies` is
+ * whether the record verifies.
+ */
+export function runAgainFactsOf(entries: readonly { readonly entry: TrajectoryEntry; readonly payload: unknown }[], verifies: boolean, now: number): RunAgainFacts {
+  const replay = replaySession(entries);
+  const admission = replay.admission.kind === "admitted" ? replay.admission.payload : null;
+  const ttl = field(field(admission, "task"), "ttl");
+  const expired = replay.admitted_at !== null && typeof ttl === "number" && now - replay.admitted_at >= ttl;
+  return { verifies, stopped_for_good: replay.stop, ttl_expired: expired };
 }
