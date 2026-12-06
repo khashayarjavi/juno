@@ -55,7 +55,12 @@
 - **Review round 10** (b03fdd5): DO NOT MERGE, one finding, fixed (D-395):
   - **The problem:** after a restart, a park whose task record had been removed stayed in the queue past its time limit, and was sent to you in the digest every day. This is the problem D-320 fixed once before, so I closed it for good rather than patching the one case.
   - **The fix:** every item is now checked on every step. An item whose record cannot be read uses its own copy of its time limit, and a record that has disappeared is shown as ended at once.
-- **In progress:** `make verify`, review round 11 (of 11, the last authorised; DO NOT MERGE there is a STOP).
+- **make verify on a143827:** GREEN (1789 unit tests, 160 container tests). CI on a143827: `verify-rootless` and `verify-rootless-operator` green; `verify` was still running when this was written.
+- **Review round 11** (a143827, the last authorised): **DO NOT MERGE. STOP (D-392, D-396).** Both findings were reproduced by me with the reviewer's probe:
+  - **F1:** round 10's fix treats a task record with no entries yet as broken for good. A crash can leave a record named but not yet written, and the same id can later be admitted again; its parks are then never put in the queue and never shown as ended.
+  - **F2:** when the queue cannot read a task's admission, round 10's fix plans from the item's own copy of its admission *instead of* everything else the queue had read of the record. So a park whose task has already failed, or is stopped for good, stays in the queue as needing a decision until its time limit, while the console says the task has ended. This needs a payload file removed after start, so it is narrow.
+  - Neither is a mechanism fixed in an earlier round; both are new, and both are regressions of round 10's fix (round 10's head handled both correctly).
+- **What you need to decide:** authorise further review rounds on PR #80 (the fixes are small: count a missing record as broken only when the queue already holds an item of it or has read entries from it; and fill in only the missing admission from the item, keeping the rest of what the queue read), or rule otherwise. PR #80 stays a draft and is not merged. PR #79 waits for it.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

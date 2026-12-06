@@ -5000,3 +5000,16 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **D-391's structural test:** the queue has exactly one `planResume` call.
   - The behaviour test and the structure test both fail on round 10's head.
 - Reason: §6.4; D-320, D-322, D-389, D-390; the operator's standing instruction on repeated mechanisms.
+
+## D-396 — STOP: review round 11 of PR #80 ends DO NOT MERGE (D-392)
+- Date: 2026-12-06
+- Status: STOP (operator decision needed)
+- Applies to: PR #80, head a1438278169f2614c4b52b16bb0a0f6ae5542c25 (make verify GREEN: 1789 unit, 160 container)
+- **Round 11's findings, both new mechanisms and both regressions of D-395 (round 10's head b03fdd5 handled both):**
+  - **F1:** `packages/enforcement/src/journal-read.ts` (the feed) marks a record with no entries file as broken for good. D-395's reason was "every record read here exists or held a park". That is false: D-202 names a record in the journal's own record before its first entry, so a crash can leave a named record with no entries. The start-up check accepts it, and the layer lets the id be admitted afresh. Its later parks are then never enqueued and never listed as ended (§12).
+  - **F2:** `packages/enforcement/src/queue.ts` `#plan` replaces the whole fold with the item's own admission facts (`admittedFold`) when the fold has no admission. That drops the record's state, stop for good, session end and last park. A park whose task has failed or is stopped for good then stays as needing a decision until its TTL, while the console's plan says the task has ended (against D-389, D-390). It needs an admission payload blob removed after start (D-204 refuses a start without one).
+- **Reproduced** by the builder with the reviewer's probe on a143827: F1 gives `items() = []` and `ended() = []` for the new park; F2 gives the item still listed, while the console's plan is `ended`.
+- **Possible fixes (not built):**
+  - F1: a missing entries file counts as broken only for a record the queue holds an item of, or has read entries from.
+  - F2: keep the record's fold and fill in only its missing admission from the item's facts.
+- D-392: "If round 11 on #80 ends DO NOT MERGE: STOP with the finding in one plain paragraph." Rounds 1 to 11 are used; no further round is authorised.
