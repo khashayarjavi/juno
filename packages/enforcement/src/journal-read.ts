@@ -382,7 +382,8 @@ export class QueueFeed {
       }
       records += 1;
       const appended = readAppended(this.#layer.root, record, position.offset);
-      if (appended.shrunk) {
+      // D-394: a record that shrank, or is gone (every record read here exists or held a park), no longer verifies.
+      if (appended.shrunk || appended.missing) {
         position.broken = true;
         broken.push(record);
         this.#dirty.delete(record);

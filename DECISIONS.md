@@ -4979,3 +4979,24 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - The D-391 structural test now asserts that the queue reads the plan from its fold, and that `resumeFactsOf` is the fold.
   - Existing removal assertions now also check the whole ended item. Nothing is weakened: each still checks the same fields, plus the new one.
 - Reason: D-322, D-389, D-390, D-391; CLAUDE.md §7 step 5.
+
+## D-395 — Every queue item is planned, whatever the queue holds of its record (review round 10 of PR #80, autopilot rulings)
+- Date: 2026-12-06
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/queue.ts`, `plan.ts`, `journal-read.ts`; `packages/journal/src/read.ts`; `packages/enforcement/test/queue.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Round 10's finding (DO NOT MERGE):**
+  - **What it found:** after a restart, an item whose task record was gone (its directory removed while the service was down) was never planned. D-393 had put a check on whether the queue held the record ahead of the plan. So the item outlived its time limit and was sent in a digest every day.
+  - **Why this is not a STOP:** it is the mechanism D-320 fixed (PR #77, round 4): a check on the record standing ahead of the item's own time limit. This is the first time it recurs in this PR. Under the operator's standing instruction, a repeated mechanism is fixed by closing its class structurally, with a test, and is not a STOP.
+- **The class, closed:**
+  - **Every item is planned.** The queue's settling plans every item it holds and skips none. No check on what the queue holds of a record stands ahead of the plan.
+  - **The item's own facts stand in.** Until the queue has read the record's own admission (the record is not read yet, or is gone), the plan reads the admission facts the item itself carries: its mode, its admission time and its time limit (`admittedFold`). So an item's time limit always applies, by the one plan.
+  - **The queue has one plan call.** Its only reading of whether a task can run is `#planFold`, the one `planResume` call in the queue.
+- **A gone record no longer verifies.** The queue reads only records that exist or held a park. So a record it reads that has no entries file is treated as broken, like one that shrank (`readAppended` now says `missing`). The task can then only fail (D-389), and its item is shown as ended at once (D-390), with reason `journal_unverifiable`. This is the most restrictive reading: the task cannot be resumed from a record that is not there.
+- **The ended list's rebuild** keeps a set of ids, so it is linear in the number of ended parks (round 10's note).
+- **Tests:**
+  - **Behaviour, after a real restart with the record's directory removed:** the item is shown as ended at once, with that reason, and is never presented over ten days; the other item leaves at its time limit.
+  - **Behaviour, an intact record after a restart past the time limit:** the item leaves on the first step.
+  - **Structure:** the queue's settling plans every item, and has no `continue`, no early `return` and no read of record state; the plan of an item without its record's admission is made from the item's own facts.
+  - **D-391's structural test:** the queue has exactly one `planResume` call.
+  - The behaviour test and the structure test both fail on round 10's head.
+- Reason: §6.4; D-320, D-322, D-389, D-390; the operator's standing instruction on repeated mechanisms.

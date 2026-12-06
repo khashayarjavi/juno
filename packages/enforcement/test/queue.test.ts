@@ -494,6 +494,63 @@ describe("D-390, D-394: the parks shown as ended are the queue's own record's, a
   });
 });
 
+describe("§6.4, D-320, D-394: every item is planned, whatever the queue holds of its record", () => {
+  const recordDir = (id: string): string => join(layer.root, "tasks", createHash("sha256").update(id, "utf8").digest("hex"));
+  const reopen = async (): Promise<void> => {
+    layer.releaseLock();
+    layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [join(dir, "work")], clock: () => new Date(now) });
+  };
+
+  // proves §6.4, D-320, D-394 (round 10 of PR #80): after a restart, an item whose task's record is gone (its directory
+  // removed while the service was down) no longer waits: the record no longer verifies, so the task can only fail, and the
+  // item is shown as ended at once, with that reason; in ten days it is never presented, and it is gone at its TTL
+  it("shows as ended, at once, an item whose record is gone after a restart, and never presents it", async () => {
+    const a = park(admit("task-a", "own_loop", 3 * HOUR), "fs.file.write");
+    const b = park(admit("task-b", "own_loop", 3 * HOUR), "fs.file.write");
+    queue().tick(now);
+    await reopen();
+    rmSync(recordDir("task-a"), { recursive: true, force: true });
+    const q = queue();
+    expect(q.items().map((i) => i.id)).toEqual([a, b]);
+    sent.length = 0;
+    q.tick(now + MIN);
+    expect(q.items().map((i) => i.id)).toEqual([b]);
+    expect(q.ended()).toEqual([{ id: a, record: "task-a", park_seq: expect.any(Number), park_reason: "awaiting_grant", ended: { reason: "journal_unverifiable", why: expect.stringContaining("does not verify") } }]);
+    now += MIN;
+    run(q, 10 * DAY, HOUR);
+    expect(q.items()).toEqual([]);
+    expect(sent.flatMap((p) => p.items.map((i) => i.id))).not.toContain(a);
+    expect(q.ended().map((e) => [e.id, e.ended.reason])).toEqual([[a, "journal_unverifiable"], [b, "ttl_expired"]]);
+  });
+
+  // proves §6.4, D-320, D-394: across a restart, with the clock past the TTL, an intact record's item leaves at its TTL on
+  // the first step, by the plan, as before the restart
+  it("removes at its TTL, on the first step after a restart, an intact record's item", async () => {
+    const a = park(admit("task-a", "own_loop", 3 * HOUR), "fs.file.write");
+    queue().tick(now);
+    await reopen();
+    now += 3 * HOUR;
+    const q = queue();
+    q.tick(now);
+    expect(q.items()).toEqual([]);
+    expect(q.ended().map((e) => [e.id, e.ended.reason])).toEqual([[a, "ttl_expired"]]);
+  });
+
+  // proves D-320, D-394 (the class closed): the queue's settling plans every item it holds and skips none, and the plan
+  // of an item whose record's admission the queue has not read is made from the facts the item carries, so no check on
+  // what the queue holds of a record can stand ahead of an item's time limit
+  it("settles every item by its plan, and plans an item without its record from the item's own facts", () => {
+    const source = readFileSync(new URL("../src/queue.ts", import.meta.url), "utf8");
+    const settle = source.slice(source.indexOf("  #settle(now: number): void {"), source.indexOf("\n  }\n", source.indexOf("  #settle(now: number): void {")));
+    expect(settle).toContain("for (const item of [...this.#items.values()]) {");
+    expect(settle).toContain("const plan = this.#plan(item, now);");
+    expect(settle).not.toMatch(/continue|return;|#records/);
+    const plan = source.slice(source.indexOf("  #plan(item: QueueItem, now: number): ResumePlan {"), source.indexOf("\n  }\n", source.indexOf("  #plan(item: QueueItem, now: number): ResumePlan {")));
+    expect(plan).toMatch(/state\.fold\.admission !== undefined \? state\.fold : admittedFold\(/);
+    expect(plan).not.toMatch(/return (?!this\.#planFold)/);
+  });
+});
+
 describe("D-322: a step reads only what was appended since the last one", () => {
   // Journals on a memory file system when the host has one, so a journal 100 times larger is built within the test's
   // limit; the queue's reading is the same on any file system.
@@ -555,7 +612,8 @@ describe("D-322: a step reads only what was appended since the last one", () => 
     expect(recordState).toMatch(/fold: ResumeFold;/);
     expect(recordState).not.toMatch(/\[\]|readonly unknown|payload/);
     expect(source).toMatch(/foldResumeEntry\(state\.fold, entry, payload\)/);
-    expect(source).toMatch(/planResume\(resumeFactsOfFold\(state\.fold, state\.verifies, now\)\)/);
+    expect(source).toMatch(/return planResume\(resumeFactsOfFold\(fold, verifies, now\)\);/);
+    expect(source).toMatch(/this\.#planFold\(state\.fold, state\.verifies, this\.#now\)/);
     expect(source).not.toMatch(/resumeFactsOf\(|\.entries\.push\(/);
   });
 

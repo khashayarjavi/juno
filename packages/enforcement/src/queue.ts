@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type DataClass, PARK_REASONS, type ParkReason, type SideEffect, type Surface } from "../../contracts/src/index.js";
 import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, queueRecord } from "./journal-read.js";
-import { type ResumeFold, type ResumePlan, emptyResumeFold, foldResumeEntry, planResume, resumeFactsOfFold } from "./plan.js";
+import { type ResumeFold, type ResumePlan, admittedFold, emptyResumeFold, foldResumeEntry, planResume, resumeFactsOfFold } from "./plan.js";
 import { SessionLayer } from "./session-layer.js";
 
 /**
@@ -156,6 +156,7 @@ export class DecisionQueue {
   #now = 0;
   /** D-390: the parks shown as ended. */
   readonly #ended: EndedItem[] = [];
+  readonly #endedIds = new Set<string>();
   /** Every park the queue has seen, enqueued or not, so none is enqueued twice. */
   readonly #seen = new Set<string>();
   readonly #presented = new Set<string>();
@@ -336,7 +337,7 @@ export class DecisionQueue {
       if (typeof named === "string") state.calls.set(entry.seq, named);
       state.calls_counted += 1;
     }
-    if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload, state, this.#plan(state, this.#now));
+    if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload, state, this.#planFold(state.fold, state.verifies, this.#now));
     if (entry.kind === "override") {
       // §8.1: an Override's time is its own `acknowledged_at`; the entry's stamp only when that cannot be read.
       const acknowledged = Date.parse(String(field(payload, "acknowledged_at")));
@@ -387,11 +388,22 @@ export class DecisionQueue {
   }
 
   /**
-   * D-389: what resuming a record's task would do now, by THE plan, read from its fold as the queue has it (a record that
-   * does not verify decides nothing but that). The queue keeps no rule of its own on whether a task can run.
+   * D-389: what resuming an item's task would do now, by THE plan, read from its record's fold as the queue has it (a
+   * record that does not verify decides nothing but that). The queue keeps no rule of its own on whether a task can run.
+   *
+   * D-394 (round 10 of PR #80; D-320's class, closed): every item is planned, whatever the queue holds of its record.
+   * Until the record's own admission is read (a record not read yet, or no longer there), the plan reads the admission's
+   * facts the item itself carries, so its time limit always applies.
    */
-  #plan(state: RecordState, now: number): ResumePlan {
-    return planResume(resumeFactsOfFold(state.fold, state.verifies, now));
+  #plan(item: QueueItem, now: number): ResumePlan {
+    const state = this.#records.get(item.record);
+    const fold = state !== undefined && state.fold.admission !== undefined ? state.fold : admittedFold(item.informational ? "hook" : "own_loop", (item.ttl_end ?? 0) - (item.ttl_ms ?? 0), item.ttl_ms ?? 0);
+    return this.#planFold(fold, state?.verifies ?? true, now);
+  }
+
+  /** THE plan, of a record's fold: the queue's one reading of whether a task can run (D-389, D-394). */
+  #planFold(fold: ResumeFold, verifies: boolean, now: number): ResumePlan {
+    return planResume(resumeFactsOfFold(fold, verifies, now));
   }
 
   /**
@@ -400,9 +412,7 @@ export class DecisionQueue {
    */
   #settle(now: number): void {
     for (const item of [...this.#items.values()]) {
-      const state = this.#records.get(item.record);
-      if (state === undefined) continue;
-      const plan = this.#plan(state, now);
+      const plan = this.#plan(item, now);
       if (plan.kind === "fail" || plan.kind === "ended") this.#end(item, plan);
     }
   }
@@ -416,6 +426,7 @@ export class DecisionQueue {
     this.#journal({ type: "queue_removed", item: item.id, why: plan.reason === "ttl_expired" ? "ttl_expired" : "task_or_session_ended", ended: ended_item.ended, ended_item });
     this.#items.delete(item.id);
     this.#ended.push(ended_item);
+    this.#endedIds.add(ended_item.id);
   }
 
   /** D-390: the parks whose task's plan is to fail, or whose task has ended: shown as ended, with the reason, no remedy. */
@@ -464,6 +475,7 @@ export class DecisionQueue {
       const ended_item: EndedItem = { id, record, park_seq: seq, park_reason: reason, ended: { reason: plan.reason, why: plan.why } };
       this.#journal({ type: "queue_skipped", item: id, why: "ended", ended_item });
       this.#ended.push(ended_item);
+      this.#endedIds.add(ended_item.id);
       return;
     }
     const skip = !state.admitted ? "never_admitted" : state.ttl_end === null ? "no_ttl" : null;
@@ -582,7 +594,9 @@ export class DecisionQueue {
   /** D-394: an ended item, as the note that ended it journalled it whole. */
   #restoreEnded(payload: unknown): void {
     const item = field(payload, "ended_item");
-    if (typeof item === "object" && item !== null && !this.#ended.some((ended) => ended.id === field(item, "id"))) this.#ended.push(item as EndedItem);
+    if (typeof item !== "object" || item === null || this.#endedIds.has(String(field(item, "id")))) return;
+    this.#ended.push(item as EndedItem);
+    this.#endedIds.add(String(field(item, "id")));
   }
 
   /** A service's start: the queue as its own record left it (D-316). */

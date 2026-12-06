@@ -52,7 +52,10 @@
 - **Review round 9** (176d7e9): DO NOT MERGE, two new findings in the queue, fixed (D-394):
   - the parks the queue shows as ended were kept in memory only and lost on a restart, and a park first seen already ended was never listed. Now every ended park is journalled whole and rebuilt on restart;
   - the queue kept every entry of every record and re-read them each step, so its work grew with the journal (D-322). Now it keeps only a running summary per record, built by the same one rule the console and runner use.
-- **In progress:** `make verify`, review round 10 (of 11).
+- **Review round 10** (b03fdd5): DO NOT MERGE, one finding, fixed (D-395):
+  - **The problem:** after a restart, a park whose task record had been removed stayed in the queue past its time limit, and was sent to you in the digest every day. This is the problem D-320 fixed once before, so I closed it for good rather than patching the one case.
+  - **The fix:** every item is now checked on every step. An item whose record cannot be read uses its own copy of its time limit, and a record that has disappeared is shown as ended at once.
+- **In progress:** `make verify`, review round 11 (of 11, the last authorised; DO NOT MERGE there is a STOP).
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

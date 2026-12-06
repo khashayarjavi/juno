@@ -135,6 +135,15 @@ export function emptyResumeFold(): ResumeFold {
   return { admission: undefined, state: null, stopped: null, session_ended: false, park: null };
 }
 
+/**
+ * D-394 (round 10 of PR #80): the fold of a record of which only its admission's facts are known (its mode, when it was
+ * admitted, its TTL): what a reader that holds an item of the record knows of it before, or without, reading the record.
+ * So a time limit never depends on the record being read (§6.4, D-320).
+ */
+export function admittedFold(mode: "own_loop" | "hook" | "gateway", admittedAt: number, ttl: number): ResumeFold {
+  return { ...emptyResumeFold(), admission: { type: "admission", outcome: "admitted", ...(mode === "own_loop" ? {} : { mode }), admitted_at: new Date(admittedAt).toISOString(), task: { ttl } } };
+}
+
 /** D-394: folds one more entry of a record into its plan's facts. The only reading of a record's entries for the plan. */
 export function foldResumeEntry(fold: ResumeFold, entry: FoldEntry["entry"], payload: unknown): void {
   const admitted = entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted";

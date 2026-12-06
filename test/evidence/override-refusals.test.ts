@@ -173,7 +173,8 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(read).toContain("const planned = planHolder(planResume(resumeFactsOf(entries, true, this.#layer.now())));");
     const queue = readFileSync(new URL("enforcement/src/queue.ts", packages), "utf8");
     // D-394: the queue reads the plan from its fold of each record's entries, the one fold `resumeFactsOf` is made of.
-    expect(queue).toContain("return planResume(resumeFactsOfFold(state.fold, state.verifies, now));");
+    expect(queue).toContain("return planResume(resumeFactsOfFold(fold, verifies, now));");
+    expect(queue.match(/planResume\(/g) ?? []).toHaveLength(1);
     const planSource = readFileSync(new URL("enforcement/src/plan.ts", packages), "utf8");
     const factsOf = planSource.slice(planSource.indexOf("export function resumeFactsOf("), planSource.indexOf("\n}\n", planSource.indexOf("export function resumeFactsOf(")));
     expect(factsOf).toContain("for (const { entry, payload } of entries) foldResumeEntry(fold, entry, payload);");
@@ -186,7 +187,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // The queue's settling of items is the plan's answer, and nothing else (escalation timing is no decision of runnability).
     const settle = queue.slice(queue.indexOf("  #settle(now: number): void {"), queue.indexOf("\n  }\n", queue.indexOf("  #settle(now: number): void {")));
     expect(settle).not.toMatch(/ttl_end|state\.verifies|state\.ended|state\.admitted/);
-    expect(settle).toContain("const plan = this.#plan(state, now);");
+    expect(settle).toContain("const plan = this.#plan(item, now);");
   });
 
   // proves D-351: a risk statement is only ever made of claims (each with a checker in the differential test): the one
