@@ -442,6 +442,32 @@ describe("D-382: a task that can never run again is said so first, on every scre
     });
   }
 
+  // proves D-389, D-391 (round 8 of PR #80): a run cut short after a park (its journal shows it running, and the runner
+  // restarted) is said so first on the restarted runner's screen, with no grant remedy, and resume then fails it
+  // runner_interrupted, as the screen says; the console, which cannot know whether a runner runs it, says it is running
+  // and not parked on that park, and offers no remedy either
+  it("says a run cut short first, and resume fails it as the screen says", async () => {
+    const first = h.runner([...scripts.untrusted_scope]);
+    admit(first.runner);
+    await parks.untrusted_scope(first.runner);
+    const old = parkSeq();
+    // The task was resumed and was running when the runner stopped: its journal shows it running.
+    h.layer.append("task-1", "note", { sensitivity: "internal", integrity: "derived" }, { type: "state", from: "parked", to: "running", reason: "resumed" }, { actor: "juno.runner" });
+    first.runner.close();
+    const { runner, provider } = h.runner([turn([])]);
+    const shown = runner.presentPark("task-1", old).override;
+    if (shown.offered) throw new Error("an Override was offered for an interrupted run");
+    expect(shown.why).toMatch(/its run was cut short, so it never runs again/);
+    expect(shown.remedy).toBe(NEVER_RUNS_AGAIN_REMEDY);
+    expect(overrideLines(shown).join("\n")).not.toMatch(/grant/);
+    const console = new JournalRead(h.layer, surfaces).present(consoleId, "task-1", old, { applies: false, why: "this service holds no task an Override could resume (D-326)", remedy: "nothing on this screen: it is decided where the task runs" }, () => "read").presentation.override;
+    if (console.offered) throw new Error("an Override was offered on the console");
+    expect(console.why).toMatch(/journal shows it running, so it is not parked on this park/);
+    expect(console.remedy).toBe("none on this park");
+    expect(await runner.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "runner_interrupted" });
+    expect(provider.requests).toEqual([]);
+  });
+
   // proves D-382 (§3.4.5): a task whose journal no longer verifies is said to never run again, first, with the only true
   // remedy, on the runner's screen
   it("says a journal that does not verify first, with the only true remedy", async () => {

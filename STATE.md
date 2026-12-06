@@ -43,7 +43,13 @@
   - a structural test checks that every reason the runner fails a task with on resume is in the one predicate, and the differential test adds interrupted and ended-past-TTL tasks.
 - **What you need to decide:** authorise further review rounds on PR #80, or rule otherwise. PR #80 stays a draft. PR #79 (Increment 4) waits for it: the layer half of D-373 is committed on its branch, and the rest is not built.
 - **Operator rulings on D-388 (D-389 to D-392): STOP lifted.** Resume is split into a side-effect-free plan and its execution; every screen and the decision queue read the plan; a park whose task will only fail or has ended is shown as ended, with no remedy (D-389, D-390). Tests (D-391). Rounds 9 to 11 (D-392).
-- **In progress:** building D-389 to D-391.
+- **Built (D-393):**
+  - **One plan.** Resume is now split in two: a plan of what it would do now (fail and why, ended, running, refuse and why, or run), with no side effect, and its execution, which acts only on the plan.
+  - **Screens.** The runner's screen and the console's read the plan and say first when a task must fail, has ended or is running. They show no other remedy.
+  - **The queue.** It reads the plan too: a park whose task must fail or has ended leaves the queue and is shown as ended, with its reason and no remedy.
+  - **Runs cut short.** Only the runner, which knows what it runs, can call a run cut short; the console and the queue show a task its journal says is running as running.
+  - **Tests.** In the differential test, for every generated state, what the screen says is what resume then does.
+- **In progress:** `make verify`, review round 9 (of 11).
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

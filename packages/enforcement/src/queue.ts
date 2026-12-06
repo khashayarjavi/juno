@@ -159,8 +159,6 @@ export class DecisionQueue {
   readonly #escalated = new Set<string>();
   /** When this queue began watching: its own record's first entry, else its first step (D-320). */
   #origin: number | null = null;
-  /** Items whose record did not verify, already said in the queue's record (D-318). */
-  readonly #unverified = new Set<string>();
   /** The journal as this queue has read it so far (D-322). */
   readonly #feed: QueueFeed;
   readonly #records = new Map<string, RecordState>();
@@ -589,7 +587,6 @@ export class DecisionQueue {
           if (index !== -1) this.#reviewPresented.add(index);
         }
       } else if (type === "digest_moment") this.#digestDay = String(field(payload, "day"));
-      else if (type === "queue_record_unverified") this.#unverified.add(String(field(payload, "item")));
       else if (type === "policy_review") this.#reviews.push(field(payload, "review") as PolicyReview);
       else if (type === "policy_review_addressed") {
         for (const [index, review] of this.#reviews.entries()) if (review.check === field(payload, "check")) this.#reviewAddressed.add(index);

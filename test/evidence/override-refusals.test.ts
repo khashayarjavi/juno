@@ -101,89 +101,87 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     for (const [helper] of helpers) expect(blocked, helper).toContain(`this.${helper}(`);
   });
 
-  // proves D-203, D-372, D-380, D-382: whether a task can ever run again is decided by one predicate (`neverRunsAgain`),
-  // read by the runner in one place (`#neverRunsAgain`), and every path reads that: the runner's screen (and so every
-  // Override), resume, the start, every write, every model turn (just before the provider is asked), every call (just
-  // before the boundary judges it, and before it is made), every outcome and every closure; the console's screen reads
-  // the same predicate from the journal; and the shared decision says it first, ahead of the park's own reasons
-  it("decides whether a task can ever run again by one predicate, which every path and every screen read", () => {
+  // proves D-389, D-391 (operator rulings; and D-203, D-372, D-377 to D-380): what resuming a task would do is decided by
+  // one plan (`planResume`), read by the runner in one place (`#plan`, side-effect free); resume's execution acts only on
+  // its output; every write, turn, call, outcome and closure acts on its plan to fail; and no screen or queue code
+  // decides whether a task can run on its own: the runner's screen, the console's and the queue each read the plan
+  it("decides what resume would do by one plan, which resume executes and every screen and the queue read", () => {
     const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
     const body = (head: string): string => {
       const start = runner.indexOf(`\n  ${head}`);
       expect(start, head).toBeGreaterThan(-1);
       return runner.slice(start, runner.indexOf("\n  }\n", start));
     };
-    // The one place the runner reads its facts, through the one predicate; no other read of a stop or a time limit.
-    // D-382 (round 6 of PR #80): one source of the facts for a held task, which the screen and every path read.
+    // The one plan, read in one place: no other read of a stop, a time limit or the task's runnability in the runner.
+    expect(runner.match(/planResume\(/g) ?? []).toHaveLength(3);
+    for (const call of runner.match(/planResume\(/g) ?? []) expect(call).toBe("planResume(");
+    const plan = body("#plan(id: string, fresh = true): ResumePlan {");
+    expect(plan.match(/planResume\(/g) ?? []).toHaveLength(3);
     expect(runner.match(/\.session\.stopped\b/g) ?? []).toHaveLength(1);
     expect(runner.match(/\.session\.expired\(\)/g) ?? []).toHaveLength(1);
-    expect(body("#runAgainFacts(run: TaskRun)")).toContain("return { verifies: !this.#unverifiable.has(run.task.id), stopped_for_good: run.session.stopped, ttl_expired: run.session.expired(), ended: ENDED_TASK_STATES.has(run.task.state) ? run.task.state : null };");
-    expect(body("#neverRunsAgain(run: TaskRun)")).toContain("return neverRunsAgain(this.#runAgainFacts(run));");
-    // The screen: the same facts for a held task (a broken journal recorded first), the journal's for one not held.
-    expect(body("presentPark(record: string,")).toContain("if (run !== undefined && trajectory === null) this.#journalVerifies(record, broken);");
-    expect(body("presentPark(record: string,")).toContain("const runAgain = run !== undefined ? this.#runAgainFacts(run) :");
-    // Resume and the start find a broken journal first; a step that meets one ends as the task's failure.
-    expect(body("async #resumeChecked(")).toContain("if (this.#runs.has(id) && !this.#journalVerifies(id)) return");
-    expect(body("async #startChecked(")).toContain("if (this.#runs.has(id) && !this.#journalVerifies(id)) return");
-    expect(body("#stoppedOutcome(id: string,")).toContain("if (error instanceof JournalIntegrityError && run !== undefined) {");
-    // A broken journal is recorded where it is found, and rebuilt from the runner's own record at a start; nowhere else.
-    expect(runner.match(/this\.#unverifiable\.set\(/g) ?? []).toHaveLength(2);
-    expect(body("#journalVerifies(id: string,")).toContain('this.#unverifiable.set(id, "journal_unverifiable");');
-    expect(body("#rebuildRunnerRecord(")).toContain('if (record.data.type === "task_failed") this.#unverifiable.set(record.data.task, record.data.reason);');
-    expect(body("presentPark(record: string,")).toContain("runAgainFactsOf(entries, verifies, this.#clock().getTime())");
-    expect(runner).not.toMatch(/#ttlExpired|#stoppedForGood/);
-    // Resume and the start.
-    expect(body("async #resumeChecked(")).toMatch(/const never = this\.#failsNow\(run\);\n\s+if \(never !== null && \(run\.task\.state === "parked" \|\| run\.task\.state === "complete_unverified"\)\) return this\.#fail\(run, never\.reason\);/);
-    expect(body("async #startChecked(")).toContain("const never = this.#failsNow(run);");
-    // Every model turn: the provider is asked in one place, right after the check, before the turn is charged.
+    expect(plan).toContain("run.session.stopped");
+    expect(plan).toContain("run.session.expired()");
+    // Side-effect free: the plan writes nothing and loads nothing.
+    expect(plan).not.toMatch(/#append|#write|#fail\(|#load\(|#journalVerifies|\.set\(/);
+    // Resume executes the plan and acts on nothing else: its first acts are the plan's, and it decides nothing itself.
+    const resume = body("async #resumeChecked(");
+    expect(resume).toMatch(/const plan = this\.#plan\(id\);\n\s+if \(plan\.kind === "fail"\) return this\.#executeFail\(id, plan\.reason\);\n\s+if \(plan\.kind === "ended"\) throw new RunnerError\([^\n]*\n\s+if \(plan\.kind !== "run"\) throw new RunnerError\(/);
+    expect(resume).not.toMatch(/\.session\.(stopped|expired)|#unverifiable|#planFails|#active|task\.state|journalVerifies/);
+    // The start, every write, turn, call, outcome and closure act on the plan's plan to fail.
+    expect(body("#planFails(run: TaskRun)")).toContain("const plan = this.#plan(run.task.id, false);");
+    expect(body("#requireCanRun(run: TaskRun)")).toContain("const never = this.#planFails(run);");
+    expect(body("async #startChecked(")).toContain("const plan = this.#plan(id);");
+    expect(body("async accept(")).toContain("const never = this.#planFails(run);");
+    expect(body("#park(run: TaskRun,").split("\n").slice(0, 6).join("\n")).toMatch(/const never = this\.#planFails\(run\);\n\s+if \(never !== null\) return this\.#fail\(run, never\.reason\);/);
+    expect(body("#setState(run: TaskRun,")).toContain('const stopped = intended === "failed" ? null : (this.#planFails(run)?.reason ?? null);');
+    expect(body("#append(")).toContain("if (held !== undefined && !writableWhenStopped(kind, payload)) this.#requireCanRun(held);");
+    expect(body("#rejectionPark(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireCanRun(run);");
+    expect(body("#writeClosure(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireCanRun(run);");
+    // Every model turn and every call: checked right before the provider is asked (before the turn is charged), right
+    // before the boundary judges a call, and before a call is made.
     expect(runner.match(/provider\.complete\(/g) ?? []).toHaveLength(1);
     expect(runner).toMatch(/this\.#requireCanRun\(run\);\n\s+run\.session\.charge\(\{ turns: 1 \}\);\n\s+run\.turns \+= 1;\n\s+const started = this\.#clock\(\)\.getTime\(\);\n\s+let raw: unknown;\n\s+try \{\n\s+raw = await provider\.complete\(request\);/);
     expect(body("async #loop(")).toMatch(/for \(;;\) \{\n(\s+\/\/.*\n)*\s+this\.#requireCanRun\(run\);/);
-    expect(body("#requireCanRun(run: TaskRun)")).toContain("const never = this.#failsNow(run);");
-    // D-387: every run path acts on the predicate where the task must still fail; the screen reads every reason.
-    expect(body("#failsNow(run: TaskRun)")).toContain('return never?.kind === "fails" ? never : null;');
-    expect(runner.match(/this\.#neverRunsAgain\(run\)/g) ?? []).toHaveLength(1);
-    // Acceptance.
-    expect(body("async accept(")).toContain("const never = this.#failsNow(run);");
-    // Every call: judged only in #authorize, right after the check; made only in #perform, which checks first.
     expect(runner.match(/this\.#boundary\.authorize\(/g) ?? []).toHaveLength(1);
     expect(runner).toMatch(/this\.#requireCanRun\(run\);\n\s+const verdict = this\.#boundary\.authorize\(context, proposal\);/);
     expect(runner.match(/this\.#boundary\.perform\(/g) ?? []).toHaveLength(1);
     expect(body("async #perform(").split("\n").slice(0, 4).join("\n")).toContain("this.#requireCanRun(run);");
-    // D-377, D-378: every outcome passes it when it is written.
-    expect(body("#park(run: TaskRun,").split("\n").slice(0, 6).join("\n")).toMatch(/const never = this\.#failsNow\(run\);\n\s+if \(never !== null\) return this\.#fail\(run, never\.reason\);/);
-    expect(body("#setState(run: TaskRun,")).toContain('const stopped = intended === "failed" ? null : (this.#failsNow(run)?.reason ?? null);');
-    // D-380: every write the runner makes into a held task's record passes it, but the record of what already happened,
-    // the failure and refusals; resume, the start and the run loop end such a step as the task's failure.
-    expect(body("#append(")).toContain("if (held !== undefined && !writableWhenStopped(kind, payload)) this.#requireCanRun(held);");
+    // D-380: one way into the layer; only the record of a refusal is written past the gate; a stopped step fails.
     expect(runner.match(/this\.#layer\.append\(/g) ?? []).toHaveLength(1);
     expect(runner.match(/this\.#write\(/g) ?? []).toHaveLength(2);
     expect(runner.match(/this\.#appendRefusal\(/g) ?? []).toHaveLength(1);
     expect(body("async #resume(")).toContain("return this.#stoppedOutcome(id, error);");
     expect(body("async #start(")).toContain("return this.#stoppedOutcome(id, error);");
     expect(body("async #continue(")).toContain("if (error instanceof NeverRunsAgain) return this.#fail(run, error.reason);");
-    // D-379: the rejection-limit park, which the layer requires of its callback, ends such a run before any park.
-    expect(body("#rejectionPark(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireCanRun(run);");
-    expect(body("#writeClosure(run: TaskRun,").split("\n").slice(0, 5).join("\n")).toContain("this.#requireCanRun(run);");
-    const changes = runner.split("\n").filter((line) => line.includes("this.#setState(run, "));
-    for (const line of changes) {
+    // Every state change other than to failed returns what it recorded; the state is set in three places.
+    for (const line of runner.split("\n").filter((l) => l.includes("this.#setState(run, "))) {
       if (/this\.#setState\(run, "failed",/.test(line)) continue;
       expect(line.trim(), "a state change whose recorded reason is used").toMatch(/^(return this\.#outcome\(run, this\.#setState\(|return this\.#anchoredOutcome\(id, this\.#outcome\(run, this\.#setState\(|const started = this\.#setState\()/);
     }
-    // The state is set in three places: `#setState` and `#park` (both gated), and resume setting the task running, which
-    // is no outcome: the turn loop's first act is the check.
     expect(runner.match(/run\.task = TaskSchema\.parse\(\{ \.\.\.run\.task, state:/g) ?? []).toHaveLength(3);
-    expect(body("async #resumeChecked(")).toContain('run.task = TaskSchema.parse({ ...run.task, state: "running", runtime_substate: "active" });');
-    // The shared decision: the predicate holds every reason, the runner's holder reads it first, and the offer says it
-    // before anything the park says.
+    // A broken journal is recorded where resume executes a plan to fail for it, or a step meets it, or a start rebuilds.
+    expect(runner.match(/this\.#unverifiable\.set\(/g) ?? []).toHaveLength(2);
+    // The runner's screen reads the plan, and the shared decision says a plan to fail, an ended or a running task first.
+    expect(body("presentPark(record: string,")).toContain("const plan = this.#plan(record);");
     const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");
-    const runnerHolderBody = override.slice(override.indexOf("export function runnerHolder("), override.indexOf("\n}\n", override.indexOf("export function runnerHolder(")));
-    expect(runnerHolderBody.split("\n").slice(1, 4).join("\n")).toContain("const never = neverRunsAgain(facts);");
+    const holder = override.slice(override.indexOf("export function runnerHolder("), override.indexOf("\n}\n", override.indexOf("export function runnerHolder(")));
+    expect(holder.split("\n").slice(1, 4).join("\n")).toContain("const planned = planHolder(facts.plan);");
     const offer = override.slice(override.indexOf("export function overrideOffer("), override.indexOf("\n}\n", override.indexOf("export function overrideOffer(")));
-    expect(offer.split("\n").slice(1, 5).join("\n")).toContain("if (!holder.applies && holder.never_runs_again === true) return no(holder.why, holder.remedy, \"none\");");
-    // The console's screen reads the same predicate, from the journal.
+    expect(offer.split("\n").slice(1, 5).join("\n")).toContain('if (!holder.applies && holder.never_runs_again === true) return no(holder.why, holder.remedy, "none");');
+    // The console's screen and the queue read the same plan, from the journal; neither keeps a rule of its own.
     const read = readFileSync(new URL("enforcement/src/journal-read.ts", packages), "utf8");
-    expect(read).toContain("const never = neverRunsAgain(runAgainFactsOf(entries, true, this.#layer.now()));");
+    expect(read).toContain("const planned = planHolder(planResume(resumeFactsOf(entries, true, this.#layer.now())));");
+    const queue = readFileSync(new URL("enforcement/src/queue.ts", packages), "utf8");
+    expect(queue).toContain("return planResume(resumeFactsOf(state.entries, state.verifies, now));");
+    expect(queue).toMatch(/if \(plan\.kind === "fail" \|\| plan\.kind === "ended"\) this\.#end\(item, plan\);/);
+    // No reader decides runnability with a rule of its own: the states, stops and time limits are read only in plan.ts.
+    for (const [file, text] of [["runner", runner], ["override", override], ["journal-read", read], ["queue", queue]] as const) {
+      expect(text, file).not.toMatch(/CLOSED_STATES|ENDED_TASK_STATES|sessionEnd\(/);
+    }
+    // The queue's settling of items is the plan's answer, and nothing else (escalation timing is no decision of runnability).
+    const settle = queue.slice(queue.indexOf("  #settle(now: number): void {"), queue.indexOf("\n  }\n", queue.indexOf("  #settle(now: number): void {")));
+    expect(settle).not.toMatch(/ttl_end|state\.verifies|state\.ended|state\.admitted/);
+    expect(settle).toContain("const plan = this.#plan(state, now);");
   });
 
   // proves D-351: a risk statement is only ever made of claims (each with a checker in the differential test): the one

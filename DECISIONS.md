@@ -4913,3 +4913,48 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-06
 - Status: operator ruling
 - **Ruling (verbatim):** "Review rounds 9 to 11 on PR #80 are authorised. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, merge the new main into PR #79, and continue as already authorised (#79's rounds 9 to 11, then Increment 5 onward). If round 11 on #80 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-393 — How D-389 to D-391 are built (autopilot rulings)
+- Date: 2026-12-06
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/plan.ts` (new), `override.ts`, `journal-read.ts`, `queue.ts`, `replay.ts`; `packages/runner/src/runner.ts`; `packages/mediated/src/console-service.ts`; tests named below
+- **The plan.** `planResume(facts)` (`plan.ts`) is THE plan of what resuming a task would do now, with no side effect. Its kinds:
+  - **`fail`**, with the reason: a broken journal, an interrupted run, a stop for good, the time limit;
+  - **`ended`**, with the reason: failed, verified, accepted, aborted, `complete_unverified`, and for a hook or gateway session also its end, stop, time limit or broken journal, since a session is never resumed;
+  - **`running`**, why: the task is running, so not parked on the park shown;
+  - **`refuse`**, why: another task runs, a park that is not overridable on its own, or a task that is not parked;
+  - **`run`**.
+
+  One order, for every reader: a broken journal; an ended task (what an ended task's screen must say is that it has ended, whatever else is true, D-388 F2); an interrupted run; a stop for good; the time limit; `complete_unverified`; running; another task running; not parked; a park that is not overridable on its own; run.
+  - `stoppedForGoodWhy`, `NEVER_RUNS_AGAIN_REMEDY` and `SESSION_NEVER_RUNS_AGAIN_REMEDY` moved here. The D-382 predicate (`neverRunsAgain`, `RunAgainFacts`, `ENDED_TASK_STATES`) is gone.
+- **Its facts.**
+  - **The runner** (`#plan`) reads them from the task it holds, adding what only it knows: whether it is running the task now. For a task it does not hold, it reads the journal (`resumeFactsOf`), and knows it is not running that task (one runner per journal, D-025).
+  - **The console and the queue** read the journal alone (`resumeFactsOf`), and cannot know whether a runner is running a task now (restrictive reading). For them a task the journal shows running is `running`: no remedy, never ended, never interrupted. Only the runner, which can know, plans an interrupted run to fail. So the queue never takes a live run for an interrupted one (D-311's "a resume removes nothing" stands).
+  - The own loop's state is read by `ownLoopState`, the rule a rebuild applies: the last state note, park or resume.
+- **Resume executes the plan.**
+  - `#resumeChecked` plans first, and acts on nothing else: `fail` runs `#executeFail`; `ended`, `running` and `refuse` are refused with the plan's own words (an ended task's refusal still says "only a parked task resumes"); `run` proceeds.
+  - `#executeFail`: a broken journal is recorded in the runner's own record (D-056); a task not held is rebuilt (which fails an interrupted run, D-066); any other is failed with the plan's reason.
+  - Only the grant-coverage check of an untrusted scope violation (§8.2 A2, D-109) is made after the plan: it depends on the grants added on this resume.
+  - **The start, the write gate, every turn, call, outcome and closure, and acceptance** act on the plan's plan to fail (`#planFails`). The gate reads what the runner already knows of the journal (its writer refuses a broken chain itself); screens and resume read it fresh.
+- **Every screen reads the plan.** `planHolder(plan)` makes a plan to fail, an ended task or a running one into a holder that says so first (D-382's "first" line in `overrideOffer`), with the plan's own remedy and no other choice. It is used by:
+  - the runner's screen (`runnerHolder`'s first line);
+  - the console's (`JournalRead.present`).
+- **The queue reads the plan (D-390).**
+  - Each record's entries are kept as read. `#settle` plans each item's task and acts on nothing else: a plan to fail, or an ended task, takes the item out of the queue, journalled with the plan's reason (`ended: {reason, why}`; `why` stays `ttl_expired` or `task_or_session_ended`), into `ended()`, which the console shows. It is shown as ended, with its reason, and no remedy.
+  - A park seen when its task's plan is already to fail or it has ended is skipped as `ended`.
+  - The queue's own end rule (`CLOSED_STATES`, `sessionEnd`) and its own time-limit rule are gone.
+- **D-390 supersedes D-318 and D-320 for a record that stops verifying.** Its task can only fail, so its item leaves at once, shown as ended (`journal_unverifiable`), instead of staying until its time limit. The two queue tests that asserted the old behaviour are restated to D-390, equally strict: the item leaves, journalled with the reason, and is shown as ended with no remedy. An intact record's item still leaves at its time limit.
+  - The `queue_record_unverified` note is no longer written; its placement entry is removed.
+  - The three removal assertions now also check the plan's reason.
+- **Tests:**
+  - A run cut short after a park, after a restart: the runner's screen says it was cut short (no grant remedy), and resume fails it `runner_interrupted`; the console says it is running and not parked on that park, with no remedy. Removing the plan's interrupted rule fails it.
+  - **D-342's differential test** now also generates interrupted runs, and ended tasks past their time limit or stopped for good, with fixed examples of an interrupted run on every §6.2 park. Its property, for every generated state whose screen says the task must fail or has ended:
+    - the screen says it first, by the plan's order, with the only remedy and no other choice;
+    - **what the screen says is what resume then does**: a plan to fail fails the task; an ended task is refused with the screen's own words.
+  - **The structural test** (D-391) asserts:
+    - one plan, read in one place, with no side effect;
+    - resume's execution acts only on its output and decides nothing itself;
+    - every run path acts on its plan to fail;
+    - the runner's screen, the console's and the queue each read the plan;
+    - no reader keeps a rule of its own (`CLOSED_STATES`, `ENDED_TASK_STATES`, `sessionEnd`), and the queue's settling is the plan's answer alone.
+- Reason: D-389, D-390, D-391 (operator rulings); D-025, D-056, D-066, D-109, D-311, D-318, D-320.

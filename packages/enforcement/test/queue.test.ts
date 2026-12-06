@@ -230,11 +230,15 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     now += 3 * HOUR;
     q.tick(now);
     expect(q.items().map((i) => i.id)).toEqual([b]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired" });
+    // D-390: shown as ended, with the plan's reason (D-389).
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } });
     end("task-b");
     q.tick(now);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "task_or_session_ended" });
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "task_or_session_ended", ended: { reason: "failed", why: expect.stringContaining("the task has ended (failed)") } });
+    // D-390: both are shown as ended, with their reason and no remedy.
+    expect(q.ended().map((e) => [e.id, e.ended.reason])).toEqual([[a, "ttl_expired"], [b, "failed"]]);
+    expect(JSON.stringify(q.ended())).not.toMatch(/remedy|fails on its next resume/);
   });
 
   // proves §6.4: a task parked past its TTL is failed by the shared layer (its TTL has expired, so no call of it may
@@ -250,23 +254,22 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(session.expired()).toBe(true);
     q.tick(now);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: `session-ttl#${String(parked.seq)}`, why: "ttl_expired" });
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: `session-ttl#${String(parked.seq)}`, why: "ttl_expired", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } });
   });
 
-  // proves D-311, D-318: a record that stops verifying decides nothing: its item stays, said once in the queue's record,
-  // and is never taken for an ended task
-  it("keeps an item whose record stops verifying, and says so once", () => {
+  // proves D-390 (operator ruling, superseding D-318's "its item stays" for a record that stops verifying): a task whose
+  // record stops verifying can only fail (D-389's plan), so its park no longer needs a decision: it leaves the queue,
+  // journalled, and is shown as ended, with the reason and no remedy
+  it("shows as ended an item whose record stops verifying", () => {
     const a = park(admit("task-a", "own_loop"), "fs.file.write");
     const q = queue();
     q.tick(now);
     expect(q.items().map((i) => i.id)).toEqual([a]);
     appendFileSync(join(layer.root, "tasks", createHash("sha256").update("task-a", "utf8").digest("hex"), "entries.jsonl"), "not a journal entry\n");
     q.tick(now + MIN);
-    q.tick(now + 2 * MIN);
-    expect(q.items().map((i) => i.id)).toEqual([a]);
-    const notes = queueNotes(q);
-    expect(notes.filter((n) => n["type"] === "queue_record_unverified")).toEqual([{ type: "queue_record_unverified", item: a }]);
-    expect(notes.filter((n) => n["type"] === "queue_removed")).toEqual([]);
+    expect(q.items()).toEqual([]);
+    expect(queueNotes(q).filter((n) => n["type"] === "queue_removed")).toEqual([{ type: "queue_removed", item: a, why: "task_or_session_ended", ended: { reason: "journal_unverifiable", why: expect.stringContaining("does not verify") } }]);
+    expect(q.ended()).toEqual([{ id: a, record: "task-a", park_seq: expect.any(Number), park_reason: "awaiting_grant", ended: { reason: "journal_unverifiable", why: expect.stringContaining("does not verify") } }]);
   });
 
   // proves §6.4, D-319: a park of a record never admitted, or admitted with no TTL, is seen and not enqueued, so no item
@@ -294,17 +297,19 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(q.items().find((i) => i.id === unnamed)).toMatchObject({ irreversible: true });
   });
 
-  // proves §6.4, D-320: an item whose record stops verifying still leaves at its TTL, journalled
-  it("removes a broken record's item at its TTL", () => {
-    const a = park(admit("task-a", "own_loop", 3 * HOUR), "fs.file.write");
+  // proves §6.4, D-320, D-390: an item whose record stops verifying leaves at once (it can only fail), never waiting for
+  // its TTL; and an item whose record is intact still leaves at its TTL, journalled
+  it("removes a broken record's item at once, and an intact one at its TTL", () => {
+    park(admit("task-a", "own_loop", 3 * HOUR), "fs.file.write");
+    const b = park(admit("task-b", "own_loop", 3 * HOUR), "fs.file.write");
     const q = queue();
     q.tick(now);
     appendFileSync(join(layer.root, "tasks", createHash("sha256").update("task-a", "utf8").digest("hex"), "entries.jsonl"), "not a journal entry\n");
     q.tick(now + HOUR);
-    expect(q.items().map((i) => i.id)).toEqual([a]);
+    expect(q.items().map((i) => i.id)).toEqual([b]);
     q.tick(now + 3 * HOUR);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired" });
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "ttl_expired", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } });
   });
 
   // proves D-311: a resume does not take an item out; only a decision at the console, an end or the TTL does

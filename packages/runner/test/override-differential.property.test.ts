@@ -490,7 +490,8 @@ describe("D-342: the screen and the apply path agree, for random states, through
           const ended = s.ended !== null && s.ended !== "complete_unverified";
           const expected = s.tampered ? (["journal_unverifiable", /does not verify, so it never runs again/] as const)
             : ended ? ([`ended:${String(s.ended)}`, new RegExp(`^the task has ended \\(${String(s.ended)}\\), so it never runs again`)] as const)
-            : s.interrupted ? (["runner_interrupted", /its run was cut short, so it never runs again/] as const)
+            // An ending written after the cut-short run is the task's last state, so it is what the plan reads.
+            : s.interrupted && s.ended === null ? (["runner_interrupted", /its run was cut short, so it never runs again/] as const)
             : s.stopped_for_good ? (["stopped", /stopped for good/] as const)
             : s.ttl_expired ? (["ttl_expired", /TTL has expired, so it never runs again/] as const)
             : s.ended === "complete_unverified" ? (["ended:complete_unverified", /^the task has ended \(complete_unverified\)/] as const)
