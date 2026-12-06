@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. STOPPED after round 5 (D-381); rounds 6 to 8 authorised (D-384); **STOPPED after round 8 (D-388)**. Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
+**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. STOPPED after round 5 (D-381); rounds 6 to 8 authorised (D-384); STOPPED after round 8 (D-388); **rounds 9 to 11 authorised (D-392)**. Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
 
 ### This increment
 - **What it fixes:** a task stopped for good (its journal head could not be copied off the machine, §3.4.1, D-203) could still be resumed, offered and accepted an Override, and take model turns and calls. It is now stopped everywhere through one check.
@@ -42,6 +42,8 @@
   - a task that has ended is said so first, whatever else is also true;
   - a structural test checks that every reason the runner fails a task with on resume is in the one predicate, and the differential test adds interrupted and ended-past-TTL tasks.
 - **What you need to decide:** authorise further review rounds on PR #80, or rule otherwise. PR #80 stays a draft. PR #79 (Increment 4) waits for it: the layer half of D-373 is committed on its branch, and the rest is not built.
+- **Operator rulings on D-388 (D-389 to D-392): STOP lifted.** Resume is split into a side-effect-free plan and its execution; every screen and the decision queue read the plan; a park whose task will only fail or has ended is shown as ended, with no remedy (D-389, D-390). Tests (D-391). Rounds 9 to 11 (D-392).
+- **In progress:** building D-389 to D-391.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

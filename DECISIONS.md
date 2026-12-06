@@ -4893,3 +4893,23 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Derive the predicate's reasons from the runner's own transitions.** Every reason the runner fails a task with when it next touches it (a broken journal, a stop for good, its TTL, an interrupted run) is a `fails` reason, read from the journal by the same rule the runner rebuilds with. An ended state comes first, because what an ended task's screen must say is that it has ended, whatever else is also true.
   - **A structural test** asserts that every reason the runner fails a task with on resume or rebuild appears in the predicate.
   - **D-342's differential test** adds an interrupted task, and ended tasks past their TTL, each with the remedy true of it.
+
+## D-389 — Resume is split into plan() and execute(); every screen and the decision queue read plan() (operator ruling on D-388, 1)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Replace the predicate's list of reasons with the runner's own plan. Split resume into plan(state) -> a side-effect-free description of what resume would do now (fail, and why; refuse, and why; or run), and execute(plan). Every screen (runner and console) and the decision queue read plan() and show its answer first; nothing keeps its own list of reasons a task cannot run. Ended tasks, interrupted runs, stops for good, time limits, broken journals and any future reason are covered by construction."
+
+## D-390 — The decision queue shows a park whose task's plan is fail or ended as ended (operator ruling on D-388, 2)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "The decision queue: a park whose task's plan is "fail" or "ended" is no longer presented as needing a decision. It is shown as ended, with its reason, and offers no remedy. An ended task never shows "fails on its next resume"."
+
+## D-391 — Structural and differential tests of plan() (operator ruling on D-388, 3)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Tests: the structural test asserts that resume's execute() acts only on plan()'s output, and that no screen or queue code decides runnability on its own. Add interrupted runs, ended tasks past their time limit, and every plan outcome to D-342's differential test: for every generated state, what the screen says equals what resume then does."
+
+## D-392 — Review rounds 9 to 11 on PR #80 (operator ruling on D-388, 4)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 9 to 11 on PR #80 are authorised. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, merge the new main into PR #79, and continue as already authorised (#79's rounds 9 to 11, then Increment 5 onward). If round 11 on #80 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
