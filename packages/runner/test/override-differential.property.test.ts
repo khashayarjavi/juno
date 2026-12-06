@@ -47,6 +47,11 @@ type State = {
    * writes it), presented by a runner that rebuilds what it knows of the task from the journal, or null.
    */
   readonly ended: "failed" | "verified" | "accepted" | "aborted" | "complete_unverified" | null;
+  /**
+   * D-391: the runner stopped while the task ran (its journal shows it running again after the park, as a resume leaves
+   * it), and a runner that did not run it reads that from the journal (it restarts).
+   */
+  readonly interrupted: boolean;
   /** The task's turn budget is spent by the turn that parked (D-344). */
   readonly budget_spent: boolean;
   /** The runner restarts between the park and the Override (D-344). */
@@ -118,7 +123,7 @@ function screenOf(presentation: ReturnType<Runner["presentPark"]>): string {
 const codeOf = (section: OverrideSection): string => (section.offered ? section.risk_hash : "sha256:no-code-is-shown");
 
 /** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened. */
-type Attempt = { screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; falseClaims: readonly ClaimId[]; reason: string | null; reached: boolean; leaked: boolean; point: unknown; next?: Omit<Attempt, "point" | "leaked" | "next"> | undefined };
+type Attempt = { resume?: () => Promise<unknown>; screen: string; section: OverrideSection; applied: boolean; refusal: string | null; disclosed: unknown; waiverUsed: boolean; falseClaims: readonly ClaimId[]; reason: string | null; reached: boolean; leaked: boolean; point: unknown; next?: Omit<Attempt, "point" | "leaked" | "next"> | undefined };
 
 /**
  * How many invocations the verifier's grant allows so that its call at each verifier point is the first one refused
@@ -259,9 +264,11 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   if (state.grant_expired) h.now.value = new Date(h.now.value.getTime() + 2 * 60 * 60 * 1000);
   // D-372: the layer's own stop for good (D-203), journalled in the task's record as it happens.
   if (state.stopped_for_good) h.layer.session("task-1")?.stop("anchor_unavailable");
+  // D-391: the runner stopped while the task ran again after the park (as a resume leaves its journal: running).
+  if (state.interrupted) h.layer.append("task-1", "note", { sensitivity: "internal", integrity: "derived" }, { type: "state", from: "parked", to: "running", reason: "resumed, then the runner stopped" }, { actor: "juno.runner" });
   // D-387: the task ended after the park; a runner that did not end it reads that from the journal (it restarts).
-  if (state.ended !== null) {
-    h.layer.append("task-1", "note", { sensitivity: "internal", integrity: "derived" }, { type: "state", from: "parked", to: state.ended, reason: "ended after the park" }, { actor: "juno.runner" });
+  if (state.ended !== null) h.layer.append("task-1", "note", { sensitivity: "internal", integrity: "derived" }, { type: "state", from: "parked", to: state.ended, reason: "ended after the park" }, { actor: "juno.runner" });
+  if (state.ended !== null || state.interrupted) {
     runner.close();
     ({ runner, provider } = h.runner(after, options));
   }
@@ -331,7 +338,9 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   release();
   if (running !== null) await running;
   const parkEntry = state.tampered ? undefined : h.entries().find((entry) => entry.seq === seq && entry.kind === "park");
-  return { ...first_attempt, leaked, next, point: parkEntry === undefined ? undefined : h.payload(parkEntry)["call_point"] };
+  // D-391: the runner the attempt ended with, to resume the task as the operator then would.
+  const current = runner;
+  return { ...first_attempt, leaked, next, point: parkEntry === undefined ? undefined : h.payload(parkEntry)["call_point"], resume: () => current.resume("task-1") };
 }
 
 /** A condition that blocks an Override, present in about one state in four, so states where nothing blocks one occur. */
@@ -389,6 +398,7 @@ const state = (): fc.Arbitrary<State> =>
       tampered: sometimes,
       grant_expired: sometimes,
       stopped_for_good: sometimes,
+      interrupted: sometimes,
       ended: fc.oneof({ arbitrary: fc.constant(null), weight: 5 }, { arbitrary: fc.constantFrom("failed" as const, "verified" as const, "accepted" as const, "aborted" as const, "complete_unverified" as const), weight: 1 }),
       budget_spent: sometimes,
       restarted: sometimes,
@@ -399,13 +409,13 @@ const state = (): fc.Arbitrary<State> =>
     // A restarted runner holds no running task of the old one, and a resume that drops grants would take the turn the
     // other task waits on; a verifier point is reached only by a shape the verifier closes, so such a state takes one.
     .chain((s) => (s.point === "executing" ? fc.constant(s) : fc.constantFrom(...VERIFIED).map((shape) => ({ ...s, shape }))))
-    .map((s) => (s.restarted || s.grants_dropped || s.ended !== null ? { ...s, other_running: false } : s));
+    .map((s) => (s.restarted || s.grants_dropped || s.ended !== null || s.interrupted ? { ...s, other_running: false } : s));
 
 /** The plain shape: no criterion, closure accepted. */
 const PLAIN: Shape = { criterion: null, verification: null, closure_mode: "accepted", attendance: "autonomous", strategy: "direct" };
 
 /** A state in which nothing but the park itself stands in the way. */
-const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, stopped_for_good: false, ended: null, budget_spent: false, restarted: false, first_turn_fails: false, next_turn: "same", grants_dropped: false };
+const CLEAR: State = { shape: PLAIN, point: "executing", verifier_waiving: null, kind: "scope_resolved", injected: null, ttl_expired: false, other_running: false, tampered: false, grant_expired: false, stopped_for_good: false, interrupted: false, ended: null, budget_spent: false, restarted: false, first_turn_fails: false, next_turn: "same", grants_dropped: false };
 
 describe("D-342: the screen and the apply path agree, for random states, through the real runner", () => {
   // proves D-334, D-341, D-342: for random states (the park's reason, how it was made, a TTL left or run out, another
@@ -421,6 +431,9 @@ describe("D-342: the screen and the apply path agree, for random states, through
       ...(["tampered", "stopped_for_good", "ttl_expired"] as const).flatMap((terminal) => PARK_REASONS.map((reason): [State] => [{ ...CLEAR, [terminal]: true, injected: { reason, overridable: false } }])),
       // D-387: every state a task ends in, on every §6.2 park.
       ...(["failed", "verified", "accepted", "aborted", "complete_unverified"] as const).flatMap((ended) => PARK_REASONS.map((reason): [State] => [{ ...CLEAR, ended, injected: { reason, overridable: false } }])),
+      // D-391: an interrupted run on every §6.2 park; ended tasks past their time limit, and stopped for good.
+      ...PARK_REASONS.map((reason): [State] => [{ ...CLEAR, interrupted: true, injected: { reason, overridable: false } }]),
+      ...(["failed", "verified", "accepted", "aborted", "complete_unverified"] as const).flatMap((ended): [State][] => [[{ ...CLEAR, ended, ttl_expired: true }], [{ ...CLEAR, ended, stopped_for_good: true }]]),
       [{ ...CLEAR, shape: { criterion: "operator", verification: "command_exit", closure_mode: "verified", attendance: "autonomous", strategy: "direct" }, tampered: true, first_turn_fails: true, grants_dropped: true }],
           ...KINDS.map((kind): [State] => [{ ...CLEAR, kind }]),
           [{ ...CLEAR, kind: "scope_resolved", first_turn_fails: true }],
@@ -471,17 +484,31 @@ describe("D-342: the screen and the apply path agree, for random states, through
             }
           };
           agree(result, !s.first_turn_fails && (s.next_turn === "same" || s.point !== "executing"), label);
-          // D-382: a task that can never run again (its journal does not verify, a stop for good, an expired TTL) is said
-          // so first, whatever park it sits on, with the only true remedy and no other.
-          const never = s.tampered ? ["journal_unverifiable", /does not verify, so it never runs again/] as const : s.stopped_for_good ? ["stopped", /stopped for good/] as const : s.ttl_expired ? ["ttl_expired", /TTL has expired, so it never runs again/] as const : s.ended !== null ? [`ended:${s.ended}`, new RegExp(`^the task has ended \\(${s.ended}\\), so it never runs again`)] as const : null;
-          if (never !== null) {
-            seen.never.add(never[0]);
+          // D-389, D-391: what resuming the task would do now is said first, by the one plan, in its order: a journal that
+          // does not verify; a task that has ended; an interrupted run; a stop for good; the time limit; a task that
+          // completed unverified. And what the screen says is what resume then does.
+          const ended = s.ended !== null && s.ended !== "complete_unverified";
+          const expected = s.tampered ? (["journal_unverifiable", /does not verify, so it never runs again/] as const)
+            : ended ? ([`ended:${String(s.ended)}`, new RegExp(`^the task has ended \\(${String(s.ended)}\\), so it never runs again`)] as const)
+            : s.interrupted ? (["runner_interrupted", /its run was cut short, so it never runs again/] as const)
+            : s.stopped_for_good ? (["stopped", /stopped for good/] as const)
+            : s.ttl_expired ? (["ttl_expired", /TTL has expired, so it never runs again/] as const)
+            : s.ended === "complete_unverified" ? (["ended:complete_unverified", /^the task has ended \(complete_unverified\)/] as const)
+            : null;
+          if (expected !== null) {
+            seen.never.add(expected[0]);
             if (result.section.offered) throw new Error(`${label}: an Override was offered for a task that can never run again`);
-            expect(result.section.why, label).toMatch(never[1]);
-            // The only true remedy, and no other choice.
-            if (s.ended === null || s.tampered || s.stopped_for_good || s.ttl_expired) expect(result.section.remedy, label).toBe(NEVER_RUNS_AGAIN_REMEDY);
-            else expect(result.section.remedy, label).toMatch(/^none/);
+            expect(result.section.why, label).toMatch(expected[1]);
+            // The only true remedy, and no other choice; an ended task never "fails on its next resume" (D-390).
+            expect(result.section.remedy, label).toMatch(/^none/);
             expect(result.section.choices, label).toEqual(["leave it as it is", `remedy (nothing on this screen): ${result.section.remedy}`]);
+            const fails = result.section.remedy === NEVER_RUNS_AGAIN_REMEDY;
+            expect(fails, label).toBe(!expected[0].startsWith("ended:"));
+            // What resume then does is what the screen said: it fails the task, or refuses it as ended, with that reason.
+            if (result.resume === undefined) throw new Error("the attempt names no runner to resume with");
+            const resumed = await result.resume().then((outcome) => ({ outcome }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+            if (fails) expect(resumed, label).toMatchObject({ outcome: { state: "failed" } });
+            else expect(resumed, label).toMatchObject({ error: expect.stringContaining(result.section.why) });
           }
           // D-330, D-345: a waiver never outlives its resume.
           expect(result.leaked, label).toBe(false);
@@ -504,7 +531,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
     // Both outcomes occurred, so neither half of the property held vacuously; every point and every shape was reached.
     expect(seen.applied).toBeGreaterThan(0);
     // D-382: every reason a task can never run again was presented.
-    expect([...seen.never].sort()).toEqual(["ended:aborted", "ended:accepted", "ended:complete_unverified", "ended:failed", "ended:verified", "journal_unverifiable", "stopped", "ttl_expired"]);
+    expect([...seen.never].sort()).toEqual(["ended:aborted", "ended:accepted", "ended:complete_unverified", "ended:failed", "ended:verified", "journal_unverifiable", "runner_interrupted", "stopped", "ttl_expired"]);
     expect(seen.refused).toBeGreaterThan(0);
     expect([...seen.points].filter((point) => typeof point === "string").sort(), "every call point parked at least once").toEqual([...CALL_POINTS].sort());
     expect(seen.shapes.size, "every accepted shape was built").toBe(ACCEPTED.length);
