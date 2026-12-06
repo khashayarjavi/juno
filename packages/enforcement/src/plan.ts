@@ -21,8 +21,11 @@ export type ResumeFacts = {
   readonly verifies: boolean;
   /** Its state, by the rule its own rebuild applies (`ownLoopState`); a hook or gateway session: `running` or `failed`. */
   readonly state: string | null;
-  /** The runner asking is running this very task now. */
-  readonly running_here: boolean;
+  /**
+   * Whether the one asking is running this very task now: true or false when it knows (the runner, which holds the
+   * journal and knows what it runs); null when it cannot know (a reader of the journal alone: the console, the queue).
+   */
+  readonly running_here: boolean | null;
   /** Another task the runner asking is running now, or null. */
   readonly other_running: string | null;
   /** Why its session is stopped for good (D-203), or null. */
@@ -39,6 +42,11 @@ export type ResumePlan =
   | { readonly kind: "fail"; readonly reason: string; readonly why: string; readonly remedy: string }
   /** It has ended (or, a session, never runs again): resume refuses it, and nothing is left to decide. */
   | { readonly kind: "ended"; readonly reason: string; readonly why: string; readonly remedy: string }
+  /**
+   * The task is running, not parked on any park: resume refuses it, and nothing on a park's screen applies (if its run
+   * was in fact cut short, as a reader of the journal alone cannot tell, its runner fails it on its next resume).
+   */
+  | { readonly kind: "running"; readonly why: string; readonly remedy: string }
   /** Resume refuses it now, and why; it may still be decided (another task runs, a park that is not overridable, …). */
   | { readonly kind: "refuse"; readonly why: string }
   /** It runs. */
@@ -74,11 +82,14 @@ export function planResume(facts: ResumeFacts): ResumePlan {
   // An ended task first: what is true of it is that it has ended, whatever else is also true (D-388 F2).
   if (facts.state !== null && ENDED.has(facts.state)) return { kind: "ended", reason: facts.state, why: `the task has ended (${facts.state}), so it never runs again: this park is never resumed and never overridden`, remedy: "none: the task has ended; start a new task for anything left to do" };
   // D-066: a task its journal shows running, that no runner here runs, was cut short; resuming it fails it.
-  if (facts.state === "running" && !facts.running_here) return { kind: "fail", reason: "runner_interrupted", why: "the task's journal shows it running and no runner here is running it: its run was cut short, so it never runs again: a resume fails it runner_interrupted (D-066)", remedy: FAILS };
+  if (facts.state === "running" && facts.running_here === false) return { kind: "fail", reason: "runner_interrupted", why: "the task's journal shows it running and no runner here is running it: its run was cut short, so it never runs again: a resume fails it runner_interrupted (D-066)", remedy: FAILS };
   if (facts.stopped_for_good !== null) return { kind: "fail", reason: facts.stopped_for_good, why: stoppedForGoodWhy(facts.stopped_for_good), remedy: FAILS };
   if (facts.ttl_expired) return { kind: "fail", reason: "ttl_expired", why: expired, remedy: FAILS };
   if (facts.state === "complete_unverified") return { kind: "ended", reason: "complete_unverified", why: "the task has ended (complete_unverified), so it never runs again: this park is never resumed and never overridden", remedy: "none on this park: the task completed unverified, and only its principal's acceptance closes it" };
-  if (facts.state === "running") return { kind: "refuse", why: "the task is running now; only a parked task resumes" };
+  if (facts.state === "running") {
+    const why = facts.running_here === true ? "the task is running now, so it is not parked on this park; only a parked task resumes" : "the task's journal shows it running, so it is not parked on this park: its runner is running it now, or its run was cut short and its runner fails it on its next resume (D-066)";
+    return { kind: "running", why, remedy: "none on this park" };
+  }
   if (facts.other_running !== null) return { kind: "refuse", why: `task ${facts.other_running} is running; this runner runs one task at a time` };
   if (facts.state !== "parked") return { kind: "refuse", why: `the task is ${String(facts.state)}; only a parked task resumes` };
   const park = facts.park;
@@ -135,7 +146,7 @@ export function resumeFactsOf(entries: readonly { readonly entry: { readonly kin
     mode,
     verifies,
     state: mode === "own_loop" ? ownLoopState(entries) : ended ? "failed" : "running",
-    running_here: asker.running_here ?? false,
+    running_here: asker.running_here ?? null,
     other_running: asker.other_running ?? null,
     stopped_for_good: stopped,
     ttl_expired: typeof ttl === "number" && !Number.isNaN(admittedAt) && now - admittedAt >= ttl,

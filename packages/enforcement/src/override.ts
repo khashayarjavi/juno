@@ -77,11 +77,12 @@ export type RunnerFacts = {
 };
 
 /**
- * D-389, D-390: the holder every screen shows when a task's plan is to fail or it has ended, whoever would otherwise hold
- * it: the plan's own reason, its only true remedy, and nothing to decide. Null for any other plan.
+ * D-389, D-390: the holder every screen shows when a task's plan is to fail, it has ended, or it is running (so not
+ * parked on the park shown), whoever would otherwise hold it: the plan's own reason, its only true remedy, and nothing
+ * to decide. Null for any other plan.
  */
 export function planHolder(plan: ResumePlan): OverrideHolder | null {
-  return plan.kind === "fail" || plan.kind === "ended" ? { applies: false, why: plan.why, remedy: plan.remedy, never_runs_again: true } : null;
+  return plan.kind === "fail" || plan.kind === "ended" || plan.kind === "running" ? { applies: false, why: plan.why, remedy: plan.remedy, never_runs_again: true } : null;
 }
 
 export function runnerHolder(facts: RunnerFacts): OverrideHolder {

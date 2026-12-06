@@ -95,7 +95,8 @@ describe("D-342: every refusal of an Override goes through the shared decision",
       expect(runner.slice(owner, at)).not.toMatch(/\n {2}[#a-zA-Z]+\(/);
     }
     // The screen's facts read the same helpers, through the one composition of them.
-    expect(runner).toMatch(/blocked_before_next_call: run === undefined \|\| trajectory === null \? null : this\.#blockedBeforeNextCall\(run\)/);
+    // D-389: asked only when the task's plan is to run (a plan to fail, or an ended task, is said first instead).
+    expect(runner).toMatch(/blocked_before_next_call: run === undefined \|\| trajectory === null \|\| plan\.kind !== "run" \? null : this\.#blockedBeforeNextCall\(run\)/);
     const blocked = runner.slice(runner.indexOf("  #blockedBeforeNextCall("), runner.indexOf("  async #continue("));
     for (const [helper] of helpers) expect(blocked, helper).toContain(`this.${helper}(`);
   });

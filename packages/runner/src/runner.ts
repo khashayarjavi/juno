@@ -896,7 +896,8 @@ export class Runner {
       return planResume({ mode: "own_loop", verifies, state: run.task.state, running_here: this.#active === id, other_running: other, stopped_for_good: run.session.stopped, ttl_expired: run.session.expired(), park: park === null ? null : { reason: park.reason, overridable: park.overridable, remedy: park.remedy } });
     }
     if (entries === null) return planResume({ mode: "own_loop", verifies: false, state: null, running_here: false, other_running: other, stopped_for_good: null, ttl_expired: false, park: null });
-    return planResume(resumeFactsOf(entries, verifies, this.#clock().getTime(), { other_running: other }));
+    // A task this runner does not hold is one it is not running (one runner per journal, D-025): its journal says the rest.
+    return planResume(resumeFactsOf(entries, verifies, this.#clock().getTime(), { running_here: false, other_running: other }));
   }
 
   /** D-389: the plan where the task must fail (a broken journal, a stop for good, its time limit): what a run path acts on. */

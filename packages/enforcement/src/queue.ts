@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type DataClass, PARK_REASONS, type ParkReason, type SideEffect, type Surface } from "../../contracts/src/index.js";
 import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, queueRecord } from "./journal-read.js";
-import { sessionEnd } from "./replay.js";
+import { type ResumePlan, planResume, resumeFactsOf } from "./plan.js";
 import { SessionLayer } from "./session-layer.js";
 
 /**
@@ -69,6 +69,20 @@ export type QueueItem = {
   readonly budget_at_risk: number;
 };
 
+/**
+ * D-390: a park no longer presented as needing a decision, because its task's plan (D-389) is to fail or it has ended:
+ * shown as ended, with the plan's reason, and no remedy.
+ */
+export type EndedItem = {
+  readonly id: string;
+  readonly record: string;
+  readonly park_seq: number;
+  /** The park's own §6.2 reason. */
+  readonly park_reason: ParkReason | null;
+  /** Why the task's park needs no decision: the plan's reason and its words. */
+  readonly ended: { readonly reason: string; readonly why: string };
+};
+
 export type Presentation = {
   readonly kind: "individual" | "escalation" | "digest" | "policy_review";
   /** `reserved` is the digest's own slot (D-280); every other message is `normal`. */
@@ -97,8 +111,9 @@ type RecordState = {
   mode: "hook" | "gateway" | "own_loop" | null;
   ttl_ms: number | null;
   ttl_end: number | null;
-  ended: boolean;
   verifies: boolean;
+  /** Its entries as read so far: what the plan of what resuming it would do is read from (D-389). */
+  entries: { readonly entry: FeedEntry["entry"]; readonly payload: unknown }[];
   calls: Map<number, string>;
   calls_counted: number;
   call_budget: number | null;
@@ -106,7 +121,6 @@ type RecordState = {
 
 /** Entries a step reads before it lets anything else run (D-323). */
 const SLICE_ENTRIES = 50;
-const CLOSED_STATES: ReadonlySet<string> = new Set(["verified", "failed", "aborted", "accepted"]);
 
 export class QueueError extends Error {
   constructor(message: string) {
@@ -135,6 +149,10 @@ export class DecisionQueue {
   readonly #layer: SessionLayer;
   readonly #options: Required<Omit<DecisionQueueOptions, "utcOffsetMinutes">> & { readonly utcOffsetMinutes: number | null };
   readonly #items = new Map<string, QueueItem>();
+  /** The time of the step under way: what a park read in it is planned at (D-389). */
+  #now = 0;
+  /** D-390: the parks shown as ended. */
+  readonly #ended: EndedItem[] = [];
   /** Every park the queue has seen, enqueued or not, so none is enqueued twice. */
   readonly #seen = new Set<string>();
   readonly #presented = new Set<string>();
@@ -197,6 +215,7 @@ export class DecisionQueue {
    */
   tick(now: number): void {
     this.#origin ??= now;
+    this.#now = now;
     for (let more = true; more; ) more = this.#ingest();
     this.#settle(now);
     for (const presentation of this.#due(now)) {
@@ -212,6 +231,7 @@ export class DecisionQueue {
    */
   async step(now: () => number): Promise<void> {
     this.#origin ??= now();
+    this.#now = now();
     for (let more = true; more; ) {
       more = this.#ingest();
       await new Promise<void>((resolve) => setImmediate(resolve));
@@ -284,7 +304,7 @@ export class DecisionQueue {
   #state(record: string): RecordState {
     let state = this.#records.get(record);
     if (state === undefined) {
-      state = { admitted: false, mode: null, ttl_ms: null, ttl_end: null, ended: false, verifies: true, calls: new Map(), calls_counted: 0, call_budget: null };
+      state = { admitted: false, mode: null, ttl_ms: null, ttl_end: null, verifies: true, entries: [], calls: new Map(), calls_counted: 0, call_budget: null };
       this.#records.set(record, state);
     }
     return state;
@@ -308,14 +328,14 @@ export class DecisionQueue {
       const calls = field(budget, "turns") ?? field(budget, "tool_calls");
       state.call_budget = typeof calls === "number" && calls > 0 ? calls : null;
     }
-    // The same end rule the replay uses (D-266), and a closed state.
-    if (sessionEnd(entry, payload) !== null || (type === "state" && CLOSED_STATES.has(String(field(payload, "to"))))) state.ended = true;
+    // D-389: the record's entries, from which the one plan says what resuming its task would do.
+    state.entries.push({ entry, payload });
     if (entry.kind === "capability_call") {
       const named = field(payload, "capability");
       if (typeof named === "string") state.calls.set(entry.seq, named);
       state.calls_counted += 1;
     }
-    if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload, state);
+    if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload, state, this.#plan(state, this.#now));
     if (entry.kind === "override") {
       // §8.1: an Override's time is its own `acknowledged_at`; the entry's stamp only when that cannot be read.
       const acknowledged = Date.parse(String(field(payload, "acknowledged_at")));
@@ -365,25 +385,37 @@ export class DecisionQueue {
     return open.length;
   }
 
-  /** Items whose TTL expired, or whose task or session ended, leave (D-311, D-318, D-320). */
+  /**
+   * D-389: what resuming a record's task would do now, by THE plan, read from its entries as the queue has them (a record
+   * that does not verify decides nothing but that). The queue keeps no rule of its own on whether a task can run.
+   */
+  #plan(state: RecordState, now: number): ResumePlan {
+    return planResume(resumeFactsOf(state.entries, state.verifies, now));
+  }
+
+  /**
+   * D-390: an item whose task's plan is to fail, or whose task has ended, is no longer presented as needing a decision: it
+   * leaves the queue, journalled, and is shown as ended, with the plan's reason and no remedy (§6.4, D-311).
+   */
   #settle(now: number): void {
     for (const item of [...this.#items.values()]) {
-      // §6.4, D-311, D-320: the TTL is the item's own, so it applies first, whatever its record says or fails to say.
-      if (item.ttl_end !== null && now >= item.ttl_end) {
-        this.#remove(item, "ttl_expired");
-        continue;
-      }
       const state = this.#records.get(item.record);
-      // D-318: a record that does not verify decides nothing: its item stays, said once; never taken for an ended task.
-      if (state === undefined || !state.verifies) {
-        if (state !== undefined && !this.#unverified.has(item.id)) {
-          this.#unverified.add(item.id);
-          this.#journal({ type: "queue_record_unverified", item: item.id });
-        }
-        continue;
-      }
-      if (state.ended) this.#remove(item, "task_or_session_ended");
+      if (state === undefined) continue;
+      const plan = this.#plan(state, now);
+      if (plan.kind === "fail" || plan.kind === "ended") this.#end(item, plan);
     }
+  }
+
+  #end(item: QueueItem, plan: Extract<ResumePlan, { kind: "fail" | "ended" }>): void {
+    const ended = { reason: plan.reason, why: plan.why };
+    this.#journal({ type: "queue_removed", item: item.id, why: plan.reason === "ttl_expired" ? "ttl_expired" : "task_or_session_ended", ended });
+    this.#items.delete(item.id);
+    this.#ended.push({ id: item.id, record: item.record, park_seq: item.park_seq, park_reason: item.reason, ended });
+  }
+
+  /** D-390: the parks whose task's plan is to fail, or whose task has ended: shown as ended, with the reason, no remedy. */
+  ended(): readonly EndedItem[] {
+    return [...this.#ended];
   }
 
   /** What may be presented now, journalled as presented, in order (D-280, D-295, D-302). */
@@ -413,13 +445,14 @@ export class DecisionQueue {
     return cleared;
   }
 
-  #enqueue(record: string, seq: number, at: number, payload: unknown, state: RecordState): void {
+  #enqueue(record: string, seq: number, at: number, payload: unknown, state: RecordState, plan: ResumePlan): void {
     const id = `${record}#${String(seq)}`;
     if (this.#seen.has(id)) return;
     this.#seen.add(id);
     // A park of a task already ended has nothing to decide; nor has one of a record never admitted, or admitted with no
     // TTL (D-319: an item must have a TTL, so none can wait for ever, §6.4). Each is seen, said, and not enqueued.
-    const skip = state.ended ? "ended" : !state.admitted ? "never_admitted" : state.ttl_end === null ? "no_ttl" : null;
+    // D-389: whether the task has ended (or its plan is to fail) is the plan's answer, and nothing else's.
+    const skip = plan.kind === "fail" || plan.kind === "ended" ? "ended" : !state.admitted ? "never_admitted" : state.ttl_end === null ? "no_ttl" : null;
     if (skip !== null) {
       this.#journal({ type: "queue_skipped", item: id, why: skip });
       return;
