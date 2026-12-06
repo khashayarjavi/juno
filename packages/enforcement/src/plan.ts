@@ -19,7 +19,7 @@ export type ResumeFacts = {
   readonly mode: "own_loop" | "hook" | "gateway";
   /** Its journal verifies (§3.4.5, D-056). */
   readonly verifies: boolean;
-  /** Its state, by the rule its own rebuild applies (`ownLoopState`); a hook or gateway session: `running` or `failed`. */
+  /** Its state, by the rule its own rebuild applies (`foldResumeEntry`); a hook or gateway session: `running` or `failed`. */
   readonly state: string | null;
   /**
    * Whether the one asking is running this very task now: true or false when it knows (the runner, which holds the
@@ -111,45 +111,71 @@ export function plannedParkOf(payload: unknown): PlannedPark {
   return { reason, overridable: field(payload, "overridable") !== false && !NON_OVERRIDABLE_PARKS.has(reason), remedy: typeof remedy === "string" ? remedy : null };
 }
 
-/** D-389: a task of JUNO's own loop's state, by the rule its rebuild applies: its last state note, park or resume. */
-export function ownLoopState(entries: readonly { readonly entry: { readonly kind: string }; readonly payload: unknown }[]): string | null {
-  let state: string | null = null;
-  for (const { entry, payload } of entries) {
-    if (entry.kind === "park") state = "parked";
-    else if (entry.kind === "resume") state = "running";
-    else if (entry.kind === "note" && field(payload, "type") === "state" && typeof field(payload, "to") === "string") state = field(payload, "to") as string;
-    else if (entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted" && state === null) state = "admitted";
-  }
-  return state;
-}
+type FoldEntry = { readonly entry: { readonly kind: string; readonly seq?: number }; readonly payload: unknown };
 
 /**
- * D-389: the plan's facts as a journal record alone shows them, for a reader that holds no task (the console, the queue,
- * a runner that has not loaded it). `verifies`: whether the record verifies; `now`: the reader's clock.
+ * D-389, D-394 (round 9 of PR #80): the plan's facts of one record as its entries are read, one entry at a time. Every
+ * reader that holds no task keeps this and nothing else of a record's entries, so the work of one more entry is the same
+ * however long the journal is (D-322). Built and read only by `foldResumeEntry` and `resumeFactsOfFold`.
  */
-export function resumeFactsOf(entries: readonly { readonly entry: { readonly kind: string; readonly seq: number }; readonly payload: unknown }[], verifies: boolean, now: number, asker: { readonly running_here?: boolean; readonly other_running?: string | null } = {}): ResumeFacts {
-  const admission = entries.find(({ entry, payload }) => entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted")?.payload;
-  const declared = field(admission, "mode");
-  const mode = declared === "hook" || declared === "gateway" ? declared : "own_loop";
-  const ttl = field(field(admission, "task"), "ttl");
-  const admittedAt = Date.parse(String(field(admission, "admitted_at")));
-  let stopped: string | null = null;
-  let ended = false;
-  for (const { entry, payload } of entries) {
-    const end = sessionEnd(entry as never, payload);
-    if (end === null) continue;
-    ended = true;
-    if (end.stop && stopped === null) stopped = end.reason;
+export type ResumeFold = {
+  /** The record's first admission's payload (an id is admitted once, D-201), or undefined. */
+  admission: unknown;
+  /** Its own-loop state by the rule its rebuild applies: its last state note, park or resume. */
+  state: string | null;
+  /** The first stop for good of its session (D-203), or null. */
+  stopped: string | null;
+  /** Its session has ended. */
+  session_ended: boolean;
+  /** Its last park, as resume reads it, or null. */
+  park: PlannedPark | null;
+};
+
+export function emptyResumeFold(): ResumeFold {
+  return { admission: undefined, state: null, stopped: null, session_ended: false, park: null };
+}
+
+/** D-394: folds one more entry of a record into its plan's facts. The only reading of a record's entries for the plan. */
+export function foldResumeEntry(fold: ResumeFold, entry: FoldEntry["entry"], payload: unknown): void {
+  const admitted = entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted";
+  if (admitted && fold.admission === undefined) fold.admission = payload;
+  if (entry.kind === "park") {
+    fold.state = "parked";
+    fold.park = plannedParkOf(payload);
+  } else if (entry.kind === "resume") fold.state = "running";
+  else if (entry.kind === "note" && field(payload, "type") === "state" && typeof field(payload, "to") === "string") fold.state = field(payload, "to") as string;
+  else if (admitted && fold.state === null) fold.state = "admitted";
+  const end = sessionEnd(entry as never, payload);
+  if (end !== null) {
+    fold.session_ended = true;
+    if (end.stop && fold.stopped === null) fold.stopped = end.reason;
   }
-  const last = entries.filter(({ entry }) => entry.kind === "park").at(-1);
+}
+
+/** D-394: the plan's facts of a record, from its fold. `verifies`: whether the record verifies; `now`: the reader's clock. */
+export function resumeFactsOfFold(fold: ResumeFold, verifies: boolean, now: number, asker: { readonly running_here?: boolean; readonly other_running?: string | null } = {}): ResumeFacts {
+  const declared = field(fold.admission, "mode");
+  const mode = declared === "hook" || declared === "gateway" ? declared : "own_loop";
+  const ttl = field(field(fold.admission, "task"), "ttl");
+  const admittedAt = Date.parse(String(field(fold.admission, "admitted_at")));
   return {
     mode,
     verifies,
-    state: mode === "own_loop" ? ownLoopState(entries) : ended ? "failed" : "running",
+    state: mode === "own_loop" ? fold.state : fold.session_ended ? "failed" : "running",
     running_here: asker.running_here ?? null,
     other_running: asker.other_running ?? null,
-    stopped_for_good: stopped,
+    stopped_for_good: fold.stopped,
     ttl_expired: typeof ttl === "number" && !Number.isNaN(admittedAt) && now - admittedAt >= ttl,
-    park: last === undefined ? null : plannedParkOf(last.payload),
+    park: fold.park,
   };
+}
+
+/**
+ * D-389: the plan's facts as a journal record alone shows them, for a reader that holds no task (the console, a runner
+ * that has not loaded it): the fold of its entries (D-394), so there is one reading of a record for the plan.
+ */
+export function resumeFactsOf(entries: readonly FoldEntry[], verifies: boolean, now: number, asker: { readonly running_here?: boolean; readonly other_running?: string | null } = {}): ResumeFacts {
+  const fold = emptyResumeFold();
+  for (const { entry, payload } of entries) foldResumeEntry(fold, entry, payload);
+  return resumeFactsOfFold(fold, verifies, now, asker);
 }

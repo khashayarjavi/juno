@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type DataClass, PARK_REASONS, type ParkReason, type SideEffect, type Surface } from "../../contracts/src/index.js";
 import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, queueRecord } from "./journal-read.js";
-import { type ResumePlan, planResume, resumeFactsOf } from "./plan.js";
+import { type ResumeFold, type ResumePlan, emptyResumeFold, foldResumeEntry, planResume, resumeFactsOfFold } from "./plan.js";
 import { SessionLayer } from "./session-layer.js";
 
 /**
@@ -112,8 +112,11 @@ type RecordState = {
   ttl_ms: number | null;
   ttl_end: number | null;
   verifies: boolean;
-  /** Its entries as read so far: what the plan of what resuming it would do is read from (D-389). */
-  entries: { readonly entry: FeedEntry["entry"]; readonly payload: unknown }[];
+  /**
+   * The plan's facts of its entries as read so far (D-389), folded one entry at a time: the queue keeps no entry of a
+   * record, so one more entry costs the same however long the journal is (D-322, D-394).
+   */
+  fold: ResumeFold;
   calls: Map<number, string>;
   calls_counted: number;
   call_budget: number | null;
@@ -302,7 +305,7 @@ export class DecisionQueue {
   #state(record: string): RecordState {
     let state = this.#records.get(record);
     if (state === undefined) {
-      state = { admitted: false, mode: null, ttl_ms: null, ttl_end: null, verifies: true, entries: [], calls: new Map(), calls_counted: 0, call_budget: null };
+      state = { admitted: false, mode: null, ttl_ms: null, ttl_end: null, verifies: true, fold: emptyResumeFold(), calls: new Map(), calls_counted: 0, call_budget: null };
       this.#records.set(record, state);
     }
     return state;
@@ -326,8 +329,8 @@ export class DecisionQueue {
       const calls = field(budget, "turns") ?? field(budget, "tool_calls");
       state.call_budget = typeof calls === "number" && calls > 0 ? calls : null;
     }
-    // D-389: the record's entries, from which the one plan says what resuming its task would do.
-    state.entries.push({ entry, payload });
+    // D-389, D-394: the record's entry, folded into the facts the one plan says what resuming its task would do from.
+    foldResumeEntry(state.fold, entry, payload);
     if (entry.kind === "capability_call") {
       const named = field(payload, "capability");
       if (typeof named === "string") state.calls.set(entry.seq, named);
@@ -384,11 +387,11 @@ export class DecisionQueue {
   }
 
   /**
-   * D-389: what resuming a record's task would do now, by THE plan, read from its entries as the queue has them (a record
-   * that does not verify decides nothing but that). The queue keeps no rule of its own on whether a task can run.
+   * D-389: what resuming a record's task would do now, by THE plan, read from its fold as the queue has it (a record that
+   * does not verify decides nothing but that). The queue keeps no rule of its own on whether a task can run.
    */
   #plan(state: RecordState, now: number): ResumePlan {
-    return planResume(resumeFactsOf(state.entries, state.verifies, now));
+    return planResume(resumeFactsOfFold(state.fold, state.verifies, now));
   }
 
   /**
@@ -404,11 +407,15 @@ export class DecisionQueue {
     }
   }
 
+  /**
+   * D-390, D-394: an item leaves the queue as ended. The whole ended item is journalled in the queue's own record, so a
+   * restarted service lists it as this one does.
+   */
   #end(item: QueueItem, plan: Extract<ResumePlan, { kind: "fail" | "ended" }>): void {
-    const ended = { reason: plan.reason, why: plan.why };
-    this.#journal({ type: "queue_removed", item: item.id, why: plan.reason === "ttl_expired" ? "ttl_expired" : "task_or_session_ended", ended });
+    const ended_item: EndedItem = { id: item.id, record: item.record, park_seq: item.park_seq, park_reason: item.reason, ended: { reason: plan.reason, why: plan.why } };
+    this.#journal({ type: "queue_removed", item: item.id, why: plan.reason === "ttl_expired" ? "ttl_expired" : "task_or_session_ended", ended: ended_item.ended, ended_item });
     this.#items.delete(item.id);
-    this.#ended.push({ id: item.id, record: item.record, park_seq: item.park_seq, park_reason: item.reason, ended });
+    this.#ended.push(ended_item);
   }
 
   /** D-390: the parks whose task's plan is to fail, or whose task has ended: shown as ended, with the reason, no remedy. */
@@ -450,7 +457,16 @@ export class DecisionQueue {
     // A park of a task already ended has nothing to decide; nor has one of a record never admitted, or admitted with no
     // TTL (D-319: an item must have a TTL, so none can wait for ever, §6.4). Each is seen, said, and not enqueued.
     // D-389: whether the task has ended (or its plan is to fail) is the plan's answer, and nothing else's.
-    const skip = plan.kind === "fail" || plan.kind === "ended" ? "ended" : !state.admitted ? "never_admitted" : state.ttl_end === null ? "no_ttl" : null;
+    const reason = parkReasonOf(payload);
+    if (plan.kind === "fail" || plan.kind === "ended") {
+      // D-390, D-394: a park first seen with its task already ended is listed as ended too, journalled whole so a
+      // restarted service lists it as this one does.
+      const ended_item: EndedItem = { id, record, park_seq: seq, park_reason: reason, ended: { reason: plan.reason, why: plan.why } };
+      this.#journal({ type: "queue_skipped", item: id, why: "ended", ended_item });
+      this.#ended.push(ended_item);
+      return;
+    }
+    const skip = !state.admitted ? "never_admitted" : state.ttl_end === null ? "no_ttl" : null;
     if (skip !== null) {
       this.#journal({ type: "queue_skipped", item: id, why: skip });
       return;
@@ -460,12 +476,11 @@ export class DecisionQueue {
     const callSeq = field(payload, "call_seq");
     const capability = typeof named === "string" ? named : typeof callSeq === "number" ? (state.calls.get(callSeq) ?? null) : null;
     const effect = capability === null ? null : this.#options.sideEffect(capability);
-    const reason = field(payload, "reason");
     const item: QueueItem = {
       id,
       record,
       park_seq: seq,
-      reason: typeof reason === "string" && (PARK_REASONS as readonly string[]).includes(reason) ? (reason as ParkReason) : null,
+      reason,
       // D-306, D-316: only a hook or gateway park is informational (its call was already denied); every other park,
       // own-loop records among them (whose admission names no mode), has a decision pending.
       informational: state.mode === "hook" || state.mode === "gateway",
@@ -564,6 +579,12 @@ export class DecisionQueue {
     this.#layer.append(this.#record, "note", QUEUE_CLASS, payload, { actor: QUEUE_ACTOR });
   }
 
+  /** D-394: an ended item, as the note that ended it journalled it whole. */
+  #restoreEnded(payload: unknown): void {
+    const item = field(payload, "ended_item");
+    if (typeof item === "object" && item !== null && !this.#ended.some((ended) => ended.id === field(item, "id"))) this.#ended.push(item as EndedItem);
+  }
+
   /** A service's start: the queue as its own record left it (D-316). */
   #rebuild(): void {
     for (const { payload, at } of queueRecord(this.#layer, this.#record)) {
@@ -573,8 +594,13 @@ export class DecisionQueue {
         const item = field(payload, "item") as QueueItem;
         this.#items.set(item.id, item);
         this.#seen.add(item.id);
-      } else if (type === "queue_skipped") this.#seen.add(String(field(payload, "item")));
-      else if (type === "queue_removed") this.#items.delete(String(field(payload, "item")));
+      } else if (type === "queue_skipped") {
+        this.#seen.add(String(field(payload, "item")));
+        this.#restoreEnded(payload);
+      } else if (type === "queue_removed") {
+        this.#items.delete(String(field(payload, "item")));
+        this.#restoreEnded(payload);
+      }
       else if (type === "presentation") {
         const presentation = field(payload, "presentation") as Presentation;
         this.#sent.push(presentation);
@@ -593,6 +619,12 @@ export class DecisionQueue {
       }
     }
   }
+}
+
+/** A park's own §6.2 reason, or null when it names none of them. */
+function parkReasonOf(payload: unknown): ParkReason | null {
+  const reason = field(payload, "reason");
+  return typeof reason === "string" && (PARK_REASONS as readonly string[]).includes(reason) ? (reason as ParkReason) : null;
 }
 
 /** §12's order: irreversibility, then budget at risk, then age; informational items after every decision (D-308). */

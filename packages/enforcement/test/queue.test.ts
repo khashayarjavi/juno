@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -231,11 +231,13 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     q.tick(now);
     expect(q.items().map((i) => i.id)).toEqual([b]);
     // D-390: shown as ended, with the plan's reason (D-389).
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } });
+    const endedA = { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") };
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired", ended: endedA, ended_item: { id: a, record: "task-a", park_seq: expect.any(Number), park_reason: "awaiting_grant", ended: endedA } });
     end("task-b");
     q.tick(now);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "task_or_session_ended", ended: { reason: "failed", why: expect.stringContaining("the task has ended (failed)") } });
+    const endedB = { reason: "failed", why: expect.stringContaining("the task has ended (failed)") };
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "task_or_session_ended", ended: endedB, ended_item: { id: b, record: "task-b", park_seq: expect.any(Number), park_reason: "awaiting_grant", ended: endedB } });
     // D-390: both are shown as ended, with their reason and no remedy.
     expect(q.ended().map((e) => [e.id, e.ended.reason])).toEqual([[a, "ttl_expired"], [b, "failed"]]);
     expect(JSON.stringify(q.ended())).not.toMatch(/remedy|fails on its next resume/);
@@ -254,7 +256,8 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(session.expired()).toBe(true);
     q.tick(now);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: `session-ttl#${String(parked.seq)}`, why: "ttl_expired", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } });
+    const ended = { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") };
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: `session-ttl#${String(parked.seq)}`, why: "ttl_expired", ended, ended_item: { id: `session-ttl#${String(parked.seq)}`, record: "session-ttl", park_seq: parked.seq, park_reason: "awaiting_grant", ended } });
   });
 
   // proves D-390 (operator ruling, superseding D-318's "its item stays" for a record that stops verifying): a task whose
@@ -268,8 +271,10 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     appendFileSync(join(layer.root, "tasks", createHash("sha256").update("task-a", "utf8").digest("hex"), "entries.jsonl"), "not a journal entry\n");
     q.tick(now + MIN);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q).filter((n) => n["type"] === "queue_removed")).toEqual([{ type: "queue_removed", item: a, why: "task_or_session_ended", ended: { reason: "journal_unverifiable", why: expect.stringContaining("does not verify") } }]);
-    expect(q.ended()).toEqual([{ id: a, record: "task-a", park_seq: expect.any(Number), park_reason: "awaiting_grant", ended: { reason: "journal_unverifiable", why: expect.stringContaining("does not verify") } }]);
+    const ended = { reason: "journal_unverifiable", why: expect.stringContaining("does not verify") };
+    const endedItem = { id: a, record: "task-a", park_seq: expect.any(Number), park_reason: "awaiting_grant", ended };
+    expect(queueNotes(q).filter((n) => n["type"] === "queue_removed")).toEqual([{ type: "queue_removed", item: a, why: "task_or_session_ended", ended, ended_item: endedItem }]);
+    expect(q.ended()).toEqual([endedItem]);
   });
 
   // proves §6.4, D-319: a park of a record never admitted, or admitted with no TTL, is seen and not enqueued, so no item
@@ -309,7 +314,8 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(q.items().map((i) => i.id)).toEqual([b]);
     q.tick(now + 3 * HOUR);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "ttl_expired", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } });
+    const ended = { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") };
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "ttl_expired", ended, ended_item: { id: b, record: "task-b", park_seq: expect.any(Number), park_reason: "awaiting_grant", ended } });
   });
 
   // proves D-311: a resume does not take an item out; only a decision at the console, an end or the TTL does
@@ -462,6 +468,32 @@ describe("D-316: the queue rebuilds from its own record", () => {
   });
 });
 
+describe("D-390, D-394: the parks shown as ended are the queue's own record's, across a restart", () => {
+  // proves D-390, D-394 (round 9 of PR #80, F1): a park first seen with its task's plan already "fail" (here its TTL ran
+  // out before the queue read it) is shown as ended, with its reason, not only skipped; and a restarted service shows
+  // exactly the ended parks the first one showed, both kinds, rebuilt from the queue's own record
+  it("lists a park first seen already ended, and keeps every ended park across a restart", () => {
+    const late = park(admit("task-late", "own_loop", 2 * HOUR), "fs.file.write", "scope_violation");
+    const early = park(admit("task-early", "own_loop", 6 * HOUR), "fs.file.write");
+    now += 3 * HOUR;
+    const first = queue();
+    first.tick(now);
+    expect(first.items().map((i) => i.id)).toEqual([early]);
+    expect(first.ended()).toEqual([{ id: late, record: "task-late", park_seq: expect.any(Number), park_reason: "scope_violation", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } }]);
+    expect(queueNotes(first)).toContainEqual(expect.objectContaining({ type: "queue_skipped", item: late, why: "ended" }));
+    now += 4 * HOUR;
+    first.tick(now);
+    expect(first.items()).toEqual([]);
+    expect(first.ended().map((e) => [e.id, e.ended.reason])).toEqual([[late, "ttl_expired"], [early, "ttl_expired"]]);
+    // A restarted service: the same ended parks, in the same order, before and after its first step.
+    const second = queue();
+    expect(second.ended()).toEqual(first.ended());
+    second.tick(now + MIN);
+    expect(second.ended()).toEqual(first.ended());
+    expect(second.items()).toEqual([]);
+  });
+});
+
 describe("D-322: a step reads only what was appended since the last one", () => {
   // Journals on a memory file system when the host has one, so a journal 100 times larger is built within the test's
   // limit; the queue's reading is the same on any file system.
@@ -512,6 +544,19 @@ describe("D-322: a step reads only what was appended since the last one", () => 
         rmSync(j.dir, { recursive: true, force: true });
       }
     }
+  });
+
+  // proves D-322, D-394 (round 9 of PR #80, F2): the queue keeps, of a record's entries, only the plan's fold of them
+  // (D-389): no list of entries or payloads, so one more entry costs the same, and a step's plan of each item reads its
+  // fold alone, however long the journal is
+  it("keeps no entry of a record: the plan's facts are a fold of them", () => {
+    const source = readFileSync(new URL("../src/queue.ts", import.meta.url), "utf8");
+    const recordState = source.slice(source.indexOf("type RecordState = {"), source.indexOf("};", source.indexOf("type RecordState = {")));
+    expect(recordState).toMatch(/fold: ResumeFold;/);
+    expect(recordState).not.toMatch(/\[\]|readonly unknown|payload/);
+    expect(source).toMatch(/foldResumeEntry\(state\.fold, entry, payload\)/);
+    expect(source).toMatch(/planResume\(resumeFactsOfFold\(state\.fold, state\.verifies, now\)\)/);
+    expect(source).not.toMatch(/resumeFactsOf\(|\.entries\.push\(/);
   });
 
   // proves D-322: a restarted queue reads the verified journal once, then only what is new

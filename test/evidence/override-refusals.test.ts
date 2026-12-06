@@ -172,7 +172,12 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     const read = readFileSync(new URL("enforcement/src/journal-read.ts", packages), "utf8");
     expect(read).toContain("const planned = planHolder(planResume(resumeFactsOf(entries, true, this.#layer.now())));");
     const queue = readFileSync(new URL("enforcement/src/queue.ts", packages), "utf8");
-    expect(queue).toContain("return planResume(resumeFactsOf(state.entries, state.verifies, now));");
+    // D-394: the queue reads the plan from its fold of each record's entries, the one fold `resumeFactsOf` is made of.
+    expect(queue).toContain("return planResume(resumeFactsOfFold(state.fold, state.verifies, now));");
+    const planSource = readFileSync(new URL("enforcement/src/plan.ts", packages), "utf8");
+    const factsOf = planSource.slice(planSource.indexOf("export function resumeFactsOf("), planSource.indexOf("\n}\n", planSource.indexOf("export function resumeFactsOf(")));
+    expect(factsOf).toContain("for (const { entry, payload } of entries) foldResumeEntry(fold, entry, payload);");
+    expect(factsOf).toContain("return resumeFactsOfFold(fold, verifies, now, asker);");
     expect(queue).toMatch(/if \(plan\.kind === "fail" \|\| plan\.kind === "ended"\) this\.#end\(item, plan\);/);
     // No reader decides runnability with a rule of its own: the states, stops and time limits are read only in plan.ts.
     for (const [file, text] of [["runner", runner], ["override", override], ["journal-read", read], ["queue", queue]] as const) {

@@ -4958,3 +4958,24 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
     - the runner's screen, the console's and the queue each read the plan;
     - no reader keeps a rule of its own (`CLOSED_STATES`, `ENDED_TASK_STATES`, `sessionEnd`), and the queue's settling is the plan's answer alone.
 - Reason: D-389, D-390, D-391 (operator rulings); D-025, D-056, D-066, D-109, D-311, D-318, D-320.
+
+## D-394 — The queue folds the plan's facts and journals every ended park whole (review round 9 of PR #80, autopilot rulings)
+- Date: 2026-12-06
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/plan.ts`, `queue.ts`; `packages/enforcement/test/queue.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Round 9's findings (DO NOT MERGE, new mechanisms within an already-seen class, CLAUDE.md §7 step 5):**
+  - **F1:** the queue's list of parks shown as ended (D-390) was kept in memory only. A restarted service listed none of them. A park first seen when its task's plan was already to fail, or it had ended, was skipped and never listed.
+  - **F2:** the queue kept every entry and payload of every record, and planned each item from all of them at every step. Its work and memory grew with the journal, against D-322.
+- **F2, the fold.** The plan's facts of a record (D-389) are now a running fold, `foldResumeEntry(fold, entry, payload)`. It keeps the first admission, the own-loop state by the rebuild's rule, the first stop for good, whether the session ended, and the last park. `resumeFactsOfFold(fold, …)` gives the facts. `resumeFactsOf(entries, …)`, which the console and the runner use, is the fold of its entries, so there is one reading of a record for the plan.
+  - The queue keeps the fold per record and no entries, so one more entry costs the same, and planning an item reads its fold alone.
+  - Most restrictive option: the fold's rule is the one rule; nothing reads entries for the plan another way.
+- **F1, ended parks journalled whole.** Every park shown as ended is journalled in the queue's own record with the whole ended item (`ended_item`: id, record, park, the park's reason, the plan's reason and words):
+  - an item that leaves (`queue_removed`, as before, plus `ended_item`);
+  - a park first seen already ended (`queue_skipped`, `why: "ended"`, plus `ended_item`), which is now listed as ended too.
+  - A restarted service rebuilds `ended()` from those notes, in the same order, before its first step.
+- **Tests:**
+  - A park first seen past its time limit is listed as ended with its reason. A restarted queue lists exactly the ended parks the first listed, before and after its first step.
+  - Under D-322: the queue's record state holds the fold and no list of entries or payloads; it folds each entry once and plans from the fold alone.
+  - The D-391 structural test now asserts that the queue reads the plan from its fold, and that `resumeFactsOf` is the fold.
+  - Existing removal assertions now also check the whole ended item. Nothing is weakened: each still checks the same fields, plus the new one.
+- Reason: D-322, D-389, D-390, D-391; CLAUDE.md §7 step 5.

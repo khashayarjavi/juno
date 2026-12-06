@@ -49,7 +49,10 @@
   - **The queue.** It reads the plan too: a park whose task must fail or has ended leaves the queue and is shown as ended, with its reason and no remedy.
   - **Runs cut short.** Only the runner, which knows what it runs, can call a run cut short; the console and the queue show a task its journal says is running as running.
   - **Tests.** In the differential test, for every generated state, what the screen says is what resume then does.
-- **In progress:** `make verify`, review round 9 (of 11).
+- **Review round 9** (176d7e9): DO NOT MERGE, two new findings in the queue, fixed (D-394):
+  - the parks the queue shows as ended were kept in memory only and lost on a restart, and a park first seen already ended was never listed. Now every ended park is journalled whole and rebuilt on restart;
+  - the queue kept every entry of every record and re-read them each step, so its work grew with the journal (D-322). Now it keeps only a running summary per record, built by the same one rule the console and runner use.
+- **In progress:** `make verify`, review round 10 (of 11).
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress
