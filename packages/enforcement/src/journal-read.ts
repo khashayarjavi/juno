@@ -14,8 +14,8 @@ import {
 } from "../../contracts/src/index.js";
 import { readAppended, readPayload, verifyAppended, type ChainTail } from "../../journal/src/index.js";
 import { replaySession } from "./replay.js";
-import { type OverrideHolder, type ParkPresentation, planHolder, presentPark } from "./override.js";
-import { planResume, resumeFactsOf } from "./plan.js";
+import { type OverrideHolder, type ParkPresentation, planHolder, presentPark, unknownHolder } from "./override.js";
+import { type ResumePlan, planResume, resumeFactsOf } from "./plan.js";
 import { contentAddress } from "../../journal/src/index.js";
 import { SessionLayer } from "./session-layer.js";
 
@@ -284,7 +284,10 @@ export class JournalRead {
     const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as "hook" | "gateway" | "own_loop") : replay.admission.kind === "admitted" ? "own_loop" : null;
     // D-389: what resuming the task would do now, as its journal shows it, is said first: a plan to fail, or a task that
     // has ended, whoever would otherwise hold it.
-    const planned = planHolder(planResume(resumeFactsOf(entries, true, this.#layer.now())));
+    // D-398: by the one reading of a record's plan, which every screen of the queue reads too; a plan that cannot be read
+    // is said as such, first, with no remedy.
+    const plan = planOfRecord(this.#layer, record, this.#layer.now());
+    const planned = plan === null ? unknownHolder() : planHolder(plan);
     const presentation = presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, planned ?? holder, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
     const shownSeqs = new Set([parkSeq, ...(presentation.effect === null ? [] : [presentation.effect.call_seq])]);
     const shown = entries.filter(({ entry, payload }) => shownSeqs.has(entry.seq) || (entry.kind === "note" && field(payload, "type") === "admission"));
@@ -382,8 +385,7 @@ export class QueueFeed {
       }
       records += 1;
       const appended = readAppended(this.#layer.root, record, position.offset);
-      // D-394: a record that shrank, or is gone (every record read here exists or held a park), no longer verifies.
-      if (appended.shrunk || appended.missing) {
+      if (appended.shrunk) {
         position.broken = true;
         broken.push(record);
         this.#dirty.delete(record);
@@ -422,4 +424,25 @@ export class QueueFeed {
 export function queueRecord(layer: SessionLayer, id: string): readonly { readonly payload: unknown; readonly at: number }[] {
   if (!SessionLayer.genuine(layer)) throw new SurfaceError("the decision queue reads only a session layer the shared start-up check opened (D-194)");
   return (layer.verifiedRecord(id) ?? []).map(({ entry, payload }) => ({ payload, at: Date.parse(entry.timestamp) }));
+}
+
+/**
+ * D-398: THE plan (D-389) of one task, read from its record as the journal holds it at `now`, for a reader that holds no
+ * task: the console's screens and the decision queue's every list and message. It is the runner's plan for a task it
+ * does not hold, except that a reader of the journal alone cannot know whether a runner is running the task now
+ * (`running_here` unknown, D-389).
+ *
+ * `null` when the plan cannot be read: the journal does not name the record, an entry's stored payload cannot be read
+ * (an admission, a park or a state note it would read may be among them), or the record holds no admission. A record the journal names that does not
+ * verify is read: its plan is to fail (§3.4.5, D-056).
+ */
+export function planOfRecord(layer: SessionLayer, record: string, now: number): ResumePlan | null {
+  if (!layer.names(record)) return null;
+  const entries = layer.verifiedRecord(record);
+  if (entries === null) return planResume(resumeFactsOf([], false, now));
+  if (entries.some(({ payload }) => payload === undefined)) return null;
+  // A record with no admission it can read (one named whose entries are not written yet, or no longer there) has no task
+  // whose plan could be read.
+  if (!entries.some(({ entry, payload }) => entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted")) return null;
+  return planResume(resumeFactsOf(entries, true, now));
 }

@@ -168,26 +168,61 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(holder.split("\n").slice(1, 4).join("\n")).toContain("const planned = planHolder(facts.plan);");
     const offer = override.slice(override.indexOf("export function overrideOffer("), override.indexOf("\n}\n", override.indexOf("export function overrideOffer(")));
     expect(offer.split("\n").slice(1, 5).join("\n")).toContain('if (!holder.applies && holder.never_runs_again === true) return no(holder.why, holder.remedy, "none");');
-    // The console's screen and the queue read the same plan, from the journal; neither keeps a rule of its own.
+    // The console's screen and the queue read the same plan, from the journal, by one reading (D-398); neither keeps a
+    // rule of its own.
     const read = readFileSync(new URL("enforcement/src/journal-read.ts", packages), "utf8");
-    expect(read).toContain("const planned = planHolder(planResume(resumeFactsOf(entries, true, this.#layer.now())));");
+    const reading = read.slice(read.indexOf("export function planOfRecord("), read.indexOf("\n}\n", read.indexOf("export function planOfRecord(")));
+    expect(reading.match(/planResume\(resumeFactsOf\(/g) ?? []).toHaveLength(2);
+    expect(read).toContain("const plan = planOfRecord(this.#layer, record, this.#layer.now());");
+    expect(read).toContain("const planned = plan === null ? unknownHolder() : planHolder(plan);");
     const queue = readFileSync(new URL("enforcement/src/queue.ts", packages), "utf8");
-    // D-394: the queue reads the plan from its fold of each record's entries, the one fold `resumeFactsOf` is made of.
-    expect(queue).toContain("return planResume(resumeFactsOfFold(fold, verifies, now));");
-    expect(queue.match(/planResume\(/g) ?? []).toHaveLength(1);
-    const planSource = readFileSync(new URL("enforcement/src/plan.ts", packages), "utf8");
-    const factsOf = planSource.slice(planSource.indexOf("export function resumeFactsOf("), planSource.indexOf("\n}\n", planSource.indexOf("export function resumeFactsOf(")));
-    expect(factsOf).toContain("for (const { entry, payload } of entries) foldResumeEntry(fold, entry, payload);");
-    expect(factsOf).toContain("return resumeFactsOfFold(fold, verifies, now, asker);");
-    expect(queue).toMatch(/if \(plan\.kind === "fail" \|\| plan\.kind === "ended"\) this\.#end\(item, plan\);/);
     // No reader decides runnability with a rule of its own: the states, stops and time limits are read only in plan.ts.
     for (const [file, text] of [["runner", runner], ["override", override], ["journal-read", read], ["queue", queue]] as const) {
       expect(text, file).not.toMatch(/CLOSED_STATES|ENDED_TASK_STATES|sessionEnd\(/);
     }
-    // The queue's settling of items is the plan's answer, and nothing else (escalation timing is no decision of runnability).
-    const settle = queue.slice(queue.indexOf("  #settle(now: number): void {"), queue.indexOf("\n  }\n", queue.indexOf("  #settle(now: number): void {")));
-    expect(settle).not.toMatch(/ttl_end|state\.verifies|state\.ended|state\.admitted/);
-    expect(settle).toContain("const plan = this.#plan(item, now);");
+  });
+
+  // proves D-397, D-398, D-399 (operator rulings on D-396): the decision queue keeps no model of a task's state and decides
+  // none: it holds its items and the messages it sent; the one place it reads a task's state is its task's plan, asked at
+  // the moment of showing by the reading every screen uses; every list and message it makes carries that answer, and an
+  // interruption is spent only on an item the plan shows as needing a decision
+  it("decides no task's state in the queue except through the plan, asked at the moment of showing", () => {
+    const queue = readFileSync(new URL("enforcement/src/queue.ts", packages), "utf8");
+    const member = (signature: string): string => {
+      const at = queue.indexOf(signature);
+      expect(at, signature).toBeGreaterThan(-1);
+      // Its code, without its comments.
+      return queue.slice(at, queue.indexOf("\n  }\n", at)).split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*\*)/.test(line)).join("\n");
+    };
+    // No model of task state: no per-record store, fold or summary; the class's fields are its items, what it has seen
+    // and sent, and its reviews.
+    expect(queue).not.toMatch(/RecordState|#records|ResumeFold|foldResumeEntry|resumeFactsOf|planResume|replaySession|sessionEnd|#settle|#ended\b/);
+    const fields = [...queue.matchAll(/^ {2}(?:readonly )?#(\w+)(?::| =)/gm)].map((match) => match[1]);
+    expect(fields.sort()).toEqual(["digestDay", "escalated", "feed", "items", "layer", "options", "origin", "overrides", "presented", "record", "reviewAddressed", "reviewPresented", "reviews", "seen", "sent"].sort());
+    // The one reading of a task's state: its plan, by `planOfRecord`, in `#status` alone.
+    expect(queue.match(/planOfRecord\(/g) ?? []).toHaveLength(1);
+    expect(member("  #status(item: QueueItem, now: number): ShownStatus {")).toContain("return shownStatus(planOfRecord(this.#layer, item.record, now), item.informational);");
+    // The queue reads no task state from entries: no state note, stop, resume or end is looked at anywhere in it.
+    expect(queue).not.toMatch(/"state"|"stopped"|"resume"|to: "failed"|=== "failed"/);
+    // A step only reads new entries (D-322) and enqueues parks; the one read of a task's record outside the plan describes
+    // a park once, when it is enqueued (its call, mode, TTL and budget), and decides nothing of the task's state.
+    expect(member("  #apply({ record, entry, payload }: FeedEntry): void {")).not.toMatch(/status|plan/i);
+    expect(queue.match(/this\.#layer\.verifiedRecord\(/g) ?? []).toHaveLength(1);
+    expect(member("  #enqueue(record: string, seq: number, at: number, payload: unknown): void {")).toContain("const entries = this.#layer.verifiedRecord(record);");
+    expect(member("  #enqueue(record: string, seq: number, at: number, payload: unknown): void {")).not.toMatch(/#status|plan|"park"|"state"/);
+    // Every showing asks the plan: the console's list, every individual message and escalation, and the digest. An
+    // ended task's item is dropped there, and only an item the plan shows as needing a decision spends an interruption.
+    expect(member("  view(now: number):")).toContain("status: this.#status(item, now)");
+    const decisions = member("  #decisions(now: number, due: Presentation[]): void {");
+    expect(decisions).toMatch(/const status = this\.#status\(item, now\);\n\s+if \(status\.kind === "ended"\) \{\n\s+this\.#drop\(item, status\);\n\s+continue;\n\s+\}\n\s+if \(status\.kind !== "needs_decision"\) continue;\n\s+if \(!this\.#normalRoom\(now\)\) return;/);
+    const digest = member("  #digest(now: number, due: Presentation[]): void {");
+    expect(digest).toMatch(/for \(const item of this\.items\(\)\) \{\n\s+const status = this\.#status\(item, now\);\n\s+if \(status\.kind === "ended"\) this\.#drop\(item, status\);\n\s+else items\.push\(\{ \.\.\.item, status \}\);/);
+    // Every message is sent from those places only, and lists items with the status the plan gave.
+    const sends = [...queue.matchAll(/this\.#send\(/g)].map((match) => match.index);
+    expect(sends).toHaveLength(3);
+    expect(queue.match(/items: \[\{ id: item\.id, reason: item\.reason, informational: false, status \}\]/g) ?? []).toHaveLength(1);
+    expect(queue.match(/informational: item\.informational, status: item\.status \}\)/g) ?? []).toHaveLength(1);
+    expect(queue).toMatch(/kind: "policy_review", slot: "normal", at: now, items: \[\]/);
   });
 
   // proves D-351: a risk statement is only ever made of claims (each with a checker in the differential test): the one

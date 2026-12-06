@@ -5039,3 +5039,32 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-06
 - Status: operator ruling
 - **Ruling (verbatim):** "Pre-authorised split: if round 14 ends DO NOT MERGE only on the queue's display (the enforcement holding, as since round 4), split PR #80. Merge the enforcement and the screens' use of plan() through the gate, with the queue unchanged from main. Move the queue's use of plan() to its own follow-up PR before Increment 5, with 5 review rounds. Any other finding in round 14: STOP with it in one plain paragraph."
+
+## D-402 — How D-397 to D-399 are built (autopilot rulings)
+- Date: 2026-12-06
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/queue.ts`, `journal-read.ts`, `plan.ts`, `override.ts`, `session-layer.ts`; `packages/mediated/src/console-service.ts`; `packages/enforcement/test/queue.test.ts`, `queue-plan.differential.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Removed (D-397):** D-394's per-task summary (the fold, the queue's per-record store) and its durable list of ended parks; D-395's per-step check of every item, its "a missing record is broken" rule and the item-facts plan. `plan.ts`, the feed and `readAppended` are back to round 9's form. The queue holds its items, what it has seen and sent (the interruption count), and its policy reviews. A step reads only new entries (D-322) and enqueues parks.
+- **One reading of a task's plan (D-398):** `planOfRecord(layer, record, now)` reads one task's record as the journal holds it at that moment and gives its plan (D-389). The console's park screen and every list and message of the queue read it. It is the runner's plan for a task it does not hold, except that a reader of the journal alone cannot know whether a runner runs the task now (`running_here` unknown, D-389).
+  - **The plan cannot be read** (→ "status unknown, check the console", no remedy, never sent as needing a decision) when: the journal does not name the record; one of its stored payloads cannot be read (round 11 F2); or it holds no admission (round 11 F1's record, named with no entries, until it is admitted again). Most restrictive reading: a plan read from a record missing any payload could be wrong, so it is not read.
+  - **A named record that does not verify** is read: its plan is to fail (§3.4.5, D-056), so it is shown as ended.
+- **What is shown (`shownStatus`), from the plan alone:**
+  - fail or ended → `ended`, with the plan's reason and words, no remedy;
+  - running → `running` (not parked on this park; nothing to decide);
+  - run or refuse → `needs_decision`, or `informational` for a hook or gateway park (D-306);
+  - unreadable → `unknown`.
+- **Where the plan is asked, at the moment of showing:**
+  - **The console's list** (`view(now)`): every item with its status. Showing changes nothing.
+  - **Before an interruption** (an individual message or an escalation): the plan is asked first. An ended task's item is dropped, journalled with the plan's reason, and spends nothing. Only `needs_decision` is sent: never `running` or `unknown`.
+  - **The digest:** every item's plan is asked; ended ones are dropped. The others are listed with their status. Irreversible items are counted, never listed (D-295); the count of those still waiting for a decision excludes running and unknown ones, which are counted apart.
+  - Every message journals each listed item's status as the plan gave it.
+- **Leaving the queue (supersedes D-311's and D-390's timing):** an item leaves when the console clears it, or when a showing asks its plan and finds the task ended (its TTL expired among them). Between the end and the next showing, the console shows it as ended, with its reason and no remedy. Most restrictive option within D-397's "no per-step checks of every item": no message is ever sent for it, and the console says the truth at every moment.
+- **Describing a park when it is enqueued:** an item is which park, which task and which reason, with the facts §12 orders and times it by: its call's side effect, its task's mode, its TTL, and its calls against its budget. These are read once, from the task's own record, when the park is first seen, and never again (each park is enqueued at most once). They decide nothing of the task's state.
+  - A record that cannot describe its park (it does not verify, or a payload cannot be read) gives an item described fail-closed: irreversible, a decision, no TTL (D-316). It is shown and sent only as its plan says.
+  - This one read per park costs the length of that task's record. A step's reading of the journal stays incremental (D-322).
+- **Tests (D-399):**
+  - **Structural:** the queue has no per-record store, fold, summary or settle step; its fields are listed exactly. It calls `planOfRecord` once, in `#status`, and reads no state note, stop, resume or end. Its one other read of a record describes a park at enqueue and decides nothing. The console's list, the individual messages and escalations, and the digest each ask `#status`, drop an ended task's item and send only `needs_decision` individually. Each of its three sends carries the plan's status.
+  - **Differential:** journals driven through admissions, parks, resumes, failures, stops for good and TTLs passing. They include round 11's two cases: a record named with no entries, later admitted again; and a stored admission that cannot be read. Each of three scenarios runs with a crash at every point, plus 60 generated journals with crashes anywhere. After every event, what the console's list says of each item equals what the plan says at that moment. After every step, every message says of each item what the plan says then: never an ended task's item, and an individual message or escalation only for `needs_decision`. Every item dropped was dropped because the plan said its task had ended, with that reason.
+  - Two mutations were checked: a queue that plans at the enqueue time, and one that sends status-unknown items individually. Each fails the differential test.
+  - **Restated queue tests:** four tests that asserted removal at a step's own check are restated to D-398, equally strict. The console shows the item ended at once, with the reason and no remedy; the next showing drops it, journalled; nothing is sent for it.
+- Reason: D-397, D-398, D-399 (operator rulings); D-056, D-295, D-306, D-311, D-316, D-319, D-322, D-389.

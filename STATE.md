@@ -61,6 +61,13 @@
   - **F2:** when the queue cannot read a task's admission, round 10's fix plans from the item's own copy of its admission *instead of* everything else the queue had read of the record. So a park whose task has already failed, or is stopped for good, stays in the queue as needing a decision until its time limit, while the console says the task has ended. This needs a payload file removed after start, so it is narrow.
   - Neither is a mechanism fixed in an earlier round; both are new, and both are regressions of round 10's fix (round 10's head handled both correctly).
 - **What you need to decide:** authorise further review rounds on PR #80 (the fixes are small: count a missing record as broken only when the queue already holds an item of it or has read entries from it; and fill in only the missing admission from the item, keeping the rest of what the queue read), or rule otherwise. PR #80 stays a draft and is not merged. PR #79 waits for it.
+- **Operator rulings on D-396 (D-397 to D-401): STOP lifted.** The queue keeps no model of task state; everything it shows or sends comes from the task's plan, asked at the moment of showing; tests; rounds 12 to 14; a pre-authorised split if round 14 fails only on the queue's display.
+- **Built (D-402):**
+  - **The queue keeps no model of task state.** It holds its items and the messages it sent, and nothing else. The per-task summary (D-394) and the check of every item each step (D-395) are gone.
+  - **The plan is asked whenever a task is shown.** There is one way to read a task's plan from the journal, used by the console's park screen, the console's queue list, the digest and every message. An item whose task has ended is shown as ended (with its reason, no remedy) and is dropped before anything is sent for it. A message spending an interruption is sent only when the plan says the task is waiting for a decision.
+  - **Status unknown.** When a task's plan cannot be read (its journal record is gone, a stored part of it cannot be read, or it has no admission), the item is shown as "status unknown, check the console", with no remedy, and is never sent as needing a decision.
+  - **Tests.** A structural test shows the queue reads a task's state only through the plan. A differential test covers round 11's two cases and a crash at every point. Its check: what every screen and message says of a task equals what the plan says at that moment.
+- **In progress:** `make verify`, review round 12 (of 14).
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

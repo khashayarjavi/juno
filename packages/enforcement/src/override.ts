@@ -1,4 +1,4 @@
-import { type ResumePlan } from "./plan.js";
+import { type ResumePlan, STATUS_UNKNOWN } from "./plan.js";
 import { Justification, NEVER_OVERRIDABLE, type Surface } from "../../contracts/src/index.js";
 import { quoted } from "../../journal/src/index.js";
 
@@ -32,8 +32,9 @@ export type OverrideHolder =
       readonly why: string;
       readonly remedy: string;
       /**
-       * D-382, D-389: the task's plan is to fail, or it has ended (`planHolder`). The screen says so first, ahead of anything the park
-       * itself says, with the only true remedy and no other.
+       * D-382, D-389: the task's plan is to fail, or it has ended (`planHolder`); D-398: or its plan cannot be read
+       * (`unknownHolder`). The screen says so first, ahead of anything the park itself says, with the only true remedy (or
+       * none) and no other.
        */
       readonly never_runs_again?: true;
     };
@@ -83,6 +84,11 @@ export type RunnerFacts = {
  */
 export function planHolder(plan: ResumePlan): OverrideHolder | null {
   return plan.kind === "fail" || plan.kind === "ended" || plan.kind === "running" ? { applies: false, why: plan.why, remedy: plan.remedy, never_runs_again: true } : null;
+}
+
+/** D-398: a task whose plan cannot be read: said first, with no remedy (it is never sent as needing a decision). */
+export function unknownHolder(): OverrideHolder {
+  return { applies: false, why: STATUS_UNKNOWN, remedy: "none", never_runs_again: true };
 }
 
 export function runnerHolder(facts: RunnerFacts): OverrideHolder {

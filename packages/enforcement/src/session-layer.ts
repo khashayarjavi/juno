@@ -667,6 +667,11 @@ export class SessionLayer {
     return [...this.#known].sort();
   }
 
+  /** §3.4.1, for the journal read interface only: whether this journal's own record names this record (D-202). */
+  names(id: string): boolean {
+    return this.#known.has(id);
+  }
+
   /**
    * §3.4.1, for the journal read interface only: one record's entries with their payloads, verified as it stands now;
    * null for a record this journal does not name or one that does not verify (nothing of it is then shown).

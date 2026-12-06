@@ -94,22 +94,18 @@ export function listRecords(root: unknown): StoredRecord[] {
  * that keeps its place. `end` is where the next read starts. `shrunk` when the file is now shorter than `offset`: the
  * record was cut under the reader, so nothing of it can be trusted (D-318).
  */
-/**
- * `missing`: the record has no entries file (D-394: a reader that holds an item of it knows the record existed, so a
- * missing one is a record that no longer verifies).
- */
-export function readAppended(root: unknown, taskId: string, offset: number, maxBytes = 256 * 1024): { readonly text: string; readonly end: number; readonly shrunk: boolean; readonly more: boolean; readonly missing: boolean } {
+export function readAppended(root: unknown, taskId: string, offset: number, maxBytes = 256 * 1024): { readonly text: string; readonly end: number; readonly shrunk: boolean; readonly more: boolean } {
   const path = entriesFile(journalRoot(root), taskId);
   let fd: number;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch (error: unknown) {
-    if (isNotFound(error)) return { text: "", end: 0, shrunk: offset > 0, more: false, missing: true };
+    if (isNotFound(error)) return { text: "", end: 0, shrunk: offset > 0, more: false };
     throw error;
   }
   try {
     const size = fstatSync(fd).size;
-    if (size < offset) return { text: "", end: offset, shrunk: true, more: false, missing: false };
+    if (size < offset) return { text: "", end: offset, shrunk: true, more: false };
     // At most `maxBytes` at a time, so no read costs more than that whatever the record's length (D-322).
     const buffer = Buffer.alloc(Math.min(size - offset, maxBytes));
     let read = 0;
@@ -122,7 +118,7 @@ export function readAppended(root: unknown, taskId: string, offset: number, maxB
     if (buffer.indexOf(0x0a) === -1 && size - offset > buffer.length) return readAppended(root, taskId, offset, size - offset);
     const last = buffer.lastIndexOf(0x0a, read - 1);
     const complete = last === -1 ? 0 : last + 1;
-    return { text: buffer.subarray(0, complete).toString("utf8"), end: offset + complete, shrunk: false, more: offset + complete < size, missing: false };
+    return { text: buffer.subarray(0, complete).toString("utf8"), end: offset + complete, shrunk: false, more: offset + complete < size };
   } finally {
     closeSync(fd);
   }
