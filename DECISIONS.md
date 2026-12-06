@@ -5013,3 +5013,29 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - F1: a missing entries file counts as broken only for a record the queue holds an item of, or has read entries from.
   - F2: keep the record's fold and fill in only its missing admission from the item's facts.
 - D-392: "If round 11 on #80 ends DO NOT MERGE: STOP with the finding in one plain paragraph." Rounds 1 to 11 are used; no further round is authorised.
+
+## D-397 — The queue keeps no model of task state (operator ruling on D-396, 1)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "The queue keeps no model of task state. Remove D-394's per-task summary and D-395's per-step checks of every item. The queue holds only its items (which park, which task, which reason) and the interruption count, and reads only new journal entries each step (D-322's incremental reading stays)."
+
+## D-398 — Everything the queue shows about a task comes from plan(), asked at the moment of showing (operator ruling on D-396, 2)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Everything the queue shows or sends about a task's state comes from the runner's plan() for that one task, asked at the moment of showing: the console's list, the digest, every notification. The notifier asks plan() before spending an interruption, and drops an item whose task has ended. If plan() cannot be read for a task, the item is shown as \"status unknown, check the console\", with no remedy, and is never sent as needing a decision."
+
+## D-399 — Structural and differential tests of the queue's use of plan() (operator ruling on D-396, 3)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Tests: the structural test asserts that no queue code decides a task's state except through plan(). The differential test covers round 11's two cases (a record with no entries, later admitted again; a missing stored admission), plus a crash at every point: what any screen or message says about a task always equals what plan() says at that moment."
+
+## D-400 — Review rounds 12 to 14 on PR #80 (operator ruling on D-396, 4)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 12 to 14 on PR #80 are authorised. On MERGE: read CI on the head yourself (all three jobs green; the verify job on a143827 is unread), merge through the gate, merge the new main into PR #79, and continue as already authorised (#79's rounds 9 to 11, then Increment 5 onward)."
+- Note: the `verify` job on a143827 (run 145927903193) ended `cancelled`, not failed: CI cancels a run superseded by a newer push on the branch (the STOP record, 547c648). The gate reads CI on whatever head is reviewed.
+
+## D-401 — Pre-authorised split of PR #80 if round 14 fails only on the queue's display (operator ruling on D-396, 5)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Pre-authorised split: if round 14 ends DO NOT MERGE only on the queue's display (the enforcement holding, as since round 4), split PR #80. Merge the enforcement and the screens' use of plan() through the gate, with the queue unchanged from main. Move the queue's use of plan() to its own follow-up PR before Increment 5, with 5 review rounds. Any other finding in round 14: STOP with it in one plain paragraph."
