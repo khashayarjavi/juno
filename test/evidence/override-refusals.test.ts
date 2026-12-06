@@ -207,8 +207,12 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // A step only reads new entries (D-322) and enqueues parks; the one read of a task's record outside the plan describes
     // a park once, when it is enqueued (its call, mode, TTL and budget), and decides nothing of the task's state.
     expect(member("  #apply({ record, entry, payload }: FeedEntry): void {")).not.toMatch(/status|plan/i);
-    expect(queue.match(/this\.#layer\.verifiedRecord\(/g) ?? []).toHaveLength(1);
-    expect(member("  #enqueue(record: string, seq: number, at: number, payload: unknown): void {")).toContain("const entries = this.#layer.verifiedRecord(record);");
+    expect(queue).not.toMatch(/verifiedRecord|journalRecords/);
+    expect(queue.match(/parkFacts\(/g) ?? []).toHaveLength(1);
+    expect(member("  #enqueue(record: string, seq: number, at: number, payload: unknown): void {")).toContain("const facts = parkFacts(this.#layer, record, seq, payload);");
+    const reader = readFileSync(new URL("enforcement/src/journal-read.ts", packages), "utf8");
+    const described = reader.slice(reader.indexOf("export function parkFacts("), reader.indexOf("\n}\n", reader.indexOf("export function parkFacts(")));
+    expect(described).not.toMatch(/"state"|"stopped"|"resume"|planResume|resumeFactsOf|sessionEnd/);
     expect(member("  #enqueue(record: string, seq: number, at: number, payload: unknown): void {")).not.toMatch(/#status|plan|"park"|"state"/);
     // Every showing asks the plan: the console's list, every individual message and escalation, and the digest. An
     // ended task's item is dropped there, and only an item the plan shows as needing a decision spends an interruption.

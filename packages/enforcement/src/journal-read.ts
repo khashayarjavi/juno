@@ -446,3 +446,42 @@ export function planOfRecord(layer: SessionLayer, record: string, now: number): 
   if (!entries.some(({ entry, payload }) => entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted")) return null;
   return planResume(resumeFactsOf(entries, true, now));
 }
+
+/**
+ * D-397, D-402: what the decision queue orders and times a park by (§12), read once from its task's record as the journal
+ * holds it when the park is enqueued: its call's capability (the park's own, or the call its `call_seq` names, never an
+ * earlier, other call's: D-319), its task's mode, its TTL and its calls against its budget. Nothing of the task's state.
+ *
+ * `skip`: a park of a record never admitted, or admitted with no TTL, has nothing to decide (D-319). A record that does
+ * not verify, or holds a payload that cannot be read, cannot describe its park: it is described fail-closed (no
+ * capability, so irreversible; no mode, so a decision; no TTL: D-316), and what its task is shown as is its plan's answer.
+ */
+export type ParkFacts =
+  | { readonly kind: "skip"; readonly why: "never_admitted" | "no_ttl" }
+  | { readonly kind: "park"; readonly capability: string | null; readonly mode: unknown; readonly ttl_ms: number | null; readonly ttl_end: number | null; readonly budget_at_risk: number };
+
+export function parkFacts(layer: SessionLayer, record: string, seq: number, payload: unknown): ParkFacts {
+  const entries = layer.verifiedRecord(record);
+  const readable = entries !== null && entries.every((recovered) => recovered.payload !== undefined);
+  const named = field(payload, "capability");
+  if (!readable) return { kind: "park", capability: typeof named === "string" ? named : null, mode: undefined, ttl_ms: null, ttl_end: null, budget_at_risk: 0 };
+  const admission = entries.find(({ entry, payload: note }) => entry.kind === "note" && field(note, "type") === "admission" && field(note, "outcome") === "admitted")?.payload;
+  const task = field(admission, "task");
+  const ttl = field(task, "ttl");
+  const ttlMs = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 ? ttl : null;
+  const admittedAt = Date.parse(String(field(admission, "admitted_at")));
+  if (admission === undefined) return { kind: "skip", why: "never_admitted" };
+  if (ttlMs === null || Number.isNaN(admittedAt)) return { kind: "skip", why: "no_ttl" };
+  const calls = entries.filter(({ entry }) => entry.kind === "capability_call" && entry.seq < seq);
+  const callSeq = field(payload, "call_seq");
+  const called = typeof callSeq === "number" ? field(calls.find(({ entry }) => entry.seq === callSeq)?.payload, "capability") : undefined;
+  const budget = field(field(task, "budget"), "turns") ?? field(field(task, "budget"), "tool_calls");
+  return {
+    kind: "park",
+    capability: typeof named === "string" ? named : typeof called === "string" ? called : null,
+    mode: field(admission, "mode"),
+    ttl_ms: ttlMs,
+    ttl_end: admittedAt + ttlMs,
+    budget_at_risk: typeof budget === "number" && budget > 0 ? Math.min(1, calls.length / budget) : 0,
+  };
+}

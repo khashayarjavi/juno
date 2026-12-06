@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type DataClass, PARK_REASONS, type ParkReason, type SideEffect, type Surface } from "../../contracts/src/index.js";
-import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, planOfRecord, queueRecord } from "./journal-read.js";
+import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, parkFacts, planOfRecord, queueRecord } from "./journal-read.js";
 import { type ShownStatus, shownStatus } from "./plan.js";
 import { SessionLayer } from "./session-layer.js";
 
@@ -390,32 +390,14 @@ export class DecisionQueue {
     const id = `${record}#${String(seq)}`;
     if (this.#seen.has(id)) return;
     this.#seen.add(id);
-    const entries = this.#layer.verifiedRecord(record);
-    // A record that does not verify, or holds a payload that cannot be read, cannot describe its park: the item is
-    // enqueued described fail-closed (irreversible, a decision, no TTL: D-316), and what its task's state is shown as is
-    // its plan's answer, as for every item (D-398).
-    const readable = entries !== null && entries.every((recovered) => recovered.payload !== undefined);
-    const admission = readable ? entries.find(({ entry, payload: note }) => entry.kind === "note" && field(note, "type") === "admission" && field(note, "outcome") === "admitted")?.payload : undefined;
-    const task = field(admission, "task");
-    const ttl = field(task, "ttl");
-    const ttlMs = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 ? ttl : null;
-    const admittedAt = Date.parse(String(field(admission, "admitted_at")));
+    const facts = parkFacts(this.#layer, record, seq, payload);
     // A park of a record never admitted, or admitted with no TTL, has nothing to decide (D-319: an item must have a TTL,
     // so none can wait for ever, §6.4): seen, said, and not enqueued.
-    const skip = !readable ? null : admission === undefined ? "never_admitted" : ttlMs === null || Number.isNaN(admittedAt) ? "no_ttl" : null;
-    if (skip !== null) {
-      this.#journal({ type: "queue_skipped", item: id, why: skip });
+    if (facts.kind === "skip") {
+      this.#journal({ type: "queue_skipped", item: id, why: facts.why });
       return;
     }
-    const calls = readable ? entries.filter(({ entry }) => entry.kind === "capability_call" && entry.seq < seq) : [];
-    // D-319: the park's own capability, or the call its call_seq names; never an earlier, other call's.
-    const named = field(payload, "capability");
-    const callSeq = field(payload, "call_seq");
-    const called = typeof callSeq === "number" ? field(calls.find(({ entry }) => entry.seq === callSeq)?.payload, "capability") : undefined;
-    const capability = typeof named === "string" ? named : typeof called === "string" ? called : null;
-    const effect = capability === null ? null : this.#options.sideEffect(capability);
-    const mode = field(admission, "mode");
-    const budget = field(field(task, "budget"), "turns") ?? field(field(task, "budget"), "tool_calls");
+    const effect = facts.capability === null ? null : this.#options.sideEffect(facts.capability);
     const item: QueueItem = {
       id,
       record,
@@ -423,12 +405,12 @@ export class DecisionQueue {
       reason: parkReasonOf(payload),
       // D-306, D-316: only a hook or gateway park is informational (its call was already denied); every other park,
       // own-loop records among them (whose admission names no mode), has a decision pending.
-      informational: mode === "hook" || mode === "gateway",
+      informational: facts.mode === "hook" || facts.mode === "gateway",
       irreversible: effect === null || effect === "irreversible",
       enqueued_at: at,
-      ttl_ms: ttlMs,
-      ttl_end: ttlMs === null || Number.isNaN(admittedAt) ? null : admittedAt + ttlMs,
-      budget_at_risk: typeof budget === "number" && budget > 0 ? Math.min(1, calls.length / budget) : 0,
+      ttl_ms: facts.ttl_ms,
+      ttl_end: facts.ttl_end,
+      budget_at_risk: facts.budget_at_risk,
     };
     this.#journal({ type: "queue_item", item });
     this.#items.set(id, item);
