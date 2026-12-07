@@ -5601,3 +5601,34 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-07
 - Status: operator ruling
 - **Ruling (verbatim):** "On each MERGE: read CI on the head yourself (all three jobs green), merge through the gate, record it in STATE.md, and continue with the next increment, until Slice 2 is complete, a STOP fires, or a usage limit hits."
+
+## D-416 — How D-412 and D-413 are built for "stopped", and a start-up defect the new test found (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/session-layer.ts`, `journal-read.ts`; `packages/runner/src/runner.ts`; `packages/runner/test/live-replay.property.test.ts`, `stop-for-good.test.ts`; `test/evidence/one-fact-stopped.test.ts` (new), `live-equals-replay.test.ts`, `override-refusals.test.ts`
+- **One function for "stopped for good" (D-412, D-413).**
+  - **The rule.** `stopOf(own, wide, id)` (`session-layer.ts`) is the only place a session's own stop and the journal-wide stops are combined: its own stop, else the first journal-wide stop made after it was named, and every session when the journal's own record does not verify. The layer's `stopFor(id, own)` applies it to the journal as it stands now.
+  - **Every reader asks it:**
+    - a service's start and `juno journal report` (`recoveredRecord`);
+    - the layer's stop of every session;
+    - the own loop (`#stopOf`, from the stop the replay of the task's own entries derived);
+    - the console's plan (`planOfRecord`, so the console's screens and the decision queue);
+    - the console's task list.
+  - Before this, the console's plan and task list computed a stop from a record's own entries alone, a second computation that ignored journal-wide stops. It is removed.
+- **The layer's stop of every session (round 11's finding).** It now decides which sessions are already stopped by `stopFor`, for every session alike, held in memory or not, before it journals the journal-wide stop. Only those not yet stopped get a `stopped` note. A held, rebuilt session and one not held are judged the same, so a restart touching no task changes no task's journal.
+- **The differential test (D-412):**
+  - **Admission at any point.** The second task may be admitted only by an `admit` step, at any point, including after a journal-wide stop.
+  - **A stop of every session at any point.** The `journal_stop` step makes the layer stop every session at that very point, whatever the tasks' state: when no task's run anchors anything, the layer's own anchoring meets the read-back failure.
+  - **Every order.** A new test runs every order of the four events (admission, a stop of every session, a journal-wide stop cut short by a crash, a restart): 24 orders, each with a restart touching none, the first, the second or both tasks. Each run is compared with the same run without the restart: every step's outcome, every task's state, and the journal.
+  - With the layer's old two-way check put back, it fails ("admit → cut → restart → stop, restart touching second").
+- **A pre-existing defect it found, fixed.** A runner could not start again after the anchoring layer noted a failed anchoring of the runner's own record. Its start-up read of that record took the layer's `anchor_failed` note for one of its own entries and refused it ("not readable"). The start now reads past exactly that note (actor `juno.anchoring`, type `anchor_failed`) and still refuses any other entry it cannot read. Tested: the start succeeds after such a note, and without the fix the test fails with the old error.
+- **The comparison of a restarted and an unrestarted run** excludes the anchoring layer's notes of a failed anchoring, in every record. A start anchors every record not yet anchored, by design (§3.4.1, D-201), so a restart moves when a record is anchored, and so whether a later failure finds it unanchored, and nothing else.
+  - Every other entry, the layer's own `stopped` notes included, is still compared, in order (by place, since those notes shift the seq).
+  - Every step's outcome and every task's state are compared as before.
+- **The structural test for this fact** (`test/evidence/one-fact-stopped.test.ts`) reads every package's sources and asserts:
+  - the combination is made in `stopOf` alone;
+  - `journalWideStop` is called only there;
+  - `stopOf` is called only by `recoveredRecord` and `stopFor`;
+  - `stopFor` is asked only by the layer's stop of every session, the runner and the console;
+  - no reader decides a stop from a record's own entries alone.
+- Reason: D-412, D-413 (operator rulings); D-201, D-203, D-365, D-373, D-374, D-409; §3.4.1.

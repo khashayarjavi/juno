@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, sessionEnd, journalWideStop, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { ANCHOR_ACTOR, BUDGET_AXES, sessionEnd, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -1107,8 +1107,8 @@ export class Runner {
    * and a replay of its journal can never differ by it, whenever it arrives or the journal's own record breaks.
    */
   #stopOf(run: TaskRun): string | null {
-    const wide = this.#layer.journalWide();
-    return run.session.stopped ?? (wide === null ? "journal_record_unverifiable" : journalWideStop(wide, run.task.id));
+    // D-412, D-413: by the layer's one rule (`stopOf`), from the stop the replay of the task's own entries derived.
+    return this.#layer.stopFor(run.task.id, run.session.stopped);
   }
 
   /** D-373, D-389: a task's replay held by nothing; undefined when its journal holds no task admitted in JUNO's own loop. */
@@ -2222,6 +2222,9 @@ export class Runner {
    */
   #rebuildRunnerRecord(): void {
     for (const entry of readTrajectory(this.#layer.root, RUNNER_RECORD)) {
+      // D-416: the anchoring layer's note of a failed anchoring of this record (D-203) is the layer's, not the runner's:
+      // a start reads past it. Any other entry the runner cannot read is refused, as before.
+      if (entry.kind === "note" && entry.actor === ANCHOR_ACTOR && (this.#payloadOf(entry.payload_ref) as { type?: unknown } | null)?.type === "anchor_failed") continue;
       const record = RunnerRecordEntry.safeParse(this.#payloadOf(entry.payload_ref));
       if (!record.success) throw new RunnerError(`the runner record at ${RUNNER_RECORD} entry ${String(entry.seq)} is not readable`);
       // D-201: every grant's use count is rebuilt by the shared session layer, for every mode, from the calls the journal

@@ -79,6 +79,12 @@
   - **Missed by the differential test:** it never admits a task after a journal-wide stop.
 - **The fix, ready if you authorise more rounds:** the layer checks "already stopped" by the same rule the runner uses (the task's own stop, else the journal-wide one), and the differential test adds those cases.
 - **What you need to decide:** authorise further review rounds on PR #79, or rule otherwise. PR #79 stays a draft. Increment 5 is not started.
+- **Operator rulings on D-411 (D-412 to D-415): STOP lifted.** Build the fix with a differential test covering every order of events (D-412); standing rule: every fact is decided by one function (D-413, added to CLAUDE.md §2); rounds 12 to 20 for PR #79, up to 10 rounds for each later increment, STOP early only for something unsafe actually running (D-414); on each MERGE, continue to the next increment (D-415).
+- **Built (D-416):**
+  - **One function for "stopped".** Whether a task is stopped for good is now decided by one function, which every reader asks: the start, the layer, the runner and the console. The console's own second computation, which ignored journal-wide stops, is removed.
+  - **Every order tested.** The differential test runs every order of admission, journal-wide stop, crash and restart (24 orders, four kinds of restart).
+  - **A start-up defect it found, fixed.** A runner could not start again after an anchor failure was noted on its own record.
+- **In progress:** `make verify`, then review round 12 of PR #79 (rounds 12 to 20, D-414).
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.

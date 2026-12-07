@@ -1,4 +1,4 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -58,7 +58,9 @@ type Op =
   /** D-374: the layer's stop of every session, journal-wide, as a run or resume of task `t` meets an anchor not read back. */
   | { readonly kind: "journal_stop"; readonly t: TaskIndex }
   /** D-374: the same stop cut short by a crash: journal-wide, nothing after it; the service then starts again. */
-  | { readonly kind: "journal_stop_cut" };
+  | { readonly kind: "journal_stop_cut" }
+  /** D-412: the second task is admitted now (a plan with `secondLater`), after anything before it, a journal-wide stop included. */
+  | { readonly kind: "admit" };
 /** D-374: the tasks a restart touches (rebuilds); the others stay unheld until an op reaches them. */
 type Touch = "none" | "first" | "second" | "all";
 type Plan = {
@@ -84,6 +86,8 @@ type Plan = {
    * is then run or resumed: held or not, each is judged alike (a restart after it is refused at start, so none follows).
    */
   readonly breakOwn?: boolean;
+  /** D-412: the second task is not admitted at the start, only by an `admit` op. */
+  readonly secondLater?: boolean;
 };
 
 /** What every run saw, so the property is shown not to hold vacuously. */
@@ -175,8 +179,17 @@ type World = {
   readonly decisions: unknown[];
   check(where: string): void;
   restart(touch: Touch, crash?: (journalRecord: string) => void): Promise<void>;
+  /** D-412: admits the second task now (once); answers the outcome. */
+  admitSecond(): unknown;
+  /** The session layer the runner now runs on. */
+  layer(): SessionLayer;
   steer(spec: SteerSpec, target?: string): unknown;
 };
+
+/** Whether the journal holds a record of `id` (one admitted, or one a refusal named). */
+function layoutHas(h: Harness, id: string): boolean {
+  return existsSync(entriesFile(h.journal.root, id));
+}
 
 /** The task's trajectory and the runner's record, as stored, with their payloads. */
 function journalOf(h: Harness): unknown {
@@ -191,7 +204,14 @@ function journalOf(h: Harness): unknown {
       void _payloadRef;
       return { ...rest, payload: blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as unknown) : blob.status };
     });
-  return { tasks: IDS.map((id) => of(id)), runner: of(RUNNER_RECORD) };
+  // D-416: every record is compared without the anchoring layer's notes of a failed anchoring (whether a record's last
+  // entries were yet copied off the host when an anchoring failed): a start anchors every record not yet anchored, by
+  // design (§3.4.1, D-201), so a restart moves when a record is anchored, and nothing else. Every other entry (the
+  // layer's `stopped` notes included) is compared, in order: by its place among them, not its seq, which those notes
+  // shift.
+  const compared = (record: string): unknown[] =>
+    (of(record) as { actor: string; seq: number; payload: { type?: unknown } }[]).filter((entry) => !(entry.actor === "juno.anchoring" && entry.payload?.type === "anchor_failed")).map((entry, index) => ({ ...entry, seq: index }));
+  return { tasks: IDS.map((id) => compared(id)), runner: compared(RUNNER_RECORD) };
 }
 
 /**
@@ -240,6 +260,8 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
     const world: World = {
       h,
       restart: () => Promise.resolve(),
+      admitSecond: () => undefined,
+      layer: () => layer,
       runner: undefined as unknown as Runner,
       cursor: 0,
       armed: null,
@@ -332,8 +354,9 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
     };
     world.restart = restart;
     world.runner = start();
-    // D-374: several tasks, admitted one after another (the second with the plain shape).
-    for (const id of IDS) {
+    // D-374: several tasks, admitted one after another (the second with the plain shape); D-412: the second, in a plan
+    // with `secondLater`, only by an `admit` op, at any point.
+    const admitTask = (id: string): ReturnType<Runner["admit"]> => {
       ticking = id === ID;
       const admitted = world.runner.admit(
         request({
@@ -346,8 +369,18 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
         }),
       );
       ticking = false;
-      if (!admitted.admitted) throw new Error(`not admitted: ${JSON.stringify(admitted.failures)}`);
-    }
+      return admitted;
+    };
+    let secondAdmitted = false;
+    world.admitSecond = (): unknown => {
+      if (secondAdmitted) return "already admitted";
+      secondAdmitted = true;
+      const outcome = admitTask(IDS[1]);
+      return outcome.admitted ? "admitted" : { refused: outcome.failures };
+    };
+    const first = admitTask(ID);
+    if (!first.admitted) throw new Error(`not admitted: ${JSON.stringify(first.failures)}`);
+    if (plan.secondLater !== true) world.admitSecond();
     world.check("admission");
     for (const [index, op] of plan.ops.entries()) {
       if (restartAt === index) await restart(plan.touch);
@@ -441,19 +474,30 @@ async function apply(world: World, op: Op, surfaces: Surfaces, consoleId: string
       }
       case "journal_stop": {
         // D-213, D-373, D-374: an anchor written but not read back from the pinned repository, as the op's task runs
-        // after an anchoring interval: the layer stops every session the journal holds, journal-wide first.
+        // after an anchoring interval: the layer stops every session the journal holds, journal-wide first. D-412: when
+        // the task cannot run (so anchors nothing), the layer's own anchoring meets the same failure at this very point,
+        // so a stop of every session arrives here whatever the tasks' state, held or not.
         h.now.value = new Date(h.now.value.getTime() + 2 * 60 * 60 * 1000);
         const sink = h.anchors;
         const append = sink.append.bind(sink);
         sink.append = (): Promise<void> => Promise.reject(new AnchorReadBackError("the anchor could not be read back from the pinned repository"));
+        const layer = world.layer();
+        const stops = (): number => readTrajectory(h.journal.root, layer.journalRecord).filter((entry) => (JSON.parse(new TextDecoder().decode((readPayload(h.journal.root, entry.payload_ref) as { bytes: Uint8Array }).bytes)) as Record<string, unknown>)["type"] === "journal_stopped").length;
         try {
+          const before = stops();
           const outcome = await go();
+          if (stops() === before) {
+            layer.append("journal-probe", "note", { sensitivity: "internal", integrity: "derived" }, { type: "probe" }, { actor: "juno.test" });
+            await layer.anchorPending();
+          }
           seen.journalStops += 1;
           return outcome;
         } finally {
           sink.append = append;
         }
       }
+      case "admit":
+        return world.admitSecond();
       case "journal_stop_cut": {
         // D-373, D-374: a crash right after the layer journalled the stop of every session journal-wide, before it
         // reached any session's own record; the service then starts again, touching none of the tasks.
@@ -464,9 +508,14 @@ async function apply(world: World, op: Op, surfaces: Surfaces, consoleId: string
         return "stopped journal-wide, cut short";
       }
       case "steer": {
-        // D-408 (§7.4 rule 4, D-357): every steer sent leaves exactly one record in its task's journal: its own entry,
-        // or the note of its refusal; none is lost, whatever the task's state.
-        const records = (): number => readTrajectory(h.journal.root, id).filter((entry) => entry.kind === "steer" || (entry.kind === "note" && (JSON.parse(new TextDecoder().decode((readPayload(h.journal.root, entry.payload_ref) as { bytes: Uint8Array }).bytes)) as Record<string, unknown>)["type"] === "steer_refused")).length;
+        // D-408, D-409 (§7.4 rule 4, D-357): every steer sent leaves exactly one record: its own entry or the note of its
+        // refusal, in its task's journal; or, for a task the journal does not hold, the note of its refusal in the
+        // runner's own record, naming it. None is lost, whatever the task's state.
+        const body = (entry: TrajectoryEntry): Record<string, unknown> => JSON.parse(new TextDecoder().decode((readPayload(h.journal.root, entry.payload_ref) as { bytes: Uint8Array }).bytes)) as Record<string, unknown>;
+        const own = (): TrajectoryEntry[] => (layoutHas(h, id) ? [...readTrajectory(h.journal.root, id)] : []);
+        const records = (): number =>
+          own().filter((entry) => entry.kind === "steer" || (entry.kind === "note" && body(entry)["type"] === "steer_refused")).length +
+          readTrajectory(h.journal.root, RUNNER_RECORD).filter((entry) => entry.kind === "note" && body(entry)["type"] === "steer_refused" && body(entry)["task"] === id).length;
         const before = records();
         const outcome = world.steer(op.steer, id);
         expect(records(), `a steer for ${id} leaves one record`).toBe(before + 1);
@@ -499,9 +548,11 @@ const op: fc.Arbitrary<Op> = fc.oneof(
   // D-374: a journal-wide entry, at any point.
   { weight: 1, arbitrary: task.map((t) => ({ kind: "journal_stop" as const, t })) },
   { weight: 1, arbitrary: fc.constant({ kind: "journal_stop_cut" as const }) },
+  // D-412: the second task admitted at any point (in a plan whose second task is admitted later).
+  { weight: 1, arbitrary: fc.constant({ kind: "admit" as const }) },
 );
 const plan: fc.Arbitrary<Plan> = fc
-  .record({ verified: fc.boolean(), held: fc.boolean(), tight: fc.boolean(), confidential: fc.integer({ min: 0, max: 3 }).map((n) => n === 0), turns: fc.array(turnSpec, { minLength: 1, maxLength: 7 }), ops: fc.array(op, { minLength: 2, maxLength: 7 }), restartAt: fc.nat(), touch: fc.constantFrom<Touch>("none", "first", "second", "all"), breakOwn: fc.integer({ min: 0, max: 4 }).map((n) => n === 0) })
+  .record({ verified: fc.boolean(), held: fc.boolean(), tight: fc.boolean(), confidential: fc.integer({ min: 0, max: 3 }).map((n) => n === 0), turns: fc.array(turnSpec, { minLength: 1, maxLength: 7 }), ops: fc.array(op, { minLength: 2, maxLength: 7 }), restartAt: fc.nat(), touch: fc.constantFrom<Touch>("none", "first", "second", "all"), breakOwn: fc.integer({ min: 0, max: 4 }).map((n) => n === 0), secondLater: fc.boolean() })
   .map((p) => ({ ...p, restartAt: p.restartAt % (p.ops.length + 1) }));
 
 const S = (intent: Intent, timing: SteerSpec["timing"] = "default", surface: SteerSpec["surface"] = "operator"): SteerSpec => ({ intent, timing, surface });
@@ -568,6 +619,10 @@ const EXAMPLES: readonly Plan[] = [
   // D-410 (found by make verify on 9e10074): a journal-wide stop cut short, a restart rebuilding both tasks, then the
   // journal's own record breaks: the tasks held and their replays still agree on every task's stop.
   { verified: false, held: false, tight: false, confidential: true, turns: [T("done")], ops: [{ kind: "outage", t: 0 }, { kind: "journal_stop_cut" }], restartAt: 2, touch: "all", breakOwn: true },
+  // D-412 (round 11 of PR #79): a journal-wide stop cut short; a restart rebuilding task 1 (held); task 2 admitted after
+  // it; then a stop of every session while the rebuilt task is held, and the journal's own record breaking.
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, { kind: "journal_stop_cut" }, GO, { kind: "admit" }, { kind: "journal_stop", t: 1 }, GO2], restartAt: 2, touch: "first", secondLater: true, breakOwn: true },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, { kind: "journal_stop_cut" }, { kind: "admit" }, { kind: "journal_stop", t: 0 }, GO2], restartAt: 3, touch: "none", secondLater: true },
   // A steer to the second task while the first runs.
   { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done"), T("read"), T("done")], ops: [{ kind: "steer", t: 1, steer: S("add_constraint") }, GO, GO2], restartAt: 1, touch: "none" },
 ];
@@ -631,7 +686,7 @@ describe("D-374: a spend snapshot is taken from one clock reading", () => {
       if (ticking) h.now.value = new Date(h.now.value.getTime() + 250);
       return h.now.value;
     };
-    const provider = new PlanProvider(PROFILE, [T("outside")], { h, runner: undefined as unknown as Runner, cursor: 0, armed: null, decisions: [], check: () => undefined, steer: () => undefined, restart: () => Promise.resolve() });
+    const provider = new PlanProvider(PROFILE, [T("outside")], { h, runner: undefined as unknown as Runner, cursor: 0, armed: null, decisions: [], check: () => undefined, steer: () => undefined, restart: () => Promise.resolve(), admitSecond: () => undefined, layer: () => h.layer });
     const registry = new CapabilityRegistry();
     registry.register(loadRegistryEntry(SHELL_RUN_FILE), [standInAdapter]);
     const grants = new GrantStore(TEST_ANCHOR);
@@ -658,3 +713,38 @@ describe("D-374: a spend snapshot is taken from one clock reading", () => {
     }
   });
 });
+
+describe("D-412: every order of admission, journal-wide stop, crash and restart", () => {
+  // proves D-365, D-374, D-412 (operator ruling on D-411): for every order of four events (the second task's admission, a
+  // stop of every session, a journal-wide stop cut short by a crash, and a restart), with each kind of restart (touching
+  // none, some or all of the tasks), task 1 parked first and both tasks run or resumed last: every task held equals a
+  // fresh replay of its journal after every step, and the run restarted ends exactly as the same run without a restart,
+  // every task's outcome, state and journal
+  it("ends every order exactly as without its restart", async () => {
+    const events = ["admit", "stop", "cut", "restart"] as const;
+    const orders = (rest: readonly (typeof events)[number][]): (typeof events)[number][][] => (rest.length === 0 ? [[]] : rest.flatMap((head, index) => orders([...rest.slice(0, index), ...rest.slice(index + 1)]).map((tail) => [head, ...tail])));
+    const all = orders(events);
+    expect(all).toHaveLength(24);
+    for (const order of all) {
+      for (const touch of ["none", "first", "second", "all"] as const) {
+        const ops: Op[] = [GO];
+        let restartAt = 0;
+        for (const event of order) {
+          if (event === "restart") restartAt = ops.length;
+          else if (event === "admit") ops.push({ kind: "admit" });
+          else if (event === "stop") ops.push({ kind: "journal_stop", t: 0 });
+          else ops.push({ kind: "journal_stop_cut" });
+        }
+        ops.push(GO, GO2);
+        const p: Plan = { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done"), T("done")], ops, restartAt, touch, secondLater: true };
+        const plain = await play(p, null);
+        const restarted = await play(p, p.restartAt);
+        const label = `${order.join(" → ")}, restart touching ${touch}`;
+        expect(restarted.decisions, `${label}: every step's outcome`).toEqual(plain.decisions);
+        expect(restarted.state, `${label}: the state`).toEqual(plain.state);
+        expect(restarted.journal, `${label}: the journal`).toEqual(plain.journal);
+      }
+    }
+  }, 900_000);
+});
+

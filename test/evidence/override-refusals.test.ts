@@ -202,7 +202,9 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // rule of its own.
     const read = readFileSync(new URL("enforcement/src/journal-read.ts", packages), "utf8");
     const reading = read.slice(read.indexOf("export function planOfRecord("), read.indexOf("\n}\n", read.indexOf("export function planOfRecord(")));
-    expect(reading.match(/planResume\(resumeFactsOf\(/g) ?? []).toHaveLength(2);
+    expect(reading.match(/planResume\(resumeFactsOf\(/g) ?? []).toHaveLength(1);
+    // D-412, D-413: the stop it plans with is the one rule's (`stopFor`): its own, else what the journal says now.
+    expect(reading).toContain("return planResume({ ...facts, stopped_for_good: layer.stopFor(record, facts.stopped_for_good) });");
     expect(read).toContain("const plan = planOfRecord(this.#layer, record, this.#layer.now());");
     expect(read).toContain("const planned = plan === null ? unknownHolder() : planHolder(plan);");
     const queue = readFileSync(new URL("enforcement/src/queue.ts", packages), "utf8");

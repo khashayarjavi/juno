@@ -119,10 +119,9 @@ describe("D-364: the running task's state changes only by the replay of a journa
     // code reads a journal-wide fact, and the plan and both snapshots (the live task's and its replay's) read the stop
     // only through it, so a held task and its replay can never differ by a journal-wide fact, whenever it arrives.
     const stopOf = member("#stopOf(run: TaskRun): string | null {").text;
-    expect(stopOf).toContain("const wide = this.#layer.journalWide();");
-    expect(stopOf).toContain('return run.session.stopped ?? (wide === null ? "journal_record_unverifiable" : journalWideStop(wide, run.task.id));');
-    expect(runner.match(/journalWide\(|journalWideStop\(|journalWideOf\(|journalRecord\b/g) ?? []).toHaveLength(2);
-    expect(stopOf.match(/journalWide\(|journalWideStop\(/g) ?? []).toHaveLength(2);
+    // D-412, D-413: by the layer's one rule (`stopFor` → `stopOf`), from the stop the replay of its own entries derived.
+    expect(stopOf).toContain("return this.#layer.stopFor(run.task.id, run.session.stopped);");
+    expect(runner.match(/journalWide\(|journalWideStop\(|journalWideOf\(|journalRecord\b|stopFor\(/g) ?? []).toEqual(["stopFor("]);
     expect(runner.match(/this\.#stopOf\(/g) ?? []).toHaveLength(3);
     expect(member("#plan(id: string, fresh = true): ResumePlan {").text).toContain("stopped_for_good: this.#stopOf(replayed),");
     expect(member("derivedState(id: string, at?: number)").text).toContain("snapshotOf(run, this.#stopOf(run), at)");

@@ -218,6 +218,30 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
     expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused", task: "task-1", surface: consoleId }));
   });
 
+  // proves D-203, D-416 (found by D-412's differential test): a runner whose own record holds the anchoring layer's note
+  // of a failed anchoring of it starts again after a restart: its start reads past the layer's note, and still refuses
+  // any other entry it cannot read
+  it("starts again after its own record's anchoring failed", async () => {
+    const { runner } = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
+    // A steer for a task the journal does not hold is refused in the runner's own record (D-409), not yet anchored.
+    expect(() => runner.steer(surfaces, consoleId, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "x" } })).toThrow(/refused/);
+    sink.failing = true;
+    await h.layer.anchorPending();
+    sink.failing = false;
+    expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "anchor_failed" }));
+    runner.close();
+    await h.layer.close();
+    const layer: SessionLayer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+    let again: Runner | undefined;
+    try {
+      again = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, [turn([])])], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+      expect(again.task("task-none")).toBeUndefined();
+    } finally {
+      again?.close();
+      await layer.close();
+    }
+  });
+
   // proves D-203, D-372 (§3.4.5): after a real restart (the runner and the session layer dropped, the layer opened again
   // from the journal on disk), the stop is found in the journal, and the task is still never resumed or overridden
   it("keeps the stop for good after a restart from the journal", async () => {

@@ -140,6 +140,17 @@ export function journalWideStop(wide: JournalWide, recordId: string): string | n
 }
 
 /**
+ * D-412, D-413 (operator rulings on D-411): THE rule for whether a record's session is stopped for good, and why: its own
+ * stop (`own`, as the replay of its own entries derives it); else the first journal-wide stop made after it was named
+ * (`journalWideStop`); and a journal whose own record does not verify (`wide` null) stops every record (§3.4.5,
+ * fail-closed). Every reader decides it by this function alone: a service's start and `juno journal report`
+ * (`recoveredRecord`), the layer's stop of every session, the own loop, and the console's screens and lists.
+ */
+export function stopOf(own: string | null, wide: JournalWide | null, recordId: string): string | null {
+  return own ?? (wide === null ? "journal_record_unverifiable" : journalWideStop(wide, recordId));
+}
+
+/**
  * The id of a journal's own record (D-202): one note per record the journal ever held, written before that record's
  * first entry, chained and anchored like every record. It is named after the journal's folder, so two journals that
  * anchor to one repository never share it. The name is the folder's path exactly as the service was given it, which is
@@ -165,7 +176,7 @@ export type RecoveredRecord = {
 export function recoveredRecord(id: string, entries: readonly RecoveredEntry[], wide: JournalWide = { named: new Map(), stops: [] }): RecoveredRecord {
   const own = replaySession(entries);
   // D-373: a record's stop for good is its own, or the first journal-wide one that reaches it.
-  const replay = own.stop !== null ? own : { ...own, stop: journalWideStop(wide, id) };
+  const replay = { ...own, stop: stopOf(own.stop, wide, id) };
   return { id, entries, admission: replay.admission.kind === "admitted" ? replay.admission.payload : null, replay };
 }
 
@@ -746,6 +757,14 @@ export class SessionLayer {
   }
 
   /**
+   * D-412, D-413: whether record `id`'s session is stopped for good now, and why, by THE rule (`stopOf`), given its own
+   * stop as its reader holds it: the journal's own record read as it stands now.
+   */
+  stopFor(id: string, own: string | null): string | null {
+    return stopOf(own, this.#ownReading(), id);
+  }
+
+  /**
    * §3.4.1, for the journal read interface only: one record's entries with their payloads, verified as it stands now;
    * null for a record this journal does not name or one that does not verify (nothing of it is then shown).
    */
@@ -1047,21 +1066,28 @@ export class SessionLayer {
    * the order of their ids.
    */
   #stopEverySession(reason: string): void {
+    // D-412: which sessions are already stopped is decided by THE rule (`stopFor`), for every session alike, held in
+    // memory or not, before this stop is journalled (once journalled, it would reach them all).
+    const open = [...this.#known].sort().filter((id) => this.admitted(id) && this.stopFor(id, this.#ownStop(id)) === null);
     // Once for every record named so far: a stop already journalled after the last naming reaches them all.
     if (this.#lastNamed > this.#lastJournalStop) this.#lastJournalStop = this.#write(this.#indexId, "note", INDEX_CLASS, { type: "journal_stopped", reason }, { actor: LAYER_ACTOR });
-    for (const id of [...this.#known].sort()) this.#stopSession(id, reason);
+    for (const id of open) this.#stopSession(id, reason);
   }
 
-  /** D-373: one session the journal holds stops for good: its stop journalled in its record once, in memory or not. */
+  /** D-412: a session's own stop, as its holder has it: the session in memory, else the record as the start read it. */
+  #ownStop(id: string): string | null {
+    return this.#sessions.get(id)?.stopped ?? this.#recovered.get(id)?.replay.stop ?? null;
+  }
+
+  /** D-373, D-412: one session not yet stopped stops for good: its stop journalled in its record, in memory or not. */
   #stopSession(id: string, reason: string): void {
-    if (!this.admitted(id)) return;
     const session = this.#sessions.get(id);
     if (session !== undefined) {
       session.stop(reason);
       return;
     }
     const recovered = this.#recovered.get(id);
-    if (recovered === undefined || recovered.replay.stop !== null) return;
+    if (recovered === undefined) return;
     this.#write(id, "note", this.classOf(id), { type: "stopped", reason }, { actor: ANCHOR_ACTOR });
     this.#recovered.set(id, { ...recovered, replay: { ...recovered.replay, stop: reason } });
   }
