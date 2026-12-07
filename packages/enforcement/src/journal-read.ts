@@ -452,19 +452,19 @@ export function planOfRecord(layer: SessionLayer, record: string, now: number): 
  * holds it when the park is enqueued: its call's capability (the park's own, or the call its `call_seq` names, never an
  * earlier, other call's: D-319), its task's mode, its TTL and its calls against its budget. Nothing of the task's state.
  *
- * `skip`: a park of a record never admitted, or admitted with no TTL, has nothing to decide (D-319). A record that does
- * not verify, or holds a payload that cannot be read, cannot describe its park: it is described fail-closed (no
- * capability, so irreversible; no mode, so a decision; no TTL: D-316), and what its task is shown as is its plan's answer.
+ * `skip`: a park of a record never admitted, or admitted with no TTL, has nothing to decide; nor has one whose record
+ * cannot give its TTL because it does not verify or holds a payload that cannot be read (D-319: every item has a TTL and
+ * leaves by it at the latest, so none can wait for ever, §6.4; D-403).
  */
 export type ParkFacts =
-  | { readonly kind: "skip"; readonly why: "never_admitted" | "no_ttl" }
-  | { readonly kind: "park"; readonly capability: string | null; readonly mode: unknown; readonly ttl_ms: number | null; readonly ttl_end: number | null; readonly budget_at_risk: number };
+  | { readonly kind: "skip"; readonly why: "never_admitted" | "no_ttl" | "unreadable" }
+  | { readonly kind: "park"; readonly capability: string | null; readonly mode: unknown; readonly ttl_ms: number; readonly ttl_end: number; readonly budget_at_risk: number };
 
 export function parkFacts(layer: SessionLayer, record: string, seq: number, payload: unknown): ParkFacts {
   const entries = layer.verifiedRecord(record);
   const readable = entries !== null && entries.every((recovered) => recovered.payload !== undefined);
   const named = field(payload, "capability");
-  if (!readable) return { kind: "park", capability: typeof named === "string" ? named : null, mode: undefined, ttl_ms: null, ttl_end: null, budget_at_risk: 0 };
+  if (!readable) return { kind: "skip", why: "unreadable" };
   const admission = entries.find(({ entry, payload: note }) => entry.kind === "note" && field(note, "type") === "admission" && field(note, "outcome") === "admitted")?.payload;
   const task = field(admission, "task");
   const ttl = field(task, "ttl");

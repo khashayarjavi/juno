@@ -75,7 +75,12 @@
   - **F2's cause:** an item could be created without a time limit;
   - **F3:** the plan was asked again every step for items that would not be sent, so the step's work grew with the journal (the class D-322 closed).
   - Being fixed (D-403), each class closed structurally with a test (your standing instruction; not a STOP).
-- **In progress:** fixes for round 12, then `make verify`, review round 13 (of 14).
+- **Round 12 fixed (D-403):**
+  - **The console screen** now prints each queue item exactly as its task's plan says: ended, running, status unknown or decision pending.
+  - **Time limits:** every queue item has a time limit and leaves by it, even when its task's plan cannot be read. A park whose record cannot give a time limit is not queued.
+  - **Step work:** the queue no longer re-reads a task's record every step for an item it would not send, and reads nothing when no message can be sent. A test proves fifty quiet steps on a 3,000-entry record read nothing.
+  - **The differential test** now checks against an independent model of each task.
+- **In progress:** `make verify`, review round 13 (of 14).
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress

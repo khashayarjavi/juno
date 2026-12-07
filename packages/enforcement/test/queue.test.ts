@@ -298,6 +298,21 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(skipped).toEqual(expect.arrayContaining([{ type: "queue_skipped", item: refused, why: "never_admitted" }, { type: "queue_skipped", item: nottl, why: "no_ttl" }]));
   });
 
+  // proves §6.4, D-319, D-403: a park whose record cannot give its TTL (a stored payload of it cannot be read) is seen,
+  // said, and not enqueued, so every item has a TTL and leaves by it at the latest
+  it("enqueues no park whose record cannot give its TTL", () => {
+    admit("task-a", "own_loop");
+    const ref = readTrajectory(layer.root, "task-a")[0]?.payload_ref ?? "";
+    const hex = ref.slice("sha256:".length);
+    rmSync(join(layer.root, "blobs", "sha256", hex.slice(0, 2), hex.slice(2)));
+    const a = park("task-a", "x.send");
+    const q = queue();
+    run(q, 2 * DAY, HOUR);
+    expect(q.items()).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(queueNotes(q)).toContainEqual({ type: "queue_skipped", item: a, why: "unreadable" });
+  });
+
   // proves D-319: a park that identifies its call by call_seq takes that call's effect, and one that identifies none is
   // irreversible (JUNO cannot tell its effect)
   it("takes a park's effect only from its own call", () => {
@@ -525,6 +540,45 @@ describe("D-322: a step reads only what was appended since the last one", () => 
         j.layer.releaseLock();
         rmSync(j.dir, { recursive: true, force: true });
       }
+    }
+  });
+
+  // proves D-322, D-403 (round 12 of PR #80, F3: the class D-322 closed): a step asks a task's plan (a read of its whole
+  // record) only when something could have changed what it would send: never again for an item it found running or of
+  // unknown status until that task's record grows or the item's TTL passes, and never when no interruption can be spent;
+  // so on a record of 3,000 entries, fifty quiet steps read no record at all
+  it("reads no task record in quiet steps, however long the record, and none when the budget is spent", async () => {
+    const j = await journalOf(1, 3000);
+    try {
+      const own = (id: string): void => void j.layer.append(id, "note", { sensitivity: "internal", integrity: "operator" }, { type: "admission", outcome: "admitted", admitted_at: new Date(now).toISOString(), task: { ttl: 7 * DAY, budget: { turns: 100 } } }, NOTE);
+      // A running task's irreversible park (it was resumed), on the long record: never sent, so asked once.
+      j.layer.append("task-0", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
+      j.layer.append("task-0", "resume", CLS, { changed: [] }, NOTE);
+      const q = new DecisionQueue(j.layer, { notifier: { send: () => undefined }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, budget: 2 });
+      q.tick(now);
+      expect(q.view(now).map((item) => item.status.kind)).toEqual(["running"]);
+      for (let step = 1; step <= 50; step += 1) {
+        q.tick(now + step * MIN);
+        expect(q.planStats.plans, `quiet step ${String(step)}`).toBe(0);
+      }
+      // The record grows: asked afresh, once.
+      j.layer.append("task-0", "note", CLS, { type: "context", n: -1 }, NOTE);
+      q.tick(now + 51 * MIN);
+      expect(q.planStats.plans).toBe(1);
+      // The budget is spent (one normal message a day with a budget of 2): further decisions are not weighed at all.
+      own("task-a");
+      j.layer.append("task-a", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
+      own("task-b");
+      j.layer.append("task-b", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
+      q.tick(now + 52 * MIN);
+      expect(q.sent().filter((p) => p.kind === "individual")).toHaveLength(1);
+      for (let step = 53; step <= 80; step += 1) {
+        q.tick(now + step * MIN);
+        expect(q.planStats.plans, `spent budget, step ${String(step)}`).toBe(0);
+      }
+    } finally {
+      j.layer.releaseLock();
+      rmSync(j.dir, { recursive: true, force: true });
     }
   });
 

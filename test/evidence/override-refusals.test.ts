@@ -198,7 +198,13 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // and sent, and its reviews.
     expect(queue).not.toMatch(/RecordState|#records|ResumeFold|foldResumeEntry|resumeFactsOf|planResume|replaySession|sessionEnd|#settle|#ended\b/);
     const fields = [...queue.matchAll(/^ {2}(?:readonly )?#(\w+)(?::| =)/gm)].map((match) => match[1]);
-    expect(fields.sort()).toEqual(["digestDay", "escalated", "feed", "items", "layer", "options", "origin", "overrides", "presented", "record", "reviewAddressed", "reviewPresented", "reviews", "seen", "sent"].sort());
+    expect(fields.sort()).toEqual(["asked", "digestDay", "escalated", "feed", "items", "layer", "options", "origin", "overrides", "planReads", "presented", "record", "reviewAddressed", "reviewPresented", "reviews", "seen", "sent"].sort());
+    // D-403: what was asked with nothing to send is never read to say anything: only to not ask again for a message, and
+    // it is forgotten when the record grows or the item leaves.
+    expect(queue.match(/this\.#asked\.get\(/g) ?? []).toHaveLength(3);
+    expect(member("  #apply({ record, entry, payload }: FeedEntry): void {")).toContain("this.#asked.delete(record);");
+    expect(member("  #forget(item: QueueItem): void {")).toContain("this.#asked.get(item.record)?.delete(item.id);");
+    for (const shown of ["  view(now: number):", "  #digest(now: number, due: Presentation[]): void {"]) expect(member(shown)).not.toMatch(/#asked/);
     // The one reading of a task's state: its plan, by `planOfRecord`, in `#status` alone.
     expect(queue.match(/planOfRecord\(/g) ?? []).toHaveLength(1);
     expect(member("  #status(item: QueueItem, now: number): ShownStatus {")).toContain("return shownStatus(planOfRecord(this.#layer, item.record, now), item.informational);");
@@ -218,9 +224,17 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // ended task's item is dropped there, and only an item the plan shows as needing a decision spends an interruption.
     expect(member("  view(now: number):")).toContain("status: this.#status(item, now)");
     const decisions = member("  #decisions(now: number, due: Presentation[]): void {");
-    expect(decisions).toMatch(/const status = this\.#status\(item, now\);\n\s+if \(status\.kind === "ended"\) \{\n\s+this\.#drop\(item, status\);\n\s+continue;\n\s+\}\n\s+if \(status\.kind !== "needs_decision"\) continue;\n\s+if \(!this\.#normalRoom\(now\)\) return;/);
+    // D-403: the budget is weighed before the plan is asked (a spent budget asks nothing); then an ended task's item is
+    // dropped, an item past its own TTL leaves, and only a decision the plan shows pending is sent.
+    expect(decisions).toMatch(/if \(!this\.#normalRoom\(now\)\) return;\n(.*\n){1,3}\s+const status = this\.#status\(item, now\);\n\s+if \(status\.kind === "ended"\) \{\n\s+this\.#drop\(item, status\);\n\s+continue;\n\s+\}\n\s+if \(this\.#pastTtl\(item, now\)\) \{\n\s+this\.#expire\(item, status\);\n\s+continue;\n\s+\}\n\s+if \(status\.kind !== "needs_decision"\) \{/);
     const digest = member("  #digest(now: number, due: Presentation[]): void {");
-    expect(digest).toMatch(/for \(const item of this\.items\(\)\) \{\n\s+const status = this\.#status\(item, now\);\n\s+if \(status\.kind === "ended"\) this\.#drop\(item, status\);\n\s+else items\.push\(\{ \.\.\.item, status \}\);/);
+    expect(digest).toMatch(/for \(const item of this\.items\(\)\) \{\n\s+const status = this\.#status\(item, now\);\n\s+if \(status\.kind === "ended"\) this\.#drop\(item, status\);\n\s+else if \(this\.#pastTtl\(item, now\)\) this\.#expire\(item, status\);\n\s+else items\.push\(\{ \.\.\.item, status \}\);/);
+    // D-319, D-403: every item has a TTL: a park whose record cannot give one is not enqueued.
+    expect(described).toContain('if (!readable) return { kind: "skip", why: "unreadable" };');
+    // D-403: the operator's console prints a queue item's state only in the one set of words for its status.
+    const cli = readFileSync(new URL("mediated/src/console-cli.ts", packages), "utf8");
+    expect(cli).not.toMatch(/"decision pending"|its remedy is a grant/);
+    expect(cli).toContain("displayLine(statusWords(isShownStatus(item[\"status\"]) ? item[\"status\"] : { kind: \"unknown\", why: STATUS_UNKNOWN }))");
     // Every message is sent from those places only, and lists items with the status the plan gave.
     const sends = [...queue.matchAll(/this\.#send\(/g)].map((match) => match.index);
     expect(sends).toHaveLength(3);

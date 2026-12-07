@@ -135,6 +135,15 @@ export class DecisionQueue {
   /** Every park the queue has seen, enqueued or not, so none is enqueued twice. */
   readonly #seen = new Set<string>();
   readonly #presented = new Set<string>();
+  /**
+   * D-403 (D-322's class): items whose task's plan was asked for a message and gave nothing to send (running, or status
+   * unknown), by record, with when. The plan is not asked again for such a message until the task's record grows or the
+   * item's TTL passes, so a step's work does not grow with the journal. Never read to say anything of a task: every
+   * showing asks the plan (D-398).
+   */
+  readonly #asked = new Map<string, Map<string, number>>();
+  /** Records the plan read in the last step (D-322, D-403). */
+  #planReads = 0;
   readonly #escalated = new Set<string>();
   /** When this queue began watching: its own record's first entry, else its first step (D-320). */
   #origin: number | null = null;
@@ -169,6 +178,11 @@ export class DecisionQueue {
     return this.#feed.stats;
   }
 
+  /** The plan's work in the last step: the task records it read (D-322, D-403). */
+  get planStats(): { readonly plans: number } {
+    return { plans: this.#planReads };
+  }
+
   /** The queue's own record id. */
   get record(): string {
     return this.#record;
@@ -199,6 +213,7 @@ export class DecisionQueue {
    */
   tick(now: number): void {
     this.#origin ??= now;
+    this.#planReads = 0;
     for (let more = true; more; ) more = this.#ingest();
     for (const presentation of this.#due(now)) {
       const sending = this.#deliver(presentation);
@@ -213,6 +228,7 @@ export class DecisionQueue {
    */
   async step(now: () => number): Promise<void> {
     this.#origin ??= now();
+    this.#planReads = 0;
     for (let more = true; more; ) {
       more = this.#ingest();
       await new Promise<void>((resolve) => setImmediate(resolve));
@@ -285,6 +301,8 @@ export class DecisionQueue {
    * an Override is counted for §8.4. Nothing of the task's state is kept.
    */
   #apply({ record, entry, payload }: FeedEntry): void {
+    // Its record grew: a message's plan is asked afresh (D-403).
+    this.#asked.delete(record);
     if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload);
     if (entry.kind === "override") {
       // §8.1: an Override's time is its own `acknowledged_at`; the entry's stamp only when that cannot be read.
@@ -341,6 +359,7 @@ export class DecisionQueue {
    * state: no other queue code decides it (D-399).
    */
   #status(item: QueueItem, now: number): ShownStatus {
+    this.#planReads += 1;
     return shownStatus(planOfRecord(this.#layer, item.record, now), item.informational);
   }
 
@@ -350,7 +369,27 @@ export class DecisionQueue {
    */
   #drop(item: QueueItem, status: Extract<ShownStatus, { kind: "ended" }>): void {
     this.#journal({ type: "queue_removed", item: item.id, why: status.reason === "ttl_expired" ? "ttl_expired" : "task_or_session_ended", ended: { reason: status.reason, why: status.why } });
+    this.#forget(item);
+  }
+
+  /**
+   * D-403 (D-320's class, closed): an item never outlives its own TTL, whatever its task's plan says or cannot say (D-319:
+   * every item has one). A showing past it removes the item, journalled with the plan's answer as given (the item's TTL
+   * passed; nothing more is said of the task), and spends no interruption.
+   */
+  #expire(item: QueueItem, status: ShownStatus): void {
+    this.#journal({ type: "queue_removed", item: item.id, why: "ttl_expired", status });
+    this.#forget(item);
+  }
+
+  /** Whether an item's own TTL has passed (D-319, D-320). */
+  #pastTtl(item: QueueItem, now: number): boolean {
+    return item.ttl_end === null || now >= item.ttl_end;
+  }
+
+  #forget(item: QueueItem): void {
     this.#items.delete(item.id);
+    this.#asked.get(item.record)?.delete(item.id);
   }
 
   /** What may be presented now, journalled as presented, in order (D-280, D-295, D-302). */
@@ -418,7 +457,7 @@ export class DecisionQueue {
 
   #remove(item: QueueItem, why: "decided" | "task_or_session_ended" | "ttl_expired"): void {
     this.#journal({ type: "queue_removed", item: item.id, why });
-    this.#items.delete(item.id);
+    this.#forget(item);
   }
 
   /** Messages sent in the rolling 24 hours before `now`, by slot. */
@@ -462,6 +501,11 @@ export class DecisionQueue {
       const escalate = item.ttl_end !== null && item.ttl_ms !== null && now >= item.ttl_end - QUEUE_DEFAULTS.escalateShare * item.ttl_ms && !this.#escalated.has(item.id);
       const irreversibleUnseen = item.irreversible && !this.#presented.has(item.id);
       if (!escalate && !irreversibleUnseen) continue;
+      // D-403: no interruption can be spent, so none is weighed: nothing is asked.
+      if (!this.#normalRoom(now)) return;
+      // D-403: asked already, with nothing to send, and neither its record nor its TTL has moved since: not asked again.
+      const asked = this.#asked.get(item.record)?.get(item.id);
+      if (asked !== undefined && !(item.ttl_end !== null && asked < item.ttl_end && now >= item.ttl_end)) continue;
       // D-398: before an interruption is spent, the task's plan is asked: an ended task's item is dropped, and only a
       // task its plan shows parked is sent as needing a decision (never one running, or whose plan cannot be read).
       const status = this.#status(item, now);
@@ -469,8 +513,16 @@ export class DecisionQueue {
         this.#drop(item, status);
         continue;
       }
-      if (status.kind !== "needs_decision") continue;
-      if (!this.#normalRoom(now)) return;
+      if (this.#pastTtl(item, now)) {
+        this.#expire(item, status);
+        continue;
+      }
+      if (status.kind !== "needs_decision") {
+        const asks = this.#asked.get(item.record) ?? new Map<string, number>();
+        asks.set(item.id, now);
+        this.#asked.set(item.record, asks);
+        continue;
+      }
       if (escalate) this.#escalated.add(item.id);
       this.#send({ kind: escalate ? "escalation" : "individual", slot: "normal", at: now, items: [{ id: item.id, reason: item.reason, informational: false, status }] }, due);
     }
@@ -499,6 +551,7 @@ export class DecisionQueue {
     for (const item of this.items()) {
       const status = this.#status(item, now);
       if (status.kind === "ended") this.#drop(item, status);
+      else if (this.#pastTtl(item, now)) this.#expire(item, status);
       else items.push({ ...item, status });
     }
     if (items.length === 0) return;

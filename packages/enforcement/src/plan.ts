@@ -179,3 +179,42 @@ export function shownStatus(plan: ResumePlan | null, informational: boolean): Sh
   if (plan.kind === "running") return { kind: "running", why: plan.why };
   return informational ? { kind: "informational" } : { kind: "needs_decision" };
 }
+
+/**
+ * D-403 (round 12 of PR #80): the words every screen of the decision queue says of a status, and no screen says anything
+ * else of a task's state: a status the plan gives is said as it is, so an ended task is never said to need a decision,
+ * and only a task that still needs one is said to.
+ */
+export function statusWords(status: ShownStatus): string {
+  switch (status.kind) {
+    case "needs_decision":
+      return "decision pending";
+    case "informational":
+      return "informational (the call was denied; its remedy is a grant)";
+    case "ended":
+      return `ended (${status.reason}): ${status.why}; no remedy`;
+    case "running":
+      return `running: ${status.why}; nothing to decide on this park`;
+    case "unknown":
+      return STATUS_UNKNOWN;
+  }
+}
+
+/** Whether a value read from elsewhere (a console answer) is a status as `shownStatus` makes it (D-403). */
+export function isShownStatus(value: unknown): value is ShownStatus {
+  if (typeof value !== "object" || value === null) return false;
+  const status = value as Record<string, unknown>;
+  switch (status["kind"]) {
+    case "needs_decision":
+    case "informational":
+      return true;
+    case "ended":
+      return typeof status["reason"] === "string" && typeof status["why"] === "string";
+    case "running":
+      return typeof status["why"] === "string";
+    case "unknown":
+      return status["why"] === STATUS_UNKNOWN;
+    default:
+      return false;
+  }
+}

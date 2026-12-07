@@ -5069,3 +5069,36 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Two mutations were checked: a queue that plans at the enqueue time, and one that sends status-unknown items individually. Each fails the differential test.
   - **Restated queue tests:** four tests that asserted removal at a step's own check are restated to D-398, equally strict. The console shows the item ended at once, with the reason and no remedy; the next showing drops it, journalled; nothing is sent for it.
 - Reason: D-397, D-398, D-399 (operator rulings); D-056, D-295, D-306, D-311, D-316, D-319, D-322, D-389.
+
+## D-403 — Round 12's three queue-display findings, each class closed structurally (review round 12 of PR #80, autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/queue.ts`, `plan.ts`, `journal-read.ts`; `packages/mediated/src/console-cli.ts`; `packages/enforcement/test/queue.test.ts`, `queue-plan.differential.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Round 12 (0231640): DO NOT MERGE, three findings, all in the queue's display; the enforcement holds.** F2 and F3 repeat mechanisms already fixed (D-320, D-322). Under the operator's standing instruction, a repeated mechanism is fixed by closing its class structurally, with a test, and is not a STOP. Rounds 13 and 14 remain (D-400).
+- **F1: the operator's console screen said "decision pending" for an ended task.** The `juno console` queue screen printed its own fixed words and ignored the plan's status.
+  - **Class closed:** one function, `statusWords(status)`, turns a status into words. The console screen prints only its words for each item's status. An answer with no status is said as status unknown.
+  - The structural test asserts the console code holds no other words for an item's state. The differential test renders the operator's screen after every event and checks each item's line against the oracle. An ended, running or unknown item's line never says "decision pending" or "its remedy is a grant".
+- **F2: an item whose plan could not be read outlived its TTL and caused a digest every day.** This is D-320's class, and it came back through D-398's "status unknown". **Ruling, restrictive, reconciling D-398 with D-319 and D-320:**
+  - **Every item has a TTL.** A park whose record cannot give its TTL (the record does not verify, or holds a payload that cannot be read) is not enqueued: it is journalled `queue_skipped`, `why: "unreadable"`. D-402's fail-closed item with no TTL is withdrawn.
+  - **No item outlives its own TTL, whatever its plan says or cannot say.** Every showing (a message weighed, the digest) removes an item past its own TTL. It is journalled `queue_removed`, `why: "ttl_expired"`, with the plan's answer recorded as given. Nothing more is said of the task.
+  - So a status-unknown item is shown "status unknown, check the console" and never sent as a decision (D-398), and it leaves at its TTL (D-320).
+  - Round 10's deleted test (a record gone after a restart) returns, adapted: such items show status unknown, are never sent as a decision, and leave at their own TTL. After that, no message is sent.
+- **F3: the plan was asked every step for items it would not send, so a step's work grew with the journal.** This is D-322's class.
+  - **Budget first:** no interruption can be spent, so none is weighed; the plan is not asked.
+  - **Nothing to send, not asked again:** an item the plan showed running, or of unknown status, is not asked again for a message until its task's record grows or the item's TTL passes.
+  - This reminder is never read to say anything of a task: the console's list and the digest always ask the plan. It is forgotten when the record grows or the item leaves.
+  - The queue counts the records its plan read in a step (`planStats`). A test on a 3,000-entry record shows fifty quiet steps read no record, one step after the record grows reads one, and steps with the budget spent read none.
+- **The differential test's oracle is now independent of the code** (round 12, check 1): it is a model of each task kept from the events themselves, stating D-389's order (a hook session: a stop for good, its end, its TTL; an own-loop task: an ended state, a stop for good, its TTL, running, parked). The old expectation was a copy of `planOfRecord`.
+  - A fourth scenario covers round 12's F2. Every step also checks that every item it removed was removed for an ended plan with that reason, or at its own TTL with the plan's answer.
+- **Five tests deleted in 9e73495, recorded here** (round 12, check 2): the rounds 9 and 10 tests of D-394 and D-395, which D-397 removed:
+  - the restart of the durable ended list;
+  - the fold's structure;
+  - round 10's record-gone test, now restored, adapted (above);
+  - its intact-record twin, kept as "shows a broken record's item ended at once, and an intact one at its TTL";
+  - round 10's settling structure, superseded by D-399's structural test.
+- **Mutations checked**, each failing the new tests:
+  - a console that prints "decision pending" for every item;
+  - a queue that never applies an item's own TTL;
+  - a queue that asks the plan every step;
+  - a status mapping that shows a running task as a decision.
+- Reason: §6.4; D-319, D-320, D-322, D-389, D-390, D-397, D-398, D-399.
