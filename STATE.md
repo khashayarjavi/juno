@@ -67,7 +67,15 @@
   - **The plan is asked whenever a task is shown.** There is one way to read a task's plan from the journal, used by the console's park screen, the console's queue list, the digest and every message. An item whose task has ended is shown as ended (with its reason, no remedy) and is dropped before anything is sent for it. A message spending an interruption is sent only when the plan says the task is waiting for a decision.
   - **Status unknown.** When a task's plan cannot be read (its journal record is gone, a stored part of it cannot be read, or it has no admission), the item is shown as "status unknown, check the console", with no remedy, and is never sent as needing a decision.
   - **Tests.** A structural test shows the queue reads a task's state only through the plan. A differential test covers round 11's two cases and a crash at every point. Its check: what every screen and message says of a task equals what the plan says at that moment.
-- **In progress:** `make verify`, review round 12 (of 14).
+- **make verify on 9e73495:** RED, 1 test. Only the journal read interface may read records directly (D-299), and the queue read one itself. Fixed in 0231640 (`parkFacts`), before review.
+- **make verify on 0231640:** GREEN (1791 unit, 160 container). CI green on all three jobs (verify 145948100955, verify-rootless 145948101126, verify-rootless-operator 145948100951).
+- **Review round 12** (0231640): DO NOT MERGE, three findings, all in the queue's display; the enforcement holds:
+  - **F1:** the `juno console` queue screen ignored each item's status and printed "decision pending" even for a task that had ended;
+  - **F2:** an item whose task's plan could not be read never left the queue, even past its time limit, and was listed in a digest every day (the class D-320 closed);
+  - **F2's cause:** an item could be created without a time limit;
+  - **F3:** the plan was asked again every step for items that would not be sent, so the step's work grew with the journal (the class D-322 closed).
+  - Being fixed (D-403), each class closed structurally with a test (your standing instruction; not a STOP).
+- **In progress:** fixes for round 12, then `make verify`, review round 13 (of 14).
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress
