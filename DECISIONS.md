@@ -5722,3 +5722,19 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - A stray build file (`tsconfig.tsbuildinfo`, inert) committed in 11b0490 is removed, and `*.tsbuildinfo` is ignored.
   - **Observation recorded, not changed:** the gate reads the journal's own record through D-409's cache, keyed by the file's size and modification time. An edit that keeps both unchanged is not seen until the record next changes. The journal is outside every workload mount and owned by the service account, whose holder is trusted (D-065, Slice 1.5 evidence item 25). Each start verifies every record (§3.4.2), and the anchors held off the host catch a changed history (§3.4.1).
 - Reason: D-373, D-412, D-413, D-414, D-416, D-419, D-423; §3.4.1.
+
+## D-425 — A journal's own record that does not verify never stops the service (review round 15 of PR #79; autopilot ruling under D-414)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-414: nothing unsafe runs, so it is fixed and review continues)
+- **Round 15's finding (one FAIL, a new mechanism introduced in this PR by D-373):**
+  - **The cause:** when the journal's own record no longer verifies, anchoring fails for it. The stop of every session then wrote the journal-wide `journal_stopped` note into that same record. The journal writer refuses to append to a chain that does not verify, so it threw. The anchoring interval's fail-closed handler called the same stop again, which threw again, as an unhandled rejection.
+  - **The effect:** the hook, gateway or runner service ended at the next interval. A call after that was blocked (the hook client fails closed), but not journalled, against D-418's "denied and journalled". `close()` threw as well.
+- **Not unsafe:** nothing is allowed; the service ends and the next start refuses the damaged journal. Availability and journalling only.
+- **Fixed:** the journal-wide note is never written into a journal's own record that does not verify (`#ownReading()` null). THE rule already stops every session by it (`journal_record_unverifiable`), so the sessions to stop are none and nothing is written. The interval and `close()` run on and report the damaged record as not anchored.
+- **What still ends a service, recorded (restrictive, D8):** if the stop cannot be journalled while the journal's own record verifies (a write that fails, say a full disk), the interval's rejection ends the service. No session then goes on with its stop unjournalled. This is unchanged from main for a session's own stop.
+- **Tested:**
+  - `packages/enforcement/test/journal-wide-stop.test.ts` ("D-425") damages the record, then runs the interval every 20 ms for 200 ms and closes. There is no unhandled rejection, the damaged record is left byte for byte as it was, THE rule stops the session, and the session's record still takes the denial. Putting the old write back fails it.
+  - The D-418 reproductions in hook and gateway mode now run the interval's anchoring pass between the damage and the call.
+  - The structural test pins the guard, and that `journal_stopped` is written in one place.
+- **Observation, not changed:** a mediated session's `state: failed` with reason `journal_record_unverifiable` is an end, not a stop under `sessionEnd`, which counts only `anchor_unavailable`. It is denied either way: by its failed state, and by THE rule while the own record does not verify.
+- Reason: D-203, D-373, D-414, D-418; §3.4.1, §3.4.5.

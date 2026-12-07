@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type TrajectoryEntry } from "../../contracts/src/index.js";
 import { type Anchor, AnchorReadBackError, readPayload, readTrajectory, taskDigest } from "../../journal/src/index.js";
+import { entriesFile } from "../../journal/src/layout.js";
 import { LAYER_ACTOR, type SessionLayer, type SessionLimits, journalWideOf, journalWideStop, ownRecordEntry, recoveredRecord, stopOf } from "../src/index.js";
 import { MemoryAnchorSink, testAnchoring } from "./anchoring.js";
 import { openTestLayer } from "./layer.js";
@@ -140,5 +141,42 @@ describe("D-423: a session already stopped is never stopped again", () => {
     expect(stops(second, "session-b")).toEqual([]);
     one.failFor = null;
     await second.close();
+  });
+});
+
+describe("D-425: a journal's own record that does not verify never stops the service", () => {
+  // proves D-418, D-425 (round 15 of PR #79, the reviewer's reproduction): when the journal's own record is damaged while
+  // the service runs, the anchoring interval and the service's close run on: they write nothing into that record, raise
+  // nothing, and THE rule stops every session (`journal_record_unverifiable`), so a later call is still denied and journalled
+  it("anchors on at each interval and at close, writing nothing into the damaged record", async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => {
+      rejections.push(reason);
+    };
+    process.on("unhandledRejection", onRejection);
+    try {
+      const layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], anchoring: { ...testAnchoring({ sink, intervalMs: 20 }), journalKey: key } });
+      admit(layer, "session-a");
+      expect(await layer.anchorPending()).toEqual([]);
+      const own = entriesFile(layer.root, layer.journalRecord);
+      appendFileSync(own, '{"forged":true}\n');
+      const damaged = readFileSync(own, "utf8");
+      // What one interval does, awaited: the damaged record is reported, and nothing raises.
+      expect(await layer.anchorPending()).toEqual([layer.journalRecord]);
+      layer.startAnchoring();
+      await new Promise((done) => setTimeout(done, 200));
+      await new Promise((done) => setImmediate(done));
+      expect(rejections).toEqual([]);
+      expect(readFileSync(own, "utf8")).toBe(damaged);
+      expect(layer.stopFor("session-a", null)).toBe("journal_record_unverifiable");
+      expect(layer.session("session-a")?.stopped).toBe("journal_record_unverifiable");
+      // The session's own record takes the denial a mode journals (D-418).
+      layer.append("session-a", "note", CLASS, { type: "state", to: "failed", reason: "journal_record_unverifiable" }, { actor: "test" });
+      expect(payloads(layer, "session-a").at(-1)).toEqual({ type: "state", to: "failed", reason: "journal_record_unverifiable" });
+      expect(await layer.close()).toEqual([layer.journalRecord]);
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+    }
   });
 });

@@ -130,6 +130,9 @@ describe("D-412, D-413: whether a task is stopped for good is decided by one fun
     expect(uses(/(?<![\w#])(session|this)\.stop\(/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
     expect(layer).toMatch(/#stopSession\(id: string, reason: string\): void \{\n\s+const session = this\.#sessions\.get\(id\);\n\s+if \(session !== undefined\) \{\n\s+session\.stop\(reason\);/);
     expect(layer).toContain('if (this.stopped === null) this.stop("anchor_unavailable");');
+    // D-425: the journal-wide stop is never written into a journal's own record that does not verify.
+    expect(layer).toMatch(/if \(this\.#ownReading\(\) !== null && this\.#lastNamed > this\.#lastJournalStop\) this\.#lastJournalStop = this\.#write\(this\.#indexId,/);
+    expect(layer.match(/type: "journal_stopped"/g)?.length).toBe(1);
     // The `stopped` note itself is written by those two alone.
     expect(uses(/type: "stopped"/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
   });

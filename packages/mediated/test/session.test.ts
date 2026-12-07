@@ -891,6 +891,8 @@ describe("D-418: the gate of a hook session decides whether a call may start by 
     expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).not.toMatchObject({ decision: "deny" });
     expect(layer.stopFor(id, null)).toBeNull();
     appendFileSync(entriesFile(journal.root, layer.journalRecord), '{"forged":true}\n');
+    // D-425: what the anchoring interval does next runs on, raising nothing, and journals nothing for this session.
+    expect(await layer.anchorPending()).toEqual([layer.journalRecord]);
     const before = entries().length;
     const decision = await sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }));
     // The gate: denied, by the rule's reason.

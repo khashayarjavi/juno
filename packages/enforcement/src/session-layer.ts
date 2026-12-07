@@ -1073,8 +1073,10 @@ export class SessionLayer {
     // D-412: which sessions are already stopped is decided by THE rule (`stopFor`), for every session alike, held in
     // memory or not, before this stop is journalled (once journalled, it would reach them all).
     const open = [...this.#known].sort().filter((id) => this.#stoppable(id));
-    // Once for every record named so far: a stop already journalled after the last naming reaches them all.
-    if (this.#lastNamed > this.#lastJournalStop) this.#lastJournalStop = this.#write(this.#indexId, "note", INDEX_CLASS, { type: "journal_stopped", reason }, { actor: LAYER_ACTOR });
+    // Once for every record named so far: a stop already journalled after the last naming reaches them all. D-425 (round
+    // 15 of PR #79): never into a journal's own record that does not verify: nothing can be written there, and THE rule
+    // already stops every session by it (`journal_record_unverifiable`), so `open` is empty and nothing is journalled.
+    if (this.#ownReading() !== null && this.#lastNamed > this.#lastJournalStop) this.#lastJournalStop = this.#write(this.#indexId, "note", INDEX_CLASS, { type: "journal_stopped", reason }, { actor: LAYER_ACTOR });
     for (const id of open) this.#stopSession(id, reason);
   }
 
@@ -1157,7 +1159,9 @@ export class SessionLayer {
   startAnchoring(): void {
     if (this.#timer !== null) return;
     this.#timer = setInterval(() => {
-      // Fail-closed (D-203): if the anchoring itself cannot run, no session goes on.
+      // Fail-closed (D-203): if the anchoring itself cannot run, no session goes on. D-425: if even that stop cannot be
+      // journalled while the journal's own record verifies (a write that fails), the rejection ends the service: no
+      // session goes on unjournalled. A journal's own record that does not verify never makes it fail (above).
       this.anchorPending().catch(() => {
         this.#stopEverySession("anchor_unavailable");
       });

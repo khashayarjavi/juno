@@ -380,6 +380,8 @@ describe("D-418: the gate of a gateway session decides whether a call may start 
     expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).not.toMatchObject({ result: { isError: true } });
     const forwarded = received().length;
     appendFileSync(entriesFile(journal.root, layer.journalRecord), '{"forged":true}\n');
+    // D-425: what the anchoring interval does next runs on, raising nothing, and journals nothing for this session.
+    expect(await layer.anchorPending()).toEqual([layer.journalRecord]);
     const before = entries(g).length;
     // The gate: denied, by the rule's reason, and never forwarded.
     expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).toEqual({ jsonrpc: "2.0", id: ids, result: { content: [{ type: "text", text: stoppedCallText("journal_record_unverifiable") }], isError: true } });
