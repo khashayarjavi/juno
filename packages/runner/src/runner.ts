@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { BUDGET_AXES, sessionEnd, type ResumePlan, planResume, resumeFactsOf, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { BUDGET_AXES, sessionEnd, journalWideStop, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -1077,26 +1077,33 @@ export class Runner {
     const run = this.#runs.get(id);
     const other = this.#active !== null && this.#active !== id ? this.#active : null;
     let verifies = !this.#unverifiable.has(id);
-    let entries: { readonly entry: TrajectoryEntry; readonly payload: unknown }[] | null = null;
+    let trajectory: readonly TrajectoryEntry[] | null = null;
     if (verifies && (fresh || run === undefined)) {
       try {
-        const trajectory = readTrajectory(this.#layer.root, id);
-        if (run === undefined) entries = trajectory.map((entry) => ({ entry, payload: this.#payloadOf(entry.payload_ref) }));
+        trajectory = readTrajectory(this.#layer.root, id);
       } catch (error: unknown) {
         if (!(error instanceof JournalIntegrityError)) throw error;
         verifies = false;
       }
     }
-    if (run !== undefined) {
-      const park = verifies ? this.#lastPark(run) : null;
-      // A task held in this runner's memory is one this runner runs, whenever its state is running (between its resume
-      // entry and its run loop included): a rebuild fails any task its journal shows running (D-066, D-367), so only a
-      // task this runner does not hold can have been cut short.
-      return planResume({ mode: "own_loop", verifies, state: run.task.state, running_here: true, other_running: other, stopped_for_good: run.session.stopped, ttl_expired: run.session.expired(), park: park === null ? null : { reason: park.reason, overridable: park.overridable, remedy: park.remedy } });
-    }
-    if (entries === null) return planResume({ mode: "own_loop", verifies: false, state: null, running_here: false, other_running: other, stopped_for_good: null, ttl_expired: false, park: null });
-    // A task this runner does not hold is one it is not running (one runner per journal, D-025): its journal says the rest.
-    return planResume(resumeFactsOf(entries, verifies, this.#clock().getTime(), { running_here: false, other_running: other }));
+    // D-373: a task's state is the replay of its own entries plus every journal-wide entry that applies to it. One this
+    // runner holds is its live replay; one it does not hold, a replay of its journal held by nothing (no session
+    // registered, nothing written or failed: the plan has no side effect).
+    const replayed = run ?? (trajectory === null ? undefined : this.#replayDetached(id, trajectory));
+    // A record that does not verify (`verifies` false), or holds no task admitted in JUNO's own loop (verifies, no task).
+    if (replayed === undefined) return planResume({ mode: "own_loop", verifies, state: null, running_here: false, other_running: other, stopped_for_good: null, ttl_expired: false, park: null });
+    const park = verifies ? this.#lastPark(replayed) : null;
+    // A task held in this runner's memory is one this runner runs, whenever its state is running (between its resume
+    // entry and its run loop included): a rebuild fails any task its journal shows running (D-066, D-367), so only a
+    // task this runner does not hold can have been cut short (one runner per journal, D-025).
+    return planResume({ mode: "own_loop", verifies, state: replayed.task.state, running_here: run !== undefined, other_running: other, stopped_for_good: replayed.session.stopped, ttl_expired: replayed.session.expired(), park: park === null ? null : { reason: park.reason, overridable: park.overridable, remedy: park.remedy } });
+  }
+
+  /** D-373, D-389: a task's replay held by nothing; undefined when its journal holds no task admitted in JUNO's own loop. */
+  #replayDetached(id: string, entries: readonly TrajectoryEntry[]): TaskRun | undefined {
+    const first = entries[0];
+    if (first === undefined || first.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
+    return this.#replay(id, entries, (record) => this.#layer.detachedSession(id, this.#limits(record.task, record.rejection_limit), { admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
   }
 
   /** D-389: the plan where the task must fail (a broken journal, a stop for good, its time limit): what a run path acts on. */
@@ -1937,6 +1944,12 @@ export class Runner {
     if (first === undefined) throw new RunnerError(`task ${id} has no trajectory`);
     const run = this.#initialRun(id, first, this.#payloadOf(first.payload_ref), session);
     for (const entry of entries.slice(1)) this.#reduce(run, entry, this.#payloadOf(entry.payload_ref));
+    // D-373: a task's state is the replay of its own entries plus every journal-wide entry that applies to it: its stop
+    // for good is its own, or the first journal-wide one made after it was named, by the layer's one rule; a journal
+    // whose own record does not verify stops every task (fail-closed, §3.4.5).
+    const wide = this.#layer.journalWide();
+    const journalStop = wide === null ? "journal_unverifiable" : journalWideStop(wide, id);
+    if (journalStop !== null) run.session.restoreStop(journalStop);
     return run;
   }
 

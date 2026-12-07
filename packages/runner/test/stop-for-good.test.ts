@@ -1,10 +1,10 @@
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { JournalRead, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, type SessionLayer, Surfaces, overrideLines, refusalOf, stoppedForGoodWhy } from "../../enforcement/src/index.js";
+import { JournalRead, LAYER_ACTOR, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, type SessionLayer, Surfaces, overrideLines, refusalOf, stoppedForGoodWhy } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { MemoryAnchorSink } from "../../enforcement/test/anchoring.js";
-import { type Anchor, AnchorReadBackError } from "../../journal/src/index.js";
+import { type Anchor, AnchorReadBackError, JournalWriter, canonicalJson } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall } from "../../registry/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { ScriptedProvider } from "../src/provider.js";
@@ -126,6 +126,45 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
     const asked = provider.requests.length;
     expect(await runner.resume("task-a")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(provider.requests.length).toBe(asked);
+  });
+
+  // proves D-373 (operator ruling on D-371, PR #79): a task's state is the replay of its own entries plus every
+  // journal-wide entry that applies to it. A stop for good of every session, journalled journal-wide, whose write into
+  // the task's own record a crash cut short, reaches the task after a restart: its screen says the stop first, an
+  // Override is refused, resume fails it with the stop's reason and asks the model nothing, and a fresh replay holds the
+  // stop; a task named after that stop is not reached by it, and runs
+  it("applies a journal-wide stop for good to a task whose own record never got it, and not to a task named after it", async () => {
+    const first = h.runner([turn([shellRun([{ slot: "outside" }])])]);
+    admit(first.runner);
+    await first.runner.run("task-1");
+    const own = h.layer.journalRecord;
+    first.runner.close();
+    await h.layer.close();
+    // The crash: the layer's journal-wide stop was written (D-373), and nothing after it.
+    JournalWriter.open(join(h.dir, "journal"), { clock: () => h.now.value }).append(own, { kind: "note", actor: LAYER_ACTOR, provider: null, data_class: { sensitivity: "internal", integrity: "derived" }, cost: { tokens_in: 0, tokens_out: 0, tokens_cached: 0, currency: 0, duration_ms: 0 } }, new TextEncoder().encode(canonicalJson({ type: "journal_stopped", reason: "anchor_unavailable" })));
+    const layer: SessionLayer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+    const provider = new ScriptedProvider(PROFILE, [turn([])]);
+    const runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [provider], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+    try {
+      // The task's own record holds no stop: only the journal-wide entry reaches it.
+      expect(h.entries("task-1").filter((entry) => entry.kind === "note" && h.payload(entry)["type"] === "stopped")).toEqual([]);
+      const park = parkSeq();
+      const shown = runner.presentPark("task-1", park);
+      expect(shown.override).toMatchObject({ offered: false, why: stoppedForGoodWhy("anchor_unavailable"), remedy: NEVER_RUNS_AGAIN_REMEDY });
+      const layerSurfaces = new Surfaces(layer);
+      const console = layerSurfaces.open("console", "operator", { journal_read: true }).id;
+      await expect(runner.override(layerSurfaces, console, { record: "task-1", park_seq: park, risk_hash: "sha256:none", justification: "go on" })).rejects.toThrow(/stopped for good/);
+      expect(runner.replayState("task-1")?.stopped).toBe("anchor_unavailable");
+      expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
+      expect(provider.requests).toEqual([]);
+      // A task named after the journal-wide stop is not reached by it.
+      admit(runner, "task-2");
+      expect(runner.replayState("task-2")?.stopped).toBeNull();
+      expect((await runner.run("task-2")).state).not.toBe("failed");
+    } finally {
+      runner.close();
+      await layer.close();
+    }
   });
 
   // proves D-203, D-372 (§3.4.5): after a real restart (the runner and the session layer dropped, the layer opened again

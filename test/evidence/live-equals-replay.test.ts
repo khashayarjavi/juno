@@ -56,6 +56,11 @@ describe("D-364: the running task's state changes only by the replay of a journa
   it("changes a held task's state only in #reduce", () => {
     const reduce = member("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {");
     const initial = member("#initialRun(");
+    // D-373 (operator ruling): the replay of a task is its own entries plus every journal-wide entry that applies to it;
+    // its one journal-wide step, after its own entries, is in `#replay` and is this line alone.
+    const replay = member("#replay(");
+    const journalWide = "if (journalStop !== null) run.session.restoreStop(journalStop);";
+    expect(replay.text.split("\n").filter((line) => MUTATION.test(line)).map((line) => line.trim())).toEqual([journalWide]);
     const lines = runner.split("\n");
     let offset = 0;
     const outside: string[] = [];
@@ -65,7 +70,7 @@ describe("D-364: the running task's state changes only by the replay of a journa
       const trimmed = line.trim();
       if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
       if (!MUTATION.test(line)) continue;
-      const inside = (at >= reduce.start && at < reduce.end) || (at >= initial.start && at < initial.end);
+      const inside = (at >= reduce.start && at < reduce.end) || (at >= initial.start && at < initial.end) || (at >= replay.start && at < replay.end && trimmed === journalWide);
       if (!inside) outside.push(`${String(index + 1)}: ${trimmed}`);
     }
     expect(outside, "a state change outside the replay").toEqual([]);
@@ -111,7 +116,12 @@ describe("D-364: the running task's state changes only by the replay of a journa
     // A stop for good, in the replay, only by the layer's rule.
     const reduce = member("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {").text;
     expect(reduce).toContain("sessionEnd(entry, payload)");
-    expect(runner.match(/restoreStop\(/g) ?? []).toHaveLength(1);
+    // D-373: and the journal-wide stop that reaches the task, by the layer's one rule for it (`journalWideStop`), applied
+    // once its own entries are replayed, so its own stop stands first, as the layer's start judges it (`recoveredRecord`).
+    expect(runner.match(/restoreStop\(/g) ?? []).toHaveLength(2);
+    expect(member("#replay(").text).toMatch(/for \(const entry of entries\.slice\(1\)\) this\.#reduce\(run, entry, this\.#payloadOf\(entry\.payload_ref\)\);\n(\s+\/\/.*\n)*\s+const wide = this\.#layer\.journalWide\(\);\n\s+const journalStop = wide === null \? "journal_unverifiable" : journalWideStop\(wide, id\);\n\s+if \(journalStop !== null\) run\.session\.restoreStop\(journalStop\);\n\s+return run;/);
+    // No runner code reads a journal-wide fact outside the replay (D-373).
+    expect(runner.match(/journalWide\(|journalWideStop\(|journalWideOf\(|journalRecord\b/g) ?? []).toHaveLength(2);
   });
 
   // proves D-370 (round 7 of PR #79): a held task's time limit runs from the admission time its journal records, and from

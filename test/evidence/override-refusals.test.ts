@@ -113,10 +113,12 @@ describe("D-342: every refusal of an Override goes through the shared decision",
       return runner.slice(start, runner.indexOf("\n  }\n", start));
     };
     // The one plan, read in one place: no other read of a stop, a time limit or the task's runnability in the runner.
-    expect(runner.match(/planResume\(/g) ?? []).toHaveLength(3);
+    // D-373 (PR #79): two calls, both in `#plan`: one from the task's replay (live, or held by nothing), one for a record
+    // that holds no task.
+    expect(runner.match(/planResume\(/g) ?? []).toHaveLength(2);
     for (const call of runner.match(/planResume\(/g) ?? []) expect(call).toBe("planResume(");
     const plan = body("#plan(id: string, fresh = true): ResumePlan {");
-    expect(plan.match(/planResume\(/g) ?? []).toHaveLength(3);
+    expect(plan.match(/planResume\(/g) ?? []).toHaveLength(2);
     // D-365's snapshot (`snapshotOf`, outside the class) copies the session's facts to compare a live task with its replay,
     // and decides nothing: it is the one other place they are read.
     const snapshot = runner.slice(runner.indexOf("\nfunction snapshotOf("), runner.indexOf("\n}\n", runner.indexOf("\nfunction snapshotOf(")));
@@ -124,8 +126,13 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(snapshot).not.toMatch(/planResume|#plan|return (?!JSON)/);
     expect((runner.match(/\.session\.stopped\b/g) ?? []).length - (snapshot.match(/\.session\.stopped\b/g) ?? []).length).toBe(1);
     expect(runner.match(/\.session\.expired\(\)/g) ?? []).toHaveLength(1);
-    expect(plan).toContain("run.session.stopped");
-    expect(plan).toContain("run.session.expired()");
+    expect(plan).toContain("replayed.session.stopped");
+    expect(plan).toContain("replayed.session.expired()");
+    // D-373: a task the runner does not hold is planned from its replay, held by nothing: a detached session, nothing
+    // registered, written or failed.
+    expect(plan).toContain("const replayed = run ?? (trajectory === null ? undefined : this.#replayDetached(id, trajectory));");
+    expect(body("#replayDetached(id: string,")).toContain("this.#layer.detachedSession(id,");
+    expect(body("#replayDetached(id: string,")).not.toMatch(/#append|#write|#fail\(|#load\(|#runs\.set|\.restore\(/);
     // Side-effect free: the plan writes nothing and loads nothing.
     expect(plan).not.toMatch(/#append|#write|#fail\(|#load\(|#journalVerifies|\.set\(/);
     // Resume executes the plan and acts on nothing else: its first acts are the plan's, and it decides nothing itself.

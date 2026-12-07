@@ -716,6 +716,17 @@ export class SessionLayer {
   }
 
   /**
+   * D-373: what the journal's own record says now, journal-wide (`journalWideOf`, the one reading of it): the own loop's
+   * replay applies it to each task. Null when that record does not verify now: nothing it says can be read, and the
+   * replay then judges every task stopped for good (§3.4.5, fail-closed).
+   */
+  journalWide(): JournalWide | null {
+    const verdict = verifyTrajectory(this.#journal.root, this.#indexId);
+    if (!verdict.ok) return null;
+    return journalWideOf(this.#read(this.#indexId, verdict));
+  }
+
+  /**
    * §3.4.1, for the journal read interface only: one record's entries with their payloads, verified as it stands now;
    * null for a record this journal does not name or one that does not verify (nothing of it is then shown).
    */

@@ -5438,3 +5438,28 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - The differential test keeps both PRs' fields and examples. The named-refusals test keeps main's stop for good and PR #79's removal of the restarted case (D-367).
 - **STATE.md:** main's progress log of increment "2-stop-fix" is under "Previous increment", with PR #80's merge record; PR #79's log stays under "Current increment".
 - Reason: D-364, D-367, D-372, D-377, D-380, D-389; CLAUDE.md §4, §7.
+
+## D-406 — D-373's runner half: the own loop's replay applies every journal-wide entry that reaches the task (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`; `packages/runner/test/stop-for-good.test.ts`; `test/evidence/live-equals-replay.test.ts`, `test/evidence/override-refusals.test.ts`
+- **The replay.** `#replay` reduces the task's own entries, then applies the journal-wide stop for good that reaches the task. The rule is the layer's one rule (`journalWideStop`: the first journal-wide stop made after the record was named), the same rule a service's start and `juno journal report` use.
+  - It is applied after the task's own entries, and a session's stop keeps the first it is given, so the task's own stop stands first. This is exactly the layer's precedence (`recoveredRecord`: its own stop, else the journal-wide one).
+  - The layer reads its own record now through `SessionLayer.journalWide()`, the one reading (`journalWideOf`).
+  - **Fail-closed:** a journal whose own record does not verify gives no journal-wide reading. The replay then stops every task, `journal_unverifiable` (§3.4.5).
+- **The plan.** A task this runner holds is planned from its live replay. One it does not hold is planned from a replay held by nothing: a detached session, nothing registered, written or failed (D-389: the plan has no side effect). It no longer comes from a reading of its raw entries (`resumeFactsOf`), which could not see a journal-wide entry. A record that holds no task admitted in JUNO's own loop is planned as such, not as a broken journal.
+- **Tests:**
+  - **Behaviour** (`stop-for-good.test.ts`). With the service down, the journal-wide stop is written and nothing after it, as a crash would leave it; after a restart:
+    - the task's screen says the stop first, with the only true remedy;
+    - an Override is refused;
+    - a fresh replay holds the stop;
+    - resume fails the task `anchor_unavailable` and asks the model nothing;
+    - a task named after the stop is not reached by it, and runs.
+    - With the journal-wide step removed from the replay, the screen offers an Override, and the test fails.
+  - **Structure, as D-373 asks** (`live-equals-replay.test.ts`, restated to the operator's ruling):
+    - the replay is the task's own entries plus the journal-wide entries that reach it;
+    - its one journal-wide step is a single line at the end of `#replay`, applying the stop by the layer's rule;
+    - no other runner code reads a journal-wide fact.
+    - `restoreStop` is called in exactly two places: the replay of an entry's stop, and that journal-wide step.
+  - **Main's plan test** now counts two `planResume` calls, both in `#plan`. It asserts the detached replay registers, writes and fails nothing.
+- Reason: D-373 (operator ruling), D-364, D-369, D-389; §3.4.5.
