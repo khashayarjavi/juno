@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 4 — Steer, in JUNO's own loop (resumed).** Branch `claude/busy-edison-uuvxw8` (PR #79), main merged in (D-372). Spec v0.6.1. No objection open. STOPPED after round 8 (D-371); the operator ruled D-372 to D-375: increment "2-stop-fix" first (merged: PR #80), then D-373's journal-wide entries, D-374's test extension, and review rounds 9 to 11 on PR #79 (D-375).
+**Slice 2, Increment 4 — Steer, in JUNO's own loop (resumed).** Branch `claude/busy-edison-uuvxw8` (PR #79), main merged in (D-372). Spec v0.6.1. No objection open. Under review rounds 13 to 20 (D-421). Earlier: STOPPED after round 8 (D-371); the operator ruled D-372 to D-375: increment "2-stop-fix" first (merged: PR #80), then D-373's journal-wide entries, D-374's test extension, and review rounds 9 to 11 on PR #79 (D-375).
 
 ### Progress (Increment 4, PR #79)
 - **Built, with tests** (`packages/runner/test/steer.test.ts`, `packages/mediated/test/console-service.test.ts`):
@@ -92,6 +92,13 @@
   - **Also found** (not unsafe): the registry's record has the same restart defect D-416 fixed for the runner's record.
 - **The fix, ready if you authorise it:** the hook and gateway gate asks the one rule; the structural test covers every read of a session's stop; the registry record's start is fixed like the runner's.
 - **What you need to decide:** authorise the fix and continued review (rounds 13 to 20 remain under D-414), or rule otherwise. PR #79 stays a draft. Increment 5 is not started.
+- **Operator rulings on D-417 (D-418 to D-421): STOP lifted.** Build the gate fix with a widened structural test and the reviewer's reproduction as a test (D-418); also fix the registry record's restart and the doubly combined stop (D-419); record the upgrade notice (D-420); continue under D-414, rounds 13 to 20, then Increments 5 to 9 (D-421).
+- **UPGRADE REQUIRED (D-420).** Versions up to and including main before this PR's merge (your machine runs 68c7fa8) do not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. **Your machine must be upgraded before it is used again.** The evidence document says the same (`docs/evidence/slice-1.5.md`, "Upgrade required").
+- **Built (D-422):**
+  - **The gate.** Every hook and gateway call now starts only if the one rule says the session may go on. When the journal's own record is damaged, the next call is denied, the denial is recorded with the reason, and every later call is denied. The console says the same.
+  - **Tests.** The reviewer's reproduction runs in hook and in gateway mode. The structural test now fails on any read of a session's stop outside the one rule, in every mode. Putting the old gate back fails both reproductions.
+  - **Also fixed:** the registry record now starts again after an anchor failure; a stop is combined with the journal-wide stops once, not twice; a record's own stop is folded by one function, not three.
+- **make verify on 11b0490:** GREEN (1844 unit, 160 container).
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
