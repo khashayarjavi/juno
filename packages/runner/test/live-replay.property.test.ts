@@ -2,10 +2,10 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Sensitivity, type TrajectoryEntry } from "../../contracts/src/index.js";
-import { GrantStore, type SessionLayer, Surfaces } from "../../enforcement/src/index.js";
+import { GrantStore, LAYER_ACTOR, type SessionLayer, Surfaces, sessionEnd } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { TEST_ANCHOR } from "../../enforcement/test/test-keys.js";
-import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { AnchorReadBackError, JournalWriter, canonicalJson, readPayload, readTrajectory } from "../../journal/src/index.js";
 import { type Adapter, CapabilityRegistry, loadRegistryEntry } from "../../registry/src/index.js";
 import { type SourceRegistration } from "../src/admission.js";
 import { type ProviderProfile } from "../src/profile.js";
@@ -27,16 +27,38 @@ import { CAT, type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, SHELL_R
  * rejections, clock, anchoring, a stop for good, the admission time the time limit runs from, the limits). And a run
  * with a restart before step k ends exactly as the same run without one: the same outcome of every step, the same
  * state, and the same journal, entry for entry.
+ *
+ * Operator ruling D-374 (from D-371): the journal holds several tasks (two, each op naming the one it acts on); a restart
+ * touches none, some or all of them (only those are rebuilt: the others stay unheld until an op reaches them); and a
+ * journal-wide entry arrives at any point: the layer's own stop of every session (an anchor that cannot be read back,
+ * D-213, D-373), or that stop cut short by a crash (written journal-wide, nothing after it, the service then started
+ * again). After every step every task the runner holds equals a fresh replay of its journal, both taken at one clock
+ * reading; and a run restarted at step k still ends exactly as the same run without a restart, for every task.
  */
 
 const ID = "task-1";
+/** D-374: the tasks of the journal; an op names the one it acts on by its index. */
+const IDS = ["task-1", "task-2"] as const;
+type TaskIndex = 0 | 1;
 const INTENTS = ["amend_objective", "redirect", "add_constraint", "narrow_authority", "abort"] as const;
 type Intent = (typeof INTENTS)[number];
 type SteerSpec = { readonly intent: Intent; readonly timing: "default" | "checkpoint" | "next_turn"; readonly surface: "operator" | "secret" };
 const TURNS = ["done", "read", "outside", "reject", "garbage", "error", "costly_done", "costly_read", "slow", "literal_program", "secret_read", "read_twice"] as const;
 type TurnKind = (typeof TURNS)[number];
 type TurnSpec = { readonly kind: TurnKind; readonly steer: SteerSpec | null };
-type Op = { readonly kind: "go" } | { readonly kind: "override" } | { readonly kind: "advance" } | { readonly kind: "outage" } | { readonly kind: "ttl_edge" } | { readonly kind: "steer"; readonly steer: SteerSpec };
+type Op =
+  | { readonly kind: "go"; readonly t: TaskIndex }
+  | { readonly kind: "override"; readonly t: TaskIndex }
+  | { readonly kind: "advance" }
+  | { readonly kind: "outage"; readonly t: TaskIndex }
+  | { readonly kind: "ttl_edge"; readonly t: TaskIndex }
+  | { readonly kind: "steer"; readonly t: TaskIndex; readonly steer: SteerSpec }
+  /** D-374: the layer's stop of every session, journal-wide, as a run or resume of task `t` meets an anchor not read back. */
+  | { readonly kind: "journal_stop"; readonly t: TaskIndex }
+  /** D-374: the same stop cut short by a crash: journal-wide, nothing after it; the service then starts again. */
+  | { readonly kind: "journal_stop_cut" };
+/** D-374: the tasks a restart touches (rebuilds); the others stay unheld until an op reaches them. */
+type Touch = "none" | "first" | "second" | "all";
 type Plan = {
   /** A criterion the verifier checks (§3.4.4), or none. */
   readonly verified: boolean;
@@ -53,10 +75,12 @@ type Plan = {
   readonly ops: readonly Op[];
   /** The runner restarts before this op (an index up to `ops.length`). */
   readonly restartAt: number;
+  /** D-374: the tasks that restart touches. */
+  readonly touch: Touch;
 };
 
 /** What every run saw, so the property is shown not to hold vacuously. */
-const seen = { reasons: new Set<string>(), states: new Set<string>(), applied: new Set<string>(), overrunDone: 0, waivers: new Set<string>(), closing: 0, stopped: 0, midTurnChecks: 0, callChecks: 0, restarts: 0, abandonedAfterCall: 0, ttlExpired: 0 };
+const seen = { reasons: new Set<string>(), states: new Set<string>(), applied: new Set<string>(), overrunDone: 0, waivers: new Set<string>(), closing: 0, stopped: 0, midTurnChecks: 0, callChecks: 0, restarts: 0, abandonedAfterCall: 0, ttlExpired: 0, touches: new Set<Touch>(), journalStops: 0, journalStopsCut: 0, stoppedJournalWideOnly: 0, secondTaskStates: new Set<string>(), unheldAtCheck: 0 };
 
 const NOTES = {
   cat: { value: CAT },
@@ -143,7 +167,8 @@ type World = {
   armed: SteerSpec | null;
   readonly decisions: unknown[];
   check(where: string): void;
-  steer(spec: SteerSpec): unknown;
+  restart(touch: Touch, crash?: (journalRecord: string) => void): Promise<void>;
+  steer(spec: SteerSpec, target?: string): unknown;
 };
 
 /** The task's trajectory and the runner's record, as stored, with their payloads. */
@@ -159,7 +184,7 @@ function journalOf(h: Harness): unknown {
       void _payloadRef;
       return { ...rest, payload: blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as unknown) : blob.status };
     });
-  return { task: of(ID), runner: of(RUNNER_RECORD) };
+  return { tasks: IDS.map((id) => of(id)), runner: of(RUNNER_RECORD) };
 }
 
 /**
@@ -207,18 +232,26 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
     surfaces.read(secret, { sensitivity: "secret" satisfies Sensitivity, integrity: "operator" }, { record: "task-elsewhere", read: "test" });
     const world: World = {
       h,
+      restart: () => Promise.resolve(),
       runner: undefined as unknown as Runner,
       cursor: 0,
       armed: null,
       decisions: [],
       check(where: string): void {
-        const live = this.runner.derivedState(ID);
-        if (live === undefined) return;
-        const replayed = this.runner.replayState(ID);
-        expect(live, `the running task equals a replay of its journal, at ${where}`).toEqual(replayed);
-        note(live);
+        // D-374: one clock reading for both snapshots.
+        const at = h.now.value.getTime();
+        for (const id of IDS) {
+          const live = this.runner.derivedState(id, at);
+          if (live === undefined) {
+            seen.unheldAtCheck += 1;
+            continue;
+          }
+          const replayed = this.runner.replayState(id, at);
+          expect(live, `${id} equals a replay of its journal, at ${where}`).toEqual(replayed);
+          note(live);
+        }
       },
-      steer(spec: SteerSpec): unknown {
+      steer(spec: SteerSpec, target: string = ID): unknown {
         const payload =
           spec.intent === "amend_objective" || spec.intent === "redirect"
             ? { intent: spec.intent, objective: "also list the project" }
@@ -228,7 +261,7 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
                 ? { intent: spec.intent, remove_grants: ["grant-1"] }
                 : { intent: spec.intent, reason: "not needed now" };
         try {
-          const sent = this.runner.steer(surfaces, spec.surface === "secret" ? secret : operator, { target_task: ID, payload, ...(spec.timing === "default" ? {} : { timing: spec.timing }) });
+          const sent = this.runner.steer(surfaces, spec.surface === "secret" ? secret : operator, { target_task: target, payload, ...(spec.timing === "default" ? {} : { timing: spec.timing }) });
           return { accepted: sent.seq };
         } catch (error: unknown) {
           return { refused: error instanceof Error ? error.message : String(error) };
@@ -275,41 +308,64 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
       current = new Runner({ layer, registry, grants, providers: [provider], sources: [PROJECT_SOURCE, SECRET_SOURCE], clock, resolver: hostResolver(work) });
       return current;
     };
-    /** A real restart (D-369): everything in memory is dropped, and the layer is opened again from the journal on disk. */
-    const restart = async (): Promise<void> => {
+    /**
+     * A real restart (D-369): everything in memory is dropped, and the layer is opened again from the journal on disk.
+     * D-374: it touches the tasks `touch` names, and only those are rebuilt; `crash` is written while the service is down.
+     */
+    const restart = async (touch: Touch, crash?: (journalRecord: string) => void): Promise<void> => {
       world.runner.close();
+      const own = layer.journalRecord;
       await layer.close();
+      crash?.(own);
       layer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
       world.runner = start();
       seen.restarts += 1;
-      // The task is touched, so the restarted runner holds it again (D-367).
-      world.runner.task(ID);
+      seen.touches.add(touch);
+      for (const [index, id] of IDS.entries()) if (touch === "all" || (touch === "first" && index === 0) || (touch === "second" && index === 1)) world.runner.task(id);
     };
+    world.restart = restart;
     world.runner = start();
-    ticking = true;
-    const admitted = world.runner.admit(
-      request({
-        grants: ["grant-1"],
-        constants: plan.confidential && !plan.held ? NOTES : { cat: NOTES.cat, project: NOTES.project, notes: NOTES.notes, outside: NOTES.outside },
-        sources: plan.confidential && !plan.held ? ["project", "secret"] : ["project"],
-        ...(plan.verified ? { criterion: OPERATOR_CRITERION, verification: "command_exit", closure_mode: "verified" } : {}),
-        ...(plan.tight ? { budget: { tokens: 500, currency: 100, wall_clock_ms: 40 * 60 * 1000, turns: 8 } } : {}),
-      }),
-    );
-    ticking = false;
-    if (!admitted.admitted) throw new Error(`not admitted: ${JSON.stringify(admitted.failures)}`);
+    // D-374: several tasks, admitted one after another (the second with the plain shape).
+    for (const id of IDS) {
+      ticking = id === ID;
+      const admitted = world.runner.admit(
+        request({
+          id,
+          grants: ["grant-1"],
+          constants: id === ID && plan.confidential && !plan.held ? NOTES : { cat: NOTES.cat, project: NOTES.project, notes: NOTES.notes, outside: NOTES.outside },
+          sources: id === ID && plan.confidential && !plan.held ? ["project", "secret"] : ["project"],
+          ...(id === ID && plan.verified ? { criterion: OPERATOR_CRITERION, verification: "command_exit", closure_mode: "verified" } : {}),
+          ...(plan.tight ? { budget: { tokens: 500, currency: 100, wall_clock_ms: 40 * 60 * 1000, turns: 8 } } : {}),
+        }),
+      );
+      ticking = false;
+      if (!admitted.admitted) throw new Error(`not admitted: ${JSON.stringify(admitted.failures)}`);
+    }
     world.check("admission");
     for (const [index, op] of plan.ops.entries()) {
-      if (restartAt === index) await restart();
-      world.decisions.push({ op: index, kind: op.kind, outcome: await apply(world, op, surfaces, operator) });
-      // The task is touched, so a restarted runner holds it again (D-367), then compared with a fresh replay.
-      world.runner.task(ID);
+      if (restartAt === index) await restart(plan.touch);
+      world.decisions.push({ op: index, kind: op.kind, ...("t" in op ? { task: IDS[op.t] } : {}), outcome: await apply(world, op, surfaces, operator) });
+      // Only the task the op acted on is touched (D-374: a task no op reached since a restart stays unheld).
+      if ("t" in op) world.runner.task(IDS[op.t]);
       world.check(`after op ${String(index)} (${op.kind})`);
     }
-    if (restartAt === plan.ops.length) await restart();
-    const state = world.runner.derivedState(ID);
-    if (state !== undefined) seen.states.add(state.task.state);
-    if (state?.stopped !== null && state?.stopped !== undefined) seen.stopped += 1;
+    if (restartAt === plan.ops.length) await restart(plan.touch);
+    // Every task is touched at the end, so the two runs compare every task's state.
+    const state = IDS.map((id) => {
+      world.runner.task(id);
+      return world.runner.derivedState(id, h.now.value.getTime()) ?? null;
+    });
+    for (const [index, task] of state.entries()) {
+      if (task === null) continue;
+      if (index === 0) seen.states.add(task.task.state);
+      else seen.secondTaskStates.add(task.task.state);
+      if (task.stopped !== null) seen.stopped += 1;
+    }
+    // A task stopped for good though its own record holds no stop: reached by a journal-wide entry alone (D-373).
+    for (const [index, id] of IDS.entries()) {
+      const own = readTrajectory(h.journal.root, id).some((entry) => sessionEnd(entry, JSON.parse(new TextDecoder().decode((readPayload(h.journal.root, entry.payload_ref) as { bytes: Uint8Array }).bytes)) as unknown)?.stop === true);
+      if (typeof state[index]?.stopped === "string" && !own) seen.stoppedJournalWideOnly += 1;
+    }
     for (const entry of readTrajectory(h.journal.root, ID)) {
       const body = JSON.parse(new TextDecoder().decode((readPayload(h.journal.root, entry.payload_ref) as { bytes: Uint8Array }).bytes)) as Record<string, unknown>;
       if (entry.kind === "park") seen.reasons.add(String(body["reason"]));
@@ -335,6 +391,14 @@ function note(state: DerivedState): void {
 /** One operator step. Answers what it came to, as plain data. */
 async function apply(world: World, op: Op, surfaces: Surfaces, consoleId: string): Promise<unknown> {
   const { runner, h } = world;
+  const id = "t" in op ? IDS[op.t] : ID;
+  /** Runs or resumes the op's task, as the operator would. */
+  const go = async (): Promise<unknown> => {
+    const state = runner.task(id)?.state;
+    if (state === "admitted") return await runner.run(id);
+    if (state === "parked") return await runner.resume(id);
+    return `nothing to do: the task is ${String(state)}`;
+  };
   try {
     switch (op.kind) {
       case "advance":
@@ -343,14 +407,11 @@ async function apply(world: World, op: Op, surfaces: Surfaces, consoleId: string
       case "ttl_edge": {
         // The clock reaches exactly the end of the task's time limit as its journal records it (§6.4, D-370), and the
         // task is resumed or run: it fails ttl_expired, whatever runner holds it.
-        const first = readTrajectory(h.journal.root, ID)[0];
+        const first = readTrajectory(h.journal.root, id)[0];
         if (first === undefined) return "no task";
         const admission = JSON.parse(new TextDecoder().decode((readPayload(h.journal.root, first.payload_ref) as { bytes: Uint8Array }).bytes)) as { admitted_at: string; task: { ttl: number } };
         h.now.value = new Date(Date.parse(admission.admitted_at) + admission.task.ttl);
-        const state = runner.task(ID)?.state;
-        if (state === "admitted") return await runner.run(ID);
-        if (state === "parked") return await runner.resume(ID);
-        return `nothing to do: the task is ${String(state)}`;
+        return await go();
       }
       case "outage": {
         // The anchor destination is lost for one step (§3.4.1), after an anchoring interval has passed: a task that runs
@@ -358,27 +419,44 @@ async function apply(world: World, op: Op, surfaces: Surfaces, consoleId: string
         h.now.value = new Date(h.now.value.getTime() + 2 * 60 * 60 * 1000);
         h.anchors.unreachable = "the destination is down";
         try {
-          const state = runner.task(ID)?.state;
-          if (state === "admitted") return await runner.run(ID);
-          if (state === "parked") return await runner.resume(ID);
-          return `nothing to do: the task is ${String(state)}`;
+          return await go();
         } finally {
           h.anchors.unreachable = null;
         }
       }
-      case "steer":
-        return world.steer(op.steer);
-      case "go": {
-        const state = runner.task(ID)?.state;
-        if (state === "admitted") return await runner.run(ID);
-        if (state === "parked") return await runner.resume(ID);
-        return `nothing to do: the task is ${String(state)}`;
+      case "journal_stop": {
+        // D-213, D-373, D-374: an anchor written but not read back from the pinned repository, as the op's task runs
+        // after an anchoring interval: the layer stops every session the journal holds, journal-wide first.
+        h.now.value = new Date(h.now.value.getTime() + 2 * 60 * 60 * 1000);
+        const sink = h.anchors;
+        const append = sink.append.bind(sink);
+        sink.append = (): Promise<void> => Promise.reject(new AnchorReadBackError("the anchor could not be read back from the pinned repository"));
+        try {
+          const outcome = await go();
+          seen.journalStops += 1;
+          return outcome;
+        } finally {
+          sink.append = append;
+        }
       }
+      case "journal_stop_cut": {
+        // D-373, D-374: a crash right after the layer journalled the stop of every session journal-wide, before it
+        // reached any session's own record; the service then starts again, touching none of the tasks.
+        await world.restart("none", (own) => {
+          JournalWriter.open(join(h.dir, "journal"), { clock: () => h.now.value }).append(own, { kind: "note", actor: LAYER_ACTOR, provider: null, data_class: { sensitivity: "internal", integrity: "derived" }, cost: { tokens_in: 0, tokens_out: 0, tokens_cached: 0, currency: 0, duration_ms: 0 } }, new TextEncoder().encode(canonicalJson({ type: "journal_stopped", reason: "anchor_unavailable" })));
+        });
+        seen.journalStopsCut += 1;
+        return "stopped journal-wide, cut short";
+      }
+      case "steer":
+        return world.steer(op.steer, id);
+      case "go":
+        return await go();
       case "override": {
-        if (runner.task(ID)?.state !== "parked") return "not parked";
-        const park = readTrajectory(h.journal.root, ID).filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
-        const shown = runner.presentPark(ID, park);
-        return await runner.override(surfaces, consoleId, { record: ID, park_seq: park, risk_hash: shown.override.offered ? shown.override.risk_hash : "sha256:no-code-is-shown", justification: "the operator's reason" });
+        if (runner.task(id)?.state !== "parked") return "not parked";
+        const park = readTrajectory(h.journal.root, id).filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
+        const shown = runner.presentPark(id, park);
+        return await runner.override(surfaces, consoleId, { record: id, park_seq: park, risk_hash: shown.override.offered ? shown.override.risk_hash : "sha256:no-code-is-shown", justification: "the operator's reason" });
       }
     }
   } catch (error: unknown) {
@@ -388,63 +466,82 @@ async function apply(world: World, op: Op, surfaces: Surfaces, consoleId: string
 
 const steerSpec: fc.Arbitrary<SteerSpec> = fc.record({ intent: fc.constantFrom(...INTENTS), timing: fc.constantFrom("default" as const, "checkpoint" as const, "next_turn" as const), surface: fc.constantFrom("operator" as const, "secret" as const) });
 const turnSpec: fc.Arbitrary<TurnSpec> = fc.record({ kind: fc.constantFrom(...TURNS), steer: fc.option(steerSpec, { freq: 3 }) });
+const task: fc.Arbitrary<TaskIndex> = fc.constantFrom(0 as const, 0 as const, 1 as const);
 const op: fc.Arbitrary<Op> = fc.oneof(
-  { weight: 4, arbitrary: fc.constant({ kind: "go" as const }) },
-  { weight: 2, arbitrary: fc.constant({ kind: "override" as const }) },
+  { weight: 4, arbitrary: task.map((t) => ({ kind: "go" as const, t })) },
+  { weight: 2, arbitrary: task.map((t) => ({ kind: "override" as const, t })) },
   { weight: 1, arbitrary: fc.constant({ kind: "advance" as const }) },
-  { weight: 1, arbitrary: fc.constant({ kind: "outage" as const }) },
-  { weight: 1, arbitrary: fc.constant({ kind: "ttl_edge" as const }) },
-  { weight: 2, arbitrary: steerSpec.map((steer) => ({ kind: "steer" as const, steer })) },
+  { weight: 1, arbitrary: task.map((t) => ({ kind: "outage" as const, t })) },
+  { weight: 1, arbitrary: task.map((t) => ({ kind: "ttl_edge" as const, t })) },
+  { weight: 2, arbitrary: fc.tuple(task, steerSpec).map(([t, steer]) => ({ kind: "steer" as const, t, steer })) },
+  // D-374: a journal-wide entry, at any point.
+  { weight: 1, arbitrary: task.map((t) => ({ kind: "journal_stop" as const, t })) },
+  { weight: 1, arbitrary: fc.constant({ kind: "journal_stop_cut" as const }) },
 );
 const plan: fc.Arbitrary<Plan> = fc
-  .record({ verified: fc.boolean(), held: fc.boolean(), tight: fc.boolean(), confidential: fc.integer({ min: 0, max: 3 }).map((n) => n === 0), turns: fc.array(turnSpec, { minLength: 1, maxLength: 7 }), ops: fc.array(op, { minLength: 2, maxLength: 7 }), restartAt: fc.nat() })
+  .record({ verified: fc.boolean(), held: fc.boolean(), tight: fc.boolean(), confidential: fc.integer({ min: 0, max: 3 }).map((n) => n === 0), turns: fc.array(turnSpec, { minLength: 1, maxLength: 7 }), ops: fc.array(op, { minLength: 2, maxLength: 7 }), restartAt: fc.nat(), touch: fc.constantFrom<Touch>("none", "first", "second", "all") })
   .map((p) => ({ ...p, restartAt: p.restartAt % (p.ops.length + 1) }));
 
 const S = (intent: Intent, timing: SteerSpec["timing"] = "default", surface: SteerSpec["surface"] = "operator"): SteerSpec => ({ intent, timing, surface });
 const T = (kind: TurnKind, steer: SteerSpec | null = null): TurnSpec => ({ kind, steer });
-const GO: Op = { kind: "go" };
-const OVERRIDE: Op = { kind: "override" };
+const GO: Op = { kind: "go", t: 0 };
+const OVERRIDE: Op = { kind: "override", t: 0 };
+/** D-374: the same, on the second task. */
+const GO2: Op = { kind: "go", t: 1 };
 
 /** Fixed plans that always run, so every listed case is reached whatever the random ones are. */
 const EXAMPLES: readonly Plan[] = [
   // D-363: the budget runs out on the turn that claims done, with a checkpoint steer pending (an abort, an objective
   // change), restarted after.
-  { verified: false, held: false, tight: true, confidential: false, turns: [T("costly_done", S("abort", "checkpoint"))], ops: [GO, GO, GO], restartAt: 1 },
-  { verified: false, held: false, tight: true, confidential: false, turns: [T("read", S("abort", "checkpoint")), T("costly_done")], ops: [GO, GO, GO], restartAt: 1 },
-  { verified: false, held: false, tight: true, confidential: false, turns: [T("costly_done", S("amend_objective", "checkpoint"))], ops: [GO, GO], restartAt: 1 },
+  { verified: false, held: false, tight: true, confidential: false, turns: [T("costly_done", S("abort", "checkpoint"))], ops: [GO, GO, GO], restartAt: 1, touch: "all" },
+  { verified: false, held: false, tight: true, confidential: false, turns: [T("read", S("abort", "checkpoint")), T("costly_done")], ops: [GO, GO, GO], restartAt: 1, touch: "all" },
+  { verified: false, held: false, tight: true, confidential: false, turns: [T("costly_done", S("amend_objective", "checkpoint"))], ops: [GO, GO], restartAt: 1, touch: "all" },
   // A scope violation overridden, its waiver carried by the resume (D-326, D-364), restarted before the Override.
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("outside"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 1 },
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 2 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("outside"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 1, touch: "all" },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 2, touch: "all" },
   // §7.7: a secret steer into a task whose provider may not hold it.
-  { verified: false, held: true, tight: false, confidential: false, turns: [T("done")], ops: [{ kind: "steer", steer: S("add_constraint", "default", "secret") }, GO, GO], restartAt: 1 },
+  { verified: false, held: true, tight: false, confidential: false, turns: [T("done")], ops: [{ kind: "steer", t: 0, steer: S("add_constraint", "default", "secret") }, GO, GO], restartAt: 1, touch: "all" },
   // D-358: an objective change under an admitted criterion; the verifier then decides closure.
-  { verified: true, held: false, tight: false, confidential: false, turns: [T("read"), T("done")], ops: [{ kind: "steer", steer: S("amend_objective") }, GO, GO], restartAt: 2 },
-  { verified: true, held: false, tight: false, confidential: false, turns: [T("read", S("add_constraint")), T("done")], ops: [GO], restartAt: 1 },
+  { verified: true, held: false, tight: false, confidential: false, turns: [T("read"), T("done")], ops: [{ kind: "steer", t: 0, steer: S("amend_objective") }, GO, GO], restartAt: 2, touch: "all" },
+  { verified: true, held: false, tight: false, confidential: false, turns: [T("read", S("add_constraint")), T("done")], ops: [GO], restartAt: 1, touch: "all" },
   // §7.4 rule 2: narrowing takes the task's only grant mid-turn; the next call parks awaiting_grant.
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("read", S("narrow_authority")), T("read"), T("done")], ops: [GO, GO, GO], restartAt: 1 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("read", S("narrow_authority")), T("read"), T("done")], ops: [GO, GO, GO], restartAt: 1, touch: "all" },
   // §2.7.1: rejections and an unreadable turn reach the rejection limit.
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("reject"), T("garbage"), T("reject"), T("done")], ops: [GO, GO], restartAt: 1 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("reject"), T("garbage"), T("reject"), T("done")], ops: [GO, GO], restartAt: 1, touch: "all" },
   // §6.2: the provider fails a turn; a redirect lands at the next checkpoint; the wall clock runs out over slow turns.
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("error"), T("read", S("redirect")), T("done")], ops: [GO, GO], restartAt: 1 },
-  { verified: false, held: false, tight: true, confidential: false, turns: [T("slow"), T("slow"), T("done")], ops: [GO, { kind: "advance" }, GO], restartAt: 2 },
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done")], ops: [{ kind: "steer", steer: S("abort", "next_turn") }, GO], restartAt: 0 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("error"), T("read", S("redirect")), T("done")], ops: [GO, GO], restartAt: 1, touch: "all" },
+  { verified: false, held: false, tight: true, confidential: false, turns: [T("slow"), T("slow"), T("done")], ops: [GO, { kind: "advance" }, GO], restartAt: 2, touch: "all" },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done")], ops: [{ kind: "steer", t: 0, steer: S("abort", "next_turn") }, GO], restartAt: 0, touch: "all" },
   // Round 6 of PR #79 (D-369): parked, then resumed while the anchor destination is down: the task fails
   // anchor_unavailable, a stop for good; restarted after, the rebuilt session holds the stop exactly as the replay does.
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, { kind: "outage" }, GO], restartAt: 2 },
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done")], ops: [{ kind: "outage" }, GO], restartAt: 1 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, { kind: "outage", t: 0 }, GO], restartAt: 2, touch: "all" },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done")], ops: [{ kind: "outage", t: 0 }, GO], restartAt: 1, touch: "all" },
   // Invariant 4: an instruction filled with a literal parks integrity_floor. Confidential material above the
   // capability's ceiling parks sensitivity_ceiling, overridden, its waiver (with its aggregate) carried by the resume.
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("literal_program"), T("done")], ops: [GO, OVERRIDE], restartAt: 1 },
-  { verified: false, held: false, tight: false, confidential: true, turns: [T("secret_read"), T("secret_read"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 1 },
-  { verified: false, held: false, tight: false, confidential: true, turns: [T("secret_read"), T("secret_read"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 2 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("literal_program"), T("done")], ops: [GO, OVERRIDE], restartAt: 1, touch: "all" },
+  { verified: false, held: false, tight: false, confidential: true, turns: [T("secret_read"), T("secret_read"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 1, touch: "all" },
+  { verified: false, held: false, tight: false, confidential: true, turns: [T("secret_read"), T("secret_read"), T("done")], ops: [GO, OVERRIDE, GO], restartAt: 2, touch: "all" },
   // Round 7 of PR #79 (D-370): parked, then resumed exactly at the end of its time limit, restarted before or not.
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, { kind: "ttl_edge" }], restartAt: 1 },
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, { kind: "ttl_edge" }], restartAt: 2 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, { kind: "ttl_edge", t: 0 }], restartAt: 1, touch: "all" },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("read"), T("done")], ops: [GO, { kind: "ttl_edge", t: 0 }], restartAt: 2, touch: "all" },
   // §7.2: a next_turn steer arrives while the step's first call is made: that call is made, the second abandoned.
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("read_twice", S("narrow_authority", "next_turn")), T("read"), T("done")], ops: [GO, GO], restartAt: 1 },
-  { verified: false, held: false, tight: false, confidential: false, turns: [T("read_twice", S("add_constraint", "next_turn")), T("done")], ops: [GO], restartAt: 1 },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("read_twice", S("narrow_authority", "next_turn")), T("read"), T("done")], ops: [GO, GO], restartAt: 1, touch: "all" },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("read_twice", S("add_constraint", "next_turn")), T("done")], ops: [GO], restartAt: 1, touch: "all" },
   // The verifier decides closure (its calls are compared while it does), with and without a restart before it.
-  { verified: true, held: false, tight: false, confidential: false, turns: [T("read"), T("done")], ops: [GO, GO], restartAt: 0 },
+  { verified: true, held: false, tight: false, confidential: false, turns: [T("read"), T("done")], ops: [GO, GO], restartAt: 0, touch: "all" },
+  // D-374: several tasks; restarts touching none, some or all of them; journal-wide entries at any point.
+  // Task 1 parks; task 2 runs; a restart touching neither, then each is reached by an op.
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, GO2, GO], restartAt: 1, touch: "none" },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("outside"), T("done"), T("done")], ops: [GO, GO2, GO, GO2], restartAt: 2, touch: "first" },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("outside"), T("done"), T("done")], ops: [GO, GO2, GO2, GO], restartAt: 2, touch: "second" },
+  // The layer's stop of every session, as task 2 runs while task 1 is parked: both are stopped, and never run again.
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, { kind: "journal_stop", t: 1 }, GO], restartAt: 2, touch: "none" },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, { kind: "journal_stop", t: 1 }, GO, GO2], restartAt: 1, touch: "second" },
+  // The same stop, cut short by a crash before it reached either task's own record, before or after the parks.
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, { kind: "journal_stop_cut" }, GO, GO2], restartAt: 3, touch: "all" },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done"), T("done")], ops: [{ kind: "journal_stop_cut" }, GO, GO2], restartAt: 0, touch: "first" },
+  // A steer to the second task while the first runs.
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done"), T("read"), T("done")], ops: [{ kind: "steer", t: 1, steer: S("add_constraint") }, GO, GO2], restartAt: 1, touch: "none" },
 ];
 
 describe("D-365: the running task equals a replay of its journal, and a restart changes nothing", () => {
@@ -481,5 +578,54 @@ describe("D-365: the running task equals a replay of its journal, and a restart 
     expect(seen.stopped, "a stop for good, compared").toBeGreaterThan(0);
     expect(seen.abandonedAfterCall, "a step abandoned after one of its calls was made").toBeGreaterThan(0);
     expect(seen.states.has("failed") && seen.ttlExpired > 0, "a task failed ttl_expired at its time limit").toBe(true);
+    // D-374: several tasks, each reached; restarts touching none, some and all of them, so tasks went unheld across one;
+    // journal-wide entries, the layer's own and one cut short, at varied points; and a task stopped by a journal-wide
+    // entry alone, its own record holding no stop.
+    expect(seen.secondTaskStates.size, "the second task reached several states").toBeGreaterThan(1);
+    expect([...seen.touches].sort(), "restarts touching none, some and all").toEqual(["all", "first", "none", "second"]);
+    expect(seen.unheldAtCheck, "a task unheld at a comparison, after a restart that did not touch it").toBeGreaterThan(0);
+    expect(seen.journalStops, "the layer's stop of every session, journal-wide").toBeGreaterThan(0);
+    expect(seen.journalStopsCut, "a journal-wide stop cut short by a crash").toBeGreaterThan(0);
+    expect(seen.stoppedJournalWideOnly, "a task stopped by a journal-wide entry alone").toBeGreaterThan(0);
   }, 600_000);
+});
+
+describe("D-374: a spend snapshot is taken from one clock reading", () => {
+  // proves D-374 (operator ruling on D-371; the minor finding of round 8 of PR #79): every spend the runner records is
+  // taken at the very time it records with it (`spent_at`), on a clock that moves at every reading: a task that runs
+  // from its start to its park records, at the park, exactly the wall clock between the two times its journal records,
+  // and the time between is never counted twice
+  it("records each spend at the time it records with it, on a clock that moves at every reading", async () => {
+    const h = await harness();
+    let ticking = false;
+    const clock = (): Date => {
+      if (ticking) h.now.value = new Date(h.now.value.getTime() + 250);
+      return h.now.value;
+    };
+    const provider = new PlanProvider(PROFILE, [T("outside")], { h, runner: undefined as unknown as Runner, cursor: 0, armed: null, decisions: [], check: () => undefined, steer: () => undefined, restart: () => Promise.resolve() });
+    const registry = new CapabilityRegistry();
+    registry.register(loadRegistryEntry(SHELL_RUN_FILE), [standInAdapter]);
+    const grants = new GrantStore(TEST_ANCHOR);
+    grants.add(grant());
+    writeWork({ "/work/elsewhere/x.txt": "x\n" });
+    const runner = new Runner({ layer: h.layer, registry, grants, providers: [provider], sources: [PROJECT_SOURCE], clock, resolver: hostResolver(join(h.dir, "work")) });
+    try {
+      const admitted = runner.admit(request({ grants: ["grant-1"], constants: { cat: NOTES.cat, project: NOTES.project, notes: NOTES.notes, outside: NOTES.outside } }));
+      if (!admitted.admitted) throw new Error("not admitted");
+      ticking = true;
+      expect((await runner.run(ID)).reason).toBe("scope_violation");
+      ticking = false;
+      const bodies = readTrajectory(h.journal.root, ID).map((entry) => ({ entry, body: JSON.parse(new TextDecoder().decode((readPayload(h.journal.root, entry.payload_ref) as { bytes: Uint8Array }).bytes)) as Record<string, unknown> }));
+      const started = bodies.find(({ entry, body }) => entry.kind === "note" && body["type"] === "state" && body["to"] === "running")?.body;
+      const park = bodies.find(({ entry }) => entry.kind === "park")?.body;
+      if (started === undefined || park === undefined) throw new Error("no start or no park");
+      const wall = (body: Record<string, unknown>): number => (body["spent"] as { wall_clock_ms: number }).wall_clock_ms;
+      // The clock ran from the start's recorded time; at the park, the spend is the time between, to the millisecond.
+      expect(wall(park) - wall(started)).toBe(Date.parse(String(park["spent_at"])) - Date.parse(String(started["spent_at"])));
+      expect(runner.derivedState(ID, h.now.value.getTime())).toEqual(runner.replayState(ID, h.now.value.getTime()));
+    } finally {
+      runner.close();
+      h.cleanup();
+    }
+  });
 });

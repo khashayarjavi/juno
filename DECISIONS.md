@@ -5463,3 +5463,33 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
     - `restoreStop` is called in exactly two places: the replay of an entry's stop, and that journal-wide step.
   - **Main's plan test** now counts two `planResume` calls, both in `#plan`. It asserts the detached replay registers, writes and fails nothing.
 - Reason: D-373 (operator ruling), D-364, D-369, D-389; §3.4.5.
+
+## D-407 — D-374's extension of D-365's differential test, the one clock reading, and two defects it found (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/runner/test/live-replay.property.test.ts`; `packages/runner/src/runner.ts`, `packages/enforcement/src/session-layer.ts`; `test/evidence/override-refusals.test.ts`
+- **The extension (D-374):**
+  - **Several tasks.** The journal holds two tasks; each operator step names the one it acts on.
+  - **Restarts touching none, some or all.** A restart touches none, the first, the second, or both. Only those are rebuilt; the others stay unheld until a step reaches them.
+  - **A journal-wide entry at any point**, of two kinds:
+    - the layer's own stop of every session, as a task runs when an anchor cannot be read back (D-213, D-373);
+    - that stop cut short by a crash: written journal-wide and nothing after it, with the service down, then started again.
+  - **The checks.** After every step, every task the runner holds equals a fresh replay of its journal, both snapshots taken at one clock reading. A run restarted at step k still ends exactly as the same run without one, for every task.
+  - **Not vacuous:**
+    - the second task reaches several states;
+    - all four kinds of restart occur, and a task is unheld at a comparison after a restart that did not touch it;
+    - both kinds of journal-wide stop occur;
+    - a task is stopped by a journal-wide entry alone, its own record holding no stop.
+  - Fixed examples cover each case.
+- **One clock reading for a spend snapshot (D-374; round 8's minor finding).**
+  - `#spentNow` takes one reading for the spend and for the `spent_at` it records with it, through the session's new `spentAt(at)`.
+  - The test's snapshots of a live task and its replay take one reading too (`derivedState(id, at)`, `replayState(id, at)`).
+  - **New test:** on a clock that moves at every reading, a task's park records exactly the wall clock between the two times its journal records. With two readings, as before, it records 3,750 ms for 3,500 ms, and the test fails.
+- **Two defects the extension found, each fixed:**
+  1. **D-405's choice was too wide.** Not rebuilding any task whose plan is to fail meant a restarted runner did not hold a task past its time limit (or stopped for good) that a runner that never stopped holds, so the two runs ended differently, against D-367 and D-374.
+     - **Narrowed:** only a task whose run was cut short is not rebuilt by a read, a screen or an Override, since rebuilding it fails it, and only resume executes that plan (D-389).
+     - Every other task is rebuilt with nothing written.
+  2. **A steer's refusal was dropped by the write gate.** It was written through the gated `#append`, so a steer refused for a task that can never run again was silently not journalled in a runner holding the task, though a restarted runner journalled it.
+     - Now it is written as the record of a refusal (`#appendRefusal`, D-380), whatever the task's state, as an Override's refusal is.
+     - The structural test counts exactly these two refusal writes.
+- Reason: D-374 (operator ruling), D-365, D-367, D-373, D-380, D-389.

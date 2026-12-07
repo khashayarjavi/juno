@@ -166,7 +166,10 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // D-380: one way into the layer; only the record of a refusal is written past the gate; a stopped step fails.
     expect(runner.match(/this\.#layer\.append\(/g) ?? []).toHaveLength(1);
     expect(runner.match(/this\.#write\(/g) ?? []).toHaveLength(2);
-    expect(runner.match(/this\.#appendRefusal\(/g) ?? []).toHaveLength(1);
+    // The two refusals a task's record holds whatever its state: an Override's and (PR #79) a steer's.
+    expect(runner.match(/this\.#appendRefusal\(/g) ?? []).toHaveLength(2);
+    expect(runner).toContain('this.#appendRefusal(request.record, { type: "override_refused",');
+    expect(runner).toContain('this.#appendRefusal(target, { type: "steer_refused",');
     expect(body("async #resume(")).toContain("return this.#stoppedOutcome(id, error);");
     expect(body("async #start(")).toContain("return this.#stoppedOutcome(id, error);");
     expect(body("async #continue(")).toContain("if (error instanceof NeverRunsAgain) return this.#fail(run, error.reason);");

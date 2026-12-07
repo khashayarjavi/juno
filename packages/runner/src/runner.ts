@@ -897,7 +897,8 @@ export class Runner {
     const refuse = (why: string): never => {
       try {
         if (target !== null && !target.startsWith(RESERVED_ID_PREFIX) && readTrajectory(this.#layer.root, target).length > 0) {
-          this.#append(target, "note", { sensitivity: "internal", integrity: "derived" }, { type: "steer_refused", surface: surfaceId, why });
+          // D-380: the record of a refusal is written whatever the task's state, its stop or time limit included.
+          this.#appendRefusal(target, { type: "steer_refused", surface: surfaceId, why });
         } else {
           this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "steer_refused", task: target ?? "(none)", surface: surfaceId, why });
         }
@@ -1713,8 +1714,10 @@ export class Runner {
 
   /** The task's spend now, and the time it was taken on the runner's clock: what an entry records of it (§3.1, D-364). */
   #spentNow(run: TaskRun): { readonly spent: Spend; readonly spent_at: string } {
+    // D-374: one clock reading, for the spend and for the time it records, so a replay that moves its clock by
+    // `spent_at` finds exactly the spend recorded with it.
     const at = this.#clock();
-    return { spent: run.session.spent(), spent_at: at.toISOString() };
+    return { spent: run.session.spentAt(at.getTime()), spent_at: at.toISOString() };
   }
 
   #outcome(run: TaskRun, reason: string | null): RunOutcome {
@@ -2152,10 +2155,12 @@ export class Runner {
       // A record that cannot be read here is no task this runner can hold; resume reports why (D-056).
       return undefined;
     }
-    // D-389: a task whose plan is to fail (a run cut short among them) is not rebuilt by a read, a screen or an
-    // Override: rebuilding it would fail it, and only resume executes that plan. The plan, read from its journal, says
-    // so first wherever it is shown.
-    if (this.#plan(id).kind === "fail") return undefined;
+    // D-389: a task whose run was cut short is not rebuilt by a read, a screen or an Override: rebuilding it would fail
+    // it, and only resume executes that plan. The plan, read from its journal, says so first wherever it is shown. Any
+    // other task (one past its time limit or stopped for good included) is rebuilt with nothing written, so a restarted
+    // runner holds it exactly as one that never stopped does (D-367, D-374).
+    const plan = this.#plan(id);
+    if (plan.kind === "fail" && plan.reason === "runner_interrupted") return undefined;
     this.#load(id);
     return this.#runs.get(id);
   }
@@ -2164,21 +2169,21 @@ export class Runner {
    * D-365: the state of a task this runner holds, every field the replay derives, in one comparable form. Undefined for
    * a task it does not hold.
    */
-  derivedState(id: string): DerivedState | undefined {
+  derivedState(id: string, at?: number): DerivedState | undefined {
     const run = this.#runs.get(id);
-    return run === undefined ? undefined : snapshotOf(run);
+    return run === undefined ? undefined : snapshotOf(run, at);
   }
 
   /**
    * D-365: the same state, from a fresh replay of the task's journal as it stands: nothing is registered, written or
    * held by it. Undefined when the journal holds no task of that id admitted in JUNO's own loop.
    */
-  replayState(id: string): DerivedState | undefined {
+  replayState(id: string, at?: number): DerivedState | undefined {
     const entries = readTrajectory(this.#layer.root, id);
     const first = entries[0];
     if (first === undefined || first.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
     const run = this.#replay(id, entries, (record) => this.#layer.detachedSession(id, this.#limits(record.task, record.rejection_limit), { admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
-    return snapshotOf(run);
+    return snapshotOf(run, at);
   }
 
 
@@ -2248,7 +2253,8 @@ export type DerivedState = {
   readonly limits: unknown;
 };
 
-function snapshotOf(run: TaskRun): DerivedState {
+/** The state, its spend taken at `at` (one clock reading for a live task and its replay, D-374), else now. */
+function snapshotOf(run: TaskRun, at?: number): DerivedState {
   return JSON.parse(
     JSON.stringify({
       task: run.task,
@@ -2262,7 +2268,7 @@ function snapshotOf(run: TaskRun): DerivedState {
       last_result_seq: run.lastResultSeq,
       closing: run.closing,
       park: run.park,
-      spent: run.session.spent(),
+      spent: at === undefined ? run.session.spent() : run.session.spentAt(at),
       clock_running: run.session.clockRunning,
       rejections: run.session.rejections,
       stopped: run.session.stopped,

@@ -1239,7 +1239,12 @@ export class GovernedSession {
 
   /** Spend so far, with the running time up to now. */
   spent(): Spend {
-    const running = this.#runningSince === null ? 0 : Math.max(0, this.#now() - this.#runningSince);
+    return this.spentAt(this.#now());
+  }
+
+  /** D-374: the spend at `at`, one clock reading the caller took (and records with it), never a second reading. */
+  spentAt(at: number): Spend {
+    const running = this.#runningSince === null ? 0 : Math.max(0, at - this.#runningSince);
     return { ...this.#spent, wall_clock_ms: this.#spent.wall_clock_ms + running };
   }
 
