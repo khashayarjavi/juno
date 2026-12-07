@@ -63,7 +63,7 @@ describe("D-412, D-413: whether a task is stopped for good is decided by one fun
     // No reader combines a stop twice: nothing already decided by the rule is passed to it again.
     expect(uses(/stopFor\([^)]*\.stopped\b/)).toEqual({});
     // The layer's stop of every session decides who is already stopped by the rule, before the stop is journalled.
-    expect(layer).toMatch(/const open = \[\.\.\.this\.#known\]\.sort\(\)\.filter\(\(id\) => this\.#stoppable\(id\)\);\n(\s+\/\/.*\n)*\s+if \(this\.#lastNamed > this\.#lastJournalStop\)/);
+    expect(layer).toMatch(/const open = \[\.\.\.this\.#known\]\.sort\(\)\.filter\(\(id\) => this\.#stoppable\(id\)\);\n(\s+\/\/.*\n)*\s+if \(this\.#ownReading\(\) !== null && this\.#lastNamed > this\.#lastJournalStop\)/);
     // No reader decides a stop from a record's replay alone.
     expect(uses(/replay\.stop !== null|replay\.stop === null|\.stop !== null \?/)).toEqual({});
   });
