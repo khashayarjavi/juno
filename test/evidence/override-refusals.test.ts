@@ -166,10 +166,14 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // D-380: one way into the layer; only the record of a refusal is written past the gate; a stopped step fails.
     expect(runner.match(/this\.#layer\.append\(/g) ?? []).toHaveLength(1);
     expect(runner.match(/this\.#write\(/g) ?? []).toHaveLength(2);
-    // The two refusals a task's record holds whatever its state: an Override's and (PR #79) a steer's.
-    expect(runner.match(/this\.#appendRefusal\(/g) ?? []).toHaveLength(2);
-    expect(runner).toContain('this.#appendRefusal(request.record, { type: "override_refused",');
-    expect(runner).toContain('this.#appendRefusal(target, { type: "steer_refused",');
+    // The two refusals a task's record holds whatever its state: an Override's and (PR #79) a steer's; both written by
+    // one writer, into the runner's own record when the task's cannot take the note (D-409).
+    expect(runner.match(/this\.#appendRefusal\(/g) ?? []).toHaveLength(1);
+    expect(body("#journalRefusal(target: string | null,")).toContain("this.#appendRefusal(target, refusal);");
+    expect(body("#journalRefusal(target: string | null,")).toContain('this.#append(RUNNER_RECORD, "note",');
+    expect(runner.match(/this\.#journalRefusal\(/g) ?? []).toHaveLength(2);
+    expect(runner).toContain('this.#journalRefusal(request.record, { type: "override_refused",');
+    expect(runner).toContain('this.#journalRefusal(target, { type: "steer_refused",');
     // D-408 (round 9 of PR #79): a steer asks the plan first, and a steer whose entry the write gate refuses is refused,
     // journalled: no steer is ever lost to the gate.
     const steer = body("steer(surfaces: Surfaces, surfaceId: string, input: unknown)");

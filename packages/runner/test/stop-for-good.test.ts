@@ -188,6 +188,36 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
     }
   });
 
+  // proves D-409 (round 10 of PR #79, F1; §3.4.5): when the journal's own record stops verifying while the service runs,
+  // a task the runner holds is judged exactly as a restarted runner judges it: its live state still equals a replay of
+  // its journal, its screen says it never runs again, and resuming it fails it, in its own record, asking the model
+  // nothing
+  it("fails a held task, as a restarted runner would, once the journal's own record stops verifying", async () => {
+    const { runner, provider } = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
+    admit(runner);
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    appendFileSync(entriesFile(h.journal.root, h.layer.journalRecord), '{"forged":true}\n');
+    const at = h.now.value.getTime();
+    expect(runner.derivedState("task-1", at)).toEqual(runner.replayState("task-1", at));
+    expect(runner.presentPark("task-1", parkSeq()).override).toMatchObject({ offered: false, why: stoppedForGoodWhy("journal_record_unverifiable"), remedy: NEVER_RUNS_AGAIN_REMEDY });
+    const asked = provider.requests.length;
+    expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason: "journal_record_unverifiable" });
+    expect(provider.requests.length).toBe(asked);
+    expect(h.entries("task-1").map(h.payload).filter((payload) => payload["type"] === "state").at(-1)).toMatchObject({ to: "failed", reason: "journal_record_unverifiable" });
+  });
+
+  // proves D-341, D-409 (round 10 of PR #79, F2): an Override sent for a task whose own record no longer verifies is
+  // refused, and the refusal is recorded in the runner's own record, naming the task (its record cannot take it)
+  it("records in the runner's own record an Override refused for a task whose record is broken", async () => {
+    const { runner } = h.runner([turn([shellRun([{ slot: "outside" }])])]);
+    admit(runner);
+    await runner.run("task-1");
+    const park = parkSeq();
+    appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: park, risk_hash: "sha256:none", justification: "go on" })).rejects.toThrow(/refused/);
+    expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused", task: "task-1", surface: consoleId }));
+  });
+
   // proves D-203, D-372 (§3.4.5): after a real restart (the runner and the session layer dropped, the layer opened again
   // from the journal on disk), the stop is found in the journal, and the task is still never resumed or overridden
   it("keeps the stop for good after a restart from the journal", async () => {

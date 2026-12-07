@@ -687,13 +687,7 @@ export class Runner {
     // D-341: the one refusal of the apply path. Its reason is the shared decision's own, the same words its screen shows;
     // it is journalled in the record wherever the journal holds that record.
     const refuse = (decision: { readonly why: string }): never => {
-      try {
-        if (!request.record.startsWith(RESERVED_ID_PREFIX) && readTrajectory(this.#layer.root, request.record).length > 0) {
-          this.#appendRefusal(request.record, { type: "override_refused", park_seq: request.park_seq, surface: surfaceId, why: decision.why });
-        }
-      } catch {
-        // A refusal that cannot be journalled is still a refusal.
-      }
+      this.#journalRefusal(request.record, { type: "override_refused", park_seq: request.park_seq, surface: surfaceId, why: decision.why });
       throw new RunnerError(`the Override is refused: ${decision.why}`);
     };
     // D-329: the Override names its task, and is decided for that task alone, never matched to another by its entry.
@@ -895,16 +889,7 @@ export class Runner {
     const named = typeof input === "object" && input !== null ? (input as Record<string, unknown>)["target_task"] : undefined;
     const target = typeof named === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(named) ? named : null;
     const refuse = (why: string): never => {
-      try {
-        if (target !== null && !target.startsWith(RESERVED_ID_PREFIX) && readTrajectory(this.#layer.root, target).length > 0) {
-          // D-380: the record of a refusal is written whatever the task's state, its stop or time limit included.
-          this.#appendRefusal(target, { type: "steer_refused", surface: surfaceId, why });
-        } else {
-          this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "steer_refused", task: target ?? "(none)", surface: surfaceId, why });
-        }
-      } catch {
-        // A refusal that cannot be journalled is still a refusal.
-      }
+      this.#journalRefusal(target, { type: "steer_refused", surface: surfaceId, why });
       throw new RunnerError(`the steer is refused: ${why}`);
     };
     const parsed = SteerRequest.safeParse(input);
@@ -1107,10 +1092,13 @@ export class Runner {
     // A record that does not verify (`verifies` false), or holds no task admitted in JUNO's own loop (verifies, no task).
     if (replayed === undefined) return planResume({ mode: "own_loop", verifies, state: null, running_here: false, other_running: other, stopped_for_good: null, ttl_expired: false, park: null });
     const park = verifies ? this.#lastPark(replayed) : null;
+    // D-409 (round 10 of PR #79): a journal whose own record does not verify stops every task, held or not, alike
+    // (§3.4.5, fail-closed), with its own reason: the task's record still verifies, so resume fails it there.
+    const journalVerifies = this.#layer.journalVerifies();
     // A task held in this runner's memory is one this runner runs, whenever its state is running (between its resume
     // entry and its run loop included): a rebuild fails any task its journal shows running (D-066, D-367), so only a
     // task this runner does not hold can have been cut short (one runner per journal, D-025).
-    return planResume({ mode: "own_loop", verifies, state: replayed.task.state, running_here: run !== undefined, other_running: other, stopped_for_good: replayed.session.stopped, ttl_expired: replayed.session.expired(), park: park === null ? null : { reason: park.reason, overridable: park.overridable, remedy: park.remedy } });
+    return planResume({ mode: "own_loop", verifies, state: replayed.task.state, running_here: run !== undefined, other_running: other, stopped_for_good: replayed.session.stopped ?? (journalVerifies ? null : "journal_record_unverifiable"), ttl_expired: replayed.session.expired(), park: park === null ? null : { reason: park.reason, overridable: park.overridable, remedy: park.remedy } });
   }
 
   /** D-373, D-389: a task's replay held by nothing; undefined when its journal holds no task admitted in JUNO's own loop. */
@@ -1816,6 +1804,30 @@ export class Runner {
     return this.#write(taskId, kind, dataClass, payload, cost, actor, provider);
   }
 
+  /**
+   * D-341, D-357, D-409: the one place the record of a refusal (an Override's, a steer's) is written. In the task's own
+   * record when the journal holds it and it can take the note, whatever the task's state (D-380); otherwise (no such
+   * task, or a record that cannot be read or written) in the runner's own record, naming the task. A refusal is never
+   * left unrecorded while the journal can record anything; one that cannot be journalled at all is still a refusal.
+   */
+  #journalRefusal(target: string | null, refusal: { readonly type: Extract<z.infer<typeof RunnerRecordEntry>["type"], `${string}_refused`>; readonly surface: string; readonly why: string; readonly park_seq?: number }): void {
+    if (target !== null && !target.startsWith(RESERVED_ID_PREFIX)) {
+      try {
+        if (readTrajectory(this.#layer.root, target).length > 0) {
+          this.#appendRefusal(target, refusal);
+          return;
+        }
+      } catch {
+        // A record that cannot be read or written: the runner's own record holds the refusal.
+      }
+    }
+    try {
+      this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: refusal.type, task: target ?? "(none)", surface: refusal.surface, why: refusal.why });
+    } catch {
+      // A refusal that cannot be journalled is still a refusal.
+    }
+  }
+
   /** D-380: the record of a refusal (D-341): written into a task's record whatever its state, its stop included. */
   #appendRefusal(taskId: string, payload: Record<string, unknown>): number {
     return this.#write(taskId, "note", { sensitivity: "internal", integrity: "derived" }, payload);
@@ -1961,11 +1973,10 @@ export class Runner {
     const run = this.#initialRun(id, first, this.#payloadOf(first.payload_ref), session);
     for (const entry of entries.slice(1)) this.#reduce(run, entry, this.#payloadOf(entry.payload_ref));
     // D-373: a task's state is the replay of its own entries plus every journal-wide entry that applies to it: its stop
-    // for good is its own, or the first journal-wide one made after it was named, by the layer's one rule; a journal
-    // whose own record does not verify stops every task (fail-closed, §3.4.5), with its own reason (D-408): the task's
-    // record still verifies, so resume fails it there, in its own record.
+    // for good is its own, or the first journal-wide one made after it was named, by the layer's one rule. A journal
+    // whose own record does not verify has no entries to read: what that means for every task is the plan's (D-409).
     const wide = this.#layer.journalWide();
-    const journalStop = wide === null ? "journal_record_unverifiable" : journalWideStop(wide, id);
+    const journalStop = wide === null ? null : journalWideStop(wide, id);
     if (journalStop !== null) run.session.restoreStop(journalStop);
     return run;
   }

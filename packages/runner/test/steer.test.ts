@@ -1,4 +1,6 @@
+import { appendFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { entriesFile } from "../../journal/src/layout.js";
 import { Surfaces } from "../../enforcement/src/index.js";
 import { RUNNER_RECORD, type Runner } from "../src/runner.js";
 import { WORKLOAD_EXECFILE } from "../../registry/src/index.js";
@@ -434,5 +436,19 @@ describe("D-408: a steer for a task that can never run again is refused, and the
       expect(h.entries().filter((entry) => entry.kind === "steer")).toEqual([]);
     });
   }
+});
+
+describe("D-409: a steer for a task whose record is broken is refused, and recorded in the runner's own record", () => {
+  // proves §7.4 rule 4, D-357, D-409 (round 10 of PR #79, F2): a steer for a task whose own record no longer verifies is
+  // refused with the plan's words, and, its record unable to take the note, the refusal is recorded in the runner's own
+  // record, naming the task
+  it("records the refusal in the runner's own record", async () => {
+    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([])]);
+    admitted(runner);
+    await runner.run("task-1");
+    appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
+    expect(() => runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "keep it short" } })).toThrow(/does not verify/);
+    expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "steer_refused", task: "task-1", surface: consoleId, why: expect.stringContaining("does not verify") }));
+  });
 });
 

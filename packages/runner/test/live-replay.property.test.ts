@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import { type Adapter, CapabilityRegistry, loadRegistryEntry } from "../../regis
 import { type SourceRegistration } from "../src/admission.js";
 import { type ProviderProfile } from "../src/profile.js";
 import { type Provider, type ProviderRequest } from "../src/provider.js";
+import { entriesFile } from "../../journal/src/layout.js";
 import { type DerivedState, RUNNER_RECORD, Runner } from "../src/runner.js";
 import { CAT, type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, standInAdapter, writeWork } from "./helpers.js";
 
@@ -77,10 +79,15 @@ type Plan = {
   readonly restartAt: number;
   /** D-374: the tasks that restart touches. */
   readonly touch: Touch;
+  /**
+   * D-409 (round 10 of PR #79): at the end, after any restart, the journal's own record stops verifying, and every task
+   * is then run or resumed: held or not, each is judged alike (a restart after it is refused at start, so none follows).
+   */
+  readonly breakOwn?: boolean;
 };
 
 /** What every run saw, so the property is shown not to hold vacuously. */
-const seen = { reasons: new Set<string>(), states: new Set<string>(), applied: new Set<string>(), overrunDone: 0, waivers: new Set<string>(), closing: 0, stopped: 0, midTurnChecks: 0, callChecks: 0, restarts: 0, abandonedAfterCall: 0, ttlExpired: 0, touches: new Set<Touch>(), journalStops: 0, journalStopsCut: 0, stoppedJournalWideOnly: 0, secondTaskStates: new Set<string>(), unheldAtCheck: 0 };
+const seen = { reasons: new Set<string>(), states: new Set<string>(), applied: new Set<string>(), overrunDone: 0, waivers: new Set<string>(), closing: 0, stopped: 0, midTurnChecks: 0, callChecks: 0, restarts: 0, abandonedAfterCall: 0, ttlExpired: 0, touches: new Set<Touch>(), journalStops: 0, journalStopsCut: 0, stoppedJournalWideOnly: 0, secondTaskStates: new Set<string>(), unheldAtCheck: 0, brokenOwn: 0 };
 
 const NOTES = {
   cat: { value: CAT },
@@ -350,6 +357,14 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
       world.check(`after op ${String(index)} (${op.kind})`);
     }
     if (restartAt === plan.ops.length) await restart(plan.touch);
+    if (plan.breakOwn === true) {
+      appendFileSync(entriesFile(h.journal.root, layer.journalRecord), '{"forged":true}\n');
+      seen.brokenOwn += 1;
+      for (const [index, id] of IDS.entries()) {
+        world.decisions.push({ after_own_record_broke: id, outcome: await apply(world, { kind: "go", t: index as TaskIndex }, surfaces, operator) });
+        world.check(`after the journal's own record broke (${id})`);
+      }
+    }
     // Every task is touched at the end, so the two runs compare every task's state.
     const state = IDS.map((id) => {
       world.runner.task(id);
@@ -486,7 +501,7 @@ const op: fc.Arbitrary<Op> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ kind: "journal_stop_cut" as const }) },
 );
 const plan: fc.Arbitrary<Plan> = fc
-  .record({ verified: fc.boolean(), held: fc.boolean(), tight: fc.boolean(), confidential: fc.integer({ min: 0, max: 3 }).map((n) => n === 0), turns: fc.array(turnSpec, { minLength: 1, maxLength: 7 }), ops: fc.array(op, { minLength: 2, maxLength: 7 }), restartAt: fc.nat(), touch: fc.constantFrom<Touch>("none", "first", "second", "all") })
+  .record({ verified: fc.boolean(), held: fc.boolean(), tight: fc.boolean(), confidential: fc.integer({ min: 0, max: 3 }).map((n) => n === 0), turns: fc.array(turnSpec, { minLength: 1, maxLength: 7 }), ops: fc.array(op, { minLength: 2, maxLength: 7 }), restartAt: fc.nat(), touch: fc.constantFrom<Touch>("none", "first", "second", "all"), breakOwn: fc.integer({ min: 0, max: 4 }).map((n) => n === 0) })
   .map((p) => ({ ...p, restartAt: p.restartAt % (p.ops.length + 1) }));
 
 const S = (intent: Intent, timing: SteerSpec["timing"] = "default", surface: SteerSpec["surface"] = "operator"): SteerSpec => ({ intent, timing, surface });
@@ -547,6 +562,9 @@ const EXAMPLES: readonly Plan[] = [
   // The same stop, cut short by a crash before it reached either task's own record, before or after the parks.
   { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, { kind: "journal_stop_cut" }, GO, GO2], restartAt: 3, touch: "all" },
   { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done"), T("done")], ops: [{ kind: "journal_stop_cut" }, GO, GO2], restartAt: 0, touch: "first" },
+  // D-409: the journal's own record breaks once task 1 is parked (held, or not after a restart touching none).
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, GO2], restartAt: 2, touch: "none", breakOwn: true },
+  { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, GO2], restartAt: 2, touch: "all", breakOwn: true },
   // A steer to the second task while the first runs.
   { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done"), T("read"), T("done")], ops: [{ kind: "steer", t: 1, steer: S("add_constraint") }, GO, GO2], restartAt: 1, touch: "none" },
 ];
@@ -594,6 +612,7 @@ describe("D-365: the running task equals a replay of its journal, and a restart 
     expect(seen.journalStops, "the layer's stop of every session, journal-wide").toBeGreaterThan(0);
     expect(seen.journalStopsCut, "a journal-wide stop cut short by a crash").toBeGreaterThan(0);
     expect(seen.stoppedJournalWideOnly, "a task stopped by a journal-wide entry alone").toBeGreaterThan(0);
+    expect(seen.brokenOwn, "the journal's own record broke, with tasks held and not").toBeGreaterThan(0);
   }, 600_000);
 });
 

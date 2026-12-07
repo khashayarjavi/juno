@@ -5512,3 +5512,29 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **(b) Misleading failure on resume.** When the journal's own record stops verifying while the service runs, the replay stops every task it holds not, with its own reason, `journal_record_unverifiable` (it was `journal_unverifiable`). That reason is not resume's special case for a task whose own record is broken. Resume therefore fails the task in its own record, which still verifies, and it is recorded failed, not reported failed and left parked. Tested; with the old reason the test fails.
   - **(c)** The reviewer's observation that journal-wide entries arrive at step boundaries needs no change: every journal-wide entry the layer makes is made at an anchoring, which happens only at a step boundary of some task.
 - Reason: §7.4 rule 4; D-357, D-380, D-389, D-406, D-407; the operator's standing instruction on repeated mechanisms.
+
+## D-409 — The journal's own record breaking is judged by the plan for every task alike; a refusal the task's record cannot take is recorded in the runner's own (review round 10 of PR #79, autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`; `packages/runner/test/stop-for-good.test.ts`, `steer.test.ts`, `live-replay.property.test.ts`; `test/evidence/live-equals-replay.test.ts`, `override-refusals.test.ts`
+- **Round 10 (5b267ac): DO NOT MERGE, two findings.** Both are new routes within classes already seen. Under the operator's standing instruction each is closed structurally, with a test, and is not a STOP. Round 11 is the last authorised (D-375).
+- **F1: a held task ignored the journal's own record breaking, while a restarted runner stopped it.**
+  - D-406 and D-408(b) made "the journal's own record does not verify" a stop inside `#replay`. Only a rebuild or a fresh replay runs `#replay`, so a task the runner held never got it.
+  - Its live state then differed from its replay, and resuming it ran the model (fail-open), where a restarted runner failed it.
+  - **The class, closed:** a broken journal record is no journal entry a replay applies. It is the integrity of the journal itself.
+    - The layer answers it (`SessionLayer.journalVerifies()`). It re-verifies its own record only when the record's file changed, so the write gate may ask at every write.
+    - The one plan reads it for every task, held or not: a journal whose own record does not verify stops every task alike, `journal_record_unverifiable`. The task's own record still verifies, so resume fails it there.
+    - The replay's journal-wide step reads only journal-wide entries; a record it cannot read has none. A live task and its replay can no longer differ by it.
+  - **Tests:**
+    - **Behaviour:** a held, parked task after the journal's own record breaks. Its live state equals its replay; its screen says it never runs again; resume fails it in its own record and asks the model nothing. With the plan's check removed, this test fails.
+    - **Differential:** generated runs may end by breaking the journal's own record after any restart, then run or resume every task, held or not. The restarted run must still end as the unrestarted one, and every held task must still equal its replay. Fixed examples cover a restart touching none and one touching all.
+    - **Structure:** the layer's `journalVerifies` is read once, in `#plan`.
+- **F2: a steer for a task whose own record is broken was refused but recorded nowhere** (§7.4 rule 4, D-357). The refusal's own check (reading the record) threw, and the throw was swallowed. An Override's refusal (D-341, on main) had the same shape.
+  - **The class, closed:** one writer records every refusal of an Override or a steer (`#journalRefusal`).
+    - It writes into the task's own record when the journal holds it and it can take the note, whatever the task's state (D-380).
+    - Otherwise it writes into the runner's own record, naming the task: no such task, or a record that cannot be read or written.
+    - A refusal is never left unrecorded while the journal can record anything.
+  - **Tests:**
+    - **Behaviour:** a steer and an Override, each sent to a task whose record is broken. Each is refused and recorded in the runner's own record, naming the task. Without the fallback, both tests fail.
+    - **Structure:** both refusals go through the one writer, and it is the only place a refusal is written into a task's record.
+- Reason: §3.4.5, §7.4 rule 4; D-341, D-357, D-364, D-373, D-380, D-406, D-408; the operator's standing instruction on repeated mechanisms.

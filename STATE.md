@@ -65,7 +65,11 @@
   - a refused steer could go unrecorded.
 - **make verify on b342a3f:** GREEN (1829 unit, 160 container). CI green on all three jobs (verify 146683565746, verify-rootless 146683565764, verify-rootless-operator 146683564997).
 - **Review round 9** (b342a3f): DO NOT MERGE, one finding, fixed (D-408): a steer sent to a parked task that can never run again was recorded nowhere. A steer now asks the task's plan first and is refused and recorded; the write gate can no longer swallow it. Also fixed: if the journal's own record breaks while the service runs, resuming a task now records it failed in its own record.
-- **In progress:** `make verify`, then review round 10 of PR #79 (of 11).
+- **make verify on 5b267ac:** GREEN (1832 unit, 160 container). CI green on all three jobs (verify 146697543922, verify-rootless 146697543355, verify-rootless-operator 146697543762).
+- **Review round 10** (5b267ac): DO NOT MERGE, two findings, fixed (D-409):
+  - **Broken journal record.** If the journal's own record breaks while the service runs, a task the runner held kept going, while a restarted runner stopped it. Now every task, held or not, is judged the same way and fails.
+  - **Lost refusal.** A steer or Override refused for a task whose record is broken was recorded nowhere. It is now recorded in the runner's own record.
+- **In progress:** `make verify`, then review round 11 of PR #79, the last authorised. If round 11 ends DO NOT MERGE, STOP.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.

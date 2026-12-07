@@ -119,9 +119,14 @@ describe("D-364: the running task's state changes only by the replay of a journa
     // D-373: and the journal-wide stop that reaches the task, by the layer's one rule for it (`journalWideStop`), applied
     // once its own entries are replayed, so its own stop stands first, as the layer's start judges it (`recoveredRecord`).
     expect(runner.match(/restoreStop\(/g) ?? []).toHaveLength(2);
-    expect(member("#replay(").text).toMatch(/for \(const entry of entries\.slice\(1\)\) this\.#reduce\(run, entry, this\.#payloadOf\(entry\.payload_ref\)\);\n(\s+\/\/.*\n)*\s+const wide = this\.#layer\.journalWide\(\);\n\s+const journalStop = wide === null \? "journal_record_unverifiable" : journalWideStop\(wide, id\);\n\s+if \(journalStop !== null\) run\.session\.restoreStop\(journalStop\);\n\s+return run;/);
+    expect(member("#replay(").text).toMatch(/for \(const entry of entries\.slice\(1\)\) this\.#reduce\(run, entry, this\.#payloadOf\(entry\.payload_ref\)\);\n(\s+\/\/.*\n)*\s+const wide = this\.#layer\.journalWide\(\);\n\s+const journalStop = wide === null \? null : journalWideStop\(wide, id\);\n\s+if \(journalStop !== null\) run\.session\.restoreStop\(journalStop\);\n\s+return run;/);
     // No runner code reads a journal-wide fact outside the replay (D-373).
     expect(runner.match(/journalWide\(|journalWideStop\(|journalWideOf\(|journalRecord\b/g) ?? []).toHaveLength(2);
+    // D-409 (round 10 of PR #79): whether the journal's own record verifies is no entry a replay applies but the
+    // journal's integrity, read in one place, the plan, for every task alike (held or not), so a live task and its
+    // replay never differ by it.
+    expect(runner.match(/\.journalVerifies\(/g) ?? []).toHaveLength(1);
+    expect(member("#plan(id: string, fresh = true): ResumePlan {").text).toContain("const journalVerifies = this.#layer.journalVerifies();");
     // D-408 (round 9 of PR #79, note a): the only other records the runner reads are its own record (the tasks whose
     // journal is recorded broken, D-056) and the registry's quarantines (D-064): each read once, at the runner's start,
     // for every task alike, so a restarted runner and one that never stopped read them the same. Neither is a fact a

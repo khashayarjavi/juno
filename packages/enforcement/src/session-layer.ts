@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { realpathSync, unlinkSync } from "node:fs";
+import { realpathSync, statSync, unlinkSync } from "node:fs";
+import { entriesFile } from "../../journal/src/layout.js";
 import { type AbsolutePath, type Budget, type DataClass, type TrajectoryEntry, pathWithin } from "../../contracts/src/index.js";
 import {
   type RunnerLock,
@@ -306,6 +307,8 @@ export class SessionLayer {
   #timer: ReturnType<typeof setInterval> | null = null;
   /** This journal's own record (D-202). */
   readonly #indexId: string;
+  /** D-409: the journal's own record as last verified: its file's size and time, and whether it verified. */
+  #ownChecked: { readonly size: number; readonly mtimeMs: number; readonly ok: boolean } | null = null;
   /** Every record this journal's own record names: the ones found at start and the ones written since. */
   readonly #known = new Set<string>();
   /**
@@ -720,6 +723,24 @@ export class SessionLayer {
    * replay applies it to each task. Null when that record does not verify now: nothing it says can be read, and the
    * replay then judges every task stopped for good (§3.4.5, fail-closed).
    */
+  /**
+   * D-409 (round 10 of PR #79): whether the journal's own record verifies now (§3.4.5). Not a journal-wide entry: the
+   * integrity of the journal itself, which every task's plan reads, held or not. Verified again only when the record's
+   * file changed since it was last verified, so the write gate may ask it at every write.
+   */
+  journalVerifies(): boolean {
+    let file: { readonly size: number; readonly mtimeMs: number };
+    try {
+      file = statSync(entriesFile(this.#journal.root, this.#indexId));
+    } catch {
+      return false;
+    }
+    if (this.#ownChecked !== null && this.#ownChecked.size === file.size && this.#ownChecked.mtimeMs === file.mtimeMs) return this.#ownChecked.ok;
+    const ok = verifyTrajectory(this.#journal.root, this.#indexId).ok;
+    this.#ownChecked = { size: file.size, mtimeMs: file.mtimeMs, ok };
+    return ok;
+  }
+
   journalWide(): JournalWide | null {
     const verdict = verifyTrajectory(this.#journal.root, this.#indexId);
     if (!verdict.ok) return null;
