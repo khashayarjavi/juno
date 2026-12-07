@@ -271,7 +271,7 @@ export class ConsoleService {
         if (this.#queue === null) return { surface: this.#surfaces.get(surfaceId), error: "this service holds no decision queue" };
         // JUNO's own words only (ids, reasons, kinds, times): it changes nothing (D-298).
         if (this.#surfaces.get(surfaceId)?.journal_read !== true) return { surface: this.#surfaces.get(surfaceId), error: "this surface has no journal_read, so it reads nothing (§3.4.1)" };
-        return { surface: this.#surfaces.get(surfaceId), queue: this.#queue.items(), presentations: this.#queue.sent().slice(-20), reviews: this.#queue.reviews() };
+        return { surface: this.#surfaces.get(surfaceId), queue: this.#queue.view(this.#layer.now()), presentations: this.#queue.sent().slice(-20), reviews: this.#queue.reviews() };
       }
       if (request.view === "tasks") return { ...this.#read.tasks(surfaceId) };
       if (request.view === "parks") return { ...this.#read.parks(surfaceId) };

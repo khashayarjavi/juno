@@ -14,7 +14,8 @@ import {
 } from "../../contracts/src/index.js";
 import { readAppended, readPayload, verifyAppended, type ChainTail } from "../../journal/src/index.js";
 import { replaySession } from "./replay.js";
-import { type OverrideHolder, type ParkPresentation, presentPark } from "./override.js";
+import { type OverrideHolder, type ParkPresentation, planHolder, presentPark, unknownHolder } from "./override.js";
+import { type ResumePlan, planResume, resumeFactsOf } from "./plan.js";
 import { contentAddress } from "../../journal/src/index.js";
 import { SessionLayer } from "./session-layer.js";
 
@@ -281,7 +282,13 @@ export class JournalRead {
     if (entries === null) throw new SurfaceError("the journal holds no record of that id that verifies now, so nothing of it is shown");
     const replay = replaySession(entries);
     const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as "hook" | "gateway" | "own_loop") : replay.admission.kind === "admitted" ? "own_loop" : null;
-    const presentation = presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, holder, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
+    // D-389: what resuming the task would do now, as its journal shows it, is said first: a plan to fail, or a task that
+    // has ended, whoever would otherwise hold it.
+    // D-398: by the one reading of a record's plan, which every screen of the queue reads too; a plan that cannot be read
+    // is said as such, first, with no remedy.
+    const plan = planOfRecord(this.#layer, record, this.#layer.now());
+    const planned = plan === null ? unknownHolder() : planHolder(plan);
+    const presentation = presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, planned ?? holder, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
     const shownSeqs = new Set([parkSeq, ...(presentation.effect === null ? [] : [presentation.effect.call_seq])]);
     const shown = entries.filter(({ entry, payload }) => shownSeqs.has(entry.seq) || (entry.kind === "note" && field(payload, "type") === "admission"));
     if (shown.length === 0) throw new SurfaceError("no park at that entry");
@@ -417,4 +424,64 @@ export class QueueFeed {
 export function queueRecord(layer: SessionLayer, id: string): readonly { readonly payload: unknown; readonly at: number }[] {
   if (!SessionLayer.genuine(layer)) throw new SurfaceError("the decision queue reads only a session layer the shared start-up check opened (D-194)");
   return (layer.verifiedRecord(id) ?? []).map(({ entry, payload }) => ({ payload, at: Date.parse(entry.timestamp) }));
+}
+
+/**
+ * D-398: THE plan (D-389) of one task, read from its record as the journal holds it at `now`, for a reader that holds no
+ * task: the console's screens and the decision queue's every list and message. It is the runner's plan for a task it
+ * does not hold, except that a reader of the journal alone cannot know whether a runner is running the task now
+ * (`running_here` unknown, D-389).
+ *
+ * `null` when the plan cannot be read: the journal does not name the record, an entry's stored payload cannot be read
+ * (an admission, a park or a state note it would read may be among them), or the record holds no admission. A record the journal names that does not
+ * verify is read: its plan is to fail (§3.4.5, D-056).
+ */
+export function planOfRecord(layer: SessionLayer, record: string, now: number): ResumePlan | null {
+  if (!layer.names(record)) return null;
+  const entries = layer.verifiedRecord(record);
+  if (entries === null) return planResume(resumeFactsOf([], false, now));
+  if (entries.some(({ payload }) => payload === undefined)) return null;
+  // A record with no admission it can read (one named whose entries are not written yet, or no longer there) has no task
+  // whose plan could be read.
+  if (!entries.some(({ entry, payload }) => entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted")) return null;
+  return planResume(resumeFactsOf(entries, true, now));
+}
+
+/**
+ * D-397, D-402: what the decision queue orders and times a park by (§12), read once from its task's record as the journal
+ * holds it when the park is enqueued: its call's capability (the park's own, or the call its `call_seq` names, never an
+ * earlier, other call's: D-319), its task's mode, its TTL and its calls against its budget. Nothing of the task's state.
+ *
+ * `skip`: a park of a record never admitted, or admitted with no TTL, has nothing to decide; nor has one whose record
+ * cannot give its TTL because it does not verify or holds a payload that cannot be read (D-319: every item has a TTL and
+ * leaves by it at the latest, so none can wait for ever, §6.4; D-403).
+ */
+export type ParkFacts =
+  | { readonly kind: "skip"; readonly why: "never_admitted" | "no_ttl" | "unreadable" }
+  | { readonly kind: "park"; readonly capability: string | null; readonly mode: unknown; readonly ttl_ms: number; readonly ttl_end: number; readonly budget_at_risk: number };
+
+export function parkFacts(layer: SessionLayer, record: string, seq: number, payload: unknown): ParkFacts {
+  const entries = layer.verifiedRecord(record);
+  const readable = entries !== null && entries.every((recovered) => recovered.payload !== undefined);
+  const named = field(payload, "capability");
+  if (!readable) return { kind: "skip", why: "unreadable" };
+  const admission = entries.find(({ entry, payload: note }) => entry.kind === "note" && field(note, "type") === "admission" && field(note, "outcome") === "admitted")?.payload;
+  const task = field(admission, "task");
+  const ttl = field(task, "ttl");
+  const ttlMs = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 ? ttl : null;
+  const admittedAt = Date.parse(String(field(admission, "admitted_at")));
+  if (admission === undefined) return { kind: "skip", why: "never_admitted" };
+  if (ttlMs === null || Number.isNaN(admittedAt)) return { kind: "skip", why: "no_ttl" };
+  const calls = entries.filter(({ entry }) => entry.kind === "capability_call" && entry.seq < seq);
+  const callSeq = field(payload, "call_seq");
+  const called = typeof callSeq === "number" ? field(calls.find(({ entry }) => entry.seq === callSeq)?.payload, "capability") : undefined;
+  const budget = field(field(task, "budget"), "turns") ?? field(field(task, "budget"), "tool_calls");
+  return {
+    kind: "park",
+    capability: typeof named === "string" ? named : typeof called === "string" ? called : null,
+    mode: field(admission, "mode"),
+    ttl_ms: ttlMs,
+    ttl_end: admittedAt + ttlMs,
+    budget_at_risk: typeof budget === "number" && budget > 0 ? Math.min(1, calls.length / budget) : 0,
+  };
 }

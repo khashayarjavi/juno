@@ -158,7 +158,6 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:policy_review_refused": { not_counted: "the decision queue's own record: addressing a policy review refused, not from the console (D-277)" },
   "note:queue_step_failed": { not_counted: "the decision queue's own record: a step that failed; the service went on answering (D-323)" },
   "note:queue_step_stalled": { not_counted: "the decision queue's own record: a step still running past its limit; the service went on answering (D-323)" },
-  "note:queue_record_unverified": { not_counted: "the decision queue's own record: an item whose record does not verify; it stays in the queue (D-318)" },
   "note:queue_removed": { not_counted: "the decision queue's own record: an item left the queue (decided, its task or session ended, or its TTL expired; D-311)" },
   "note:presentation": { not_counted: "the decision queue's own record: one message that reached the operator, an interruption (§12, D-280)" },
   "note:digest_moment": { not_counted: "the decision queue's own record: the day's digest moment acted on (D-302)" },

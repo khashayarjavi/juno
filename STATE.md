@@ -1,8 +1,94 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 3 — The approval surface and Override.** Branch `claude/busy-edison-uuvxw8`, restarted from main at 36c2f11 after Increment 2 merged. Spec v0.6.1. No objection open. Review rounds 15 to 17 authorised (D-355), the last for this increment.
+**Slice 2, increment "2-stop-fix" — a stop for good is enforced everywhere (D-372).** Branch `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669. Spec v0.6.1. No objection open. Up to 5 review rounds. STOPPED after round 5 (D-381); rounds 6 to 8 authorised (D-384); STOPPED after round 8 (D-388); **rounds 9 to 11 authorised (D-392)**. Increment 4 (Steer, PR #79) waits for it: it is STOPPED at D-371 on its own branch, and resumes after this merges (D-373 to D-375).
 
+### This increment
+- **What it fixes:** a task stopped for good (its journal head could not be copied off the machine, §3.4.1, D-203) could still be resumed, offered and accepted an Override, and take model turns and calls. It is now stopped everywhere through one check.
+- **Built (D-376):** one check, read by the runner's screen (so no Override is offered or accepted), resume (the task fails, with no model turn), the start, every model turn and every call (the verifier's too). Tested on each path, through the layer's real stop (another task's anchor not read back), across a restart, and in D-342's differential test. A structural test keeps every path on the one check.
+- PR [khashayarjavi/juno#80](https://github.com/khashayarjavi/juno/pull/80) opened (draft).
+- **Review round 1** (066ebd8): DO NOT MERGE. The turn loop's stop check had no behaviour test (a stop arriving while a call ran could let one more model turn through), and it ran after the turn was charged, so the journal would count a turn never taken. Fixed (D-377): the check runs at the top of every turn and before the charge, proven by behaviour tests; resume checks the stop before the TTL, as the screen does; acceptance is refused for a stopped task; the restart test reopens the journal from disk.
+- **Review round 2** (06fdad9): DO NOT MERGE. A stop arriving after the last check (during the verifier's last call, or the model's last turn) could still let the task be closed verified, be parked, or be left complete_unverified. Fixed (D-378): every outcome passes the stop when it is written. A park fails instead, any state other than failed is recorded as failed, and no closure is written. A behaviour test covers each case; removing any gate fails one.
+- **Review round 3** (d3e3d93): DO NOT MERGE. A stop arriving during a turn that reached the rejection limit made the run throw a misleading internal error instead of failing the task cleanly. Fixed (D-379): that park checks the stop first; tested.
+- **Review round 4** (d59c91c): DO NOT MERGE. A stop arriving while a resume was still checking an added grant let the journal record the task as resumed (nothing ran). Fixed (D-380), at the one place every write passes: after a stop, the runner writes into the task's record only what already happened, its failure, and refusals. Every other write ends the step as the task's failure. Tested; removing the gate fails it.
+- `make verify` on 0d523ea: RED locally in one container test this PR does not touch (`sealed-copy.test.ts`, "kills a sealed container that runs past its limit": the killed container was still listed right after the kill). CI green there on all three jobs (run 47545407347).
+- **Review round 5** (0d523ea, the last allowed): DO NOT MERGE. **STOP (D-381).**
+- **STOPPED — the finding, in plain words:** the stop for good is enforced everywhere: a stopped task never runs, is never resumed, and is never offered or accepted an Override. But the screen does not always say so. When the task was parked on something that cannot be overridden anyway (for example a scope violation caused by a value the model read), the screen shows that park's own reason and remedy ("issue a grant covering it, then resume") instead of the stop. An operator following it would sign a wider grant for nothing, and the resume then fails the task. Nothing unsafe runs, but the screen misleads, and DECISIONS.md said it would always show the stop.
+- **The fix, ready to build if you authorise more rounds:** the screen shows "this task can never run again" (a stop for good, an expired time limit, a journal that does not verify) before any reason the park itself gives, with the only true remedy. Tested on parks that cannot be overridden on their own.
+- **What you need to decide:** authorise further review rounds on PR #80, or rule otherwise. PR #80 stays a draft. PR #79 (Increment 4) waits for it: the layer part of your ruling D-373 is committed on its branch, and the rest is not built.
+- **Operator rulings on D-381 (D-382 to D-384): STOP lifted.** One predicate for "can this task ever run again", read by the write gate and every screen (D-382). A sealed container is reported killed only when the runtime confirms it is gone (D-383). Rounds 6 to 8 authorised (D-384).
+- **Built (D-385):**
+  - **One predicate.** Whether a task can ever run again (its journal does not verify, it is stopped for good, or its time limit expired) is decided in one place. The runner's write gate, resume, turns, calls and outcomes read it, and so do the runner's screen and the console's (from the journal).
+  - **Said first.** When the predicate says never, every screen says so first, ahead of anything the park says, with the only true remedy ("none: the task fails on its next resume"). This fixes main's expired-time-limit case too.
+  - **Tests.** Parks that cannot be overridden on their own, on both screens, and every reason against every kind of park in D-342's differential test.
+  - **The sealed container.** It is reported killed only when the container runtime confirms it no longer exists. Otherwise the kill is reported unconfirmed, and no further sealed run starts until it is confirmed. The real-runtime test ran 60 times in a row, all green, its assertion unchanged.
+- `make verify` on ed8e18e: GREEN (unit 1771 in 90 files; containers 160 in 23 files).
+- **Review round 6** (ed8e18e): DO NOT MERGE. Fixed (D-386):
+  - **The screen's facts.** For a task the runner held, the screen and resume read "does its journal verify" from different facts, so the screen could promise a failure that resume did not deliver. Now there is one source, and a broken journal fails the task wherever it is found.
+  - **The unconfirmed kill.** It was remembered only in one process. Now the container runtime itself holds the record (the container is renamed before it is killed), so no process starts a sealed run while it may exist.
+  - The real-runtime test ran 60 more times in a row, all green.
+- `make verify` on 72db428: RED. Two container tests failed (`hook-restore.test.ts`, `remedies.test.ts`). The test stacks' stand-in for Docker did not answer the new "which killed containers still exist" question, so JUNO, correctly, refused every sealed run there. CI was red in the two rootless jobs for the same reason.
+- **Review round 7** (72db428): DO NOT MERGE. Fixed (D-387):
+  - **The stand-ins** now answer as a runtime with no such containers. Both container files pass.
+  - **Ended tasks.** A task that had already ended (failed, verified, accepted, aborted, completed unverified) still showed an old park's own remedy ("sign a grant, then resume"). Screens now say first that it has ended, with the only true remedy.
+  - **A refused kill.** When the runtime refused to kill a sealed container, JUNO could wait without limit and then call it killed. The wait is now bounded, and a refused kill is never called a kill.
+  - **Hook and gateway sessions** that can never run again are shown with the remedy true of them (every later call denied).
+  - The real-runtime test ran 60 more times in a row, all green.
+- `make verify` on e0a26b7: GREEN (unit 1783 in 91 files; containers 160 in 23 files). CI green there on all three jobs (run 47575574253).
+- **Review round 8** (e0a26b7, the last authorised): DO NOT MERGE. **STOP (D-388).**
+- **STOPPED — the finding, in plain words:** if the runner crashes while a task is running, the task can only ever be failed ("interrupted") when it is next touched. But its old park's screen, on the runner's screen after the restart and on the console's, still shows that park's own remedy ("issue or widen a grant, then resume"), and the decision queue keeps that park listed. An operator who follows it signs a wider grant for nothing, and the resume then fails the task. Nothing unsafe runs, but it is the same harm as round 5, by a new route. A smaller one: once a finished task's time limit passes, its screens say it "fails on its next resume", though it has already ended.
+- **The fix, ready to build if you authorise more rounds:**
+  - the reasons a task can never run again are taken from what the runner actually does next with it (broken journal, stop for good, time limit, interrupted run), read from the journal by the runner's own rule;
+  - a task that has ended is said so first, whatever else is also true;
+  - a structural test checks that every reason the runner fails a task with on resume is in the one predicate, and the differential test adds interrupted and ended-past-TTL tasks.
+- **What you need to decide:** authorise further review rounds on PR #80, or rule otherwise. PR #80 stays a draft. PR #79 (Increment 4) waits for it: the layer half of D-373 is committed on its branch, and the rest is not built.
+- **Operator rulings on D-388 (D-389 to D-392): STOP lifted.** Resume is split into a side-effect-free plan and its execution; every screen and the decision queue read the plan; a park whose task will only fail or has ended is shown as ended, with no remedy (D-389, D-390). Tests (D-391). Rounds 9 to 11 (D-392).
+- **Built (D-393):**
+  - **One plan.** Resume is now split in two: a plan of what it would do now (fail and why, ended, running, refuse and why, or run), with no side effect, and its execution, which acts only on the plan.
+  - **Screens.** The runner's screen and the console's read the plan and say first when a task must fail, has ended or is running. They show no other remedy.
+  - **The queue.** It reads the plan too: a park whose task must fail or has ended leaves the queue and is shown as ended, with its reason and no remedy.
+  - **Runs cut short.** Only the runner, which knows what it runs, can call a run cut short; the console and the queue show a task its journal says is running as running.
+  - **Tests.** In the differential test, for every generated state, what the screen says is what resume then does.
+- **Review round 9** (176d7e9): DO NOT MERGE, two new findings in the queue, fixed (D-394):
+  - the parks the queue shows as ended were kept in memory only and lost on a restart, and a park first seen already ended was never listed. Now every ended park is journalled whole and rebuilt on restart;
+  - the queue kept every entry of every record and re-read them each step, so its work grew with the journal (D-322). Now it keeps only a running summary per record, built by the same one rule the console and runner use.
+- **Review round 10** (b03fdd5): DO NOT MERGE, one finding, fixed (D-395):
+  - **The problem:** after a restart, a park whose task record had been removed stayed in the queue past its time limit, and was sent to you in the digest every day. This is the problem D-320 fixed once before, so I closed it for good rather than patching the one case.
+  - **The fix:** every item is now checked on every step. An item whose record cannot be read uses its own copy of its time limit, and a record that has disappeared is shown as ended at once.
+- **make verify on a143827:** GREEN (1789 unit tests, 160 container tests). CI on a143827: `verify-rootless` and `verify-rootless-operator` green; `verify` was still running when this was written.
+- **Review round 11** (a143827, the last authorised): **DO NOT MERGE. STOP (D-392, D-396).** Both findings were reproduced by me with the reviewer's probe:
+  - **F1:** round 10's fix treats a task record with no entries yet as broken for good. A crash can leave a record named but not yet written, and the same id can later be admitted again; its parks are then never put in the queue and never shown as ended.
+  - **F2:** when the queue cannot read a task's admission, round 10's fix plans from the item's own copy of its admission *instead of* everything else the queue had read of the record. So a park whose task has already failed, or is stopped for good, stays in the queue as needing a decision until its time limit, while the console says the task has ended. This needs a payload file removed after start, so it is narrow.
+  - Neither is a mechanism fixed in an earlier round; both are new, and both are regressions of round 10's fix (round 10's head handled both correctly).
+- **What you need to decide:** authorise further review rounds on PR #80 (the fixes are small: count a missing record as broken only when the queue already holds an item of it or has read entries from it; and fill in only the missing admission from the item, keeping the rest of what the queue read), or rule otherwise. PR #80 stays a draft and is not merged. PR #79 waits for it.
+- **Operator rulings on D-396 (D-397 to D-401): STOP lifted.** The queue keeps no model of task state; everything it shows or sends comes from the task's plan, asked at the moment of showing; tests; rounds 12 to 14; a pre-authorised split if round 14 fails only on the queue's display.
+- **Built (D-402):**
+  - **The queue keeps no model of task state.** It holds its items and the messages it sent, and nothing else. The per-task summary (D-394) and the check of every item each step (D-395) are gone.
+  - **The plan is asked whenever a task is shown.** There is one way to read a task's plan from the journal, used by the console's park screen, the console's queue list, the digest and every message. An item whose task has ended is shown as ended (with its reason, no remedy) and is dropped before anything is sent for it. A message spending an interruption is sent only when the plan says the task is waiting for a decision.
+  - **Status unknown.** When a task's plan cannot be read (its journal record is gone, a stored part of it cannot be read, or it has no admission), the item is shown as "status unknown, check the console", with no remedy, and is never sent as needing a decision.
+  - **Tests.** A structural test shows the queue reads a task's state only through the plan. A differential test covers round 11's two cases and a crash at every point. Its check: what every screen and message says of a task equals what the plan says at that moment.
+- **make verify on 9e73495:** RED, 1 test. Only the journal read interface may read records directly (D-299), and the queue read one itself. Fixed in 0231640 (`parkFacts`), before review.
+- **make verify on 0231640:** GREEN (1791 unit, 160 container). CI green on all three jobs (verify 145948100955, verify-rootless 145948101126, verify-rootless-operator 145948100951).
+- **Review round 12** (0231640): DO NOT MERGE, three findings, all in the queue's display; the enforcement holds:
+  - **F1:** the `juno console` queue screen ignored each item's status and printed "decision pending" even for a task that had ended;
+  - **F2:** an item whose task's plan could not be read never left the queue, even past its time limit, and was listed in a digest every day (the class D-320 closed);
+  - **F2's cause:** an item could be created without a time limit;
+  - **F3:** the plan was asked again every step for items that would not be sent, so the step's work grew with the journal (the class D-322 closed).
+  - Being fixed (D-403), each class closed structurally with a test (your standing instruction; not a STOP).
+- **Round 12 fixed (D-403):**
+  - **The console screen** now prints each queue item exactly as its task's plan says: ended, running, status unknown or decision pending.
+  - **Time limits:** every queue item has a time limit and leaves by it, even when its task's plan cannot be read. A park whose record cannot give a time limit is not queued.
+  - **Step work:** the queue no longer re-reads a task's record every step for an item it would not send, and reads nothing when no message can be sent. A test proves fifty quiet steps on a 3,000-entry record read nothing.
+  - **The differential test** now checks against an independent model of each task.
+- **make verify on 6b73ce6:** GREEN (1795 unit, 160 container). CI green on all three jobs (verify 146537307941, verify-rootless 146537307343, verify-rootless-operator 146537308392).
+- **Review round 13** (6b73ce6): DO NOT MERGE, one finding, in the queue's display only; the enforcement holds.
+  - **The finding:** a running task's journal grows almost every step, so the queue still re-read the whole record each step for an item it would never send. This was round 12's step-cost fix, incomplete.
+  - **Fixed (D-404):** the plan now reads only the entries that can change it (admissions, parks, resumes, state changes, stops). The queue looks again only when one of those is added, or when the item's time limit passes. A test shows zero record reads per step for a running task, the same on a 30-entry record and a 3,000-entry one.
+- **In progress:** `make verify`, review round 14 (the last authorised).
+  - **If it ends DO NOT MERGE only on the queue's display:** the pre-authorised split (D-401).
+  - **Any other finding:** STOP.
+
+## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress
 - Started. Builds (plan §3, Increment 3): the presentation of a park (§11.1, §11.2); Override (§8.1, §8.2), never for a non-overridable park (§8.3) or an informational hook or gateway park (D-306), and of admission checks only §5.3's (D-283); §8.4's response (D-282); decisions only from the console (D-277).
 - **Design (to build, in this order; each step committed and pushed):**

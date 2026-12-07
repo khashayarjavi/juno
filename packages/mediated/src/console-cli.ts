@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
 import type { Surface } from "../../contracts/src/index.js";
-import { type OverrideSection, overrideLines } from "../../enforcement/src/index.js";
+import { type OverrideSection, STATUS_UNKNOWN, isShownStatus, overrideLines, statusWords } from "../../enforcement/src/index.js";
 import { displayLine, junoProgramText, quoted } from "../../journal/src/index.js";
 import { connectConsole } from "./console-service.js";
 
@@ -87,7 +87,9 @@ export function renderAnswer(answer: Record<string, unknown>): string {
   if (Array.isArray(answer["queue"])) {
     const items = answer["queue"] as Record<string, unknown>[];
     lines.push(`${String(items.length)} queue item(s), in §12's order`);
-    for (const item of items) lines.push(`  ${displayLine(String(item["id"]))}  ${item["reason"] === null ? "(a reason JUNO does not recognise)" : String(item["reason"])}  ${item["informational"] === true ? "informational (the call was denied; its remedy is a grant)" : "decision pending"}${item["irreversible"] === true ? "  irreversible" : ""}`);
+    // D-398, D-403: each item's task as its plan said it at the moment of showing, in the one set of words for a status;
+    // an item with no status (an answer from another build) is said as one whose plan cannot be read.
+    for (const item of items) lines.push(`  ${displayLine(String(item["id"]))}  ${item["reason"] === null ? "(a reason JUNO does not recognise)" : String(item["reason"])}  ${displayLine(statusWords(isShownStatus(item["status"]) ? item["status"] : { kind: "unknown", why: STATUS_UNKNOWN }))}${item["irreversible"] === true ? "  irreversible" : ""}`);
     const sent = (answer["presentations"] ?? []) as Record<string, unknown>[];
     lines.push(`${String(sent.length)} recent message(s) sent`);
     for (const presentation of sent) lines.push(`  ${new Date(Number(presentation["at"])).toISOString()}  ${String(presentation["kind"])}  ${String((presentation["items"] as unknown[]).length)} listed${presentation["irreversible_count"] === undefined ? "" : `, ${String(presentation["irreversible_count"])} irreversible counted, ${String(presentation["waiting"])} waiting`}`);

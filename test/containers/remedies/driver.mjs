@@ -60,6 +60,8 @@ writeFileSync("/opt/fake-docker/docker", [
   'const { execFile } = require("node:child_process");',
   "const args = process.argv.slice(2);",
   'if (args[0] === "info") { process.stdout.write(JSON.stringify({ CgroupDriver: "systemd", CgroupVersion: "2", SecurityOptions: ["name=rootless"] })); process.exit(0); }',
+  // D-383, D-386: before each sealed run JUNO asks which containers it gave up on still exist; this runtime holds none.
+  'if (args[0] === "ps") process.exit(0);',
   'if (args[0] !== "run") process.exit(125);',
   'const mount = args[args.indexOf("--mount") + 1] ?? "";',
   'const source = /(?:^|,)source=([^,]+)/.exec(mount)?.[1];',

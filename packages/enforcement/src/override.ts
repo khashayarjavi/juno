@@ -1,3 +1,4 @@
+import { type ResumePlan, STATUS_UNKNOWN } from "./plan.js";
 import { Justification, NEVER_OVERRIDABLE, type Surface } from "../../contracts/src/index.js";
 import { quoted } from "../../journal/src/index.js";
 
@@ -26,7 +27,17 @@ export type OverrideHolder =
        */
       readonly blocked_before_next_call?: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
     }
-  | { readonly applies: false; readonly why: string; readonly remedy: string };
+  | {
+      readonly applies: false;
+      readonly why: string;
+      readonly remedy: string;
+      /**
+       * D-382, D-389: the task's plan is to fail, or it has ended (`planHolder`); D-398: or its plan cannot be read
+       * (`unknownHolder`). The screen says so first, ahead of anything the park itself says, with the only true remedy (or
+       * none) and no other.
+       */
+      readonly never_runs_again?: true;
+    };
 
 const NEVER: ReadonlySet<string> = new Set(NEVER_OVERRIDABLE);
 
@@ -53,10 +64,11 @@ export type RunnerFacts = {
   readonly park_seq: number;
   /** The runner holds the task in memory. */
   readonly held: boolean;
-  /** The task's journal verifies now, and no earlier failure to verify was recorded. */
-  readonly verifies: boolean;
-  /** The task's TTL has run out (§6.4). */
-  readonly ttl_expired: boolean;
+  /**
+   * D-389: what resuming the task would do now (the runner's own plan, `planResume`). A plan to fail, or a task that has
+   * ended, is said first, ahead of anything else, with its only true remedy.
+   */
+  readonly plan: ResumePlan;
   /** The task is parked, on this very entry. */
   readonly parked_here: boolean;
   /** Another task the runner is running now, or null. */
@@ -65,10 +77,25 @@ export type RunnerFacts = {
   readonly blocked_before_next_call: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
 };
 
+/**
+ * D-389, D-390: the holder every screen shows when a task's plan is to fail, it has ended, or it is running (so not
+ * parked on the park shown), whoever would otherwise hold it: the plan's own reason, its only true remedy, and nothing
+ * to decide. Null for any other plan.
+ */
+export function planHolder(plan: ResumePlan): OverrideHolder | null {
+  return plan.kind === "fail" || plan.kind === "ended" || plan.kind === "running" ? { applies: false, why: plan.why, remedy: plan.remedy, never_runs_again: true } : null;
+}
+
+/** D-398: a task whose plan cannot be read: said first, with no remedy (it is never sent as needing a decision). */
+export function unknownHolder(): OverrideHolder {
+  return { applies: false, why: STATUS_UNKNOWN, remedy: "none", never_runs_again: true };
+}
+
 export function runnerHolder(facts: RunnerFacts): OverrideHolder {
+  // D-389: what resume would do now is said first: a plan to fail, or a task that has ended, whatever else is true of it.
+  const planned = planHolder(facts.plan);
+  if (planned !== null) return planned;
   if (!facts.held) return { applies: false, why: `this runner has not loaded task ${JSON.stringify(facts.record)}: it holds in memory only the tasks it admitted or resumed since it started, and overrides only those`, remedy: "nothing on this screen: a task is loaded from the journal when it is resumed" };
-  if (!facts.verifies) return { applies: false, why: "the task's journal does not verify, so it is never resumed (§3.4.5)", remedy: "nothing: the task is failed with journal_unverifiable" };
-  if (facts.ttl_expired) return { applies: false, why: "the task's TTL has expired, so it is never overridden (§6.4)", remedy: "nothing: the task fails on its next resume (§6.4)" };
   if (!facts.parked_here) return { applies: false, why: `task ${facts.record} is not parked on entry ${String(facts.park_seq)}`, remedy: "nothing on this screen: present the park it is parked on now" };
   if (facts.other_running !== null) return { applies: false, why: `task ${facts.other_running} is running; this runner runs one task at a time, so nothing would apply the Override now`, remedy: "nothing now: present the park again once that task stops" };
   return { applies: true, blocked_before_next_call: facts.blocked_before_next_call };
@@ -139,6 +166,9 @@ export function parkWaives(park: unknown): Waives | null {
  */
 export function overrideOffer(park: unknown, mode: "hook" | "gateway" | "own_loop" | null, holder: OverrideHolder): OverrideOffer {
   const no = (why: string, remedy: string, remedy_kind: RemedyKind): OverrideOffer => ({ offered: false, why, remedy, remedy_kind });
+  // D-382: a task that can never run again is said so first, ahead of anything the park itself says, with the only true
+  // remedy and no other.
+  if (!holder.applies && holder.never_runs_again === true) return no(holder.why, holder.remedy, "none");
   const reason = field(park, "reason");
   if (typeof reason !== "string") return no("the park names no reason JUNO recognises", "nothing: no decision on a screen clears it", "none");
   if (NEVER.has(reason)) {
