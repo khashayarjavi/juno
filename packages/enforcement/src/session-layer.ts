@@ -1072,10 +1072,19 @@ export class SessionLayer {
   #stopEverySession(reason: string): void {
     // D-412: which sessions are already stopped is decided by THE rule (`stopFor`), for every session alike, held in
     // memory or not, before this stop is journalled (once journalled, it would reach them all).
-    const open = [...this.#known].sort().filter((id) => this.admitted(id) && this.#stopNow(id) === null);
+    const open = [...this.#known].sort().filter((id) => this.#stoppable(id));
     // Once for every record named so far: a stop already journalled after the last naming reaches them all.
     if (this.#lastNamed > this.#lastJournalStop) this.#lastJournalStop = this.#write(this.#indexId, "note", INDEX_CLASS, { type: "journal_stopped", reason }, { actor: LAYER_ACTOR });
     for (const id of open) this.#stopSession(id, reason);
+  }
+
+  /**
+   * D-424 (D-413; round 14 of PR #79): THE one decision of which records a stop for good reaches: a session the journal
+   * admitted (in memory or not; never JUNO's own records, a refused admission or a record that admitted nothing) that
+   * THE rule (`#stopNow`) says is not stopped yet. Both stops of sessions ask it, and nothing else decides it.
+   */
+  #stoppable(id: string): boolean {
+    return this.admitted(id) && this.#stopNow(id) === null;
   }
 
   /**
@@ -1133,7 +1142,9 @@ export class SessionLayer {
     // D-373: a session whose own head could not be anchored stops, in memory or not. D-423 (round 13 of PR #79): only one
     // THE rule says is not stopped yet (`#stopNow`), as the stop of every session decides, so a session already stopped
     // is never stopped again, whichever way it is held.
-    else for (const id of [...failed].sort().filter((id) => this.#stopNow(id) === null)) this.#stopSession(id, "anchor_unavailable");
+    // D-424 (round 14): by the one function that decides which records a stop reaches (`#stoppable`): a session the
+    // journal admitted, never JUNO's own records.
+    else for (const id of [...failed].sort().filter((id) => this.#stoppable(id))) this.#stopSession(id, "anchor_unavailable");
     return failed;
   }
 

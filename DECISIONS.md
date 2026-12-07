@@ -5700,3 +5700,25 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - A structural test (`test/evidence/one-fact-stopped.test.ts`) pins this. The layer's two stops of sessions each filter by the rule. A session in memory is stopped by `#stopSession`, or by its own failed anchor after asking `stopped`. No other code writes a `stopped` note.
 - **Tested:** the reviewer's reproduction, in held and restarted form (`packages/enforcement/test/journal-wide-stop.test.ts`, "D-423"). Anchoring fails three times for one record, and the record holds one stop while the other session holds none. Removing the filter fails it, with three stops.
 - Reason: D-373, D-412, D-413, D-414, D-422; §3.4.1.
+
+## D-424 — Which records a stop for good reaches is decided by one function (review round 14 of PR #79; autopilot ruling under D-414)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-413, D-414: nothing unsafe runs, so it is fixed and review continues)
+- **Round 14's finding (one FAIL, a new mechanism in an already-seen class):**
+  - **Where:** the layer's stop of each record whose own anchoring failed (`anchorPending`), added by D-373 in this PR. It stopped every failed record the start had read back, and never asked whether the record is a session.
+  - **The second computation:** the stop of every session (`#stopEverySession`) did ask (`admitted`). So which records a stop reaches was decided two ways (D-413).
+  - **The effect:** when anchoring failed for JUNO's own runner or registry record alone, read back at a start, a session `stopped` note was written into it. The runner's start refuses that note, so the runner could not start on that journal again.
+  - **The class:** a layer note in JUNO's own record breaks its start, as in D-416 and D-419. Earlier tests failed every record, so only the stop of every session ran.
+  - **Not unsafe:** it fails closed. Nothing is allowed, no grant is widened, nothing reaches an instruction field, no secret leaves. Availability only.
+- **Fixed, the class closed:** one function, `#stoppable(id)`, decides which records a stop reaches: a session the journal admitted that THE rule says is not stopped yet. Both stops of sessions ask it, and nothing else filters them.
+  - The structural test pins this: `#stoppable` is asked twice, and `#stopNow` only inside it.
+  - The existing pin (D-423) is that a `stopped` note is written only by the layer's two stops of sessions.
+- **Tested** (`packages/runner/test/stop-for-good.test.ts`, one case each for `juno.runner` and `juno.registry`):
+  - after a restart, anchoring fails for that record alone;
+  - the record gains `anchor_failed` and no stop;
+  - the runner starts again;
+  - putting the old filter back fails both.
+- **Also from round 14:**
+  - A stray build file (`tsconfig.tsbuildinfo`, inert) committed in 11b0490 is removed, and `*.tsbuildinfo` is ignored.
+  - **Observation recorded, not changed:** the gate reads the journal's own record through D-409's cache, keyed by the file's size and modification time. An edit that keeps both unchanged is not seen until the record next changes. The journal is outside every workload mount and owned by the service account, whose holder is trusted (D-065, Slice 1.5 evidence item 25). Each start verifies every record (§3.4.2), and the anchors held off the host catch a changed history (§3.4.1).
+- Reason: D-373, D-412, D-413, D-414, D-416, D-419, D-423; §3.4.1.

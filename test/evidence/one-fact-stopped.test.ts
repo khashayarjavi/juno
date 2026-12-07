@@ -63,7 +63,7 @@ describe("D-412, D-413: whether a task is stopped for good is decided by one fun
     // No reader combines a stop twice: nothing already decided by the rule is passed to it again.
     expect(uses(/stopFor\([^)]*\.stopped\b/)).toEqual({});
     // The layer's stop of every session decides who is already stopped by the rule, before the stop is journalled.
-    expect(layer).toMatch(/const open = \[\.\.\.this\.#known\]\.sort\(\)\.filter\(\(id\) => this\.admitted\(id\) && this\.#stopNow\(id\) === null\);\n(\s+\/\/.*\n)*\s+if \(this\.#lastNamed > this\.#lastJournalStop\)/);
+    expect(layer).toMatch(/const open = \[\.\.\.this\.#known\]\.sort\(\)\.filter\(\(id\) => this\.#stoppable\(id\)\);\n(\s+\/\/.*\n)*\s+if \(this\.#lastNamed > this\.#lastJournalStop\)/);
     // No reader decides a stop from a record's replay alone.
     expect(uses(/replay\.stop !== null|replay\.stop === null|\.stop !== null \?/)).toEqual({});
   });
@@ -120,7 +120,12 @@ describe("D-412, D-413: whether a task is stopped for good is decided by one fun
     // The layer's two stops of sessions: of every session, and of each session whose own record could not be anchored.
     expect(layer.match(/this\.#stopSession\(/g)?.length).toBe(2);
     expect(layer).toContain("for (const id of open) this.#stopSession(id, reason);");
-    expect(layer).toContain('else for (const id of [...failed].sort().filter((id) => this.#stopNow(id) === null)) this.#stopSession(id, "anchor_unavailable");');
+    expect(layer).toContain('else for (const id of [...failed].sort().filter((id) => this.#stoppable(id))) this.#stopSession(id, "anchor_unavailable");');
+    // D-424: which records a stop reaches is decided by one function, `#stoppable` (an admitted session the rule says
+    // is not stopped), which both stops of sessions ask; nothing else filters them.
+    expect(layer).toContain("return this.admitted(id) && this.#stopNow(id) === null;");
+    expect(layer.match(/this\.#stoppable\(/g)?.length).toBe(2);
+    expect(layer.match(/this\.#stopNow\(/g)?.length).toBe(1);
     // A session in memory is stopped by `#stopSession` alone, or by its own failed anchor, after asking the rule.
     expect(uses(/(?<![\w#])(session|this)\.stop\(/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
     expect(layer).toMatch(/#stopSession\(id: string, reason: string\): void \{\n\s+const session = this\.#sessions\.get\(id\);\n\s+if \(session !== undefined\) \{\n\s+session\.stop\(reason\);/);

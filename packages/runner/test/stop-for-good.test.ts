@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { JournalRead, LAYER_ACTOR, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, type SessionLayer, Surfaces, overrideLines, refusalOf, stoppedForGoodWhy } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { MemoryAnchorSink } from "../../enforcement/test/anchoring.js";
-import { type Anchor, AnchorReadBackError, JournalWriter, canonicalJson } from "../../journal/src/index.js";
+import { type Anchor, AnchorReadBackError, JournalWriter, canonicalJson, readTrajectory, taskDigest } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, WORKLOAD_EXECFILE, loadRegistryEntry } from "../../registry/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { ScriptedProvider } from "../src/provider.js";
@@ -22,8 +22,11 @@ import { type PathResolver } from "../../enforcement/src/index.js";
 /** A destination whose read-back can be made to fail (D-213): then every session the layer holds stops for good. */
 class ReadBackSink extends MemoryAnchorSink {
   failing = false;
+  /** When set, the destination cannot be reached for this one record only (D-424): no read-back failure, no journal-wide stop. */
+  failFor: string | null = null;
   override append(anchor: Anchor): Promise<void> {
     if (this.failing) return Promise.reject(new AnchorReadBackError("the anchor could not be read back from the pinned repository"));
+    if (this.failFor !== null && anchor.task === taskDigest(this.failFor)) return Promise.reject(new Error("the destination cannot be reached for this record"));
     return super.append(anchor);
   }
 }
@@ -277,6 +280,49 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
       await third.close();
     }
   });
+
+  // proves D-203, D-413, D-424 (round 14 of PR #79): when anchoring fails for one of JUNO's own records alone (the
+  // runner's or the registry's), read back at a start, no stop for good is written into it (it is no session: which
+  // records a stop reaches is decided by one function), and the runner starts again on that journal
+  for (const target of [RUNNER_RECORD, REGISTRY_RECORD]) {
+    it(`starts again after anchoring failed for ${target} alone, with no stop written into it`, async () => {
+      const reopen = (): Promise<SessionLayer> => openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+      const start = (layer: SessionLayer): Runner => new Runner({ layer, registry: h.registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, [turn([])])], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+      const quarantine = (layer: SessionLayer): void => {
+        layer.append(REGISTRY_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "quarantine", capability: "shell.run", adapter: WORKLOAD_EXECFILE, observation: "test" }, { actor: RUNNER_ACTOR });
+      };
+      const { runner } = h.runner([turn([])]);
+      // Both records hold an entry, so a start reads both back (D-201).
+      expect(() => runner.steer(surfaces, consoleId, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "x" } })).toThrow(/refused/);
+      quarantine(h.layer);
+      runner.close();
+      await h.layer.close();
+      const second = await reopen();
+      const again = start(second);
+      // One more entry in the target record, then its anchoring alone fails.
+      const reopened = new Surfaces(second);
+      const consoleAgain = reopened.open("console", "operator", { journal_read: true }).id;
+      if (target === RUNNER_RECORD) expect(() => again.steer(reopened, consoleAgain, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "y" } })).toThrow(/refused/);
+      else quarantine(second);
+      sink.failFor = target;
+      expect(await second.anchorPending()).toEqual([target]);
+      sink.failFor = null;
+      const notes = readTrajectory(second.root, target).map((entry) => h.payload(entry));
+      expect(notes).toContainEqual(expect.objectContaining({ type: "anchor_failed" }));
+      expect(notes.filter((note) => note["type"] === "stopped")).toEqual([]);
+      again.close();
+      await second.close();
+      const third = await reopen();
+      let restarted: Runner | undefined;
+      try {
+        restarted = start(third);
+        expect(restarted.task("task-none")).toBeUndefined();
+      } finally {
+        restarted?.close();
+        await third.close();
+      }
+    });
+  }
 
   // proves D-203, D-372 (§3.4.5): after a real restart (the runner and the session layer dropped, the layer opened again
   // from the journal on disk), the stop is found in the journal, and the task is still never resumed or overridden
