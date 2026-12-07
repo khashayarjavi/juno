@@ -4909,3 +4909,532 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Every path that lets a task take another turn or call (`resume`, Override, the turn loop) refuses a task whose session is stopped for good, through one check that the screen also reads.
   - The differential test drives two tasks, restarts without touching either, and fails another task's anchoring by read-back.
   - `#spentNow` takes one clock reading.
+
+## D-372 — Main's stop-for-good gap is fixed first, as its own increment, "2-stop-fix" (operator ruling on D-371, 1)
+- Date: 2026-12-05
+- Status: operator ruling
+- Note: D-357 to D-371 are recorded on PR #79's branch (`claude/busy-edison-uuvxw8`), not yet on main; they reach main when PR #79 merges.
+- **Ruling (verbatim):** "First, separately: fix main's gap as its own small increment, "2-stop-fix", branched from main, on a second branch as for PR #69 (permission given). D-203's stop for good is enforced through one check that resume, Override, the turn loop and every screen read: a task stopped for good is never resumed, never offered or accepted an Override, and never takes a model turn or a call. Test each path, and that the screen shows it cannot be overridden (the differential test of D-342 includes it). Up to 5 review rounds; merge through the gate first. Then rebase PR #79 onto the new main."
+- **The second branch:** `claude/busy-edison-uuvxw8-stop-fix`, from main at 6eb1669 (named as D-292's second branch was).
+- **Autopilot ruling (restrictive), on "rebase":** CLAUDE.md §4 and §7 forbid force-pushing. Rebasing PR #79's pushed branch would need a force-push. So PR #79 is brought onto the new main by merging main into its branch: the same content as a rebase, with no history rewritten.
+
+## D-373 — On PR #79, a task's state is the replay of its own entries plus every journal-wide entry that applies to it (operator ruling on D-371, 2)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Then on PR #79, close the class: a task's state is the replay of its own entries plus every journal-wide entry that applies to it (a stop for good, and any other entry that is not addressed to one task). A stop for good therefore reaches every task the journal holds, in memory or not. The structural test of D-364 also checks that no runner code reads a journal-wide fact outside the replay."
+
+## D-374 — D-365's differential test extended: several tasks, restarts touching none, some or all, journal-wide entries at any point; one clock reading for a spend snapshot (operator ruling on D-371, 3)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Extend D-365's differential test: several tasks; restarts that touch none, some or all of them; a journal-wide entry arriving at any point. A run restarted at step k still ends exactly as the same run without a restart. Take the spend snapshot from one clock reading."
+
+## D-375 — Review rounds 9 to 11 on PR #79 (operator ruling on D-371, 4)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 9 to 11 on PR #79 are authorised. A live-versus-restart finding is fixed under ruling 2. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 5 onward. If round 11 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-376 — How increment 2-stop-fix enforces a stop for good (autopilot rulings, implementing D-372)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`, `packages/runner/test/stop-for-good.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **One check.** `#stoppedForGood(run)` is the only place the runner reads a task's stop for good: its session's `stopped`, which the shared layer sets and journals (D-203). Every path reads it:
+  - **The screen and every Override.** A new fact of the shared decision, `RunnerFacts.stopped_for_good`, refuses after a journal that does not verify and before everything else. The screen therefore shows "cannot be overridden", with `stoppedForGoodWhy` ("the task is stopped for good: its journal head could not be copied off the machine (§3.4.1), so it never runs again: it is never resumed and never overridden (D-203)"). The apply path refuses with the same words, and journals the refusal.
+  - **Resume.** A task stopped for good fails, with the stop's reason, after the TTL check and before anything else. No resume entry is written and no model turn is taken.
+    - Restrictive reading of "never resumed": the task is ended `failed` rather than left parked. A stopped session never runs again, so its parked state would be one nothing can leave. Its screen says so: "the task fails on its next resume".
+  - **The start.** A task stopped before it starts fails at once. The start's own anchoring would refuse it too; this is the one check.
+  - **Every model turn.** `#requireNotStopped` runs just before the provider is asked, the one place it is asked.
+  - **Every call, the verifier's included.** `#requireNotStopped` runs in `#authorize` just before the boundary judges the call, after the path resolution's wait, and again at the start of `#perform`, before the grant charge and the effect.
+    - A call judged before a stop arrives is therefore never made. Its judged entry stays, and has no result.
+    - A stop found there ends the run in `#continue`, which fails the task with the stop's reason.
+- **Tests:**
+  - `stop-for-good.test.ts` covers each path: the screen and Override; resume; a stop made by the layer because another task's anchor could not be read back (D-213, the real mechanism); a restart; the start; a stop arriving during a model turn (the proposed call is never judged); a stop arriving as the model claims done (none of the verifier's calls is judged); and a stop arriving while a call is judged (it is never made).
+  - D-342's differential test generates a stop for good among its states, and names it among the states that refuse.
+  - A structural test asserts:
+    - the stop is read in one place, and that place is read by the screen's facts, resume and the start;
+    - the provider is asked in one place, right after the check;
+    - a call is judged in one place, right after the check, and made in one place, which checks first;
+    - the shared decision refuses for it.
+  - Making the screen blind to the stop, with the call check removed, fails four of the path tests.
+- **Not in this increment:** a stop for good reaches only the sessions the layer holds in memory. That is D-373's work on PR #79.
+- Reason: D-203, D-213, D-372; §3.4.1, §8.3.
+
+## D-377 — Review round 1 of PR #80: the turn loop's stop check is proven by behaviour and runs before the turn is charged; one order everywhere; acceptance refused (autopilot rulings)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts`, `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`, `packages/runner/test/override-differential.property.test.ts`
+- **Round 1** (fresh reviewer, the P2 prompt verbatim; head 066ebd8): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL.
+  - **F1.** The turn loop's own check had no behaviour test. With it deleted, a stop arriving while a call's effect ran let the task take another model turn and end `complete_unverified`; only the structural test noticed.
+  - **F2.** The check ran after the turn was charged. A task stopped there journalled one more model turn than it took.
+- **Fixed:**
+  - **Before the charge.** The check before a model turn now runs before the turn is charged, so a turn never taken is never counted.
+  - **At the top of every turn.** The check also runs first in every turn, before any budget or routing park the turn could make, so a task stopped for good fails rather than parking.
+  - **Behaviour tests:**
+    - a stop arriving during a call's effect: the call in flight finishes, no further model turn is taken, the task fails `anchor_unavailable`, and the spend it records counts exactly the turns taken;
+    - a stop with the budget spent: the task fails and never parks.
+
+    Removing both turn checks fails both.
+- **The reviewer's notes, taken (restrictive):**
+  - **One order everywhere.** Resume now checks the stop before the TTL, as the screen's shared decision does.
+  - **`accept` is refused for a task stopped for good.** No closure, the operator's included, is written for a task whose history is not known to be off the machine (§3.4.1, D-203). It is tested.
+  - **A real restart.** The restart test now drops the runner and the session layer and opens the layer again from the journal on disk, so the stop is found by replaying the journal.
+  - **The structural test** also pins the check before the charge, the check at the top of the turn loop, and acceptance.
+  - **D-344's named-state test title** names the stop for good.
+- Reason: D-203, D-372; §3.1, §3.4.1.
+
+## D-378 — Review round 2 of PR #80: every outcome passes the stop when it is written (autopilot rulings; a new mechanism within the class, closed structurally)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts` (`#park`, `#setState`, `#writeClosure`, `#verify`, `#complete`, `#start`, `accept`), `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 2** (fresh reviewer, the P2 prompt verbatim; head 06fdad9): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL, on one gap. A stop that lands after the last check still decided the outcome:
+  - **F1, closed `verified`.** A stop during the verifier's last call (its check-phase hashing) let the task be closed `verified`, with a closure written after the `stopped` note.
+  - **F2, parked.** A stop during a model turn, with the provider then failing (or the turn overrunning the budget, or the wall clock running out before a call), parked the task instead of failing it.
+  - **F3, stuck.** A stop during the last turn of a task with no verified closure left it `complete_unverified`, which D-377 forbids anyone to close.
+- **Class:** the same as round 1's (D-377), a new mechanism within it: checks at points, with a stop able to land after the last. Closed structurally, not with more points. **Every outcome a run reaches passes the stop at the moment it is written:**
+  - **`#park`** checks first. A task stopped for good is never parked (nothing could resume it); it fails with the stop's reason.
+  - **`#setState`** is the one gate for every state change. Any state other than `failed` is recorded as `failed`, with the stop's reason and `instead_of` naming the state it would have reached. It answers the reason it recorded, and every state change other than to `failed` returns that reason as the run's outcome.
+  - **`#writeClosure`** refuses for a task stopped for good, whoever closes it. The verifier checks the stop just before writing its closure, and fails the task.
+  - **`#start`'s change to `running`** goes through the gate too; a task the gate fails does not start.
+- **Tests:** a stop during the verifier's last call (no closure; failed); during the last turn (failed `instead_of` `complete_unverified`); as the provider fails (failed, never parked); during a turn that overruns the budget (failed, never parked).
+  - Mutations: removing the park gate fails two of these, removing the state gate one, and removing the closure gates one.
+  - The structural test pins all three gates. Every state change other than to `failed` returns what it recorded, and the state is set in exactly three places: the two gated ones, and resume setting the task running, which is no outcome (the turn loop's first act is the stop check).
+- **Not changed:** `restoreCheckpoint` still journals into a stopped task's record. It is an operator recovery action, not a run of the task, and D-372 does not name it (the reviewer agrees: not a finding).
+- Reason: D-203, D-372, D-376, D-377; §3.4.1, §3.4.4.
+
+## D-379 — Review round 3 of PR #80: the rejection-limit park ends a stopped run before the layer's rule for it (autopilot ruling; D-378's class)
+- Date: 2026-12-05
+- Status: autopilot ruling
+- Applies to: `packages/runner/src/runner.ts` (`#rejectionPark`), `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 3** (fresh reviewer, the P2 prompt verbatim; head d3e3d93): **DO NOT MERGE.** Checks 2 to 6 PASS; check 1 FAILS.
+- **The finding (reproduced):** the layer requires its rejection-limit callback to journal a `rejection_limit` park (D-194).
+  - D-378's park gate turned that park into a failure when the task was stopped for good.
+  - So a stop arriving during a turn that reached the rejection limit made `run()` throw the layer's error ("no rejection_limit park was journalled"), with no outcome.
+  - The task was already failed and took no further turn or call, but the operator was given a crash with a false message.
+- **Class:** D-378's (an outcome gate); new mechanism: the gate meets the layer's own rule.
+- **Fixed:** `#rejectionPark` checks the stop first. A stopped run ends there, through `#continue`, failed with the stop's reason, before any park and before the layer's rule is reached.
+  - **Test:** a stop during an unreadable turn at `rejection_limit: 1` fails the task, parks nothing, and throws nothing. Removing the check fails it.
+  - **Structural test:** pins the check.
+  - A call rejected at the limit was already safe: `#authorize`'s check runs first, as the reviewer confirmed.
+- **The reviewer's note (not a finding):** after a restart, the runner's screen for a task it has not yet loaded says the task is loaded on resume, not that it is stopped. It still offers no Override, and resume then fails the task. PR #79's D-367 changes which tasks a runner holds, so the screen there reads the stop for every task the journal holds.
+- Reason: D-194, D-203, D-372, D-378; §2.7.1.
+
+## D-380 — Review round 4 of PR #80: nothing the runner writes takes a stopped task one step further, whenever the stop arrives (autopilot rulings; the class of D-377 to D-379 closed at the one place every write passes)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts` (`#append`, `#appendRefusal`, `#write`, `writableWhenStopped`, `#resume`, `#start`, `#stoppedOutcome`), `packages/runner/test/stop-for-good.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 4** (fresh reviewer, the P2 prompt verbatim; head d59c91c): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; check 1 FAILS, and check 5 PASSES with a caveat, on one finding.
+  - **The finding (reproduced):** a stop that arrived while a resume awaited the resolution of whether an added grant covered the parked paths (§8.2) was followed by the `resume` entry and a context note.
+  - **Effect:** no model turn or call was made, but the journal recorded a stopped task as resumed. That is against D-372 ("never resumed") and D-376's "no resume entry is written".
+- **Class:** D-377 to D-379's: checks at points, with a stop able to land after the last one. Rounds 1 to 4 each found a new point. The class is closed at the one place every write passes, not with one more point:
+  - **The gate.** Every write the runner makes into a held task's record (`#append`) checks the stop. Only these are written after it:
+    - what already happened: a model turn already taken, a call's result (its effect ran), and what that result changed (the context item recording it, the sensitivity floor it raised, §1.2), since what happened is always journalled;
+    - the task's failure;
+    - the record that an Override was not applied.
+
+    Every other write starts something new (a resume, a park, a verifier step, a checkpoint, a closure, a run's start), and is refused.
+  - **Refusals.** The record of a refusal (D-341) is written by its own way in, `#appendRefusal`, used only by the refusal of an Override. Both ways reach the layer through one call.
+  - **Ending the step.** A refused write ends the step where it was. Resume, the start (`#stoppedOutcome`) and the run loop (`#continue`) each make that the task's failure, with the stop's reason.
+- **Tests:**
+  - The reviewer's case: a stop arriving while a resume resolves an added grant's coverage writes no `resume` entry. After the stop, the task's record holds only its failure, and no model turn is taken. Removing the gate fails it.
+  - Every earlier test of a stop during a turn or a call's effect still records the turn or the result that happened.
+  - **Structural test:**
+    - the gate in `#append`;
+    - one way into the layer, reached by `#append` and `#appendRefusal` only, with `#appendRefusal` used once;
+    - resume and the start ending a stopped step as its failure.
+- D-378's "resume setting the task running is no outcome" stands. The `resume` entry that precedes it is now refused for a stopped task, so nothing is written after the stop.
+- Reason: D-203, D-372, D-376 to D-379; §1.2, §3.4.1, §8.2.
+
+## D-381 — STOP: review round 5 of PR #80, the last allowed (D-372: up to 5), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-05
+- Status: STOP; awaiting the operator
+- Applies to: PR #80 (increment 2-stop-fix), head 0d523ea
+  - CI green on all three jobs (run 47545407347).
+  - Local `make verify` RED in one container test this PR does not touch: `test/containers/sealed-copy.test.ts > the sealed copy context can reach nothing of the runner's (D-228) > kills a sealed container that runs past its limit`, `AssertionError: expected '1478eb5b6f8d' to be ''` at line 279: the killed container was still listed by `docker ps` right after the kill.
+  - Unit: 1764 passed in 89 files. Containers: 159 of 160 passed in 23 files.
+- **Round 5** (fresh reviewer, the P2 prompt verbatim): checks 1, 2, 3, 4 and 6 PASS (1 with a gap); check 5 FAILS.
+  - The stop itself holds on every path: a stopped task is never resumed, never offered or accepted an Override, and takes no model turn or call.
+- **The finding (reproduced by the reviewer):**
+  - **Where the stop sits in the decision.** The stop is a fact of the runner's holder. The shared decision (`overrideOffer`) first refuses on the park's own properties, and reaches the holder only after them. Those properties are: §8.3 parks, a scope violation caused by an untrusted value, a grant's own sensitivity limit, the verifier's parks, an already-waived park, and a park recorded as not overridable.
+  - **Effect.** For a task stopped for good while parked on such a park, the screen shows that park's own reason and remedy (for example, "issue or widen a grant covering it, then resume"), and says nothing of the stop. An operator who follows it signs a lasting, wider grant, and the resume then fails the task `anchor_unavailable`.
+  - **Safety.** Nothing runs. But D-376 and the PR say the screen always shows the stop, and that is not so.
+  - **Same ordering on main.** It already exists there for an expired TTL (D-341, D-344).
+- **Why STOP:** D-372 allows up to 5 review rounds for this increment, and round 5 ends DO NOT MERGE. PR #80 stays a draft. PR #79 waits for it: its layer part of D-373 is committed on its branch (41c1f40), and its runner part and D-374's test are not built.
+- **Proposed fix (not built), restrictive:**
+  - In the shared decision, a holder that cannot apply any Override because the task can never run again (a stop for good, an expired TTL, a journal that does not verify) is shown before the park's own reasons. Its remedy is the only true one: nothing, the task fails on its next resume.
+  - Test it on a park that is not overridable on its own (an untrusted scope violation, a verifier park, an §8.3 park), in the path tests and in D-342's differential test.
+  - Correct D-376's wording.
+
+## D-382 — One predicate decides whether a task can ever run again; the write gate and every screen read it (operator ruling on D-381, 1)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Build the proposed fix, as a class. One predicate decides whether a task can ever run again (stopped for good, time limit expired, journal that does not verify, or any later reason), and both the write gate (D-380) and every screen read it. When it says never, the screen says so first, ahead of anything the park itself says, with the only true remedy (none: the task fails on its next resume), and shows no other remedy. Test it on parks that cannot be overridden on their own, and add every terminal state to D-342's differential test. This also fixes main's existing case of an expired time limit."
+
+## D-383 — A sealed container is reported killed only when the runtime confirms it is gone (operator ruling on D-381, 2)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "The local red test (sealed-copy.test.ts, "kills a sealed container that runs past its limit") is a defect, not noise: JUNO must not report a sealed container killed until the container runtime confirms it no longer exists (bounded wait; if it cannot confirm, report the kill as unconfirmed and refuse to continue as if it were gone). Fix JUNO, not the test's timing; the test's assertion stays. Prove it by running that test repeatedly (at least 50 times) green."
+
+## D-384 — Review rounds 6 to 8 on PR #80 (operator ruling on D-381, 3)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 6 to 8 on PR #80 are authorised. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, merge the new main into PR #79, finish D-373's runner half and D-374's test extension, and continue with PR #79's rounds 9 to 11 as already authorised, then Increment 5 onward (D-307). If round 8 on #80 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-385 — How D-382 and D-383 are built (autopilot rulings)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/override.ts`, `packages/enforcement/src/journal-read.ts`, `packages/enforcement/src/host-restore.ts`, `packages/runner/src/runner.ts`, `packages/runner/test/stop-for-good.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `packages/enforcement/test/sealed-kill.test.ts`, `test/evidence/override-refusals.test.ts`
+- **D-382: the predicate.** `neverRunsAgain(facts)` in the shared decision is THE predicate of whether a task can ever run again. It holds every reason, in one order: a journal that does not verify, a stop for good, an expired TTL. Any later reason is added there. It answers the reason the task fails with and why, in the operator's words.
+  - **The runner** reads it in one place, `#neverRunsAgain(run)`, from what it holds of the task. Every path reads that: the write gate (D-380), resume, the start, every turn, every call, every outcome and closure, acceptance, and the runner's screen.
+  - **The runner's separate time-limit checks are gone.** The predicate makes them: a task past its time limit fails `ttl_expired` wherever the check finds it, as before, and is now never parked.
+  - **Screens with no task in hand.** The runner's screen for a task it does not hold, and the console's screen (`JournalRead.present`, every record it shows), read the same predicate from the journal (`runAgainFactsOf`): a stop for good by THE replay's rule (D-266), and the time limit the admission records, against the service's clock.
+  - **Said first.** The shared decision (`overrideOffer`) says "never runs again" first, ahead of anything the park says (§8.3, §8.2 A2, D-330, D-347, D-350, a park recorded as not overridable). The only remedy shown is "none: the task fails on its next resume", and no other choice. This fixes main's expired-time-limit case too.
+  - **Acceptance (restrictive):** a `complete_unverified` task past its time limit is no longer accepted. The predicate says it can never run again, and no closure is written for such a task (D-377).
+  - **Tests:**
+    - an untrusted scope violation and an integrity floor (both not overridable on their own), each stopped for good and each past its TTL: on the runner's screen and the console's, the predicate's reason, the only true remedy, and nothing of the park's own remedy; resume then fails the task;
+    - a journal that does not verify;
+    - D-342's differential test: every reason × every §6.2 park, written over the real one as not overridable, as fixed examples, and a property over every generated state that a task that can never run again is said so first, with the only remedy. It requires every reason presented.
+    - Removing the "first" line from the decision, or the console's read of the predicate, fails four tests each.
+  - **"Every terminal state"** in ruling 1 is read as every reason the predicate gives (each one a state the task never leaves except by failing).
+- **D-383: a confirmed kill.** `dockerSealedLauncher`, when a sealed container passes its limit, now:
+  1. waits for the `docker kill` to finish;
+  2. asks the runtime, every quarter second within a bounded wait (`SEALED_KILL_CONFIRM_MS`, 30 s), whether any container of that name still exists, running or not (`docker ps -a`). The container runs with `--rm`, so gone means gone.
+  - **Confirmed:** the run is answered "was killed; the container runtime confirmed it no longer exists".
+  - **Not confirmed:** the run is answered with the kill unconfirmed (never "killed"), and the launcher remembers the container. Every later sealed run first asks again, and is refused while any container it killed may still exist. JUNO never goes on as if it were gone.
+  - **Tests:**
+    - a stand-in runtime: confirmed; unconfirmed, then refused, then running again once confirmed;
+    - the real runtime: `sealed-copy.test.ts`, its assertion unchanged, run repeatedly (the count is recorded in STATE.md).
+- Reason: D-382, D-383 (operator rulings); D-203, D-231, D-341, D-344, D-377, D-380; §3.4.5, §6.4, §8.2, §8.3.
+
+## D-386 — Review round 6 of PR #80: one source for the facts the predicate reads; an unconfirmed kill recorded in the container runtime itself (autopilot rulings)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/host-restore.ts`, `packages/runner/test/stop-for-good.test.ts`, `packages/enforcement/test/sealed-kill.test.ts`, `test/evidence/override-refusals.test.ts`
+- **Round 6** (fresh reviewer, the P2 prompt verbatim; head ed8e18e; `make verify: GREEN` there, 1771 unit and 160 container tests): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL.
+  - **F1, a false remedy on the screen.** For a held task, the runner's screen and the runner's own predicate read whether the journal verifies from different facts. The screen read the journal now; resume and the gate read only a cache filled when a task is loaded. So for a held task whose journal stopped verifying, the screen said "the task fails on its next resume", while resume threw a raw error and left the task parked (nothing ran).
+  - **F2, a refusal only in memory.** The refusal after an unconfirmed kill lived in one launcher's memory. A new process (running `juno checkpoint restore` again, or restarting the hook service) started a new sealed run while the old container might still exist.
+  - **Note:** a `complete_unverified` task that can never be accepted (D-377) had no way out, though its screen said it fails on its next resume.
+- **F1, fixed: one source.**
+  - `#runAgainFacts(run)` is the one source of the predicate's facts for a held task. The screen and every path read it: `.session.stopped` and `.session.expired()` are each read once.
+  - A broken journal is recorded where it is found (`#journalVerifies`): a `task_failed` note in the runner's own record, as a rebuild records it (D-056), and the task never runs again. Where it is found:
+    - by the screen, before it reads the facts;
+    - by resume and the start, first;
+    - by any step that meets the broken chain (a write or read refused). That step ends the task `failed` `journal_unverifiable`, with no raw error.
+  - Resume fails a `complete_unverified` task that can never run again, as its screen's only remedy says.
+  - **Tests:**
+    - a broken journal, its screen, then resume: failed and recorded;
+    - resume alone after the break;
+    - a journal broken while the task runs: failed, recorded, and no further turn;
+    - a completed task stopped for good, or past its TTL: not accepted, and failed on resume.
+  - **The structural test pins:** the one source; the one read of each fact; resume, the start and the screen finding a broken journal first; and `#unverifiable` set only where a broken journal is found, or rebuilt from the runner's record at a start.
+- **F2, fixed: the runtime holds the record.**
+  - A sealed container JUNO gives up on (its run passed its limit) is renamed `juno-sealed-killed-…` (`SEALED_KILLED_PREFIX`) before it is killed, and is reported killed only when the runtime lists no container of either name.
+  - Every launcher, in every process, before every run, asks the runtime and refuses while any container of that prefix exists, or when the runtime cannot be asked. No process memory is needed, so a restart or another process forgets nothing.
+  - **Tests:**
+    - a stand-in runtime that keeps containers by name: confirmed;
+    - unconfirmed: a new launcher (a new process) refuses until the runtime confirms the container gone, then runs again;
+    - a container that could not be renamed.
+  - The real-runtime test `sealed-copy.test.ts`, its assertion unchanged, ran repeatedly green (the count is in STATE.md).
+- **Residual, recorded (restrictive as far as the runtime allows):** if the runtime refuses the rename and then does not confirm the kill, the container keeps its first name. Then only the launcher that gave up on it refuses to run until it is confirmed gone; a launcher in another process cannot tell it from a run in progress. Its run is still answered with the kill unconfirmed.
+- Reason: D-056, D-377, D-382, D-383; §3.4.5.
+
+## D-387 — Review round 7 of PR #80: the predicate knows a task that has ended; a refused kill is waited on a bounded time and never called a kill; the test stand-ins answer `ps` (autopilot rulings)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive)
+- Applies to: `packages/enforcement/src/override.ts`, `packages/enforcement/src/journal-read.ts`, `packages/enforcement/src/host-restore.ts`, `packages/runner/src/runner.ts`, `test/containers/hook-restore/driver.mjs`, `test/containers/remedies/driver.mjs`, and the tests named below
+- **Round 7** (fresh reviewer, the P2 prompt verbatim; head 72db428): **DO NOT MERGE.** Checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL.
+  - **F1, CI red.** On the head, `verify-rootless` and `verify-rootless-operator` were red, and so was the local `make verify`, in `hook-restore.test.ts` and `remedies.test.ts`. The test stacks' stand-in for `docker` answered only `info` and `run`. D-386's check before every sealed run asks `docker ps`, got no answer, and (as intended, fail-closed) refused every sealed run in those stacks.
+  - **F2, ended tasks.** The predicate knew three reasons only. A task that had already ended (failed, verified, accepted, aborted, `complete_unverified`) still showed, on the screen of a park it left, that park's own remedy ("issue or widen a grant…, then resume"), on the runner's screen and the console's. Resume then refused it as not parked: D-381's harm, by a new mechanism.
+    - D-385 had read "every terminal state" as the predicate's three reasons, which was the less restrictive reading.
+  - **F3, an unbounded wait.** When the runtime refused the kill, JUNO waited for the container to end by itself, with no bound, and then reported it "was killed".
+- **F1, fixed.**
+  - The two stand-ins answer `ps`, as a runtime holding no container does. They stand in for the runtime, so they answer what the runtime would. No assertion changed, and the check still refuses when the runtime cannot be asked.
+  - Both files pass: 14 of 14.
+- **F2, fixed: the more restrictive reading.** "Every terminal state" includes the states a task has ended in.
+  - **The predicate.** `neverRunsAgain` also takes `ended`: the task's state if it is one it never leaves to run again (`ENDED_TASK_STATES`), from the runner's own task, or from the journal's last state note (or a hook or gateway session's end). Each reason now carries its own only true remedy, and a kind:
+    - `fails` (a broken journal, a stop for good, an expired TTL): "none: the task fails on its next resume";
+    - `ended`: "none: the task has ended; start a new task for anything left to do", or, for `complete_unverified`, "none on this park: the task completed unverified, and only its principal's acceptance closes it".
+  - **Who reads what.** Every screen reads every reason, first. The write gate and every run path act on `fails` only (`#failsNow`): an ended task runs nothing anyway, and acceptance still closes a `complete_unverified` task.
+  - **Tests:**
+    - real tasks, each parked on an untrusted scope violation and then ended `complete_unverified`, `accepted`, `verified` or `failed`. The old park's screen, the runner's and the console's, says the task has ended, with no grant remedy and no other choice. Removing `ended` from the predicate fails all four.
+    - D-342's differential test generates every ending, and has fixed examples of each ending on every §6.2 park, read by a runner that rebuilds from the journal. Its property requires the ending said first with the only remedy, and every reason presented.
+  - **The structural test pins:** one read of the full predicate, and `#failsNow` as what the run paths act on.
+- **F3, fixed.** Once the limit passes, the container is renamed and killed, and JUNO waits for the run to end for at most `confirmMs` after that. A kill the runtime refused is never reported as a kill:
+  - confirmed gone, it is reported "refused the kill, then confirmed the container no longer exists";
+  - not confirmed, "refused the kill … unconfirmed", and nothing more runs.
+  - **Test:** a stand-in that refuses the kill and keeps the container: the launcher answers within the bound, reports the kill refused and unconfirmed, never "killed", and refuses the next run.
+  - The real-runtime test ran repeatedly green again (the count is in STATE.md).
+- **Found in my own audit before round 8, and fixed.** The console shows hook and gateway sessions too, and no one resumes those, so "the task fails on its next resume" is not true of them. For such a session the predicate gives the remedy that is true: `SESSION_NEVER_RUNS_AGAIN_REMEDY`, "none: every later call of this session is denied; start a new session".
+  - **Tests (a real hook session on the console's screen):** stopped for good, and past its TTL, each said first with that remedy; a session that can still run keeps its own refusal (D-306).
+- Reason: D-382, D-383 (operator rulings); D-377, D-381, D-385, D-386; CLAUDE.md §7 step 3.
+
+## D-388 — STOP: review round 8 of PR #80, the last authorised (D-384), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-05
+- Status: STOP; awaiting the operator
+- Applies to: PR #80 (increment 2-stop-fix), head e0a26b7: `make verify: GREEN` (1783 unit tests in 91 files, 160 container tests in 23 files); CI green on all three jobs (run 47575574253)
+- **Round 8** (fresh reviewer, the P2 prompt verbatim): checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL.
+- **F1 (reproduced). A task interrupted by a crash keeps its park's false remedy.**
+  - **The scenario.** A task parks on an untrusted scope violation, is resumed, and the runner crashes while it runs, so its journal shows it running. After a restart, the runner's screen (for a task it does not hold) and the console's screen both show that park's own refusal, with the remedy "issue or widen a grant covering it, then resume".
+  - **What follows.** The decision queue keeps that park listed. An operator who signs the grant and resumes sees the task fail `runner_interrupted`, with no model turn. Nothing unsafe runs, but D-381's harm returns by a new route.
+  - **The cause.** The predicate does not know "interrupted" (a task the runner will only fail on its next resume), and the journal-derived facts read the state `running` as "can run".
+- **F2 (reproduced, lower). Ended tasks are told the wrong remedy once their TTL passes.**
+  - **The cause.** The predicate checks a stop and the TTL before the ended state. Every ended task eventually passes its TTL, and is then told "the task fails on its next resume", while resume refuses it as not parked. The remedy is still "none", but the text is untrue.
+  - **The differential test asserts it**, for ended tasks whose TTL has passed.
+- **Class:** D-381's (a screen showing a remedy that is not true of the task), by new mechanisms. The predicate's reasons and their order are not derived from what the runner actually does next with the task.
+- **Why STOP:** D-384 authorised review rounds 6 to 8 on PR #80, and said to STOP if round 8 ends DO NOT MERGE. PR #80 stays a draft. PR #79 waits for it.
+- **Proposed fix (not built), as a class:**
+  - **Derive the predicate's reasons from the runner's own transitions.** Every reason the runner fails a task with when it next touches it (a broken journal, a stop for good, its TTL, an interrupted run) is a `fails` reason, read from the journal by the same rule the runner rebuilds with. An ended state comes first, because what an ended task's screen must say is that it has ended, whatever else is also true.
+  - **A structural test** asserts that every reason the runner fails a task with on resume or rebuild appears in the predicate.
+  - **D-342's differential test** adds an interrupted task, and ended tasks past their TTL, each with the remedy true of it.
+
+## D-389 — Resume is split into plan() and execute(); every screen and the decision queue read plan() (operator ruling on D-388, 1)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Replace the predicate's list of reasons with the runner's own plan. Split resume into plan(state) -> a side-effect-free description of what resume would do now (fail, and why; refuse, and why; or run), and execute(plan). Every screen (runner and console) and the decision queue read plan() and show its answer first; nothing keeps its own list of reasons a task cannot run. Ended tasks, interrupted runs, stops for good, time limits, broken journals and any future reason are covered by construction."
+
+## D-390 — The decision queue shows a park whose task's plan is fail or ended as ended (operator ruling on D-388, 2)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "The decision queue: a park whose task's plan is "fail" or "ended" is no longer presented as needing a decision. It is shown as ended, with its reason, and offers no remedy. An ended task never shows "fails on its next resume"."
+
+## D-391 — Structural and differential tests of plan() (operator ruling on D-388, 3)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Tests: the structural test asserts that resume's execute() acts only on plan()'s output, and that no screen or queue code decides runnability on its own. Add interrupted runs, ended tasks past their time limit, and every plan outcome to D-342's differential test: for every generated state, what the screen says equals what resume then does."
+
+## D-392 — Review rounds 9 to 11 on PR #80 (operator ruling on D-388, 4)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 9 to 11 on PR #80 are authorised. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, merge the new main into PR #79, and continue as already authorised (#79's rounds 9 to 11, then Increment 5 onward). If round 11 on #80 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-393 — How D-389 to D-391 are built (autopilot rulings)
+- Date: 2026-12-06
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/plan.ts` (new), `override.ts`, `journal-read.ts`, `queue.ts`, `replay.ts`; `packages/runner/src/runner.ts`; `packages/mediated/src/console-service.ts`; tests named below
+- **The plan.** `planResume(facts)` (`plan.ts`) is THE plan of what resuming a task would do now, with no side effect. Its kinds:
+  - **`fail`**, with the reason: a broken journal, an interrupted run, a stop for good, the time limit;
+  - **`ended`**, with the reason: failed, verified, accepted, aborted, `complete_unverified`, and for a hook or gateway session also its end, stop, time limit or broken journal, since a session is never resumed;
+  - **`running`**, why: the task is running, so not parked on the park shown;
+  - **`refuse`**, why: another task runs, a park that is not overridable on its own, or a task that is not parked;
+  - **`run`**.
+
+  One order, for every reader: a broken journal; an ended task (what an ended task's screen must say is that it has ended, whatever else is true, D-388 F2); an interrupted run; a stop for good; the time limit; `complete_unverified`; running; another task running; not parked; a park that is not overridable on its own; run.
+  - `stoppedForGoodWhy`, `NEVER_RUNS_AGAIN_REMEDY` and `SESSION_NEVER_RUNS_AGAIN_REMEDY` moved here. The D-382 predicate (`neverRunsAgain`, `RunAgainFacts`, `ENDED_TASK_STATES`) is gone.
+- **Its facts.**
+  - **The runner** (`#plan`) reads them from the task it holds, adding what only it knows: whether it is running the task now. For a task it does not hold, it reads the journal (`resumeFactsOf`), and knows it is not running that task (one runner per journal, D-025).
+  - **The console and the queue** read the journal alone (`resumeFactsOf`), and cannot know whether a runner is running a task now (restrictive reading). For them a task the journal shows running is `running`: no remedy, never ended, never interrupted. Only the runner, which can know, plans an interrupted run to fail. So the queue never takes a live run for an interrupted one (D-311's "a resume removes nothing" stands).
+  - The own loop's state is read by `ownLoopState`, the rule a rebuild applies: the last state note, park or resume.
+- **Resume executes the plan.**
+  - `#resumeChecked` plans first, and acts on nothing else: `fail` runs `#executeFail`; `ended`, `running` and `refuse` are refused with the plan's own words (an ended task's refusal still says "only a parked task resumes"); `run` proceeds.
+  - `#executeFail`: a broken journal is recorded in the runner's own record (D-056); a task not held is rebuilt (which fails an interrupted run, D-066); any other is failed with the plan's reason.
+  - Only the grant-coverage check of an untrusted scope violation (§8.2 A2, D-109) is made after the plan: it depends on the grants added on this resume.
+  - **The start, the write gate, every turn, call, outcome and closure, and acceptance** act on the plan's plan to fail (`#planFails`). The gate reads what the runner already knows of the journal (its writer refuses a broken chain itself); screens and resume read it fresh.
+- **Every screen reads the plan.** `planHolder(plan)` makes a plan to fail, an ended task or a running one into a holder that says so first (D-382's "first" line in `overrideOffer`), with the plan's own remedy and no other choice. It is used by:
+  - the runner's screen (`runnerHolder`'s first line);
+  - the console's (`JournalRead.present`).
+- **The queue reads the plan (D-390).**
+  - Each record's entries are kept as read. `#settle` plans each item's task and acts on nothing else: a plan to fail, or an ended task, takes the item out of the queue, journalled with the plan's reason (`ended: {reason, why}`; `why` stays `ttl_expired` or `task_or_session_ended`), into `ended()`, which the console shows. It is shown as ended, with its reason, and no remedy.
+  - A park seen when its task's plan is already to fail or it has ended is skipped as `ended`.
+  - The queue's own end rule (`CLOSED_STATES`, `sessionEnd`) and its own time-limit rule are gone.
+- **D-390 supersedes D-318 and D-320 for a record that stops verifying.** Its task can only fail, so its item leaves at once, shown as ended (`journal_unverifiable`), instead of staying until its time limit. The two queue tests that asserted the old behaviour are restated to D-390, equally strict: the item leaves, journalled with the reason, and is shown as ended with no remedy. An intact record's item still leaves at its time limit.
+  - The `queue_record_unverified` note is no longer written; its placement entry is removed.
+  - The three removal assertions now also check the plan's reason.
+- **Tests:**
+  - A run cut short after a park, after a restart: the runner's screen says it was cut short (no grant remedy), and resume fails it `runner_interrupted`; the console says it is running and not parked on that park, with no remedy. Removing the plan's interrupted rule fails it.
+  - **D-342's differential test** now also generates interrupted runs, and ended tasks past their time limit or stopped for good, with fixed examples of an interrupted run on every §6.2 park. Its property, for every generated state whose screen says the task must fail or has ended:
+    - the screen says it first, by the plan's order, with the only remedy and no other choice;
+    - **what the screen says is what resume then does**: a plan to fail fails the task; an ended task is refused with the screen's own words.
+  - **The structural test** (D-391) asserts:
+    - one plan, read in one place, with no side effect;
+    - resume's execution acts only on its output and decides nothing itself;
+    - every run path acts on its plan to fail;
+    - the runner's screen, the console's and the queue each read the plan;
+    - no reader keeps a rule of its own (`CLOSED_STATES`, `ENDED_TASK_STATES`, `sessionEnd`), and the queue's settling is the plan's answer alone.
+- Reason: D-389, D-390, D-391 (operator rulings); D-025, D-056, D-066, D-109, D-311, D-318, D-320.
+
+## D-394 — The queue folds the plan's facts and journals every ended park whole (review round 9 of PR #80, autopilot rulings)
+- Date: 2026-12-06
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/plan.ts`, `queue.ts`; `packages/enforcement/test/queue.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Round 9's findings (DO NOT MERGE, new mechanisms within an already-seen class, CLAUDE.md §7 step 5):**
+  - **F1:** the queue's list of parks shown as ended (D-390) was kept in memory only. A restarted service listed none of them. A park first seen when its task's plan was already to fail, or it had ended, was skipped and never listed.
+  - **F2:** the queue kept every entry and payload of every record, and planned each item from all of them at every step. Its work and memory grew with the journal, against D-322.
+- **F2, the fold.** The plan's facts of a record (D-389) are now a running fold, `foldResumeEntry(fold, entry, payload)`. It keeps the first admission, the own-loop state by the rebuild's rule, the first stop for good, whether the session ended, and the last park. `resumeFactsOfFold(fold, …)` gives the facts. `resumeFactsOf(entries, …)`, which the console and the runner use, is the fold of its entries, so there is one reading of a record for the plan.
+  - The queue keeps the fold per record and no entries, so one more entry costs the same, and planning an item reads its fold alone.
+  - Most restrictive option: the fold's rule is the one rule; nothing reads entries for the plan another way.
+- **F1, ended parks journalled whole.** Every park shown as ended is journalled in the queue's own record with the whole ended item (`ended_item`: id, record, park, the park's reason, the plan's reason and words):
+  - an item that leaves (`queue_removed`, as before, plus `ended_item`);
+  - a park first seen already ended (`queue_skipped`, `why: "ended"`, plus `ended_item`), which is now listed as ended too.
+  - A restarted service rebuilds `ended()` from those notes, in the same order, before its first step.
+- **Tests:**
+  - A park first seen past its time limit is listed as ended with its reason. A restarted queue lists exactly the ended parks the first listed, before and after its first step.
+  - Under D-322: the queue's record state holds the fold and no list of entries or payloads; it folds each entry once and plans from the fold alone.
+  - The D-391 structural test now asserts that the queue reads the plan from its fold, and that `resumeFactsOf` is the fold.
+  - Existing removal assertions now also check the whole ended item. Nothing is weakened: each still checks the same fields, plus the new one.
+- Reason: D-322, D-389, D-390, D-391; CLAUDE.md §7 step 5.
+
+## D-395 — Every queue item is planned, whatever the queue holds of its record (review round 10 of PR #80, autopilot rulings)
+- Date: 2026-12-06
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/queue.ts`, `plan.ts`, `journal-read.ts`; `packages/journal/src/read.ts`; `packages/enforcement/test/queue.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Round 10's finding (DO NOT MERGE):**
+  - **What it found:** after a restart, an item whose task record was gone (its directory removed while the service was down) was never planned. D-393 had put a check on whether the queue held the record ahead of the plan. So the item outlived its time limit and was sent in a digest every day.
+  - **Why this is not a STOP:** it is the mechanism D-320 fixed (PR #77, round 4): a check on the record standing ahead of the item's own time limit. This is the first time it recurs in this PR. Under the operator's standing instruction, a repeated mechanism is fixed by closing its class structurally, with a test, and is not a STOP.
+- **The class, closed:**
+  - **Every item is planned.** The queue's settling plans every item it holds and skips none. No check on what the queue holds of a record stands ahead of the plan.
+  - **The item's own facts stand in.** Until the queue has read the record's own admission (the record is not read yet, or is gone), the plan reads the admission facts the item itself carries: its mode, its admission time and its time limit (`admittedFold`). So an item's time limit always applies, by the one plan.
+  - **The queue has one plan call.** Its only reading of whether a task can run is `#planFold`, the one `planResume` call in the queue.
+- **A gone record no longer verifies.** The queue reads only records that exist or held a park. So a record it reads that has no entries file is treated as broken, like one that shrank (`readAppended` now says `missing`). The task can then only fail (D-389), and its item is shown as ended at once (D-390), with reason `journal_unverifiable`. This is the most restrictive reading: the task cannot be resumed from a record that is not there.
+- **The ended list's rebuild** keeps a set of ids, so it is linear in the number of ended parks (round 10's note).
+- **Tests:**
+  - **Behaviour, after a real restart with the record's directory removed:** the item is shown as ended at once, with that reason, and is never presented over ten days; the other item leaves at its time limit.
+  - **Behaviour, an intact record after a restart past the time limit:** the item leaves on the first step.
+  - **Structure:** the queue's settling plans every item, and has no `continue`, no early `return` and no read of record state; the plan of an item without its record's admission is made from the item's own facts.
+  - **D-391's structural test:** the queue has exactly one `planResume` call.
+  - The behaviour test and the structure test both fail on round 10's head.
+- Reason: §6.4; D-320, D-322, D-389, D-390; the operator's standing instruction on repeated mechanisms.
+
+## D-396 — STOP: review round 11 of PR #80 ends DO NOT MERGE (D-392)
+- Date: 2026-12-06
+- Status: STOP (operator decision needed)
+- Applies to: PR #80, head a1438278169f2614c4b52b16bb0a0f6ae5542c25 (make verify GREEN: 1789 unit, 160 container)
+- **Round 11's findings, both new mechanisms and both regressions of D-395 (round 10's head b03fdd5 handled both):**
+  - **F1:** `packages/enforcement/src/journal-read.ts` (the feed) marks a record with no entries file as broken for good. D-395's reason was "every record read here exists or held a park". That is false: D-202 names a record in the journal's own record before its first entry, so a crash can leave a named record with no entries. The start-up check accepts it, and the layer lets the id be admitted afresh. Its later parks are then never enqueued and never listed as ended (§12).
+  - **F2:** `packages/enforcement/src/queue.ts` `#plan` replaces the whole fold with the item's own admission facts (`admittedFold`) when the fold has no admission. That drops the record's state, stop for good, session end and last park. A park whose task has failed or is stopped for good then stays as needing a decision until its TTL, while the console's plan says the task has ended (against D-389, D-390). It needs an admission payload blob removed after start (D-204 refuses a start without one).
+- **Reproduced** by the builder with the reviewer's probe on a143827: F1 gives `items() = []` and `ended() = []` for the new park; F2 gives the item still listed, while the console's plan is `ended`.
+- **Possible fixes (not built):**
+  - F1: a missing entries file counts as broken only for a record the queue holds an item of, or has read entries from.
+  - F2: keep the record's fold and fill in only its missing admission from the item's facts.
+- D-392: "If round 11 on #80 ends DO NOT MERGE: STOP with the finding in one plain paragraph." Rounds 1 to 11 are used; no further round is authorised.
+
+## D-397 — The queue keeps no model of task state (operator ruling on D-396, 1)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "The queue keeps no model of task state. Remove D-394's per-task summary and D-395's per-step checks of every item. The queue holds only its items (which park, which task, which reason) and the interruption count, and reads only new journal entries each step (D-322's incremental reading stays)."
+
+## D-398 — Everything the queue shows about a task comes from plan(), asked at the moment of showing (operator ruling on D-396, 2)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Everything the queue shows or sends about a task's state comes from the runner's plan() for that one task, asked at the moment of showing: the console's list, the digest, every notification. The notifier asks plan() before spending an interruption, and drops an item whose task has ended. If plan() cannot be read for a task, the item is shown as \"status unknown, check the console\", with no remedy, and is never sent as needing a decision."
+
+## D-399 — Structural and differential tests of the queue's use of plan() (operator ruling on D-396, 3)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Tests: the structural test asserts that no queue code decides a task's state except through plan(). The differential test covers round 11's two cases (a record with no entries, later admitted again; a missing stored admission), plus a crash at every point: what any screen or message says about a task always equals what plan() says at that moment."
+
+## D-400 — Review rounds 12 to 14 on PR #80 (operator ruling on D-396, 4)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 12 to 14 on PR #80 are authorised. On MERGE: read CI on the head yourself (all three jobs green; the verify job on a143827 is unread), merge through the gate, merge the new main into PR #79, and continue as already authorised (#79's rounds 9 to 11, then Increment 5 onward)."
+- Note: the `verify` job on a143827 (run 145927903193) ended `cancelled`, not failed: CI cancels a run superseded by a newer push on the branch (the STOP record, 547c648). The gate reads CI on whatever head is reviewed.
+
+## D-401 — Pre-authorised split of PR #80 if round 14 fails only on the queue's display (operator ruling on D-396, 5)
+- Date: 2026-12-06
+- Status: operator ruling
+- **Ruling (verbatim):** "Pre-authorised split: if round 14 ends DO NOT MERGE only on the queue's display (the enforcement holding, as since round 4), split PR #80. Merge the enforcement and the screens' use of plan() through the gate, with the queue unchanged from main. Move the queue's use of plan() to its own follow-up PR before Increment 5, with 5 review rounds. Any other finding in round 14: STOP with it in one plain paragraph."
+
+## D-402 — How D-397 to D-399 are built (autopilot rulings)
+- Date: 2026-12-06
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/queue.ts`, `journal-read.ts`, `plan.ts`, `override.ts`, `session-layer.ts`; `packages/mediated/src/console-service.ts`; `packages/enforcement/test/queue.test.ts`, `queue-plan.differential.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Removed (D-397):** D-394's per-task summary (the fold, the queue's per-record store) and its durable list of ended parks; D-395's per-step check of every item, its "a missing record is broken" rule and the item-facts plan. `plan.ts`, the feed and `readAppended` are back to round 9's form. The queue holds its items, what it has seen and sent (the interruption count), and its policy reviews. A step reads only new entries (D-322) and enqueues parks.
+- **One reading of a task's plan (D-398):** `planOfRecord(layer, record, now)` reads one task's record as the journal holds it at that moment and gives its plan (D-389). The console's park screen and every list and message of the queue read it. It is the runner's plan for a task it does not hold, except that a reader of the journal alone cannot know whether a runner runs the task now (`running_here` unknown, D-389).
+  - **The plan cannot be read** (→ "status unknown, check the console", no remedy, never sent as needing a decision) when: the journal does not name the record; one of its stored payloads cannot be read (round 11 F2); or it holds no admission (round 11 F1's record, named with no entries, until it is admitted again). Most restrictive reading: a plan read from a record missing any payload could be wrong, so it is not read.
+  - **A named record that does not verify** is read: its plan is to fail (§3.4.5, D-056), so it is shown as ended.
+- **What is shown (`shownStatus`), from the plan alone:**
+  - fail or ended → `ended`, with the plan's reason and words, no remedy;
+  - running → `running` (not parked on this park; nothing to decide);
+  - run or refuse → `needs_decision`, or `informational` for a hook or gateway park (D-306);
+  - unreadable → `unknown`.
+- **Where the plan is asked, at the moment of showing:**
+  - **The console's list** (`view(now)`): every item with its status. Showing changes nothing.
+  - **Before an interruption** (an individual message or an escalation): the plan is asked first. An ended task's item is dropped, journalled with the plan's reason, and spends nothing. Only `needs_decision` is sent: never `running` or `unknown`.
+  - **The digest:** every item's plan is asked; ended ones are dropped. The others are listed with their status. Irreversible items are counted, never listed (D-295); the count of those still waiting for a decision excludes running and unknown ones, which are counted apart.
+  - Every message journals each listed item's status as the plan gave it.
+- **Leaving the queue (supersedes D-311's and D-390's timing):** an item leaves when the console clears it, or when a showing asks its plan and finds the task ended (its TTL expired among them). Between the end and the next showing, the console shows it as ended, with its reason and no remedy. Most restrictive option within D-397's "no per-step checks of every item": no message is ever sent for it, and the console says the truth at every moment.
+- **Describing a park when it is enqueued:** an item is which park, which task and which reason, with the facts §12 orders and times it by: its call's side effect, its task's mode, its TTL, and its calls against its budget. These are read once, from the task's own record, when the park is first seen, and never again (each park is enqueued at most once). They decide nothing of the task's state.
+  - A record that cannot describe its park (it does not verify, or a payload cannot be read) gives an item described fail-closed: irreversible, a decision, no TTL (D-316). It is shown and sent only as its plan says.
+  - This one read per park costs the length of that task's record. A step's reading of the journal stays incremental (D-322).
+  - The read is `parkFacts` in the journal read interface (`journal-read.ts`). The queue never calls the layer's raw record reads itself: only the read interface may (D-299). This was found by `make verify` on 9e73495 (`surface.test.ts`, "is constructed only by the console's service") and fixed before review.
+- **Tests (D-399):**
+  - **Structural:** the queue has no per-record store, fold, summary or settle step; its fields are listed exactly. It calls `planOfRecord` once, in `#status`, and reads no state note, stop, resume or end. Its one other read of a record describes a park at enqueue and decides nothing. The console's list, the individual messages and escalations, and the digest each ask `#status`, drop an ended task's item and send only `needs_decision` individually. Each of its three sends carries the plan's status.
+  - **Differential:** journals driven through admissions, parks, resumes, failures, stops for good and TTLs passing. They include round 11's two cases: a record named with no entries, later admitted again; and a stored admission that cannot be read. Each of three scenarios runs with a crash at every point, plus 60 generated journals with crashes anywhere. After every event, what the console's list says of each item equals what the plan says at that moment. After every step, every message says of each item what the plan says then: never an ended task's item, and an individual message or escalation only for `needs_decision`. Every item dropped was dropped because the plan said its task had ended, with that reason.
+  - Two mutations were checked: a queue that plans at the enqueue time, and one that sends status-unknown items individually. Each fails the differential test.
+  - **Restated queue tests:** four tests that asserted removal at a step's own check are restated to D-398, equally strict. The console shows the item ended at once, with the reason and no remedy; the next showing drops it, journalled; nothing is sent for it.
+- Reason: D-397, D-398, D-399 (operator rulings); D-056, D-295, D-306, D-311, D-316, D-319, D-322, D-389.
+
+## D-403 — Round 12's three queue-display findings, each class closed structurally (review round 12 of PR #80, autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/queue.ts`, `plan.ts`, `journal-read.ts`; `packages/mediated/src/console-cli.ts`; `packages/enforcement/test/queue.test.ts`, `queue-plan.differential.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Round 12 (0231640): DO NOT MERGE, three findings, all in the queue's display; the enforcement holds.** F2 and F3 repeat mechanisms already fixed (D-320, D-322). Under the operator's standing instruction, a repeated mechanism is fixed by closing its class structurally, with a test, and is not a STOP. Rounds 13 and 14 remain (D-400).
+- **F1: the operator's console screen said "decision pending" for an ended task.** The `juno console` queue screen printed its own fixed words and ignored the plan's status.
+  - **Class closed:** one function, `statusWords(status)`, turns a status into words. The console screen prints only its words for each item's status. An answer with no status is said as status unknown.
+  - The structural test asserts the console code holds no other words for an item's state. The differential test renders the operator's screen after every event and checks each item's line against the oracle. An ended, running or unknown item's line never says "decision pending" or "its remedy is a grant".
+- **F2: an item whose plan could not be read outlived its TTL and caused a digest every day.** This is D-320's class, and it came back through D-398's "status unknown". **Ruling, restrictive, reconciling D-398 with D-319 and D-320:**
+  - **Every item has a TTL.** A park whose record cannot give its TTL (the record does not verify, or holds a payload that cannot be read) is not enqueued: it is journalled `queue_skipped`, `why: "unreadable"`. D-402's fail-closed item with no TTL is withdrawn.
+  - **No item outlives its own TTL, whatever its plan says or cannot say.** Every showing (a message weighed, the digest) removes an item past its own TTL. It is journalled `queue_removed`, `why: "ttl_expired"`, with the plan's answer recorded as given. Nothing more is said of the task.
+  - So a status-unknown item is shown "status unknown, check the console" and never sent as a decision (D-398), and it leaves at its TTL (D-320).
+  - Round 10's deleted test (a record gone after a restart) returns, adapted: such items show status unknown, are never sent as a decision, and leave at their own TTL. After that, no message is sent.
+- **F3: the plan was asked every step for items it would not send, so a step's work grew with the journal.** This is D-322's class.
+  - **Budget first:** no interruption can be spent, so none is weighed; the plan is not asked.
+  - **Nothing to send, not asked again:** an item the plan showed running, or of unknown status, is not asked again for a message until its task's record grows or the item's TTL passes.
+  - This reminder is never read to say anything of a task: the console's list and the digest always ask the plan. It is forgotten when the record grows or the item leaves.
+  - The queue counts the records its plan read in a step (`planStats`). A test on a 3,000-entry record shows fifty quiet steps read no record, one step after the record grows reads one, and steps with the budget spent read none.
+- **The differential test's oracle is now independent of the code** (round 12, check 1): it is a model of each task kept from the events themselves, stating D-389's order (a hook session: a stop for good, its end, its TTL; an own-loop task: an ended state, a stop for good, its TTL, running, parked). The old expectation was a copy of `planOfRecord`.
+  - A fourth scenario covers round 12's F2. Every step also checks that every item it removed was removed for an ended plan with that reason, or at its own TTL with the plan's answer.
+- **Five tests deleted in 9e73495, recorded here** (round 12, check 2): the rounds 9 and 10 tests of D-394 and D-395, which D-397 removed:
+  - the restart of the durable ended list;
+  - the fold's structure;
+  - round 10's record-gone test, now restored, adapted (above);
+  - its intact-record twin, kept as "shows a broken record's item ended at once, and an intact one at its TTL";
+  - round 10's settling structure, superseded by D-399's structural test.
+- **Mutations checked**, each failing the new tests:
+  - a console that prints "decision pending" for every item;
+  - a queue that never applies an item's own TTL;
+  - a queue that asks the plan every step;
+  - a status mapping that shows a running task as a decision.
+- Reason: §6.4; D-319, D-320, D-322, D-389, D-390, D-397, D-398, D-399.
+
+## D-404 — The queue asks a plan again only on an entry the plan reads (review round 13 of PR #80, autopilot ruling)
+- Date: 2026-12-07
+- Status: autopilot ruling (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/plan.ts`, `queue.ts`; `packages/enforcement/test/queue.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Round 13 (6b73ce6): DO NOT MERGE, one finding, in the queue's display only; the enforcement holds.**
+  - **What it found:** round 12's F3 was narrowed, not closed. D-403 asked an item's plan again whenever its task's record grew. A running task's record grows almost every step, so the queue still read the whole record every step for an item it would never send, against D-322.
+  - It is the same mechanism (D-403's fix incomplete). Under the operator's standing instruction it is fixed by closing its class structurally, with a test, and is not a STOP. Round 14 is the last authorised (D-400; D-401 applies to it).
+- **The class, closed at its source:**
+  - **`planReadsEntry(entry, payload)`** (`plan.ts`) names the entries the plan reads at all: a park, a resume, and the notes of an admission, a state or a stop. A note whose payload cannot be read is counted among them, since what it says cannot be told.
+  - **The plan reads only those entries.** `resumeFactsOf` keeps them alone before reading anything, so no other entry can change what the plan says.
+  - **Only such an entry**, or the item's TTL passing, makes the queue ask an item's plan again for a message. A running task's ordinary entries (turns, context, calls) cost the queue nothing.
+  - **What still triggers a read:** a step reads a task's record only when an entry the plan reads was appended to it since the last step, at most once per such task. Such entries (admissions, parks, resumes, state changes, stops) are few in a task's life, and the ruling D-398 requires the plan to be read when it may have changed.
+  - **Left out:** changes made outside JUNO (a payload restored by hand, a record edited behind it) are not entries. The digest asks every item's plan each day, so they show by then.
+- **Tests:**
+  - A running task appends ordinary entries every step while its irreversible item is weighed every step. Its per-step plan reads are 0, the same on a record of 30 entries and one of 3,000. One state note to failed then gives exactly one read, and the item is dropped.
+  - Round 12's quiet-steps test is restated to D-404. An ordinary entry now triggers no read; an entry the plan reads triggers exactly one. This is stricter than before.
+  - **Structure:** the plan filters by `planReadsEntry` before reading anything, and the queue forgets what it asked only on such an entry.
+  - **Mutation:** a queue that asks again on any entry fails both tests.
+- Reason: D-322, D-389, D-398, D-403; the operator's standing instruction on repeated mechanisms.
+
+## D-405 — Main (PR #80) merged into PR #79: the stop-for-good enforcement and the resume plan inside the live-equals-replay runner (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`; `test/evidence/override-refusals.test.ts`, `packages/runner/test/override-differential.property.test.ts`; `STATE.md`, `DECISIONS.md`
+- **How:** main merged into PR #79's branch by a merge commit, not a rebase (D-372). Each conflict is resolved by one rule. Main decides what a stop for good, a time limit, a broken journal and the resume plan allow (D-372 to D-404). PR #79 decides how the task changes: only by the replay of a journal entry (D-364, D-367 to D-370).
+- **The runner:**
+  - **The turn loop** checks whether the task can run (`#requireCanRun`) first in every turn, then applies due steers, then checks again right before the provider is asked and before each call. A steer's abandonment of a step's remaining calls comes after that check.
+  - **Turns counted once.** Main charged a turn before the provider was asked; PR #79 counts it by the replay of the turn entry written once the provider answers (D-364). The replay is kept, and main's direct charge is dropped, so a turn is never counted twice. The property D-377 proves holds: the check comes before any count, and a turn never taken is never counted.
+  - **`#setState`** keeps main's gate: a task stopped for good reaches no state but failed, with the stop's reason and `instead_of`, and it answers the reason it recorded. It only writes the state note; the replay changes the state and the clock. A steer's abort now reads that answer: a task stopped for good is recorded failed and the steer is not applied.
+  - **`#park`** keeps main's gate (a task whose plan is to fail is failed, not parked) and PR #79's spend record; the replay stops the clock.
+  - **Start and resume** keep main's form: a plan, executed, with a stop found mid-step made the task's failure. A task is held through PR #79's `#held`.
+  - **The Override screen** reads main's plan first (`planHolder`), then PR #79's facts, including its pending steer.
+- **Two choices the merge made:**
+  - **A held task is the runner's own.** For a task held in this runner's memory, the plan's `running_here` is true whenever its state is running, including between its resume entry and its run loop. PR #79's rebuild fails any task whose journal shows it running (D-066), so only a task this runner does not hold can have been cut short. Without this, a re-park on resume (grant expired or revoked, routing lost) read as a run cut short.
+  - **Nothing that only reads or shows fails a task.** PR #79's `#held` rebuilt any task on first touch, and rebuilding a run cut short fails it. A screen, a read (`task`, `spent`) or an Override attempt would then have failed the task, though D-389's screen says resume will. Now `#held` does not rebuild a task whose plan (read side-effect free from its journal) is to fail. The plan says so first wherever it is shown, and only resume executes it. Every other task is rebuilt on first touch, as D-367 says. Most restrictive option: no read has a side effect.
+- **Tests restated, none weakened** (all in `test/evidence/override-refusals.test.ts`):
+  - **The turn check** now asserts it comes right before the provider is asked; that a turn is counted in exactly one place, the replay of its turn entry; and that `#reduce` counts it. It previously asserted main's charge lines.
+  - **The state set in three places** becomes the task changed in exactly one place, `#reduce`, as PR #79's live-equals-replay test also proves.
+  - **No reader uses `sessionEnd`** keeps the exception D-369 requires: exactly one use in the runner, in `#reduce`, recording the session's stop, which the plan then reads. No other reader uses it.
+  - **`.session.stopped` read once** excludes exactly D-365's `snapshotOf`, which copies the session's facts for comparison and decides nothing, and asserts that.
+  - **The state-change form list** adds the steer abort's `const aborted = this.#setState(`.
+  - The differential test keeps both PRs' fields and examples. The named-refusals test keeps main's stop for good and PR #79's removal of the restarted case (D-367).
+- **STATE.md:** main's progress log of increment "2-stop-fix" is under "Previous increment", with PR #80's merge record; PR #79's log stays under "Current increment".
+- Reason: D-364, D-367, D-372, D-377, D-380, D-389; CLAUDE.md §4, §7.

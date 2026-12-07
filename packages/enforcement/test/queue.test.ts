@@ -220,53 +220,67 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(sent).toEqual([]);
   });
 
-  // proves §6.4, D-311: an item leaves the queue when its TTL expires, journalled; a task that ends takes its item out
-  it("removes an item at its TTL and when its task ends, and for nothing else", () => {
+  // proves §6.4, D-311, D-398 (operator ruling, superseding D-390's removal at a step for its own check): the queue keeps no
+  // model of a task's state; at every showing it asks the task's plan. An item whose TTL has expired is dropped when a
+  // showing asks (here an escalation was due), journalled with the plan's reason, spending no interruption; an item whose
+  // task ends is shown ended on the console at once, with the reason and no remedy, and is dropped at the next showing
+  // (the day's digest), which then sends nothing for it. Nothing else takes an item out.
+  it("drops an item at a showing once its TTL passes or its task ends, and shows it ended meanwhile", () => {
     const a = park(admit("task-a", "own_loop", 3 * HOUR), "fs.file.write");
     const b = park(admit("task-b", "own_loop"), "fs.file.write");
     const q = queue();
     q.tick(now);
     expect(q.items().map((i) => i.id)).toEqual([a, b]);
+    expect(q.view(now).map((i) => [i.id, i.status.kind])).toEqual([[a, "needs_decision"], [b, "needs_decision"]]);
     now += 3 * HOUR;
     q.tick(now);
     expect(q.items().map((i) => i.id)).toEqual([b]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired" });
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } });
+    expect(sent).toEqual([]);
     end("task-b");
-    q.tick(now);
+    const shown = q.view(now);
+    expect(shown.map((i) => [i.id, i.status])).toEqual([[b, { kind: "ended", reason: "failed", why: expect.stringContaining("the task has ended (failed)") }]]);
+    expect(JSON.stringify(shown)).not.toMatch(/remedy|fails on its next resume/);
+    run(q, DAY);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "task_or_session_ended" });
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "task_or_session_ended", ended: { reason: "failed", why: expect.stringContaining("the task has ended (failed)") } });
+    expect(sent).toEqual([]);
   });
 
-  // proves §6.4: a task parked past its TTL is failed by the shared layer (its TTL has expired, so no call of it may
-  // start), and the queue removes its item at the TTL, journalled
-  it("fails a task parked past its TTL and removes its item", () => {
+  // proves §6.4, D-398: a hook session parked past its TTL is failed by the shared layer (no call of it may start); the
+  // console shows its item ended at once, and the next showing (the digest) drops it, journalled, sending nothing for it
+  it("fails a task parked past its TTL and drops its item at the next showing", () => {
     const ttl = 2 * HOUR;
     const session = layer.admit("session-ttl", { rejection_limit: 3, ttl, budget: { tokens: 0, currency: 0, wall_clock_ms: ttl, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" }, { dataClass: { sensitivity: "internal", integrity: "operator" }, actor: "juno.test", now: () => now, payload: { mode: "hook", admitted_at: new Date(now).toISOString(), task: { ttl, budget: { turns: 10 } } } });
     const parked = session.park("awaiting_grant", true, CLS, "juno.test", { capability: "cc.read" });
+    const id = `session-ttl#${String(parked.seq)}`;
     const q = queue();
     q.tick(now);
-    expect(q.items().map((i) => i.id)).toEqual([`session-ttl#${String(parked.seq)}`]);
+    expect(q.view(now).map((i) => [i.id, i.status.kind])).toEqual([[id, "informational"]]);
     now += ttl;
     expect(session.expired()).toBe(true);
     q.tick(now);
+    expect(q.view(now).map((i) => [i.id, i.status])).toEqual([[id, { kind: "ended", reason: "ttl_expired", why: expect.stringContaining("TTL has expired") }]]);
+    run(q, DAY);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: `session-ttl#${String(parked.seq)}`, why: "ttl_expired" });
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: id, why: "ttl_expired", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } });
+    expect(sent).toEqual([]);
   });
 
-  // proves D-311, D-318: a record that stops verifying decides nothing: its item stays, said once in the queue's record,
-  // and is never taken for an ended task
-  it("keeps an item whose record stops verifying, and says so once", () => {
+  // proves D-390, D-398: a task whose record stops verifying can only fail (D-389's plan): the console shows its item
+  // ended at once, with the reason and no remedy, and the next showing drops it, journalled, never sending it
+  it("shows as ended an item whose record stops verifying, and drops it at the next showing", () => {
     const a = park(admit("task-a", "own_loop"), "fs.file.write");
     const q = queue();
     q.tick(now);
     expect(q.items().map((i) => i.id)).toEqual([a]);
     appendFileSync(join(layer.root, "tasks", createHash("sha256").update("task-a", "utf8").digest("hex"), "entries.jsonl"), "not a journal entry\n");
     q.tick(now + MIN);
-    q.tick(now + 2 * MIN);
-    expect(q.items().map((i) => i.id)).toEqual([a]);
-    const notes = queueNotes(q);
-    expect(notes.filter((n) => n["type"] === "queue_record_unverified")).toEqual([{ type: "queue_record_unverified", item: a }]);
-    expect(notes.filter((n) => n["type"] === "queue_removed")).toEqual([]);
+    expect(q.view(now + MIN).map((i) => [i.id, i.status])).toEqual([[a, { kind: "ended", reason: "journal_unverifiable", why: expect.stringContaining("does not verify") }]]);
+    run(q, DAY);
+    expect(q.items()).toEqual([]);
+    expect(queueNotes(q).filter((n) => n["type"] === "queue_removed")).toEqual([{ type: "queue_removed", item: a, why: "task_or_session_ended", ended: { reason: "journal_unverifiable", why: expect.stringContaining("does not verify") } }]);
+    expect(sent).toEqual([]);
   });
 
   // proves §6.4, D-319: a park of a record never admitted, or admitted with no TTL, is seen and not enqueued, so no item
@@ -284,6 +298,21 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(skipped).toEqual(expect.arrayContaining([{ type: "queue_skipped", item: refused, why: "never_admitted" }, { type: "queue_skipped", item: nottl, why: "no_ttl" }]));
   });
 
+  // proves §6.4, D-319, D-403: a park whose record cannot give its TTL (a stored payload of it cannot be read) is seen,
+  // said, and not enqueued, so every item has a TTL and leaves by it at the latest
+  it("enqueues no park whose record cannot give its TTL", () => {
+    admit("task-a", "own_loop");
+    const ref = readTrajectory(layer.root, "task-a")[0]?.payload_ref ?? "";
+    const hex = ref.slice("sha256:".length);
+    rmSync(join(layer.root, "blobs", "sha256", hex.slice(0, 2), hex.slice(2)));
+    const a = park("task-a", "x.send");
+    const q = queue();
+    run(q, 2 * DAY, HOUR);
+    expect(q.items()).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(queueNotes(q)).toContainEqual({ type: "queue_skipped", item: a, why: "unreadable" });
+  });
+
   // proves D-319: a park that identifies its call by call_seq takes that call's effect, and one that identifies none is
   // irreversible (JUNO cannot tell its effect)
   it("takes a park's effect only from its own call", () => {
@@ -294,17 +323,22 @@ describe("§12, D-311: what enqueues and when an item leaves", () => {
     expect(q.items().find((i) => i.id === unnamed)).toMatchObject({ irreversible: true });
   });
 
-  // proves §6.4, D-320: an item whose record stops verifying still leaves at its TTL, journalled
-  it("removes a broken record's item at its TTL", () => {
+  // proves §6.4, D-320, D-398: at every showing, an item whose record stops verifying is shown ended (it can only fail),
+  // never waiting for its TTL; an item whose record is intact is shown as needing a decision until its TTL, then ended;
+  // the next showing drops both, journalled
+  it("shows a broken record's item ended at once, and an intact one at its TTL", () => {
     const a = park(admit("task-a", "own_loop", 3 * HOUR), "fs.file.write");
+    const b = park(admit("task-b", "own_loop", 3 * HOUR), "fs.file.write");
     const q = queue();
     q.tick(now);
     appendFileSync(join(layer.root, "tasks", createHash("sha256").update("task-a", "utf8").digest("hex"), "entries.jsonl"), "not a journal entry\n");
     q.tick(now + HOUR);
-    expect(q.items().map((i) => i.id)).toEqual([a]);
-    q.tick(now + 3 * HOUR);
+    expect(q.view(now + HOUR).map((i) => [i.id, i.status.kind])).toEqual([[a, "ended"], [b, "needs_decision"]]);
+    expect(q.view(now + 3 * HOUR).map((i) => [i.id, i.status.kind === "ended" ? i.status.reason : i.status.kind])).toEqual([[a, "journal_unverifiable"], [b, "ttl_expired"]]);
+    now += 3 * HOUR;
+    run(q, DAY);
     expect(q.items()).toEqual([]);
-    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: a, why: "ttl_expired" });
+    expect(queueNotes(q)).toContainEqual({ type: "queue_removed", item: b, why: "ttl_expired", ended: { reason: "ttl_expired", why: expect.stringContaining("TTL has expired") } });
   });
 
   // proves D-311: a resume does not take an item out; only a decision at the console, an end or the TTL does
@@ -507,6 +541,85 @@ describe("D-322: a step reads only what was appended since the last one", () => 
         rmSync(j.dir, { recursive: true, force: true });
       }
     }
+  });
+
+  // proves D-322, D-403 (round 12 of PR #80, F3: the class D-322 closed): a step asks a task's plan (a read of its whole
+  // record) only when something could have changed what it would send: never again for an item it found running or of
+  // unknown status until that task's record grows or the item's TTL passes, and never when no interruption can be spent;
+  // so on a record of 3,000 entries, fifty quiet steps read no record at all
+  it("reads no task record in quiet steps, however long the record, and none when the budget is spent", async () => {
+    const j = await journalOf(1, 3000);
+    try {
+      const own = (id: string): void => void j.layer.append(id, "note", { sensitivity: "internal", integrity: "operator" }, { type: "admission", outcome: "admitted", admitted_at: new Date(now).toISOString(), task: { ttl: 7 * DAY, budget: { turns: 100 } } }, NOTE);
+      // A running task's irreversible park (it was resumed), on the long record: never sent, so asked once.
+      j.layer.append("task-0", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
+      j.layer.append("task-0", "resume", CLS, { changed: [] }, NOTE);
+      const q = new DecisionQueue(j.layer, { notifier: { send: () => undefined }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, budget: 2 });
+      q.tick(now);
+      expect(q.view(now).map((item) => item.status.kind)).toEqual(["running"]);
+      for (let step = 1; step <= 50; step += 1) {
+        q.tick(now + step * MIN);
+        expect(q.planStats.plans, `quiet step ${String(step)}`).toBe(0);
+      }
+      // The record grows by an entry the plan does not read: nothing is asked (D-404).
+      j.layer.append("task-0", "note", CLS, { type: "context", n: -1 }, NOTE);
+      q.tick(now + 51 * MIN);
+      expect(q.planStats.plans).toBe(0);
+      // By an entry the plan reads (a state note; the task still runs): asked afresh, once.
+      j.layer.append("task-0", "note", CLS, { type: "state", from: "running", to: "running", reason: "checkpoint" }, NOTE);
+      q.tick(now + 51.5 * MIN);
+      expect(q.planStats.plans).toBe(1);
+      expect(q.view(now + 51.5 * MIN).map((item) => item.status.kind)).toEqual(["running"]);
+      // The budget is spent (one normal message a day with a budget of 2): further decisions are not weighed at all.
+      own("task-a");
+      j.layer.append("task-a", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
+      own("task-b");
+      j.layer.append("task-b", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
+      q.tick(now + 52 * MIN);
+      expect(q.sent().filter((p) => p.kind === "individual")).toHaveLength(1);
+      for (let step = 53; step <= 80; step += 1) {
+        q.tick(now + step * MIN);
+        expect(q.planStats.plans, `spent budget, step ${String(step)}`).toBe(0);
+      }
+    } finally {
+      j.layer.releaseLock();
+      rmSync(j.dir, { recursive: true, force: true });
+    }
+  });
+
+  // proves D-322, D-404 (round 13 of PR #80: round 12's F3 closed): a running task's record grows every step, and the
+  // queue weighs its irreversible item every step; yet it asks the task's plan only when an entry the plan reads is
+  // appended, so its per-step plan work is the same, none, on a record of 30 entries and on one of 3,000; an entry the
+  // plan reads (the task fails) is asked once, and the item is dropped
+  it("asks no plan for a running task's ordinary entries, the same on a record 100 times longer", async () => {
+    const work = async (entries: number): Promise<number[]> => {
+      const j = await journalOf(1, entries);
+      try {
+        j.layer.append("task-0", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
+        j.layer.append("task-0", "resume", CLS, { changed: [] }, NOTE);
+        const q = new DecisionQueue(j.layer, { notifier: { send: () => undefined }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0 });
+        q.tick(now);
+        expect(q.view(now).map((item) => item.status.kind)).toEqual(["running"]);
+        const plans: number[] = [];
+        for (let step = 1; step <= 30; step += 1) {
+          j.layer.append("task-0", "note", CLS, { type: "context", n: step }, NOTE);
+          j.layer.append("task-0", "note", CLS, { type: "turn", n: step }, NOTE);
+          q.tick(now + step * MIN);
+          plans.push(q.planStats.plans);
+        }
+        j.layer.append("task-0", "note", CLS, { type: "state", to: "failed", reason: "failed in the test" }, NOTE);
+        q.tick(now + 31 * MIN);
+        plans.push(q.planStats.plans);
+        expect(q.items()).toEqual([]);
+        return plans;
+      } finally {
+        j.layer.releaseLock();
+        rmSync(j.dir, { recursive: true, force: true });
+      }
+    };
+    const expected = [...Array.from({ length: 30 }, () => 0), 1];
+    expect(await work(30)).toEqual(expected);
+    expect(await work(3000)).toEqual(expected);
   });
 
   // proves D-322: a restarted queue reads the verified journal once, then only what is new

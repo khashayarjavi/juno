@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type DataClass, PARK_REASONS, type ParkReason, type SideEffect, type Surface } from "../../contracts/src/index.js";
-import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, queueRecord } from "./journal-read.js";
-import { sessionEnd } from "./replay.js";
+import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, parkFacts, planOfRecord, queueRecord } from "./journal-read.js";
+import { type ShownStatus, planReadsEntry, shownStatus } from "./plan.js";
 import { SessionLayer } from "./session-layer.js";
 
 /**
@@ -20,8 +20,13 @@ import { SessionLayer } from "./session-layer.js";
  * - **The digest:** at the configured time of day (default 18:00), at most once in any rolling 24 hours, never when the
  *   queue is empty (D-302). A piece holds at most `maxBatch` (default 10) items, never an irreversible one (only their
  *   count), and says how many still wait; a further piece is sent only if the budget has room (D-295).
- * - **Leaving the queue (D-311):** only when it is decided at the console (`clear`, D-316), when its task or session ends,
- *   or when its TTL expires. Being presented removes nothing.
+ * - **Leaving the queue (D-311, D-398):** only when it is decided at the console (`clear`, D-316), or when, asked at a
+ *   showing, its task's plan (D-389) says the task must fail or has ended (its TTL expired among them). Being presented
+ *   removes nothing.
+ * - **No model of task state (D-397, D-398):** the queue holds its items and the messages it sent, and nothing of a task's
+ *   state. Everything it shows or sends of a task comes from the task's plan, read from its record at the moment of
+ *   showing (`planOfRecord`): the console's list, the digest and every message. An item whose plan cannot be read is
+ *   shown "status unknown, check the console", with no remedy, and is never sent as needing a decision.
  * - **Authority (§12):** `queue.clear` is the principal's: only an open console surface, which proved the runner's own uid
  *   on the console socket (D-277, D-300), may clear; anything else is refused and journalled.
  *
@@ -74,10 +79,16 @@ export type Presentation = {
   /** `reserved` is the digest's own slot (D-280); every other message is `normal`. */
   readonly slot: "reserved" | "normal";
   readonly at: number;
-  /** The items it lists by id, with their §6.2 reason (public words only, D-288). */
-  readonly items: readonly { readonly id: string; readonly reason: ParkReason | null; readonly informational: boolean }[];
+  /**
+   * The items it lists by id, with their §6.2 reason (public words only, D-288) and their task's status as its plan said
+   * it at the moment the message was made (D-398).
+   */
+  readonly items: readonly { readonly id: string; readonly reason: ParkReason | null; readonly informational: boolean; readonly status: ShownStatus }[];
   /** A digest piece: how many irreversible items wait (counted, never listed) and how many items it does not list. */
   readonly irreversible_count?: number;
+  /** D-398: irreversible items a digest neither lists nor counts as waiting for a decision: running, or status unknown. */
+  readonly irreversible_running_count?: number;
+  readonly irreversible_unknown_count?: number;
   readonly waiting?: number;
   /** A policy review's check (§8.4): a park reason, public words only (D-288). */
   readonly review?: string;
@@ -91,22 +102,8 @@ export type Presentation = {
  */
 export type Notifier = { readonly send: (presentation: Presentation) => void | Promise<void> };
 
-/** What the queue knows of one task or session record, kept from its entries as they are read (D-322). */
-type RecordState = {
-  admitted: boolean;
-  mode: "hook" | "gateway" | "own_loop" | null;
-  ttl_ms: number | null;
-  ttl_end: number | null;
-  ended: boolean;
-  verifies: boolean;
-  calls: Map<number, string>;
-  calls_counted: number;
-  call_budget: number | null;
-};
-
 /** Entries a step reads before it lets anything else run (D-323). */
 const SLICE_ENTRIES = 50;
-const CLOSED_STATES: ReadonlySet<string> = new Set(["verified", "failed", "aborted", "accepted"]);
 
 export class QueueError extends Error {
   constructor(message: string) {
@@ -138,14 +135,20 @@ export class DecisionQueue {
   /** Every park the queue has seen, enqueued or not, so none is enqueued twice. */
   readonly #seen = new Set<string>();
   readonly #presented = new Set<string>();
+  /**
+   * D-403 (D-322's class): items whose task's plan was asked for a message and gave nothing to send (running, or status
+   * unknown), by record, with when. The plan is not asked again for such a message until the task's record grows or the
+   * item's TTL passes, so a step's work does not grow with the journal. Never read to say anything of a task: every
+   * showing asks the plan (D-398).
+   */
+  readonly #asked = new Map<string, Map<string, number>>();
+  /** Records the plan read in the last step (D-322, D-403). */
+  #planReads = 0;
   readonly #escalated = new Set<string>();
   /** When this queue began watching: its own record's first entry, else its first step (D-320). */
   #origin: number | null = null;
-  /** Items whose record did not verify, already said in the queue's record (D-318). */
-  readonly #unverified = new Set<string>();
   /** The journal as this queue has read it so far (D-322). */
   readonly #feed: QueueFeed;
-  readonly #records = new Map<string, RecordState>();
   /** Every Override read from the journal (§8.4). */
   readonly #overrides: { readonly check: string; readonly at: number; readonly task: string; readonly justification: string }[] = [];
   /** Policy reviews generated, by check; addressed ones and those already presented (§8.4, D-327). */
@@ -175,14 +178,27 @@ export class DecisionQueue {
     return this.#feed.stats;
   }
 
+  /** The plan's work in the last step: the task records it read (D-322, D-403). */
+  get planStats(): { readonly plans: number } {
+    return { plans: this.#planReads };
+  }
+
   /** The queue's own record id. */
   get record(): string {
     return this.#record;
   }
 
-  /** The items waiting now, in §12's order. */
+  /** The items waiting now, in §12's order: what the queue holds, saying nothing of their tasks (D-397). */
   items(): QueueItem[] {
     return [...this.#items.values()].sort(order);
+  }
+
+  /**
+   * D-398: the console's list: every item, in §12's order, with its task's status as its plan says it now. Showing it
+   * changes nothing: an ended task's item is shown as ended, with its reason and no remedy.
+   */
+  view(now: number): readonly (QueueItem & { readonly status: ShownStatus })[] {
+    return this.items().map((item) => ({ ...item, status: this.#status(item, now) }));
   }
 
   /** Every presentation sent, oldest first (a service's own record of what reached the operator). */
@@ -192,13 +208,13 @@ export class DecisionQueue {
 
   /**
    * One step of the queue at `now`, all at once (tests, and anything that must finish before it returns): the entries
-   * appended since the last step are read and judged; items whose task or session ended, or whose TTL expired, leave;
-   * then what may be presented is presented, within the budget. A service runs `step` instead (D-323).
+   * appended since the last step are read (parks enqueue); then what may be presented is presented, within the budget,
+   * each item's task's plan asked as it is shown (D-398). A service runs `step` instead (D-323).
    */
   tick(now: number): void {
     this.#origin ??= now;
+    this.#planReads = 0;
     for (let more = true; more; ) more = this.#ingest();
-    this.#settle(now);
     for (const presentation of this.#due(now)) {
       const sending = this.#deliver(presentation);
       // A notifier that answers later is not waited for here; its failure is the journal's (D-323).
@@ -212,12 +228,12 @@ export class DecisionQueue {
    */
   async step(now: () => number): Promise<void> {
     this.#origin ??= now();
+    this.#planReads = 0;
     for (let more = true; more; ) {
       more = this.#ingest();
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
     const at = now();
-    this.#settle(at);
     for (const presentation of this.#due(at)) {
       await this.#deliver(presentation);
       await new Promise<void>((resolve) => setImmediate(resolve));
@@ -273,49 +289,22 @@ export class DecisionQueue {
     };
   }
 
-  /** Reads one slice of the journal's new entries and judges them; answers whether more is waiting (D-322). */
+  /** Reads one slice of the journal's new entries; answers whether more is waiting (D-322). */
   #ingest(): boolean {
-    const read = this.#feed.read(SLICE_ENTRIES, new Set([...this.#items.values()].map((item) => item.record)));
-    for (const record of read.broken) this.#state(record).verifies = false;
+    const read = this.#feed.read(SLICE_ENTRIES, []);
     for (const entry of read.entries) this.#apply(entry);
     return read.more;
   }
 
-  #state(record: string): RecordState {
-    let state = this.#records.get(record);
-    if (state === undefined) {
-      state = { admitted: false, mode: null, ttl_ms: null, ttl_end: null, ended: false, verifies: true, calls: new Map(), calls_counted: 0, call_budget: null };
-      this.#records.set(record, state);
-    }
-    return state;
-  }
-
-  /** One new entry of a record, judged with what the queue knows of the record so far (D-322). */
+  /**
+   * One new entry of a record (D-322). D-397: the queue keeps nothing of it but what it enqueues: a park becomes an item,
+   * an Override is counted for §8.4. Nothing of the task's state is kept.
+   */
   #apply({ record, entry, payload }: FeedEntry): void {
-    const state = this.#state(record);
-    const type = entry.kind === "note" ? field(payload, "type") : undefined;
-    if (type === "admission" && field(payload, "outcome") === "admitted" && !state.admitted) {
-      // The first admission is the record's (an id is admitted once, D-201).
-      state.admitted = true;
-      const mode = field(payload, "mode");
-      state.mode = mode === "hook" || mode === "gateway" ? mode : "own_loop";
-      const task = field(payload, "task");
-      const ttl = field(task, "ttl");
-      state.ttl_ms = typeof ttl === "number" && Number.isSafeInteger(ttl) && ttl > 0 ? ttl : null;
-      const at = Date.parse(String(field(payload, "admitted_at")));
-      state.ttl_end = state.ttl_ms === null || Number.isNaN(at) ? null : at + state.ttl_ms;
-      const budget = field(task, "budget");
-      const calls = field(budget, "turns") ?? field(budget, "tool_calls");
-      state.call_budget = typeof calls === "number" && calls > 0 ? calls : null;
-    }
-    // The same end rule the replay uses (D-266), and a closed state.
-    if (sessionEnd(entry, payload) !== null || (type === "state" && CLOSED_STATES.has(String(field(payload, "to"))))) state.ended = true;
-    if (entry.kind === "capability_call") {
-      const named = field(payload, "capability");
-      if (typeof named === "string") state.calls.set(entry.seq, named);
-      state.calls_counted += 1;
-    }
-    if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload, state);
+    // D-404: an entry the plan reads may change what it says: a message's plan is asked afresh. No other entry can change
+    // it (the plan reads none), so a running task's ordinary entries cost the queue nothing (D-322).
+    if (planReadsEntry(entry, payload)) this.#asked.delete(record);
+    if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload);
     if (entry.kind === "override") {
       // §8.1: an Override's time is its own `acknowledged_at`; the entry's stamp only when that cannot be read.
       const acknowledged = Date.parse(String(field(payload, "acknowledged_at")));
@@ -365,25 +354,43 @@ export class DecisionQueue {
     return open.length;
   }
 
-  /** Items whose TTL expired, or whose task or session ended, leave (D-311, D-318, D-320). */
-  #settle(now: number): void {
-    for (const item of [...this.#items.values()]) {
-      // §6.4, D-311, D-320: the TTL is the item's own, so it applies first, whatever its record says or fails to say.
-      if (item.ttl_end !== null && now >= item.ttl_end) {
-        this.#remove(item, "ttl_expired");
-        continue;
-      }
-      const state = this.#records.get(item.record);
-      // D-318: a record that does not verify decides nothing: its item stays, said once; never taken for an ended task.
-      if (state === undefined || !state.verifies) {
-        if (state !== undefined && !this.#unverified.has(item.id)) {
-          this.#unverified.add(item.id);
-          this.#journal({ type: "queue_record_unverified", item: item.id });
-        }
-        continue;
-      }
-      if (state.ended) this.#remove(item, "task_or_session_ended");
-    }
+  /**
+   * D-398: what the queue shows or sends of an item's task, from the task's plan (D-389) read from its record at `now`,
+   * the moment of showing, by the one reading every screen uses (`planOfRecord`). The queue's only reading of a task's
+   * state: no other queue code decides it (D-399).
+   */
+  #status(item: QueueItem, now: number): ShownStatus {
+    this.#planReads += 1;
+    return shownStatus(planOfRecord(this.#layer, item.record, now), item.informational);
+  }
+
+  /**
+   * D-398: an item whose task's plan, asked at a showing, says the task must fail or has ended is dropped: it leaves the
+   * queue, journalled with the plan's reason, and spends no interruption (§6.4, D-311).
+   */
+  #drop(item: QueueItem, status: Extract<ShownStatus, { kind: "ended" }>): void {
+    this.#journal({ type: "queue_removed", item: item.id, why: status.reason === "ttl_expired" ? "ttl_expired" : "task_or_session_ended", ended: { reason: status.reason, why: status.why } });
+    this.#forget(item);
+  }
+
+  /**
+   * D-403 (D-320's class, closed): an item never outlives its own TTL, whatever its task's plan says or cannot say (D-319:
+   * every item has one). A showing past it removes the item, journalled with the plan's answer as given (the item's TTL
+   * passed; nothing more is said of the task), and spends no interruption.
+   */
+  #expire(item: QueueItem, status: ShownStatus): void {
+    this.#journal({ type: "queue_removed", item: item.id, why: "ttl_expired", status });
+    this.#forget(item);
+  }
+
+  /** Whether an item's own TTL has passed (D-319, D-320). */
+  #pastTtl(item: QueueItem, now: number): boolean {
+    return item.ttl_end === null || now >= item.ttl_end;
+  }
+
+  #forget(item: QueueItem): void {
+    this.#items.delete(item.id);
+    this.#asked.get(item.record)?.delete(item.id);
   }
 
   /** What may be presented now, journalled as presented, in order (D-280, D-295, D-302). */
@@ -413,36 +420,37 @@ export class DecisionQueue {
     return cleared;
   }
 
-  #enqueue(record: string, seq: number, at: number, payload: unknown, state: RecordState): void {
+  /**
+   * A park becomes an item. D-397: the item is which park, which task and which reason, with the facts §12 orders and
+   * times it by, fixed when it is enqueued: its call's side effect, its task's mode, TTL and calls against its budget, read
+   * once from the task's own record as the journal holds it (each park is enqueued at most once). Nothing of the task's
+   * state is kept or decided here: what the task's state is, is asked of its plan whenever the item is shown (D-398).
+   */
+  #enqueue(record: string, seq: number, at: number, payload: unknown): void {
     const id = `${record}#${String(seq)}`;
     if (this.#seen.has(id)) return;
     this.#seen.add(id);
-    // A park of a task already ended has nothing to decide; nor has one of a record never admitted, or admitted with no
-    // TTL (D-319: an item must have a TTL, so none can wait for ever, §6.4). Each is seen, said, and not enqueued.
-    const skip = state.ended ? "ended" : !state.admitted ? "never_admitted" : state.ttl_end === null ? "no_ttl" : null;
-    if (skip !== null) {
-      this.#journal({ type: "queue_skipped", item: id, why: skip });
+    const facts = parkFacts(this.#layer, record, seq, payload);
+    // A park of a record never admitted, or admitted with no TTL, has nothing to decide (D-319: an item must have a TTL,
+    // so none can wait for ever, §6.4): seen, said, and not enqueued.
+    if (facts.kind === "skip") {
+      this.#journal({ type: "queue_skipped", item: id, why: facts.why });
       return;
     }
-    // D-319: the park's own capability, or the call its call_seq names; never an earlier, other call's.
-    const named = field(payload, "capability");
-    const callSeq = field(payload, "call_seq");
-    const capability = typeof named === "string" ? named : typeof callSeq === "number" ? (state.calls.get(callSeq) ?? null) : null;
-    const effect = capability === null ? null : this.#options.sideEffect(capability);
-    const reason = field(payload, "reason");
+    const effect = facts.capability === null ? null : this.#options.sideEffect(facts.capability);
     const item: QueueItem = {
       id,
       record,
       park_seq: seq,
-      reason: typeof reason === "string" && (PARK_REASONS as readonly string[]).includes(reason) ? (reason as ParkReason) : null,
+      reason: parkReasonOf(payload),
       // D-306, D-316: only a hook or gateway park is informational (its call was already denied); every other park,
       // own-loop records among them (whose admission names no mode), has a decision pending.
-      informational: state.mode === "hook" || state.mode === "gateway",
+      informational: facts.mode === "hook" || facts.mode === "gateway",
       irreversible: effect === null || effect === "irreversible",
       enqueued_at: at,
-      ttl_ms: state.ttl_ms,
-      ttl_end: state.ttl_end,
-      budget_at_risk: state.call_budget === null ? 0 : Math.min(1, state.calls_counted / state.call_budget),
+      ttl_ms: facts.ttl_ms,
+      ttl_end: facts.ttl_end,
+      budget_at_risk: facts.budget_at_risk,
     };
     this.#journal({ type: "queue_item", item });
     this.#items.set(id, item);
@@ -450,7 +458,7 @@ export class DecisionQueue {
 
   #remove(item: QueueItem, why: "decided" | "task_or_session_ended" | "ttl_expired"): void {
     this.#journal({ type: "queue_removed", item: item.id, why });
-    this.#items.delete(item.id);
+    this.#forget(item);
   }
 
   /** Messages sent in the rolling 24 hours before `now`, by slot. */
@@ -494,9 +502,30 @@ export class DecisionQueue {
       const escalate = item.ttl_end !== null && item.ttl_ms !== null && now >= item.ttl_end - QUEUE_DEFAULTS.escalateShare * item.ttl_ms && !this.#escalated.has(item.id);
       const irreversibleUnseen = item.irreversible && !this.#presented.has(item.id);
       if (!escalate && !irreversibleUnseen) continue;
+      // D-403: no interruption can be spent, so none is weighed: nothing is asked.
       if (!this.#normalRoom(now)) return;
+      // D-403: asked already, with nothing to send, and neither its record nor its TTL has moved since: not asked again.
+      const asked = this.#asked.get(item.record)?.get(item.id);
+      if (asked !== undefined && !(item.ttl_end !== null && asked < item.ttl_end && now >= item.ttl_end)) continue;
+      // D-398: before an interruption is spent, the task's plan is asked: an ended task's item is dropped, and only a
+      // task its plan shows parked is sent as needing a decision (never one running, or whose plan cannot be read).
+      const status = this.#status(item, now);
+      if (status.kind === "ended") {
+        this.#drop(item, status);
+        continue;
+      }
+      if (this.#pastTtl(item, now)) {
+        this.#expire(item, status);
+        continue;
+      }
+      if (status.kind !== "needs_decision") {
+        const asks = this.#asked.get(item.record) ?? new Map<string, number>();
+        asks.set(item.id, now);
+        this.#asked.set(item.record, asks);
+        continue;
+      }
       if (escalate) this.#escalated.add(item.id);
-      this.#send({ kind: escalate ? "escalation" : "individual", slot: "normal", at: now, items: [{ id: item.id, reason: item.reason, informational: false }] }, due);
+      this.#send({ kind: escalate ? "escalation" : "individual", slot: "normal", at: now, items: [{ id: item.id, reason: item.reason, informational: false, status }] }, due);
     }
   }
 
@@ -516,16 +545,29 @@ export class DecisionQueue {
     // This day's digest moment is acted on once, whatever it finds (D-302). A queue that has never held anything writes
     // nothing: an idle service adds no record to its journal (D-316).
     this.#digestDay = day;
-    const items = this.items();
     if (this.#seen.size > 0) this.#journal({ type: "digest_moment", day });
+    // D-398: each item's task's plan is asked as the digest is made: an ended task's item is dropped; every other item is
+    // said with its status as the plan says it now.
+    const items: (QueueItem & { readonly status: ShownStatus })[] = [];
+    for (const item of this.items()) {
+      const status = this.#status(item, now);
+      if (status.kind === "ended") this.#drop(item, status);
+      else if (this.#pastTtl(item, now)) this.#expire(item, status);
+      else items.push({ ...item, status });
+    }
     if (items.length === 0) return;
     const listable = items.filter((item) => !item.irreversible);
-    const irreversible = items.length - listable.length;
+    const irreversible = items.filter((item) => item.irreversible);
+    // Irreversible items are counted, never listed (D-295); only those still waiting for a decision (or informational,
+    // D-308) are counted as such: one running, or whose plan cannot be read, is counted apart (D-398).
+    const pending = irreversible.filter((item) => item.status.kind === "needs_decision" || item.status.kind === "informational").length;
+    const running = irreversible.filter((item) => item.status.kind === "running").length;
+    const unknown = irreversible.filter((item) => item.status.kind === "unknown").length;
     const max = this.#options.maxBatch;
     for (let start = 0, piece = 0; piece === 0 || start < listable.length; start += max, piece += 1) {
       if (piece > 0 && !this.#normalRoom(now)) return;
       const listed = listable.slice(start, start + max);
-      this.#send({ kind: "digest", slot: piece === 0 ? "reserved" : "normal", at: now, items: listed.map((item) => ({ id: item.id, reason: item.reason, informational: item.informational })), irreversible_count: irreversible, waiting: items.length - (start + listed.length) }, due);
+      this.#send({ kind: "digest", slot: piece === 0 ? "reserved" : "normal", at: now, items: listed.map((item) => ({ id: item.id, reason: item.reason, informational: item.informational, status: item.status })), irreversible_count: pending, ...(running > 0 ? { irreversible_running_count: running } : {}), ...(unknown > 0 ? { irreversible_unknown_count: unknown } : {}), waiting: items.length - (start + listed.length) }, due);
     }
   }
 
@@ -556,13 +598,18 @@ export class DecisionQueue {
           if (index !== -1) this.#reviewPresented.add(index);
         }
       } else if (type === "digest_moment") this.#digestDay = String(field(payload, "day"));
-      else if (type === "queue_record_unverified") this.#unverified.add(String(field(payload, "item")));
       else if (type === "policy_review") this.#reviews.push(field(payload, "review") as PolicyReview);
       else if (type === "policy_review_addressed") {
         for (const [index, review] of this.#reviews.entries()) if (review.check === field(payload, "check")) this.#reviewAddressed.add(index);
       }
     }
   }
+}
+
+/** A park's own §6.2 reason, or null when it names none of them. */
+function parkReasonOf(payload: unknown): ParkReason | null {
+  const reason = field(payload, "reason");
+  return typeof reason === "string" && (PARK_REASONS as readonly string[]).includes(reason) ? (reason as ParkReason) : null;
 }
 
 /** §12's order: irreversibility, then budget at risk, then age; informational items after every decision (D-308). */
