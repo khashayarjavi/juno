@@ -70,7 +70,15 @@
   - **Broken journal record.** If the journal's own record breaks while the service runs, a task the runner held kept going, while a restarted runner stopped it. Now every task, held or not, is judged the same way and fails.
   - **Lost refusal.** A steer or Override refused for a task whose record is broken was recorded nowhere. It is now recorded in the runner's own record.
 - **make verify on 9e10074:** RED, one test. The extended differential test found that after a crash-cut journal-wide stop, a restart, and then a broken journal record, a task held in memory and its replay disagreed on its stop. Fixed (D-410): a journal-wide fact is no longer stored in a task's state; a task's stop is read fresh from the journal whenever it is judged.
-- **In progress:** `make verify`, then review round 11 of PR #79, the last authorised. If round 11 ends DO NOT MERGE, STOP.
+- **make verify on a250ccc:** GREEN (1835 unit, 160 container). CI green on all three jobs (verify 146720051589, verify-rootless 146720051661, verify-rootless-operator 146720051168).
+- **Review round 11** (a250ccc, the last authorised): DO NOT MERGE. **STOP (D-411).**
+- **STOPPED — the finding, in plain words:**
+  - **What goes wrong:** when the journal stops every task at once, the session layer decides whether a task is "already stopped" in two different ways. A task held in memory is judged by its own stop only. A task not in memory is judged by its full history, journal-wide stops included.
+  - **Why it shows now:** since D-410, a task rebuilt after a journal-wide stop cut short by a crash no longer carries that stop in memory, so it gets a second stop note that the same task without a restart would not.
+  - **The effect:** a restart that touches no task changes that task's journal, and can change its failure reason from `anchor_unavailable` to `journal_record_unverifiable`. Nothing unsafe runs (the task fails either way), but your ruled property "a restart changes nothing" breaks.
+  - **Missed by the differential test:** it never admits a task after a journal-wide stop.
+- **The fix, ready if you authorise more rounds:** the layer checks "already stopped" by the same rule the runner uses (the task's own stop, else the journal-wide one), and the differential test adds those cases.
+- **What you need to decide:** authorise further review rounds on PR #79, or rule otherwise. PR #79 stays a draft. Increment 5 is not started.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.

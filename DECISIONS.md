@@ -5565,3 +5565,19 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - D-406's behaviour test (a cut-short journal-wide stop reaching a parked task after a restart) and D-409's (a held task after the journal's own record breaks) still pass.
   - With `#stopOf` reading no journal-wide fact, three behaviour tests fail.
 - Reason: D-364, D-373, D-374, D-406, D-409; §3.4.5.
+
+## D-411 — STOP: review round 11 of PR #79, the last authorised (D-375), ends DO NOT MERGE
+- Date: 2026-12-07
+- Status: STOP (operator decision needed)
+- Applies to: PR #79, head a250cccccc26e0a6a739d17448adffb30ab2624d.
+  - make verify: GREEN (1835 unit, 160 container).
+  - CI green on all three jobs: verify 146720051589, verify-rootless 146720051661, verify-rootless-operator 146720051168.
+- **Round 11's finding (one FAIL, a new mechanism in an already-seen class, introduced by D-410).** The session layer's "already stopped?" check, when it stops every session (`#stopEverySession` → `#stopSession`, `packages/enforcement/src/session-layer.ts`), judges two ways:
+  - **A session held in memory** is judged by its own stop. Since D-410, a task rebuilt after a crash-cut journal-wide stop no longer carries that stop in its session, so the layer writes it a second `stopped` note.
+  - **A session not in memory** is judged by its start-up replay (`recoveredRecord`), which includes the journal-wide stop, so the layer writes nothing.
+  - **Result:** a restart that touches no task changes the task's journal. If the journal's own record then breaks, the task's failure reason changes too: `anchor_unavailable` without the restart, `journal_record_unverifiable` with it. This breaks D-365's and D-374's "a restart changes nothing".
+  - **Not unsafe:** it fails closed either way; the task fails in both runs.
+  - **Missed by the differential test:** it admits both tasks before any step, so it never names a task after a journal-wide stop, then has the layer stop every session while that rebuilt task is held.
+- **Confirmed by the builder** in the code: `#stopSession` calls `session.stop(reason)` for a held session, and checks `recovered.replay.stop` (which includes the journal-wide stop) for one not held.
+- **The fix, ready to build if authorised:** the layer's per-session "already stopped?" check uses the same rule as the runner's `#stopOf`: a session's own stop, else the first journal-wide stop made after it was named, read now, for a session held or not. The differential test gains a task admitted after a journal-wide stop and a layer-wide stop while a rebuilt task is held.
+- D-375: "If round 11 ends DO NOT MERGE, STOP with the finding in one plain paragraph." Rounds 9 to 11 are used; no further round is authorised.
