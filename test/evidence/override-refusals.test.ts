@@ -119,14 +119,12 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     for (const call of runner.match(/planResume\(/g) ?? []) expect(call).toBe("planResume(");
     const plan = body("#plan(id: string, fresh = true): ResumePlan {");
     expect(plan.match(/planResume\(/g) ?? []).toHaveLength(2);
-    // D-365's snapshot (`snapshotOf`, outside the class) copies the session's facts to compare a live task with its replay,
-    // and decides nothing: it is the one other place they are read.
-    const snapshot = runner.slice(runner.indexOf("\nfunction snapshotOf("), runner.indexOf("\n}\n", runner.indexOf("\nfunction snapshotOf(")));
-    expect(snapshot.match(/\.session\.stopped\b/g) ?? []).toHaveLength(1);
-    expect(snapshot).not.toMatch(/planResume|#plan|return (?!JSON)/);
-    expect((runner.match(/\.session\.stopped\b/g) ?? []).length - (snapshot.match(/\.session\.stopped\b/g) ?? []).length).toBe(1);
+    // D-410 (PR #79): a task's stop for good is read in one place, `#stopOf` (its own, else what the journal says now);
+    // the plan and D-365's snapshots read it only through it.
+    expect(runner.match(/\.session\.stopped\b/g) ?? []).toHaveLength(1);
+    expect(body("#stopOf(run: TaskRun): string | null {")).toContain("run.session.stopped");
     expect(runner.match(/\.session\.expired\(\)/g) ?? []).toHaveLength(1);
-    expect(plan).toContain("replayed.session.stopped");
+    expect(plan).toContain("stopped_for_good: this.#stopOf(replayed),");
     expect(plan).toContain("replayed.session.expired()");
     // D-373: a task the runner does not hold is planned from its replay, held by nothing: a detached session, nothing
     // registered, written or failed.

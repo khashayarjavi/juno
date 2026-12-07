@@ -5538,3 +5538,30 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
     - **Behaviour:** a steer and an Override, each sent to a task whose record is broken. Each is refused and recorded in the runner's own record, naming the task. Without the fallback, both tests fail.
     - **Structure:** both refusals go through the one writer, and it is the only place a refusal is written into a task's record.
 - Reason: §3.4.5, §7.4 rule 4; D-341, D-357, D-364, D-373, D-380, D-406, D-408; the operator's standing instruction on repeated mechanisms.
+
+## D-410 — A journal-wide fact is never held in a task's state: a task's stop for good is read whenever it is judged (make verify on 9e10074, autopilot ruling)
+- Date: 2026-12-07
+- Status: autopilot ruling (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`; `packages/runner/test/live-replay.property.test.ts`; `test/evidence/live-equals-replay.test.ts`, `override-refusals.test.ts`
+- **What make verify found on 9e10074 (before round 11 was run).** The extended differential test (D-374, D-409) found a task whose live state differed from its replay:
+  - a journal-wide stop was cut short by a crash;
+  - a restart rebuilt both tasks, and its replay then applied the journal-wide stop to them;
+  - the journal's own record then broke, and a fresh replay could no longer read the journal-wide stop.
+  - So the held task kept the stop and its replay lost it.
+  - This is D-409's class: a journal-wide fact held in a task's state at one moment and read at another.
+- **The class, closed at its source:** a journal-wide fact is never held in a task's state.
+  - A task's stop for good is read in one place, `#stopOf`: its own, as the replay of its own entries derives it; else what the journal says now.
+  - "What the journal says now" is the first journal-wide stop made after the task was named, by the layer's one rule (`journalWideStop`). If the journal's own record does not verify, every task is stopped, `journal_record_unverifiable` (§3.4.5, fail-closed).
+  - The plan, the live task's snapshot and its replay's snapshot read the stop only through `#stopOf`, so a held task and its replay can never differ by a journal-wide fact, whenever it arrives or the journal's own record breaks.
+  - The replay is again the replay of a task's own entries alone, changing the task only in `#initialRun` and `#reduce` (D-364). D-406's journal-wide step in `#replay` is removed.
+  - The layer reads and verifies its own record only when its file changed since it last did (`journalWide`), so the write gate may ask at every write. D-409's separate `journalVerifies` is folded into it.
+- **D-373 is met as the operator ruled it:** a task's state is the replay of its own entries plus every journal-wide entry that applies to it. The structural test now asserts:
+  - `#stopOf` is the one place a journal-wide fact is read;
+  - the plan and both snapshots read the stop only through it;
+  - no other runner code reads a journal-wide fact;
+  - `restoreStop` is called once, in `#reduce`.
+- **Tests:**
+  - The counterexample is a fixed example of the differential test.
+  - D-406's behaviour test (a cut-short journal-wide stop reaching a parked task after a restart) and D-409's (a held task after the journal's own record breaks) still pass.
+  - With `#stopOf` reading no journal-wide fact, three behaviour tests fail.
+- Reason: D-364, D-373, D-374, D-406, D-409; §3.4.5.

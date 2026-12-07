@@ -69,6 +69,7 @@
 - **Review round 10** (5b267ac): DO NOT MERGE, two findings, fixed (D-409):
   - **Broken journal record.** If the journal's own record breaks while the service runs, a task the runner held kept going, while a restarted runner stopped it. Now every task, held or not, is judged the same way and fails.
   - **Lost refusal.** A steer or Override refused for a task whose record is broken was recorded nowhere. It is now recorded in the runner's own record.
+- **make verify on 9e10074:** RED, one test. The extended differential test found that after a crash-cut journal-wide stop, a restart, and then a broken journal record, a task held in memory and its replay disagreed on its stop. Fixed (D-410): a journal-wide fact is no longer stored in a task's state; a task's stop is read fresh from the journal whenever it is judged.
 - **In progress:** `make verify`, then review round 11 of PR #79, the last authorised. If round 11 ends DO NOT MERGE, STOP.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)

@@ -565,6 +565,9 @@ const EXAMPLES: readonly Plan[] = [
   // D-409: the journal's own record breaks once task 1 is parked (held, or not after a restart touching none).
   { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, GO2], restartAt: 2, touch: "none", breakOwn: true },
   { verified: false, held: false, tight: false, confidential: false, turns: [T("outside"), T("done"), T("done")], ops: [GO, GO2], restartAt: 2, touch: "all", breakOwn: true },
+  // D-410 (found by make verify on 9e10074): a journal-wide stop cut short, a restart rebuilding both tasks, then the
+  // journal's own record breaks: the tasks held and their replays still agree on every task's stop.
+  { verified: false, held: false, tight: false, confidential: true, turns: [T("done")], ops: [{ kind: "outage", t: 0 }, { kind: "journal_stop_cut" }], restartAt: 2, touch: "all", breakOwn: true },
   // A steer to the second task while the first runs.
   { verified: false, held: false, tight: false, confidential: false, turns: [T("read"), T("done"), T("read"), T("done")], ops: [{ kind: "steer", t: 1, steer: S("add_constraint") }, GO, GO2], restartAt: 1, touch: "none" },
 ];

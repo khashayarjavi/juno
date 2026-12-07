@@ -1092,13 +1092,23 @@ export class Runner {
     // A record that does not verify (`verifies` false), or holds no task admitted in JUNO's own loop (verifies, no task).
     if (replayed === undefined) return planResume({ mode: "own_loop", verifies, state: null, running_here: false, other_running: other, stopped_for_good: null, ttl_expired: false, park: null });
     const park = verifies ? this.#lastPark(replayed) : null;
-    // D-409 (round 10 of PR #79): a journal whose own record does not verify stops every task, held or not, alike
-    // (§3.4.5, fail-closed), with its own reason: the task's record still verifies, so resume fails it there.
-    const journalVerifies = this.#layer.journalVerifies();
     // A task held in this runner's memory is one this runner runs, whenever its state is running (between its resume
     // entry and its run loop included): a rebuild fails any task its journal shows running (D-066, D-367), so only a
     // task this runner does not hold can have been cut short (one runner per journal, D-025).
-    return planResume({ mode: "own_loop", verifies, state: replayed.task.state, running_here: run !== undefined, other_running: other, stopped_for_good: replayed.session.stopped ?? (journalVerifies ? null : "journal_record_unverifiable"), ttl_expired: replayed.session.expired(), park: park === null ? null : { reason: park.reason, overridable: park.overridable, remedy: park.remedy } });
+    return planResume({ mode: "own_loop", verifies, state: replayed.task.state, running_here: run !== undefined, other_running: other, stopped_for_good: this.#stopOf(replayed), ttl_expired: replayed.session.expired(), park: park === null ? null : { reason: park.reason, overridable: park.overridable, remedy: park.remedy } });
+  }
+
+  /**
+   * D-373, D-409, D-410 (round 10 of PR #79): a task's stop for good. Its own, as the replay of its own entries derives it;
+   * else what the journal says of it now: a journal whose own record does not verify stops every task (§3.4.5,
+   * fail-closed, with its own reason: the task's record still verifies, so resume fails it there), and otherwise the
+   * first journal-wide stop made after the task was named, by the layer's one rule. A journal-wide fact is never held
+   * in a task's state: it is read here, whenever the task is judged or compared, held or not, so a task the runner holds
+   * and a replay of its journal can never differ by it, whenever it arrives or the journal's own record breaks.
+   */
+  #stopOf(run: TaskRun): string | null {
+    const wide = this.#layer.journalWide();
+    return run.session.stopped ?? (wide === null ? "journal_record_unverifiable" : journalWideStop(wide, run.task.id));
   }
 
   /** D-373, D-389: a task's replay held by nothing; undefined when its journal holds no task admitted in JUNO's own loop. */
@@ -1972,12 +1982,6 @@ export class Runner {
     if (first === undefined) throw new RunnerError(`task ${id} has no trajectory`);
     const run = this.#initialRun(id, first, this.#payloadOf(first.payload_ref), session);
     for (const entry of entries.slice(1)) this.#reduce(run, entry, this.#payloadOf(entry.payload_ref));
-    // D-373: a task's state is the replay of its own entries plus every journal-wide entry that applies to it: its stop
-    // for good is its own, or the first journal-wide one made after it was named, by the layer's one rule. A journal
-    // whose own record does not verify has no entries to read: what that means for every task is the plan's (D-409).
-    const wide = this.#layer.journalWide();
-    const journalStop = wide === null ? null : journalWideStop(wide, id);
-    if (journalStop !== null) run.session.restoreStop(journalStop);
     return run;
   }
 
@@ -2196,7 +2200,7 @@ export class Runner {
    */
   derivedState(id: string, at?: number): DerivedState | undefined {
     const run = this.#runs.get(id);
-    return run === undefined ? undefined : snapshotOf(run, at);
+    return run === undefined ? undefined : snapshotOf(run, this.#stopOf(run), at);
   }
 
   /**
@@ -2208,7 +2212,7 @@ export class Runner {
     const first = entries[0];
     if (first === undefined || first.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
     const run = this.#replay(id, entries, (record) => this.#layer.detachedSession(id, this.#limits(record.task, record.rejection_limit), { admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
-    return snapshotOf(run, at);
+    return snapshotOf(run, this.#stopOf(run), at);
   }
 
 
@@ -2278,8 +2282,11 @@ export type DerivedState = {
   readonly limits: unknown;
 };
 
-/** The state, its spend taken at `at` (one clock reading for a live task and its replay, D-374), else now. */
-function snapshotOf(run: TaskRun, at?: number): DerivedState {
+/**
+ * The state, its spend taken at `at` (one clock reading for a live task and its replay, D-374), else now; its stop for
+ * good as `#stopOf` reads it (D-410).
+ */
+function snapshotOf(run: TaskRun, stopped: string | null, at?: number): DerivedState {
   return JSON.parse(
     JSON.stringify({
       task: run.task,
@@ -2296,7 +2303,7 @@ function snapshotOf(run: TaskRun, at?: number): DerivedState {
       spent: at === undefined ? run.session.spent() : run.session.spentAt(at),
       clock_running: run.session.clockRunning,
       rejections: run.session.rejections,
-      stopped: run.session.stopped,
+      stopped,
       anchoring_noted: run.session.anchoringNoted,
       admitted_at: run.session.admittedAt,
       limits: run.session.limits,

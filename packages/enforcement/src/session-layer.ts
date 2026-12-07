@@ -308,7 +308,7 @@ export class SessionLayer {
   /** This journal's own record (D-202). */
   readonly #indexId: string;
   /** D-409: the journal's own record as last verified: its file's size and time, and whether it verified. */
-  #ownChecked: { readonly size: number; readonly mtimeMs: number; readonly ok: boolean } | null = null;
+  #ownChecked: { readonly size: number; readonly mtimeMs: number; readonly wide: JournalWide | null } | null = null;
   /** Every record this journal's own record names: the ones found at start and the ones written since. */
   readonly #known = new Set<string>();
   /**
@@ -719,32 +719,30 @@ export class SessionLayer {
   }
 
   /**
-   * D-373: what the journal's own record says now, journal-wide (`journalWideOf`, the one reading of it): the own loop's
-   * replay applies it to each task. Null when that record does not verify now: nothing it says can be read, and the
-   * replay then judges every task stopped for good (§3.4.5, fail-closed).
+   * D-409, D-410: the journal's own record, read and verified only when its file changed since it was last read; null
+   * when it does not verify (or cannot be read). What `journalWide` answers, so the write gate may ask it at every write.
    */
-  /**
-   * D-409 (round 10 of PR #79): whether the journal's own record verifies now (§3.4.5). Not a journal-wide entry: the
-   * integrity of the journal itself, which every task's plan reads, held or not. Verified again only when the record's
-   * file changed since it was last verified, so the write gate may ask it at every write.
-   */
-  journalVerifies(): boolean {
+  #ownReading(): JournalWide | null {
     let file: { readonly size: number; readonly mtimeMs: number };
     try {
       file = statSync(entriesFile(this.#journal.root, this.#indexId));
     } catch {
-      return false;
+      return null;
     }
-    if (this.#ownChecked !== null && this.#ownChecked.size === file.size && this.#ownChecked.mtimeMs === file.mtimeMs) return this.#ownChecked.ok;
-    const ok = verifyTrajectory(this.#journal.root, this.#indexId).ok;
-    this.#ownChecked = { size: file.size, mtimeMs: file.mtimeMs, ok };
-    return ok;
+    if (this.#ownChecked !== null && this.#ownChecked.size === file.size && this.#ownChecked.mtimeMs === file.mtimeMs) return this.#ownChecked.wide;
+    const verdict = verifyTrajectory(this.#journal.root, this.#indexId);
+    const wide = verdict.ok ? journalWideOf(this.#read(this.#indexId, verdict)) : null;
+    this.#ownChecked = { size: file.size, mtimeMs: file.mtimeMs, wide };
+    return wide;
   }
 
+  /**
+   * D-373, D-410: what the journal's own record says now, journal-wide (`journalWideOf`, the one reading of it): the own
+   * loop reads it whenever a task is judged or compared (`#stopOf`). Null when that record does not verify now: nothing
+   * it says can be read, and every task is then judged stopped for good (§3.4.5, fail-closed).
+   */
   journalWide(): JournalWide | null {
-    const verdict = verifyTrajectory(this.#journal.root, this.#indexId);
-    if (!verdict.ok) return null;
-    return journalWideOf(this.#read(this.#indexId, verdict));
+    return this.#ownReading();
   }
 
   /**
