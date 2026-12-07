@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Surfaces } from "../../enforcement/src/index.js";
 import { RUNNER_RECORD, type Runner } from "../src/runner.js";
 import { WORKLOAD_EXECFILE } from "../../registry/src/index.js";
-import { type Harness, OPERATOR_CRITERION, PROFILE, grant, harness, request, shellRun, standInAdapter, turn } from "./helpers.js";
+import { type Harness, OPERATOR_CRITERION, PROFILE, grant, harness, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
 
 /**
  * Slice 2 Increment 4: Steer, in JUNO's own loop (spec §7.1–§7.8; D-277, D-284, D-285, D-296). A steer is composed
@@ -410,5 +410,29 @@ describe("D-362: a restart finds the same checkpoints the running task had", () 
     expect(outcomes[1]).toEqual(outcomes[0]);
     expect(outcomes[0]).toMatchObject({ state: "parked", reason: "awaiting_grant" });
   });
+});
+
+describe("D-408: a steer for a task that can never run again is refused, and the refusal journalled", () => {
+  // proves §7.4 rule 4, D-357, D-389, D-408 (review round 9 of PR #79): a steer sent from the principal's console to a
+  // parked task that can never run again (stopped for good, or past its time limit), on a park that is overridable, is
+  // refused with the plan's own words, and the refusal is journalled in the task's record; nothing of the steer enters
+  // it, and the task never receives it
+  for (const [name, end, why] of [
+    ["stopped for good", (): void => h.layer.session("task-1")?.stop("anchor_unavailable"), /the task is stopped for good/],
+    ["past its time limit", (): void => void (h.now.value = new Date(h.now.value.getTime() + 2 * 24 * 60 * 60 * 1000)), /TTL has expired, so it never runs again/],
+  ] as const) {
+    it(`refuses and journals a steer for a parked task ${name}`, async () => {
+      writeWork({ "/work/elsewhere/x.txt": "x\n" });
+      const { runner } = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
+      admitted(runner, { constants: { ...NOTES, outside: { value: "/work/elsewhere/x.txt" } } });
+      expect((await runner.run("task-1")).reason).toBe("scope_violation");
+      end();
+      // A console opened now (a surface lives for its own time limit).
+      const now = surfaces.open("console", "operator", { journal_read: true }).id;
+      expect(() => runner.steer(surfaces, now, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "keep it short" } })).toThrow(why);
+      expect(notes("steer_refused")).toEqual([expect.objectContaining({ type: "steer_refused", surface: now, why: expect.stringMatching(why) })]);
+      expect(h.entries().filter((entry) => entry.kind === "steer")).toEqual([]);
+    });
+  }
 });
 

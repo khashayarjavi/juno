@@ -915,6 +915,11 @@ export class Runner {
     if (surface === null) return refuse("no open surface composed it");
     // D-277, D-296: the phone composes nothing; only the principal's console composes a steer.
     if (surface.kind !== "console") return refuse(`a ${surface.kind} surface composes no steer; only the principal's console does (D-277, D-296)`);
+    // D-389, D-408 (round 9 of PR #79): whether the task can ever run again first, by the one plan: a steer for a task
+    // whose plan is to fail (a stop for good, its time limit, a run cut short, a broken journal) or that has ended is
+    // refused with the plan's words, and the refusal journalled (§7.4 rule 4, D-357), never lost to the write gate.
+    const plan = this.#plan(request.target_task);
+    if (plan.kind === "fail" || plan.kind === "ended") return refuse(plan.why);
     const run = this.#held(request.target_task);
     if (run === undefined) return refuse("this runner holds no task of that id");
     if (ENDED_STATES.has(run.task.state)) return refuse(`task ${run.task.id} is ${run.task.state}; no steer reaches it`);
@@ -946,7 +951,15 @@ export class Runner {
     // §7.4 rule 4: its own attributed entry. D-357: at most `derived` integrity, so nothing in it can ever satisfy an
     // instruction field (invariant 4, §7.6): a steer is quoted into the task as data, never instruction.
     // D-364: the replay of this entry makes it pending.
-    const seq = this.#append(run.task.id, "steer", { sensitivity: steer.sensitivity, integrity: minIntegrity(integrity, "derived") }, { ...steer, status: "received" });
+    // D-408: a stop arriving after the plan was asked is met by the write gate; the steer is then refused, journalled.
+    let seq: number;
+    try {
+      seq = this.#append(run.task.id, "steer", { sensitivity: steer.sensitivity, integrity: minIntegrity(integrity, "derived") }, { ...steer, status: "received" });
+    } catch (error: unknown) {
+      if (!(error instanceof NeverRunsAgain)) throw error;
+      const now = this.#plan(run.task.id);
+      return refuse(now.kind === "fail" || now.kind === "ended" ? now.why : error.message);
+    }
     return { steer, seq };
   }
 
@@ -1949,9 +1962,10 @@ export class Runner {
     for (const entry of entries.slice(1)) this.#reduce(run, entry, this.#payloadOf(entry.payload_ref));
     // D-373: a task's state is the replay of its own entries plus every journal-wide entry that applies to it: its stop
     // for good is its own, or the first journal-wide one made after it was named, by the layer's one rule; a journal
-    // whose own record does not verify stops every task (fail-closed, §3.4.5).
+    // whose own record does not verify stops every task (fail-closed, §3.4.5), with its own reason (D-408): the task's
+    // record still verifies, so resume fails it there, in its own record.
     const wide = this.#layer.journalWide();
-    const journalStop = wide === null ? "journal_unverifiable" : journalWideStop(wide, id);
+    const journalStop = wide === null ? "journal_record_unverifiable" : journalWideStop(wide, id);
     if (journalStop !== null) run.session.restoreStop(journalStop);
     return run;
   }

@@ -63,7 +63,9 @@
 - **D-374's test extension built (D-407).** The differential test now covers two tasks, restarts that touch none, some or all of them, and a journal-wide stop at any point (the layer's own, and one cut short by a crash). The runner's spend is now taken from one clock reading. The extension found two defects, both fixed:
   - after a restart, a task past its time limit was not rebuilt as an unrestarted runner holds it;
   - a refused steer could go unrecorded.
-- **In progress:** `make verify`, then review round 9 of PR #79 (rounds 9 to 11 authorised, D-375).
+- **make verify on b342a3f:** GREEN (1829 unit, 160 container). CI green on all three jobs (verify 146683565746, verify-rootless 146683565764, verify-rootless-operator 146683564997).
+- **Review round 9** (b342a3f): DO NOT MERGE, one finding, fixed (D-408): a steer sent to a parked task that can never run again was recorded nowhere. A steer now asks the task's plan first and is refused and recorded; the write gate can no longer swallow it. Also fixed: if the journal's own record breaks while the service runs, resuming a task now records it failed in its own record.
+- **In progress:** `make verify`, then review round 10 of PR #79 (of 11).
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.

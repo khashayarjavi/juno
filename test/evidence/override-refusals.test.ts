@@ -170,6 +170,11 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(runner.match(/this\.#appendRefusal\(/g) ?? []).toHaveLength(2);
     expect(runner).toContain('this.#appendRefusal(request.record, { type: "override_refused",');
     expect(runner).toContain('this.#appendRefusal(target, { type: "steer_refused",');
+    // D-408 (round 9 of PR #79): a steer asks the plan first, and a steer whose entry the write gate refuses is refused,
+    // journalled: no steer is ever lost to the gate.
+    const steer = body("steer(surfaces: Surfaces, surfaceId: string, input: unknown)");
+    expect(steer).toMatch(/const plan = this\.#plan\(request\.target_task\);\n\s+if \(plan\.kind === "fail" \|\| plan\.kind === "ended"\) return refuse\(plan\.why\);\n\s+const run = this\.#held\(request\.target_task\);/);
+    expect(steer).toMatch(/catch \(error: unknown\) \{\n\s+if \(!\(error instanceof NeverRunsAgain\)\) throw error;[\s\S]*return refuse\(/);
     expect(body("async #resume(")).toContain("return this.#stoppedOutcome(id, error);");
     expect(body("async #start(")).toContain("return this.#stoppedOutcome(id, error);");
     expect(body("async #continue(")).toContain("if (error instanceof NeverRunsAgain) return this.#fail(run, error.reason);");

@@ -448,8 +448,15 @@ async function apply(world: World, op: Op, surfaces: Surfaces, consoleId: string
         seen.journalStopsCut += 1;
         return "stopped journal-wide, cut short";
       }
-      case "steer":
-        return world.steer(op.steer, id);
+      case "steer": {
+        // D-408 (§7.4 rule 4, D-357): every steer sent leaves exactly one record in its task's journal: its own entry,
+        // or the note of its refusal; none is lost, whatever the task's state.
+        const records = (): number => readTrajectory(h.journal.root, id).filter((entry) => entry.kind === "steer" || (entry.kind === "note" && (JSON.parse(new TextDecoder().decode((readPayload(h.journal.root, entry.payload_ref) as { bytes: Uint8Array }).bytes)) as Record<string, unknown>)["type"] === "steer_refused")).length;
+        const before = records();
+        const outcome = world.steer(op.steer, id);
+        expect(records(), `a steer for ${id} leaves one record`).toBe(before + 1);
+        return outcome;
+      }
       case "go":
         return await go();
       case "override": {

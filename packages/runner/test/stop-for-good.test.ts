@@ -167,6 +167,27 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
     }
   });
 
+  // proves D-373, D-408 (§3.4.5; review round 9 of PR #79, note b): when the journal's own record stops verifying while
+  // the service runs, a task the runner does not hold is replayed as stopped for good, with that reason; resuming it
+  // fails it in its own record (which still verifies), so the task is recorded failed, never left parked
+  it("fails, in its own record, a task resumed after the journal's own record stops verifying", async () => {
+    const first = h.runner([turn([shellRun([{ slot: "outside" }])])]);
+    admit(first.runner);
+    expect((await first.runner.run("task-1")).reason).toBe("scope_violation");
+    first.runner.close();
+    // A runner that does not hold the task, on the same running service.
+    const provider = new ScriptedProvider(PROFILE, [turn([])]);
+    const runner = new Runner({ layer: h.layer, registry: h.registry, grants: h.grants, providers: [provider], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+    try {
+      appendFileSync(entriesFile(h.journal.root, h.layer.journalRecord), '{"forged":true}\n');
+      expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason: "journal_record_unverifiable" });
+      expect(provider.requests).toEqual([]);
+      expect(h.entries("task-1").map(h.payload).filter((payload) => payload["type"] === "state").at(-1)).toMatchObject({ to: "failed", reason: "journal_record_unverifiable" });
+    } finally {
+      runner.close();
+    }
+  });
+
   // proves D-203, D-372 (§3.4.5): after a real restart (the runner and the session layer dropped, the layer opened again
   // from the journal on disk), the stop is found in the journal, and the task is still never resumed or overridden
   it("keeps the stop for good after a restart from the journal", async () => {

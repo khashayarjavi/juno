@@ -5493,3 +5493,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
      - Now it is written as the record of a refusal (`#appendRefusal`, D-380), whatever the task's state, as an Override's refusal is.
      - The structural test counts exactly these two refusal writes.
 - Reason: D-374 (operator ruling), D-365, D-367, D-373, D-380, D-389.
+
+## D-408 — A steer for a task that can never run again is refused and journalled; the journal's own record breaking fails a task in its own record (review round 9 of PR #79, autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/runner/src/runner.ts`; `packages/runner/test/steer.test.ts`, `stop-for-good.test.ts`, `live-replay.property.test.ts`; `test/evidence/live-equals-replay.test.ts`, `override-refusals.test.ts`
+- **Round 9 (b342a3f): DO NOT MERGE, one finding.** A steer sent from the principal's console to a parked task that can never run again (stopped for good, or past its time limit) was recorded nowhere. `steer()` did not ask the plan, so its entry met the write gate and the error left without a refusal. This broke §7.4 rule 4 (every steer enters the target's trajectory) and D-357 (a refused steer is a `steer_refused` note).
+  - It is D-407's class (a steer's record lost to the write gate) by a new route. Under the operator's standing instruction, it is closed structurally, with a test, and is not a STOP.
+- **The class, closed:**
+  - **Plan first.** `steer()` asks the one plan before anything of the task is read. A task whose plan is to fail or that has ended is refused with the plan's own words, and the refusal is journalled in its record (`#appendRefusal`, D-380).
+  - **Gate as backstop.** A stop arriving after that question is met by the write gate on the steer's entry. The steer is then refused, journalled, with the plan's words. No steer is ever lost to the gate.
+  - **Tests:**
+    - Behaviour: a steer to a parked task, overridable on its own, that is stopped for good, and one that is past its time limit. Each is refused with the plan's words and journalled; nothing of it enters the task.
+    - Structure: the plan check and the gate's catch are both in `steer()`.
+    - Differential: every steer step leaves exactly one record in its task's journal, its entry or its refusal.
+- **Round 9's notes, resolved:**
+  - **(a) Records outside a task's own.** Besides a task's own record (and the journal's own, read only in the replay's journal-wide step, D-406), the runner reads exactly two records: its own record, for the tasks whose journal is recorded broken (D-056), and the registry's quarantines (D-064). Each is read once, at the runner's start, for every task alike, so a restarted runner and one that never stopped read them the same. Neither is a fact a replay derives: a task recorded broken has no record that replays (§3.4.5). The structural test now names those two reads, where they are made, and that the runner makes no other.
+  - **(b) Misleading failure on resume.** When the journal's own record stops verifying while the service runs, the replay stops every task it holds not, with its own reason, `journal_record_unverifiable` (it was `journal_unverifiable`). That reason is not resume's special case for a task whose own record is broken. Resume therefore fails the task in its own record, which still verifies, and it is recorded failed, not reported failed and left parked. Tested; with the old reason the test fails.
+  - **(c)** The reviewer's observation that journal-wide entries arrive at step boundaries needs no change: every journal-wide entry the layer makes is made at an anchoring, which happens only at a step boundary of some task.
+- Reason: §7.4 rule 4; D-357, D-380, D-389, D-406, D-407; the operator's standing instruction on repeated mechanisms.
