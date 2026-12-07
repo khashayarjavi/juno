@@ -103,6 +103,9 @@
 - **make verify on 2f20397:** GREEN (1846 unit, 160 container). CI green there (run 47934780429).
 - **Review round 14** (9979ebe): DO NOT MERGE, one finding, nothing unsafe; fixed (D-424). If anchoring failed for JUNO's own runner or registry record alone, a "session stopped" note was written into it, and the runner could no longer start on that journal (fails closed). Which records a stop reaches is now decided by one function (an admitted session not yet stopped); a runner and a registry restart test cover it. A stray build file was removed.
 - **make verify on 5e70afe:** GREEN (1848 unit, 160 container).
+- **Review round 15** (1dcc361): DO NOT MERGE, one finding, nothing unsafe; fixed (D-425). If the journal's own record was damaged while the service ran, the next background anchoring tried to write into that record, failed, and ended the service, so later calls were blocked but not journalled. The stop is no longer written into a record that does not verify (the one rule already stops every session); the service runs on, denying and journalling. Tested with the interval running.
+- **make verify on 2823f7b:** RED, one structural test still pinned the line before D-425's guard (missed because I ran that file filtered). Fixed in ced2c00.
+- **make verify on ced2c00:** GREEN (1849 unit, 160 container).
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
