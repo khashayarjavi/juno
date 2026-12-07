@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type TrajectoryEntry } from "../../contracts/src/index.js";
-import { type Anchor, AnchorReadBackError, readPayload, readTrajectory } from "../../journal/src/index.js";
+import { type Anchor, AnchorReadBackError, readPayload, readTrajectory, taskDigest } from "../../journal/src/index.js";
 import { LAYER_ACTOR, type SessionLayer, type SessionLimits, journalWideOf, journalWideStop, ownRecordEntry, recoveredRecord, stopOf } from "../src/index.js";
 import { MemoryAnchorSink, testAnchoring } from "./anchoring.js";
 import { openTestLayer } from "./layer.js";
@@ -101,5 +101,44 @@ describe("D-373: a stop for good of every session reaches every session the jour
     expect(stopOf("own_reason", wide, "session-a")).toBe("own_reason");
     // A journal whose own record does not verify stops every record (§3.4.5).
     expect(stopOf(null, null, "session-b")).toBe("journal_record_unverifiable");
+  });
+});
+
+/** A destination that cannot be reached for one record only (D-423). */
+class OneRecordSink extends MemoryAnchorSink {
+  failFor: string | null = null;
+  override append(anchor: Anchor): Promise<void> {
+    if (this.failFor !== null && anchor.task === taskDigest(this.failFor)) return Promise.reject(new Error("the destination cannot be reached for this record"));
+    return super.append(anchor);
+  }
+}
+
+describe("D-423: a session already stopped is never stopped again", () => {
+  // proves D-373, D-413, D-423 (round 13 of PR #79, the reviewer's reproduction): while anchoring keeps failing for one
+  // session's record alone, the session stops once: its record holds one stop, whether the session is held in memory
+  // or only in the journal (after a restart), and no other session is stopped
+  it("journals one stop for a session whose own anchoring keeps failing, held or not", async () => {
+    const one = new OneRecordSink();
+    const openOne = (): Promise<SessionLayer> => openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], anchoring: { ...testAnchoring({ sink: one }), journalKey: key } });
+    const stops = (layer: SessionLayer, id: string): Record<string, unknown>[] => payloads(layer, id).filter((payload) => payload["type"] === "stopped");
+    const first = await openOne();
+    admit(first, "session-a");
+    admit(first, "session-b");
+    one.failFor = "session-a";
+    for (let round = 0; round < 3; round += 1) await first.anchorPending();
+    expect(stops(first, "session-a")).toEqual([{ type: "stopped", reason: "anchor_unavailable" }]);
+    expect(stops(first, "session-b")).toEqual([]);
+    expect(first.session("session-a")?.stopped).toBe("anchor_unavailable");
+    one.failFor = null;
+    await first.close();
+    // After a restart, the session is held by nobody: its record is read again, and anchoring fails again three times.
+    const second = await openOne();
+    second.append("session-a", "note", CLASS, { type: "test_entry" }, { actor: "test" });
+    one.failFor = "session-a";
+    for (let round = 0; round < 3; round += 1) await second.anchorPending();
+    expect(stops(second, "session-a")).toEqual([{ type: "stopped", reason: "anchor_unavailable" }]);
+    expect(stops(second, "session-b")).toEqual([]);
+    one.failFor = null;
+    await second.close();
   });
 });

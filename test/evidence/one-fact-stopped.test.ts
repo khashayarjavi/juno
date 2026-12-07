@@ -112,6 +112,23 @@ describe("D-412, D-413: whether a task is stopped for good is decided by one fun
     expect(uses(/restoreStop\(/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
   });
 
+  // proves D-413, D-423 (round 13 of PR #79): a session's stop is journalled only after THE rule found it not stopped:
+  // every write of one (the layer's stop of a session, in memory or not, and a session's own stop when its anchor
+  // fails) is reached only through a check of the rule, so a session already stopped is never stopped again
+  it("journals a stop only for a session THE rule says is not stopped", () => {
+    const layer = code.get("enforcement/src/session-layer.ts") ?? "";
+    // The layer's two stops of sessions: of every session, and of each session whose own record could not be anchored.
+    expect(layer.match(/this\.#stopSession\(/g)?.length).toBe(2);
+    expect(layer).toContain("for (const id of open) this.#stopSession(id, reason);");
+    expect(layer).toContain('else for (const id of [...failed].sort().filter((id) => this.#stopNow(id) === null)) this.#stopSession(id, "anchor_unavailable");');
+    // A session in memory is stopped by `#stopSession` alone, or by its own failed anchor, after asking the rule.
+    expect(uses(/(?<![\w#])(session|this)\.stop\(/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
+    expect(layer).toMatch(/#stopSession\(id: string, reason: string\): void \{\n\s+const session = this\.#sessions\.get\(id\);\n\s+if \(session !== undefined\) \{\n\s+session\.stop\(reason\);/);
+    expect(layer).toContain('if (this.stopped === null) this.stop("anchor_unavailable");');
+    // The `stopped` note itself is written by those two alone.
+    expect(uses(/type: "stopped"/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
+  });
+
   // proves D-418 (operator ruling on D-417): the gate of every call, in every mode, is THE rule. A hook or gateway call
   // starts only through `beginCall`, which anchors only a session `stopped` (THE rule) says may go on, and a call it
   // refuses is answered with the one text for it; the own loop's every run path asks the plan, which asks `stopped`

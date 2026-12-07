@@ -5687,3 +5687,16 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `test/evidence/live-equals-replay.test.ts` and `test/evidence/override-refusals.test.ts` pinned the runner's former fold and double combination as text. They are restated to the same properties, the runner's replay folding a stop by the layer's one fold and `#stopOf` asking the one rule; they are not weakened.
   - **Mutation checks.** The gate's old reading (the getter returning the session's own stop) fails both reproductions. Removing the registry start's read-past fails the registry test.
 - Reason: D-413, D-418, D-419 (operator rulings); D-203, D-373, D-412, D-416; §3.4.1, §3.4.5.
+
+## D-423 — A session already stopped is never stopped again (review round 13 of PR #79; autopilot ruling under D-414)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-413, D-414: nothing unsafe runs, so it is fixed and review continues)
+- **Round 13's finding (one FAIL, introduced by D-422):**
+  - **The cause:** D-422 removed `GovernedSession.stop()`'s own guard, on the rule that every caller asks THE rule first. But the layer's stop of each session whose own record could not be anchored (`anchorPending`) did not ask it.
+  - **The effect:** while anchoring keeps failing for one session's record alone, a session held in memory gets a new `stopped` note at each try. A session held only in the journal (after a restart) already did, on main and before D-422: that branch never had a guard.
+  - **Not unsafe:** the session is already stopped and every call is denied; the reason is always `anchor_unavailable`, so its stop and its replay are unchanged. Only the journal gains repeated notes.
+- **Fixed, the class closed:** a session's stop is journalled only after THE rule (`#stopNow`) found it not stopped, at every write of one.
+  - `anchorPending` now stops only the failed records the rule says are not stopped, as `#stopEverySession` does. This covers both ways a session is held.
+  - A structural test (`test/evidence/one-fact-stopped.test.ts`) pins this. The layer's two stops of sessions each filter by the rule. A session in memory is stopped by `#stopSession`, or by its own failed anchor after asking `stopped`. No other code writes a `stopped` note.
+- **Tested:** the reviewer's reproduction, in held and restarted form (`packages/enforcement/test/journal-wide-stop.test.ts`, "D-423"). Anchoring fails three times for one record, and the record holds one stop while the other session holds none. Removing the filter fails it, with three stops.
+- Reason: D-373, D-412, D-413, D-414, D-422; §3.4.1.

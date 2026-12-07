@@ -1088,7 +1088,10 @@ export class SessionLayer {
     return session === undefined ? this.stopFor(id, this.#recovered.get(id)?.replay.stop ?? null) : session.stopped;
   }
 
-  /** D-373, D-412: one session not yet stopped stops for good: its stop journalled in its record, in memory or not. */
+  /**
+   * D-373, D-412: one session not yet stopped stops for good: its stop journalled in its record, in memory or not. D-423:
+   * every caller has asked THE rule (`#stopNow`) and found the session not stopped, before any stop it journals.
+   */
   #stopSession(id: string, reason: string): void {
     const session = this.#sessions.get(id);
     if (session !== undefined) {
@@ -1127,8 +1130,10 @@ export class SessionLayer {
     // §3.4.1: a session whose head cannot be anchored stops for good. The journal's own record names every record, so
     // when it cannot be anchored no session's history is fully off the host, and every session stops (D-203).
     if (failed.includes(this.#indexId)) this.#stopEverySession("anchor_unavailable");
-    // D-373: a session whose own head could not be anchored stops, in memory or not.
-    else for (const id of [...failed].sort()) this.#stopSession(id, "anchor_unavailable");
+    // D-373: a session whose own head could not be anchored stops, in memory or not. D-423 (round 13 of PR #79): only one
+    // THE rule says is not stopped yet (`#stopNow`), as the stop of every session decides, so a session already stopped
+    // is never stopped again, whichever way it is held.
+    else for (const id of [...failed].sort().filter((id) => this.#stopNow(id) === null)) this.#stopSession(id, "anchor_unavailable");
     return failed;
   }
 
