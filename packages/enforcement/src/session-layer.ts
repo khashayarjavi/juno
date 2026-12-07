@@ -1083,10 +1083,18 @@ export class SessionLayer {
   /**
    * D-424 (D-413; round 14 of PR #79): THE one decision of which records a stop for good reaches: a session the journal
    * admitted (in memory or not; never JUNO's own records, a refused admission or a record that admitted nothing) that
-   * THE rule (`#stopNow`) says is not stopped yet. Both stops of sessions ask it, and nothing else decides it.
+   * THE rule (`#stopNow`) says is not stopped yet, and D-426 (round 16): whose record verifies now (§3.4.2). Nothing can
+   * be written into a record that does not verify, and it never runs again anyway (§3.4.5), so no stop is ever written
+   * there. Every stop of a session asks it (of every session, of each whose anchoring failed, and a session's own failed
+   * anchor, through `stopIfOpen`), and nothing else decides it.
    */
   #stoppable(id: string): boolean {
-    return this.admitted(id) && this.#stopNow(id) === null;
+    return this.admitted(id) && this.#stopNow(id) === null && verifyTrajectory(this.#journal.root, id).ok;
+  }
+
+  /** D-424, D-426: stops one session for good, `reason` journalled, if a stop reaches it (`#stoppable`); else nothing. */
+  stopIfOpen(id: string, reason: string): void {
+    if (this.#stoppable(id)) this.#stopSession(id, reason);
   }
 
   /**
@@ -1404,7 +1412,8 @@ export class GovernedSession {
 
   /**
    * Stops the session for good: no call starts again (a session whose head cannot be anchored stops, §3.4.1, D-198).
-   * The caller has asked `stopped` (THE rule) and found the session not stopped (D-412, D-418).
+   * Called by the layer alone (`#stopSession`), once its one decision (`#stoppable`) says a stop reaches the session
+   * (D-412, D-418, D-424, D-426).
    */
   stop(reason: string): void {
     this.#stopped = reason;
@@ -1438,8 +1447,9 @@ export class GovernedSession {
       this.record("note", dataClass, this.#layer.anchoringNote(), { actor: ANCHOR_ACTOR });
     } else if (options.force !== true && !this.#layer.anchorDue(this.id)) return true;
     if (await this.#layer.anchorHead(this.id, dataClass)) return true;
-    // A read-back failure has already stopped every session, this one included (D-213); THE rule says so.
-    if (this.stopped === null) this.stop("anchor_unavailable");
+    // A read-back failure has already stopped every session, this one included (D-213); THE rule says so. D-426: whether
+    // a stop reaches this session is the layer's one decision (`#stoppable`), never this session's own.
+    this.#layer.stopIfOpen(this.id, "anchor_unavailable");
     return false;
   }
 

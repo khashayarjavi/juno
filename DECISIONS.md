@@ -5738,3 +5738,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - The structural test pins the guard, and that `journal_stopped` is written in one place.
 - **Observation, not changed:** a mediated session's `state: failed` with reason `journal_record_unverifiable` is an end, not a stop under `sessionEnd`, which counts only `anchor_unavailable`. It is denied either way: by its failed state, and by THE rule while the own record does not verify.
 - Reason: D-203, D-373, D-414, D-418; §3.4.1, §3.4.5.
+
+## D-426 — No stop is ever written into a record that does not verify: D-425's class closed (review round 16 of PR #79; autopilot ruling)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-413, D-414; the operator's standing instruction that a repeated mechanism is fixed by closing its class structurally, with a test, and is not a STOP)
+- **Round 16's finding (one FAIL; D-425's mechanism on a sibling record):**
+  - **The cause:** after a restart, a session held only in the journal had its own record damaged while the service ran. At the next anchoring pass, the layer's one decision of which records a stop reaches (`#stoppable`) said yes, and a `stopped` note was written into that damaged record. The journal writer refused it, and the interval's handler failed again in the same way.
+  - **The effect:** an unhandled rejection ended the service, as in round 15, so calls of the healthy sessions after that were blocked but not journalled.
+  - **The held case:** the same happens for a session held in memory, except that the handler then stopped every other session.
+  - **Why this was a repeat:** D-425 guarded only the journal's own record.
+  - **A correction:** D-425's line that a failed stop write "is unchanged from main for a session's own stop" was wrong for a session held only in the journal. Main never wrote stops into records it did not hold.
+- **Not unsafe:** nothing is allowed; the service ends and the hook client fails closed. Availability and journalling only.
+- **The class closed (D-413):** whether a stop reaches a record is decided by one function, `#stoppable`. It now also requires that the record verifies now (§3.4.2). A record that does not verify can take nothing, and it never runs again anyway (§3.4.5). Every stop of a session asks that function:
+  - the stop of every session;
+  - the stop of each record whose anchoring failed;
+  - a session's own failed anchor, which now goes through the layer (`stopIfOpen`) instead of deciding for itself.
+  - `GovernedSession.stop()` is called only by the layer's `#stopSession`.
+- **Tested** (`packages/enforcement/test/journal-wide-stop.test.ts`, "D-426"): the reviewer's reproduction, with the session held in memory and held only in the journal. The damaged record is left byte for byte as it was, nothing raises through the interval or close, no other session is stopped, and no journal-wide stop is written. Removing the verification fails both. The structural test pins the function, its three callers, and that nothing else stops a session.
+- **What remains, recorded:** a call of a held session whose own record is damaged is still denied, because its anchor fails and no call starts. It cannot be journalled there (§3.4.5), and the next start refuses the journal (§3.4.2).
+- Reason: D-203, D-373, D-413, D-414, D-424, D-425; §3.4.1, §3.4.2, §3.4.5.

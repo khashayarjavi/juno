@@ -180,3 +180,47 @@ describe("D-425: a journal's own record that does not verify never stops the ser
     }
   });
 });
+
+describe("D-426: no stop is ever written into a record that does not verify", () => {
+  // proves D-413, D-426 (round 16 of PR #79, the reviewer's reproduction, and the class D-425 began): when one session's
+  // own record is damaged while the service runs, held in memory or only in the journal (after a restart), the anchoring
+  // interval and the service's close run on: nothing is written into that record, nothing raises, and no other session
+  // is stopped by it
+  for (const held of [true, false]) {
+    it(`anchors on with a session's record damaged, ${held ? "held in memory" : "held only in the journal"}`, async () => {
+      const rejections: unknown[] = [];
+      const onRejection = (reason: unknown): void => {
+        rejections.push(reason);
+      };
+      process.on("unhandledRejection", onRejection);
+      const openFast = (): Promise<SessionLayer> => openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], anchoring: { ...testAnchoring({ sink, intervalMs: 20 }), journalKey: key } });
+      try {
+        let layer = await openFast();
+        admit(layer, "session-a");
+        admit(layer, "session-b");
+        if (!held) {
+          await layer.close();
+          layer = await openFast();
+        }
+        expect(layer.session("session-a") !== undefined).toBe(held);
+        const record = entriesFile(layer.root, "session-a");
+        appendFileSync(record, '{"forged":true}\n');
+        const damaged = readFileSync(record, "utf8");
+        expect(await layer.anchorPending()).toEqual(["session-a"]);
+        layer.startAnchoring();
+        await new Promise((done) => setTimeout(done, 200));
+        await new Promise((done) => setImmediate(done));
+        expect(rejections).toEqual([]);
+        expect(readFileSync(record, "utf8")).toBe(damaged);
+        // No other session is stopped by it, and the journal's own record holds no journal-wide stop.
+        expect(payloads(layer, "session-b").filter((payload) => payload["type"] === "stopped")).toEqual([]);
+        expect(layer.stopFor("session-b", null)).toBeNull();
+        expect(payloads(layer, layer.journalRecord).filter((payload) => payload["type"] === "journal_stopped")).toEqual([]);
+        expect(await layer.close()).toEqual(["session-a"]);
+        expect(rejections).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onRejection);
+      }
+    });
+  }
+});
