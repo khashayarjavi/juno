@@ -84,7 +84,14 @@
   - **One function for "stopped".** Whether a task is stopped for good is now decided by one function, which every reader asks: the start, the layer, the runner and the console. The console's own second computation, which ignored journal-wide stops, is removed.
   - **Every order tested.** The differential test runs every order of admission, journal-wide stop, crash and restart (24 orders, four kinds of restart).
   - **A start-up defect it found, fixed.** A runner could not start again after an anchor failure was noted on its own record.
-- **In progress:** `make verify`, then review round 12 of PR #79 (rounds 12 to 20, D-414).
+- **make verify on a0f593c:** GREEN (1838 unit, 160 container). CI: the `verify` workflow ended `startup_failure` with no job started (run 47900985484); no green CI on this head.
+- **Review round 12** (a0f593c): DO NOT MERGE. **STOP (D-417), under D-414's early-STOP rule.**
+- **STOPPED — the finding, in plain words:**
+  - **What happens:** if the journal's own record is damaged while the service runs, JUNO's one rule, and the console, say every session is stopped for good and every later call is denied. But a Claude Code (hook) or gateway session still lets its next call through, because the gate at that boundary looks only at the session's own stop, not at the one rule.
+  - **Why it is a STOP:** the call stays within the session's grants, but it is a call JUNO says it denies, and that is D-414's "an action allowed that should be denied".
+  - **Also found** (not unsafe): the registry's record has the same restart defect D-416 fixed for the runner's record.
+- **The fix, ready if you authorise it:** the hook and gateway gate asks the one rule; the structural test covers every read of a session's stop; the registry record's start is fixed like the runner's.
+- **What you need to decide:** authorise the fix and continued review (rounds 13 to 20 remain under D-414), or rule otherwise. PR #79 stays a draft. Increment 5 is not started.
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.

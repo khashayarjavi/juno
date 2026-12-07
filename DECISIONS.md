@@ -5632,3 +5632,18 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `stopFor` is asked only by the layer's stop of every session, the runner and the console;
   - no reader decides a stop from a record's own entries alone.
 - Reason: D-412, D-413 (operator rulings); D-201, D-203, D-365, D-373, D-374, D-409; §3.4.1.
+
+## D-417 — STOP: review round 12 of PR #79 finds an action allowed that should be denied (D-414)
+- Date: 2026-12-07
+- Status: STOP (operator decision needed)
+- Applies to: PR #79, head a0f593cf48949a03a791b2697802ac8342a91ea7 (make verify GREEN: 1838 unit, 160 container).
+- **CI on this head:** the `verify` workflow run 47900985484 ended `startup_failure` with no job started (GitHub did not start the workflow); no test ran. The run on the previous head 410b36a (47866341720) failed in the live-replay property test on round 11's defect, which a0f593c fixes. There is no green CI on a0f593c.
+- **Round 12's F1 (DO NOT MERGE; an early STOP under D-414: "an action allowed that should be denied").**
+  - **The rule:** D-409, D-410 and D-416 made JUNO's one rule (`stopOf`) say that when the journal's own record does not verify, every session is stopped for good (`journal_record_unverifiable`). The console's screens say so, with "every later call of this session is denied".
+  - **The gap:** a hook or gateway session's calls are let through by the session's own in-memory stop (`GovernedSession.anchor`, via `beginCall`, from `packages/mediated/src/session.ts` and `gateway.ts`), a second computation of "stopped" that never sees that rule.
+  - **Reproduced by the reviewer:** a hook session, one call allowed, then a forged line appended to the journal's own record. `stopFor` answered `journal_record_unverifiable` and the console's plan answered ended, yet the next PreToolUse was allowed and its call journalled.
+  - **Bounds:** the call stays within the session's grants; no grant is widened, no secret leaves, nothing reaches an instruction field. Mediated sessions also ignored a broken own record on main, but this PR declared the stop for every session and showed it on the console without enforcing it at the mediated boundary.
+- **Round 12's F2 (not a STOP: nothing unsafe; a repeat on a sibling record).** The registry's record has the start-up defect D-416 fixed for the runner's: a failed anchoring noted on `juno.registry` makes the next start refuse ("the quarantine record … is not readable"). It fails closed: availability only.
+- **Minor:** the layer's `#ownStop` passes a stop already combined at start as the record's "own" stop (same result; D-413 hygiene).
+- **The fix, ready to build if authorised (D-413):** the mediated boundary decides whether a call may start by the one rule. `beginCall` and the session's anchoring check ask `stopFor(id, own)` instead of the in-memory field. The structural test is widened to every read of a session's stop. The registry record's start reads past the anchoring layer's note, as the runner's does. `#ownStop` passes the record's own stop only.
+- D-414: "STOP early only if a round finds something unsafe actually running (an action allowed that should be denied, …)".
