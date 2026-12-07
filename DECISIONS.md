@@ -5581,3 +5581,23 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Confirmed by the builder** in the code: `#stopSession` calls `session.stop(reason)` for a held session, and checks `recovered.replay.stop` (which includes the journal-wide stop) for one not held.
 - **The fix, ready to build if authorised:** the layer's per-session "already stopped?" check uses the same rule as the runner's `#stopOf`: a session's own stop, else the first journal-wide stop made after it was named, read now, for a session held or not. The differential test gains a task admitted after a journal-wide stop and a layer-wide stop while a rebuilt task is held.
 - D-375: "If round 11 ends DO NOT MERGE, STOP with the finding in one plain paragraph." Rounds 9 to 11 are used; no further round is authorised.
+
+## D-412 — The session layer decides "already stopped" by the runner's one rule; the differential test covers every order (operator ruling on D-411, 1)
+- Date: 2026-12-07
+- Status: operator ruling
+- **Ruling (verbatim):** "Build the proposed fix: the session layer decides \"already stopped\" by the runner's one rule (the task's own stop, else the first journal-wide stop since it was named), for every task, held or not. Extend the differential test: a task admitted after a journal-wide stop; a stop of every task while a rebuilt task is held; and the generator produces every order of admission, journal-wide stop, crash and restart."
+
+## D-413 — Standing design rule: every fact is decided by exactly one function (operator ruling on D-411, 2)
+- Date: 2026-12-07
+- Status: operator ruling (standing design rule for JUNO; added to CLAUDE.md §2 under rule 1)
+- **Ruling (verbatim):** "Standing design rule for JUNO (record it, and add one line to CLAUDE.md §2 under rule 1): every fact (whether a task can run, whether it is stopped, what a park offers, what a screen says, what a restart rebuilds) is decided by exactly one function. A second computation of the same fact is a defect even if it agrees today, and a review finding of two computations disagreeing is fixed by removing one of them. Add a structural test wherever a fact is decided, as D-342 and D-364 did."
+
+## D-414 — Review rounds for the rest of Slice 2 (operator ruling on D-411, 3)
+- Date: 2026-12-07
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds for the rest of Slice 2: PR #79 gets rounds 12 to 20. Every later increment (5 to 9) gets up to 10 rounds each, without asking. Within those rounds, a finding where nothing unsafe runs is fixed under rule 2 and review continues. STOP early only if a round finds something unsafe actually running (an action allowed that should be denied, a value reaching an instruction field, a grant widened, a secret leaving), or under CLAUDE.md §7's other STOP rules. If an increment's rounds run out, STOP with the finding in one plain paragraph."
+
+## D-415 — On each MERGE, continue to the next increment (operator ruling on D-411, 4)
+- Date: 2026-12-07
+- Status: operator ruling
+- **Ruling (verbatim):** "On each MERGE: read CI on the head yourself (all three jobs green), merge through the gate, record it in STATE.md, and continue with the next increment, until Slice 2 is complete, a STOP fires, or a usage limit hits."

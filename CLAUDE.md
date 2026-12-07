@@ -22,6 +22,7 @@ In this order, every session:
 ## 2. Rules that do not bend
 
 1. **The semantic model is the specification.** Implement from it. Do not improvise.
+   - **One fact, one function (operator ruling D-413).** Every fact (whether a task can run, whether it is stopped, what a park offers, what a screen says, what a restart rebuilds) is decided by exactly one function; a second computation of the same fact is a defect even if it agrees today, a finding of two computations disagreeing is fixed by removing one of them, and wherever a fact is decided a structural test proves it (as D-342 and D-364 do).
 2. **If you believe the model is wrong or ambiguous, write the objection into `STATE.md` under "Open objections to the spec" and stop.** Do not resolve it yourself, and do not pick the "obvious" reading.
 3. **Work only on the current increment.** Do not start the next one, even if this one finishes early.
 4. **Nothing is done until `make verify` is green.** A red session ends with the exact failure written into `STATE.md`. Never describe red work as done.
