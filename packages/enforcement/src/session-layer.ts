@@ -43,7 +43,7 @@ import type { GrantStore } from "./grants.js";
 import { type VerifiedPin, recoveryEpochOf } from "./anchor-pin.js";
 import { type TrustAnchor } from "./signature.js";
 import { type HostIo, type ServiceName, type StartupSpec, StartupRefused, laterFileRefusals, socketRefusals, startupCheck, systemHostIo } from "./startup.js";
-import { type RecoveredEntry, type RejectionMark, type SessionReplay, grantUseOf, replaySession } from "./replay.js";
+import { type RecoveredEntry, type RejectionMark, type SessionReplay, grantUseOf, ownStopStep, replaySession } from "./replay.js";
 
 /**
  * THE session layer (operator ruling D-193; DECISIONS.md D-194). Every mode (JUNO's own loop, the Claude Code hook, the
@@ -104,7 +104,7 @@ export function ownRecordEntry(entry: TrajectoryEntry, payload: unknown): { read
   const reason = field(payload, "reason");
   if (own && type === "journal_stopped" && typeof reason === "string") return { kind: "journal_stop", reason };
   // D-203 journals a failed anchor of this record in it; that note is JUNO's own and names no record (D-205).
-  if (entry.kind === "note" && entry.actor === ANCHOR_ACTOR && type === "anchor_failed") return { kind: "journal_note" };
+  if (anchorFailedNote(entry, payload)) return { kind: "journal_note" };
   // D-207: the recovery epoch is this record's first entry and no other; a recovered torn write is recorded here.
   const epoch = field(payload, "epoch");
   if (own && type === "recovery_epoch" && entry.seq === 0 && typeof epoch === "string") return { kind: "recovery_epoch", epoch };
@@ -143,8 +143,9 @@ export function journalWideStop(wide: JournalWide, recordId: string): string | n
  * D-412, D-413 (operator rulings on D-411): THE rule for whether a record's session is stopped for good, and why: its own
  * stop (`own`, as the replay of its own entries derives it); else the first journal-wide stop made after it was named
  * (`journalWideStop`); and a journal whose own record does not verify (`wide` null) stops every record (§3.4.5,
- * fail-closed). Every reader decides it by this function alone: a service's start and `juno journal report`
- * (`recoveredRecord`), the layer's stop of every session, the own loop, and the console's screens and lists.
+ * fail-closed). Every reader decides it by this function alone, through the layer's `stopFor` (D-418, D-419): the gate
+ * of every call in every mode (`GovernedSession.stopped`), the layer's stop of every session, the own loop, and the
+ * console's screens and lists.
  */
 export function stopOf(own: string | null, wide: JournalWide | null, recordId: string): string | null {
   return own ?? (wide === null ? "journal_record_unverifiable" : journalWideStop(wide, recordId));
@@ -172,11 +173,14 @@ export type RecoveredRecord = {
   readonly replay: SessionReplay;
 };
 
-/** A verified record as a start rebuilds it (D-201, D-266): its entries, its admission and its replay. `juno journal report` builds its records with it too. */
-export function recoveredRecord(id: string, entries: readonly RecoveredEntry[], wide: JournalWide = { named: new Map(), stops: [] }): RecoveredRecord {
-  const own = replaySession(entries);
-  // D-373: a record's stop for good is its own, or the first journal-wide one that reaches it.
-  const replay = { ...own, stop: stopOf(own.stop, wide, id) };
+/**
+ * A verified record as a start rebuilds it (D-201, D-266): its entries, its admission and its replay. `juno journal
+ * report` builds its records with it too. D-419: the replay's `stop` is the record's OWN stop, as its own entries say;
+ * whether the record's session is stopped for good is decided by `stopOf` alone (through the layer's `stopFor`), which
+ * combines it with the journal-wide stops once, when it is asked.
+ */
+export function recoveredRecord(id: string, entries: readonly RecoveredEntry[]): RecoveredRecord {
+  const replay = replaySession(entries);
   return { id, entries, admission: replay.admission.kind === "admitted" ? replay.admission.payload : null, replay };
 }
 
@@ -615,7 +619,7 @@ export class SessionLayer {
     const wide = journalWideOf(ownEntries);
     this.#lastNamed = Math.max(-1, ...wide.named.values());
     this.#lastJournalStop = Math.max(-1, ...wide.stops.map((stop) => stop.seq));
-    for (const [id, entries] of read) this.#recovered.set(id, recoveredRecord(id, entries, wide));
+    for (const [id, entries] of read) this.#recovered.set(id, recoveredRecord(id, entries));
     // §3.4.1: what was written and not yet copied off the host is copied before the service serves anything.
     const unanchored = await this.anchorPending();
     return unanchored.map((id) => `journal record ${id} could not be anchored off the host (journalled as anchor_failed), so the service does not start (§3.4.1, D-201)`);
@@ -1068,15 +1072,20 @@ export class SessionLayer {
   #stopEverySession(reason: string): void {
     // D-412: which sessions are already stopped is decided by THE rule (`stopFor`), for every session alike, held in
     // memory or not, before this stop is journalled (once journalled, it would reach them all).
-    const open = [...this.#known].sort().filter((id) => this.admitted(id) && this.stopFor(id, this.#ownStop(id)) === null);
+    const open = [...this.#known].sort().filter((id) => this.admitted(id) && this.#stopNow(id) === null);
     // Once for every record named so far: a stop already journalled after the last naming reaches them all.
     if (this.#lastNamed > this.#lastJournalStop) this.#lastJournalStop = this.#write(this.#indexId, "note", INDEX_CLASS, { type: "journal_stopped", reason }, { actor: LAYER_ACTOR });
     for (const id of open) this.#stopSession(id, reason);
   }
 
-  /** D-412: a session's own stop, as its holder has it: the session in memory, else the record as the start read it. */
-  #ownStop(id: string): string | null {
-    return this.#sessions.get(id)?.stopped ?? this.#recovered.get(id)?.replay.stop ?? null;
+  /**
+   * D-412, D-419: whether a session is stopped for good now, by THE rule: the session in memory answers it (its `stopped`
+   * asks `stopFor`), else `stopFor` is asked with the record's own stop as the start read it. Each own stop is combined
+   * with the journal-wide stops once, in `stopFor`.
+   */
+  #stopNow(id: string): string | null {
+    const session = this.#sessions.get(id);
+    return session === undefined ? this.stopFor(id, this.#recovered.get(id)?.replay.stop ?? null) : session.stopped;
   }
 
   /** D-373, D-412: one session not yet stopped stops for good: its stop journalled in its record, in memory or not. */
@@ -1221,12 +1230,13 @@ export class SessionLayer {
     if (admittedAt === null) throw new SessionLayerError(`the admission of ${taskId} records no admission time, so its limits cannot be rebuilt (D-201)`);
     // D-256, D-266: the calls counted against the budget, the consecutive rejections and the stop, by THE replay,
     // which `juno journal report` reads too.
-    const { turns, stop: stopped } = record.replay;
+    const { turns } = record.replay;
     const rejections: RejectionMark[] = [...record.replay.rejections];
     const session = new GovernedSession(this, taskId, this.mode, limits, admittedAt, { ...NO_SPEND, turns }, options.now ?? (() => this.now()));
     session.setRejections(rejections);
     if (this.#noted(taskId)) session.noteAnchoring();
-    if (stopped !== null) session.restoreStop(stopped);
+    // D-419: the record's own stop, as THE replay folded it; the session's `stopped` combines it once (`stopFor`).
+    session.restoreStop(record.replay.stop);
     this.#sessions.set(taskId, session);
     return { session, record };
   }
@@ -1244,11 +1254,21 @@ export class SessionLayer {
 export type CallStart =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: "ttl_expired" }
-  | { readonly ok: false; readonly reason: "anchor_unavailable" }
+  /** D-418: the session is stopped for good, by THE rule (`stopFor`); `stop` is why. No call of it starts again. */
+  | { readonly ok: false; readonly reason: "stopped"; readonly stop: string }
   | { readonly ok: false; readonly reason: "budget_exceeded"; readonly axes: readonly BudgetAxis[] };
 
 /** The actor of the layer's own anchoring records. */
 export const ANCHOR_ACTOR = "juno.anchoring";
+
+/**
+ * D-203, D-416, D-419: whether an entry is the anchoring layer's note of a failed anchoring of the record it is in. The
+ * layer writes it into any record it could not anchor, JUNO's own records included; a reader of such a record (the
+ * journal's own record, the runner's, the registry's) reads past it. The one test of it, for every reader (D-413).
+ */
+export function anchorFailedNote(entry: Pick<TrajectoryEntry, "kind" | "actor">, payload: unknown): boolean {
+  return entry.kind === "note" && entry.actor === ANCHOR_ACTOR && field(payload, "type") === "anchor_failed";
+}
 
 /** One admitted session: its limits, its spend, its consecutive rejections, and its journal records. */
 export class GovernedSession {
@@ -1263,6 +1283,10 @@ export class GovernedSession {
   #parks = 0;
   #lastPark: string | null = null;
   #anchoringNoted = false;
+  /**
+   * D-418, D-419: the session's OWN stop for good, as its own record says it (its first `stopped` note, or one this
+   * session journals). Never read but as `stopFor`'s argument: whether the session is stopped is `stopped`, below.
+   */
   #stopped: string | null = null;
   readonly #now: () => number;
 
@@ -1349,23 +1373,37 @@ export class GovernedSession {
     return overrunAxes(this.spent(), this.limits.budget, this.limits.metered);
   }
 
-  /** Why the session stopped for good (`anchor_unavailable`), or null while it may go on (D-198). */
+  /**
+   * D-418 (operator ruling on D-417): why the session is stopped for good, or null while it may go on, by THE rule
+   * (`stopFor`, D-412, D-413): its own stop, else the first journal-wide stop made after it was named, and every session
+   * when the journal's own record does not verify. The gate of every call in every mode asks this, never its own stop.
+   */
   get stopped(): string | null {
-    return this.#stopped;
+    return this.#layer.stopFor(this.id, this.#stopped);
   }
 
-  /** Stops the session for good: no call starts again (a session whose head cannot be anchored stops, §3.4.1, D-198). */
+  /**
+   * Stops the session for good: no call starts again (a session whose head cannot be anchored stops, §3.4.1, D-198).
+   * The caller has asked `stopped` (THE rule) and found the session not stopped (D-412, D-418).
+   */
   stop(reason: string): void {
-    if (this.#stopped !== null) return;
     this.#stopped = reason;
     // D-203: the stop is journalled when it happens, whoever stops the session (a call, or the interval's anchoring in
     // the background), so a restart finds it. The journal is on this host; it does not need the destination.
     this.#layer.append(this.id, "note", this.#layer.classOf(this.id), { type: "stopped", reason }, { actor: ANCHOR_ACTOR });
   }
 
-  /** The stop the journal already records (a session rebuilt from it); journals nothing. */
-  restoreStop(reason: string): void {
-    this.#stopped ??= reason;
+  /**
+   * The own stop of a session just rebuilt from its record (`resume`), as THE replay of its entries folded it
+   * (`replaySession`, by `ownStopStep`); journals nothing.
+   */
+  restoreStop(stop: string | null): void {
+    this.#stopped = stop;
+  }
+
+  /** D-364, D-419: one entry of the session's own record, folded into its own stop by THE fold (`ownStopStep`); journals nothing. */
+  noteEntry(entry: { readonly kind: string }, payload: unknown): void {
+    this.#stopped = ownStopStep(this.#stopped, entry, payload);
   }
 
   /**
@@ -1374,13 +1412,14 @@ export class GovernedSession {
    * `force`. A head that cannot be anchored stops the session for good. Answers whether the session may go on.
    */
   async anchor(dataClass: DataClass, options: { readonly force?: boolean } = {}): Promise<boolean> {
-    if (this.#stopped !== null) return false;
+    if (this.stopped !== null) return false;
     if (!this.#anchoringNoted) {
       this.#anchoringNoted = true;
       this.record("note", dataClass, this.#layer.anchoringNote(), { actor: ANCHOR_ACTOR });
     } else if (options.force !== true && !this.#layer.anchorDue(this.id)) return true;
     if (await this.#layer.anchorHead(this.id, dataClass)) return true;
-    this.stop("anchor_unavailable");
+    // A read-back failure has already stopped every session, this one included (D-213); THE rule says so.
+    if (this.stopped === null) this.stop("anchor_unavailable");
     return false;
   }
 
@@ -1390,7 +1429,8 @@ export class GovernedSession {
    * stops and no call starts (§3.4.1, D-198). On `budget_exceeded` the park is journalled here.
    */
   async beginCall(dataClass: DataClass, actor: string, detail: Record<string, unknown>): Promise<CallStart> {
-    if (!(await this.anchor(dataClass))) return { ok: false, reason: "anchor_unavailable" };
+    // D-418: a session stopped for good by THE rule starts no call, whatever its own stop says.
+    if (!(await this.anchor(dataClass))) return { ok: false, reason: "stopped", stop: this.stopped ?? "anchor_unavailable" };
     if (this.expired()) return { ok: false, reason: "ttl_expired" };
     const axes = this.exhausted();
     if (axes.length > 0) {

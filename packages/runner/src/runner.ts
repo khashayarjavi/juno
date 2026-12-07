@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { ANCHOR_ACTOR, BUDGET_AXES, sessionEnd, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { anchorFailedNote, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -1107,8 +1107,9 @@ export class Runner {
    * and a replay of its journal can never differ by it, whenever it arrives or the journal's own record breaks.
    */
   #stopOf(run: TaskRun): string | null {
-    // D-412, D-413: by the layer's one rule (`stopOf`), from the stop the replay of the task's own entries derived.
-    return this.#layer.stopFor(run.task.id, run.session.stopped);
+    // D-412, D-413, D-419: the session's `stopped` is the layer's one rule (`stopFor`), from the stop the replay of the
+    // task's own entries derived, combined once.
+    return run.session.stopped;
   }
 
   /** D-373, D-389: a task's replay held by nothing; undefined when its journal holds no task admitted in JUNO's own loop. */
@@ -2108,10 +2109,10 @@ export class Runner {
       default:
         return;
     }
-    // D-203, D-369: a stop for good (a `stopped` note, or a `state: failed` for `anchor_unavailable`), judged by the
-    // shared layer's own rule for every mode (D-264, D-266), so the own loop and the layer cannot judge one differently.
-    const end = sessionEnd(entry, payload);
-    if (end?.stop === true) run.session.restoreStop(end.reason);
+    // D-203, D-369, D-419: a stop for good (a `stopped` note, or a `state: failed` for `anchor_unavailable`), folded into
+    // the session's own stop by the shared layer's one fold (`ownStopStep`), so the own loop and the layer cannot judge
+    // one differently.
+    run.session.noteEntry(entry, payload);
     switch (body["type"]) {
       case "state":
         if (typeof body["to"] === "string") {
@@ -2224,8 +2225,9 @@ export class Runner {
     for (const entry of readTrajectory(this.#layer.root, RUNNER_RECORD)) {
       // D-416: the anchoring layer's note of a failed anchoring of this record (D-203) is the layer's, not the runner's:
       // a start reads past it. Any other entry the runner cannot read is refused, as before.
-      if (entry.kind === "note" && entry.actor === ANCHOR_ACTOR && (this.#payloadOf(entry.payload_ref) as { type?: unknown } | null)?.type === "anchor_failed") continue;
-      const record = RunnerRecordEntry.safeParse(this.#payloadOf(entry.payload_ref));
+      const payload = this.#payloadOf(entry.payload_ref);
+      if (anchorFailedNote(entry, payload)) continue;
+      const record = RunnerRecordEntry.safeParse(payload);
       if (!record.success) throw new RunnerError(`the runner record at ${RUNNER_RECORD} entry ${String(entry.seq)} is not readable`);
       // D-201: every grant's use count is rebuilt by the shared session layer, for every mode, from the calls the journal
       // shows each grant authorized (`requireGrants`, in the constructor). The `grant_charge` notes stay as the runner's
@@ -2252,7 +2254,11 @@ export class Runner {
     for (const entry of readTrajectory(this.#layer.root, REGISTRY_RECORD)) {
       const blob = readPayload(this.#layer.root, entry.payload_ref);
       if (blob.status !== "present") throw new RunnerError(`the quarantine record at ${REGISTRY_RECORD} entry ${String(entry.seq)} is ${blob.status}`);
-      const record = QuarantineRecord.safeParse(JSON.parse(decoder.decode(blob.bytes)));
+      const payload: unknown = JSON.parse(decoder.decode(blob.bytes));
+      // D-419 (as D-416 for the runner's record): the anchoring layer's note of a failed anchoring of this record is the
+      // layer's, not a quarantine: a start reads past it. Any other entry it cannot read is refused, as before.
+      if (anchorFailedNote(entry, payload)) continue;
+      const record = QuarantineRecord.safeParse(payload);
       if (!record.success) throw new RunnerError(`the quarantine record at ${REGISTRY_RECORD} entry ${String(entry.seq)} is not readable`);
       const { capability, adapter, observation } = record.data;
       this.#registry.quarantine({ capability, adapter, observation });

@@ -108,10 +108,12 @@ describe("D-364: the running task's state changes only by the replay of a journa
     // The own loop's rebuild and fresh replay start from exactly these.
     expect(member("#load(").text).toContain("this.#layer.restore(id,");
     expect(member("replayState(").text).toContain("this.#layer.detachedSession(id,");
-    // A stop for good, in the replay, only by the layer's rule.
+    // A stop for good, in the replay, only by the layer's rule: D-419, THE fold of a record's own stop (`ownStopStep`,
+    // through the session's `noteEntry`); the runner restores no stop of its own.
     const reduce = member("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {").text;
-    expect(reduce).toContain("sessionEnd(entry, payload)");
-    expect(runner.match(/restoreStop\(/g) ?? []).toHaveLength(1);
+    expect(reduce).toContain("run.session.noteEntry(entry, payload);");
+    expect(runner.match(/noteEntry\(/g) ?? []).toHaveLength(1);
+    expect(runner.match(/restoreStop\(/g) ?? []).toHaveLength(0);
     // D-373, D-410 (round 11's make verify of PR #79): a task's state is the replay of its own entries plus every
     // journal-wide entry that applies to it. A journal-wide fact is never held in a task's state: its stop for good is
     // read in one place, `#stopOf`: its own (the replay's), else what the journal says now, by the layer's one rule
@@ -119,9 +121,10 @@ describe("D-364: the running task's state changes only by the replay of a journa
     // code reads a journal-wide fact, and the plan and both snapshots (the live task's and its replay's) read the stop
     // only through it, so a held task and its replay can never differ by a journal-wide fact, whenever it arrives.
     const stopOf = member("#stopOf(run: TaskRun): string | null {").text;
-    // D-412, D-413: by the layer's one rule (`stopFor` → `stopOf`), from the stop the replay of its own entries derived.
-    expect(stopOf).toContain("return this.#layer.stopFor(run.task.id, run.session.stopped);");
-    expect(runner.match(/journalWide\(|journalWideStop\(|journalWideOf\(|journalRecord\b|stopFor\(/g) ?? []).toEqual(["stopFor("]);
+    // D-412, D-413, D-419: by the layer's one rule (`stopFor` → `stopOf`, which the session's `stopped` asks), from the
+    // stop the replay of its own entries derived, combined once.
+    expect(stopOf).toContain("return run.session.stopped;");
+    expect(runner.match(/journalWide\(|journalWideStop\(|journalWideOf\(|journalRecord\b|stopFor\(/g) ?? []).toEqual([]);
     expect(runner.match(/this\.#stopOf\(/g) ?? []).toHaveLength(3);
     expect(member("#plan(id: string, fresh = true): ResumePlan {").text).toContain("stopped_for_good: this.#stopOf(replayed),");
     expect(member("derivedState(id: string, at?: number)").text).toContain("snapshotOf(run, this.#stopOf(run), at)");

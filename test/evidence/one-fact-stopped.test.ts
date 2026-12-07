@@ -42,25 +42,91 @@ function uses(pattern: RegExp): Record<string, number> {
 }
 
 describe("D-412, D-413: whether a task is stopped for good is decided by one function", () => {
-  // proves D-412, D-413: the combination of a session's own stop with the journal-wide stops is made in `stopOf` alone;
-  // `journalWideStop` (the journal-wide half) is called nowhere else; `stopOf` is called only by the start's replay
-  // (`recoveredRecord`) and the layer's `stopFor`, and every reader that judges or shows a task's stop asks `stopFor`:
-  // the layer's stop of every session, the own loop, and the console's plan and task list
-  it("combines a task's own stop with journal-wide stops in stopOf alone, and every reader asks it", () => {
+  // proves D-412, D-413, D-419: the combination of a session's own stop with the journal-wide stops is made in `stopOf`
+  // alone, once; `journalWideStop` (the journal-wide half) is called nowhere else; `stopOf` is called only by the layer's
+  // `stopFor`, and every reader that judges or shows a task's stop asks `stopFor` (through a session's `stopped`, or
+  // directly): the gate of every call, the layer's stop of every session, the own loop, and the console's plan and list
+  it("combines a task's own stop with journal-wide stops in stopOf alone, once, and every reader asks it", () => {
     const layer = code.get("enforcement/src/session-layer.ts") ?? "";
     const rule = layer.slice(layer.indexOf("export function stopOf("), layer.indexOf("\n}\n", layer.indexOf("export function stopOf(")));
     expect(rule).toContain('return own ?? (wide === null ? "journal_record_unverifiable" : journalWideStop(wide, recordId));');
     expect(uses(/journalWideStop\(/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
-    expect(layer.match(/journalWideStop\(/g)?.length).toBe(2);
     expect(layer).toMatch(/export function journalWideStop\(/);
-    // (The runner's `#stopOf` only asks `stopFor`, below.)
-    expect(uses(/(?<![#\w])stopOf\(/)).toEqual({ "enforcement/src/session-layer.ts": 3 });
-    expect(layer).toContain("const replay = { ...own, stop: stopOf(own.stop, wide, id) };");
+    // D-419: `stopOf` is defined once and called once, in `stopFor`; a start's replay holds the record's own stop only.
+    expect(uses(/(?<![#\w])stopOf\(/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
     expect(layer).toContain("return stopOf(own, this.#ownReading(), id);");
-    expect(uses(/\.stopFor\(|this\.stopFor\(/)).toEqual({ "enforcement/src/journal-read.ts": 2, "enforcement/src/session-layer.ts": 1, "runner/src/runner.ts": 1 });
+    expect(layer).toMatch(/export function recoveredRecord\(id: string, entries: readonly RecoveredEntry\[\]\): RecoveredRecord \{\n\s+const replay = replaySession\(entries\);/);
+    // Every caller of `stopFor`: a session's `stopped`, the layer's stop of every session, and the console's plan and list.
+    expect(uses(/\.stopFor\(/)).toEqual({ "enforcement/src/journal-read.ts": 2, "enforcement/src/session-layer.ts": 2 });
+    expect(layer).toContain("return this.#layer.stopFor(this.id, this.#stopped);");
+    expect(layer).toContain("return session === undefined ? this.stopFor(id, this.#recovered.get(id)?.replay.stop ?? null) : session.stopped;");
+    // No reader combines a stop twice: nothing already decided by the rule is passed to it again.
+    expect(uses(/stopFor\([^)]*\.stopped\b/)).toEqual({});
     // The layer's stop of every session decides who is already stopped by the rule, before the stop is journalled.
-    expect(layer).toMatch(/const open = \[\.\.\.this\.#known\]\.sort\(\)\.filter\(\(id\) => this\.admitted\(id\) && this\.stopFor\(id, this\.#ownStop\(id\)\) === null\);\n(\s+\/\/.*\n)*\s+if \(this\.#lastNamed > this\.#lastJournalStop\)/);
+    expect(layer).toMatch(/const open = \[\.\.\.this\.#known\]\.sort\(\)\.filter\(\(id\) => this\.admitted\(id\) && this\.#stopNow\(id\) === null\);\n(\s+\/\/.*\n)*\s+if \(this\.#lastNamed > this\.#lastJournalStop\)/);
     // No reader decides a stop from a record's replay alone.
     expect(uses(/replay\.stop !== null|replay\.stop === null|\.stop !== null \?/)).toEqual({});
+  });
+
+  // proves D-418, D-419 (operator rulings on D-417): no read of a session's stop is made outside `stopFor`, in any mode.
+  // A session's own stop (`GovernedSession.#stopped`) is read only as `stopFor`'s argument and by THE fold of its own
+  // entries; a replay's own stop only as `stopFor`'s argument, or to rebuild a session's own stop from it; the plan's
+  // facts only through `stopFor`
+  it("reads a session's own stop nowhere but as stopFor's argument, in every mode", () => {
+    // `GovernedSession.#stopped`: in the layer alone. With its declaration, its writes, `stopFor`'s argument and THE
+    // fold's argument taken out, nothing of it is left: no other read of it exists.
+    const owners = uses(/#stopped\b/);
+    expect(Object.keys(owners)).toEqual(["enforcement/src/session-layer.ts"]);
+    const layer = code.get("enforcement/src/session-layer.ts") ?? "";
+    expect(layer.match(/this\.#stopped = /g)?.length).toBe(3);
+    const rest = layer
+      .replace("#stopped: string | null = null;", "")
+      .replace("this.#layer.stopFor(this.id, this.#stopped)", "")
+      .replace("ownStopStep(this.#stopped, entry, payload)", "")
+      .replaceAll("this.#stopped = ", "");
+    expect(rest).not.toMatch(/#stopped\b/);
+    // A replay's own stop: as `stopFor`'s argument, or to rebuild a rebuilt session's own stop, and nowhere else.
+    expect(uses(/replay\.stop\b/)).toEqual({ "enforcement/src/journal-read.ts": 1, "enforcement/src/session-layer.ts": 2 });
+    expect(code.get("enforcement/src/journal-read.ts")).toContain("stopped: this.#layer.stopFor(record, replay.stop) !== null,");
+    expect(layer).toContain("session.restoreStop(record.replay.stop);");
+    expect(uses(/\bstop\b[^}\n]*\}\s*=\s*[\w.]*replay|\)\.stop\b/)).toEqual({});
+    // The plan's facts: their own stop reaches the plan only through `stopFor`; the runner's plan asks a session's
+    // `stopped`; a record that does not verify has no stop to read.
+    expect(uses(/facts\.stopped_for_good/)).toEqual({ "enforcement/src/journal-read.ts": 1, "enforcement/src/plan.ts": 6 });
+    expect(code.get("enforcement/src/journal-read.ts")).toContain("return planResume({ ...facts, stopped_for_good: layer.stopFor(record, facts.stopped_for_good) });");
+    expect(uses(/planResume\(/)).toEqual({ "enforcement/src/journal-read.ts": 2, "enforcement/src/plan.ts": 1, "runner/src/runner.ts": 2 });
+    expect(code.get("enforcement/src/journal-read.ts")).toContain("if (entries === null) return planResume(resumeFactsOf([], false, now));");
+    const runner = code.get("runner/src/runner.ts") ?? "";
+    expect(runner.match(/stopped_for_good: [^,]+,/g)).toEqual(["stopped_for_good: null,", "stopped_for_good: this.#stopOf(replayed),"]);
+    expect(runner).toMatch(/#stopOf\(run: TaskRun\): string \| null \{\n(\s+\/\/.*\n)*\s+return run\.session\.stopped;\n\s+\}/);
+  });
+
+  // proves D-419 (D-413): a record's own stop is folded from its entries by one function, `ownStopStep`, everywhere it is
+  // rebuilt: THE replay, the plan's facts and a session rebuilt entry by entry (the own loop)
+  it("folds a record's own stop by ownStopStep alone", () => {
+    expect(uses(/ownStopStep\(/)).toEqual({ "enforcement/src/replay.ts": 2, "enforcement/src/plan.ts": 1, "enforcement/src/session-layer.ts": 1 });
+    // What a `sessionEnd` says of a stop for good is read in the fold alone.
+    expect(uses(/\.stop === true|\.stop &&|&& \w+\.stop\b/)).toEqual({ "enforcement/src/replay.ts": 1 });
+    expect(code.get("enforcement/src/replay.ts")).toContain("return end?.stop === true ? end.reason : null;");
+    expect(code.get("runner/src/runner.ts")).toContain("run.session.noteEntry(entry, payload);");
+    expect(uses(/restoreStop\(/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
+  });
+
+  // proves D-418 (operator ruling on D-417): the gate of every call, in every mode, is THE rule. A hook or gateway call
+  // starts only through `beginCall`, which anchors only a session `stopped` (THE rule) says may go on, and a call it
+  // refuses is answered with the one text for it; the own loop's every run path asks the plan, which asks `stopped`
+  it("gates every call by THE rule in hook, gateway and own-loop mode", () => {
+    const layer = code.get("enforcement/src/session-layer.ts") ?? "";
+    expect(layer).toMatch(/async anchor\(dataClass: DataClass, options: \{ readonly force\?: boolean \} = \{\}\): Promise<boolean> \{\n\s+if \(this\.stopped !== null\) return false;/);
+    expect(layer).toMatch(/async beginCall\(dataClass: DataClass, actor: string, detail: Record<string, unknown>\): Promise<CallStart> \{\n(\s+\/\/.*\n)*\s+if \(!\(await this\.anchor\(dataClass\)\)\) return \{ ok: false, reason: "stopped", stop: this\.stopped \?\? "anchor_unavailable" \};/);
+    expect(uses(/\.beginCall\(/)).toEqual({ "mediated/src/session.ts": 1, "mediated/src/gateway.ts": 1 });
+    for (const file of ["mediated/src/session.ts", "mediated/src/gateway.ts"]) {
+      const mode = code.get(file) ?? "";
+      expect(mode, file).toMatch(/if \(!started\.ok && started\.reason === "stopped"\) \{\n\s+this\.#stopForGood\((session, )?started\.stop\);\n\s+return (deny|denied)\(stoppedCallText\(started\.stop\)\);/);
+      // The admission's first anchor, refused, says why by THE rule.
+      expect(mode, file).toMatch(/const stop = (governed|this\.#session)\.stopped \?\? "anchor_unavailable";/);
+    }
+    // The own loop: the gate before the loop, the provider call and each call asks the plan, whose stop is `stopped`.
+    expect(code.get("runner/src/runner.ts")).toMatch(/#requireCanRun\(/);
   });
 });

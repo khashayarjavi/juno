@@ -1,6 +1,6 @@
 import type { KeyObject } from "node:crypto";
 import type { TrajectoryEntry } from "../../contracts/src/index.js";
-import { type CallCounts, ENTRY_PLACEMENT, JOURNAL_RECORD_PREFIX, type SessionReplay, journalWideOf, ownRecordEntry, recoveredRecord } from "../../enforcement/src/index.js";
+import { type CallCounts, ENTRY_PLACEMENT, JOURNAL_RECORD_PREFIX, type SessionReplay, ownRecordEntry, recoveredRecord } from "../../enforcement/src/index.js";
 import { checkAnchors, listRecords, readPayload, shownName, taskDigest } from "../../journal/src/index.js";
 
 /**
@@ -253,8 +253,6 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
   const ownRead = readAll(journal, ownId, verified.get(ownId) ?? []);
   if (!ownRead.ok) return refuse(ownRead.reason);
   const named = new Set<string>();
-  // D-373: what the journal's own record says of every record, by the one reading a service's start makes of it.
-  const wide = journalWideOf(ownRead.read);
   for (const { entry, payload } of ownRead.read) {
     const judged = ownRecordEntry(entry, payload);
     if (judged === null) return refuse(`the journal's own record has an entry (seq ${String(entry.seq)}) that is not one JUNO writes there (D-202)`);
@@ -293,7 +291,7 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
       continue;
     }
     // D-266: THE replay a service's start rebuilds the session with; every figure below is its answer.
-    const { replay } = recoveredRecord(id, read.read, wide);
+    const { replay } = recoveredRecord(id, read.read);
     const unplaced = replay.judged.find((judged) => judged.placement === null);
     if (unplaced !== undefined) return { ok: false, refused: `journal record ${quoted(id)} entry ${String(unplaced.entry.seq)} is of a kind the report does not place (${quoted(unplaced.entry.kind === "note" ? `note:${String(field(unplaced.payload, "type"))}` : unplaced.entry.kind)}); the report places every kind of entry JUNO writes, so it reports nothing for this journal (D-266)` };
     const admission = replay.admission.kind === "not_recorded" ? undefined : replay.admission.payload;

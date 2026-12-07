@@ -211,14 +211,12 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // No reader decides runnability with a rule of its own: the states, stops and time limits are read only in plan.ts.
     for (const [file, text] of [["runner", runner], ["override", override], ["journal-read", read], ["queue", queue]] as const) {
       expect(text, file).not.toMatch(/CLOSED_STATES|ENDED_TASK_STATES/);
-      // D-369 (PR #79): the one exception, in the runner: its replay (`#reduce`) records a stop for good on the task's
-      // session by the layer's own rule (`sessionEnd`), as the layer does; whether the task can run is then the plan's,
-      // which reads that stop. Nothing else in any reader uses the rule.
-      const uses = text.match(/sessionEnd\(/g) ?? [];
-      if (file !== "runner") expect(uses, file).toEqual([]);
+      // D-369 (PR #79), D-419: no reader uses the rule of a session's end itself. The runner's replay (`#reduce`) folds
+      // each entry into the task's session's own stop by the layer's one fold (`ownStopStep`, through `noteEntry`), as
+      // the layer does; whether the task can run is then the plan's, which reads that stop through THE rule.
+      expect(text.match(/sessionEnd\(|ownStopStep\(/g) ?? [], file).toEqual([]);
     }
-    expect(runner.match(/sessionEnd\(/g) ?? []).toHaveLength(1);
-    expect(body("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {")).toMatch(/const end = sessionEnd\(entry, payload\);\n\s+if \(end\?\.stop === true\) run\.session\.restoreStop\(end\.reason\);/);
+    expect(body("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {")).toMatch(/\n\s+run\.session\.noteEntry\(entry, payload\);\n/);
   });
 
   // proves D-397, D-398, D-399 (operator rulings on D-396): the decision queue keeps no model of a task's state and decides

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type TrajectoryEntry } from "../../contracts/src/index.js";
 import { type Anchor, AnchorReadBackError, readPayload, readTrajectory } from "../../journal/src/index.js";
-import { LAYER_ACTOR, type SessionLayer, type SessionLimits, journalWideOf, journalWideStop, ownRecordEntry, recoveredRecord } from "../src/index.js";
+import { LAYER_ACTOR, type SessionLayer, type SessionLimits, journalWideOf, journalWideStop, ownRecordEntry, recoveredRecord, stopOf } from "../src/index.js";
 import { MemoryAnchorSink, testAnchoring } from "./anchoring.js";
 import { openTestLayer } from "./layer.js";
 
@@ -92,8 +92,14 @@ describe("D-373: a stop for good of every session reaches every session the jour
     expect(journalWideStop(wide, "session-a")).toBe("anchor_unavailable");
     expect(journalWideStop(wide, "session-b")).toBeNull();
     expect(journalWideStop(wide, "never-named")).toBeNull();
-    // A record with no stop of its own takes the journal-wide one, as a start and the report rebuild it.
-    expect(recoveredRecord("session-a", [], wide).replay.stop).toBe("anchor_unavailable");
-    expect(recoveredRecord("session-b", [], wide).replay.stop).toBeNull();
+    // A record with no stop of its own takes the journal-wide one, by THE rule (`stopOf`). D-419: a start's replay holds
+    // the record's own stop only, and the rule combines it with the journal-wide stops once, when it is asked.
+    expect(recoveredRecord("session-a", []).replay.stop).toBeNull();
+    expect(stopOf(recoveredRecord("session-a", []).replay.stop, wide, "session-a")).toBe("anchor_unavailable");
+    expect(stopOf(recoveredRecord("session-b", []).replay.stop, wide, "session-b")).toBeNull();
+    // Its own stop, when it has one, comes first.
+    expect(stopOf("own_reason", wide, "session-a")).toBe("own_reason");
+    // A journal whose own record does not verify stops every record (§3.4.5).
+    expect(stopOf(null, null, "session-b")).toBe("journal_record_unverifiable");
   });
 });

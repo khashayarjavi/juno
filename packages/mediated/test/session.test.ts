@@ -1,8 +1,9 @@
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, Workspace, execFileScript } from "../../enforcement/src/index.js";
+import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, Workspace, execFileScript, planOfRecord, stoppedCallText } from "../../enforcement/src/index.js";
+import { entriesFile } from "../../journal/src/layout.js";
 import { unsealedLauncher } from "../../enforcement/test/sealed.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
@@ -877,5 +878,33 @@ describe("D-173 (operator ruling on D-172, option b): Claude Code is governed on
     }
     expect(new PathMap([work]).toWork(join(work, "project"))).toBe("/work/project");
     expect(new PathMap([work]).toWork(work + "\\project")).toBeNull();
+  });
+});
+
+describe("D-418: the gate of a hook session decides whether a call may start by THE rule (stopFor)", () => {
+  // proves D-418, §3.4.1, §3.4.5 (round 12 of PR #79, the reviewer's reproduction): one call is allowed; then the
+  // journal's own record is damaged (a forged line appended) while the service runs. The next call is denied by the
+  // gate, never reaching the boundary, and its denial is journalled with the rule's reason; the gate, the layer's rule
+  // and the console's plan say the same. Every later call is denied.
+  it("denies and journals the next call after the journal's own record is damaged, and says what the console says", async () => {
+    const id = `session-${SESSION}`;
+    expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).not.toMatchObject({ decision: "deny" });
+    expect(layer.stopFor(id, null)).toBeNull();
+    appendFileSync(entriesFile(journal.root, layer.journalRecord), '{"forged":true}\n');
+    const before = entries().length;
+    const decision = await sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }));
+    // The gate: denied, by the rule's reason.
+    expect(decision).toEqual({ decision: "deny", reason: stoppedCallText("journal_record_unverifiable") });
+    // The journal: the denial, with that reason, and nothing judged or allowed.
+    const added = entries().slice(before);
+    expect(added.map((entry) => [entry.kind, payload(entry)])).toEqual([["note", { type: "state", to: "failed", reason: "journal_record_unverifiable" }]]);
+    // The layer's rule, and the session's own answer, which asks it.
+    expect(layer.stopFor(id, null)).toBe("journal_record_unverifiable");
+    expect(layer.session(id)?.stopped).toBe("journal_record_unverifiable");
+    // The console: the session has ended, for the same reason.
+    expect(planOfRecord(layer, id, now.getTime())).toMatchObject({ kind: "ended", reason: "journal_record_unverifiable" });
+    // Every later call is denied, and nothing of it runs.
+    expect(await sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toMatchObject({ decision: "deny" });
+    expect(entries().slice(before).filter((entry) => entry.kind === "capability_call")).toEqual([]);
   });
 });

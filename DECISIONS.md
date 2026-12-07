@@ -5647,3 +5647,43 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Minor:** the layer's `#ownStop` passes a stop already combined at start as the record's "own" stop (same result; D-413 hygiene).
 - **The fix, ready to build if authorised (D-413):** the mediated boundary decides whether a call may start by the one rule. `beginCall` and the session's anchoring check ask `stopFor(id, own)` instead of the in-memory field. The structural test is widened to every read of a session's stop. The registry record's start reads past the anchoring layer's note, as the runner's does. `#ownStop` passes the record's own stop only.
 - D-414: "STOP early only if a round finds something unsafe actually running (an action allowed that should be denied, …)".
+
+## D-418 — The hook and gateway gate decides whether a call may start by the one rule (operator ruling on D-417, 1)
+- Date: 2026-12-07
+- Status: operator ruling, recorded verbatim
+- "Authorised: the hook and gateway gate decides whether a call may start by the one rule stopFor, never by a session's in-memory stop. Widen the structural test to fail on any read of a session's stop outside stopFor, in every mode. Add the reviewer's reproduction as a test, in hook and gateway mode: a damaged journal record while the service runs, then the next call is denied and journalled, and the console and the gate say the same."
+
+## D-419 — The registry record's restart defect and the doubly combined stop are fixed in this PR (operator ruling on D-417, 2)
+- Date: 2026-12-07
+- Status: operator ruling, recorded verbatim
+- "Also fix, in this PR: the registry record's restart defect (same fix as D-416), and the doubly combined stop value (under D-413: remove the second combination, so the helper takes the raw value and stopFor combines once)."
+
+## D-420 — Versions up to main before this merge do not deny these calls; the operator's machine must be upgraded (operator ruling on D-417, 3)
+- Date: 2026-12-07
+- Status: operator ruling, recorded verbatim
+- "Record in STATE.md and the evidence document: versions up to and including main before this merge (the operator's machine runs 68c7fa8) do not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. The operator's machine must be upgraded before it is used again."
+
+## D-421 — Continue under D-414 (operator ruling on D-417, 4)
+- Date: 2026-12-07
+- Status: operator ruling, recorded verbatim
+- "Continue under D-414: rounds 13 to 20 on PR #79, then Increments 5 to 9 with up to 10 rounds each, merging each through the gate (CI on the head read by you; if a workflow fails to start, re-run it; never merge on an unread or absent result), until Slice 2 is complete, a STOP fires, or a usage limit hits."
+
+## D-422 — How D-418 and D-419 are built (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-413, D-418, D-419)
+- **The gate (D-418).** A session's `stopped` (`GovernedSession.stopped`) is now THE rule: `stopFor(id, own)`. The session's own stop (`#stopped`) is read nowhere else. `anchor()` refuses a session `stopped` says is stopped, so `beginCall`, the one start of every hook and gateway call, refuses it too. Its refusal is now `{ reason: "stopped", stop }` (it was `anchor_unavailable`), with the rule's reason.
+- **The denial, journalled and worded once.** The hook and the gateway journal a `state: failed` note with that reason in the session's record. They answer with one text, `stoppedCallText(reason)`, beside the plan's words (`packages/enforcement/src/plan.ts`); for `anchor_unavailable` the text is unchanged. The same happens when an admission's first anchor is refused. Every later call is denied by the session's failed state.
+- **Combined once (D-419).**
+  - A start's replay (`recoveredRecord`) now holds the record's own stop only; it no longer combines it with the journal-wide stops. `juno journal report` never showed that value.
+  - `stopOf` is called only by `stopFor`, and nothing already decided by the rule is passed to it again: the runner's `#stopOf` returns `run.session.stopped`, and the layer's `#stopNow` asks a held session's `stopped`, else `stopFor` with the record's own stop.
+  - A restored session gets its record's own stop (`restoreStop`), and the rule combines it when asked.
+- **One fold of a record's own stop (D-413).** "The first stop for good a record's own entries hold" was folded in three places: `replaySession`, `resumeFactsOf` and the runner's replay of each entry. All three now use one function, `ownStopStep` (`replay.ts`). The runner folds each entry through `GovernedSession.noteEntry`.
+- **The registry record's start (D-419).** It reads past the anchoring layer's note of a failed anchoring of it, as the runner's start does (D-416). Whether an entry is that note is decided by one function, `anchorFailedNote`, which the journal's own record, the runner's record and the registry's record all ask.
+- **Tests.**
+  - `test/evidence/one-fact-stopped.test.ts` is restated and widened (D-418). It fails on any read of a session's own stop outside `stopFor` or THE fold, in any package. It also fails on a replay's stop read anywhere but as `stopFor`'s argument (or to restore a rebuilt session's own stop), on a stop combined twice, and on a gate in hook, gateway or own-loop mode that does not ask the rule.
+  - The reviewer's reproduction runs in hook and gateway mode. The next call is denied and journalled; the gate, `stopFor` and the console's plan agree.
+  - A registry-record restart test was added.
+  - `packages/enforcement/test/journal-wide-stop.test.ts`'s check of `recoveredRecord` is restated as the same property through `stopOf`, with two more cases. The record's own stop comes first, and an unverifiable own record stops every record.
+  - `test/evidence/live-equals-replay.test.ts` and `test/evidence/override-refusals.test.ts` pinned the runner's former fold and double combination as text. They are restated to the same properties, the runner's replay folding a stop by the layer's one fold and `#stopOf` asking the one rule; they are not weakened.
+  - **Mutation checks.** The gate's old reading (the getter returning the session's own stop) fails both reproductions. Removing the registry start's read-past fails the registry test.
+- Reason: D-413, D-418, D-419 (operator rulings); D-203, D-373, D-412, D-416; §3.4.1, §3.4.5.

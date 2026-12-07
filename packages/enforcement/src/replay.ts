@@ -75,6 +75,19 @@ export function sessionEnd(entry: TrajectoryEntry, payload: unknown): { readonly
   return null;
 }
 
+/**
+ * D-419 (D-413): THE fold of a record's OWN stop for good, one entry at a time: the first stop for good its own entries
+ * hold (`sessionEnd`). Every reader that rebuilds a record's own stop folds it with this alone: the replay a start and
+ * `juno journal report` run (`replaySession`), the plan's facts of a record (`resumeFactsOf`), and a session rebuilt
+ * entry by entry (`GovernedSession.noteEntry`, the own loop). Whether the session is stopped for good is then decided by
+ * `stopOf` alone, which combines this with the journal-wide stops.
+ */
+export function ownStopStep(stop: string | null, entry: { readonly kind: string }, payload: unknown): string | null {
+  if (stop !== null) return stop;
+  const end = sessionEnd(entry as TrajectoryEntry, payload);
+  return end?.stop === true ? end.reason : null;
+}
+
 export type AdmissionJudgement = { readonly kind: "admitted"; readonly payload: Readonly<Record<string, unknown>>; readonly refused_before: number; readonly refused_after: number } | { readonly kind: "refused"; readonly payload: Readonly<Record<string, unknown>>; readonly attempts: number } | { readonly kind: "not_recorded" };
 
 /**
@@ -353,7 +366,7 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
     } else if (call?.kind === "park") counts.parked += 1;
     if (ended !== null) {
       if (end === null) end = { ...ended, seq: entry.seq, at: entry.timestamp };
-      if (ended.stop && stop === null) stop = ended.reason;
+      stop = ownStopStep(stop, entry, payload);
     }
     if (grant !== null) grantUse.set(grant, (grantUse.get(grant) ?? 0) + 1);
     const type = entry.kind === "note" ? field(payload, "type") : undefined;

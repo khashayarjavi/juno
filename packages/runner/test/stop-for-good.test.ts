@@ -5,11 +5,11 @@ import { JournalRead, LAYER_ACTOR, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { MemoryAnchorSink } from "../../enforcement/test/anchoring.js";
 import { type Anchor, AnchorReadBackError, JournalWriter, canonicalJson } from "../../journal/src/index.js";
-import { type Adapter, type CapabilityCall } from "../../registry/src/index.js";
+import { type Adapter, type CapabilityCall, CapabilityRegistry, WORKLOAD_EXECFILE, loadRegistryEntry } from "../../registry/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { ScriptedProvider } from "../src/provider.js";
-import { RUNNER_RECORD, Runner } from "../src/runner.js";
-import { type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
+import { REGISTRY_RECORD, RUNNER_ACTOR, RUNNER_RECORD, Runner } from "../src/runner.js";
+import { type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
 import { type PathResolver } from "../../enforcement/src/index.js";
 
 /**
@@ -239,6 +239,42 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
     } finally {
       again?.close();
       await layer.close();
+    }
+  });
+
+  // proves D-203, D-419 (round 12 of PR #79, F2; as D-416 for the runner's record): a runner whose registry record holds
+  // the anchoring layer's note of a failed anchoring of it starts again after a restart, and still applies every
+  // quarantine the record holds (§2.5, D-064); any other entry it cannot read is still refused
+  it("starts again after its registry record's anchoring failed, with its quarantines", async () => {
+    const { runner } = h.runner([turn([])]);
+    // A quarantine, as the runner records one (D-064).
+    h.layer.append(REGISTRY_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "quarantine", capability: "shell.run", adapter: WORKLOAD_EXECFILE, observation: "test" }, { actor: RUNNER_ACTOR });
+    sink.failing = true;
+    await h.layer.anchorPending();
+    sink.failing = false;
+    expect(h.entries(REGISTRY_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "anchor_failed" }));
+    runner.close();
+    await h.layer.close();
+    const reopen = (): Promise<SessionLayer> => openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+    const start = (layer: SessionLayer, registry: CapabilityRegistry): Runner => new Runner({ layer, registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, [turn([])])], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+    const layer = await reopen();
+    const registry = new CapabilityRegistry();
+    expect(registry.register(loadRegistryEntry(SHELL_RUN_FILE), [standInAdapter]).registered).toBe(true);
+    let again: Runner | undefined;
+    try {
+      again = start(layer, registry);
+      expect(registry.quarantined("shell.run", WORKLOAD_EXECFILE)).toBeDefined();
+    } finally {
+      again?.close();
+    }
+    // Any other entry the start cannot read is refused, as before.
+    layer.append(REGISTRY_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "not_a_quarantine" }, { actor: RUNNER_ACTOR });
+    await layer.close();
+    const third = await reopen();
+    try {
+      expect(() => start(third, new CapabilityRegistry())).toThrow(/is not readable/);
+    } finally {
+      await third.close();
     }
   });
 
@@ -566,7 +602,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
     await parks.untrusted_scope(first.runner);
     const old = parkSeq();
     // The task was resumed and was running when the runner stopped: its journal shows it running.
-    h.layer.append("task-1", "note", { sensitivity: "internal", integrity: "derived" }, { type: "state", from: "parked", to: "running", reason: "resumed" }, { actor: "juno.runner" });
+    h.layer.append("task-1", "note", { sensitivity: "internal", integrity: "derived" }, { type: "state", from: "parked", to: "running", reason: "resumed" }, { actor: RUNNER_ACTOR });
     first.runner.close();
     const { runner, provider } = h.runner([turn([])]);
     const shown = runner.presentPark("task-1", old).override;
