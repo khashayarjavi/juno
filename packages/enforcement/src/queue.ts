@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type DataClass, PARK_REASONS, type ParkReason, type SideEffect, type Surface } from "../../contracts/src/index.js";
 import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, parkFacts, planOfRecord, queueRecord } from "./journal-read.js";
-import { type ShownStatus, shownStatus } from "./plan.js";
+import { type ShownStatus, planReadsEntry, shownStatus } from "./plan.js";
 import { SessionLayer } from "./session-layer.js";
 
 /**
@@ -301,8 +301,9 @@ export class DecisionQueue {
    * an Override is counted for §8.4. Nothing of the task's state is kept.
    */
   #apply({ record, entry, payload }: FeedEntry): void {
-    // Its record grew: a message's plan is asked afresh (D-403).
-    this.#asked.delete(record);
+    // D-404: an entry the plan reads may change what it says: a message's plan is asked afresh. No other entry can change
+    // it (the plan reads none), so a running task's ordinary entries cost the queue nothing (D-322).
+    if (planReadsEntry(entry, payload)) this.#asked.delete(record);
     if (entry.kind === "park") this.#enqueue(record, entry.seq, Date.parse(entry.timestamp), payload);
     if (entry.kind === "override") {
       // §8.1: an Override's time is its own `acknowledged_at`; the entry's stamp only when that cannot be read.

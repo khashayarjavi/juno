@@ -124,10 +124,25 @@ export function ownLoopState(entries: readonly { readonly entry: { readonly kind
 }
 
 /**
+ * D-404 (round 13 of PR #80): the entries the plan reads at all: a park, a resume, and the notes of an admission, of a
+ * state, or of a stop. A note whose payload cannot be read is counted among them, since what it says cannot be told. The
+ * plan reads nothing else (`resumeFactsOf` keeps only these), so no other entry can change what it says.
+ */
+export function planReadsEntry(entry: { readonly kind: string }, payload: unknown): boolean {
+  if (entry.kind === "park" || entry.kind === "resume") return true;
+  if (entry.kind !== "note") return false;
+  if (payload === undefined) return true;
+  const type = field(payload, "type");
+  return type === "admission" || type === "state" || type === "stopped";
+}
+
+/**
  * D-389: the plan's facts as a journal record alone shows them, for a reader that holds no task (the console, the queue,
  * a runner that has not loaded it). `verifies`: whether the record verifies; `now`: the reader's clock.
  */
-export function resumeFactsOf(entries: readonly { readonly entry: { readonly kind: string; readonly seq: number }; readonly payload: unknown }[], verifies: boolean, now: number, asker: { readonly running_here?: boolean; readonly other_running?: string | null } = {}): ResumeFacts {
+export function resumeFactsOf(all: readonly { readonly entry: { readonly kind: string; readonly seq: number }; readonly payload: unknown }[], verifies: boolean, now: number, asker: { readonly running_here?: boolean; readonly other_running?: string | null } = {}): ResumeFacts {
+  // D-404: the plan reads only the entries `planReadsEntry` names.
+  const entries = all.filter(({ entry, payload }) => planReadsEntry(entry, payload));
   const admission = entries.find(({ entry, payload }) => entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted")?.payload;
   const declared = field(admission, "mode");
   const mode = declared === "hook" || declared === "gateway" ? declared : "own_loop";

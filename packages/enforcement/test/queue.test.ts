@@ -561,10 +561,15 @@ describe("D-322: a step reads only what was appended since the last one", () => 
         q.tick(now + step * MIN);
         expect(q.planStats.plans, `quiet step ${String(step)}`).toBe(0);
       }
-      // The record grows: asked afresh, once.
+      // The record grows by an entry the plan does not read: nothing is asked (D-404).
       j.layer.append("task-0", "note", CLS, { type: "context", n: -1 }, NOTE);
       q.tick(now + 51 * MIN);
+      expect(q.planStats.plans).toBe(0);
+      // By an entry the plan reads (a state note; the task still runs): asked afresh, once.
+      j.layer.append("task-0", "note", CLS, { type: "state", from: "running", to: "running", reason: "checkpoint" }, NOTE);
+      q.tick(now + 51.5 * MIN);
       expect(q.planStats.plans).toBe(1);
+      expect(q.view(now + 51.5 * MIN).map((item) => item.status.kind)).toEqual(["running"]);
       // The budget is spent (one normal message a day with a budget of 2): further decisions are not weighed at all.
       own("task-a");
       j.layer.append("task-a", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
@@ -580,6 +585,41 @@ describe("D-322: a step reads only what was appended since the last one", () => 
       j.layer.releaseLock();
       rmSync(j.dir, { recursive: true, force: true });
     }
+  });
+
+  // proves D-322, D-404 (round 13 of PR #80: round 12's F3 closed): a running task's record grows every step, and the
+  // queue weighs its irreversible item every step; yet it asks the task's plan only when an entry the plan reads is
+  // appended, so its per-step plan work is the same, none, on a record of 30 entries and on one of 3,000; an entry the
+  // plan reads (the task fails) is asked once, and the item is dropped
+  it("asks no plan for a running task's ordinary entries, the same on a record 100 times longer", async () => {
+    const work = async (entries: number): Promise<number[]> => {
+      const j = await journalOf(1, entries);
+      try {
+        j.layer.append("task-0", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
+        j.layer.append("task-0", "resume", CLS, { changed: [] }, NOTE);
+        const q = new DecisionQueue(j.layer, { notifier: { send: () => undefined }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0 });
+        q.tick(now);
+        expect(q.view(now).map((item) => item.status.kind)).toEqual(["running"]);
+        const plans: number[] = [];
+        for (let step = 1; step <= 30; step += 1) {
+          j.layer.append("task-0", "note", CLS, { type: "context", n: step }, NOTE);
+          j.layer.append("task-0", "note", CLS, { type: "turn", n: step }, NOTE);
+          q.tick(now + step * MIN);
+          plans.push(q.planStats.plans);
+        }
+        j.layer.append("task-0", "note", CLS, { type: "state", to: "failed", reason: "failed in the test" }, NOTE);
+        q.tick(now + 31 * MIN);
+        plans.push(q.planStats.plans);
+        expect(q.items()).toEqual([]);
+        return plans;
+      } finally {
+        j.layer.releaseLock();
+        rmSync(j.dir, { recursive: true, force: true });
+      }
+    };
+    const expected = [...Array.from({ length: 30 }, () => 0), 1];
+    expect(await work(30)).toEqual(expected);
+    expect(await work(3000)).toEqual(expected);
   });
 
   // proves D-322: a restarted queue reads the verified journal once, then only what is new

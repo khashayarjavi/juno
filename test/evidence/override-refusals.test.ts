@@ -202,7 +202,12 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // D-403: what was asked with nothing to send is never read to say anything: only to not ask again for a message, and
     // it is forgotten when the record grows or the item leaves.
     expect(queue.match(/this\.#asked\.get\(/g) ?? []).toHaveLength(3);
-    expect(member("  #apply({ record, entry, payload }: FeedEntry): void {")).toContain("this.#asked.delete(record);");
+    expect(member("  #apply({ record, entry, payload }: FeedEntry): void {")).toContain("if (planReadsEntry(entry, payload)) this.#asked.delete(record);");
+    // D-404: only an entry the plan reads clears it, and the plan reads no other entry.
+    const planSource = readFileSync(new URL("enforcement/src/plan.ts", packages), "utf8");
+    const factsOf = planSource.slice(planSource.indexOf("export function resumeFactsOf("), planSource.indexOf("\n}\n", planSource.indexOf("export function resumeFactsOf(")));
+    expect(factsOf.split("\n").slice(0, 3).join("\n")).toContain("const entries = all.filter(({ entry, payload }) => planReadsEntry(entry, payload));");
+    expect(factsOf).not.toMatch(/\ball\b(?!\.filter|: readonly)/);
     expect(member("  #forget(item: QueueItem): void {")).toContain("this.#asked.get(item.record)?.delete(item.id);");
     for (const shown of ["  view(now: number):", "  #digest(now: number, due: Presentation[]): void {"]) expect(member(shown)).not.toMatch(/#asked/);
     // The one reading of a task's state: its plan, by `planOfRecord`, in `#status` alone.
@@ -212,7 +217,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(queue).not.toMatch(/"state"|"stopped"|"resume"|to: "failed"|=== "failed"/);
     // A step only reads new entries (D-322) and enqueues parks; the one read of a task's record outside the plan describes
     // a park once, when it is enqueued (its call, mode, TTL and budget), and decides nothing of the task's state.
-    expect(member("  #apply({ record, entry, payload }: FeedEntry): void {")).not.toMatch(/status|plan/i);
+    expect(member("  #apply({ record, entry, payload }: FeedEntry): void {")).not.toMatch(/status|planOfRecord|planResume/i);
     expect(queue).not.toMatch(/verifiedRecord|journalRecords/);
     expect(queue.match(/parkFacts\(/g) ?? []).toHaveLength(1);
     expect(member("  #enqueue(record: string, seq: number, at: number, payload: unknown): void {")).toContain("const facts = parkFacts(this.#layer, record, seq, payload);");

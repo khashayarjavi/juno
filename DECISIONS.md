@@ -5102,3 +5102,23 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - a queue that asks the plan every step;
   - a status mapping that shows a running task as a decision.
 - Reason: §6.4; D-319, D-320, D-322, D-389, D-390, D-397, D-398, D-399.
+
+## D-404 — The queue asks a plan again only on an entry the plan reads (review round 13 of PR #80, autopilot ruling)
+- Date: 2026-12-07
+- Status: autopilot ruling (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/plan.ts`, `queue.ts`; `packages/enforcement/test/queue.test.ts`; `test/evidence/override-refusals.test.ts`
+- **Round 13 (6b73ce6): DO NOT MERGE, one finding, in the queue's display only; the enforcement holds.**
+  - **What it found:** round 12's F3 was narrowed, not closed. D-403 asked an item's plan again whenever its task's record grew. A running task's record grows almost every step, so the queue still read the whole record every step for an item it would never send, against D-322.
+  - It is the same mechanism (D-403's fix incomplete). Under the operator's standing instruction it is fixed by closing its class structurally, with a test, and is not a STOP. Round 14 is the last authorised (D-400; D-401 applies to it).
+- **The class, closed at its source:**
+  - **`planReadsEntry(entry, payload)`** (`plan.ts`) names the entries the plan reads at all: a park, a resume, and the notes of an admission, a state or a stop. A note whose payload cannot be read is counted among them, since what it says cannot be told.
+  - **The plan reads only those entries.** `resumeFactsOf` keeps them alone before reading anything, so no other entry can change what the plan says.
+  - **Only such an entry**, or the item's TTL passing, makes the queue ask an item's plan again for a message. A running task's ordinary entries (turns, context, calls) cost the queue nothing.
+  - **What still triggers a read:** a step reads a task's record only when an entry the plan reads was appended to it since the last step, at most once per such task. Such entries (admissions, parks, resumes, state changes, stops) are few in a task's life, and the ruling D-398 requires the plan to be read when it may have changed.
+  - **Left out:** changes made outside JUNO (a payload restored by hand, a record edited behind it) are not entries. The digest asks every item's plan each day, so they show by then.
+- **Tests:**
+  - A running task appends ordinary entries every step while its irreversible item is weighed every step. Its per-step plan reads are 0, the same on a record of 30 entries and one of 3,000. One state note to failed then gives exactly one read, and the item is dropped.
+  - Round 12's quiet-steps test is restated to D-404. An ordinary entry now triggers no read; an entry the plan reads triggers exactly one. This is stricter than before.
+  - **Structure:** the plan filters by `planReadsEntry` before reading anything, and the queue forgets what it asked only on such an entry.
+  - **Mutation:** a queue that asks again on any entry fails both tests.
+- Reason: D-322, D-389, D-398, D-403; the operator's standing instruction on repeated mechanisms.

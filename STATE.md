@@ -80,7 +80,13 @@
   - **Time limits:** every queue item has a time limit and leaves by it, even when its task's plan cannot be read. A park whose record cannot give a time limit is not queued.
   - **Step work:** the queue no longer re-reads a task's record every step for an item it would not send, and reads nothing when no message can be sent. A test proves fifty quiet steps on a 3,000-entry record read nothing.
   - **The differential test** now checks against an independent model of each task.
-- **In progress:** `make verify`, review round 13 (of 14).
+- **make verify on 6b73ce6:** GREEN (1795 unit, 160 container). CI green on all three jobs (verify 146537307941, verify-rootless 146537307343, verify-rootless-operator 146537308392).
+- **Review round 13** (6b73ce6): DO NOT MERGE, one finding, in the queue's display only; the enforcement holds.
+  - **The finding:** a running task's journal grows almost every step, so the queue still re-read the whole record each step for an item it would never send. This was round 12's step-cost fix, incomplete.
+  - **Fixed (D-404):** the plan now reads only the entries that can change it (admissions, parks, resumes, state changes, stops). The queue looks again only when one of those is added, or when the item's time limit passes. A test shows zero record reads per step for a running task, the same on a 30-entry record and a 3,000-entry one.
+- **In progress:** `make verify`, review round 14 (the last authorised).
+  - **If it ends DO NOT MERGE only on the queue's display:** the pre-authorised split (D-401).
+  - **Any other finding:** STOP.
 
 ## Previous increment (Slice 2 Increment 3, merged as PR #78)
 ### Progress
