@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 6 — Resource locking.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 425574a. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). Not started (`docs/plans/slice-2-build-plan.md`, Increment 6).
+**Slice 2, Increment 6 — Resource locking.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 425574a. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 6). **PR: [khashayarjavi/juno#82](https://github.com/khashayarjavi/juno/pull/82)** (draft, opened from 3719cd1; supersedes nothing: #79 is merged and cannot take new commits).
 
 ### Plan of work (Increment 6), saved before building
 1. **The lock table** (enforcement, no I/O): canonical resources per call (§3.3: resolved absolute paths, repository ids, `host:port`, record ids; one that cannot be canonicalized contends with its whole capability class); locks for `write` and `irreversible` calls only; contention by containment for paths, equality otherwise; the wait-for graph, a cycle found when a wait would close one (`resource_deadlock`); released on completion, park, abort or TTL. One function decides contention (D-413).
