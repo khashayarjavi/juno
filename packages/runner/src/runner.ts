@@ -124,6 +124,9 @@ export type RunOutcome = {
   readonly reason: string | null;
 };
 
+/** D-305: at most this many tasks of JUNO's own loop at once, by default; a configured constant, never derived. */
+export const RUNNER_MAX_TASKS = 4;
+
 export type RunnerOptions = {
   /**
    * The shared session layer (D-193, D-194), opened by the shared start-up check for the runner service: it holds the
@@ -136,6 +139,8 @@ export type RunnerOptions = {
   readonly providers: readonly Provider[];
   readonly sources: readonly SourceRegistration[];
   readonly clock?: () => Date;
+  /** D-305: at most this many tasks that have not ended at once (default 4); admission refuses one beyond it, journalled. */
+  readonly maxTasks?: number;
   /** Who verifies. Defaults to `juno.verifier`; a closure naming an executing actor is refused (§3.4.4). */
   readonly verifierIdentity?: string;
   /** Resolves the paths a call names to their canonical forms where the effect will run (§2.7.1 C4, D-113). */
@@ -320,6 +325,8 @@ const RunnerRecordEntry = z.discriminatedUnion("type", [
   z.object({ type: z.literal("override_refused"), task: z.string(), surface: z.string(), why: z.string() }),
   // Slice 2 Increment 4: a steer refused for a task the journal does not hold.
   z.object({ type: z.literal("steer_refused"), task: z.string(), surface: z.string(), why: z.string() }),
+  // D-305: an admission refused because the own loop's task limit was reached; the task's id stays free.
+  z.object({ type: z.literal("admission_deferred"), task: z.string(), live: z.number(), limit: z.number() }),
 ]);
 
 const PinFilesNote = z.object({ type: z.literal("pin_files"), files: z.array(z.string()), data_class: DataClassSchema });
@@ -427,7 +434,9 @@ export class Runner {
    * shared layer's one memory (`foundDamaged`), and THE rule reads it.
    */
   readonly #failedNoted = new Set<string>();
-  #active: string | null = null;
+  /** D-305: the tasks running now (several at once, at most `#maxTasks` not ended). */
+  readonly #active = new Set<string>();
+  readonly #maxTasks: number;
   /** Stops this runner's observing of the journal (D-364). */
   readonly #unobserve: () => void;
 
@@ -435,6 +444,8 @@ export class Runner {
   constructor(options: RunnerOptions) {
     // D-194: only through the shared session layer, opened by the shared start-up check for the runner.
     this.#layer = SessionLayer.require(options.layer, "runner");
+    this.#maxTasks = options.maxTasks ?? RUNNER_MAX_TASKS;
+    if (!Number.isSafeInteger(this.#maxTasks) || this.#maxTasks < 1) throw new RunnerError("the runner's task limit must be a whole number of at least 1 (D-305)");
     this.#layer.requireGrants(options.grants);
     if (typeof options.resolver.hostRoot === "string") this.#layer.requireWorkspace("the resolver's host root", options.resolver.hostRoot);
     if (options.checkpoints !== undefined) {
@@ -522,6 +533,13 @@ export class Runner {
       this.#layer.refuse(id, { failures: result.failures, request: input }, RUNNER_ACTOR);
       return result;
     }
+    // D-305: at most `#maxTasks` tasks that have not ended; one beyond is refused, journalled in the runner's own record,
+    // never under its own id, so it is admitted once one of them has ended.
+    const live = this.#liveTasks();
+    if (live >= this.#maxTasks) {
+      this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "admission_deferred", task: id, live, limit: this.#maxTasks });
+      return { admitted: false, failures: [{ check: "concurrency", message: `${String(live)} tasks of JUNO's own loop have not ended, and the limit is ${String(this.#maxTasks)}; admit this task again once one has ended (D-305)` }] };
+    }
     const { admission } = result;
     const provider = this.#providers.find((candidate) => candidate.profile.id === admission.provider.id);
     if (provider === undefined) throw new RunnerError(`provider ${admission.provider.id} vanished during admission`);
@@ -551,6 +569,15 @@ export class Runner {
     return { admitted: true, admission };
   }
 
+  /**
+   * D-305: how many tasks of JUNO's own loop have not ended, by each one's plan (D-389): every task this runner holds or
+   * its journal held at start, whether held now or not, so a restart counts the same.
+   */
+  #liveTasks(): number {
+    // The layer's one memory of what it admitted (D-413); every task a runner's layer admitted is its own loop's.
+    return this.#layer.admittedRecords().filter((id) => !id.startsWith(RESERVED_ID_PREFIX) && this.#plan(id).kind !== "ended").length;
+  }
+
   /** Starts an admitted task and runs its turn loop until it parks or ends; its head is anchored when it stops (§3.4.1). */
   async run(id: string): Promise<RunOutcome> {
     return this.#anchoredOutcome(id, await this.#start(id));
@@ -570,12 +597,12 @@ export class Runner {
     const run = this.#runs.get(id);
     // D-056, D-382: a journal found broken mid-step (a write refused by the chain) ends the task there, recorded failed.
     if (error instanceof JournalIntegrityError && run !== undefined) {
-      if (this.#active === id) this.#active = null;
+      this.#active.delete(id);
       this.#journalVerifies(id, error);
       return { task_id: id, state: "failed", reason: "journal_unverifiable" };
     }
     if (!(error instanceof NeverRunsAgain) || run === undefined) throw error;
-    if (this.#active === id) this.#active = null;
+    this.#active.delete(id);
     return run.task.state === "failed" ? this.#outcome(run, error.reason) : this.#fail(run, error.reason);
   }
 
@@ -589,12 +616,11 @@ export class Runner {
     }
     if (run === undefined) throw new RunnerError(`task ${id} was not admitted by this runner`);
     if (run.task.state !== "admitted") throw new RunnerError(`task ${id} is ${run.task.state}; only an admitted task starts (resume is Increment 6)`);
-    // Slice 1 runs one task at a time (§18; concurrent tasks are out of scope).
-    if (this.#active !== null) throw new RunnerError(`task ${this.#active} is running; this runner runs one task at a time`);
+    // D-305: tasks of JUNO's own loop run several at once; admission holds them to the limit.
     const started = this.#setState(run, "running", "start");
     // D-377: `#setState` records a task stopped for good as failed; then it does not start.
     if (started !== "start") return this.#outcome(run, started);
-    this.#active = id;
+    this.#active.add(id);
     this.#pushContext(run, { role: "system", content: PREAMBLE }, { sensitivity: run.task.sensitivity_floor, integrity: "operator" });
     // The model is shown the constants by name only, and the criterion in plain words with its instruction-field values
     // hidden: a value it can read is a value it can copy as a literal, which parks (Slice 1.2, D-075), and a criterion
@@ -615,8 +641,8 @@ export class Runner {
     // §3.4.1 (D-122): the interval is recorded in the journal, and a task whose head cannot be anchored does not start.
     // The shared session layer journals the `anchoring` note and anchors the head, as in every mode (D-198).
     if (!(await run.session.anchor(this.#runnerClass(run), { force: true })) || !(await this.#layer.anchorHead(RUNNER_RECORD, { sensitivity: "internal", integrity: "derived" }))) {
-      // The task never ran; the runner is free for the next one, as it is after a restart (D-203).
-      this.#active = null;
+      // The task never ran (D-203).
+      this.#active.delete(id);
       return this.#fail(run, "anchor_unavailable");
     }
     return this.#continue(run);
@@ -679,7 +705,6 @@ export class Runner {
       held: run !== undefined,
       plan,
       parked_here: run !== undefined && run.task.state === "parked" && last?.seq === parkSeq,
-      other_running: this.#active !== null && this.#active !== record ? this.#active : null,
       // A record that does not verify is refused for that (above); nothing more of it is read.
       blocked_before_next_call: run === undefined || trajectory === null || plan.kind !== "run" ? null : this.#blockedBeforeNextCall(run),
       // D-359: a steer due at the next turn boundary lands before the task's next call.
@@ -1042,8 +1067,7 @@ export class Runner {
   }
 
   async #continue(run: TaskRun): Promise<RunOutcome> {
-    if (this.#active !== null && this.#active !== run.task.id) throw new RunnerError(`task ${this.#active} is running; this runner runs one task at a time`);
-    this.#active = run.task.id;
+    this.#active.add(run.task.id);
     try {
       // §2.2.2 (D-136): every reversible workspace is checkpointed before the task's first turn, so before its first
       // effect. A workspace that cannot be checkpointed is not reversible, and the task fails before any turn.
@@ -1066,7 +1090,7 @@ export class Runner {
       if (error instanceof NeverRunsAgain) return this.#fail(run, error.reason);
       throw error;
     } finally {
-      this.#active = null;
+      this.#active.delete(run.task.id);
     }
   }
 
@@ -1080,7 +1104,6 @@ export class Runner {
    */
   #plan(id: string, fresh = true): ResumePlan {
     const run = this.#runs.get(id);
-    const other = this.#active !== null && this.#active !== id ? this.#active : null;
     // D-432 (D-413): whether the record verifies now, by the layer's one check. Asked whenever the plan reads the record,
     // and for a task held in memory whenever the layer has found its record damaged; otherwise a held task's writes are
     // the check (a refused one is observed). A record found damaged and then restored verifies again: THE rule keeps it
@@ -1100,12 +1123,12 @@ export class Runner {
     // registered, nothing written or failed: the plan has no side effect).
     const replayed = run ?? (trajectory === null ? undefined : this.#replayDetached(id, trajectory));
     // A record that does not verify (`verifies` false), or holds no task admitted in JUNO's own loop (verifies, no task).
-    if (replayed === undefined) return planResume({ mode: "own_loop", verifies, state: null, running_here: false, other_running: other, stopped_for_good: null, ttl_expired: false, park: null });
+    if (replayed === undefined) return planResume({ mode: "own_loop", verifies, state: null, running_here: false, stopped_for_good: null, ttl_expired: false, park: null });
     const park = verifies ? this.#lastPark(replayed) : null;
     // A task held in this runner's memory is one this runner runs, whenever its state is running (between its resume
     // entry and its run loop included): a rebuild fails any task its journal shows running (D-066, D-367), so only a
     // task this runner does not hold can have been cut short (one runner per journal, D-025).
-    return planResume({ mode: "own_loop", verifies, state: replayed.task.state, running_here: run !== undefined, other_running: other, stopped_for_good: this.#stopOf(replayed), ttl_expired: replayed.session.expired(), park: park === null ? null : { reason: park.reason, overridable: park.overridable, remedy: park.remedy } });
+    return planResume({ mode: "own_loop", verifies, state: replayed.task.state, running_here: run !== undefined, stopped_for_good: this.#stopOf(replayed), ttl_expired: replayed.session.expired(), park: park === null ? null : { reason: park.reason, overridable: park.overridable, remedy: park.remedy } });
   }
 
   /**
@@ -1213,7 +1236,7 @@ export class Runner {
    * is journalled in the task's trajectory, with the operator as its actor.
    */
   async restoreCheckpoint(id: string, checkpoint: string, principal: string): Promise<RestoreOutcome> {
-    if (this.#active === id) throw new RunnerError(`task ${id} is running; a checkpoint is restored only while it is not (§2.2.2)`);
+    if (this.#active.has(id)) throw new RunnerError(`task ${id} is running; a checkpoint is restored only while it is not (§2.2.2)`);
     if (this.#checkpoints === undefined) return { ok: false, reason: "no checkpoint store is configured" };
     return restoreCheckpoint(this.#layer, this.#checkpoints, id, checkpoint, principal);
   }

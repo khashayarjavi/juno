@@ -222,7 +222,9 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   // D-351: what the model does on its first turn after an applied Override.
   const next_ = atVerifier || state.next_turn === "same" ? first_ : state.next_turn === "other_call" ? turn([shellRun([{ slot: "project" }])]) : turn([]);
   const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), next_, turn([]), turn([])] : [next_, turn([]), turn([]), turn([])];
-  const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([]))] : [first_, ...after];
+  // D-305: with another task running, its turn (held until the end) is the provider's second step; task-1's turns, once
+  // an Override applies, follow it, as they would without the other task.
+  const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([])), ...after] : [first_, ...after];
   if (state.kind === "awaiting_grant" && !atVerifier) steps.unshift(turn([call]));
   if (state.kind === "rejection_limit" && !atVerifier) steps.unshift(turn([call]), turn([call]));
   if (state.kind === "routing_unavailable" && !atVerifier) steps.unshift(() => Promise.reject(new Error("the provider is unavailable")));
@@ -577,13 +579,13 @@ describe("D-342: the screen and the apply path agree, for random states, through
   }, 400_000);
 
   // proves D-341, D-344: the states D-340 and review round 9 named, each by name, through the real runner: an expired
-  // TTL, another task running, a journal that does not verify, an expired grant, a stop for good (D-372) and a spent
-  // budget each show "cannot be overridden" with the reason the apply path then refuses with. D-367 (from D-365): a
-  // restarted runner is no longer one of them; it acts as the runner that never stopped (the test below)
-  it("refuses, as its screen says, after the TTL, while another task runs, when the journal does not verify, after a grant expires, when stopped for good, and with the budget spent", async () => {
+  // TTL, a journal that does not verify, an expired grant, a stop for good (D-372) and a spent budget each show "cannot
+  // be overridden" with the reason the apply path then refuses with. D-367 (from D-365): a restarted runner is no longer
+  // one of them; it acts as the runner that never stopped (the test below). D-305: nor is another task running (tasks
+  // run at once); the generated states still include it, so the screen and the apply path agree with it too
+  it("refuses, as its screen says, after the TTL, when the journal does not verify, after a grant expires, when stopped for good, and with the budget spent", async () => {
     const named: readonly [Partial<State>, RegExp][] = [
       [{ ttl_expired: true }, /TTL has expired/],
-      [{ other_running: true }, /one task at a time/],
       [{ tampered: true }, /does not verify/],
       [{ grant_expired: true }, /awaiting_grant before its next model turn/],
       // D-372: a task stopped for good (D-203).

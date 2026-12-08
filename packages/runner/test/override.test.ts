@@ -417,7 +417,8 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
 
   // proves §8.2, D-338 (review round 6 of PR #78, F3): an Override that no resume could apply now (another task runs) is
   // refused before anything is journalled as overridden, and the task stays parked
-  it("journals no Override while another task runs", async () => {
+  // D-305 (it replaces Slice 1's "one task at a time"): an Override of one task applies while another task runs
+  it("applies an Override while another task runs", async () => {
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -433,12 +434,13 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
     // task-2 runs while the Override arrives: its first turn waits until released.
     const running = runner.run("task-2");
     await new Promise((resolve) => setTimeout(resolve, 20));
-    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "once" })).rejects.toThrow(/one task at a time/);
+    expect(shown.override.offered).toBe(true);
+    await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "once" });
     release();
     await running;
-    expect(overrides()).toEqual([]);
-    expect(runner.task("task-1")?.state).toBe("parked");
-    expect(refusals()).toEqual([expect.objectContaining({ why: expect.stringContaining("one task at a time") })]);
+    expect(overrides()).toHaveLength(1);
+    expect(refusals()).toEqual([]);
+    expect(runner.task("task-2")?.state).toBe("complete_unverified");
   });
 });
 

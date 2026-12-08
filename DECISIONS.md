@@ -6040,3 +6040,24 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **What each process journals:** its own waits, acquisitions and releases, in the records of the tasks they concern.
   - This store is built next.
 - Reason: §3.3, §6.2, §6.4; D-243, D-289, D-292, D-305, D-413.
+
+## D-443 — Increment 6: concurrent tasks in JUNO's own loop (D-305), as built (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-305, D-389, D-413)
+- **"One task at a time" is gone.** It was Slice 1's rule (§18), held in the runner's `#active` and in the plan's `other_running` refusal. D-305 replaces it:
+  - `#active` is now the set of tasks running.
+  - The plan and the Override decision no longer take or say "another task is running". The dead computation is removed (D-413), not left unread.
+  - A task is started, resumed or overridden while others run.
+- **The limit (D-305):**
+  - At most `maxTasks` tasks that have not ended, default `RUNNER_MAX_TASKS` = 4, a configured constant (at least 1).
+  - **What counts:** every task the layer admitted (`admittedRecords`, the layer's one memory of its admissions, held or not, this run or before) whose plan (D-389) has not ended. A task whose plan is to fail counts until it is failed (restrictive).
+  - **A refusal:** an admission beyond the limit is refused with the check `concurrency`. It is journalled in the runner's own record (`admission_deferred`), never under the task's id, so the id stays free and the task is admitted once one has ended.
+- **Three tests restated, not weakened (an operator ruling changed the behaviour they asserted):**
+  - `runner.test.ts`: "refuses to start a second task while one is running" became "runs a second task while one is running".
+  - `override.test.ts`: "journals no Override while another task runs" became "applies an Override while another task runs".
+  - `override-differential.property.test.ts`: the named list of states that cannot be overridden loses "another task runs". The generated states keep it, so the screen and the apply path must still agree while another task runs. The script gives the overridden task its later turns after the other task's held one, so D-354's assertion (an applied Override reaches a turn) still holds and is unchanged.
+- **Tested** (`packages/runner/test/concurrency.test.ts`):
+  - four tasks running at once; a fifth refused and journalled, then admitted once one ended;
+  - a configured limit of 2, counted the same by a second runner on the journal;
+  - each task's model shown only its own task.
+- Reason: D-305 (operator ruling), D-389, D-413; §18 as amended for Slice 2.

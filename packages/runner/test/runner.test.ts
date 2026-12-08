@@ -307,17 +307,19 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
     expect(call?.argument_provenance?.some((item) => item.argument.startsWith("program") && item.class === "constant")).toBe(false);
   });
 
-  // proves §18 / CLAUDE.md rule 9: one task runs at a time
-  it("refuses to start a second task while one is running", async () => {
+  // proves D-305 (operator ruling; it replaces Slice 1's "one task at a time"): tasks of JUNO's own loop run at once: a
+  // second task runs, and ends, while the first waits on its model; then the first ends too
+  it("runs a second task while one is running", async () => {
     let release: (value: unknown) => void = () => undefined;
     let waiting = false;
     const { runner } = h.runner([() => new Promise((resolve) => ((release = resolve), (waiting = true))), turn([])]);
     admitted(runner);
     admitted(runner, { id: "task-2" });
     const first = runner.run("task-1");
-    await expect(runner.run("task-2")).rejects.toThrow(/one task at a time/);
-    // The first task's turn is released once it is waiting on the model (its start anchors first, D-198).
+    // The first task's turn waits on the model (its start anchors first, D-198); the second runs meanwhile.
     await vi.waitFor(() => expect(waiting).toBe(true));
+    expect((await runner.run("task-2")).state).toBe("complete_unverified");
+    expect(runner.task("task-1")?.state).toBe("running");
     release(turn([]));
     expect((await first).state).toBe("complete_unverified");
   });
