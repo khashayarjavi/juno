@@ -258,9 +258,11 @@ describe("Invariant 4, D-277, D-287: every update from Telegram is untrusted inp
       expect(Object.keys(refused).sort()).toEqual(expect.arrayContaining(["type", "why"]));
       for (const key of Object.keys(refused)) expect(["type", "why", "update_id", "kinds"]).toContain(key);
     }
-    // An update replayed (its id already seen) is refused too; the live token still acts once, then never.
-    expect(desk.answer({ update_id: 1, callback_query: { id: "r", from: { id: USER }, message: { chat: { id: CHAT } }, data: live } }, now).outcome).toBe("refused:already_seen");
-    expect(desk.answer(press(live), now).outcome).toBe("declined");
-    expect(desk.answer(press(live), now).outcome).toBe("refused:used_token");
+    // The live token acts once; the same update replayed (D-438: whatever its id, an old one included) is refused, its
+    // token used.
+    const pressed = press(live);
+    expect(desk.answer(pressed, now).outcome).toBe("declined");
+    expect(desk.answer(pressed, now).outcome).toBe("refused:used_token");
+    expect(desk.answer({ ...pressed, update_id: 1 }, now).outcome).toBe("refused:used_token");
   });
 });

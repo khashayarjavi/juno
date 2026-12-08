@@ -5959,3 +5959,20 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **The link's group:** the phone service refuses a link group holding juno-agent, as a member or as its primary group (D-436).
   - Each has a test.
 - Reason: D-286, D-288, D-414, D-429, D-434, D-436; plan §2, Increment 5's tests.
+
+## D-438 — Review round 2 of PR #81: one wide token shape for both scans; no update id remembered; an oversized update dropped; the relay never as root (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-413, D-414: nothing unsafe runs in either finding, so both are fixed and review continues)
+- **F1 (a planned test too narrow): the scans' token pattern missed real tokens.**
+  - **What was missed:** the repository and image scans used `\b\d{6,12}:[A-Za-z0-9_-]{35}\b`. The trailing word boundary and the fixed length missed a token ending in `-` (about 1 in 64), the Bot API reference's own example, and nearly every throwaway token the CI's fake server makes. Each self-test also failed about 1.5% of runs.
+  - **The new shape:** one shape, in one file (`test/telegram-token.ts`), used by both scans. It is at least as wide as the relay's own check: 1 to 20 digits, a colon, and 20 or more base64url characters, with no word boundary at the end. The digits may follow anything but a letter, digit, underscore or hyphen, or the word "bot", as a token does in a Bot API URL. That keeps `sha256:<hash>` and OpenSSL's `sha3-512:id-…` names out. It finds nothing in the repository or in the three images.
+  - **Self-tests, now deterministic:** a token ending in `-`, the reference's example (built at run time), a token inside a Bot API URL, and 200 of the fake server's tokens are each found. A hash after its algorithm's name, an OpenSSL name and a timestamp are not.
+  - **The image scan's windows** overlap on both sides. A match at a window's very start counts only at the archive's start, so a hash's tail is never read as a token.
+- **F2 (unrecorded): the desk refused any update numbered at or below the highest it had seen, kept across restarts.** The Bot API reference says that after no updates for a week the next update's number is chosen at random, which would have silenced the phone for good.
+  - **Fixed by removing the rule:** no update number is remembered. Replay is stopped by each button token's single use, journalled before it acts (D-287).
+  - **Tested:** the same update pressed again, under its own number or an older one, is refused because its token was used.
+- **The round's notes, closed restrictively:**
+  - An update too large for the link's line (64 KiB) is not handed to the service, where it would end the link. It is confirmed with nothing answered, so it never comes back after a restart, and the link stays up.
+  - The relay refuses to run as root (D-286: "its own user").
+  - Each has a test.
+- Reason: D-286, D-287, D-413, D-414, D-434; plan Increment 5's "No token" test.

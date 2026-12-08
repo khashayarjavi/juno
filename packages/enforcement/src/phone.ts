@@ -60,7 +60,7 @@ export type PhoneMessage = { readonly text: string; readonly buttons: readonly (
 export type PhoneAnswer = { readonly answer: { readonly callback_query_id: string; readonly text: string } | null; readonly outcome: PhoneOutcome };
 
 export type PhoneOutcome = "kept" | "declined" | "already_ended" | "record_unwritable" | `refused:${PhoneRefusal}`;
-export type PhoneRefusal = "unreadable" | "already_seen" | "not_a_button" | "other_chat_or_user" | "not_a_token" | "unknown_token" | "used_token" | "expired_token";
+export type PhoneRefusal = "unreadable" | "not_a_button" | "other_chat_or_user" | "not_a_token" | "unknown_token" | "used_token" | "expired_token";
 
 type Token = { readonly id: string; readonly item: string; readonly record: string; readonly park_seq: number; readonly action: PhoneAction; readonly sent_at: number };
 
@@ -114,7 +114,6 @@ export class PhoneDesk {
   readonly #record: string;
   readonly #tokens = new Map<string, Token>();
   readonly #used = new Set<string>();
-  #lastUpdate = -1;
   #surface: Surface | null = null;
 
   constructor(layer: unknown, surfaces: Surfaces, options: PhoneDeskOptions) {
@@ -132,7 +131,11 @@ export class PhoneDesk {
     return this.#record;
   }
 
-  /** D-435: a restart forgets no token, no use and no update: all three are rebuilt from the phone's own record. */
+  /**
+   * D-435: a restart forgets no token and no use: both are rebuilt from the phone's own record. D-438: no update id is
+   * remembered: Telegram may number updates afresh after a quiet week, and replay is already stopped by each token's
+   * single use, journalled before it acts (D-287).
+   */
   #rebuild(): void {
     const payloads = phoneRecordPayloads(this.#layer, this.#record);
     if (payloads === null) throw new Error(`the phone's own record ${this.#record} does not verify, so no token can be checked (§3.4.5)`);
@@ -144,8 +147,6 @@ export class PhoneDesk {
         this.#tokens.set(id, { id, item: String(field(payload, "item")), record: String(field(payload, "record")), park_seq: Number(field(payload, "park_seq")), action: action === "decline" ? "decline" : "keep_parked", sent_at: Number(field(payload, "sent_at")) });
       }
       if (type === "phone_used" && typeof id === "string") this.#used.add(id);
-      const update = field(payload, "update_id");
-      if ((type === "phone_used" || type === "phone_refused") && typeof update === "number") this.#lastUpdate = Math.max(this.#lastUpdate, update);
     }
   }
 
@@ -226,7 +227,6 @@ export class PhoneDesk {
   answer(raw: unknown, now: number): PhoneAnswer {
     const updateId = field(raw, "update_id");
     if (typeof updateId !== "number" || !Number.isSafeInteger(updateId) || updateId < 0) return this.#refuse(null, "unreadable", null);
-    if (updateId <= this.#lastUpdate) return this.#refuse(null, "already_seen", null);
     const kinds = Object.keys(raw as Record<string, unknown>).filter((key) => key !== "update_id");
     const query = CallbackQuery.safeParse(field(raw, "callback_query"));
     const queryId = typeof field(field(raw, "callback_query"), "id") === "string" ? String(field(field(raw, "callback_query"), "id")).slice(0, 256) : null;
@@ -244,7 +244,6 @@ export class PhoneDesk {
     // D-287: single use, the use journalled before it acts.
     this.#note({ type: "phone_used", token: id, update_id: updateId });
     this.#used.add(id);
-    this.#lastUpdate = updateId;
     const outcome = this.#act(token, now);
     return { answer: { callback_query_id: query.data.id, text: ANSWER_WORDS[outcome] }, outcome };
   }
@@ -281,7 +280,6 @@ export class PhoneDesk {
     // Journalled by its update id, a fixed reason and the kinds JUNO knows by name: never by what it held.
     const named = kinds.map((kind) => (KNOWN_UPDATE_KINDS.has(kind) ? kind : "unknown"));
     this.#note({ type: "phone_refused", why, ...(updateId === null ? {} : { update_id: updateId }), ...(named.length === 0 ? {} : { kinds: [...new Set(named)].sort() }) });
-    if (updateId !== null) this.#lastUpdate = Math.max(this.#lastUpdate, updateId);
     return { answer: queryId === null ? null : { callback_query_id: queryId, text: ANSWER_WORDS.refused }, outcome: `refused:${why}` };
   }
 }

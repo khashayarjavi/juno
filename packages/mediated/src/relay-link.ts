@@ -43,7 +43,7 @@ export function tokenFileRefusals(path: string, io: TokenFileIo): string[] {
   }
   const users = io.passwd.split("\n").filter((line) => line.includes(":")).map((line) => line.split(":"));
   const self = users.find((fields) => Number(fields[2]) === io.uid)?.[0];
-  if (self === undefined || NEVER_READERS.has(self)) refusals.push(`the relay must run as its own user, never ${self ?? "an unknown user"} (D-286)`);
+  if (self === undefined || NEVER_READERS.has(self) || io.uid === 0) refusals.push(`the relay must run as its own user, never ${io.uid === 0 ? "root" : (self ?? "an unknown user")} (D-286, D-438)`);
   if (facts.link || !facts.file) refusals.push(`the token file ${path} must be a regular file, not a link (D-286)`);
   if (facts.uid !== 0) refusals.push(`the token file ${path} must belong to root (D-286)`);
   if ((facts.mode & 0o137) !== 0) refusals.push(`the token file ${path} must be writable by root alone and readable by nobody else but the relay's own group: mode 0640 or 0600 (D-286)`);
@@ -154,8 +154,15 @@ export function linkRelay(socketPath: string, onMessage: (message: RelayMessage)
           resolve({
             ask: (update) =>
               new Promise((answered) => {
+                // D-438: an update too large for the link's line is not handed over (it would end the link); it is
+                // confirmed with nothing answered, so it never returns after a restart either.
+                const line = `${JSON.stringify({ update })}\n`;
+                if (Buffer.byteLength(line) > MAX_LINE_BYTES) {
+                  answered(null);
+                  return;
+                }
                 waiting.push(answered);
-                socket.write(`${JSON.stringify({ update })}\n`);
+                socket.write(line);
               }),
             closed,
             close: () => socket.end(),

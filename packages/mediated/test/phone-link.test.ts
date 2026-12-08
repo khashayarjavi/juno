@@ -104,6 +104,18 @@ describe("D-435, D-436: the service decides, the relay carries, over the phone l
     link.close();
   });
 
+  // proves D-438: an update too large for the link's line is not handed over: the link stays up, and the next update is
+  // handed over and answered as before
+  it("drops an oversized update and keeps the link", async () => {
+    const link = await linkRelay(socket, () => undefined);
+    await waitFor(() => service.linked);
+    expect(await link.ask({ update_id: 1, message: { text: "x".repeat(70 * 1024) } })).toBeNull();
+    expect(service.linked).toBe(true);
+    expect(await link.ask({ update_id: 2, message: { text: "hello" } })).toBeNull();
+    expect(service.linked).toBe(true);
+    link.close();
+  });
+
   // proves D-302, D-436: a message made while no relay is linked is not kept back to be sent later outside the budget:
   // it is counted, and its item waits in the queue; a relay linked afterwards receives nothing of it
   it("keeps nothing back while no relay is linked", async () => {
@@ -149,6 +161,7 @@ describe("D-286: the relay reads its token only from a file root owns and only i
       ["a group that is another user's primary group", io({}, { passwd: `${ROOT_PASSWD}other:x:1004:1003::/:/bin/sh\n` })],
       ["run as juno-runner", io({ gid: 1001 }, { uid: 1001, gid: 1001 })],
       ["run as juno-agent", io({ gid: 1002 }, { uid: 1002, gid: 1002 })],
+      ["run as root", io({ gid: 0 }, { uid: 0, gid: 0 })],
     ];
     for (const [what, given] of cases) expect(tokenFileRefusals("/etc/juno/telegram.token", given).length, what).toBeGreaterThan(0);
   });

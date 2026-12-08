@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { throwawayToken } from "../../packages/mediated/test/fake-telegram.js";
 import { executeOutbound } from "../../packages/registry/src/index.js";
+import { TOKEN_SHAPE } from "../telegram-token.js";
 
 /**
  * Slice 2 Increment 5 (plan §2, D-073's network guard extended, D-286): only the Telegram relay's file may name the Bot
@@ -18,8 +20,8 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 export const RELAY_FILE = "packages/mediated/src/telegram-relay.ts";
 const HOST = new RegExp(["telegram", "org"].join("\\.") + "|t\\.me/", "i");
 const CODE = /\.(?:[cm]?[jt]sx?|json|sh|ya?ml|mjs|cjs)$|(?:^|\/)(?:Dockerfile[^/]*|Makefile)$/;
-/** A bot token's shape: a numeric bot id, a colon, and 35 characters of base64url. */
-const TOKEN = /\b\d{6,12}:[A-Za-z0-9_-]{35}\b/;
+/** A bot token's shape: the one both scans use (D-438). */
+const TOKEN = TOKEN_SHAPE;
 
 /** Why `text` (the content of `name`) breaks the guard, or null. */
 function telegramFinding(name: string, text: string): string | null {
@@ -38,9 +40,13 @@ describe("D-073, D-286: only the relay names Telegram's host, and no token is co
     expect(telegramFinding("packages/x/src/y.ts", `"https://${["t", "me"].join(".")}/juno_bot"`)).not.toBeNull();
     expect(telegramFinding(RELAY_FILE, `https://${host}`)).toBeNull();
     expect(telegramFinding("DECISIONS.md", `https://${host}`)).toBeNull();
-    const token = `${String(123456789)}:${randomBytes(27).toString("base64url").slice(0, 35)}`;
-    expect(telegramFinding("notes.txt", `TOKEN=${token}`)).not.toBeNull();
-    expect(telegramFinding(RELAY_FILE, token)).not.toBeNull();
+    // D-438: deterministic: a token ending in "-", the reference's own example, one in a Bot API URL, and every token
+    // shape the CI's fake server makes; none of them is written in this file.
+    const tokens = [`${String(123456789)}:${"A".repeat(34)}-`, ["123456", "ABC-DEF1234ghIkl-zyx57W2v1u123ew11"].join(":"), `/bot${String(1234567)}:${"x_".repeat(15)}/getMe`, ...Array.from({ length: 200 }, () => throwawayToken())];
+    for (const token of tokens) expect(telegramFinding("notes.txt", `TOKEN=${token}`), token).not.toBeNull();
+    expect(telegramFinding(RELAY_FILE, tokens[0] ?? "")).not.toBeNull();
+    // And what is not a token is not found: a hash after its algorithm's name, an OpenSSL name, a time.
+    for (const text of [`sha256:${"a".repeat(64)}`, ["sha3-512", "id-rsassa-pkcs1-v1_5-with-sha3-512"].join(":"), "2026-12-08T09:00:00.000Z", String(randomBytes(4).readUInt32BE())]) expect(telegramFinding("notes.txt", text), text).toBeNull();
   });
 
   // proves plan §2 and D-286: in every file git tracks, only the relay's file names the host, and no file holds a token
