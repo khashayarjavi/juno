@@ -11,6 +11,12 @@
 5. **Every update is untrusted input** (invariant 4): parsed against a closed schema; anything else (text, forged, replayed, used or expired token, another chat or user, an edited message, unknown types) is refused and journalled.
 6. **Tests:** the fake Telegram server (local socket, Bot API JSON over HTTP, a per-run throwaway token), and every test listed in the plan's Increment 5, including the property test over random updates and the network-guard check with its self-test.
 
+### Progress (Increment 5)
+- **Read first (D-434):** the Bot API reference (Bot API 10.5, as the plan read it), with the plan's three unverified items now read; what the relay uses of it is recorded.
+- **Shape (D-435):** the service decides (the phone desk, in the service, which holds the queue); the relay only carries (its own Linux user, the token, the network), so the token is never readable by `juno-runner` (D-286).
+- **Step 1 built, with tests (`packages/enforcement/src/phone.ts`, `packages/enforcement/test/phone.test.ts`, 11 tests):** messages hold only counts, park reasons and task ids (property test over planted values); buttons only for items listed by id whose park can be overridden (§8.3); "keep parked" records and changes nothing; "decline" stops that one session for good through the layer's one stop decision, so its every later call is denied; a decline of an ended session changes nothing; tokens single use, expiring at exactly one hour and in no other way, kept across a restart; random untrusted updates never act and are journalled by a fixed reason only. Mutations checked.
+- **Next:** step 2, the relay and the fake Telegram server; step 3, the socket between service and relay, the CLI, the token-file check, the network guard, own-loop and D-311 decline-after-console tests, and STATE's BotFather steps.
+
 ### UPGRADE REQUIRED (D-420)
 Main before f559741 (your machine runs 68c7fa8) does not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. Main from f559741 on does. **Your machine must be upgraded before it is used again** (to f559741 or later; the guide's "Upgrading JUNO to a new commit").
 
