@@ -5835,3 +5835,25 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Mutations:** without the read-back at a start, 6 restart cases fail; without session-record damage in the rule, 9 fail; without journal-record damage, 3 fail.
   - **Structural pins:** one check, one append, one observer, one reader of the note, and the modes' narrowed catches.
 - Reason: D-202, D-413, D-425, D-426, D-428; §3.4.1, §3.4.2, §3.4.5.
+
+## D-432 — Round 18's two findings: the journal's own record moved away is remembered as damaged; the own loop asks the layer's one check and memory (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-413, D-414, D-429; the operator's standing instruction that a repeated mechanism is closed structurally, not a STOP)
+- **Round 18's F1 (round 17's mechanism on a path D-431 missed).**
+  - **The gap:** when the journal's own record could not be read at all (its entries file moved away), `#ownReading` answered "does not verify", and THE rule and the console said every session had ended for good. But this path skipped `#observeDamage`, so once the file was put back, calls were allowed again. D-431's sentence "every check … goes through `#verify`" was not true of it.
+  - **Precondition:** write access to the journal folder, which means juno-runner or root (D-429). It is not a regression in what is allowed: main allows those calls throughout.
+  - **Fixed, since it is this PR's own claim (D-428):** an unreadable own record is observed as damaged, exactly as one that does not verify.
+  - **Tested:** the hook matrix gains "moved away and back", in the same run and across a restart. Removing the observation fails both cases.
+- **Round 18's F2 (two computations of one fact, D-413; fixed by removing one).**
+  - **The two computations:** the own loop kept its own memory of "this task's journal was found broken" (`#unverifiable`, read by its plan and `#held`), beside the layer's one memory (D-431). A task the runner failed `journal_unverifiable`, then restored, was "never runs again" on the runner's screen and "run" on the console.
+  - **Precondition:** juno-runner or root. Main does the same.
+  - **Fixed by removing the runner's computation:**
+    - The runner's plan, `#held` and `#journalVerifies` now ask the layer's one check (`recordVerifies`, which observes) and its one memory (`foundDamaged`).
+    - The runner's `task_failed` note stays, as the runner's record of failing the task (D-056). A private set (`#failedNoted`) only writes that note once and is never read to judge a task.
+    - Old journals, whose `task_failed` notes have no observation, are taken in by the layer's one observer at a start (`observeRecordedDamage`).
+  - **Two effects:**
+    - A task found broken and then restored is now failed by THE rule with `record_unverifiable` (it was `journal_unverifiable`), the reason the console shows. `packages/runner/test/resume.test.ts`'s "repaired by hand" check is restated: the same property (it still fails, and the model is asked nothing), with the one rule's reason.
+    - A task found damaged is still held, rebuilt like any other, because a restart changes nothing (D-365). The live-replay property test found the difference when `#held` skipped it.
+  - **Tested:** the own loop, found broken by the runner, then restored, in the same run and across a restart. THE rule, the console's plan, the runner's screen and resume all agree. Putting the runner's memory back fails both cases.
+  - **Structural pins:** the runner calls `recordVerifies`, `foundDamaged` and `observeRecordedDamage` where pinned and keeps no `#unverifiable`. `#failedNoted` is read once.
+- Reason: D-056, D-365, D-413, D-428, D-429, D-431; §3.4.5.

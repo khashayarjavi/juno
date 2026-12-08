@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { JournalRead, LAYER_ACTOR, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, type SessionLayer, Surfaces, overrideLines, refusalOf, stoppedForGoodWhy } from "../../enforcement/src/index.js";
+import { JournalRead, LAYER_ACTOR, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, planOfRecord, type SessionLayer, Surfaces, overrideLines, refusalOf, stoppedForGoodWhy } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { MemoryAnchorSink } from "../../enforcement/test/anchoring.js";
 import { type Anchor, AnchorReadBackError, JournalWriter, canonicalJson, readTrajectory, taskDigest } from "../../journal/src/index.js";
@@ -367,6 +367,49 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
         }
       });
     }
+  }
+
+  // proves D-413, D-432 (round 18 of PR #79, F2): a task whose record the runner itself finds broken (resume fails it,
+  // `journal_unverifiable`), and whose bytes are then put back, is judged by the runner and the console alike: THE rule
+  // keeps it stopped for good (`record_unverifiable`), its screen offers no Override, and resume fails it asking the
+  // model nothing, in the same run and after a restart
+  for (const restart of [false, true]) {
+    it(`agrees with the console on a task the runner found broken and was then restored, ${restart ? "across a restart" : "in the same run"}`, async () => {
+      const first = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
+      admit(first.runner);
+      expect((await first.runner.run("task-1")).reason).toBe("scope_violation");
+      const park = parkSeq();
+      const target = entriesFile(h.journal.root, "task-1");
+      const original = readFileSync(target, "utf8");
+      appendFileSync(target, '{"forged":true}\n');
+      expect(await first.runner.resume("task-1")).toMatchObject({ state: "failed", reason: "journal_unverifiable" });
+      expect(planOfRecord(h.layer, "task-1", h.now.value.getTime())).toMatchObject({ kind: "fail", reason: "journal_unverifiable" });
+      writeFileSync(target, original);
+      let layer = h.layer;
+      let runner = first.runner;
+      let provider = first.provider;
+      if (restart) {
+        runner.close();
+        expect(await h.layer.close()).toEqual([]);
+        layer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+        provider = new ScriptedProvider(PROFILE, [turn([])]);
+        runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [provider], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+      }
+      try {
+        const reason = "record_unverifiable";
+        expect(layer.stopFor("task-1", null)).toBe(reason);
+        expect(planOfRecord(layer, "task-1", h.now.value.getTime())).toMatchObject({ kind: "fail", reason, why: stoppedForGoodWhy(reason) });
+        expect(runner.presentPark("task-1", park).override).toMatchObject({ offered: false, why: stoppedForGoodWhy(reason), remedy: NEVER_RUNS_AGAIN_REMEDY });
+        const asked = provider.requests.length;
+        expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason });
+        expect(provider.requests.length).toBe(asked);
+      } finally {
+        if (restart) {
+          runner.close();
+          await layer.close();
+        }
+      }
+    });
   }
 
   // proves D-203, D-372 (§3.4.5): after a real restart (the runner and the session layer dropped, the layer opened again

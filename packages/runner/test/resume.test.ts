@@ -198,7 +198,9 @@ describe("resume across a restart (§6.3, §3.4.5, D-066)", () => {
     writeFileSync(entriesPath, intact);
     expect(verifyTrajectory(h.journal.root, "task-1").ok).toBe(true);
     const { runner: third, requests: thirdRequests } = restart([turn([])]);
-    expect((await third.resume("task-1")).reason).toBe("journal_unverifiable");
+    // D-432: the recorded failure stands by THE rule, whose reason for a record found damaged is `record_unverifiable`
+    // (the one the console shows too); the task fails, and the model is asked nothing.
+    expect(await third.resume("task-1")).toMatchObject({ state: "failed", reason: "record_unverifiable" });
     expect(thirdRequests).toEqual([]);
   });
 

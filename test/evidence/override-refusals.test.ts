@@ -190,7 +190,11 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(runner.match(/run\.task = TaskSchema\.parse\(/g) ?? []).toHaveLength(1);
     expect(body("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {")).toContain("run.task = TaskSchema.parse({ ...run.task, ...change });");
     // A broken journal is recorded where resume executes a plan to fail for it, or a step meets it, or a start rebuilds.
-    expect(runner.match(/this\.#unverifiable\.set\(/g) ?? []).toHaveLength(2);
+    // D-432: the runner notes it once (`#failedNoted`, written where a broken journal is met and read back at a start);
+    // whether the record was found damaged is the shared layer's one memory, which the runner asks and never keeps.
+    expect(runner.match(/this\.#failedNoted\.add\(/g) ?? []).toHaveLength(2);
+    expect(runner).not.toMatch(/#unverifiable\b/);
+    expect(runner.match(/this\.#failedNoted\.has\(/g) ?? []).toHaveLength(1);
     // The runner's screen reads the plan, and the shared decision says a plan to fail, an ended or a running task first.
     expect(body("presentPark(record: string,")).toContain("const plan = this.#plan(record);");
     const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");

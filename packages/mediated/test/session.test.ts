@@ -931,16 +931,24 @@ describe("D-428: a record found damaged while the hook service runs stops its se
   // while the service runs and found so by the anchoring pass; its exact bytes are then put back. The session stays
   // stopped for good, by THE rule, for the rest of the run and after a restart (the runner's own record of the journal
   // keeps the observation): its next call is denied and journalled in its record, and the console says the same
-  for (const which of ["session", "journal"] as const) {
+  // D-432 (round 18 of PR #79, F1): "journal-moved" moves the journal's own record away while the console reads it, then
+  // puts it back: found damaged the same way (it cannot be read), and remembered the same way
+  for (const which of ["session", "journal", "journal-moved"] as const) {
     for (const restart of [false, true]) {
-      it(`keeps the session stopped after its ${which === "session" ? "own" : "journal's own"} record is damaged and restored, ${restart ? "across a restart" : "in the same run"}`, async () => {
+      it(`keeps the session stopped after its ${which === "session" ? "own" : "journal's own"} record is ${which === "journal-moved" ? "moved away and back" : "damaged and restored"}, ${restart ? "across a restart" : "in the same run"}`, async () => {
         const id = `session-${SESSION}`;
         expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).not.toMatchObject({ decision: "deny" });
         const target = entriesFile(journal.root, which === "session" ? id : layer.journalRecord);
-        const original = readFileSync(target, "utf8");
-        appendFileSync(target, '{"forged":true}\n');
-        await layer.anchorPending();
-        writeFileSync(target, original);
+        if (which === "journal-moved") {
+          renameSync(target, `${target}.moved`);
+          expect(planOfRecord(layer, id, now.getTime())).toMatchObject({ kind: "ended", reason: "journal_record_unverifiable" });
+          renameSync(`${target}.moved`, target);
+        } else {
+          const original = readFileSync(target, "utf8");
+          appendFileSync(target, '{"forged":true}\n');
+          await layer.anchorPending();
+          writeFileSync(target, original);
+        }
         let served = sessions;
         if (restart) {
           expect(await layer.close()).toEqual([]);
@@ -950,7 +958,7 @@ describe("D-428: a record found damaged while the hook service runs stops its se
           served = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) } });
         }
         // In the same run, the journal's own record stops every session; after a restart, the sessions it named then.
-        const reason = which === "journal" && !restart ? "journal_record_unverifiable" : "record_unverifiable";
+        const reason = which !== "session" && !restart ? "journal_record_unverifiable" : "record_unverifiable";
         expect(layer.stopFor(id, null)).toBe(reason);
         const before = entries().length;
         expect(await served.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toEqual({ decision: "deny", reason: stoppedCallText(reason) });

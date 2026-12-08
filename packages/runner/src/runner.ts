@@ -421,7 +421,12 @@ export class Runner {
   readonly #runs = new Map<string, TaskRun>();
   readonly #recordedQuarantines = new Set<string>();
   /** Tasks failed because their journal does not verify; never resumed (D-056). */
-  readonly #unverifiable = new Map<string, string>();
+  /**
+   * D-056, D-432: the tasks this runner's own record says it failed because their journal did not verify (its
+   * `task_failed` notes), so each is noted once. Never read to judge a task: whether a record was found damaged is the
+   * shared layer's one memory (`foundDamaged`), and THE rule reads it.
+   */
+  readonly #failedNoted = new Set<string>();
   #active: string | null = null;
   /** Stops this runner's observing of the journal (D-364). */
   readonly #unobserve: () => void;
@@ -1076,7 +1081,11 @@ export class Runner {
   #plan(id: string, fresh = true): ResumePlan {
     const run = this.#runs.get(id);
     const other = this.#active !== null && this.#active !== id ? this.#active : null;
-    let verifies = !this.#unverifiable.has(id);
+    // D-432 (D-413): whether the record verifies now, by the layer's one check. Asked whenever the plan reads the record,
+    // and for a task held in memory whenever the layer has found its record damaged; otherwise a held task's writes are
+    // the check (a refused one is observed). A record found damaged and then restored verifies again: THE rule keeps it
+    // stopped for good (`record_unverifiable`), for this runner and the console alike.
+    let verifies = fresh || run === undefined || this.#layer.foundDamaged(id) ? this.#layer.recordVerifies(id) : true;
     let trajectory: readonly TrajectoryEntry[] | null = null;
     if (verifies && (fresh || run === undefined)) {
       try {
@@ -1157,19 +1166,20 @@ export class Runner {
    * record (nothing can be appended to a broken chain), once, and so never runs again. Answers whether it verifies.
    */
   #journalVerifies(id: string, failure?: JournalIntegrityError): boolean {
-    if (this.#unverifiable.has(id)) return false;
+    // D-432: the layer's one check (which observes a damaged record); a write the chain refused was observed by it.
+    if (failure === undefined && this.#layer.recordVerifies(id)) return true;
+    if (this.#failedNoted.has(id)) return false;
     let broken = failure;
     if (broken === undefined) {
       try {
         readTrajectory(this.#layer.root, id);
-        return true;
       } catch (error: unknown) {
         if (!(error instanceof JournalIntegrityError)) throw error;
         broken = error;
       }
     }
-    this.#append(RUNNER_RECORD, "note", { sensitivity: "secret", integrity: "derived" }, { type: "task_failed", task: id, reason: "journal_unverifiable", failure: { ...broken.failure } });
-    this.#unverifiable.set(id, "journal_unverifiable");
+    this.#append(RUNNER_RECORD, "note", { sensitivity: "secret", integrity: "derived" }, { type: "task_failed", task: id, reason: "journal_unverifiable", failure: broken === undefined ? {} : { ...broken.failure } });
+    this.#failedNoted.add(id);
     return false;
   }
 
@@ -2178,7 +2188,9 @@ export class Runner {
   #held(id: string): TaskRun | undefined {
     const held = this.#runs.get(id);
     if (held !== undefined) return held;
-    if (id.startsWith(RESERVED_ID_PREFIX) || this.#unverifiable.has(id)) return undefined;
+    // D-432: a task whose record was found damaged is held like any other (a restart changes nothing, D-365); THE rule keeps
+    // it stopped for good. One whose record cannot be read now is no task this runner can hold (below).
+    if (id.startsWith(RESERVED_ID_PREFIX)) return undefined;
     try {
       const first = readTrajectory(this.#layer.root, id)[0];
       if (first?.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
@@ -2233,7 +2245,11 @@ export class Runner {
       // D-201: every grant's use count is rebuilt by the shared session layer, for every mode, from the calls the journal
       // shows each grant authorized (`requireGrants`, in the constructor). The `grant_charge` notes stay as the runner's
       // record that a charge was durable before its effect (D-066); they are no longer a second count.
-      if (record.data.type === "task_failed") this.#unverifiable.set(record.data.task, record.data.reason);
+      if (record.data.type === "task_failed") {
+        this.#failedNoted.add(record.data.task);
+        // D-432: a journal written before D-428 kept no observation; the layer's one observer takes it now.
+        if (record.data.reason === "journal_unverifiable") this.#layer.observeRecordedDamage(record.data.task);
+      }
     }
   }
 

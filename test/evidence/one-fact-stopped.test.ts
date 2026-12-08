@@ -185,6 +185,13 @@ describe("D-428: a record found damaged while the service runs is a fact the lay
     // Its note in the runner's own record is read by one function, at a start and by every reader that reads past it.
     expect(uses(/damageNoteStops\(/)).toEqual({ "enforcement/src/session-layer.ts": 3 });
     expect(uses(/layerNote\(/)).toEqual({ "enforcement/src/session-layer.ts": 2, "runner/src/runner.ts": 2 });
+    // D-432 (round 18, F1): a journal's own record that cannot be read at all is observed as one that does not verify.
+    expect(layer).toMatch(/file = statSync\(entriesFile\(this\.#journal\.root, this\.#indexId\)\);\n\s+\} catch \{\n\s+this\.#observeDamage\(this\.#indexId\);\n\s+return null;/);
+    // D-432 (round 18, F2): the own loop asks the layer's one check and one memory, and keeps none of its own.
+    expect(uses(/\.recordVerifies\(/)).toEqual({ "runner/src/runner.ts": 2 });
+    expect(uses(/\.foundDamaged\(/)).toEqual({ "runner/src/runner.ts": 1 });
+    expect(uses(/\.observeRecordedDamage\(/)).toEqual({ "runner/src/runner.ts": 1 });
+    expect(code.get("runner/src/runner.ts")).not.toMatch(/#unverifiable\b/);
     // A mode's denial note, or the gateway's failure note, is skipped only when the record does not verify; any other
     // failure to journal goes on and ends the service (D-425, D-428).
     for (const file of ["mediated/src/session.ts", "mediated/src/gateway.ts"]) {

@@ -784,6 +784,9 @@ export class SessionLayer {
     try {
       file = statSync(entriesFile(this.#journal.root, this.#indexId));
     } catch {
+      // D-432 (round 18 of PR #79, F1): a journal's own record that cannot be read is found damaged, as one that does
+      // not verify is (`#observeDamage`): remembered for good, whatever happens to the file afterwards.
+      this.#observeDamage(this.#indexId);
       return null;
     }
     if (this.#ownChecked !== null && this.#ownChecked.size === file.size && this.#ownChecked.mtimeMs === file.mtimeMs) return this.#ownChecked.wide;
@@ -809,6 +812,27 @@ export class SessionLayer {
   stopFor(id: string, own: string | null): string | null {
     const wide = this.#ownReading();
     return stopOf(own, wide, id, { records: this.#damaged, journal: this.#journalDamaged, halted: this.#halted });
+  }
+
+  /**
+   * D-432 (D-413): THE check of whether a record verifies now, for a reader outside the layer (JUNO's own loop): the
+   * layer's own (`#verify`), so a record a reader finds damaged is observed exactly as one the layer finds.
+   */
+  recordVerifies(id: string): boolean {
+    return this.#verify(id).ok;
+  }
+
+  /** D-432 (D-413): whether a record was found damaged while a service ran, this run or one before it: the one memory. */
+  foundDamaged(id: string): boolean {
+    return this.#damaged.has(id);
+  }
+
+  /**
+   * D-432: a task the runner's own record says was failed because its journal did not verify (a journal written before
+   * D-428 kept no observation): observed as found damaged, by the one observer.
+   */
+  observeRecordedDamage(id: string): void {
+    this.#observeDamage(id);
   }
 
   /**
