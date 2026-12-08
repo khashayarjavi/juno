@@ -5760,3 +5760,30 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Gateway:** before, it journalled the failure (`gateway_error`) into the same record, threw again, and ended the gateway; main does the same. Now that note is written only where the record can take it. The call is answered as an error, never forwarded, and the gateway runs on.
   - **Tested** (`packages/mediated/test/session.test.ts` and `gateway.test.ts`, "D-426"). Without the gateway change, its test fails.
 - Reason: D-203, D-373, D-413, D-414, D-424, D-425; §3.4.1, §3.4.2, §3.4.5.
+
+## D-427 — STOP: review round 17 of PR #79 finds an action allowed that should be denied (D-414)
+- Date: 2026-12-08
+- Status: STOP (operator decision needed)
+- Applies to: PR #79, head e0c04cf6f3a62624cf54cda7d1c4596ef80ff8d6 (make verify GREEN on 5b034f3, its code: 1853 unit, 160 container).
+- **Round 17's finding (DO NOT MERGE; an early STOP under D-414: "an action allowed that should be denied"):**
+  - **What D-425 and D-426 changed:** to keep the service running when a record does not verify, no stop is written into such a record, and the layer's one decision (`#stoppable`) now skips a record that does not verify.
+  - **The cause:** for a session whose own record is damaged, that also skips the session's stop in memory. For the journal's own record, THE rule's `journal_record_unverifiable` is a live reading of the record, not a lasting stop. So the stop depends on the damage still being there.
+  - **The effect:** if someone damages a session's record and then puts its exact bytes back, the session's anchoring fails while it is damaged, yet nothing records a stop. The next call is allowed and journalled. The same holds for the journal's own record (since D-425).
+  - **On main (bebaa0a):** the session is stopped for good (`anchor_unavailable`) and the call is denied, as §3.4.1 and D-198 require ("a session whose head cannot be anchored stops for good").
+  - **Reproduced by the orchestrator on e0c04cf (hook mode):**
+    1. One call is allowed.
+    2. `{"forged":true}` is appended to the session's record, and `anchorPending()` answers that record as failed; `stopped` stays null.
+    3. The original bytes are written back.
+    4. The next PreToolUse answers `{decision: "none"}`.
+- **Bounds:**
+  - It needs someone who can write the journal storage (the service account or root). That is the same precondition as round 12's F1, which was a STOP (D-417).
+  - The calls stay within the session's grants. No grant is widened, no secret leaves, and nothing reaches an instruction field.
+  - It was introduced by D-425 (journal's own record) and D-426 (a session's own record) in this PR.
+- **Also found (minor, not unsafe):** the gateway's new inner catch (D-426) swallows any failed write of its `gateway_error` note, including one to a record that still verifies, such as a full disk. D-425 says such a failure ends the service. The call is still answered as an error.
+- **The fix, ready to build if authorised (D-413):**
+  - A record found not to verify while the service runs is stopped for good, held by the layer as a lasting fact: once found, never forgotten while the service runs, and found again at the next start, which refuses the journal (§3.4.2).
+  - That fact is fed into THE rule (`stopOf`, a third input), so `stopFor` answers it whatever the record says later. This covers both the journal's own record (every session) and a session's own record (that session).
+  - Nothing is written into a record that does not verify (D-425, D-426 kept). The service runs on, denying.
+  - The gateway's failure note is swallowed only when the record does not verify; any other failure ends the service, as D-425 records.
+  - Tests: damage, then restore, for the journal's own record and for a session's record, in hook, gateway and own-loop modes. Every later call is denied, and the console says the same.
+- D-414: "STOP early only if a round finds something unsafe actually running (an action allowed that should be denied, …)".
