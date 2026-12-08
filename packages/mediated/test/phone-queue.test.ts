@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SideEffect } from "../../contracts/src/index.js";
 import { DecisionQueue, PHONE_TOKEN_LIFE_MS, type SessionLayer } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
+import { ConsoleService } from "../src/console-service.js";
 import { PhoneService } from "../src/phone-service.js";
 import { type RelayLink, linkRelay } from "../src/relay-link.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
@@ -48,7 +49,7 @@ beforeEach(async () => {
   const socket = join(dir, "sock", "phone.sock");
   now = T0;
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], state: [{ what: "the phone socket", path: socket, kind: "socket" }], clock: () => new Date(now) });
-  service = new PhoneService(layer, { chatId: CHAT, userId: USER, principal: "operator", group: process.getgid?.() ?? 0, now: () => now });
+  service = new PhoneService(layer, { console: new ConsoleService(layer), chatId: CHAT, userId: USER, principal: "operator", group: process.getgid?.() ?? 0, now: () => now });
   await service.listen(socket);
   queue = new DecisionQueue(layer, { notifier: service, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0 });
   fake = new FakeTelegram(() => now);

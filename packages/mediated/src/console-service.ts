@@ -113,7 +113,7 @@ export class ConsoleService {
     });
   }
 
-  /** The surfaces this service holds (the tests read them). */
+  /** The surfaces this service holds: the tests read them, and the phone surface is held among them (D-299, D-435). */
   get surfaces(): Surfaces {
     return this.#surfaces;
   }

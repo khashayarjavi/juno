@@ -139,7 +139,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // Slice 2 Increment 5 (D-435, D-436): the phone, all four together or none; ids are integers, the socket absolute.
   const phoneSocket = options.get("--phone");
   const phoneIds = ["--phone-chat", "--phone-user", "--phone-group"].map((name) => options.get(name));
-  const phone = phoneSocket === undefined && phoneIds.every((value) => value === undefined) ? null : phoneSocket !== undefined && phoneSocket.startsWith("/") && ![socket, control, consoleSocket].includes(phoneSocket) && phoneIds.every((value) => value !== undefined && /^-?[0-9]{1,16}$/.test(value)) ? { socket: phoneSocket, chat: Number(phoneIds[0]), user: Number(phoneIds[1]), group: Number(phoneIds[2]) } : undefined;
+  const phone = phoneSocket === undefined && phoneIds.every((value) => value === undefined) ? null : phoneSocket !== undefined && consoleSocket !== undefined && phoneSocket.startsWith("/") && ![socket, control, consoleSocket].includes(phoneSocket) && phoneIds.every((value) => value !== undefined && /^-?[0-9]{1,16}$/.test(value)) ? { socket: phoneSocket, chat: Number(phoneIds[0]), user: Number(phoneIds[1]), group: Number(phoneIds[2]) } : undefined;
   if (phone === undefined) {
     io.err(SERVE_USAGE);
     return 2;
@@ -202,10 +202,12 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // Slice 2 Increment 2 (§12, D-316): the decision queue reads this journal's parks; it ticks every minute. Until the
   // phone (Increment 5), what it presents reaches the operator through the console's queue view and the journal.
   const sideEffects = claudeCodeSideEffects();
-  // Slice 2 Increment 5 (D-435, D-436): the phone desk and its link's socket; the queue presents through it.
-  const phoneService = phone === null ? null : new PhoneService(layer, { chatId: phone.chat, userId: phone.user, principal: CONSOLE_PRINCIPAL, group: phone.group, now: () => layer.now(), said: (line) => io.err(`juno hook: ${line}\n`) });
-  const queue = new DecisionQueue(layer, { notifier: phoneService ?? { send: () => undefined }, sideEffect: (capability) => sideEffects.get(capability) ?? null, ...(interruptionBudget === undefined ? {} : { budget: interruptionBudget }) });
+  // Slice 2 Increment 5 (D-435, D-436): the queue presents through the phone, when there is one; the phone's surface is
+  // held among the console's (D-299), so the phone is made once the console's service is.
+  let phoneService: PhoneService | null = null;
+  const queue = new DecisionQueue(layer, { notifier: { send: (presentation) => phoneService?.send(presentation) }, sideEffect: (capability) => sideEffects.get(capability) ?? null, ...(interruptionBudget === undefined ? {} : { budget: interruptionBudget }) });
   const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue, sideEffect: (capability) => sideEffects.get(capability) ?? null });
+  if (phone !== null && consoleService !== null) phoneService = new PhoneService(layer, { console: consoleService, chatId: phone.chat, userId: phone.user, principal: CONSOLE_PRINCIPAL, group: phone.group, now: () => layer.now(), said: (line) => io.err(`juno hook: ${line}\n`) });
   try {
     await hook.listen(socket);
     await admission.listen(control);

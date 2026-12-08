@@ -273,7 +273,9 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     for (const budget of ["0", "-1", "five", "100", "2.5"]) expect(await runHookServeCli([...args(), "--interruption-budget", budget], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() }), budget).toBe(2);
     // Slice 2 Increment 5 (D-436): the phone's four options come together or not at all; ids are integers, the socket an
     // absolute path of its own.
+    // The phone's surface is held among the console's, so the phone needs the console (D-299, D-435).
     const phone = ["--phone", join(sockets, "phone.sock"), "--phone-chat", "4242", "--phone-user", "777", "--phone-group", "1003"];
+    expect(await runHookServeCli([...args(), ...phone], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() })).toBe(2);
     for (const partial of [phone.slice(0, 2), phone.slice(0, 6), phone.slice(2), [...phone.slice(0, 3), "four", ...phone.slice(4)], ["--phone", "phone.sock", ...phone.slice(2)], ["--phone", join(sockets, "hook.sock"), ...phone.slice(2)]]) {
       expect(await runHookServeCli([...args(), ...partial], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() }), partial.join(" ")).toBe(2);
     }

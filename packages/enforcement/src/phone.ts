@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { type DataClass, PARK_REASONS, type Surface } from "../../contracts/src/index.js";
 import { JournalIntegrityError } from "../../journal/src/index.js";
-import { type Surfaces, planOfRecord } from "./journal-read.js";
+import { type Surfaces, parkOfRecord, phoneRecordPayloads, planOfRecord } from "./journal-read.js";
 import { type ShownStatus, plannedParkOf } from "./plan.js";
 import type { Presentation } from "./queue.js";
 import { SessionLayer } from "./session-layer.js";
@@ -134,10 +134,9 @@ export class PhoneDesk {
 
   /** D-435: a restart forgets no token, no use and no update: all three are rebuilt from the phone's own record. */
   #rebuild(): void {
-    if (!this.#layer.names(this.#record)) return;
-    const entries = this.#layer.verifiedRecord(this.#record);
-    if (entries === null) throw new Error(`the phone's own record ${this.#record} does not verify, so no token can be checked (§3.4.5)`);
-    for (const { payload } of entries) {
+    const payloads = phoneRecordPayloads(this.#layer, this.#record);
+    if (payloads === null) throw new Error(`the phone's own record ${this.#record} does not verify, so no token can be checked (§3.4.5)`);
+    for (const payload of payloads) {
       const type = field(payload, "type");
       const id = field(payload, "token");
       if (type === "phone_token" && typeof id === "string") {
@@ -165,8 +164,8 @@ export class PhoneDesk {
   /** Whether an item listed by id carries buttons: its park can be overridden (§8.3), and its task still needs a decision, or is informational (D-306, D-308). */
   #buttoned(record: string, parkSeq: number, status: ShownStatus): boolean {
     if (status.kind !== "needs_decision" && status.kind !== "informational") return false;
-    const park = this.#layer.verifiedRecord(record)?.find(({ entry }) => entry.seq === parkSeq && entry.kind === "park");
-    return park !== undefined && park.payload !== undefined && plannedParkOf(park.payload).overridable;
+    const park = parkOfRecord(this.#layer, record, parkSeq);
+    return park !== null && plannedParkOf(park).overridable;
   }
 
   /** A token for one item and one action, journalled (by its hash) before it is handed out. */

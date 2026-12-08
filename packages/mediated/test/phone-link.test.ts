@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Presentation, type SessionLayer, type SessionLimits, planOfRecord, shownStatus } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
+import { ConsoleService } from "../src/console-service.js";
 import { PhoneService } from "../src/phone-service.js";
 import { type TokenFileIo, linkRelay, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
@@ -40,7 +41,7 @@ beforeEach(async () => {
   socket = join(dir, "sock", "phone.sock");
   now = Date.parse("2026-12-08T09:00:00.000Z");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], state: [{ what: "the phone socket", path: socket, kind: "socket" }], clock: () => new Date(now) });
-  service = new PhoneService(layer, { chatId: CHAT, userId: USER, principal: "alireza", group: process.getgid?.() ?? 0, now: () => now, challengeTimeoutMs: 2_000 });
+  service = new PhoneService(layer, { console: new ConsoleService(layer), chatId: CHAT, userId: USER, principal: "alireza", group: process.getgid?.() ?? 0, now: () => now, challengeTimeoutMs: 2_000 });
   await service.listen(socket);
   fake = new FakeTelegram(() => now);
   api = await fake.start();

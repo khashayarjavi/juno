@@ -2,7 +2,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fstatSync, openSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { type Server, type Socket, createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { type Notifier, PhoneDesk, type Presentation, SessionLayer, Surfaces } from "../../enforcement/src/index.js";
+import { type Notifier, PhoneDesk, type Presentation, SessionLayer } from "../../enforcement/src/index.js";
+import type { ConsoleService } from "./console-service.js";
 import { listenError, nothingAnswers } from "./hook-service.js";
 
 /**
@@ -34,8 +35,8 @@ export type PhoneServiceOptions = {
   readonly chatId: number;
   readonly userId: number;
   readonly principal: string;
-  /** The service's surfaces, when it holds them already (the console's); else the phone's own. */
-  readonly surfaces?: Surfaces;
+  /** The console's service: the phone surface is held among its surfaces, the only maker of surfaces (D-299, D-435). */
+  readonly console: ConsoleService;
   /** The group of the socket and the challenge files: the relay's user and the service's, and no one else (D-436). */
   readonly group: number;
   readonly now: () => number;
@@ -60,7 +61,7 @@ export class PhoneService implements Notifier {
     const held = SessionLayer.require(layer, "hook");
     this.#layer = held;
     this.#options = options;
-    this.#desk = new PhoneDesk(held, options.surfaces ?? new Surfaces(held), { chatId: options.chatId, userId: options.userId, principal: options.principal });
+    this.#desk = new PhoneDesk(held, options.console.surfaces, { chatId: options.chatId, userId: options.userId, principal: options.principal });
     this.#server = createServer((socket) => this.#connection(socket));
   }
 

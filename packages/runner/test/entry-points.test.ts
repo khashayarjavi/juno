@@ -506,7 +506,7 @@ const CLASS_PROBES: Readonly<Record<string, ClassProbe>> = {
   },
   "class.PhoneService": {
     build: async (layer, socket = fx.socket) => {
-      const service = new PhoneService(layer, { chatId: 1, userId: 1, principal: "probe", group: process.getgid?.() ?? 0, now: () => Date.now() });
+      const service = new PhoneService(layer, { console: new ConsoleService(layer), chatId: 1, userId: 1, principal: "probe", group: process.getgid?.() ?? 0, now: () => Date.now() });
       await service.listen(socket);
       await service.close();
       return service;
