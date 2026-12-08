@@ -3,6 +3,14 @@
 ## Current increment
 **Slice 2, Increment 5 — Telegram, the first phone surface.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main f559741. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414, D-430). Not started beyond reading the plan (`docs/plans/slice-2-build-plan.md`, Increment 5). Every Telegram test uses the fake server with a per-run throwaway token; no step needs your PC.
 
+### Plan of work (Increment 5), saved before building
+1. **Read the Bot API reference first** (plan §1's unverified items: `sendMessage`, `answerCallbackQuery`, `InlineKeyboardMarkup`); record what was read, and any difference from the plan, as the next D-number.
+2. **The relay** (one new file, the only one naming the Bot API host): a `Notifier` for the decision queue (`packages/enforcement/src/queue.ts`), sending only D-288's public content (counts, park reasons, task ids) at most one message a second per chat, a 429 or network failure retried at most 3 times within an hour (D-302); long polling (`getUpdates`) only, no webhook, no listening socket (D-286); its token file must be root's and readable only by the relay's own user (D-286).
+3. **Tokens:** each button's `callback_data` is an opaque, single-use token JUNO issued for one queue item and one of the two actions, expiring one hour after it was sent and in no other way (D-287, D-297, D-311); minted only for an item listed by id (never an irreversible one shown as a count, never a non-overridable park, §8.3).
+4. **The two actions, nothing else (D-311):** "keep parked" journals that the operator saw it, changes nothing; "decline" fails the one task its token names, or ends that one hook or gateway session's admission (D-306); never a `queue.clear` (D-294); a decline whose task or session already ended changes nothing.
+5. **Every update is untrusted input** (invariant 4): parsed against a closed schema; anything else (text, forged, replayed, used or expired token, another chat or user, an edited message, unknown types) is refused and journalled.
+6. **Tests:** the fake Telegram server (local socket, Bot API JSON over HTTP, a per-run throwaway token), and every test listed in the plan's Increment 5, including the property test over random updates and the network-guard check with its self-test.
+
 ### UPGRADE REQUIRED (D-420)
 Main before f559741 (your machine runs 68c7fa8) does not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. Main from f559741 on does. **Your machine must be upgraded before it is used again** (to f559741 or later; the guide's "Upgrading JUNO to a new commit").
 
