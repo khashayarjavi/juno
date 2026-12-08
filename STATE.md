@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 4 — Steer, in JUNO's own loop (resumed).** Branch `claude/busy-edison-uuvxw8` (PR #79), main merged in (D-372). Spec v0.6.1. No objection open. STOPPED after review round 17 (D-427); earlier under review rounds 13 to 20 (D-421). Earlier: STOPPED after round 8 (D-371); the operator ruled D-372 to D-375: increment "2-stop-fix" first (merged: PR #80), then D-373's journal-wide entries, D-374's test extension, and review rounds 9 to 11 on PR #79 (D-375).
+**Slice 2, Increment 4 — Steer, in JUNO's own loop (resumed).** Branch `claude/busy-edison-uuvxw8` (PR #79), main merged in (D-372). Spec v0.6.1. No objection open. Under review rounds 18 to 25 (D-430); earlier STOPPED after round 17 (D-427). Earlier: STOPPED after round 8 (D-371); the operator ruled D-372 to D-375: increment "2-stop-fix" first (merged: PR #80), then D-373's journal-wide entries, D-374's test extension, and review rounds 9 to 11 on PR #79 (D-375).
 
 ### Progress (Increment 4, PR #79)
 - **Built, with tests** (`packages/runner/test/steer.test.ts`, `packages/mediated/test/console-service.test.ts`):
@@ -116,6 +116,12 @@
   - **Also found (not unsafe):** the gateway now swallows any failure to journal its error note, not only on a damaged record.
 - **The fix, ready if you authorise it:** a record found damaged while the service runs is remembered as stopped for good for the rest of the run, and that fact goes into JUNO's one rule for "stopped", so the session stays stopped whatever happens to the file afterwards. Nothing is written into the damaged record, and the service keeps running, denying. Tests: damage, then restore, in every mode.
 - **What you need to decide:** authorise the fix and continued review (rounds 18 to 20 remain under D-421), or rule otherwise. PR #79 stays a draft. Increment 5 is not started.
+- **Operator rulings on D-427 (D-428 to D-430): STOP lifted.** A record found damaged while the service runs stays stopped for good through the one rule, kept in the runner's own record across a restart, and the service serves nothing if that record cannot keep it (D-428); a finding that needs control of juno-runner or root is a recorded residual, not an early STOP, unless the PR made it worse than main (D-429); rounds 18 to 25 on PR #79, then Increments 5 to 9 (D-430).
+- **Built (D-431):**
+  - **Remembered for good.** While the service runs, every check of a record goes through one function. A session's record, or the journal's own record, found damaged is remembered for the rest of the run, and the one rule reads that, so putting the bytes back changes nothing. Nothing is written into the damaged record.
+  - **Kept across a restart.** The observation is written into the runner's own record of the journal (named after the journal's folder, so two journals sharing one anchor repository never collide). If that record cannot keep it, the service serves nothing for the rest of the run.
+  - **Tests.** Damage then restore, for a session's record and for the journal's own record, in hook, gateway and own-loop mode, with and without a restart: 12 cases. Every later call is denied and journalled, and the console says the same. Putting the old behaviour back fails them.
+- **make verify on ab52d7e:** GREEN (1867 unit, 160 container).
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
