@@ -122,6 +122,12 @@
   - **Kept across a restart.** The observation is written into the runner's own record of the journal (named after the journal's folder, so two journals sharing one anchor repository never collide). If that record cannot keep it, the service serves nothing for the rest of the run.
   - **Tests.** Damage then restore, for a session's record and for the journal's own record, in hook, gateway and own-loop mode, with and without a restart: 12 cases. Every later call is denied and journalled, and the console says the same. Putting the old behaviour back fails them.
 - **make verify on ab52d7e:** GREEN (1867 unit, 160 container).
+- **CI on 76351fa:** green on all three jobs (run 48030474339).
+- **Review round 18** (76351fa): DO NOT MERGE, two findings, both needing control of juno-runner or root and neither letting anything run that main denies (D-429: not STOPs); both closed at faef4a9 (D-432), accepted by the operator:
+  - **F1:** the journal's own record moved away (unreadable) was not remembered as damaged, so once put back, calls were allowed again. Now an unreadable record is observed exactly as one that does not verify.
+  - **F2:** the own loop kept its own memory of "this task's journal was found broken" beside the layer's, so the runner and the console disagreed after a restore. The runner's memory is removed; it asks the layer's one check and memory (D-413).
+  - Tests: the affected suites pass, 1354 tests; new cases for both, in the same run and across a restart; each fails with its fix removed.
+- **make verify on faef4a9:** GREEN (1871 unit, 160 container). CI green there on all three jobs (workflow run 48034151971: verify 147366490363, verify-rootless 147366491215, verify-rootless-operator 147366491062).
 
 ### Which tasks can be steered, from where, and with what (Increment 4, plan done-when)
 - **Which tasks.** Only tasks in JUNO's own loop whose `steer_capability` is `full` (§7.8: own context, or a stateless provider, or a server-held provider whose turns JUNO starts). A Claude Code or gateway session (`steer_capability: none`) is offered no steer control on any surface; a steer sent for one is refused and recorded. A task that has ended receives none.
