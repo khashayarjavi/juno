@@ -33,7 +33,13 @@ Nothing in the code or the tests waits for this. Do it only when you want Telegr
 - **What you will see:** at most the day's budget of messages (default 5); each lists only task ids, park reasons and counts. Under each item: "keep parked" (nothing changes) and "decline" (that task fails, or that Claude Code session ends). Each button works once, within one hour.
 - **make verify on 36ed6b2:** RED: four structural guards met the new files (the network guard, the surfaces guard, the operator's commands, the stop pins). Each was extended by exactly the new files, or met by design (the phone surface is held among the console's, so `--phone` needs `--console`; the desk reads through the read interface); none was weakened.
 - **make verify on 5879af4:** GREEN (1911 unit, 160 container).
-- **Next:** the pull request, review rounds (up to 10, D-414). the socket between service and relay, the CLI, the token-file check, the network guard, own-loop and D-311 decline-after-console tests, and STATE's BotFather steps.
+- **PR [khashayarjavi/juno#81](https://github.com/khashayarjavi/juno/pull/81) opened (draft).**
+- **Review round 1** (9ea4fd9): DO NOT MERGE, fixed (D-437):
+  - **F1 (a secret could leave):** the relay read any file the service named as its challenge and sent it back, so whoever holds juno-runner could have taken the bot token (D-286 forbids that; main holds no token, so this was worse than main: fixed, not a STOP, D-429). The relay now answers only a challenge file shaped as D-436 makes it.
+  - **F2:** the relay accepted any HTTPS host; now only Telegram's own, or loopback.
+  - **A planned test half built:** the built images are now scanned for a token too (`test/containers/no-token.test.ts`).
+  - Also closed: no hot poll loop; a clock set back never lengthens a button's life; juno-agent is never in the link's group.
+- **make verify on bcae952:** GREEN (1915 unit, 164 container). the socket between service and relay, the CLI, the token-file check, the network guard, own-loop and D-311 decline-after-console tests, and STATE's BotFather steps.
 
 ### UPGRADE REQUIRED (D-420)
 Main before f559741 (your machine runs 68c7fa8) does not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. Main from f559741 on does. **Your machine must be upgraded before it is used again** (to f559741 or later; the guide's "Upgrading JUNO to a new commit").
