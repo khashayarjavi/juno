@@ -5872,3 +5872,141 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Now:** a journal's own record this layer has neither read nor written is "not created yet". It says nothing, and nothing is stopped by it. One it has read or written, then cannot read, is still found damaged (D-432).
   - **Tested:** `packages/enforcement/test/journal-wide-stop.test.ts`, "D-433". THE rule is asked before anything is written, then a session is admitted and is not stopped. Moving the record away afterwards is still found damaged and remembered. Removing the distinction fails the test. The structural pin is extended.
 - Reason: D-056, D-413, D-428, D-432; operator instruction of round 19.
+
+## D-434 — Increment 5: the Telegram Bot API as read before building, and what the relay uses of it (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (CLAUDE.md rule 13; plan §1: "read by Increment 5 before it builds")
+- **Read on 2026-12-08:** https://core.telegram.org/bots/api ("Bot API 10.5", November 22, 2026, the same version the plan read) and https://core.telegram.org/bots/faq.
+- **The plan's three unverified items, as read:**
+  - **`sendMessage`.** `text` is "1-4096 characters after entities parsing". `chat_id` is listed as optional ("required unless the message is sent as an ephemeral reply to a callback query"); the relay always sends it. `parse_mode` and `entities` are optional, and so are `reply_markup` (an `InlineKeyboardMarkup`), `link_preview_options` (`disable_web_page_preview` is no longer listed), `protect_content` and `disable_notification`. It answers the sent `Message`.
+  - **`answerCallbackQuery`.** `callback_query_id` is required; `text` is optional, "0-200 characters"; `show_alert`, `url` and `cache_time` are optional. It answers `True`. "Telegram clients will display a progress bar until you call answerCallbackQuery", and it is "necessary to react by calling answerCallbackQuery even if no notification to the user is needed".
+  - **`InlineKeyboardMarkup`.** `inline_keyboard` is an array of button rows. `InlineKeyboardButton` has `text` and `callback_data` ("1-64 bytes"); exactly one field other than `text`, `icon_custom_emoji_id` and `style` sets the button's type.
+- **Also confirmed as the plan read it:**
+  - The request form: "All queries … must be served over HTTPS … `https://api.telegram.org/bot<token>/METHOD_NAME`". GET and POST are accepted, and `application/json`.
+  - The answer: `ok`, `result`, `description`, an `error_code` "subject to change", and optional `parameters` holding `retry_after`.
+  - `getUpdates`: `offset`, `limit` 1–100, `timeout`, `allowed_updates`. An update is "confirmed as soon as getUpdates is called with an offset higher than its update_id"; updates are kept at most 24 hours.
+  - `Update`: at most one optional field. `CallbackQuery`: `id`, `from`, `message`, `chat_instance`, `data`. `User.id` and `Chat.id`: at most 52 significant bits. Chat types: "private", "group", "supergroup", "channel".
+  - The FAQ: "In a single chat, avoid sending more than one message per second … eventually you'll begin receiving 429 errors."
+- **What the relay uses (restrictive readings):**
+  - **Methods:** `getUpdates` (with `allowed_updates: ["message", "edited_message", "callback_query"]`, so it sees what it must refuse), `sendMessage` and `answerCallbackQuery`. No other method, and never `setWebhook` (D-286).
+  - **Sending:** JSON bodies by POST. `chat_id` is always the one configured chat. Text is plain: no `parse_mode` and no entities, so nothing JUNO sends can be read as formatting or a link, and link previews are off.
+  - **Callbacks:** every callback query is answered (`answerCallbackQuery`), refused or not, with JUNO's own fixed text only, never echoing anything received.
+  - **Limits:** a message longer than 4096 characters is never sent; it is split by item or refused, and stays in the queue. `callback_data` is a token of at most 64 bytes (D-287).
+  - **Rate:** at most one message a second to the chat (the FAQ). On a 429 or `parameters.retry_after`, the relay waits at least that long, within D-302's limit of 3 retries in an hour.
+  - **Ids:** `chat.id` and `from.id` are compared as exact integers, safe within 52 bits.
+- Reason: CLAUDE.md rule 13; plan §1, §4; D-286, D-287, D-288, D-302.
+
+## D-435 — Increment 5's shape: the service decides, the relay only carries (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-277, D-286, D-287, D-288, D-294, D-306, D-311; §3.6, §8.3, §12)
+- **Two processes, because the token's reader is not the queue's holder.** The decision queue lives in the hook service, which runs as `juno-runner`. D-286 says the bot token is readable only by the relay's own Linux user, "never by `juno-runner`". So:
+  - **The service holds the phone desk:** it builds every message from a queue presentation, mints and checks every button token, journals every answer and refusal, and carries out the two actions.
+  - **The relay holds only the token and the network:** a separate process, as its own user, and the one file that names the Bot API host. It sends what the service gives it and passes every update back unread. It decides nothing (D-277, D-287).
+  - **Between them:** a Unix socket the service listens on, never a TCP port, checked by the peer's uid. The relay receives only D-288's content.
+- **The phone surface:** the desk opens one surface of kind `phone` (D-279: floor `untrusted`, sensitivity `public`, no `journal_read`). Every answer is journalled with that surface's id (D-294).
+- **Tokens (D-287, D-297, D-311):**
+  - **Form:** a token is 24 random bytes in base64url (32 characters, within `callback_data`'s 64 bytes). It is bound to one queue item, its record and park, and one of the two actions.
+  - **Journalled first:** its SHA-256, never the token itself, is journalled in the phone's own record (named per journal and recovery epoch, like the queue's) before the message is handed to the relay.
+  - **Use:** single use, with the use journalled before it acts. It expires one hour after it was first sent and in no other way.
+  - **A restart:** rebuilds both from the phone's record, so a restart forgets no use and no expiry.
+- **Which items carry buttons:** only an item listed by id whose park the one rule says is overridable (`plannedParkOf`; §8.3). An irreversible item in a digest is only counted, so it has no button (D-295, D-308). A token is never minted otherwise, so one for such an item cannot exist.
+- **The two actions, by the one plan (D-389, D-311):**
+  - **"keep parked":** a note in the task's record that the operator saw the item; nothing else.
+  - **"decline":** acts only when the task's plan (`planOfRecord`) says it has not ended and need not fail. Then it stops that one task or session for good through the layer's one stop decision (`#stoppable`, reason `declined`).
+    - A hook or gateway session: every later call is denied (D-306, D-418).
+    - A task of JUNO's own loop: its plan is then to fail, as at TTL expiry (D-294, §6.4).
+    - Its queue item leaves at the next showing because the task has ended, never because of the button (D-311).
+    - A task or session that has already ended: nothing changes.
+- **Every update is untrusted (invariant 4):** read against a closed schema, a `callback_query` from the configured chat and user with a token as its data. Anything else is refused and journalled in the phone's record by update id and kind only, never echoing what it held.
+- **Build order (one PR):**
+  1. The desk (`packages/enforcement/src/phone.ts`), with the layer's decline.
+  2. The relay and the fake Telegram server.
+  3. The socket between them, the CLI, the token-file check, the network guard and STATE's BotFather steps.
+- Reason: D-277, D-279, D-286, D-287, D-288, D-294, D-297, D-302, D-306, D-308, D-311; §3.6, §8.3, §12; CLAUDE.md rule 9.
+
+## D-436 — The link between the service and the relay (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-276, D-286, D-300, D-435)
+- **Why it is guarded:** whoever holds the link receives the button tokens, so a wrong peer could press "decline". The link is therefore as guarded as the console's.
+- **Who listens:** the service listens on a Unix socket, never a port. The relay connects and listens on nothing (D-286: "listens on no socket").
+- **Who can reach it:** the socket's folder is the service's own. The socket and the challenge files are group-readable by one configured group, `juno-phone`, whose only members are the relay's user and the service's user. `juno-agent` is never a member. The relay's token file belongs to root and the relay's own private group, which `juno-runner` is not in (D-286), so the link's group never reaches the token.
+- **The peer check (as D-300):** Node cannot read a Unix socket's peer credentials, so every connection must answer a challenge.
+  - The service writes a fresh 32-byte secret to a new file beside the socket, mode 0640, group `juno-phone`.
+  - The peer must send it back within 10 seconds, or the connection ends with nothing sent.
+  - The file is removed once answered, refused or timed out.
+  - At start, the service refuses a socket folder that others can write, and a group that does not match its configuration.
+- **The protocol, one JSON line each way, every line bounded (64 KiB):**
+  - service → `{ "challenge": "<path>" }`; relay → `{ "answer": "<hex>" }`; service → `{ "linked": true }`;
+  - then service → `{ "send": <message> }` for each message the desk made, and relay → `{ "update": <anything> }` for each update Telegram gave it, answered by the service with `{ "answer": <callback answer or null> }`.
+- **One relay at a time.** A second connection, while one is linked, is refused.
+- **While no relay is linked,** a message is not kept back. Its presentation still counted as one interruption, and its item waits in the queue, visible at the console (D-302 read restrictively: nothing is sent later outside the budget).
+- Reason: D-276, D-286, D-287, D-300, D-302, D-435; §3.6.
+
+## D-437 — Review round 1 of PR #81: the relay reads no file but a challenge, reaches only Telegram's own host, and the images are scanned for a token (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-286, D-414, D-429: F1 needs control of juno-runner, but this PR made JUNO worse than main for it, so it is fixed within the rounds, not a STOP)
+- **F1 (a secret could leave): the relay read any file the service named as its challenge and sent it back.**
+  - **The gap:** the relay, which can read the bot token, would send that token to whoever was at the phone socket's end. That end is juno-runner, the one party D-286 keeps the token from. Main holds no token, so this was worse than main.
+  - **Fixed:** the relay answers only a challenge file as D-436 makes it. It must sit beside the socket and carry the challenge prefix. It is opened without following a link and must be a regular file of exactly 64 bytes holding 64 hexadecimal characters. Anything else is no challenge: the relay answers nothing, and the link fails.
+  - **Tested:** the token file, a file elsewhere, a link to the token carrying the challenge's name, a path that climbs out, and a file of another size or content are each refused. A stand-in service that names the token file hears nothing. Putting the old read back fails the test.
+- **F2 (unrecorded, less restrictive): the relay accepted any HTTPS host.**
+  - **Fixed, the restrictive reading of plan §2:** the Bot API's own origin over HTTPS (`https://api.telegram.org`), or a loopback address over HTTP (a local Bot API server, or the fake one), and nothing else. The bot token, which travels in the request's path, can reach no other host.
+  - **Tested:** another HTTPS host, a look-alike host and another port are refused.
+- **Check 1 (a planned test half built): the plan's "No token" test also scans the built images.** Added `test/containers/no-token.test.ts`. It exports each image JUNO builds (runner, workload, anchors) and finds no bot token's shape anywhere in its filesystem. A self-test proves the scan finds a planted token, across the edge of a read window too.
+- **The round's notes, closed restrictively too:**
+  - **No hot loop:** a failed long poll (a bad token, a conflict, a 429) waits at least 5 seconds, or Telegram's `retry_after`, before the next.
+  - **A clock set back:** a press timed before its token was sent is refused as expired, so a button never lives longer than an hour.
+  - **The link's group:** the phone service refuses a link group holding juno-agent, as a member or as its primary group (D-436).
+  - Each has a test.
+- Reason: D-286, D-288, D-414, D-429, D-434, D-436; plan §2, Increment 5's tests.
+
+## D-438 — Review round 2 of PR #81: one wide token shape for both scans; no update id remembered; an oversized update dropped; the relay never as root (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-413, D-414: nothing unsafe runs in either finding, so both are fixed and review continues)
+- **F1 (a planned test too narrow): the scans' token pattern missed real tokens.**
+  - **What was missed:** the repository and image scans used `\b\d{6,12}:[A-Za-z0-9_-]{35}\b`. The trailing word boundary and the fixed length missed a token ending in `-` (about 1 in 64), the Bot API reference's own example, and nearly every throwaway token the CI's fake server makes. Each self-test also failed about 1.5% of runs.
+  - **The new shape:** one shape, in one file (`test/telegram-token.ts`), used by both scans. It is at least as wide as the relay's own check: 1 to 20 digits, a colon, and 20 or more base64url characters, with no word boundary at the end. The digits may follow anything but a letter, digit, underscore or hyphen, or the word "bot", as a token does in a Bot API URL. That keeps `sha256:<hash>` and OpenSSL's `sha3-512:id-…` names out. It finds nothing in the repository or in the three images.
+  - **Self-tests, now deterministic:** a token ending in `-`, the reference's example (built at run time), a token inside a Bot API URL, and 200 of the fake server's tokens are each found. A hash after its algorithm's name, an OpenSSL name and a timestamp are not.
+  - **The image scan's windows** overlap on both sides. A match at a window's very start counts only at the archive's start, so a hash's tail is never read as a token.
+- **F2 (unrecorded): the desk refused any update numbered at or below the highest it had seen, kept across restarts.** The Bot API reference says that after no updates for a week the next update's number is chosen at random, which would have silenced the phone for good.
+  - **Fixed by removing the rule:** no update number is remembered. Replay is stopped by each button token's single use, journalled before it acts (D-287).
+  - **Tested:** the same update pressed again, under its own number or an older one, is refused because its token was used.
+- **The round's notes, closed restrictively:**
+  - An update too large for the link's line (64 KiB) is not handed to the service, where it would end the link. It is confirmed with nothing answered, so it never comes back after a restart, and the link stays up.
+  - The relay refuses to run as root (D-286: "its own user").
+  - Each has a test.
+- Reason: D-286, D-287, D-413, D-414, D-434; plan Increment 5's "No token" test.
+
+## D-439 — Review round 3 of PR #81: the untrusted-update property test proves each refusal and its reason, with forged tokens (autopilot ruling)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-414: nothing unsafe runs, a test gap with no precondition; the class of round 2's F1, "a planned test too narrow", with a new mechanism, so it is fixed and review continues)
+- **Round 3's finding:** the invariant-4 property test (`packages/enforcement/test/phone.test.ts`) never tried a forged token shaped exactly as JUNO's (its random strings never took that shape), and did not assert that each refused update is journalled. A desk that stopped journalling one kind of refusal, or that refused a forged token for the wrong reason, would have passed.
+- **Fixed:** each kind of update is generated with the fixed reason it must be refused for:
+  - free text, edited messages, two kinds at once and unknown kinds → `not_a_button`;
+  - a press from another chat or user → `other_chat_or_user`;
+  - one missing its sender or message → `unreadable`;
+  - data not shaped as a token → `not_a_token`;
+  - a well-shaped token JUNO never issued (24 random bytes, as JUNO makes them) → `unknown_token`.
+  - **What each run asserts:** the outcome; exactly one `phone_refused` entry under the update's own id with that reason, and no field from what it held; nothing written into the task's record; nothing stopped. An update with no readable id is refused and journalled with no id.
+  - **Mutation checks:** refusing a forged token under another reason fails the test, and so does not journalling one kind of refusal.
+- **Two of the round's notes, closed:**
+  - The relay opens a challenge file without blocking, so a FIFO with the challenge's name cannot hang it; the file's kind is then refused.
+  - `--phone-chat`, `--phone-user` and `--phone-group` must be safe integers.
+- **A note recorded, not changed:** the phone service refuses a link group holding juno-agent (D-437), but cannot tell which other users are the relay's. A group set up with other members lets them link, which yields only the phone's public content and its two buttons (never an approval). The guide's steps (STATE.md) put only juno-relay and juno-runner in it.
+- Reason: D-287, D-414, D-436, D-438; invariant 4; plan Increment 5's property test.
+
+## D-440 — Review round 4 of PR #81: the D-288 property test covers every kind of message; the relay process listens nowhere and takes only well-shaped messages; the phone needs the console (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-414: nothing unsafe runs; the class of rounds 2 and 3, "a planned test too narrow", with a new mechanism, so it is fixed and review continues)
+- **Round 4's finding:** the D-288 property test built only digest messages. The plan says "every message the relay sends, the digest and each individual presentation". A change that put a park's path into an individual message passed every test (the reviewer's mutation).
+- **Fixed:**
+  - The property test now builds each kind: an individual presentation, an escalation, a digest piece and a policy review. Each carries planted paths, commands and model text in its parks, and a planted review check.
+  - Each message is held to its exact shape: a fixed opening; for each item, the task id (or "a task"), the park reason and a fixed status word; counts; and for a review, a park reason or "a check".
+  - The reviewer's mutation (the park's path appended to an individual message) fails it.
+- **Notes closed:**
+  - "Listens on no socket" now also reads the relay command's own module (`relay-link.ts`), which may import from `node:net` only `connect`.
+  - The relay takes from the service only a message shaped as the desk makes one: text of 1 to 4096 characters, and button rows of non-empty labels with token-character data. Any other line is dropped, never thrown on.
+- **Recorded:**
+  - `--phone` requires `--console` (D-435, D-299). The phone's surface is held among the console's, the only maker of surfaces, and the console is where a queue item is decided.
+  - A token's hour runs from the moment the service hands its message to the relay, not from Telegram's actual send. It never runs longer than an hour after the send (restrictive, D-297, D-311).
+- Reason: D-288, D-297, D-299, D-311, D-414, D-435, D-436; plan Increment 5's tests.

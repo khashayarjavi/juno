@@ -124,20 +124,22 @@ describe("D-412, D-413: whether a task is stopped for good is decided by one fun
   it("journals a stop only for a session THE rule says is not stopped", () => {
     const layer = code.get("enforcement/src/session-layer.ts") ?? "";
     // The layer's two stops of sessions: of every session, and of each session whose own record could not be anchored.
-    expect(layer.match(/this\.#stopSession\(/g)?.length).toBe(3);
+    // D-435: and a phone "decline", through the same decision (`#stoppable`).
+    expect(layer.match(/this\.#stopSession\(/g)?.length).toBe(4);
+    expect(layer).toContain('if (!this.#stoppable(id)) return false;\n    this.#stopSession(id, "declined", { actor, detail });');
     expect(layer).toContain("for (const id of open) this.#stopSession(id, reason);");
     expect(layer).toContain('else for (const id of [...failed].sort().filter((id) => this.#stoppable(id))) this.#stopSession(id, "anchor_unavailable");');
     // D-424: which records a stop reaches is decided by one function, `#stoppable` (an admitted session the rule says
     // is not stopped), which both stops of sessions ask; nothing else filters them.
     // D-426: and never a record that does not verify; a session's own failed anchor asks the same function.
     expect(layer).toContain("return this.admitted(id) && this.#stopNow(id) === null && this.#verify(id).ok;");
-    expect(layer.match(/this\.#stoppable\(/g)?.length).toBe(3);
+    expect(layer.match(/this\.#stoppable\(/g)?.length).toBe(4);
     expect(layer).toContain("if (this.#stoppable(id)) this.#stopSession(id, reason);");
     expect(layer).toContain('this.#layer.stopIfOpen(this.id, "anchor_unavailable");');
     expect(layer.match(/this\.#stopNow\(/g)?.length).toBe(1);
     // A session in memory is stopped by `#stopSession` alone (its own failed anchor asks the layer, D-426).
     expect(uses(/(?<![\w#])(session|this)\.stop\(/)).toEqual({ "enforcement/src/session-layer.ts": 1 });
-    expect(layer).toMatch(/#stopSession\(id: string, reason: string\): void \{\n\s+const session = this\.#sessions\.get\(id\);\n\s+if \(session !== undefined\) \{\n\s+session\.stop\(reason\);/);
+    expect(layer).toMatch(/#stopSession\(id: string, reason: string, by: StopBy = ANCHORING_STOP\): void \{\n\s+const session = this\.#sessions\.get\(id\);\n\s+if \(session !== undefined\) \{\n\s+session\.stop\(reason, by\);/);
     // D-425: the journal-wide stop is never written into a journal's own record that does not verify.
     expect(layer).toMatch(/if \(this\.#ownReading\(\) !== null && this\.#lastNamed > this\.#lastJournalStop\) this\.#lastJournalStop = this\.#write\(this\.#indexId,/);
     expect(layer.match(/type: "journal_stopped"/g)?.length).toBe(1);

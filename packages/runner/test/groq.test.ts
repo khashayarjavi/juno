@@ -123,7 +123,8 @@ describe("the one host (D-072, D-073)", () => {
         // D-144: the mode-C hook's two files use node:net for a Unix-domain socket only (local IPC, build plan Slice 1.5
         // Increment 4); they are held to that below. Anything else that matches is network code and fails.
         const unixSocketOnly = UNIX_SOCKET_FILES.has(name) && !/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket/.test(source);
-        if (network.test(source) && name !== "runner/groq.ts" && !unixSocketOnly) offenders.push(name);
+        // Slice 2 Increment 5 (plan §2, D-286): the guard gains exactly one more network file, the Telegram relay's.
+        if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly) offenders.push(name);
       }
     }
     expect(offenders).toEqual([]);
@@ -140,8 +141,8 @@ describe("the one host (D-072, D-073)", () => {
   });
 });
 
-/** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), and the console's control socket (Slice 2, D-276, D-300). */
-const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts"]);
+/** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
+const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts"]);
 
 describe("the profile (§13.1, D-073)", () => {
   // proves §13.1 / D-072: the Groq profile is a valid Provider Capability Profile for openai/gpt-oss-120b, with its settings captured

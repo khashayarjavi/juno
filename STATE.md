@@ -1,9 +1,67 @@
 # STATE
 
 ## Current increment
+**Slice 2, Increment 5 — Telegram, the first phone surface.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main f559741. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414, D-430). Not started beyond reading the plan (`docs/plans/slice-2-build-plan.md`, Increment 5). Every Telegram test uses the fake server with a per-run throwaway token; no step needs your PC.
+
+### Plan of work (Increment 5), saved before building
+1. **Read the Bot API reference first** (plan §1's unverified items: `sendMessage`, `answerCallbackQuery`, `InlineKeyboardMarkup`); record what was read, and any difference from the plan, as the next D-number.
+2. **The relay** (one new file, the only one naming the Bot API host): a `Notifier` for the decision queue (`packages/enforcement/src/queue.ts`), sending only D-288's public content (counts, park reasons, task ids) at most one message a second per chat, a 429 or network failure retried at most 3 times within an hour (D-302); long polling (`getUpdates`) only, no webhook, no listening socket (D-286); its token file must be root's and readable only by the relay's own user (D-286).
+3. **Tokens:** each button's `callback_data` is an opaque, single-use token JUNO issued for one queue item and one of the two actions, expiring one hour after it was sent and in no other way (D-287, D-297, D-311); minted only for an item listed by id (never an irreversible one shown as a count, never a non-overridable park, §8.3).
+4. **The two actions, nothing else (D-311):** "keep parked" journals that the operator saw it, changes nothing; "decline" fails the one task its token names, or ends that one hook or gateway session's admission (D-306); never a `queue.clear` (D-294); a decline whose task or session already ended changes nothing.
+5. **Every update is untrusted input** (invariant 4): parsed against a closed schema; anything else (text, forged, replayed, used or expired token, another chat or user, an edited message, unknown types) is refused and journalled.
+6. **Tests:** the fake Telegram server (local socket, Bot API JSON over HTTP, a per-run throwaway token), and every test listed in the plan's Increment 5, including the property test over random updates and the network-guard check with its self-test.
+
+### Progress (Increment 5)
+- **Read first (D-434):** the Bot API reference (Bot API 10.5, as the plan read it), with the plan's three unverified items now read; what the relay uses of it is recorded.
+- **Shape (D-435):** the service decides (the phone desk, in the service, which holds the queue); the relay only carries (its own Linux user, the token, the network), so the token is never readable by `juno-runner` (D-286).
+- **Step 1 built, with tests (`packages/enforcement/src/phone.ts`, `packages/enforcement/test/phone.test.ts`, 11 tests):** messages hold only counts, park reasons and task ids (property test over planted values); buttons only for items listed by id whose park can be overridden (§8.3); "keep parked" records and changes nothing; "decline" stops that one session for good through the layer's one stop decision, so its every later call is denied; a decline of an ended session changes nothing; tokens single use, expiring at exactly one hour and in no other way, kept across a restart; random untrusted updates never act and are journalled by a fixed reason only. Mutations checked.
+- **Step 2 built, with tests (`packages/mediated/src/telegram-relay.ts`, `packages/mediated/test/fake-telegram.ts`, `packages/mediated/test/telegram-relay.test.ts`, 8 tests):** the relay uses `getUpdates`, `sendMessage` and `answerCallbackQuery` only, never `setWebhook`, and opens no listening socket; it reaches only HTTPS or a loopback address; at most one message a second; a 429 (waiting its `retry_after`) or a dropped connection is retried at most 3 times within the hour of the first try, then dropped (the item waits in the queue); a press of "decline" travels through the relay, unread, to the desk, which ends that one session; the token is in no journal file. The test caught a retry that could fall past the hour; fixed.
+- **Step 3a, the network guard (`test/lint/telegram.test.ts`):** only the relay's file names Telegram's host, and no tracked file holds a bot token's shape, each with a self-test proving it finds what it looks for.
+- **Step 3b, the phone link (D-436; `packages/mediated/src/phone-service.ts`, `packages/mediated/src/relay-link.ts`, `packages/mediated/test/phone-link.test.ts`, 6 tests):** the service listens on a group-only Unix socket judged by the start-up check, and links a relay only past D-300's challenge, one at a time; end to end over a real socket and the fake server, a "decline" pressed on the phone ends that one session; nothing is kept back while no relay is linked; the token file must be root's, 0640 or 0600, in the relay's own private group, and the relay must not run as juno-runner or juno-agent; `juno telegram relay` refuses to start otherwise. Both entry points are registered (the entry-point test's probe included).
+- **Step 3c:** `juno hook serve --phone <phone.sock> --phone-chat <id> --phone-user <id> --phone-group <gid>` hosts the phone (its socket judged at start; the decision queue presents through it); the four options come together or not at all.
+- **The plan's remaining tests, done:** a simulated day through the queue to the fake server (at most the budget's messages; digest pieces of at most 10, never an irreversible item); "keep parked" leaves the queue item as it was; "decline" ends the session and its item leaves because the session ended; an expired token acts on nothing; in JUNO's own loop, "decline" fails the one task (asking the model nothing), still does after the console decided its item within the hour, and changes nothing for an ended task.
+
+### When you want the phone: creating the bot and installing its token (the first step that needs your hands)
+Nothing in the code or the tests waits for this. Do it only when you want Telegram messages. Every step is on your phone or in the WSL terminal, as root where it says so.
+1. **Create the bot.** In Telegram, open a chat with **@BotFather** (check the blue tick). Send `/newbot`. Give it a name (for example `JUNO`), then a username ending in `bot` (for example `juno_yourname_bot`). BotFather answers with a token: a number, a colon, and a long string. **Treat it like a password.** Do not paste it into any chat, file in the repository, or STATE.md.
+2. **Your chat id and user id.** For a private chat with the bot they are the same number, your Telegram user id. How to read it safely, without any third-party bot, is added to the guide with Increment 9's end-to-end steps; nothing before then needs it.
+3. **Create the relay's user** (as root): `useradd --system --no-create-home --shell /usr/sbin/nologin juno-relay`. It gets its own private group, `juno-relay`, with no members.
+4. **Install the token** (as root): `install -o root -g juno-relay -m 0640 /dev/null /etc/juno/telegram.token`, then open it with `nano /etc/juno/telegram.token`, paste the token, save. Check: `ls -l /etc/juno/telegram.token` shows `-rw-r----- root juno-relay`.
+5. **Create the link's group** (as root): `groupadd juno-phone`, then `usermod -aG juno-phone juno-relay` and `usermod -aG juno-phone juno-runner`. Never add `juno-agent`.
+6. **Start the hook service with the phone** (the guide's service file gains): `--phone /run/juno/phone.sock --phone-chat <your chat id> --phone-user <your user id> --phone-group <the gid of juno-phone>` (`getent group juno-phone` shows the gid).
+7. **Start the relay** as its own user: `sudo -u juno-relay juno telegram relay --socket /run/juno/phone.sock --token-file /etc/juno/telegram.token --chat <your chat id>`. It refuses to start if the token file is anything but root's, 0640 in `juno-relay`, or if it runs as `juno-runner` or `juno-agent`.
+- **What you will see:** at most the day's budget of messages (default 5); each lists only task ids, park reasons and counts. Under each item: "keep parked" (nothing changes) and "decline" (that task fails, or that Claude Code session ends). Each button works once, within one hour.
+- **make verify on 36ed6b2:** RED: four structural guards met the new files (the network guard, the surfaces guard, the operator's commands, the stop pins). Each was extended by exactly the new files, or met by design (the phone surface is held among the console's, so `--phone` needs `--console`; the desk reads through the read interface); none was weakened.
+- **make verify on 5879af4:** GREEN (1911 unit, 160 container).
+- **PR [khashayarjavi/juno#81](https://github.com/khashayarjavi/juno/pull/81) opened (draft).**
+- **Review round 1** (9ea4fd9): DO NOT MERGE, fixed (D-437):
+  - **F1 (a secret could leave):** the relay read any file the service named as its challenge and sent it back, so whoever holds juno-runner could have taken the bot token (D-286 forbids that; main holds no token, so this was worse than main: fixed, not a STOP, D-429). The relay now answers only a challenge file shaped as D-436 makes it.
+  - **F2:** the relay accepted any HTTPS host; now only Telegram's own, or loopback.
+  - **A planned test half built:** the built images are now scanned for a token too (`test/containers/no-token.test.ts`).
+  - Also closed: no hot poll loop; a clock set back never lengthens a button's life; juno-agent is never in the link's group.
+- **make verify on bcae952:** GREEN (1915 unit, 164 container).
+- **Review round 2** (6f9a5f3): DO NOT MERGE, two findings, nothing unsafe; fixed (D-438): the token scans' pattern missed real tokens (one ending in "-", the reference's example, the CI's own throwaway tokens) and its self-tests were flaky, now one wider shape in one file with deterministic self-tests; the phone refused any update numbered at or below the highest seen, which Telegram's renumbering after a quiet week would have turned into a permanent silence, now removed (single-use tokens stop replay). Also: an oversized update no longer ends the link; the relay never runs as root.
+- **make verify on a887a96:** GREEN (1916 unit, 164 container).
+- **Review round 3** (718d69c): DO NOT MERGE, one test gap, nothing unsafe; fixed (D-439): the property test for untrusted Telegram updates now tries forged tokens shaped exactly as JUNO's, and checks that every refused update is journalled once, under its own number, with its fixed reason (breaking the code either way fails it). Also: a FIFO cannot hang the relay; phone ids must be safe integers.
+- **make verify on ad16998:** GREEN (1916 unit, 164 container). CI green on ef42f79 (its STATE-only head): run 48073787601.
+- **Review round 4** (ef42f79): DO NOT MERGE, one test gap, nothing unsafe; fixed (D-440): the D-288 property test now builds every kind of phone message (individual, escalation, digest, policy review) with planted paths, commands and model text, each held to its exact shape (leaking a park's path into a single-item message now fails it). Also: the relay command's module listens nowhere; the relay drops any malformed line from the service; "`--phone` needs `--console`" recorded.
+- **make verify on ba4aa57:** GREEN (1917 unit, 164 container). the socket between service and relay, the CLI, the token-file check, the network guard, own-loop and D-311 decline-after-console tests, and STATE's BotFather steps.
+
+### UPGRADE REQUIRED (D-420)
+Main before f559741 (your machine runs 68c7fa8) does not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. Main from f559741 on does. **Your machine must be upgraded before it is used again** (to f559741 or later; the guide's "Upgrading JUNO to a new commit").
+
+## Merged: Increment 4 (Steer), PR #79
+- **PR:** [khashayarjavi/juno#79](https://github.com/khashayarjavi/juno/pull/79), merged as `f559741d6a6699e204864577d4f64d0f910fd355`, pinned to head `3fbc229a42abd53aa1454551b89e1f5412136659`.
+- **Reviewer verdict:** MERGE on 3fbc229 (review round 20). No objection open.
+- **CI on the head 3fbc229:** workflow run 48040528743, all three jobs green (verify 147388350586, verify-rootless 147388350482, verify-rootless-operator 147388350011).
+- **CI on main for f559741:** workflow run 48041847631, all three jobs green (verify 147392897871, verify-rootless 147392897787, verify-rootless-operator 147392897359).
+- **make verify on 84f58aa** (the head's code): GREEN (1873 unit, 160 container).
+- **Review round 20** (3fbc229): MERGE, no FAIL; the "not created yet" rule (D-433) cannot hide a journal's own record that existed.
+
+## Increment 4's record (merged above)
 **Slice 2, Increment 4 — Steer, in JUNO's own loop (resumed).** Branch `claude/busy-edison-uuvxw8` (PR #79), main merged in (D-372). Spec v0.6.1. No objection open. Under review rounds 18 to 25 (D-430); earlier STOPPED after round 17 (D-427). Earlier: STOPPED after round 8 (D-371); the operator ruled D-372 to D-375: increment "2-stop-fix" first (merged: PR #80), then D-373's journal-wide entries, D-374's test extension, and review rounds 9 to 11 on PR #79 (D-375).
 
-### Progress (Increment 4, PR #79)
+### Progress (Increment 4, PR #79, merged)
 - **Built, with tests** (`packages/runner/test/steer.test.ts`, `packages/mediated/test/console-service.test.ts`):
   - the Steer object and its five intents, with §7.3's timing defaults, overridable per steer (`packages/contracts/src/steer.ts`);
   - `Runner.steer`, the console's own-loop steer.

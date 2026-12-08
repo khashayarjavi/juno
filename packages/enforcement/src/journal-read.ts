@@ -488,3 +488,22 @@ export function parkFacts(layer: SessionLayer, record: string, seq: number, payl
     budget_at_risk: typeof budget === "number" && budget > 0 ? Math.min(1, calls.length / budget) : 0,
   };
 }
+
+/**
+ * D-435 (the phone desk, through the read interface: the layer's raw reads stay here, D-299): the payload of the park at
+ * entry `seq` of `record`, verified as the record stands now; null when there is none, or it cannot be read.
+ */
+export function parkOfRecord(layer: SessionLayer, record: string, seq: number): unknown {
+  const found = layer.verifiedRecord(record)?.find(({ entry }) => entry.seq === seq && entry.kind === "park");
+  return found === undefined || found.payload === undefined ? null : found.payload;
+}
+
+/**
+ * D-435: the payloads of the phone's own record, verified as it stands now; empty for a record this journal does not
+ * name yet; null when it does not verify.
+ */
+export function phoneRecordPayloads(layer: SessionLayer, record: string): readonly unknown[] | null {
+  if (!record.startsWith("juno.phone.")) throw new SurfaceError("only the phone's own record is read here (D-435)");
+  if (!layer.names(record)) return [];
+  return layer.verifiedRecord(record)?.map(({ payload }) => payload) ?? null;
+}

@@ -5,6 +5,8 @@ import { GatewayService } from "../../mediated/src/gateway-service.js";
 import { HookService } from "../../mediated/src/hook-service.js";
 import { ConsoleService } from "../../mediated/src/console-service.js";
 import { runConsoleCli, systemConsoleIo } from "../../mediated/src/console-cli.js";
+import { PhoneService } from "../../mediated/src/phone-service.js";
+import { runTelegramRelayCli } from "../../mediated/src/relay-link.js";
 import { HookAdmissionService } from "../../mediated/src/hook-admission.js";
 import { runHookAdmitCli, runHookServeCli, systemHookServeIo } from "../../mediated/src/hook-serve.js";
 import { runHookInstallCli } from "../../mediated/src/install.js";
@@ -91,6 +93,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "hook.serve", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "serve"], service: "hook", admits: true, implementation: runHookServeCli, run: (args) => runHookServeCli(args.slice(1), systemHookServeIo()) },
   { id: "hook.admit", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "admit"], service: null, admits: false, why: "asks the running hook service, over its runner-only socket, to admit a session file; the service reads the file and admits it through its shared session layer (D-196)", implementation: runHookAdmitCli, run: (args) => runHookAdmitCli(args.slice(1), { out, err }) },
   { id: "console", kind: "command", module: "packages/mediated/src/console-cli.ts", name: ["console"], service: null, admits: false, why: "the supervisory console: a terminal program that connects to the running service's console socket, proves the runner's uid and reads through the service's journal read interface; opens no journal, serves nothing, admits no session (D-276, D-300)", implementation: runConsoleCli, run: (args) => runConsoleCli(args, systemConsoleIo()) },
+  { id: "telegram.relay", kind: "command", module: "packages/mediated/src/relay-link.ts", name: ["telegram", "relay"], service: null, admits: false, why: "the Telegram relay: run as its own user, it reads the bot token, links to the service's phone socket past its challenge, and carries messages out and updates in; it decides nothing, opens no journal and admits no session (D-286, D-435, D-436)", implementation: runTelegramRelayCli, run: (args) => runTelegramRelayCli(args.slice(1), { out, err }) },
   { id: "gateway.serve", kind: "command", module: "packages/mediated/src/gateway-cli.ts", name: ["gateway"], service: "gateway", admits: true, implementation: runGatewayCli, run: (args) => runGatewayCli(args, systemGatewayCliIo()) },
   // Programs of their own.
   { id: "runner.process", kind: "program", module: "packages/runner/src/runner-main.ts", program: "packages/runner/src/main.ts", name: "runRunnerMain", service: "runner", admits: false, implementation: runRunnerMain },
@@ -104,6 +107,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.MediatedSessions", kind: "class", module: "packages/mediated/src/session.ts", name: "MediatedSessions", service: "hook", admits: true, implementation: MediatedSessions },
   { id: "class.HookAdmissionService", kind: "class", module: "packages/mediated/src/hook-admission.ts", name: "HookAdmissionService", service: "hook", admits: true, implementation: HookAdmissionService },
   { id: "class.HookService", kind: "class", module: "packages/mediated/src/hook-service.ts", name: "HookService", service: "hook", admits: false, implementation: HookService },
+  { id: "class.PhoneService", kind: "class", module: "packages/mediated/src/phone-service.ts", name: "PhoneService", service: "hook", admits: false, implementation: PhoneService },
   { id: "class.ConsoleService", kind: "class", module: "packages/mediated/src/console-service.ts", name: "ConsoleService", service: "hook", admits: false, implementation: ConsoleService },
   { id: "class.McpGateway", kind: "class", module: "packages/mediated/src/gateway.ts", name: "McpGateway", service: "gateway", admits: true, implementation: McpGateway },
   { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "gateway", admits: false, implementation: GatewayService },
