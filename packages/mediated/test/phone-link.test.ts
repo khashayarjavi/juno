@@ -1,13 +1,13 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { connect } from "node:net";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Presentation, type SessionLayer, type SessionLimits, planOfRecord, shownStatus } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { ConsoleService } from "../src/console-service.js";
-import { PhoneService } from "../src/phone-service.js";
-import { type TokenFileIo, linkRelay, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";
+import { PHONE_CHALLENGE_PREFIX, PhoneService, agentInGroup } from "../src/phone-service.js";
+import { type TokenFileIo, challengeSecret, linkRelay, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
 import { FakeTelegram } from "./fake-telegram.js";
 
@@ -160,5 +160,54 @@ describe("D-286: the relay reads its token only from a file root owns and only i
     expect(code).toBe(1);
     expect(said.join("")).toMatch(/refused: the token file .* must be writable by root alone/);
     expect(service.linked).toBe(false);
+  });
+});
+
+describe("D-286, D-437: the relay hands no file but a challenge to the service", () => {
+  // proves D-286, D-437 (review round 1 of PR #81, F1): whoever is at the phone socket's end (juno-runner) cannot make the
+  // relay, which can read the bot token, read a file of its choosing and send it back. A challenge naming the token file,
+  // a file elsewhere, a link to it carrying the challenge's name, a path that climbs out, or a file of another size or
+  // content is no challenge: the relay answers nothing and the link fails
+  it("answers only a challenge file as the service makes it, and sends nothing else", async () => {
+    const tokenFile = join(dir, "telegram.token");
+    const token = `${String(123456789)}:${"A".repeat(35)}`;
+    writeFileSync(tokenFile, token);
+    const beside = (name: string): string => join(dir, "sock", name);
+    symlinkSync(tokenFile, beside(`${PHONE_CHALLENGE_PREFIX}link`));
+    writeFileSync(beside(`${PHONE_CHALLENGE_PREFIX}short`), "abc");
+    writeFileSync(beside(`${PHONE_CHALLENGE_PREFIX}notHex`), "z".repeat(64));
+    writeFileSync(beside("other-name"), "a".repeat(64));
+    writeFileSync(beside(`${PHONE_CHALLENGE_PREFIX}good`), "a".repeat(64));
+    const fakeSocket = join(dir, "sock", "standin.sock");
+    for (const named of [tokenFile, beside(`${PHONE_CHALLENGE_PREFIX}link`), beside(`${PHONE_CHALLENGE_PREFIX}short`), beside(`${PHONE_CHALLENGE_PREFIX}notHex`), beside("other-name"), join(dir, "sock", "..", "telegram.token"), `${join(dir, "sock")}/../sock/${PHONE_CHALLENGE_PREFIX}good`, 42]) {
+      expect(challengeSecret(fakeSocket, named), String(named)).toBeNull();
+    }
+    expect(challengeSecret(fakeSocket, beside(`${PHONE_CHALLENGE_PREFIX}good`))).toBe("a".repeat(64));
+    // A stand-in service (as juno-runner could run one at the socket) names the token file: the relay answers nothing.
+    const heard: string[] = [];
+    const standin = createServer((peer) => {
+      peer.setEncoding("utf8");
+      peer.on("data", (chunk: string) => heard.push(chunk));
+      peer.write(`${JSON.stringify({ challenge: tokenFile })}\n`);
+    });
+    await new Promise<void>((resolve) => standin.listen(fakeSocket, resolve));
+    try {
+      await expect(linkRelay(fakeSocket, () => undefined)).rejects.toThrow(/answered nothing/);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(heard.join("")).not.toContain(token);
+      expect(heard).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => standin.close(() => resolve()));
+    }
+  });
+});
+
+describe("D-436, D-437: juno-agent is never in the link's group", () => {
+  // proves D-437: the phone service refuses a link group holding juno-agent, as a member or as its primary group
+  it("finds juno-agent in a group as a member or by its primary group", () => {
+    const passwd = "juno-agent:x:1002:1002::/home/juno-agent:/bin/sh\njuno-relay:x:1003:1003::/:/usr/sbin/nologin\n";
+    expect(agentInGroup(1500, "juno-phone:x:1500:juno-relay,juno-runner\n", passwd)).toBe(false);
+    expect(agentInGroup(1500, "juno-phone:x:1500:juno-relay,juno-agent\n", passwd)).toBe(true);
+    expect(agentInGroup(1002, "juno-agent:x:1002:\n", passwd)).toBe(true);
   });
 });

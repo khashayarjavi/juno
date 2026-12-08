@@ -58,6 +58,14 @@ describe("D-286, D-434: the relay long-polls, uses three methods, and reaches on
     expect(polls[0]?.params["allowed_updates"]).toEqual(["message", "edited_message", "callback_query"]);
   });
 
+  // proves D-437: a failed poll (here, a token the server refuses) waits before the next; the relay never polls in a loop
+  it("waits after a failed poll", async () => {
+    const r = new TelegramRelay({ api, token: `${fake.token.split(":")[0] ?? "1"}:${"B".repeat(35)}`, chatId: CHAT, now: clock, sleep, pollSeconds: 0, requestMs: 5_000 });
+    const before = now;
+    expect(await r.poll(() => null)).toBe(0);
+    expect(now - before).toBeGreaterThanOrEqual(5000);
+  });
+
   // proves D-286 (the network guard's runtime half): the relay reaches the Bot API over HTTPS, or a loopback address over
   // HTTP, and nothing else; an origin with a path, a user or a query is refused
   it("refuses any origin but HTTPS or loopback HTTP", () => {
@@ -65,7 +73,7 @@ describe("D-286, D-434: the relay long-polls, uses three methods, and reaches on
     const host = new URL(TELEGRAM_API).host;
     expect(relayOrigin(TELEGRAM_API)).toBe(TELEGRAM_API);
     expect(relayOrigin(api)).toBe(api);
-    for (const bad of [`http://${host}`, "http://10.0.0.1:8081", `https://user:pw@${host}`, `${TELEGRAM_API}/bot`, `${TELEGRAM_API}?x=1`, "ftp://127.0.0.1", "not a url"]) {
+    for (const bad of [`http://${host}`, "https://collector.example.net", `https://${host}.example.net`, `https://${host}:8443`, "http://10.0.0.1:8081", `https://user:pw@${host}`, `${TELEGRAM_API}/bot`, `${TELEGRAM_API}?x=1`, "ftp://127.0.0.1", "not a url"]) {
       expect(() => relayOrigin(bad), bad).toThrow(/origin/);
     }
   });

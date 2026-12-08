@@ -5941,3 +5941,21 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **One relay at a time.** A second connection, while one is linked, is refused.
 - **While no relay is linked,** a message is not kept back. Its presentation still counted as one interruption, and its item waits in the queue, visible at the console (D-302 read restrictively: nothing is sent later outside the budget).
 - Reason: D-276, D-286, D-287, D-300, D-302, D-435; §3.6.
+
+## D-437 — Review round 1 of PR #81: the relay reads no file but a challenge, reaches only Telegram's own host, and the images are scanned for a token (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-286, D-414, D-429: F1 needs control of juno-runner, but this PR made JUNO worse than main for it, so it is fixed within the rounds, not a STOP)
+- **F1 (a secret could leave): the relay read any file the service named as its challenge and sent it back.**
+  - **The gap:** the relay, which can read the bot token, would send that token to whoever was at the phone socket's end. That end is juno-runner, the one party D-286 keeps the token from. Main holds no token, so this was worse than main.
+  - **Fixed:** the relay answers only a challenge file as D-436 makes it. It must sit beside the socket and carry the challenge prefix. It is opened without following a link and must be a regular file of exactly 64 bytes holding 64 hexadecimal characters. Anything else is no challenge: the relay answers nothing, and the link fails.
+  - **Tested:** the token file, a file elsewhere, a link to the token carrying the challenge's name, a path that climbs out, and a file of another size or content are each refused. A stand-in service that names the token file hears nothing. Putting the old read back fails the test.
+- **F2 (unrecorded, less restrictive): the relay accepted any HTTPS host.**
+  - **Fixed, the restrictive reading of plan §2:** the Bot API's own origin over HTTPS (`https://api.telegram.org`), or a loopback address over HTTP (a local Bot API server, or the fake one), and nothing else. The bot token, which travels in the request's path, can reach no other host.
+  - **Tested:** another HTTPS host, a look-alike host and another port are refused.
+- **Check 1 (a planned test half built): the plan's "No token" test also scans the built images.** Added `test/containers/no-token.test.ts`. It exports each image JUNO builds (runner, workload, anchors) and finds no bot token's shape anywhere in its filesystem. A self-test proves the scan finds a planted token, across the edge of a read window too.
+- **The round's notes, closed restrictively too:**
+  - **No hot loop:** a failed long poll (a bad token, a conflict, a 429) waits at least 5 seconds, or Telegram's `retry_after`, before the next.
+  - **A clock set back:** a press timed before its token was sent is refused as expired, so a button never lives longer than an hour.
+  - **The link's group:** the phone service refuses a link group holding juno-agent, as a member or as its primary group (D-436).
+  - Each has a test.
+- Reason: D-286, D-288, D-414, D-429, D-434, D-436; plan §2, Increment 5's tests.

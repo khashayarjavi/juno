@@ -239,7 +239,8 @@ export class PhoneDesk {
     const token = this.#tokens.get(id);
     if (token === undefined) return this.#refuse(updateId, "unknown_token", query.data.id);
     if (this.#used.has(id)) return this.#refuse(updateId, "used_token", query.data.id);
-    if (now - token.sent_at >= PHONE_TOKEN_LIFE_MS) return this.#refuse(updateId, "expired_token", query.data.id);
+    // D-297, D-311; D-437: a clock read before the token was sent (set back) never lengthens its life.
+    if (now < token.sent_at || now - token.sent_at >= PHONE_TOKEN_LIFE_MS) return this.#refuse(updateId, "expired_token", query.data.id);
     // D-287: single use, the use journalled before it acts.
     this.#note({ type: "phone_used", token: id, update_id: updateId });
     this.#used.add(id);

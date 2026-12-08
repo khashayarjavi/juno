@@ -1,5 +1,7 @@
-import { lstatSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { type Socket, connect } from "node:net";
+import { basename, dirname, resolve } from "node:path";
+import { PHONE_CHALLENGE_PREFIX } from "./phone-service.js";
 import { type RelayAnswer, type RelayMessage, TELEGRAM_API, TelegramRelay } from "./telegram-relay.js";
 
 /**
@@ -70,6 +72,34 @@ export function systemTokenFileIo(): TokenFileIo {
 const MAX_LINE_BYTES = 64 * 1024;
 
 /**
+ * D-437 (review round 1 of PR #81, F1): the challenge's secret, read only from a challenge file as D-436 makes it: beside
+ * the socket, named with the challenge prefix, a regular file opened without following a link, exactly 64 bytes, holding
+ * 64 hexadecimal characters. Anything else is no challenge: the relay, which can read the bot token, sends back nothing
+ * else, so whoever is at the socket's end can never have it read a file of its choosing. Null when it is not one.
+ */
+export function challengeSecret(socketPath: string, named: unknown): string | null {
+  if (typeof named !== "string") return null;
+  const path = resolve(named);
+  if (dirname(path) !== dirname(resolve(socketPath)) || !basename(path).startsWith(PHONE_CHALLENGE_PREFIX) || path !== named) return null;
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch {
+    return null;
+  }
+  try {
+    const facts = fstatSync(fd);
+    if (!facts.isFile() || facts.size !== 64) return null;
+    const bytes = Buffer.alloc(64);
+    if (readSync(fd, bytes, 0, 64, 0) !== 64) return null;
+    const secret = bytes.toString("latin1");
+    return /^[0-9a-f]{64}$/.test(secret) ? secret : null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
  * A linked relay: connected to the service's phone socket and past its challenge. `onMessage` is told of each message
  * the service sends; `ask` hands one update to the service and resolves with its answer, in order.
  */
@@ -111,13 +141,11 @@ export function linkRelay(socketPath: string, onMessage: (message: RelayMessage)
           socket.destroy();
           return;
         }
-        if (typeof value["challenge"] === "string") {
-          let secret: string;
-          try {
-            secret = readFileSync(value["challenge"], "utf8").trim();
-          } catch {
+        if ("challenge" in value && !linked) {
+          const secret = challengeSecret(socketPath, value["challenge"]);
+          if (secret === null) {
             socket.destroy();
-            reject(new Error("the relay could not read the phone socket's challenge (D-436)"));
+            reject(new Error("the phone socket's challenge is not one D-436 makes, so the relay answered nothing (D-437)"));
             return;
           }
           socket.write(`${JSON.stringify({ answer: secret })}\n`);

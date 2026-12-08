@@ -64,8 +64,10 @@ export function relayOrigin(api: string): string {
   }
   if (url.username !== "" || url.password !== "" || url.pathname !== "/" || url.search !== "" || url.hash !== "") throw new RelayError("the relay's API origin must be an origin only (no path, user, query or fragment)");
   const loopback = url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "localhost";
-  if (url.protocol === "https:" || (url.protocol === "http:" && loopback)) return url.origin;
-  throw new RelayError("the relay's API origin must be the Bot API over HTTPS, or a loopback address over HTTP, and nothing else (D-286)");
+  // D-437 (review round 1 of PR #81, F2): over HTTPS, the Bot API's own origin and no other host, so the token in the
+  // request's path can reach no one else; over HTTP, a loopback address only (a local Bot API server, or the fake one).
+  if ((url.protocol === "https:" && url.origin === TELEGRAM_API) || (url.protocol === "http:" && loopback)) return url.origin;
+  throw new RelayError("the relay's API origin must be the Bot API's own (HTTPS), or a loopback address over HTTP, and nothing else (D-286, D-437)");
 }
 
 export class TelegramRelay {
@@ -136,7 +138,11 @@ export class TelegramRelay {
    */
   async poll(handle: (update: unknown) => RelayAnswer | Promise<RelayAnswer>): Promise<number> {
     const got = await this.#call("getUpdates", { offset: this.#offset, timeout: this.#options.pollSeconds ?? 25, allowed_updates: ["message", "edited_message", "callback_query"] });
-    if (!got.ok || !Array.isArray(got.result)) return 0;
+    // A failed poll (a bad token, a conflict, a 429, no network) waits before the next: never a hot loop (D-437).
+    if (!got.ok || !Array.isArray(got.result)) {
+      await this.#options.sleep(Math.max(5 * RELAY_MESSAGE_GAP_MS, (got.retryAfter ?? 0) * 1000));
+      return 0;
+    }
     for (const update of got.result as unknown[]) {
       const id = typeof update === "object" && update !== null ? (update as Record<string, unknown>)["update_id"] : undefined;
       if (typeof id === "number" && Number.isSafeInteger(id) && id >= this.#offset) this.#offset = id + 1;

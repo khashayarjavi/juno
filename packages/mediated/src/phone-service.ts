@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fstatSync, openSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fstatSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { type Server, type Socket, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { type Notifier, PhoneDesk, type Presentation, SessionLayer } from "../../enforcement/src/index.js";
@@ -28,7 +28,9 @@ import { listenError, nothingAnswers } from "./hook-service.js";
 
 const MAX_LINE_BYTES = 64 * 1024;
 export const PHONE_CHALLENGE_TIMEOUT_MS = 10_000;
-const CHALLENGE_PREFIX = ".juno-phone-challenge-";
+/** Every challenge file's name begins so, beside the socket (D-436); the relay reads no other file (D-437). */
+export const PHONE_CHALLENGE_PREFIX = ".juno-phone-challenge-";
+const CHALLENGE_PREFIX = PHONE_CHALLENGE_PREFIX;
 
 export type PhoneServiceOptions = {
   /** The one chat and the one user the phone answers (D-434), and the principal of its surface. */
@@ -84,6 +86,8 @@ export class PhoneService implements Notifier {
     try {
       // D-194: only a socket the shared start-up check judged, at most 0660 (D-173, D-436).
       this.#layer.requireSocket(path, 0o660);
+      // D-437: juno-agent is never in the link's group (D-436), as a member or by its primary group.
+      if (agentInGroup(this.#options.group, readFileSync("/etc/group", "utf8"), readFileSync("/etc/passwd", "utf8"))) throw new Error("the phone link's group holds juno-agent, which must never reach the link (D-436, D-437)");
       const folder = statSync(dirname(path));
       if (folder.uid !== uid || (folder.mode & 0o022) !== 0) throw new Error(`the phone socket's folder ${dirname(path)} must be the service's own and writable by no one else (D-436)`);
     } catch (error: unknown) {
@@ -220,6 +224,13 @@ export class PhoneService implements Notifier {
     }
     return secret;
   }
+}
+
+/** D-437: whether juno-agent is in group `gid`, as a member (/etc/group) or by its primary group (/etc/passwd). */
+export function agentInGroup(gid: number, group: string, passwd: string): boolean {
+  const members = group.split("\n").map((line) => line.split(":")).find((fields) => Number(fields[2]) === gid)?.[3]?.split(",").map((name) => name.trim()) ?? [];
+  const primary = passwd.split("\n").map((line) => line.split(":")).some((fields) => fields[0] === "juno-agent" && Number(fields[3]) === gid);
+  return members.includes("juno-agent") || primary;
 }
 
 function readLine(line: string): Record<string, unknown> | null {

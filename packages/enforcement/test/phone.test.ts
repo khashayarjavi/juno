@@ -199,6 +199,14 @@ describe("D-311, D-287, D-294, D-306, D-297: the phone's two actions, and no oth
     expect(layer.stopFor("session-a", null)).toBeNull();
   });
 
+  // proves D-297, D-437: a clock set back before the token was sent never lengthens its life: such a press is refused
+  it("refuses a press timed before its token was sent", () => {
+    const item = parked("session-a");
+    const message = desk.message(presentation("individual", [item]), now);
+    expect(desk.answer(press(token(message, 0, "decline")), now - 1).outcome).toBe("refused:expired_token");
+    expect(layer.stopFor("session-a", null)).toBeNull();
+  });
+
   // proves D-287, D-297, D-435: a restart forgets no token, no use and no expiry: a used token stays refused, an unused
   // one still acts within its hour
   it("keeps tokens, uses and expiries across a restart", async () => {
