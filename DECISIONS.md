@@ -6023,3 +6023,20 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The service's answers through the relay (note a):** they reach only `answerCallbackQuery`'s two fields, at Telegram's own origin.
 - **`--phone-group -1`:** it passes the integer check, but no relay can then link, because the challenge file's group check fails. That fails closed.
 - Reason: D-429, D-434 to D-440.
+
+## D-442 — Increment 6: the lock table, and how locks are shared across the modes (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (§3.3; D-289, D-292, D-305, D-413)
+- **One function decides contention** (`contends`, `packages/enforcement/src/locks.ts`; D-413):
+  - Paths contend by containment, by whole segments: `/repo/src/a` and `/repo` contend; `/repo/src` and `/repo/srcx` do not.
+  - Exact keys (a repository id, a `host:port`, a record id) contend on equality. A path never contends with an exact key.
+- **"Everything in their capability class" (§3.3), read restrictively:** the spec does not define a capability class, so a resource that cannot be resolved before the call contends with every lock, whatever its capability.
+- **All or none:** a call acquires all its resources or none, so no holder holds part of a call's resources. A holder never contends with itself.
+- **The wait-for graph:** a holder that cannot acquire waits on the holders of every contending lock. A wait that would close a cycle is a deadlock (`resource_deadlock`), found at the moment of that wait.
+- **Starvation (D-292):** a blocked task is starved once it has waited longer than the TTL it has left (strictly longer).
+- **Backoff (§3.3):** bounded exponential, with jitter. The next try waits between half and all of a ceiling that starts at 100 ms, doubles with each try, and is capped at 10 s.
+- **Shared across the modes (D-289):** the runner, the hook service and the gateway are separate processes on one host, all as juno-runner, each with its own journal. Locks must hold across them, so the lock table is kept in one shared folder that only juno-runner can reach (0700), outside every workload mount.
+  - **Reading and writing:** each change is made under a mutual-exclusion file (created exclusively). A holder that left a stale file is detected as no longer running, as the journal lock is (D-243), and its locks are released.
+  - **What each process journals:** its own waits, acquisitions and releases, in the records of the tasks they concern.
+  - This store is built next.
+- Reason: §3.3, §6.2, §6.4; D-243, D-289, D-292, D-305, D-413.
