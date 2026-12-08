@@ -83,7 +83,8 @@ export function challengeSecret(socketPath: string, named: unknown): string | nu
   if (dirname(path) !== dirname(resolve(socketPath)) || !basename(path).startsWith(PHONE_CHALLENGE_PREFIX) || path !== named) return null;
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    // Without blocking (D-439): a FIFO with the challenge's name could otherwise hang the relay; it is refused below.
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch {
     return null;
   }

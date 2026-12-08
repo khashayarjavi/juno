@@ -139,7 +139,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // Slice 2 Increment 5 (D-435, D-436): the phone, all four together or none; ids are integers, the socket absolute.
   const phoneSocket = options.get("--phone");
   const phoneIds = ["--phone-chat", "--phone-user", "--phone-group"].map((name) => options.get(name));
-  const phone = phoneSocket === undefined && phoneIds.every((value) => value === undefined) ? null : phoneSocket !== undefined && consoleSocket !== undefined && phoneSocket.startsWith("/") && ![socket, control, consoleSocket].includes(phoneSocket) && phoneIds.every((value) => value !== undefined && /^-?[0-9]{1,16}$/.test(value)) ? { socket: phoneSocket, chat: Number(phoneIds[0]), user: Number(phoneIds[1]), group: Number(phoneIds[2]) } : undefined;
+  const phone = phoneSocket === undefined && phoneIds.every((value) => value === undefined) ? null : phoneSocket !== undefined && consoleSocket !== undefined && phoneSocket.startsWith("/") && ![socket, control, consoleSocket].includes(phoneSocket) && phoneIds.every((value) => value !== undefined && /^-?[0-9]{1,16}$/.test(value) && Number.isSafeInteger(Number(value))) ? { socket: phoneSocket, chat: Number(phoneIds[0]), user: Number(phoneIds[1]), group: Number(phoneIds[2]) } : undefined;
   if (phone === undefined) {
     io.err(SERVE_USAGE);
     return 2;

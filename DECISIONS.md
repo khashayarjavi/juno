@@ -5976,3 +5976,21 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - The relay refuses to run as root (D-286: "its own user").
   - Each has a test.
 - Reason: D-286, D-287, D-413, D-414, D-434; plan Increment 5's "No token" test.
+
+## D-439 — Review round 3 of PR #81: the untrusted-update property test proves each refusal and its reason, with forged tokens (autopilot ruling)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-414: nothing unsafe runs, a test gap with no precondition; the class of round 2's F1, "a planned test too narrow", with a new mechanism, so it is fixed and review continues)
+- **Round 3's finding:** the invariant-4 property test (`packages/enforcement/test/phone.test.ts`) never tried a forged token shaped exactly as JUNO's (its random strings never took that shape), and did not assert that each refused update is journalled. A desk that stopped journalling one kind of refusal, or that refused a forged token for the wrong reason, would have passed.
+- **Fixed:** each kind of update is generated with the fixed reason it must be refused for:
+  - free text, edited messages, two kinds at once and unknown kinds → `not_a_button`;
+  - a press from another chat or user → `other_chat_or_user`;
+  - one missing its sender or message → `unreadable`;
+  - data not shaped as a token → `not_a_token`;
+  - a well-shaped token JUNO never issued (24 random bytes, as JUNO makes them) → `unknown_token`.
+  - **What each run asserts:** the outcome; exactly one `phone_refused` entry under the update's own id with that reason, and no field from what it held; nothing written into the task's record; nothing stopped. An update with no readable id is refused and journalled with no id.
+  - **Mutation checks:** refusing a forged token under another reason fails the test, and so does not journalling one kind of refusal.
+- **Two of the round's notes, closed:**
+  - The relay opens a challenge file without blocking, so a FIFO with the challenge's name cannot hang it; the file's kind is then refused.
+  - `--phone-chat`, `--phone-user` and `--phone-group` must be safe integers.
+- **A note recorded, not changed:** the phone service refuses a link group holding juno-agent (D-437), but cannot tell which other users are the relay's. A group set up with other members lets them link, which yields only the phone's public content and its two buttons (never an approval). The guide's steps (STATE.md) put only juno-relay and juno-runner in it.
+- Reason: D-287, D-414, D-436, D-438; invariant 4; plan Increment 5's property test.

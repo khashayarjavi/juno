@@ -223,41 +223,55 @@ describe("D-311, D-287, D-294, D-306, D-297: the phone's two actions, and no oth
 });
 
 describe("Invariant 4, D-277, D-287: every update from Telegram is untrusted input", () => {
-  // proves invariant 4, D-277, D-287, property test: random updates (text, edited messages, buttons from another chat or
-  // user, forged, replayed, oversized or missing data, unknown kinds, junk) never act: nothing is stopped or noted in a
-  // task's record, each is journalled as refused by a fixed reason, and the answer is JUNO's own words, never an echo
-  it("never acts on an update that is not a live button press from the configured chat and user", () => {
+  // proves invariant 4, D-277, D-287, property test (D-439): random updates of every kind never act, and each is
+  // journalled as refused, once, under its own update id, with the fixed reason for its kind:
+  //   free text, edited messages, two kinds at once, unknown kinds, junk -> not_a_button
+  //   a press from another chat or another user                         -> other_chat_or_user
+  //   a press with no sender, or no message                            -> unreadable
+  //   data not shaped as a token (any string)                           -> not_a_token (unless it happens to be one)
+  //   a forged token, shaped exactly as JUNO's, that JUNO never issued -> unknown_token
+  // nothing is stopped or noted in a task's record, and the answer is JUNO's own words, never an echo
+  it("never acts on an update that is not a live button press, and journals each refusal with its reason", () => {
     const item = parked("session-a");
     const message = desk.message(presentation("individual", [item]), now);
     const live = token(message, 0, "decline");
     const before = payloads("session-a").length;
-    const junk = fc.oneof(
-      fc.record({ message: fc.record({ message_id: fc.nat(), chat: fc.record({ id: fc.constant(CHAT) }), from: fc.record({ id: fc.constant(USER) }), text: fc.string() }) }),
-      fc.record({ edited_message: fc.record({ message_id: fc.nat(), chat: fc.record({ id: fc.constant(CHAT) }), text: fc.constant(live) }) }),
-      fc.record({ callback_query: fc.record({ id: fc.string({ minLength: 1, maxLength: 8 }), from: fc.record({ id: fc.integer() }).filter((from) => from.id !== USER), message: fc.record({ chat: fc.record({ id: fc.constant(CHAT) }) }), data: fc.constant(live) }) }),
-      fc.record({ callback_query: fc.record({ id: fc.string({ minLength: 1, maxLength: 8 }), from: fc.record({ id: fc.constant(USER) }), message: fc.record({ chat: fc.record({ id: fc.integer() }).filter((chat) => chat.id !== CHAT) }), data: fc.constant(live) }) }),
-      fc.record({ callback_query: fc.record({ id: fc.string({ minLength: 1, maxLength: 8 }), from: fc.record({ id: fc.constant(USER) }), message: fc.record({ chat: fc.record({ id: fc.constant(CHAT) }) }), data: fc.string({ maxLength: 200 }) }) }),
-      fc.record({ callback_query: fc.record({ id: fc.string({ minLength: 1, maxLength: 8 }), message: fc.record({ chat: fc.record({ id: fc.constant(CHAT) }) }), data: fc.constant(live) }) }),
-      fc.record({ callback_query: fc.constant({ id: "q", from: { id: USER }, message: { chat: { id: CHAT } }, data: live }), message: fc.constant({ text: "two kinds" }) }),
-      fc.record({ [fc.sample(fc.string({ minLength: 1, maxLength: 12 }), 1)[0] ?? "x"]: fc.anything() }),
-      fc.anything().map((value) => ({ value })),
+    const query = (fields: Record<string, unknown>): Record<string, unknown> => ({ callback_query: { id: "q", from: { id: USER }, message: { chat: { id: CHAT } }, data: live, ...fields } });
+    const forged = fc.uint8Array({ minLength: 24, maxLength: 24 }).map((bytes) => Buffer.from(bytes).toString("base64url"));
+    const labelled: fc.Arbitrary<{ readonly update: Record<string, unknown>; readonly why: string | ((data: string) => string) }> = fc.oneof(
+      fc.string().map((text) => ({ update: { message: { message_id: 1, chat: { id: CHAT }, from: { id: USER }, text } }, why: "not_a_button" })),
+      fc.constant({ update: { edited_message: { message_id: 1, chat: { id: CHAT }, text: live } }, why: "not_a_button" }),
+      fc.constant({ update: { ...query({}), message: { text: "two kinds" } }, why: "not_a_button" }),
+      fc.string({ minLength: 1, maxLength: 12 }).filter((key) => key !== "update_id" && key !== "callback_query").map((key) => ({ update: { [key]: { data: live } }, why: "not_a_button" })),
+      fc.integer().filter((id) => id !== USER).map((id) => ({ update: query({ from: { id } }), why: "other_chat_or_user" })),
+      fc.integer().filter((id) => id !== CHAT).map((id) => ({ update: query({ message: { chat: { id } } }), why: "other_chat_or_user" })),
+      fc.constant({ update: { callback_query: { id: "q", message: { chat: { id: CHAT } }, data: live } }, why: "unreadable" }),
+      fc.constant({ update: { callback_query: { id: "q", from: { id: USER }, data: live } }, why: "unreadable" }),
+      fc.string({ maxLength: 200 }).map((data) => ({ update: query({ data }), why: (sent: string) => (/^[A-Za-z0-9_-]{32}$/.test(sent) ? "unknown_token" : "not_a_token") })),
+      forged.filter((data) => data !== live).map((data) => ({ update: query({ data }), why: "unknown_token" })),
     );
     fc.assert(
-      fc.property(junk, (update) => {
+      fc.property(labelled, ({ update, why }) => {
         updates += 1;
+        const refusals = (): Record<string, unknown>[] => payloads(desk.record).filter((payload) => payload["type"] === "phone_refused");
+        const count = refusals().length;
         const result = desk.answer({ update_id: updates, ...update }, now);
-        expect(result.outcome).toMatch(/^refused:/);
+        const expected = typeof why === "string" ? why : why(String((update["callback_query"] as Record<string, unknown>)["data"]));
+        expect(result.outcome).toBe(`refused:${expected}`);
         if (result.answer !== null) expect(result.answer.text).toBe("Not accepted.");
+        // Exactly one refusal journalled for it, under its own update id, with that reason, and nothing it held.
+        const added = refusals().slice(count);
+        expect(added).toHaveLength(1);
+        expect(added[0]).toMatchObject({ type: "phone_refused", why: expected, update_id: updates });
+        for (const key of Object.keys(added[0] ?? {})) expect(["type", "why", "update_id", "kinds"]).toContain(key);
         expect(payloads("session-a")).toHaveLength(before);
         expect(layer.stopFor("session-a", null)).toBeNull();
       }),
-      { numRuns: 200 },
+      { numRuns: 300 },
     );
-    // Each refusal is journalled by its update id and a fixed reason only.
-    for (const refused of payloads(desk.record).filter((payload) => payload["type"] === "phone_refused")) {
-      expect(Object.keys(refused).sort()).toEqual(expect.arrayContaining(["type", "why"]));
-      for (const key of Object.keys(refused)) expect(["type", "why", "update_id", "kinds"]).toContain(key);
-    }
+    // An update with no readable id is refused and journalled too, with no id.
+    expect(desk.answer({ callback_query: { id: "q", from: { id: USER }, message: { chat: { id: CHAT } }, data: live } }, now).outcome).toBe("refused:unreadable");
+    expect(payloads(desk.record).filter((payload) => payload["type"] === "phone_refused").at(-1)).toEqual({ type: "phone_refused", why: "unreadable" });
     // The live token acts once; the same update replayed (D-438: whatever its id, an old one included) is refused, its
     // token used.
     const pressed = press(live);
