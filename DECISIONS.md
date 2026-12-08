@@ -6105,3 +6105,12 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - A hook call whose allow was given before a restart of the hook service loses its lock with the old process, until its result arrives. The pending call is restored (D-201); its lock is not.
   - A lock table that stays busy at release drops the locks only when the holding process ends; until then, tasks blocked on them wait and may park `resource_starved`. This is fail-safe: never two writers at once.
 - Reason: §3.3, §6.2, §6.3, §6.4; D-289, D-292, D-365, D-380, D-413, D-442, D-444.
+
+## D-446 — A property test's cost made linear, its assertions and time limit unchanged (autopilot ruling)
+- Date: 2026-12-08
+- Status: autopilot ruling (standing rule: never raise a test's time limit; never weaken a test)
+- **What happened:** CI's `verify` job on d4814b5 failed. Increment 5's property test "never acts on an update that is not a live button press" (`packages/enforcement/test/phone.test.ts`) took 5.3 s on CI against its 5 s limit. Locally it took 2.8 s; this increment does not touch the phone.
+- **The cause was the test's own reading:** each of its 300 cases read every payload of the phone's record twice, and that record grows by one refusal per case, so the cost grew with the square of the runs.
+- **The change:** each case now reads only the entries written since the previous case. It asserts exactly what it asserted: the outcome, the answer's text, exactly one refusal added under its own update id with its reason and nothing more, the parked session untouched and not stopped. Locally 1.2 s.
+- **Unchanged:** the time limit and the number of runs.
+- Reason: the standing rules (no raised limit, no weakened test); CI must be green on the head before a merge.

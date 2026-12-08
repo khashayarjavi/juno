@@ -272,17 +272,27 @@ describe("Invariant 4, D-277, D-287: every update from Telegram is untrusted inp
       fc.string({ maxLength: 200 }).map((data) => ({ update: query({ data }), why: (sent: string) => (/^[A-Za-z0-9_-]{32}$/.test(sent) ? "unknown_token" : "not_a_token") })),
       forged.filter((data) => data !== live).map((data) => ({ update: query({ data }), why: "unknown_token" })),
     );
+    // What the desk's record gained since the last case, read entry by entry (the whole record is not re-read per case,
+    // so the property's cost stays linear in its runs; what it asserts is unchanged).
+    let seen = readTrajectory(layer.root, desk.record).length;
+    const fresh = (): Record<string, unknown>[] => {
+      const entries = readTrajectory(layer.root, desk.record);
+      const added = entries.slice(seen).map((entry) => {
+        const blob = readPayload(layer.root, entry.payload_ref);
+        return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
+      });
+      seen = entries.length;
+      return added;
+    };
     fc.assert(
       fc.property(labelled, ({ update, why }) => {
         updates += 1;
-        const refusals = (): Record<string, unknown>[] => payloads(desk.record).filter((payload) => payload["type"] === "phone_refused");
-        const count = refusals().length;
         const result = desk.answer({ update_id: updates, ...update }, now);
         const expected = typeof why === "string" ? why : why(String((update["callback_query"] as Record<string, unknown>)["data"]));
         expect(result.outcome).toBe(`refused:${expected}`);
         if (result.answer !== null) expect(result.answer.text).toBe("Not accepted.");
         // Exactly one refusal journalled for it, under its own update id, with that reason, and nothing it held.
-        const added = refusals().slice(count);
+        const added = fresh().filter((payload) => payload["type"] === "phone_refused");
         expect(added).toHaveLength(1);
         expect(added[0]).toMatchObject({ type: "phone_refused", why: expected, update_id: updates });
         for (const key of Object.keys(added[0] ?? {})) expect(["type", "why", "update_id", "kinds"]).toContain(key);
