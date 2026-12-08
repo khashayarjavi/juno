@@ -31,7 +31,9 @@ Nothing in the code or the tests waits for this. Do it only when you want Telegr
 6. **Start the hook service with the phone** (the guide's service file gains): `--phone /run/juno/phone.sock --phone-chat <your chat id> --phone-user <your user id> --phone-group <the gid of juno-phone>` (`getent group juno-phone` shows the gid).
 7. **Start the relay** as its own user: `sudo -u juno-relay juno telegram relay --socket /run/juno/phone.sock --token-file /etc/juno/telegram.token --chat <your chat id>`. It refuses to start if the token file is anything but root's, 0640 in `juno-relay`, or if it runs as `juno-runner` or `juno-agent`.
 - **What you will see:** at most the day's budget of messages (default 5); each lists only task ids, park reasons and counts. Under each item: "keep parked" (nothing changes) and "decline" (that task fails, or that Claude Code session ends). Each button works once, within one hour.
-- **Next:** make verify, the pull request, review rounds (up to 10, D-414). the socket between service and relay, the CLI, the token-file check, the network guard, own-loop and D-311 decline-after-console tests, and STATE's BotFather steps.
+- **make verify on 36ed6b2:** RED: four structural guards met the new files (the network guard, the surfaces guard, the operator's commands, the stop pins). Each was extended by exactly the new files, or met by design (the phone surface is held among the console's, so `--phone` needs `--console`; the desk reads through the read interface); none was weakened.
+- **make verify on 5879af4:** GREEN (1911 unit, 160 container).
+- **Next:** the pull request, review rounds (up to 10, D-414). the socket between service and relay, the CLI, the token-file check, the network guard, own-loop and D-311 decline-after-console tests, and STATE's BotFather steps.
 
 ### UPGRADE REQUIRED (D-420)
 Main before f559741 (your machine runs 68c7fa8) does not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. Main from f559741 on does. **Your machine must be upgraded before it is used again** (to f559741 or later; the guide's "Upgrading JUNO to a new commit").
