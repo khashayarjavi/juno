@@ -6010,3 +6010,16 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `--phone` requires `--console` (D-435, D-299). The phone's surface is held among the console's, the only maker of surfaces, and the console is where a queue item is decided.
   - A token's hour runs from the moment the service hands its message to the relay, not from Telegram's actual send. It never runs longer than an hour after the send (restrictive, D-297, D-311).
 - Reason: D-288, D-297, D-299, D-311, D-414, D-435, D-436; plan Increment 5's tests.
+
+## D-441 — Review round 5 of PR #81 (MERGE): its notes, recorded
+- Date: 2026-12-08
+- Status: autopilot ruling (recorded residuals; none lets anything unsafe run)
+- **Round 5: MERGE on ed4d742**, all six checks passing; merged as 425574a.
+- **The relay's update offset (note b):**
+  - **The issue:** the relay keeps the offset of the last update it confirmed, in memory, and only raises it. If Telegram restarts its update numbering after a quiet week (as the reference says; D-438), updates numbered below that offset would not be fetched until the relay restarts. Button presses would then go unanswered: fail-closed, with the console still deciding everything.
+  - **Recorded as a residual,** to be closed with Increment 9's end-to-end steps: the relay will start a fresh offset when a long poll returns nothing for longer than Telegram keeps updates (24 hours).
+- **The relay's start command (note d):** STATE.md now names root's copy of JUNO, never a copy juno-runner can write, as the service's own printed command does.
+- **The relay's socket folder (note c):** only the service checks the folder. An impostor at the socket path needs juno-runner's control (D-429). It could send well-shaped text to the operator's chat, but never get the token (D-437).
+- **The service's answers through the relay (note a):** they reach only `answerCallbackQuery`'s two fields, at Telegram's own origin.
+- **`--phone-group -1`:** it passes the integer check, but no relay can then link, because the challenge file's group check fails. That fails closed.
+- Reason: D-429, D-434 to D-440.
