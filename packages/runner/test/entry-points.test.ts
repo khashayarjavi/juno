@@ -17,6 +17,7 @@ import { type GatewayCliIo, runGatewayCli } from "../../mediated/src/gateway-cli
 import { GatewayService } from "../../mediated/src/gateway-service.js";
 import { HookService } from "../../mediated/src/hook-service.js";
 import { ConsoleService } from "../../mediated/src/console-service.js";
+import { PhoneService } from "../../mediated/src/phone-service.js";
 import { HookAdmissionService } from "../../mediated/src/hook-admission.js";
 import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../../mediated/src/hook-serve.js";
 import { MediatedSessions, PathMap } from "../../mediated/src/session.js";
@@ -497,6 +498,15 @@ const CLASS_PROBES: Readonly<Record<string, ClassProbe>> = {
   "class.ConsoleService": {
     build: async (layer, socket = fx.socket) => {
       const service = new ConsoleService(layer);
+      await service.listen(socket);
+      await service.close();
+      return service;
+    },
+    state: [{ what: "the socket", path: join("<dir>", "sock", "service.sock"), kind: "socket" }],
+  },
+  "class.PhoneService": {
+    build: async (layer, socket = fx.socket) => {
+      const service = new PhoneService(layer, { chatId: 1, userId: 1, principal: "probe", group: process.getgid?.() ?? 0, now: () => Date.now() });
       await service.listen(socket);
       await service.close();
       return service;
