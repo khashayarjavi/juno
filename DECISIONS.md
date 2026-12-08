@@ -5895,3 +5895,31 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Rate:** at most one message a second to the chat (the FAQ). On a 429 or `parameters.retry_after`, the relay waits at least that long, within D-302's limit of 3 retries in an hour.
   - **Ids:** `chat.id` and `from.id` are compared as exact integers, safe within 52 bits.
 - Reason: CLAUDE.md rule 13; plan §1, §4; D-286, D-287, D-288, D-302.
+
+## D-435 — Increment 5's shape: the service decides, the relay only carries (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-277, D-286, D-287, D-288, D-294, D-306, D-311; §3.6, §8.3, §12)
+- **Two processes, because the token's reader is not the queue's holder.** The decision queue lives in the hook service, which runs as `juno-runner`. D-286 says the bot token is readable only by the relay's own Linux user, "never by `juno-runner`". So:
+  - **The service holds the phone desk:** it builds every message from a queue presentation, mints and checks every button token, journals every answer and refusal, and carries out the two actions.
+  - **The relay holds only the token and the network:** a separate process, as its own user, and the one file that names the Bot API host. It sends what the service gives it and passes every update back unread. It decides nothing (D-277, D-287).
+  - **Between them:** a Unix socket the service listens on, never a TCP port, checked by the peer's uid. The relay receives only D-288's content.
+- **The phone surface:** the desk opens one surface of kind `phone` (D-279: floor `untrusted`, sensitivity `public`, no `journal_read`). Every answer is journalled with that surface's id (D-294).
+- **Tokens (D-287, D-297, D-311):**
+  - **Form:** a token is 24 random bytes in base64url (32 characters, within `callback_data`'s 64 bytes). It is bound to one queue item, its record and park, and one of the two actions.
+  - **Journalled first:** its SHA-256, never the token itself, is journalled in the phone's own record (named per journal and recovery epoch, like the queue's) before the message is handed to the relay.
+  - **Use:** single use, with the use journalled before it acts. It expires one hour after it was first sent and in no other way.
+  - **A restart:** rebuilds both from the phone's record, so a restart forgets no use and no expiry.
+- **Which items carry buttons:** only an item listed by id whose park the one rule says is overridable (`plannedParkOf`; §8.3). An irreversible item in a digest is only counted, so it has no button (D-295, D-308). A token is never minted otherwise, so one for such an item cannot exist.
+- **The two actions, by the one plan (D-389, D-311):**
+  - **"keep parked":** a note in the task's record that the operator saw the item; nothing else.
+  - **"decline":** acts only when the task's plan (`planOfRecord`) says it has not ended and need not fail. Then it stops that one task or session for good through the layer's one stop decision (`#stoppable`, reason `declined`).
+    - A hook or gateway session: every later call is denied (D-306, D-418).
+    - A task of JUNO's own loop: its plan is then to fail, as at TTL expiry (D-294, §6.4).
+    - Its queue item leaves at the next showing because the task has ended, never because of the button (D-311).
+    - A task or session that has already ended: nothing changes.
+- **Every update is untrusted (invariant 4):** read against a closed schema, a `callback_query` from the configured chat and user with a token as its data. Anything else is refused and journalled in the phone's record by update id and kind only, never echoing what it held.
+- **Build order (one PR):**
+  1. The desk (`packages/enforcement/src/phone.ts`), with the layer's decline.
+  2. The relay and the fake Telegram server.
+  3. The socket between them, the CLI, the token-file check, the network guard and STATE's BotFather steps.
+- Reason: D-277, D-279, D-286, D-287, D-288, D-294, D-297, D-302, D-306, D-308, D-311; §3.6, §8.3, §12; CLAUDE.md rule 9.
