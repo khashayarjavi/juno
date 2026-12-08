@@ -15,12 +15,29 @@
 - **Step 1 built, with tests (`packages/enforcement/src/locks.ts`, `packages/enforcement/test/locks.test.ts`, 9 tests; D-442):** the one place that decides contention (paths by containment, whole segments; exact keys by equality; an unresolved resource contends with every lock), all-or-none acquisition, the wait-for graph with a deadlock found when a wait closes a cycle, release, D-292's starvation threshold, bounded backoff with jitter.
 - **Step 2 built, with tests (`packages/enforcement/src/lock-store.ts`, `packages/enforcement/test/lock-store.test.ts`, 4 tests; D-442):** one lock table for every mode on the host, in a 0700 folder of juno-runner's; every change under a mutex created exclusively; a process's locks dropped once it is provably no longer running (not running, PID reused, another boot: D-243's liveness); a stale mutex cleared, a held one making the change fail closed; a folder others can reach, or an unreadable table, refused.
 - **Step 3a built, with tests (D-443; `packages/runner/test/concurrency.test.ts`, 3 tests):** tasks of JUNO's own loop now run at once, at most 4 by default (a configured constant); admission refuses one beyond the limit, journalled in the runner's own record, and admits it once one has ended; a second runner on the journal counts the same; each task's model sees only its own task. Three tests that asserted "one task at a time" restated to D-305 (recorded). Affected suites: 1695 tests pass.
-- **Next, step 3b (designed, D-444):** locks around each `write` and `irreversible` call, `blocked`, deadlock and starvation parks, release at completion, park, abort and TTL; then the hook and gateway denials (D-289), resume re-acquiring.
-- **Step 3 (the runner), as analysed before starting:**
-  - `packages/runner/src/runner.ts` holds "one task at a time" in `#active` (a single id; set in `start` and `#continue`, refused at lines ~593 and ~1045) and in the plan's `other_running` (`#plan`, and `planResume`'s refusal "task X is running; this runner runs one task at a time", `packages/enforcement/src/plan.ts`).
-  - D-305 replaces both: `#active` becomes a set; admission refuses, journalled, a task beyond the limit (default 4, a configured constant) counting tasks that have not ended, and admits it once one has; a resumed or started task no longer waits for another to end. Tests that assert "one task at a time" are restated to D-305's limit (recorded, not weakened).
-  - Each `write` or `irreversible` call acquires its canonical resources (the boundary's resolved paths) through the shared lock store before it runs, and releases at completion, park, abort or TTL; a refusal makes the task `blocked` (`runtime_substate`, journalled, no park, no queue item), retried with backoff; a deadlock or starvation parks (`resource_deadlock`, `resource_starved`).
-  - Then the hook and gateway denials (D-289), resume re-acquiring (§6.3 step 4), and the plan's tests.
+- **Step 3b built, with tests (D-444, D-445):**
+  - **JUNO's own loop** (`packages/runner/test/locks.test.ts`, 9 tests):
+    - writes take locks on what they change, as the boundary resolved it, and keep them until the task ends, parks, is stopped or reaches its time limit;
+    - a task that must wait is `blocked`: no park, no queue item, no message;
+    - a cycle parks `resource_deadlock`; waiting longer than the time left parks `resource_starved`;
+    - the time limit releases every lock;
+    - a resumed task re-takes its locks, or waits (blocked, not parked);
+    - the release is journalled, and a replay derives the same state in the same run and after a restart (D-365).
+  - **Claude Code and the gateway** (`packages/mediated/test/locks-across-modes.test.ts`, 3 tests): a call that contends with an own-loop task's lock is denied at once with its reason, never held, journalled (`lock_denied`), and allowed once the task ends; the shared lock folder must be state the start-up check judged.
+  - **The resource reading and the table** (`packages/enforcement/test/locks.test.ts`, 14 tests).
+- **Next:** `make verify`, then CI and review rounds on PR #82.
+
+### When work waits for other work (Increment 6, plan done-when)
+- **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.
+- **Two pieces of work wait for each other only when they would change the same thing.** That includes one inside the other: a whole folder and a file in it. If JUNO cannot tell what a call would change, it treats the call as touching everything, and it waits or is denied.
+- **JUNO's own tasks wait quietly.** A task that needs something another task holds pauses as "blocked" and tries again by itself, a little later each time. **This never interrupts you.** There is no item in your queue, no phone message, and nothing to approve. It continues as soon as the other task finishes, parks or is stopped.
+- **You hear about it only when waiting cannot end by itself:**
+  - Two tasks each wait for what the other holds (a deadlock). One of them parks, reason `resource_deadlock`, and the other goes on.
+  - A task has waited longer than the time it has left. It parks `resource_starved`.
+  - Both parks are ordinary decisions in your queue, and you can override them.
+- **Claude Code and the MCP gateway never wait,** because their own time limits would expire. A call that would change something one of JUNO's tasks is changing is denied at once, with the reason ("another task holds a lock…"). Claude Code sees that and can try again later. Nothing is queued for you.
+- **Locks are let go** when a task finishes, parks, is stopped or reaches its time limit, and when a Claude Code or gateway call's result arrives. A resumed task takes its locks back before it does anything else.
+- **Across services:** Claude Code's hook service and the gateway see each other's locks, and those of JUNO's own tasks, only when each is started with the same `--locks <folder>`. It must be a folder of juno-runner's own, mode 0700, outside the work folder. Without it, each service still keeps its own sessions from clashing.
 
 ## Merged: Increment 5 (Telegram, the first phone surface), PR #81
 - **PR:** [khashayarjavi/juno#81](https://github.com/khashayarjavi/juno/pull/81), merged as `425574a130d0802f1888314318a3277f7b9de912`, pinned to head `ed4d74283bf7fc13f281fc44107e79820fe58406`.

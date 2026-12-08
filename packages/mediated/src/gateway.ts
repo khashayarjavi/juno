@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type DataClass, type Sensitivity, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
+import { LockStore, type LockTable, MemoryLockTable, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { type CanonicalPaths, type EnforcementBoundary, type GovernedSession, type GrantStore, type PathResolver, REFUSED_ADMISSION_CLASS, SessionLayer, type SessionLimits, type TaskContext, type Verdict, type Workspace, stoppedCallText } from "../../enforcement/src/index.js";
 import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry } from "../../registry/src/index.js";
@@ -101,6 +102,12 @@ export type GatewayOptions = {
   /** Starts the upstream; `refused` is called for each request the upstream sent the client, which the gateway refuses (D-186). */
   readonly upstream: (refused: (method: string) => void) => Upstream;
   readonly clock?: () => Date;
+  /**
+   * §3.3, D-289 (D-445): the lock table a call's locks are taken in: the one shared by every mode on the host
+   * (`LockStore`), or, when none is given, one in this process's memory. A call that contends with a lock another task
+   * holds is denied at once with its reason, never held.
+   */
+  readonly locks?: LockTable;
 };
 
 export class GatewayError extends Error {
@@ -120,6 +127,7 @@ export class McpGateway {
   #session: GovernedSession | null = null;
   #floor: Sensitivity = "public";
   readonly #layer: SessionLayer;
+  readonly #locks: LockTable;
 
   constructor(options: GatewayOptions) {
     // D-194: only through the shared session layer, whose start-up check judged JUNO's state against this workspace
@@ -129,6 +137,9 @@ export class McpGateway {
     this.#layer.requireGrants(options.grants);
     this.#options = options;
     this.#clock = options.clock ?? (() => new Date());
+    // D-445: a shared lock folder is JUNO's state, judged by the start-up check like the rest (outside every workspace).
+    if (options.locks instanceof LockStore) this.#layer.requireState("the lock folder", options.locks.folder);
+    this.#locks = options.locks ?? new MemoryLockTable("gateway");
   }
 
   /** The shared session layer this gateway admits and journals through (D-194). */
@@ -403,20 +414,43 @@ export class McpGateway {
       return denied(parkText(verdict.detail.reason, parked.overridable));
     }
     session.clearRejections();
-    // Proceed: forwarded exactly as judged, the boundary's own copy of the call and nothing the client sent (D-053, D-195).
-    // The response is untrusted content at the class of what the call read (§1.2).
-    const answered = await this.#upstream.request("tools/call", { name: toolName, arguments: structuredClone(verdict.authorization.call) });
-    const result = CallResult.safeParse(answered);
-    const multiRound = typeof answered === "object" && answered !== null && ["input_required", "inputRequired", "inputRequests"].some((key) => Object.hasOwn(answered, key));
-    this.#floor = maxSensitivity(this.#floor, reads);
-    const recorded: DataClass = { sensitivity: reads, integrity: "untrusted" };
-    if (multiRound || !result.success) {
-      // D-186: a multi-round-trip (input_required) answer is refused; a malformed one is an error, never passed on.
-      this.#append(task.id, "capability_result", recorded, UPSTREAM_ACTOR, { call_seq: verdict.call_seq, tool: toolName, outcome: "refused", why: multiRound ? "input_required" : "malformed", response: answered ?? null });
-      throw new GatewayError(multiRound ? "the upstream server asked for more input (input_required), which Slice 1.5 refuses (D-186)" : "the upstream server's result could not be read");
+    // §3.3, D-289 (D-445): the call's resources are locked while it is forwarded and answered; one another task holds
+    // denies it at once, with its reason, journalled. It is not held, and it is never forwarded.
+    const { resources } = verdict.authorization;
+    const holder = this.#locks.holder(task.id);
+    const locked = lockForCall(this.#locks, holder, resources);
+    if (!locked.ok) {
+      this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: toolName, resources, held_by: locked.blockers });
+      return denied(lockDeniedText(locked.blockers));
     }
-    this.#append(task.id, "capability_result", recorded, UPSTREAM_ACTOR, { call_seq: verdict.call_seq, tool: toolName, outcome: result.data.isError === true ? "failed" : "succeeded", response: result.data });
-    return reply(result.data);
+    if (resources.length > 0) this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
+    try {
+      // Proceed: forwarded exactly as judged, the boundary's own copy of the call and nothing the client sent (D-053, D-195).
+      // The response is untrusted content at the class of what the call read (§1.2).
+      const answered = await this.#upstream.request("tools/call", { name: toolName, arguments: structuredClone(verdict.authorization.call) });
+      const result = CallResult.safeParse(answered);
+      const multiRound = typeof answered === "object" && answered !== null && ["input_required", "inputRequired", "inputRequests"].some((key) => Object.hasOwn(answered, key));
+      this.#floor = maxSensitivity(this.#floor, reads);
+      const recorded: DataClass = { sensitivity: reads, integrity: "untrusted" };
+      if (multiRound || !result.success) {
+        // D-186: a multi-round-trip (input_required) answer is refused; a malformed one is an error, never passed on.
+        this.#append(task.id, "capability_result", recorded, UPSTREAM_ACTOR, { call_seq: verdict.call_seq, tool: toolName, outcome: "refused", why: multiRound ? "input_required" : "malformed", response: answered ?? null });
+        throw new GatewayError(multiRound ? "the upstream server asked for more input (input_required), which Slice 1.5 refuses (D-186)" : "the upstream server's result could not be read");
+      }
+      this.#append(task.id, "capability_result", recorded, UPSTREAM_ACTOR, { call_seq: verdict.call_seq, tool: toolName, outcome: result.data.isError === true ? "failed" : "succeeded", response: result.data });
+      return reply(result.data);
+    } finally {
+      if (resources.length > 0) this.#unlock(task.id, verdict.call_seq, resources, holder);
+    }
+  }
+
+  /** §3.3 (D-445): releases a forwarded call's locks once it is answered, journalling the release; a broken record takes no note. */
+  #unlock(taskId: string, callSeq: number, resources: readonly unknown[], holder: string): void {
+    try {
+      this.#noteUnlessBroken(taskId, { type: "locks_released", call_seq: callSeq, resources });
+    } finally {
+      unlockCall(this.#locks, holder);
+    }
   }
 
   /** A rejection, journalled; §2.7.1 A4: the shared layer counts it and parks `rejection_limit` at the limit (per session in gateway mode). */
@@ -434,8 +468,13 @@ export class McpGateway {
     const task = this.#task;
     if (task === null || task.state === "failed") return;
     this.#task = Task.parse({ ...task, state: "failed", runtime_substate: null });
+    this.#noteUnlessBroken(task.id, { type: "state", to: "failed", reason });
+  }
+
+  /** Journals a note of the session's end or of a release, unless its record no longer verifies. */
+  #noteUnlessBroken(taskId: string, payload: Record<string, unknown>): void {
     try {
-      this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "state", to: "failed", reason });
+      this.#append(taskId, "note", this.#class(), GATEWAY_ACTOR, payload);
     } catch (error: unknown) {
       // D-428: a record that does not verify takes nothing (§3.4.5); the layer has observed it damaged, and the session
       // stays stopped for good by THE rule. Any other failure to journal goes on (D-425).

@@ -94,3 +94,49 @@ export function backoffMs(attempt: number, random: () => number, baseMs = 100, c
   const ceiling = Math.min(capMs, baseMs * 2 ** Math.max(0, Math.min(30, attempt)));
   return Math.floor(ceiling / 2 + random() * (ceiling / 2));
 }
+
+/**
+ * Takes every resource for `holder` at once, or nothing, and never waits (D-289): a contended call in hook or gateway
+ * mode is denied at once, so it records no wait. The answer names the holders it contends with.
+ */
+export function tryAcquire(state: LockState, holder: string, resources: readonly Resource[]): { readonly state: LockState; readonly result: Acquired } {
+  const attempt = acquire(state, holder, resources);
+  return attempt.result.ok ? attempt : { state, result: { ok: false, blockers: attempt.result.blockers, deadlock: false } };
+}
+
+/**
+ * A lock table: the one shared by every mode on the host (`LockStore`, D-442), or one held in a process's memory
+ * (`MemoryLockTable`) for a service given no shared folder, so its own tasks still contend (D-444).
+ */
+export interface LockTable {
+  /** The holder id of one task (or one call) in this process. */
+  holder(task: string): string;
+  /** The table as it stands. Reads only. */
+  read(): LockState;
+  /** One change of the table, made whole: `change` is given the table and answers the new one and a value. */
+  change<T>(change: (state: LockState) => { readonly state: LockState; readonly value: T }): T;
+}
+
+/** A lock table held in this process's memory (D-444): it dies with the process, and its locks with it. */
+export class MemoryLockTable implements LockTable {
+  #state: LockState = NO_LOCKS;
+  readonly #service: string;
+
+  constructor(service = "memory") {
+    this.#service = service;
+  }
+
+  holder(task: string): string {
+    return `${this.#service}/${task}`;
+  }
+
+  read(): LockState {
+    return this.#state;
+  }
+
+  change<T>(change: (state: LockState) => { readonly state: LockState; readonly value: T }): T {
+    const { state, value } = change(this.#state);
+    this.#state = state;
+    return value;
+  }
+}

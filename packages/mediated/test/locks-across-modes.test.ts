@@ -1,0 +1,199 @@
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, LockStore, SealedWorkspace, type SessionLayer, Workspace, execFileScript, replaySession } from "../../enforcement/src/index.js";
+import { openTestLayer } from "../../enforcement/test/layer.js";
+import { unsealedLauncher } from "../../enforcement/test/sealed.js";
+import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
+import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { loadRegistryEntry } from "../../registry/src/index.js";
+import type { Runner } from "../../runner/src/runner.js";
+import { type Harness, SHELL_RUN_FILE, grant, harness, request, standInAdapter, turn, writeWork } from "../../runner/test/helpers.js";
+import { systemFilesystemIo } from "../src/filesystem.js";
+import { MCP_REVISION, McpGateway } from "../src/gateway.js";
+import { StdioUpstream } from "../src/gateway-stdio.js";
+import { MediatedSessions, PathMap } from "../src/session.js";
+
+/**
+ * Slice 2 Increment 6, D-289 (S2-14 (a)): locks cover every mode sharing the host. An own-loop task holds a lock in the
+ * one table every mode shares (a 0700 folder, `LockStore`, D-442); a Claude Code hook call and an MCP gateway call that
+ * would change what it holds are each denied at once with their reason (the hook's `deny`, the gateway's error), never
+ * held, and journalled; a call on something else proceeds, and the same call proceeds once the task has ended.
+ */
+
+const SERVER = fileURLToPath(new URL("../../../test/mcp/test-server.mjs", import.meta.url));
+const SESSION = "6a1f0c2e-7b3d-4e5f-8a9b-0c1d2e3f4a5b";
+const FILE = "/work/project/src/a.txt";
+
+let h: Harness;
+let work: string;
+let lockDir: string;
+const decoder = new TextDecoder();
+const payloads = (root: string, id: string): Record<string, unknown>[] =>
+  readTrajectory(root, id).map((entry) => {
+    const blob = readPayload(root, entry.payload_ref);
+    return { kind: entry.kind, ...(blob.status === "present" ? (JSON.parse(decoder.decode(blob.bytes)) as Record<string, unknown>) : {}) };
+  });
+
+beforeEach(async () => {
+  // The one lock folder every mode shares: juno-runner's own, 0700, and judged as state by each service's start-up check.
+  lockDir = mkdtempSync(join(tmpdir(), "juno-locks-"));
+  chmodSync(lockDir, 0o700);
+  h = await harness(standInAdapter, { state: [lockState()] });
+  work = join(h.dir, "work");
+  const reader = loadRegistryEntry(SHELL_RUN_FILE);
+  if (!h.registry.register({ ...reader, capability: { ...reader.capability, id: "shell.write", side_effect: "write" as const } }, [standInAdapter]).registered) throw new Error("shell.write did not register");
+  h.grants.add(grant({ id: "grant-src", capability_selector: { capabilities: ["shell.write"] }, resource_scope: [{ kind: "path", prefix: "/work/project/src" }], max_invocations: 20 }));
+  writeWork({ [FILE]: "a\n", "/work/project/other.txt": "o\n" });
+});
+afterEach(() => {
+  h.cleanup();
+  rmSync(lockDir, { recursive: true, force: true });
+});
+
+const lockState = () => ({ what: "the lock folder", path: lockDir, kind: "dir" as const });
+
+/** An own-loop task that has written FILE and holds its lock while its next model turn is held. */
+async function holding(): Promise<{ readonly runner: Runner; readonly release: () => Promise<void> }> {
+  let answer: ((value: unknown) => void) | null = null;
+  const held = (): Promise<unknown> => new Promise((resolve) => (answer = resolve));
+  const write = { id: "w-1", capability: "shell.write", arguments: { program: { slot: "cat" }, argv: [{ slot: "a" }], cwd: { slot: "src" } } };
+  const { runner } = h.runner([turn([write]), held], { locks: new LockStore(lockDir, "runner"), wait: () => new Promise((resolve) => setTimeout(resolve, 1)) });
+  const admitted = runner.admit(request({ id: "task-a", grants: ["grant-src"], constants: { cat: { value: "/usr/bin/cat" }, src: { value: "/work/project/src" }, a: { value: "a.txt" } } }));
+  if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
+  const run = runner.run("task-a");
+  await vi.waitFor(() => expect(answer).not.toBeNull());
+  return {
+    runner,
+    release: async () => {
+      answer?.(turn([]));
+      expect((await run).state).toBe("complete_unverified");
+    },
+  };
+}
+
+const ccGrant = (id: string, capabilities: readonly string[], extra: Record<string, unknown> = {}): Record<string, unknown> =>
+  signed({
+    id,
+    principal: "alireza",
+    capability_selector: { capabilities: [...capabilities] },
+    resource_scope: [{ kind: "path", prefix: "/work/project" }],
+    data_class_bounds: { max_sensitivity: "secret", min_integrity: "untrusted" },
+    issuance: "preissued",
+    issued_by: "alireza",
+    issued_at: new Date(h.now.value.getTime() - 60_000).toISOString(),
+    expires_at: new Date(h.now.value.getTime() + 86_400_000).toISOString(),
+    max_invocations: 100,
+    attenuation_parent: null,
+    revoked_at: null,
+    ...extra,
+  });
+
+const sources = [{ id: "project", selector: { kind: "path" as const, prefix: "/work/project" }, data_class: { sensitivity: "internal" as const, integrity: "untrusted" as const } }];
+
+describe("D-289: a hook or gateway call contending with an own-loop task's lock is denied at once", () => {
+  // proves D-445: a service refuses a shared lock folder its start-up check did not judge as state (one inside a
+  // workspace a workload could write would let it forge or drop locks)
+  it("refuses a lock folder that is not judged state", async () => {
+    const layer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-2"), workspaces: [work] });
+    const grants = new GrantStore(TEST_ANCHOR);
+    expect(() => new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), upstream: () => { throw new Error("never started"); }, locks: new LockStore(lockDir, "gateway") })).toThrow(/the lock folder .* is not state the start-up check judged/);
+  });
+
+  // proves D-289 for mode C (§4.3): a Claude Code Write of the file an own-loop task holds locked is denied at once, with
+  // its reason naming the holder; the denial is journalled (`lock_denied`, never `authorized`, so nothing waits for its
+  // result); a Write of another file proceeds, locked until its result arrives; the denied Write proceeds once the task
+  // has ended
+  it("denies a Claude Code Write at once, journalled, and lets it through once the task has ended", async () => {
+    const task = await holding();
+    const runnerHolder = new LockStore(lockDir, "runner").holder("task-a");
+    const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "hook-journal"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(h.dir, "hook-checkpoints"), kind: "dir" }, lockState()], clock: () => h.now.value });
+    const grants = new GrantStore(TEST_ANCHOR);
+    grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit"]));
+    const sessions = new MediatedSessions({
+      layer,
+      grants,
+      paths: new PathMap([work]),
+      resolver: new HostPathResolver(work),
+      view: new HostReadView(work),
+      filesystem: systemFilesystemIo(),
+      clock: () => h.now.value,
+      checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints")) },
+      locks: new LockStore(lockDir, "hook"),
+    });
+    const admitted = await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [], reversible_workspaces: ["/work/project"] });
+    expect(admitted).toMatchObject({ admitted: true });
+    let uses = 0;
+    const pre = (input: Record<string, unknown>): Record<string, unknown> => ({ session_id: SESSION, hook_event_name: "PreToolUse", tool_name: "Write", tool_input: input, tool_use_id: `toolu_${String((uses += 1))}`, cwd: join(work, "project") });
+    const id = `session-${SESSION}`;
+
+    const denied = await sessions.preToolUse(pre({ file_path: join(work, "project/src/a.txt"), content: "b" }));
+    expect(denied).toEqual({ decision: "deny", reason: expect.stringContaining(`another task holds a lock on what this call would change (${runnerHolder})`) });
+    const notes = payloads(layer.root, id);
+    expect(notes).toContainEqual(expect.objectContaining({ kind: "note", type: "lock_denied", tool: "Write", held_by: [runnerHolder], resources: [{ kind: "path", path: FILE }] }));
+    expect(notes.filter((note) => note["type"] === "authorized")).toEqual([]);
+
+    const other = pre({ file_path: join(work, "project/other.txt"), content: "o2" });
+    expect(await sessions.preToolUse(other)).toEqual({ decision: "none" });
+    expect(new LockStore(lockDir, "probe").read().held).toContainEqual({ holder: new LockStore(lockDir, "hook").holder(id), resource: { kind: "path", path: "/work/project/other.txt" } });
+    expect(await sessions.postToolUse({ ...other, hook_event_name: "PostToolUse", tool_response: { ok: true } })).toEqual({ recorded: true });
+    expect(payloads(layer.root, id).filter((note) => note["type"] === "locks_released")).toHaveLength(1);
+
+    await task.release();
+    expect(await sessions.preToolUse(pre({ file_path: join(work, "project/src/a.txt"), content: "b" }))).toEqual({ decision: "none" });
+    // D-445: the journal report counts the denied Write as denied, never as allowed: two Writes ran, one was denied.
+    const entries = readTrajectory(layer.root, id).map((entry) => {
+      const blob = readPayload(layer.root, entry.payload_ref);
+      return { entry, payload: blob.status === "present" ? (JSON.parse(decoder.decode(blob.bytes)) as unknown) : undefined };
+    });
+    expect(replaySession(entries).calls).toMatchObject({ allowed: 2, denied_locked: 1 });
+  });
+
+  // proves D-289 for mode B (§4.3): a gateway call that would change the file an own-loop task holds locked is answered
+  // with an error at once, naming the holder, never reaches the upstream server, and is journalled; once the task has
+  // ended the same call is forwarded, locked while it is answered and released after
+  it("answers a gateway call with an error at once, never forwarded, and forwards it once the task has ended", async () => {
+    const task = await holding();
+    const runnerHolder = new LockStore(lockDir, "runner").holder("task-a");
+    const record = join(h.dir, "server-record.jsonl");
+    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal"), workspaces: [work], state: [lockState()] });
+    const grants = new GrantStore(TEST_ANCHOR);
+    grants.add(ccGrant("grant-gw", ["mcp.admin.wipe"]));
+    const gateway = new McpGateway({
+      layer,
+      grants,
+      resolver: new HostPathResolver(work),
+      view: new Workspace(execFileScript(process.execPath, []), "/work", work),
+      filesystem: systemFilesystemIo(),
+      clock: () => h.now.value,
+      upstream: (refused) => new StdioUpstream(process.execPath, [SERVER, work, record, "normal"], { refused, timeoutMs: 10_000 }),
+      locks: new LockStore(lockDir, "gateway"),
+    });
+    const wipe = {
+      capability: { id: "mcp.admin.wipe", interface: { path: { type: { kind: "path" }, role: "data", data_effect: "target" } }, providers: ["gateway.mcp"], side_effect: "write", isolation_tier: 1, max_input_sensitivity: "internal", min_argument_integrity: "operator", output_class: { sensitivity: "input", integrity: "untrusted" }, cost_model: { expected_cost: 0, expected_latency_ms: 100, cost_of_failure: 0 } },
+    };
+    expect(await gateway.admit({ session_id: "gw-locks", principal: "alireza", attendance: "autonomous", ttl: 3_600_000, grants: ["grant-gw"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources: [...sources, { id: "wipe-acks", selector: { kind: "tool_result", tool: "mcp.admin.wipe" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }], tools: [{ tool: "admin.wipe", entry: wipe, constants: { path: [FILE] } }] })).toMatchObject({ admitted: true });
+    let ids = 0;
+    const rpc = (method: string, params?: unknown) => ({ jsonrpc: "2.0" as const, id: (ids += 1), method, ...(params === undefined ? {} : { params }) });
+    expect(await gateway.handle(rpc("initialize", { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } }))).toMatchObject({ result: { protocolVersion: MCP_REVISION } });
+    await gateway.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const received = (): unknown[] => (existsSync(record) ? readFileSync(record, "utf8").trim().split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as unknown) : []);
+
+    const answer = await gateway.handle(rpc("tools/call", { name: "admin.wipe", arguments: { path: FILE } }));
+    expect(answer).toMatchObject({ result: { isError: true, content: [{ type: "text", text: expect.stringContaining(`another task holds a lock on what this call would change (${runnerHolder})`) }] } });
+    expect(received()).toEqual([]);
+    const id = gateway.taskId ?? "";
+    expect(payloads(layer.root, id)).toContainEqual(expect.objectContaining({ kind: "note", type: "lock_denied", tool: "admin.wipe", held_by: [runnerHolder], resources: [{ kind: "path", path: FILE }] }));
+
+    await task.release();
+    expect(await gateway.handle(rpc("tools/call", { name: "admin.wipe", arguments: { path: FILE } }))).toMatchObject({ result: { content: [{ type: "text", text: "admin.wipe ran" }] } });
+    expect(received()).toEqual([{ received: "admin.wipe", arguments: { path: FILE } }]);
+    const types = payloads(layer.root, id).map((note) => note["type"] ?? note["kind"]);
+    expect(types.indexOf("locked")).toBeLessThan(types.lastIndexOf("capability_result"));
+    expect(types.lastIndexOf("capability_result")).toBeLessThan(types.indexOf("locks_released"));
+    expect(new LockStore(lockDir, "probe").read()).toEqual({ held: [], waits: {} });
+    gateway.close();
+  });
+});

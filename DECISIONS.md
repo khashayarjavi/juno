@@ -6080,3 +6080,28 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **On resume (§6.3 step 4):** a task re-acquires the resources its last `locks_released` note names before its next turn. If it cannot, it is `blocked`, not parked.
 - **Without a shared store** (a runner given none, as the unit tests' runners): the runner keeps the table in memory, so its own tasks still contend. A runner given the shared store (D-442) contends with every mode.
 - Reason: §3.3, §6.2, §6.3, §6.4; D-292, D-364, D-442.
+
+## D-445 — Increment 6: locks as built, in every mode (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (§3.3, §6.3 step 4, §6.4; D-289, D-292, D-365, D-380, D-413, D-442, D-444)
+- **What a call locks: one reading (D-413).** `lockResources` in the boundary reads it from the call judged and the canonical paths it was judged on. The authorization carries the answer (`resources`), so every mode locks exactly what the boundary judged.
+  - Only a `write` or `irreversible` call locks. A `read` or `external` call locks nothing (§3.3 names only `write` and `irreversible`).
+  - Each path the boundary judges (`scopePaths`, the same reading as scope) locks its canonical form. A path with no canonical form locks unresolved.
+  - Any other target value (not a path, and not a program's flag) has no canonical form JUNO knows, so it locks unresolved. So does a write that names no target, since what it changes is not known. An unresolved resource contends with every lock (D-442).
+- **The own loop (D-444, as built):**
+  - The lock is taken inside the runner's one effect path (`#perform`), after the grant charge is journalled and before the effect. Every effect passes there, so none runs unlocked. The charge comes first so a restart counts it, even for a call that then parks on its locks (over-counting is the restrictive side).
+  - Locks are released, journalled (`locks_released`), wherever the run ends: completion, park, abort, the TTL or a stop for good. This is one place, the end of the run. A task found interrupted by a crash is failed (`runner_interrupted`) with the same release written.
+  - The release may be written after a stop for good: it records what already happened (D-380's class).
+  - **Resume (§6.3):** the spec lists re-acquiring (step 4) before the `resume` entry (step 5). But `blocked` is a sub-state of `running`, so it can be recorded only once the task runs. The `resume` entry is therefore written first, and the task re-acquires what its last release named before anything else it does. No turn and no call happen before the locks are held again.
+  - A shared table that stays busy grants nothing: the task waits as if blocked.
+  - Deadlock: the task whose wait would close the cycle parks `resource_deadlock`, naming whom it waited on.
+  - Starvation: `resource_starved` is judged against the TTL's end (admission time plus TTL), by D-292's rule.
+- **Hook and gateway (D-289), per call:** a call's locks are taken at once or not at all, never waited for, so they record no wait and can close no cycle.
+  - **Held:** from the call's allow until its result. In hook mode, that is its PostToolUse, its result being recorded missing, or the session's end (TTL, stop for good); a hook session has at most one call in flight. In gateway mode, it is until the upstream's answer is journalled.
+  - **A contended call:** denied at once with its reason (the hook's `deny`, the gateway's error), naming the holder. It is journalled `lock_denied` after the call's judgement, and never runs or is forwarded. The journal report counts it as denied (`denied_locked`), not allowed. The grant charge stays (restrictive).
+  - **A busy or unreadable table:** the call is denied, naming no holder (fail-closed).
+- **One table across the modes:** each service takes an optional `--locks <dir>` (hook serve, gateway serve; the runner's `locks` option). It names the shared `LockStore` folder, which must be state its start-up check judged: a lock folder inside a workspace is refused. Without it, each service keeps a table in its own memory, so its own tasks or sessions still contend.
+- **Residuals, recorded:**
+  - A hook call whose allow was given before a restart of the hook service loses its lock with the old process, until its result arrives. The pending call is restored (D-201); its lock is not.
+  - A lock table that stays busy at release drops the locks only when the holding process ends; until then, tasks blocked on them wait and may park `resource_starved`. This is fail-safe: never two writers at once.
+- Reason: §3.3, §6.2, §6.3, §6.4; D-289, D-292, D-365, D-380, D-413, D-442, D-444.

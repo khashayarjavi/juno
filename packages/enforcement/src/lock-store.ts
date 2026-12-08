@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, ren
 import { join } from "node:path";
 import { z } from "zod";
 import { type HostProbe, systemProbe } from "../../journal/src/index.js";
-import { type LockState, NO_LOCKS } from "./locks.js";
+import { type Acquired, type LockState, type LockTable, NO_LOCKS, type Resource, release, tryAcquire } from "./locks.js";
 
 /**
  * The lock table shared by every mode on the host (Slice 2 Increment 6; D-289, D-442). The runner, the hook service and
@@ -68,7 +68,7 @@ function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-export class LockStore {
+export class LockStore implements LockTable {
   readonly #folder: string;
   readonly #probe: HostProbe;
   readonly #self: Owner;
@@ -88,6 +88,11 @@ export class LockStore {
     this.#self = { pid: this.#probe.pid, pid_start: this.#probe.startTime(this.#probe.pid), boot: this.#probe.bootId() };
     this.#key = `${service}:${String(this.#self.pid)}`;
     this.#waitMs = options.waitMs ?? 2_000;
+  }
+
+  /** The folder the table is kept in: a service checks it is state its start-up check judged (D-194, D-445). */
+  get folder(): string {
+    return this.#folder;
   }
 
   /** The holder id of one task in this process: `<service>:<pid>/<task>`. */
@@ -203,4 +208,37 @@ export class LockStore {
       // Already gone.
     }
   }
+}
+
+/**
+ * D-289 (D-445): one call's locks in hook or gateway mode, taken at once or not at all: a call that contends with a lock
+ * another task holds is denied, never held, so it records no wait. A call that locks nothing takes nothing. A table that
+ * cannot be read or stays busy grants nothing (fail-closed): the call is denied, naming no holder.
+ */
+export function lockForCall(table: LockTable, holder: string, resources: readonly Resource[]): Acquired {
+  if (resources.length === 0) return { ok: true };
+  try {
+    return table.change((state) => {
+      const next = tryAcquire(state, holder, resources);
+      return { state: next.state, value: next.result };
+    });
+  } catch (error: unknown) {
+    if (!(error instanceof LockStoreError)) throw error;
+    return { ok: false, blockers: [], deadlock: false };
+  }
+}
+
+/** D-289 (D-445): releases one hook or gateway call's locks; a busy table drops them once this process no longer runs. */
+export function unlockCall(table: LockTable, holder: string): void {
+  try {
+    table.change((state) => ({ state: release(state, holder), value: null }));
+  } catch (error: unknown) {
+    if (!(error instanceof LockStoreError)) throw error;
+  }
+}
+
+/** D-289: the reason a contended hook or gateway call is denied, in plain words. */
+export function lockDeniedText(blockers: readonly string[]): string {
+  const who = blockers.length === 0 ? "JUNO's lock table could not be read now" : `another task holds a lock on what this call would change (${blockers.join(", ")})`;
+  return `JUNO denied this call at once: ${who}. It is not held; retry once that work has finished (§3.3, D-289)`;
 }

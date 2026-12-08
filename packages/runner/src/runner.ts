@@ -65,6 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
+import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
@@ -112,7 +113,7 @@ export type CallPoint = (typeof CALL_POINTS)[number];
 export const RUNNER_RECORD = RUNNER_RECORD_ID;
 
 /** Parks the boundary produces and the runner adds (§6.2). */
-export type ParkReason = ParkDetail["reason"] | "budget_exceeded" | "routing_unavailable" | "rejection_limit" | "steer_routing_violation" | "steer_conflict";
+export type ParkReason = ParkDetail["reason"] | "budget_exceeded" | "routing_unavailable" | "rejection_limit" | "steer_routing_violation" | "steer_conflict" | "resource_deadlock" | "resource_starved";
 
 /** §8.3: a park is not overridable when the operator cannot observe the consequence of proceeding. */
 export const NON_OVERRIDABLE: ReadonlySet<ParkReason> = new Set<ParkReason>(["integrity_floor", "adapter_quarantined", "steer_routing_violation"]);
@@ -143,6 +144,16 @@ export type RunnerOptions = {
   readonly maxTasks?: number;
   /** Who verifies. Defaults to `juno.verifier`; a closure naming an executing actor is refused (§3.4.4). */
   readonly verifierIdentity?: string;
+  /**
+   * §3.3 (D-442, D-444): the lock table the runner's `write` and `irreversible` calls lock their resources in: the one
+   * shared by every mode on the host (`LockStore`), or, when none is given, one held in this runner's memory, so its own
+   * tasks still contend.
+   */
+  readonly locks?: LockTable;
+  /** D-444: how a blocked task waits before its next try (injected, so tests pass time). Defaults to a timer. */
+  readonly wait?: (ms: number) => Promise<void>;
+  /** D-442: the jitter of the backoff, a number in [0, 1). Defaults to `Math.random`. */
+  readonly random?: () => number;
   /** Resolves the paths a call names to their canonical forms where the effect will run (§2.7.1 C4, D-113). */
   readonly resolver: PathResolver;
   /**
@@ -178,7 +189,8 @@ function writableWhenStopped(kind: EntryDraft["kind"], payload: unknown): boolea
   if (kind !== "note" || typeof payload !== "object" || payload === null) return false;
   const body = payload as Record<string, unknown>;
   if (body["type"] === "state") return body["to"] === "failed";
-  return body["type"] === "context" || body["type"] === "sensitivity_floor" || body["type"] === "override_not_applied";
+  // D-444: a release of locks the task held is what already happened when its run ended, written whatever stopped it.
+  return body["type"] === "locks_released" || body["type"] === "context" || body["type"] === "sensitivity_floor" || body["type"] === "override_not_applied";
 }
 
 /** D-372: a task's session was found stopped for good before a model turn or a call; `#continue` fails the task. */
@@ -188,6 +200,16 @@ class NeverRunsAgain extends Error {
   constructor(reason: string) {
     super(`the task is stopped for good (${reason})`);
     this.reason = reason;
+  }
+}
+
+/** D-444: a deadlock or starvation found while a call waited for its locks parked the task; `#continue` ends the run there. */
+class LockPark extends Error {
+  override readonly name = "LockPark";
+  readonly outcome: RunOutcome;
+  constructor(outcome: RunOutcome) {
+    super(`the task parked waiting for its locks (${outcome.reason ?? "parked"})`);
+    this.outcome = outcome;
   }
 }
 
@@ -238,6 +260,12 @@ type TaskRun = {
   closing: boolean;
   /** The last park entry of the task, as resume reads it, or null when it never parked. */
   park: LastPark | null;
+  /** §3.3 (D-444): the resources the task holds locked (its `locked` notes since its last `locks_released`). */
+  locks: Resource[];
+  /** §6.3 step 4 (D-444): what its last `locks_released` note released: what a resume re-acquires. */
+  released: Resource[];
+  /** §3.3 (D-444): when the task became `blocked` (its `blocked` note), or null while it is not. */
+  blockedSince: number | null;
 };
 
 /** What resuming a task takes: grants added and dropped; and, for an Override's resume only, its waiver (D-326, D-364). */
@@ -437,6 +465,10 @@ export class Runner {
   /** D-305: the tasks running now (several at once, at most `#maxTasks` not ended). */
   readonly #active = new Set<string>();
   readonly #maxTasks: number;
+  /** §3.3 (D-442, D-444): where the tasks' locks are taken, and how a blocked task waits. */
+  readonly #locks: LockTable;
+  readonly #wait: (ms: number) => Promise<void>;
+  readonly #random: () => number;
   /** Stops this runner's observing of the journal (D-364). */
   readonly #unobserve: () => void;
 
@@ -457,6 +489,11 @@ export class Runner {
     this.#providers = options.providers;
     this.#sources = options.sources;
     this.#clock = options.clock ?? (() => new Date());
+    // D-445: a shared lock folder is JUNO's state, judged by the start-up check like the rest (outside every workspace).
+    if (options.locks instanceof LockStore) this.#layer.requireState("the lock folder", options.locks.folder);
+    this.#locks = options.locks ?? new MemoryLockTable("runner");
+    this.#wait = options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.#random = options.random ?? Math.random;
     this.#verifier = options.verifierIdentity ?? VERIFIER_ACTOR;
     if (options.containerRuntime !== undefined) {
       const refusal = runtimeRefusal(options.containerRuntime);
@@ -1069,6 +1106,9 @@ export class Runner {
   async #continue(run: TaskRun): Promise<RunOutcome> {
     this.#active.add(run.task.id);
     try {
+      // §6.3 step 4 (D-444): a resumed task re-acquires the locks it released when it last stopped, before anything else
+      // it does; one it cannot take makes it `blocked`, not parked.
+      if (run.locks.length === 0 && run.released.length > 0) await this.#acquireLocks(run, run.released, null);
       // §2.2.2 (D-136): every reversible workspace is checkpointed before the task's first turn, so before its first
       // effect. A workspace that cannot be checkpointed is not reversible, and the task fails before any turn.
       for (const root of run.admission.reversible_workspaces) {
@@ -1086,12 +1126,81 @@ export class Runner {
       }
       return await this.#loop(run);
     } catch (error: unknown) {
+      // D-444: a deadlock or a starvation parked the task while a call waited for its locks.
+      if (error instanceof LockPark) return error.outcome;
       // D-372: a stop for good found before a turn or a call (`#requireNotStopped`) ends the task there.
       if (error instanceof NeverRunsAgain) return this.#fail(run, error.reason);
       throw error;
     } finally {
+      // §3.3, §6.4 (D-444): whatever ended the run (completion, a park, an abort, the TTL, a stop for good), the task's
+      // locks are released, and the release journalled.
+      this.#releaseLocks(run);
       this.#active.delete(run.task.id);
     }
+  }
+
+  /**
+   * §3.3 (D-444): takes `resources` for the task, all or none, before an effect (`callSeq`) or on resume (null). Resources
+   * it already holds are not taken again. A refusal makes the task `blocked` (journalled; no park, no queue item, no
+   * notification), and it tries again after a bounded backoff with jitter (D-442). A wait that would close a cycle parks
+   * it `resource_deadlock`; once it has waited longer than its TTL has left (D-292), `resource_starved`. A table that is
+   * busy grants nothing: the task waits as if blocked (fail-closed). Before every try, whether it can run at all.
+   */
+  async #acquireLocks(run: TaskRun, resources: readonly Resource[], callSeq: number | null): Promise<void> {
+    const wanted = resources.filter((resource) => !run.locks.some((held) => sameResource(held, resource)));
+    if (wanted.length === 0) return;
+    const holder = this.#locks.holder(run.task.id);
+    for (let attempt = 0; ; attempt += 1) {
+      this.#requireCanRun(run);
+      let result: Acquired;
+      try {
+        result = this.#locks.change((state) => {
+          const next = acquireLocks(state, holder, wanted);
+          return { state: next.state, value: next.result };
+        });
+      } catch (error: unknown) {
+        if (!(error instanceof LockStoreError)) throw error;
+        result = { ok: false, blockers: [], deadlock: false };
+      }
+      const now = this.#clock();
+      if (result.ok) {
+        if (run.blockedSince !== null) this.#append(run.task.id, "note", this.#runnerClass(run), { type: "unblocked", call_seq: callSeq, waited_ms: Math.max(0, now.getTime() - run.blockedSince) });
+        this.#append(run.task.id, "note", this.#runnerClass(run), { type: "locked", call_seq: callSeq, resources: wanted });
+        return;
+      }
+      const detail = { call_seq: callSeq, resources: wanted, waits_on: result.blockers };
+      if (result.deadlock) throw new LockPark(this.#park(run, "resource_deadlock", this.#runnerClass(run), detail));
+      if (run.blockedSince === null) this.#append(run.task.id, "note", this.#runnerClass(run), { type: "blocked", ...detail, since: now.toISOString() });
+      const since = run.blockedSince ?? now.getTime();
+      if (starved(since, run.session.admittedAt + run.session.limits.ttl, now.getTime())) {
+        throw new LockPark(this.#park(run, "resource_starved", this.#runnerClass(run), { ...detail, blocked_since: new Date(since).toISOString(), waited_ms: now.getTime() - since }));
+      }
+      await this.#wait(backoffMs(attempt, this.#random));
+    }
+  }
+
+  /**
+   * §3.3, §6.4 (D-444): releases every lock the task holds, and its wait, journalling what it held (`locks_released`), so
+   * a replay derives the same state (D-365) and a resume knows what to re-acquire. A record that no longer verifies takes
+   * no note; the locks are released all the same.
+   */
+  #releaseLocks(run: TaskRun): void {
+    const holder = this.#locks.holder(run.task.id);
+    let failure: unknown = null;
+    if (run.locks.length > 0) {
+      try {
+        this.#append(run.task.id, "note", this.#runnerClass(run), { type: "locks_released", resources: run.locks, state: run.task.state });
+      } catch (error: unknown) {
+        if (!(error instanceof JournalIntegrityError)) failure = error;
+      }
+    }
+    try {
+      this.#locks.change((state) => ({ state: releaseLocks(state, holder), value: null }));
+    } catch (error: unknown) {
+      // A table that stays busy: the locks are dropped once this process no longer runs (D-442).
+      if (!(error instanceof LockStoreError) && failure === null) failure = error;
+    }
+    if (failure !== null) throw failure;
   }
 
   /**
@@ -1637,6 +1746,10 @@ export class Runner {
     if (capability === undefined) throw new RunnerError(`capability ${authorization.capability} is no longer registered`);
     // The charge is made durable before the effect, so a restart never under-counts a grant (D-066).
     this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "grant_charge", grant: authorization.grant, task: run.task.id, call_seq: authorization.call_seq });
+    // §3.3 (D-444): a `write` or `irreversible` call's resources are locked before its effect, and stay locked until the
+    // task completes, parks, is aborted or reaches its TTL. Every effect passes here, so none runs unlocked.
+    await this.#acquireLocks(run, authorization.resources, authorization.call_seq);
+    this.#requireCanRun(run);
     const started = this.#clock().getTime();
     let result: InvocationResult | null = null;
     let error: string | null = null;
@@ -2002,6 +2115,8 @@ export class Runner {
     this.#runs.set(id, run);
     if (run.task.state === "running") {
       this.#fail(run, "runner_interrupted");
+      // §3.3 (D-444): the run that held its locks is gone; the release is journalled, so the replay holds none.
+      this.#releaseLocks(run);
       return { ok: false, reason: "runner_interrupted" };
     }
     return { ok: true, run };
@@ -2055,6 +2170,9 @@ export class Runner {
       lastResultSeq: -1,
       closing: false,
       park: null,
+      locks: [],
+      released: [],
+      blockedSince: null,
     };
   }
 
@@ -2077,6 +2195,8 @@ export class Runner {
       else run.session.stopClock(at);
       // D-360: a closure being decided ends with any change of state, or a park.
       run.closing = false;
+      // §3.3: `blocked` is a sub-state of running; any change of state ends it.
+      run.blockedSince = null;
     };
     const spent = SpendRecord.safeParse(body["spent"]);
     // The spend an entry records is the task's spend as of that entry (§3.1).
@@ -2190,6 +2310,22 @@ export class Runner {
         return;
       case "anchoring":
         run.session.noteAnchoring();
+        return;
+      // §3.3 (D-444): the task's locks, and whether it waits for them, are what these notes record.
+      case "locked":
+        run.locks = [...run.locks, ...resourcesOf(body["resources"])];
+        return;
+      case "blocked":
+        if (run.task.state === "running") setTask({ runtime_substate: "blocked" });
+        run.blockedSince = typeof body["since"] === "string" ? Date.parse(body["since"]) : at;
+        return;
+      case "unblocked":
+        if (run.task.state === "running") setTask({ runtime_substate: "active" });
+        run.blockedSince = null;
+        return;
+      case "locks_released":
+        run.released = resourcesOf(body["resources"]);
+        run.locks = [];
         return;
       default:
         return;
@@ -2329,6 +2465,10 @@ export type DerivedState = {
   readonly admitted_at: number;
   /** The limits the session enforces: budget, TTL, rejection limit, metered axes and clock (§3.1, §2.7.1, §6.4). */
   readonly limits: unknown;
+  /** §3.3, §6.3 (D-444): the resources it holds locked, those its last release named, and since when it is blocked. */
+  readonly locks: readonly Resource[];
+  readonly released: readonly Resource[];
+  readonly blocked_since: number | null;
 };
 
 /**
@@ -2356,8 +2496,27 @@ function snapshotOf(run: TaskRun, stopped: string | null, at?: number): DerivedS
       anchoring_noted: run.session.anchoringNoted,
       admitted_at: run.session.admittedAt,
       limits: run.session.limits,
+      locks: run.locks,
+      released: run.released,
+      blocked_since: run.blockedSince,
     }),
   ) as DerivedState;
+}
+
+const ResourceRecord = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("path"), path: z.string() }),
+  z.strictObject({ kind: z.literal("exact"), key: z.string() }),
+  z.strictObject({ kind: z.literal("unresolved"), capability: z.string() }),
+]);
+
+/** The resources a lock note records (D-444); a list that cannot be read is read as one unresolved resource (fail-closed). */
+function resourcesOf(value: unknown): Resource[] {
+  const parsed = z.array(ResourceRecord).safeParse(value);
+  return parsed.success ? parsed.data : [{ kind: "unresolved", capability: "(unreadable)" }];
+}
+
+function sameResource(a: Resource, b: Resource): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** The strings of a list a journal entry records; anything else is no string. */

@@ -35,6 +35,7 @@ import {
   readCommandString,
   stoppedCallText,
 } from "../../enforcement/src/index.js";
+import { LockStore, type LockTable, MemoryLockTable, type Resource, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { JournalIntegrityError } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
@@ -260,6 +261,12 @@ export type MediatedOptions = {
    * Without it, every MCP call is denied.
    */
   readonly gateway?: { readonly server: string };
+  /**
+   * §3.3, D-289 (D-445): the lock table a call's locks are taken in: the one shared by every mode on the host
+   * (`LockStore`), or, when none is given, one in this service's memory, so its own sessions still contend. A call that
+   * contends with a lock another task holds is denied at once with its reason, never held.
+   */
+  readonly locks?: LockTable;
 };
 
 export class MediatedError extends Error {
@@ -325,6 +332,9 @@ export class MediatedSessions {
   readonly #view: Workspace;
   readonly #filesystem: FilesystemIo;
   readonly #sessions = new Map<string, Session>();
+  readonly #locks: LockTable;
+  /** §3.3 (D-445): what each session's call in flight holds locked, from its allow until its result (or its end). */
+  readonly #held = new Map<string, { readonly call_seq: number; readonly resources: readonly Resource[] }>();
   readonly #registries = new Map<string, { registry: CapabilityRegistry; boundary: EnforcementBoundary }>();
   /** Sessions whose admission was refused and journalled: task id → the refused request's name map (D-152). */
   readonly #refused = new Map<string, ReadonlyMap<string, string>>();
@@ -355,6 +365,9 @@ export class MediatedSessions {
     this.#checkpoints = options.checkpoints;
     this.#view = options.view;
     this.#filesystem = options.filesystem;
+    // D-445: a shared lock folder is JUNO's state, judged by the start-up check like the rest (outside every workspace).
+    if (options.locks instanceof LockStore) this.#layer.requireState("the lock folder", options.locks.folder);
+    this.#locks = options.locks ?? new MemoryLockTable("hook");
     // D-201: every session the journal admitted is reopened exactly as its journal leaves it, before any call is judged.
     for (const record of this.#layer.recovered()) {
       if (!record.id.startsWith("session-")) continue;
@@ -713,6 +726,7 @@ export class MediatedSessions {
     if (session.governed.expired()) {
       session.task = Task.parse({ ...session.task, state: "failed", runtime_substate: null });
       this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "state", to: "failed", reason: "ttl_expired" });
+      this.#unlock(session);
       return deny("the session's time to live has expired (§6.4)");
     }
     // A call whose result never arrived is recorded, and this call is denied, so a missing result is never silent (plan item 8).
@@ -720,6 +734,7 @@ export class MediatedSessions {
       const missing = [...session.pending.entries()].map(([toolUseId, call]) => ({ tool_use_id: toolUseId, call_seq: call.call_seq }));
       session.pending.clear();
       this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "result_missing", calls: missing });
+      this.#unlock(session);
       return deny("JUNO did not receive the result of an earlier call; that gap is now recorded. Retry this call");
     }
     // §4.3 in the shared layer: the budget is checked and the call counted there; a `budget_exceeded` park is journalled there.
@@ -732,6 +747,7 @@ export class MediatedSessions {
     if (!started.ok && started.reason === "ttl_expired") {
       session.task = Task.parse({ ...session.task, state: "failed", runtime_substate: null });
       this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "state", to: "failed", reason: "ttl_expired" });
+      this.#unlock(session);
       return deny("the session's time to live has expired (§6.4)");
     }
     if (!started.ok) return deny(parkText("budget_exceeded", "", true));
@@ -752,6 +768,18 @@ export class MediatedSessions {
     const verdict: Verdict = built.boundary.authorize({ ...base, canonical }, mapped.proposal);
     if (verdict.outcome === "proceed") {
       session.governed.clearRejections();
+      // §3.3, D-289 (D-445): the call's resources are locked from its allow until its result; one another task holds
+      // denies it at once, with its reason, journalled. It is not held, and it never runs.
+      const { resources } = verdict.authorization;
+      const locked = lockForCall(this.#locks, this.#locks.holder(id), resources);
+      if (!locked.ok) {
+        this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: input.tool_name, resources, held_by: locked.blockers });
+        return deny(lockDeniedText(locked.blockers));
+      }
+      if (resources.length > 0) {
+        this.#held.set(id, { call_seq: verdict.call_seq, resources });
+        this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
+      }
       session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads });
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
       // id and the class of what it reads) is journalled with the decision, before the decision is handed out.
@@ -798,7 +826,25 @@ export class MediatedSessions {
       ...(call?.gateway === true ? { judged_by: "gateway" } : {}),
       response: input.hook_event_name === "PostToolUse" ? (input.tool_response ?? null) : (input.error ?? null),
     });
+    // §3.3 (D-445): the call's result has arrived, so its effect has run: its locks are released.
+    if (call?.call_seq !== undefined && call.call_seq !== null) this.#unlock(session, call.call_seq);
     return { recorded: true };
+  }
+
+  /**
+   * §3.3 (D-445): releases what the session's call in flight holds locked (only that call's, when `callSeq` is given),
+   * journalling the release. A record that no longer verifies takes no note; the locks are released all the same.
+   */
+  #unlock(session: Session, callSeq?: number): void {
+    const id = session.task.id;
+    const held = this.#held.get(id);
+    if (held === undefined || (callSeq !== undefined && held.call_seq !== callSeq)) return;
+    this.#held.delete(id);
+    try {
+      this.#noteUnlessBroken(session, { type: "locks_released", call_seq: held.call_seq, resources: held.resources });
+    } finally {
+      unlockCall(this.#locks, this.#locks.holder(id));
+    }
   }
 
   #registryFor(request: z.output<typeof SessionRequest>): { registry: CapabilityRegistry; boundary: EnforcementBoundary } {
@@ -1012,8 +1058,15 @@ export class MediatedSessions {
   #stopForGood(session: Session, reason: string): void {
     if (session.task.state === "failed") return;
     session.task = Task.parse({ ...session.task, state: "failed", runtime_substate: null });
+    this.#noteUnlessBroken(session, { type: "state", to: "failed", reason });
+    // §3.3, §6.4 (D-445): an ended session holds no lock.
+    this.#unlock(session);
+  }
+
+  /** Journals a note of the session's end or of a release, unless its record no longer verifies. */
+  #noteUnlessBroken(session: Session, payload: Record<string, unknown>): void {
     try {
-      this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "state", to: "failed", reason });
+      this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, payload);
     } catch (error: unknown) {
       // D-428: a record that does not verify takes nothing (§3.4.5); the layer has observed it damaged, and the session
       // stays stopped for good by THE rule. Any other failure to journal goes on (D-425).
