@@ -6061,3 +6061,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - a configured limit of 2, counted the same by a second runner on the journal;
   - each task's model shown only its own task.
 - Reason: D-305 (operator ruling), D-389, D-413; §18 as amended for Slice 2.
+
+## D-444 — Increment 6: locks in JUNO's own loop, the design before building (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (§3.3, §6.3 step 4, §6.4; D-292, D-364, D-442)
+- **When a task holds locks:** from its first `write` or `irreversible` call until it completes, parks, is aborted or reaches its TTL (§3.3: "Locks release on completion, park, abort, or TTL expiry"). These are task-level events, so the literal reading is that a task's locks accumulate over its calls. A call's own end does not release them; that is the more restrictive reading.
+- **Acquired between judgement and effect:** after the boundary judges a call to proceed, and before its effect. The resources are the call's canonical paths, as the boundary resolved them (C4). A call whose resources cannot be resolved locks the whole of its class (D-442). A `read` call takes no lock.
+- **Journalled, so a replay derives them (D-364):**
+  - a `locked` note with the resources, when acquired;
+  - a `blocked` note with the holders waited on, when refused (the task's `runtime_substate` becomes `blocked`; it is not a park, makes no queue item and sends no notification);
+  - an `unblocked` note, when acquired after waiting;
+  - a `locks_released` note with every resource the task held, at completion, park, abort or TTL.
+  - Only the replay of these notes changes the task.
+- **Retried while blocked:** after a bounded exponential backoff with jitter (D-442). The runner's clock and wait are injected, so tests pass time.
+  - If a wait would close a cycle, the task parks `resource_deadlock`.
+  - Once its blocked time exceeds the TTL it has left (D-292), it parks `resource_starved`.
+  - Both parks can be overridden (§6.2's table).
+- **On resume (§6.3 step 4):** a task re-acquires the resources its last `locks_released` note names before its next turn. If it cannot, it is `blocked`, not parked.
+- **Without a shared store** (a runner given none, as the unit tests' runners): the runner keeps the table in memory, so its own tasks still contend. A runner given the shared store (D-442) contends with every mode.
+- Reason: §3.3, §6.2, §6.3, §6.4; D-292, D-364, D-442.
