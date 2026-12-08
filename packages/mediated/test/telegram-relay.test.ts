@@ -82,6 +82,10 @@ describe("D-286, D-434: the relay long-polls, uses three methods, and reaches on
   it("listens on no socket", () => {
     const source = readFileSync(new URL("../src/telegram-relay.ts", import.meta.url), "utf8");
     expect(source).not.toMatch(/createServer|\.listen\(|from "node:(net|http|https|dgram|tls)"/);
+    // D-440: nor does the relay command's own module, which may only connect to the service's socket.
+    const link = readFileSync(new URL("../src/relay-link.ts", import.meta.url), "utf8");
+    expect(link).not.toMatch(/createServer|\.listen\(|from "node:(http|https|dgram|tls)"/);
+    expect(link.match(/import \{[^}]*\} from "node:net";/g)).toEqual(['import { type Socket, connect } from "node:net";']);
   });
 });
 

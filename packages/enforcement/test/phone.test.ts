@@ -79,26 +79,48 @@ const token = (message: PhoneMessage | null, row: number, action: "keep" | "decl
 };
 
 describe("D-288: what the phone is sent", () => {
-  // proves D-288 (S2-13), property test: every message holds only counts, park reasons and task ids, with fixed words;
-  // never a path, a value, a command or text a model wrote, whatever a park holds
-  it("sends counts, park reasons and task ids only, whatever the parks hold", () => {
+  // proves D-288 (S2-13), property test (D-440: every kind of message): an individual presentation, an escalation, a
+  // digest piece and a policy review each hold only counts, park reasons and task ids, with fixed words; never a path, a
+  // value, a command or text a model wrote, whatever the parks hold; each line is held to JUNO's own shape
+  it("sends counts, park reasons and task ids only, in every kind of message, whatever the parks hold", () => {
+    const LINE = /(task [A-Za-z0-9][A-Za-z0-9._:-]*|a task): parked \([a-z_ ]+\), (decision pending|informational|ended|running|status unknown, check the console)/;
+    const kinds = ["individual", "escalation", "digest", "policy_review"] as const;
     fc.assert(
-      fc.property(fc.array(fc.string({ minLength: 4, maxLength: 40 }), { minLength: 1, maxLength: 4 }), (planted) => {
+      fc.property(fc.constantFrom(...kinds), fc.array(fc.string({ minLength: 4, maxLength: 40 }), { minLength: 1, maxLength: 4 }), (kind, planted) => {
         const items = planted.map((value, index) => parked(`task-p${String(updates++)}-${String(index)}`, { reason: "scope_violation", overridable: true, path: `/home/x/${value}`, command: `rm -rf ${value}`, model_text: value, detail: { value } }));
-        const message = desk.message(presentation("digest", items, { waiting: 3, irreversible_count: 2 }), now);
+        const listed = kind === "digest" ? items : kind === "policy_review" ? [] : items.slice(0, 1);
+        const extra = kind === "digest" ? { waiting: 3, irreversible_count: 2 } : kind === "policy_review" ? { review: planted[0] ?? "x" } : {};
+        const message = desk.message(presentation(kind, listed, extra), now);
         expect(message).not.toBeNull();
         const text = message?.text ?? "";
         for (const value of planted) {
-          if (value.trim().length >= 4 && !/^[\w .,:()#-]*$/.test(value)) expect(text).not.toContain(value);
-          expect(text).not.toContain(`/home/x/${value}`);
-          expect(text).not.toContain("rm -rf");
+          if (value.trim().length >= 4 && !/^[\w .,:()#-]*$/.test(value)) expect(text, kind).not.toContain(value);
+          expect(text, kind).not.toContain(`/home/x/${value}`);
+          expect(text, kind).not.toContain("rm -rf");
         }
-        // Every line is JUNO's own shape: a count line, then "n. task <id>: parked (<reason>), <status>".
-        const [head, ...rest] = text.split("\n");
-        expect(head).toMatch(/^JUNO digest: \d+ listed(, \d+ irreversible waiting \(see the console\))?(, \d+ more waiting)?\.$/);
-        for (const line of rest) expect(line).toMatch(/^\d+\. (task [A-Za-z0-9][A-Za-z0-9._:-]*|a task): parked \([a-z_ ]+\), (decision pending|informational|ended|running|status unknown, check the console)$/);
+        const lines = text.split("\n");
+        switch (kind) {
+          case "individual":
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toMatch(new RegExp(`^JUNO: ${LINE.source}\\.$`));
+            break;
+          case "escalation":
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toMatch(new RegExp(`^JUNO, near the end of its time: ${LINE.source}\\.$`));
+            break;
+          case "digest": {
+            const [head, ...rest] = lines;
+            expect(head).toMatch(/^JUNO digest: \d+ listed(, \d+ irreversible waiting \(see the console\))?(, \d+ more waiting)?\.$/);
+            for (const line of rest) expect(line).toMatch(new RegExp(`^\\d+\\. ${LINE.source}$`));
+            break;
+          }
+          case "policy_review":
+            // A review's check is a park reason, or "a check": a planted value never is.
+            expect(lines).toEqual([`JUNO: a policy review is due for ${["scope_violation", "integrity_floor", "awaiting_grant"].includes(planted[0] ?? "") ? String(planted[0]) : "a check"}; see the console.`]);
+            break;
+        }
       }),
-      { numRuns: 40 },
+      { numRuns: 80 },
     );
   });
 

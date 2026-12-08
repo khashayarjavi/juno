@@ -100,6 +100,21 @@ export function challengeSecret(socketPath: string, named: unknown): string | nu
   }
 }
 
+/** D-440: a message from the service, shaped as the phone desk makes one (plain text, rows of buttons), or null. */
+export function relayMessageOf(value: unknown): RelayMessage | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { text, buttons } = value as { text?: unknown; buttons?: unknown };
+  if (typeof text !== "string" || text.length === 0 || text.length > 4096 || !Array.isArray(buttons) || buttons.length > 100) return null;
+  for (const row of buttons) {
+    if (!Array.isArray(row) || row.length === 0 || row.length > 8) return null;
+    for (const button of row) {
+      const { text: label, data } = (typeof button === "object" && button !== null ? button : {}) as { text?: unknown; data?: unknown };
+      if (typeof label !== "string" || label.length === 0 || label.length > 64 || typeof data !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(data)) return null;
+    }
+  }
+  return { text, buttons: buttons as RelayMessage["buttons"] };
+}
+
 /**
  * A linked relay: connected to the service's phone socket and past its challenge. `onMessage` is told of each message
  * the service sends; `ask` hands one update to the service and resolves with its answer, in order.
@@ -169,8 +184,9 @@ export function linkRelay(socketPath: string, onMessage: (message: RelayMessage)
             close: () => socket.end(),
           });
         } else if (linked && "send" in value) {
-          const message = value["send"] as RelayMessage;
-          onMessage(message);
+          // D-440: only a message shaped as the desk makes one is taken; any other line is dropped, never thrown on.
+          const message = relayMessageOf(value["send"]);
+          if (message !== null) onMessage(message);
         } else if (linked && "answer" in value) {
           waiting.shift()?.((value["answer"] ?? null) as RelayAnswer);
         } else {

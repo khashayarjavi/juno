@@ -7,7 +7,7 @@ import { type Presentation, type SessionLayer, type SessionLimits, planOfRecord,
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { ConsoleService } from "../src/console-service.js";
 import { PHONE_CHALLENGE_PREFIX, PhoneService, agentInGroup } from "../src/phone-service.js";
-import { type TokenFileIo, challengeSecret, linkRelay, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";
+import { type TokenFileIo, challengeSecret, linkRelay, relayMessageOf, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
 import { FakeTelegram } from "./fake-telegram.js";
 
@@ -222,5 +222,16 @@ describe("D-436, D-437: juno-agent is never in the link's group", () => {
     expect(agentInGroup(1500, "juno-phone:x:1500:juno-relay,juno-runner\n", passwd)).toBe(false);
     expect(agentInGroup(1500, "juno-phone:x:1500:juno-relay,juno-agent\n", passwd)).toBe(true);
     expect(agentInGroup(1002, "juno-agent:x:1002:\n", passwd)).toBe(true);
+  });
+});
+
+describe("D-440: the relay takes only a message shaped as the desk makes one", () => {
+  // proves D-440: a line from the service that is not a well-shaped message (no text, too long, a button with data that
+  // is not a token's characters) is dropped, never sent and never thrown on
+  it("drops a malformed message", () => {
+    expect(relayMessageOf({ text: "JUNO: ok.", buttons: [[{ text: "keep parked 1", data: "A".repeat(32) }]] })).not.toBeNull();
+    for (const bad of [null, "text", { text: "" }, { text: "x".repeat(4097), buttons: [] }, { text: "x", buttons: [[{ text: "b", data: "has space" }]] }, { text: "x", buttons: [[]] }, { text: "x", buttons: [[{ text: "", data: "a" }]] }, { text: "x" }]) {
+      expect(relayMessageOf(bad), JSON.stringify(bad)).toBeNull();
+    }
   });
 });

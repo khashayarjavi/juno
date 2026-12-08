@@ -5994,3 +5994,19 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `--phone-chat`, `--phone-user` and `--phone-group` must be safe integers.
 - **A note recorded, not changed:** the phone service refuses a link group holding juno-agent (D-437), but cannot tell which other users are the relay's. A group set up with other members lets them link, which yields only the phone's public content and its two buttons (never an approval). The guide's steps (STATE.md) put only juno-relay and juno-runner in it.
 - Reason: D-287, D-414, D-436, D-438; invariant 4; plan Increment 5's property test.
+
+## D-440 — Review round 4 of PR #81: the D-288 property test covers every kind of message; the relay process listens nowhere and takes only well-shaped messages; the phone needs the console (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-414: nothing unsafe runs; the class of rounds 2 and 3, "a planned test too narrow", with a new mechanism, so it is fixed and review continues)
+- **Round 4's finding:** the D-288 property test built only digest messages. The plan says "every message the relay sends, the digest and each individual presentation". A change that put a park's path into an individual message passed every test (the reviewer's mutation).
+- **Fixed:**
+  - The property test now builds each kind: an individual presentation, an escalation, a digest piece and a policy review. Each carries planted paths, commands and model text in its parks, and a planted review check.
+  - Each message is held to its exact shape: a fixed opening; for each item, the task id (or "a task"), the park reason and a fixed status word; counts; and for a review, a park reason or "a check".
+  - The reviewer's mutation (the park's path appended to an individual message) fails it.
+- **Notes closed:**
+  - "Listens on no socket" now also reads the relay command's own module (`relay-link.ts`), which may import from `node:net` only `connect`.
+  - The relay takes from the service only a message shaped as the desk makes one: text of 1 to 4096 characters, and button rows of non-empty labels with token-character data. Any other line is dropped, never thrown on.
+- **Recorded:**
+  - `--phone` requires `--console` (D-435, D-299). The phone's surface is held among the console's, the only maker of surfaces, and the console is where a queue item is decided.
+  - A token's hour runs from the moment the service hands its message to the relay, not from Telegram's actual send. It never runs longer than an hour after the send (restrictive, D-297, D-311).
+- Reason: D-288, D-297, D-299, D-311, D-414, D-435, D-436; plan Increment 5's tests.
