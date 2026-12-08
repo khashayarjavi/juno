@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PhoneDesk, type Presentation, type SessionLayer, type SessionLimits, Surfaces, planOfRecord, shownStatus } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
-import { RELAY_RETRIES, TelegramRelay, relayOrigin } from "../src/telegram-relay.js";
+import { RELAY_RETRIES, TELEGRAM_API, TelegramRelay, relayOrigin } from "../src/telegram-relay.js";
 import { FakeTelegram } from "./fake-telegram.js";
 
 /**
@@ -61,9 +61,11 @@ describe("D-286, D-434: the relay long-polls, uses three methods, and reaches on
   // proves D-286 (the network guard's runtime half): the relay reaches the Bot API over HTTPS, or a loopback address over
   // HTTP, and nothing else; an origin with a path, a user or a query is refused
   it("refuses any origin but HTTPS or loopback HTTP", () => {
-    expect(relayOrigin("https://api.telegram.org")).toBe("https://api.telegram.org");
+    // The Bot API's host is named in the relay's file alone (D-073's guard, extended): this test builds it from there.
+    const host = new URL(TELEGRAM_API).host;
+    expect(relayOrigin(TELEGRAM_API)).toBe(TELEGRAM_API);
     expect(relayOrigin(api)).toBe(api);
-    for (const bad of ["http://api.telegram.org", "http://10.0.0.1:8081", "https://user:pw@api.telegram.org", "https://api.telegram.org/bot", "https://api.telegram.org?x=1", "ftp://127.0.0.1", "not a url"]) {
+    for (const bad of [`http://${host}`, "http://10.0.0.1:8081", `https://user:pw@${host}`, `${TELEGRAM_API}/bot`, `${TELEGRAM_API}?x=1`, "ftp://127.0.0.1", "not a url"]) {
       expect(() => relayOrigin(bad), bad).toThrow(/origin/);
     }
   });
