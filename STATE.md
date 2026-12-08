@@ -1,7 +1,18 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 5 — Telegram, the first phone surface.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main f559741. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414, D-430). Not started beyond reading the plan (`docs/plans/slice-2-build-plan.md`, Increment 5). Every Telegram test uses the fake server with a per-run throwaway token; no step needs your PC.
+**Slice 2, Increment 6 — Resource locking.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 425574a. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). Not started (`docs/plans/slice-2-build-plan.md`, Increment 6).
+
+## Merged: Increment 5 (Telegram, the first phone surface), PR #81
+- **PR:** [khashayarjavi/juno#81](https://github.com/khashayarjavi/juno/pull/81), merged as `425574a130d0802f1888314318a3277f7b9de912`, pinned to head `ed4d74283bf7fc13f281fc44107e79820fe58406`.
+- **Reviewer verdict:** MERGE on ed4d742 (review round 5). No objection open.
+- **CI on the head ed4d742:** workflow run 48078002639, all three jobs green (verify 147518051503, verify-rootless 147518050878, verify-rootless-operator 147518051382).
+- **CI on main for 425574a:** workflow run 48142354943, all three jobs green (verify 147747144149, verify-rootless 147747144245, verify-rootless-operator 147747143656).
+- **make verify on ba4aa57** (the head's code): GREEN (1917 unit, 164 container).
+- **Rounds:** 1 to 4 DO NOT MERGE, each fixed (D-437 to D-440); round 5 MERGE (its notes recorded, D-441).
+
+## Increment 5's record (merged above)
+**Slice 2, Increment 5 — Telegram, the first phone surface.**
 
 ### Plan of work (Increment 5), saved before building
 1. **Read the Bot API reference first** (plan §1's unverified items: `sendMessage`, `answerCallbackQuery`, `InlineKeyboardMarkup`); record what was read, and any difference from the plan, as the next D-number.
