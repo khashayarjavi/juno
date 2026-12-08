@@ -298,7 +298,13 @@ export class McpGateway {
           return error(-32601, `JUNO's gateway does not offer ${message.method}`);
       }
     } catch (failure: unknown) {
-      if (this.#task !== null) this.#append(this.#task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "gateway_error", method: message.method, error: failure instanceof Error ? failure.message : String(failure) });
+      // D-426: the failure is journalled where the record can take it. A record that does not verify takes nothing
+      // (§3.4.5); the call is still answered as an error, never forwarded, and the gateway runs on.
+      try {
+        if (this.#task !== null) this.#append(this.#task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "gateway_error", method: message.method, error: failure instanceof Error ? failure.message : String(failure) });
+      } catch {
+        // Nothing more can be written to this record; the next start refuses the journal (§3.4.2).
+      }
       return error(-32603, `JUNO's gateway could not complete ${message.method}: ${failure instanceof Error ? failure.message : String(failure)} (§4.3 fail-closed)`);
     }
   }

@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, linkSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -908,5 +908,20 @@ describe("D-418: the gate of a hook session decides whether a call may start by 
     // Every later call is denied, and nothing of it runs.
     expect(await sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toMatchObject({ decision: "deny" });
     expect(entries().slice(before).filter((entry) => entry.kind === "capability_call")).toEqual([]);
+  });
+});
+
+describe("D-426: a hook session whose own record is damaged runs no call", () => {
+  // proves D-426, §3.4.5 (fail-closed): once the session's own record no longer verifies, the next call is never allowed:
+  // judging it fails at the record (which takes nothing), and the hook service answers a failure as a denial
+  // (`hook-service.ts`); nothing is written into the damaged record, and the anchoring pass runs on
+  it("never allows a call, and writes nothing into the damaged record", async () => {
+    expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).not.toMatchObject({ decision: "deny" });
+    const record = entriesFile(journal.root, `session-${SESSION}`);
+    appendFileSync(record, '{"forged":true}\n');
+    const damaged = readFileSync(record, "utf8");
+    expect(await layer.anchorPending()).toEqual([`session-${SESSION}`]);
+    await expect(sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).rejects.toThrow(/failed verification/);
+    expect(readFileSync(record, "utf8")).toBe(damaged);
   });
 });

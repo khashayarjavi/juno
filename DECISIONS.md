@@ -5755,5 +5755,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - a session's own failed anchor, which now goes through the layer (`stopIfOpen`) instead of deciding for itself.
   - `GovernedSession.stop()` is called only by the layer's `#stopSession`.
 - **Tested** (`packages/enforcement/test/journal-wide-stop.test.ts`, "D-426"): the reviewer's reproduction, with the session held in memory and held only in the journal. The damaged record is left byte for byte as it was, nothing raises through the interval or close, no other session is stopped, and no journal-wide stop is written. Removing the verification fails both. The structural test pins the function, its three callers, and that nothing else stops a session.
-- **What remains, recorded:** a call of a held session whose own record is damaged is still denied, because its anchor fails and no call starts. It cannot be journalled there (§3.4.5), and the next start refuses the journal (§3.4.2).
+- **A call of a session whose own record is damaged** (same class, fixed here too). No call is ever allowed: its anchor fails, and the mode's denial note is refused by the record (§3.4.5). The next start refuses the journal (§3.4.2).
+  - **Hook:** judging the call fails at the record, and the hook service answers any failure as a denial (`hook-service.ts`). Nothing is written into the damaged record.
+  - **Gateway:** before, it journalled the failure (`gateway_error`) into the same record, threw again, and ended the gateway; main does the same. Now that note is written only where the record can take it. The call is answered as an error, never forwarded, and the gateway runs on.
+  - **Tested** (`packages/mediated/test/session.test.ts` and `gateway.test.ts`, "D-426"). Without the gateway change, its test fails.
 - Reason: D-203, D-373, D-413, D-414, D-424, D-425; §3.4.1, §3.4.2, §3.4.5.

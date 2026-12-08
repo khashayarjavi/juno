@@ -398,3 +398,22 @@ describe("D-418: the gate of a gateway session decides whether a call may start 
     g.close();
   });
 });
+
+describe("D-426: a gateway session whose own record is damaged is answered as an error, and the gateway runs on", () => {
+  // proves D-426, §3.4.5 (fail-closed): once the session's own record no longer verifies, each later tools/call is
+  // answered as an error and never forwarded; the gateway neither raises nor ends, and the anchoring pass runs on
+  it("answers each later call as an error, forwards none, and raises nothing", async () => {
+    const g = gateway();
+    await opened(g);
+    expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).not.toMatchObject({ result: { isError: true } });
+    const forwarded = received().length;
+    appendFileSync(entriesFile(journal.root, g.taskId ?? ""), '{"forged":true}\n');
+    expect(await layer.anchorPending()).toEqual([g.taskId]);
+    for (let round = 0; round < 2; round += 1) {
+      const answer = await call(g, "files.read", { path: "/work/project/notes.txt" });
+      expect(answer).toMatchObject({ error: { code: -32603 } });
+      expect(received()).toHaveLength(forwarded);
+    }
+    g.close();
+  });
+});
