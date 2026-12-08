@@ -271,6 +271,12 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     expect(await runHookServeCli([...args(), "--git", "/usr/bin/git"], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() })).toBe(2);
     // proves §12 (D-317): the interruption budget is configurable, as a whole number from 1 to 99 messages a day
     for (const budget of ["0", "-1", "five", "100", "2.5"]) expect(await runHookServeCli([...args(), "--interruption-budget", budget], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() }), budget).toBe(2);
+    // Slice 2 Increment 5 (D-436): the phone's four options come together or not at all; ids are integers, the socket an
+    // absolute path of its own.
+    const phone = ["--phone", join(sockets, "phone.sock"), "--phone-chat", "4242", "--phone-user", "777", "--phone-group", "1003"];
+    for (const partial of [phone.slice(0, 2), phone.slice(0, 6), phone.slice(2), [...phone.slice(0, 3), "four", ...phone.slice(4)], ["--phone", "phone.sock", ...phone.slice(2)], ["--phone", join(sockets, "hook.sock"), ...phone.slice(2)]]) {
+      expect(await runHookServeCli([...args(), ...partial], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() }), partial.join(" ")).toBe(2);
+    }
     expect(await runHookAdmitCli(["--control", join(sockets, "missing.sock"), join(dir, "state", "session.json")], quiet)).toBe(1);
     expect(said.join("")).toMatch(/not reachable/);
   });
