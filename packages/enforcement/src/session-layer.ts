@@ -784,8 +784,11 @@ export class SessionLayer {
     try {
       file = statSync(entriesFile(this.#journal.root, this.#indexId));
     } catch {
-      // D-432 (round 18 of PR #79, F1): a journal's own record that cannot be read is found damaged, as one that does
-      // not verify is (`#observeDamage`): remembered for good, whatever happens to the file afterwards.
+      // D-433 (round 19 of PR #79): a journal's own record this layer has neither read nor written is not created yet (a
+      // fresh journal names its first record on its first write): it says nothing, and nothing is stopped by it.
+      if (!this.#written.has(this.#indexId)) return { named: new Map(), stops: [] };
+      // D-432 (round 18 of PR #79, F1): one it has, that cannot be read now, is found damaged, as one that does not
+      // verify is (`#observeDamage`): remembered for good, whatever happens to the file afterwards.
       this.#observeDamage(this.#indexId);
       return null;
     }

@@ -781,6 +781,44 @@ describe("D-382: a task that can never run again is said so first, on every scre
     expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "task_failed", task: "task-1", reason: "journal_unverifiable" }));
   });
 
+  // proves D-056, D-432 (review round 19 of PR #79, the operator's question (a)): the runner's own record notes a task
+  // failed for a broken journal once, however often the broken task is met (resumed again, read, shown, run), in one run
+  // and across a restart; and each meeting still fails it, asking the model nothing
+  it("notes a task failed for a broken journal once, however often it is met, in one run and across a restart", async () => {
+    const first = h.runner([...scripts.integrity_floor, turn([])]);
+    admit(first.runner);
+    await parks.integrity_floor(first.runner);
+    const seq = parkSeq();
+    appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
+    const noted = (): number => h.entries(RUNNER_RECORD).map(h.payload).filter((payload) => payload["type"] === "task_failed" && payload["task"] === "task-1").length;
+    const asked = first.provider.requests.length;
+    for (let round = 0; round < 3; round += 1) expect(await first.runner.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "journal_unverifiable" });
+    first.runner.task("task-1");
+    first.runner.presentPark("task-1", seq);
+    expect(await first.runner.run("task-1")).toMatchObject({ state: "failed" });
+    expect(first.provider.requests.length).toBe(asked);
+    expect(noted()).toBe(1);
+    // Across a restart, with the record still broken (the start refuses it, so the record is put back, restarted on,
+    // and broken again): still one note, and the task still fails.
+    first.runner.close();
+    const target = entriesFile(h.journal.root, "task-1");
+    const broken = readFileSync(target, "utf8");
+    writeFileSync(target, broken.slice(0, broken.lastIndexOf('{"forged":true}\n')));
+    expect(await h.layer.close()).toEqual([]);
+    const layer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+    const provider = new ScriptedProvider(PROFILE, [turn([])]);
+    const runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [provider], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+    try {
+      appendFileSync(target, '{"forged":true}\n');
+      for (let round = 0; round < 3; round += 1) expect(await runner.resume("task-1")).toMatchObject({ state: "failed" });
+      expect(provider.requests).toEqual([]);
+      expect(noted()).toBe(1);
+    } finally {
+      runner.close();
+      await layer.close();
+    }
+  });
+
   // proves D-056, D-382: a journal broken while the task runs ends it there, recorded failed journal_unverifiable, with
   // no raw error and no further turn
   it("fails a task whose journal breaks while it runs", async () => {

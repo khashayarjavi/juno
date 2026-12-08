@@ -186,7 +186,8 @@ describe("D-428: a record found damaged while the service runs is a fact the lay
     expect(uses(/damageNoteStops\(/)).toEqual({ "enforcement/src/session-layer.ts": 3 });
     expect(uses(/layerNote\(/)).toEqual({ "enforcement/src/session-layer.ts": 2, "runner/src/runner.ts": 2 });
     // D-432 (round 18, F1): a journal's own record that cannot be read at all is observed as one that does not verify.
-    expect(layer).toMatch(/file = statSync\(entriesFile\(this\.#journal\.root, this\.#indexId\)\);\n\s+\} catch \{\n\s+this\.#observeDamage\(this\.#indexId\);\n\s+return null;/);
+    // D-433: unless this layer has neither read nor written it (a fresh journal's, not created yet).
+    expect(layer).toMatch(/file = statSync\(entriesFile\(this\.#journal\.root, this\.#indexId\)\);\n\s+\} catch \{\n\s+if \(!this\.#written\.has\(this\.#indexId\)\) return \{ named: new Map\(\), stops: \[\] \};\n\s+this\.#observeDamage\(this\.#indexId\);\n\s+return null;/);
     // D-432 (round 18, F2): the own loop asks the layer's one check and one memory, and keeps none of its own.
     expect(uses(/\.recordVerifies\(/)).toEqual({ "runner/src/runner.ts": 2 });
     expect(uses(/\.foundDamaged\(/)).toEqual({ "runner/src/runner.ts": 1 });

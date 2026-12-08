@@ -249,3 +249,23 @@ describe("D-428: when the runner's own record cannot keep an observation, the se
     expect(await layer.close()).toEqual([]);
   });
 });
+
+describe("D-433: a fresh journal's own record, not created yet, is no damage", () => {
+  // proves D-428, D-433 (round 19 of PR #79): on a fresh journal, THE rule asked before anything is written finds the
+  // journal's own record not created yet, not damaged: a session admitted afterwards is not stopped. Once the record
+  // exists, moving it away is still found damaged (D-432)
+  it("stops nothing for a journal's own record not created yet, and still finds one moved away", async () => {
+    const layer = await open();
+    expect(layer.stopFor("session-a", null)).toBeNull();
+    admit(layer, "session-a");
+    expect(layer.session("session-a")?.stopped).toBeNull();
+    const own = entriesFile(layer.root, layer.journalRecord);
+    const moved = `${own}.moved`;
+    const { renameSync } = await import("node:fs");
+    renameSync(own, moved);
+    expect(layer.stopFor("session-a", null)).toBe("journal_record_unverifiable");
+    renameSync(moved, own);
+    expect(layer.stopFor("session-a", null)).toBe("journal_record_unverifiable");
+    await layer.close();
+  });
+});

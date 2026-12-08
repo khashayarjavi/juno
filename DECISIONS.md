@@ -5857,3 +5857,18 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Tested:** the own loop, found broken by the runner, then restored, in the same run and across a restart. THE rule, the console's plan, the runner's screen and resume all agree. Putting the runner's memory back fails both cases.
   - **Structural pins:** the runner calls `recordVerifies`, `foundDamaged` and `observeRecordedDamage` where pinned and keeps no `#unverifiable`. `#failedNoted` is read once.
 - Reason: D-056, D-365, D-413, D-428, D-429, D-431; §3.4.5.
+
+## D-433 — Round 19: a behavioural test for "noted once"; a fresh journal's own record is not damage (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (operator instruction of round 19: "if it does not [cover], add one"; D-413)
+- **Round 19 verdict: MERGE, on f3a1119** (code as of faef4a9). No FAIL. It found one test gap and one latent defect; both are fixed here, and so the head moves and is reviewed again (round 20).
+- **The operator's question (a): the runner notes a broken task failed once, however often it is met.** No behavioural test covered it; only the structural pins in `test/evidence/override-refusals.test.ts` did. The reviewer deleted the guard and all 928 runner and mediated tests still passed.
+  - **Added:** `packages/runner/test/stop-for-good.test.ts`, "notes a task failed for a broken journal once, however often it is met, in one run and across a restart". It resumes three times, then reads, shows and runs the task. It restarts and breaks the record again, then resumes three more times. One `task_failed` note, the task fails each time, and the model is asked nothing.
+  - **Mutation:** removing the guard gives four notes, and the test fails.
+  - The structural pins are kept unchanged.
+- **The operator's question (b): the runner keeps no memory of its own that judges a broken task.** Covered behaviourally by D-432's "agrees with the console …" tests (same run and across a restart) and by `resume.test.ts`'s "repaired by hand" case. A memory that disagrees fails them; one merely kept that agrees is caught by the structural pins.
+- **The latent defect, fixed (fails closed today, no path reaches it):**
+  - **The cause:** D-432 treated a journal's own record that cannot be read as damaged. On a fresh journal that record does not exist until the first record is named, so THE rule asked before any write would stop every session for the run.
+  - **Now:** a journal's own record this layer has neither read nor written is "not created yet". It says nothing, and nothing is stopped by it. One it has read or written, then cannot read, is still found damaged (D-432).
+  - **Tested:** `packages/enforcement/test/journal-wide-stop.test.ts`, "D-433". THE rule is asked before anything is written, then a session is admitted and is not stopped. Moving the record away afterwards is still found damaged and remembered. Removing the distinction fails the test. The structural pin is extended.
+- Reason: D-056, D-413, D-428, D-432; operator instruction of round 19.
