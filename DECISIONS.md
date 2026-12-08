@@ -4619,6 +4619,297 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Test fix:** fast-check counts the fixed examples within `numRuns`, and their number had grown past 60, so the later ones were not running. `numRuns` is now the number of examples plus 60, so every example runs, then 60 random states.
 - Reason: §3.4.4, §6.3, §8.2, §11.2; D-344, D-347, D-348, D-349, D-351, D-354.
 
+## D-357 — Steer's shape, who composes it, and how it reaches the task (autopilot rulings, restrictive, Slice 2 Increment 4)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/contracts/src/steer.ts`, `packages/runner/src/runner.ts` (`Runner.steer`, `#applySteers`, `#applySteer`, `#abandon`), `packages/mediated/src/console-service.ts`
+- **Payloads (§7.1 "structured"):**
+  - `amend_objective` and `redirect` carry an `objective`, `add_constraint` a `constraint`, `abort` a `reason`.
+  - `narrow_authority` carries `remove_grants` only: a steer can name nothing to add, so it cannot widen (§7.4 rule 2).
+  - A request with any other field (a `clean` flag, `add_grants`) is not a steer, and is refused.
+- **Who composes:** only the principal's console composes a steer. D-296 says the phone composes nothing, and the console is the only other surface. Any steer from another kind of surface, or one that is not open, is refused and journalled.
+- **Its class:**
+  - Integrity is the surface's floor (§7.5).
+  - Sensitivity is the surface's `sensitivity_max` joined with the payload's own (`payload_sensitivity`, default `public`) (§7.1).
+- **Where it is recorded:**
+  - An accepted steer is its own `steer` entry in the task's trajectory (§7.4 rule 4).
+  - A refused one is a `steer_refused` note in the task's record, or in the runner's own record when the journal holds no such task.
+- **Invariant 4:** a steer's entry, and the context item it lands as, are journalled at no more than `derived` integrity. Nothing in a steer can ever satisfy an instruction field, even through a bound reference. Untrusted material, and any steer, is quoted into the task as data, never instruction (§7.6).
+- **Delivery (§7.8):** mode A only, as the plan says. A task whose `steer_capability` is not `full` is offered no steer: one sent is refused and journalled. So `steer_undeliverable` cannot arise in Slice 2.
+- **Claude Code and gateway sessions:** the console service refuses a steer for any of its records (`steer_capability: none`), journals it, and the console has no steer command.
+- **`abort`:** it ends the task `aborted`. Its reversible workspaces' checkpoints stay for the operator's restore command. Rollback is not automatic: "marks for rollback" (§7.2) is recorded by the abort itself.
+- **`steer_routing_violation`:**
+  - The steer it parks on is not applied and is dropped from the pending steers.
+  - The park is never overridden (§8.3); the runner's own list of non-overridable reasons now includes it.
+  - It is never resumed, as for every non-overridable park.
+  - Re-routing and withdrawal (§7.7's remedies) are not built in Slice 2's own loop, so such a task stays parked until it ends at its TTL.
+
+## D-358 — When a steer lands, and what parks it (autopilot rulings, restrictive, Slice 2 Increment 4)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- **The safe checkpoint (D-284):** a `checkpoint` steer is due once a capability result has been journalled after the steer's own entry. Due steers are applied at the next turn boundary, before the next turn is assembled, in the order they arrived.
+- **`next_turn` steers:**
+  - A `next_turn` steer is due at the next turn boundary.
+  - If one is pending while a turn's calls are being made, the calls not yet made are recorded in an `abandon` entry, with the calls already done named, and are told to the model as abandoned. It lands next. A call already running is never interrupted (§7.2).
+- **A task never closes over a steer it has not applied.** When the model claims done with a steer pending, that claim is treated as a safe checkpoint: every pending steer lands, and the model takes another turn.
+- **`steer_conflict` (§6.2: "applied steer contradicts the admitted criterion"):** an `amend_objective` or `redirect` for a task whose criterion was admitted parks `steer_conflict`, before anything of it is applied. The criterion fixed what done means, and the steer would change the objective under it. The steer is dropped. The park is overridable (§6.2): an Override resumes the task with nothing waived, as for every such park (D-354).
+- **Sensitivity:** an applied steer raises the task's `sensitivity_floor` to the steer's sensitivity (§7.7) after the routing check passes.
+- Reason: §7.2, §7.3, §7.7, §6.2; D-284, D-354.
+
+## D-359 — Steers survive a restart, and a pending steer is part of what the screen decides from (autopilot rulings, from review round 1 of PR #79; F3 closed through D-348's generator, as D-343 and D-349 say)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`, `packages/mediated/src/console-service.ts`, `packages/runner/test/steer.test.ts`, `packages/runner/test/override-differential.property.test.ts`, `test/evidence/override-refusals.test.ts`
+- **F1 (verified):** a restart undid a steer's grant removal (§7.4 rule 2, §3.4.5). `#load` now replays `steer_applied` (and `steer_dropped`) notes: a grant a steer removed stays removed.
+- **F2 (verified):** a steer accepted but not yet applied was lost at a restart, and the task could close over it (D-358, §7.8).
+  - `#load` now replays every `steer` entry not yet applied or dropped as pending, and the last journalled result as the safe checkpoint's start.
+  - A steer whose application parked the task is journalled `steer_dropped`, so it is not pending again.
+  - A steer sent to a parked task lands when the task resumes.
+- **F3 (verified), the class of D-344, D-354 and D-356, by a new route:** the screen offered Overrides for tasks whose pending steer would park them again before their next model turn.
+  - Whether a due steer parks the task (`#steerVerdict`: routing, §7.7; an objective change under a criterion, D-358) and whether it is due (`#steerDue`) are each decided in one place, used both to apply steers and by the runner's screen.
+  - `#blockedBeforeNextCall` now follows the runner's real order (grants and routing on resume, the verifier's baseline, the due steers, the budget) and includes `#pendingSteerPark`. No Override is offered while a due steer would park the task.
+  - Restrictive: while any steer is due at the next turn boundary, no Override that waives a check is offered. The steer changes the task (its authority, objective or constraints) before its next call, so the waiver could not be relied on to reach it; the steer lands first, and the park the task then reaches is decided.
+  - Building this in the generator found exactly that case: a pending `narrow_authority` removed the grant the waived call needed.
+  - The structural test asserts each of these is decided in its one place.
+- **The generator (D-348)** gains:
+  - pending steers of each kind (secret material, an objective change, a narrowing, an abort);
+  - a provider that holds the conversation;
+  - pending steers across a restart.
+
+  An `aborted` task counts as a closure for D-354's "reaches a model turn or a closure". A state that admission refuses because the provider may not hold the task's material has no park, and is skipped.
+- **F4:** the invariant 4 test now also builds the real attack: the model binds the program, an instruction field, by reference to the steer's own entry. The call parks `integrity_floor`, its value recorded `bound`/`derived`, and nothing runs. The literal case is kept.
+- **Notes:**
+  - N1: a task parked where it is never resumed accepts no steer; it would never land.
+  - N2: the console's steer refusal writes no note into a record of JUNO's own (`juno.`).
+  - N3: §7.1's `applied_at_seq` is the seq of the `steer_applied` note, also carried in the context item. It is not a field of the `steer` entry, which is written when the steer arrives.
+  - N4: `steer_routing_violation`'s remedy now says that re-routing and withdrawal are not built in Slice 2, so the task stays parked until its TTL (D-357).
+- Reason: §3.4.5, §7.4, §7.7, §7.8; D-066, D-342, D-343, D-344, D-348, D-349, D-354, D-356, D-357, D-358.
+
+## D-360 — A steer is usable only once applied; no steer lands on a task being closed; a steer ends any waiver (autopilot rulings, restrictive, from review round 2 of PR #79)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/binding.ts`, `packages/runner/src/runner.ts`, `packages/runner/test/steer.test.ts`, `packages/runner/test/override-differential.property.test.ts`
+- **F2 (verified): a steer's content reached the task early.** A call could bind a value from a steer's own entry by reference, before the steer was due and before its §7.7 routing check. Secret material could then reach the workload through an overridable `sensitivity_ceiling` park, ahead of the non-overridable `steer_routing_violation` it would have made. This is against §7.7 ("applying and then discovering the violation is prohibited"), §7.3 and D-357.
+  - Now a steer's own entry is never a value a call can bind: a reference to a `steer` entry does not resolve.
+  - A steer reaches the task only when applied, as its context item, after its routing check and at its timing.
+  - This also closes round 1's F4 route more strictly than D-357's `derived` class did: the reference now does not resolve at all.
+  - Tested: a checkpoint steer carrying secret material, referenced before it is due, reads nothing, and the floor stays.
+- **F1 (verified): a steer sent during verification was lost.** A steer sent while the verifier decided the task's closure was accepted and never applied, and the task closed over it (D-358).
+  - Now no steer is accepted while the task's closure is being decided (the model claimed done and the verifier runs). One sent is refused and journalled, never silently lost. A verifier park opens the task to steers again, and they land on its resume.
+  - Restrictive: an `abort` sent then is refused too. The closure is already being decided, and a call in flight is never interrupted (§7.2).
+  - Tested deterministically: the steer is sent from inside the verifier's command.
+- **N1: a steer ends any waiver.** An Override's waiver now ends when a steer is applied, and when a steer abandons the step of the waived call. The task has changed, so the park it reaches next is decided again (D-359's reason).
+- **The generator (D-348)** now sends pending steers with either timing, `next_turn` or `checkpoint`. Checkpoint steers run always, of every kind, with a provider that holds the conversation.
+- Reason: §7.2, §7.3, §7.7, §8.2; D-326, D-330, D-357, D-358, D-359.
+
+## D-361 — A steer reaches the task only as its applied context item; its refusal quotes nothing of the request (autopilot rulings, restrictive, from review round 3 of PR #79; D-360's class closed by its notes too)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/enforcement/src/binding.ts`, `packages/runner/src/runner.ts`, `packages/runner/test/steer.test.ts`
+- **The finding (verified), D-360's class (steer content reaching the task outside its application), by a new route:**
+  - A refused steer's note quoted the request: a key's name, through the schema's message.
+  - The note was written into the task's record at a fixed internal/derived class, and the task could bind it.
+  - So text from a surface that read secret, untrusted material reached a provider that may not hold it, skipping §7.5 and §7.7.
+- **Now:**
+  - **Fixed wording:** a steer's refusal never quotes the request. The parse refusal is fixed text, and the target is used only when it is a well-formed task id.
+  - **No steer note is bindable:** no note a steer leaves (`steer_refused`, `steer_applied`, `steer_dropped`) is a value a call can bind, any more than the `steer` entry itself (D-360). A steer reaches the task only as the context item it lands as, after its routing check and at its timing.
+  - **Tested:** a request naming a secret in a key is refused without writing it, and a call binding the refusal note or the applied note does not resolve and runs nothing.
+- **Notes:**
+  - N1: an `abort`'s `aborted` state is journalled before its `steer_applied` note, so a crash between them never leaves an applied abort on a task that did not end.
+  - N2: the refusal's target is bounded (a task id of at most 128 characters).
+  - N3: a refusal names the surface id the caller passed. As with Override (D-326), the runner has no service yet; once it does, the id comes from the connection.
+  - N4: an `amend_objective` or `redirect` does not change the Task's admitted `objective` field. The admitted objective stays as the record of what was admitted, and the change reaches the model as the steer's context item (D-357).
+- Reason: §7.1, §7.5, §7.7; D-357, D-360.
+
+## D-362 — A claim of done is a checkpoint the journal itself records; a rebuilt task finds it (autopilot rulings, from review round 4 of PR #79; D-359's class)
+- Date: 2026-12-04
+- Status: Accepted (autopilot rulings); built with tests
+- Applies to: `packages/runner/src/runner.ts` (`#loop`, `#load`, `#applySteers`, `Runner.steer`), `packages/runner/test/steer.test.ts`, STATE.md
+- **The finding (verified), D-359's class (steer state across a restart), by a new route:**
+  - D-358 treats a claim of done as a safe checkpoint, but the running task marked it only in memory.
+  - After a restart, a checkpoint steer due at that claim, still pending because an earlier steer parked the task, was no longer due.
+  - The task could then take a turn, and make a call under a grant the steer removes, before the steer landed. That is against §3.4.5, D-066, D-358 and §7.4 rule 2.
+- **Now:** a turn with no tool calls (a claim of done) is a safe checkpoint, read from that turn entry. This holds both in the running task, where it is now recorded whenever the claim is made, and in `#load`, where it is rebuilt. A rebuilt task therefore finds exactly the checkpoints the running task had.
+- **Test:** the same scenario, with and without a restart, gives the same outcome:
+  - the narrowing lands before the model's next call;
+  - that call parks `awaiting_grant`;
+  - no call of the model's runs.
+
+  With the replay removed, the test fails.
+- **Notes:**
+  - N1: a refusal for a task the runner does not hold no longer names the requested id (D-361's wording).
+  - N2: when the task's provider cannot serve it at its own floor already, no steer is the cause. None is applied then, and the turn's routing check parks the task `routing_unavailable` (§6.2), its steers still pending. A steer parks `steer_routing_violation` only when it is the steer that would raise the floor past the provider.
+  - N3: STATE.md's park table no longer offers re-routing or withdrawal as remedies, and the list of what blocks an Override includes pending steers (D-359).
+- Reason: §3.4.5, §6.2, §7.4, §7.7; D-066, D-358, D-359, D-361.
+
+## D-363 — STOP: review round 5 of PR #79, the last allowed (D-307), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-04
+- Status: STOP; awaiting the operator
+- Applies to: PR #79 (Slice 2 Increment 4), head 178379e (`make verify: GREEN`; CI green, verify run 145359631577)
+- **The finding, verified in the code:**
+  - In `#loop`, a turn that overruns the budget parks `budget_exceeded` (`runner.ts` about line 1134) before D-362's line records a claim of done as the safe checkpoint (about line 1140).
+  - `#load` records every turn with no tool calls as a checkpoint, with no such exception.
+  - So, for a claim of done on a turn that overran the budget, the running and the rebuilt task disagree on the checkpoint. A pending checkpoint steer (an `abort`, or an objective change) lands after a restart and not without one, and the same task ends differently. That is against §3.4.5, D-358 and D-362's stated property.
+  - It fails closed: no call runs under authority a steer removed, because the budget stays spent either way.
+  - The reviewer reads it as D-362's mechanism (a checkpoint the running and the rebuilt task disagree on at a claim of done), on a branch D-362 missed.
+- **Why STOP:** D-307 allows up to 5 review rounds per PR, and round 5 ends DO NOT MERGE. PR #79 stays a draft.
+- **Proposed fix (not built):**
+  - Record the done-claim checkpoint before the budget-overrun check, so the running task and `#load` agree on every branch.
+  - Extend D-362's restart test to a turn that overruns the budget.
+  - Close the class structurally: a test that, for every way a turn can end, compares the checkpoint the running task records with the one `#load` rebuilds.
+
+## D-364 — Live state equals replay: the running task's state is only what replaying its own journal derives (operator ruling, from D-363)
+- Date: 2026-12-05
+- Status: operator ruling
+- Applies to: PR #79 (Slice 2 Increment 4) and every later increment of JUNO's own loop
+- **Ruling (verbatim):** "Close the class: live state equals replay. Rounds 4 and 5 (D-362, D-363) are one class: the running task computes its state by its own code, and a restart rebuilds it from the journal by other code. Make the running loop update its state only by applying each journal entry it writes through the same replay the restart uses (D-266's replay, extended as needed, read-only in what it judges). The running loop keeps no state of its own that the replay does not derive. Moving the checkpoint before the budget check is fine as part of this, but not instead of it."
+- Reason: D-362 and D-363 are one mechanism (two pieces of code computing the same state); closing it structurally removes the second piece.
+
+## D-365 — Differential test: the running task against a fresh replay, after every step, and restart at any step (operator ruling, from D-363)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Differential test: generate random turn sequences (tool calls, steers of each intent arriving at each point, parks of each reason, budget running out on the same turn as a claim of done, the verifier deciding closure, a restart at any point). After every step, assert that the running task's state equals a fresh replay of the journal in every field (checkpoints, pending steers, parks, budget, waivers), and that a run with a restart at step k ends exactly as the same run without one."
+
+## D-366 — Review rounds 6 to 8 on PR #79 (operator ruling, from D-363)
+- Date: 2026-12-05
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds 6 to 8 on PR #79 are authorised. A live-versus-restart finding is fixed under ruling 1, never by moving one more line. On MERGE: read CI on the head yourself (all three jobs green), merge through the gate, and continue the build as authorised (D-307), Increment 5 onward. If round 8 ends DO NOT MERGE, STOP with the finding in one plain paragraph."
+
+## D-367 — A restarted runner holds every task its journal holds in JUNO's own loop, rebuilt on first touch (autopilot ruling, from D-365)
+- Date: 2026-12-05
+- Status: autopilot ruling (required by D-365)
+- Applies to: `packages/runner/src/runner.ts` (`#held`), `packages/enforcement/src/override.ts` (`runnerHolder`), `packages/runner/test/override-differential.property.test.ts`, `packages/runner/test/override.test.ts`
+- **Why:** D-365 requires that a run with a restart before step k ends exactly as the same run without one. Before this, a restarted runner held a task only after `resume` rebuilt it: a steer, an Override, a `run` of an admitted task or an `accept` sent to it after a restart was refused ("this runner holds no task of that id", "has not loaded task"), where the runner that never stopped accepted it. The same steps then ended differently.
+- **Now:** every entry point that acts on a task (`run`, `resume`, `steer`, `accept`, `presentPark` and so `override`, `task`, `spent`) asks `#held(id)`. It answers the task this runner holds, or rebuilds it from the journal by the one replay (D-364) when the journal holds a task of that id admitted in JUNO's own loop and verifies. A record that is no such task (a mediated session, an unknown id, a rejected admission) is still not held, and the screen says so: "this runner holds no task …: the journal holds no task of that id admitted in JUNO's own loop".
+- A task the journal shows still running is failed `runner_interrupted` when it is rebuilt, as resume already did (D-066).
+- **Tests changed, not weakened:**
+  - D-344's named-state test listed "a restarted runner" among the states that refuse an Override. That state no longer refuses, by this ruling. It is replaced by a test that a restarted runner offers the same Override, applies it, and its waiver is used by the parked call, exactly as without the restart. The generic differential property test (D-342) still generates restarted states and still asserts that the screen and the apply path agree on each.
+  - `override.test.ts`'s refusal for a record that is no own-loop task now matches the new wording.
+- Reason: D-365 (operator ruling); §3.4.5 (derived state is rebuildable from the journal).
+
+## D-368 — How live state equals replay is built (autopilot rulings, implementing D-364 and D-365)
+- Date: 2026-12-05
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/journal/src/writer.ts`, `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`, `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`, `packages/runner/test/runner.test.ts`
+- **Which replay.** Ruling 1 names "the same replay the restart uses (D-266's replay, extended as needed)". For a task of JUNO's own loop, the restart's replay is the runner's rebuild (`#load`, D-066). D-266's `replaySession` rebuilds hook and gateway sessions and, by D-266's own autopilot ruling, never summarises an own-loop task. So the own loop's replay is extended here into the one reducer; like D-266's, it judges nothing (it reads what each entry records).
+- **One reducer.** `#reduce(run, entry, payload)` is the only place a held task's state changes. The rebuild (`#load`), a fresh replay (`replayState`) and admission start a task the same way (`#initialRun`, from the admission entry) and replay it by the same function (`#replay`).
+- **Every write reaches it.** The journal writer now hands every entry it appends, with its payload, to its observers once the entry is durable. The session layer exposes this as `observeEntries`, and covers the boundary's own `capability_call` writes too. The runner applies each entry of a task it holds as it is written. An observer that throws makes that write throw (the entry stays written), so a state that could not take in an entry never diverges silently.
+- **What each entry derives:**
+
+  | Entry | Derives |
+  |---|---|
+  | `turn` | Counts the turn, charges its recorded cost and one turn, adds its model to the executing actors. An unreadable turn counts one rejection. A claim of done is a safe checkpoint (D-362): recorded when the turn entry is written, so before the budget check (D-363's case). |
+  | `capability_call` | Ends any waiver, whichever actor made the call (restrictive: a verifier call ends it too). A rejection counts one; a call that proceeds resets the count (any actor). |
+  | `capability_result` | The checkpoint (D-284). Its adapter joins the executing actors: the verifier's adapters too, as a rebuilt task always had them (restrictive: more actors are barred from verifying). |
+  | `steer` | Pending. |
+  | `steer_applied` / `steer_dropped` | No longer pending; a narrowing's grants removed; any waiver ended. |
+  | `abandon` | Ends any waiver. |
+  | `park` | Parked; the last park (as resume reads it; a park it cannot read is not overridable); waiver ended; rejections reset; clock stopped. |
+  | `resume` | Running; grants added and removed; rejections reset; clock started; and the waiver, only if this resume carries one. |
+  | `state` | The state; the clock started or stopped; any waiver ended. |
+  | `sensitivity_floor`, `context`, `pin_files`, `checkpoint` | As before. |
+  | `verification` start | Closing: no steer is accepted (D-360) until the next park or state change. |
+  | `override_not_applied` | Ends the waiver. |
+  | `anchoring`, `stopped` | The session's anchoring and stop for good. |
+
+- **The waiver travels in the resume entry.** An Override's resume writes its waiver into its own `resume` entry, and the task holds it only as the replay of that entry derives it. It replaces the in-memory waiver and the `finally` that cleared it.
+- **Spend.** Every spend snapshot (`park`, `resume`, `state`) records `spent_at`, the runner's own time when it was taken. The replay sets the spend from the snapshot and starts or stops the wall clock at that recorded time, never at the time it replays, so a mid-run replay counts the running time exactly. Entries without it (journals written before this) fall back to the entry's own time.
+  - A turn the provider failed (no turn entry) is still counted: the park it causes records the spend with that turn included.
+- **Rejections** are counted by the replay. The layer's `atRejectionLimit` checks the limit and still requires the `rejection_limit` park to be journalled (D-194).
+- **Admission.** The task the runner holds after admission is the one its admission entry records, as a rebuilt task always was. Its criterion's fields are in the journal's canonical order, so the verifier now calls in that order, as a rebuilt task already did. `runner.test.ts`'s exact expectation of the verification call's argument order now follows it (still an exact equality).
+- **One visible change in a park.** A resume that parks at once (grants refused, routing unavailable) records `from: "running"`: the resume entry before it has set the task running.
+- **Structural test** (`test/evidence/live-equals-replay.test.ts`): every state change in the runner's source lies inside `#reduce` or `#initialRun`. A planted change of each kind is recognised, and reads are not. The observer, `#load`, `replayState` and admission use the one replay.
+- **Differential test** (`packages/runner/test/live-replay.property.test.ts`, D-365): random plans through the real runner.
+  - The turns: calls that proceed, a scope violation, rejections, an unreadable turn, a provider failure, a costly claim of done, costly and slow calls.
+  - The steers: each intent and timing, from a clean console or one that read secret material, arriving before the start, during a turn, and while parked.
+  - Operator steps: resume, Override, clock advance. Shapes: verified or not; a provider that holds conversation state; a tight budget.
+  - A restart before a random step.
+  - **What it asserts:** after every step, and at every turn the provider is asked for, `derivedState` equals `replayState` in every field. The run restarted before step k gives the same outcome at every step, the same final state, and the same journal, entry for entry. Only the host's real time, the hashes that chain it, random surface ids and the steer ids built from them, the test journal key, and file modification times are normalised.
+  - It requires every reachable park reason, each intent landing, D-363's overrun claim of done, an abort, a verifier decision, and restarts.
+  - A planted divergence (the live task skipping claims of done) fails it on D-363's own example.
+- Reason: D-364, D-365 (operator rulings); §3.1, §2.7.1, §3.4.5, §7.2–§7.4, §8.2.
+
+## D-369 — Review round 6 of PR #79: the layer's reopen derived a stop by its own rule; now nothing reopened holds task state, and the test's restart reopens the layer (autopilot rulings, under D-364 and D-366)
+- Date: 2026-12-05
+- Status: autopilot rulings (fixed under D-364, as D-366 directs)
+- Applies to: `packages/enforcement/src/session-layer.ts` (`restore`), `packages/runner/src/runner.ts` (`#reduce`), `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`
+- **Round 6** (fresh reviewer, the P2 prompt verbatim; head 911b7f3; CI green on all three jobs): **DO NOT MERGE.**
+  - Checks 2, 3, 4 and 6 PASS. Checks 1 and 5 FAIL, on one root.
+- **The finding (verified, reproduced by the reviewer):**
+  - **The restore derived state of its own.** The own loop's rebuild opened its session with `SessionLayer.restore`. That set the session's stop for good from the layer's recovered replay (`#stoppedIn`), which counts a `state: failed` note with reason `anchor_unavailable` as a stop. `#reduce` counted only `stopped` notes.
+  - **A real restart therefore diverged.** A task failed `anchor_unavailable` by the run loop's anchoring held `stopped: "anchor_unavailable"` after a real restart (a session layer opened again from disk), and `null` in a fresh replay and in the run never restarted.
+  - **The test missed it.** Its "restart" made a new runner on the same live layer.
+  - **Impact:** fail-closed (the task had already ended `failed`), but against D-365's "equal in every field".
+  - **Also noted:** the test generated no `integrity_floor` or `sensitivity_ceiling` park; it never compared `closing` while the verifier decided; and it counted waivers and closing without asserting them.
+- **Class:** D-364's own (two pieces of code computing the same state), at a site D-364's fix did not cover. D-366 directs: fixed under ruling 1, structurally.
+- **Fixed:**
+  - **Nothing reopened holds task state.** `SessionLayer.restore` now constructs and registers an empty session and derives nothing. The own loop's one replay derives the session's spend, rejections, anchoring note and stop for good, as it already did for the running task.
+  - **One rule for a stop.** `#reduce` judges a stop for good by the layer's own per-entry rule, `sessionEnd` (D-264, D-266): a `stopped` note, or `state: failed` with `anchor_unavailable`. The layer's report and the own loop cannot judge one differently. The layer's `#stoppedIn` is gone, unused.
+  - **Structural test.** It now also reads the session layer: `restore` and `detachedSession` only construct the session (no stop, anchoring, spend, rejections, recovered replay, record or append). The rebuild and the fresh replay start from exactly these, `#reduce` uses `sessionEnd`, and `restoreStop` is called once, in `#reduce`.
+  - **Differential test.** A restart is now a real one: the runner, the session layer, the grant store and the registry are dropped, and new ones are opened on the same journal from disk; the console's surfaces live on, as a separate service's would. It adds:
+    - an anchor-destination outage step (the task fails `anchor_unavailable`), with D-369's own case as a fixed example;
+    - an instruction filled with a literal (parks `integrity_floor`);
+    - a confidential source above `shell.run`'s ceiling (parks `sensitivity_ceiling`, overridden, its waiver with its aggregate carried by the resume);
+    - a check at every call the model or the verifier plans, so the task is compared while the verifier decides closure.
+
+    It now asserts that each kind of waiver was held and compared, that `closing` was compared while the verifier decided, and that a stop for good was rebuilt and compared. Two fields are normalised as the entries' real times are: a chain head's hash in an `anchor_failed` note, and a request's hash.
+  - **Proof the test catches it.** Putting the old `restore` back, with `#reduce` counting only `stopped` notes, fails the test on the reviewer's scenario: `stopped: null` against `"anchor_unavailable"`.
+  - **`make verify` on 911b7f3 was RED** on the new test's coverage check alone: no plan had reached the budget running out on a claim of done, because a costly turn (400 tokens) did not overrun the tight budget (500) by itself. A costly turn is now 600 tokens, and D-363's case has a fixed example that reaches it every run.
+- Reason: D-364, D-365, D-366 (operator rulings); §3.4.1, §3.4.5; D-203, D-264, D-266.
+
+## D-370 — Review round 7 of PR #79: the running task's time limit ran from a second clock reading; now only from the admission time its journal records (autopilot rulings, under D-364 and D-366)
+- Date: 2026-12-05
+- Status: autopilot rulings (fixed under D-364, as D-366 directs)
+- Applies to: `packages/enforcement/src/session-layer.ts` (`admit`), `packages/runner/src/runner.ts` (`admit`, `#initialRun`, `DerivedState`), `test/evidence/live-equals-replay.test.ts`, `packages/runner/test/live-replay.property.test.ts`
+- **Round 7** (fresh reviewer, the P2 prompt verbatim; head 428f16d): **DO NOT MERGE.**
+  - Checks 2, 3, 4 and 6 PASS. Checks 1 and 5 FAIL, on one root.
+- **The finding (verified, reproduced by the reviewer; I had found it too, after round 7 began, and held the fix back so the reviewed head stayed fixed):**
+  - **Two clock readings.** `SessionLayer.admit` opened the running task's session with a second clock reading, taken after admission's checks. The admission entry records `admitted_at` from the first. A rebuild and a fresh replay time the task from the recorded one.
+  - **Effect.** On a real clock, the running task's time limit (§6.4) ended milliseconds later than its journal says. A task resumed exactly at the recorded end ran on in the runner that never stopped, and failed `ttl_expired` after a restart. This errs in the permissive direction.
+  - **Why the test missed it.** The D-365 test did not compare the admission time, and its clock never moved during admission.
+  - **Minor:** no generated step had more than one call, so a steer abandoning a step after one of its calls was made was never generated.
+- **Class:** D-364's own, at a site D-364 and D-369 did not cover (D-268 fixed the same for hook and gateway sessions). Fixed under ruling 1.
+- **Fixed:**
+  - **One clock reading.** `SessionLayer.admit` takes the admission time the mode records (`admittedAt`), and the runner passes the very reading its admission entry records.
+  - **A guard at the one start of every replay.** `#initialRun` refuses any session not timed from the journal's `admitted_at`, whoever opened it (admission, a rebuild, a fresh replay). No held task can be timed otherwise.
+  - **The compared state** (`DerivedState`) now includes the session's admission time and its limits.
+  - **Structural test:** admission reads the clock once and passes that reading both to the journal and to the session. `#initialRun` holds the guard, and the rebuild and the fresh replay open their sessions from the journal's time.
+  - **Differential test:**
+    - The runner's clock now moves on each reading during admission.
+    - A `ttl_edge` step sets the clock to exactly the recorded end of the time limit and resumes or runs the task, with fixed examples restarted before it and after it.
+    - A two-call turn whose steer arrives while the first call is planned: that call is made, the rest of the step abandoned (§7.2).
+    - It asserts that a step was abandoned after a call was made, and that a task failed `ttl_expired`.
+  - **Proof the test catches it.** Taking back `admittedAt` and the guard fails the test on its first example: an admission time 250 ms later live than in the journal.
+- **Verify records:**
+  - The local `make verify` started on 428f16d was stopped: the round-7 fix was applied to the same working tree while it ran, so its result would not have belonged to one commit.
+  - CI on 428f16d stays that head's record.
+  - `make verify` runs again on the commit that carries this fix.
+- Reason: D-364, D-365, D-366 (operator rulings); §6.4; D-268.
+
+## D-371 — STOP: review round 8 of PR #79, the last allowed (D-366), ends DO NOT MERGE (autopilot, CLAUDE.md §7 STOP)
+- Date: 2026-12-05
+- Status: STOP; awaiting the operator
+- Applies to: PR #79 (Slice 2 Increment 4), head e0f2a4d (`make verify: GREEN`: 1776 unit tests in 91 files, 160 container tests in 23 files; CI green on all three jobs, run 47480012589)
+- **Round 8** (fresh reviewer, the P2 prompt verbatim): checks 2, 3, 4 and 6 PASS; checks 1 and 5 FAIL, on one root.
+- **The finding, verified in the code.**
+  - **Where the layer-wide stop reaches.** When the session layer stops every session for good, it reaches only the sessions it holds in memory (`#sessions`). It does this on a read-back failure (D-213, `session-layer.ts` about line 958) and when the journal's own record cannot be anchored (`anchorPending`, about line 991).
+  - **Which sessions are held is not derived from the journal.** A runner that never stopped holds every task it admitted. A restarted runner holds a task only from when it first touches it (D-367).
+  - **The reproduction:**
+    1. Two tasks are admitted.
+    2. The runner is restarted.
+    3. Another task's anchoring fails on read-back.
+    4. The first task is run.
+  - **The result.** The runner that never stopped had stopped that task for good, and it fails `anchor_unavailable`. The restarted one never stopped it, and it runs a model turn. A restarted run therefore does not end as the same run without the restart (D-365), and the error lets work through.
+  - **Why the test missed it.** The D-365 test drives one task and touches it right after every restart.
+- **Found alongside, already on main (not caused by this PR).** The own loop never enforces a stop for good on resume or Override: only `#start` honours it, through `session.anchor`. Reproduced by the reviewer without any restart: a task stopped for good by another task's read-back failure was still offered an Override and, resumed, took a model turn. That is against D-203 and §3.4.1.
+- **Minor:** `#spentNow` reads the clock twice, so a few milliseconds can be counted twice. Live state and the replay agree, and the error is in the restrictive direction.
+- **Why STOP:** D-366 authorised rounds 6 to 8, and said to STOP with the finding in one plain paragraph if round 8 ends DO NOT MERGE. PR #79 stays a draft; Increment 5 is not started.
+- **Proposed fix (not built), under ruling 1:**
+  - The layer-wide stop for good is journalled into every own-loop task the journal holds, not only the sessions in memory. Alternatively, a restarted runner rebuilds and registers every own-loop task at start. Either way, which tasks a stop reaches is derived from the journal.
+  - Every path that lets a task take another turn or call (`resume`, Override, the turn loop) refuses a task whose session is stopped for good, through one check that the screen also reads.
+  - The differential test drives two tasks, restarts without touching either, and fails another task's anchoring by read-back.
+  - `#spentNow` takes one clock reading.
+
 ## D-372 — Main's stop-for-good gap is fixed first, as its own increment, "2-stop-fix" (operator ruling on D-371, 1)
 - Date: 2026-12-05
 - Status: operator ruling
@@ -5122,3 +5413,462 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Structure:** the plan filters by `planReadsEntry` before reading anything, and the queue forgets what it asked only on such an entry.
   - **Mutation:** a queue that asks again on any entry fails both tests.
 - Reason: D-322, D-389, D-398, D-403; the operator's standing instruction on repeated mechanisms.
+
+## D-405 — Main (PR #80) merged into PR #79: the stop-for-good enforcement and the resume plan inside the live-equals-replay runner (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/runner/src/runner.ts`, `packages/enforcement/src/override.ts`; `test/evidence/override-refusals.test.ts`, `packages/runner/test/override-differential.property.test.ts`; `STATE.md`, `DECISIONS.md`
+- **How:** main merged into PR #79's branch by a merge commit, not a rebase (D-372). Each conflict is resolved by one rule. Main decides what a stop for good, a time limit, a broken journal and the resume plan allow (D-372 to D-404). PR #79 decides how the task changes: only by the replay of a journal entry (D-364, D-367 to D-370).
+- **The runner:**
+  - **The turn loop** checks whether the task can run (`#requireCanRun`) first in every turn, then applies due steers, then checks again right before the provider is asked and before each call. A steer's abandonment of a step's remaining calls comes after that check.
+  - **Turns counted once.** Main charged a turn before the provider was asked; PR #79 counts it by the replay of the turn entry written once the provider answers (D-364). The replay is kept, and main's direct charge is dropped, so a turn is never counted twice. The property D-377 proves holds: the check comes before any count, and a turn never taken is never counted.
+  - **`#setState`** keeps main's gate: a task stopped for good reaches no state but failed, with the stop's reason and `instead_of`, and it answers the reason it recorded. It only writes the state note; the replay changes the state and the clock. A steer's abort now reads that answer: a task stopped for good is recorded failed and the steer is not applied.
+  - **`#park`** keeps main's gate (a task whose plan is to fail is failed, not parked) and PR #79's spend record; the replay stops the clock.
+  - **Start and resume** keep main's form: a plan, executed, with a stop found mid-step made the task's failure. A task is held through PR #79's `#held`.
+  - **The Override screen** reads main's plan first (`planHolder`), then PR #79's facts, including its pending steer.
+- **Two choices the merge made:**
+  - **A held task is the runner's own.** For a task held in this runner's memory, the plan's `running_here` is true whenever its state is running, including between its resume entry and its run loop. PR #79's rebuild fails any task whose journal shows it running (D-066), so only a task this runner does not hold can have been cut short. Without this, a re-park on resume (grant expired or revoked, routing lost) read as a run cut short.
+  - **Nothing that only reads or shows fails a task.** PR #79's `#held` rebuilt any task on first touch, and rebuilding a run cut short fails it. A screen, a read (`task`, `spent`) or an Override attempt would then have failed the task, though D-389's screen says resume will. Now `#held` does not rebuild a task whose plan (read side-effect free from its journal) is to fail. The plan says so first wherever it is shown, and only resume executes it. Every other task is rebuilt on first touch, as D-367 says. Most restrictive option: no read has a side effect.
+- **Tests restated, none weakened** (all in `test/evidence/override-refusals.test.ts`):
+  - **The turn check** now asserts it comes right before the provider is asked; that a turn is counted in exactly one place, the replay of its turn entry; and that `#reduce` counts it. It previously asserted main's charge lines.
+  - **The state set in three places** becomes the task changed in exactly one place, `#reduce`, as PR #79's live-equals-replay test also proves.
+  - **No reader uses `sessionEnd`** keeps the exception D-369 requires: exactly one use in the runner, in `#reduce`, recording the session's stop, which the plan then reads. No other reader uses it.
+  - **`.session.stopped` read once** excludes exactly D-365's `snapshotOf`, which copies the session's facts for comparison and decides nothing, and asserts that.
+  - **The state-change form list** adds the steer abort's `const aborted = this.#setState(`.
+  - The differential test keeps both PRs' fields and examples. The named-refusals test keeps main's stop for good and PR #79's removal of the restarted case (D-367).
+- **STATE.md:** main's progress log of increment "2-stop-fix" is under "Previous increment", with PR #80's merge record; PR #79's log stays under "Current increment".
+- Reason: D-364, D-367, D-372, D-377, D-380, D-389; CLAUDE.md §4, §7.
+
+## D-406 — D-373's runner half: the own loop's replay applies every journal-wide entry that reaches the task (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`; `packages/runner/test/stop-for-good.test.ts`; `test/evidence/live-equals-replay.test.ts`, `test/evidence/override-refusals.test.ts`
+- **The replay.** `#replay` reduces the task's own entries, then applies the journal-wide stop for good that reaches the task. The rule is the layer's one rule (`journalWideStop`: the first journal-wide stop made after the record was named), the same rule a service's start and `juno journal report` use.
+  - It is applied after the task's own entries, and a session's stop keeps the first it is given, so the task's own stop stands first. This is exactly the layer's precedence (`recoveredRecord`: its own stop, else the journal-wide one).
+  - The layer reads its own record now through `SessionLayer.journalWide()`, the one reading (`journalWideOf`).
+  - **Fail-closed:** a journal whose own record does not verify gives no journal-wide reading. The replay then stops every task, `journal_unverifiable` (§3.4.5).
+- **The plan.** A task this runner holds is planned from its live replay. One it does not hold is planned from a replay held by nothing: a detached session, nothing registered, written or failed (D-389: the plan has no side effect). It no longer comes from a reading of its raw entries (`resumeFactsOf`), which could not see a journal-wide entry. A record that holds no task admitted in JUNO's own loop is planned as such, not as a broken journal.
+- **Tests:**
+  - **Behaviour** (`stop-for-good.test.ts`). With the service down, the journal-wide stop is written and nothing after it, as a crash would leave it; after a restart:
+    - the task's screen says the stop first, with the only true remedy;
+    - an Override is refused;
+    - a fresh replay holds the stop;
+    - resume fails the task `anchor_unavailable` and asks the model nothing;
+    - a task named after the stop is not reached by it, and runs.
+    - With the journal-wide step removed from the replay, the screen offers an Override, and the test fails.
+  - **Structure, as D-373 asks** (`live-equals-replay.test.ts`, restated to the operator's ruling):
+    - the replay is the task's own entries plus the journal-wide entries that reach it;
+    - its one journal-wide step is a single line at the end of `#replay`, applying the stop by the layer's rule;
+    - no other runner code reads a journal-wide fact.
+    - `restoreStop` is called in exactly two places: the replay of an entry's stop, and that journal-wide step.
+  - **Main's plan test** now counts two `planResume` calls, both in `#plan`. It asserts the detached replay registers, writes and fails nothing.
+- Reason: D-373 (operator ruling), D-364, D-369, D-389; §3.4.5.
+
+## D-407 — D-374's extension of D-365's differential test, the one clock reading, and two defects it found (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/runner/test/live-replay.property.test.ts`; `packages/runner/src/runner.ts`, `packages/enforcement/src/session-layer.ts`; `test/evidence/override-refusals.test.ts`
+- **The extension (D-374):**
+  - **Several tasks.** The journal holds two tasks; each operator step names the one it acts on.
+  - **Restarts touching none, some or all.** A restart touches none, the first, the second, or both. Only those are rebuilt; the others stay unheld until a step reaches them.
+  - **A journal-wide entry at any point**, of two kinds:
+    - the layer's own stop of every session, as a task runs when an anchor cannot be read back (D-213, D-373);
+    - that stop cut short by a crash: written journal-wide and nothing after it, with the service down, then started again.
+  - **The checks.** After every step, every task the runner holds equals a fresh replay of its journal, both snapshots taken at one clock reading. A run restarted at step k still ends exactly as the same run without one, for every task.
+  - **Not vacuous:**
+    - the second task reaches several states;
+    - all four kinds of restart occur, and a task is unheld at a comparison after a restart that did not touch it;
+    - both kinds of journal-wide stop occur;
+    - a task is stopped by a journal-wide entry alone, its own record holding no stop.
+  - Fixed examples cover each case.
+- **One clock reading for a spend snapshot (D-374; round 8's minor finding).**
+  - `#spentNow` takes one reading for the spend and for the `spent_at` it records with it, through the session's new `spentAt(at)`.
+  - The test's snapshots of a live task and its replay take one reading too (`derivedState(id, at)`, `replayState(id, at)`).
+  - **New test:** on a clock that moves at every reading, a task's park records exactly the wall clock between the two times its journal records. With two readings, as before, it records 3,750 ms for 3,500 ms, and the test fails.
+- **Two defects the extension found, each fixed:**
+  1. **D-405's choice was too wide.** Not rebuilding any task whose plan is to fail meant a restarted runner did not hold a task past its time limit (or stopped for good) that a runner that never stopped holds, so the two runs ended differently, against D-367 and D-374.
+     - **Narrowed:** only a task whose run was cut short is not rebuilt by a read, a screen or an Override, since rebuilding it fails it, and only resume executes that plan (D-389).
+     - Every other task is rebuilt with nothing written.
+  2. **A steer's refusal was dropped by the write gate.** It was written through the gated `#append`, so a steer refused for a task that can never run again was silently not journalled in a runner holding the task, though a restarted runner journalled it.
+     - Now it is written as the record of a refusal (`#appendRefusal`, D-380), whatever the task's state, as an Override's refusal is.
+     - The structural test counts exactly these two refusal writes.
+- Reason: D-374 (operator ruling), D-365, D-367, D-373, D-380, D-389.
+
+## D-408 — A steer for a task that can never run again is refused and journalled; the journal's own record breaking fails a task in its own record (review round 9 of PR #79, autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/runner/src/runner.ts`; `packages/runner/test/steer.test.ts`, `stop-for-good.test.ts`, `live-replay.property.test.ts`; `test/evidence/live-equals-replay.test.ts`, `override-refusals.test.ts`
+- **Round 9 (b342a3f): DO NOT MERGE, one finding.** A steer sent from the principal's console to a parked task that can never run again (stopped for good, or past its time limit) was recorded nowhere. `steer()` did not ask the plan, so its entry met the write gate and the error left without a refusal. This broke §7.4 rule 4 (every steer enters the target's trajectory) and D-357 (a refused steer is a `steer_refused` note).
+  - It is D-407's class (a steer's record lost to the write gate) by a new route. Under the operator's standing instruction, it is closed structurally, with a test, and is not a STOP.
+- **The class, closed:**
+  - **Plan first.** `steer()` asks the one plan before anything of the task is read. A task whose plan is to fail or that has ended is refused with the plan's own words, and the refusal is journalled in its record (`#appendRefusal`, D-380).
+  - **Gate as backstop.** A stop arriving after that question is met by the write gate on the steer's entry. The steer is then refused, journalled, with the plan's words. No steer is ever lost to the gate.
+  - **Tests:**
+    - Behaviour: a steer to a parked task, overridable on its own, that is stopped for good, and one that is past its time limit. Each is refused with the plan's words and journalled; nothing of it enters the task.
+    - Structure: the plan check and the gate's catch are both in `steer()`.
+    - Differential: every steer step leaves exactly one record in its task's journal, its entry or its refusal.
+- **Round 9's notes, resolved:**
+  - **(a) Records outside a task's own.** Besides a task's own record (and the journal's own, read only in the replay's journal-wide step, D-406), the runner reads exactly two records: its own record, for the tasks whose journal is recorded broken (D-056), and the registry's quarantines (D-064). Each is read once, at the runner's start, for every task alike, so a restarted runner and one that never stopped read them the same. Neither is a fact a replay derives: a task recorded broken has no record that replays (§3.4.5). The structural test now names those two reads, where they are made, and that the runner makes no other.
+  - **(b) Misleading failure on resume.** When the journal's own record stops verifying while the service runs, the replay stops every task it holds not, with its own reason, `journal_record_unverifiable` (it was `journal_unverifiable`). That reason is not resume's special case for a task whose own record is broken. Resume therefore fails the task in its own record, which still verifies, and it is recorded failed, not reported failed and left parked. Tested; with the old reason the test fails.
+  - **(c)** The reviewer's observation that journal-wide entries arrive at step boundaries needs no change: every journal-wide entry the layer makes is made at an anchoring, which happens only at a step boundary of some task.
+- Reason: §7.4 rule 4; D-357, D-380, D-389, D-406, D-407; the operator's standing instruction on repeated mechanisms.
+
+## D-409 — The journal's own record breaking is judged by the plan for every task alike; a refusal the task's record cannot take is recorded in the runner's own (review round 10 of PR #79, autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`; `packages/runner/test/stop-for-good.test.ts`, `steer.test.ts`, `live-replay.property.test.ts`; `test/evidence/live-equals-replay.test.ts`, `override-refusals.test.ts`
+- **Round 10 (5b267ac): DO NOT MERGE, two findings.** Both are new routes within classes already seen. Under the operator's standing instruction each is closed structurally, with a test, and is not a STOP. Round 11 is the last authorised (D-375).
+- **F1: a held task ignored the journal's own record breaking, while a restarted runner stopped it.**
+  - D-406 and D-408(b) made "the journal's own record does not verify" a stop inside `#replay`. Only a rebuild or a fresh replay runs `#replay`, so a task the runner held never got it.
+  - Its live state then differed from its replay, and resuming it ran the model (fail-open), where a restarted runner failed it.
+  - **The class, closed:** a broken journal record is no journal entry a replay applies. It is the integrity of the journal itself.
+    - The layer answers it (`SessionLayer.journalVerifies()`). It re-verifies its own record only when the record's file changed, so the write gate may ask at every write.
+    - The one plan reads it for every task, held or not: a journal whose own record does not verify stops every task alike, `journal_record_unverifiable`. The task's own record still verifies, so resume fails it there.
+    - The replay's journal-wide step reads only journal-wide entries; a record it cannot read has none. A live task and its replay can no longer differ by it.
+  - **Tests:**
+    - **Behaviour:** a held, parked task after the journal's own record breaks. Its live state equals its replay; its screen says it never runs again; resume fails it in its own record and asks the model nothing. With the plan's check removed, this test fails.
+    - **Differential:** generated runs may end by breaking the journal's own record after any restart, then run or resume every task, held or not. The restarted run must still end as the unrestarted one, and every held task must still equal its replay. Fixed examples cover a restart touching none and one touching all.
+    - **Structure:** the layer's `journalVerifies` is read once, in `#plan`.
+- **F2: a steer for a task whose own record is broken was refused but recorded nowhere** (§7.4 rule 4, D-357). The refusal's own check (reading the record) threw, and the throw was swallowed. An Override's refusal (D-341, on main) had the same shape.
+  - **The class, closed:** one writer records every refusal of an Override or a steer (`#journalRefusal`).
+    - It writes into the task's own record when the journal holds it and it can take the note, whatever the task's state (D-380).
+    - Otherwise it writes into the runner's own record, naming the task: no such task, or a record that cannot be read or written.
+    - A refusal is never left unrecorded while the journal can record anything.
+  - **Tests:**
+    - **Behaviour:** a steer and an Override, each sent to a task whose record is broken. Each is refused and recorded in the runner's own record, naming the task. Without the fallback, both tests fail.
+    - **Structure:** both refusals go through the one writer, and it is the only place a refusal is written into a task's record.
+- Reason: §3.4.5, §7.4 rule 4; D-341, D-357, D-364, D-373, D-380, D-406, D-408; the operator's standing instruction on repeated mechanisms.
+
+## D-410 — A journal-wide fact is never held in a task's state: a task's stop for good is read whenever it is judged (make verify on 9e10074, autopilot ruling)
+- Date: 2026-12-07
+- Status: autopilot ruling (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/session-layer.ts`, `packages/runner/src/runner.ts`; `packages/runner/test/live-replay.property.test.ts`; `test/evidence/live-equals-replay.test.ts`, `override-refusals.test.ts`
+- **What make verify found on 9e10074 (before round 11 was run).** The extended differential test (D-374, D-409) found a task whose live state differed from its replay:
+  - a journal-wide stop was cut short by a crash;
+  - a restart rebuilt both tasks, and its replay then applied the journal-wide stop to them;
+  - the journal's own record then broke, and a fresh replay could no longer read the journal-wide stop.
+  - So the held task kept the stop and its replay lost it.
+  - This is D-409's class: a journal-wide fact held in a task's state at one moment and read at another.
+- **The class, closed at its source:** a journal-wide fact is never held in a task's state.
+  - A task's stop for good is read in one place, `#stopOf`: its own, as the replay of its own entries derives it; else what the journal says now.
+  - "What the journal says now" is the first journal-wide stop made after the task was named, by the layer's one rule (`journalWideStop`). If the journal's own record does not verify, every task is stopped, `journal_record_unverifiable` (§3.4.5, fail-closed).
+  - The plan, the live task's snapshot and its replay's snapshot read the stop only through `#stopOf`, so a held task and its replay can never differ by a journal-wide fact, whenever it arrives or the journal's own record breaks.
+  - The replay is again the replay of a task's own entries alone, changing the task only in `#initialRun` and `#reduce` (D-364). D-406's journal-wide step in `#replay` is removed.
+  - The layer reads and verifies its own record only when its file changed since it last did (`journalWide`), so the write gate may ask at every write. D-409's separate `journalVerifies` is folded into it.
+- **D-373 is met as the operator ruled it:** a task's state is the replay of its own entries plus every journal-wide entry that applies to it. The structural test now asserts:
+  - `#stopOf` is the one place a journal-wide fact is read;
+  - the plan and both snapshots read the stop only through it;
+  - no other runner code reads a journal-wide fact;
+  - `restoreStop` is called once, in `#reduce`.
+- **Tests:**
+  - The counterexample is a fixed example of the differential test.
+  - D-406's behaviour test (a cut-short journal-wide stop reaching a parked task after a restart) and D-409's (a held task after the journal's own record breaks) still pass.
+  - With `#stopOf` reading no journal-wide fact, three behaviour tests fail.
+- Reason: D-364, D-373, D-374, D-406, D-409; §3.4.5.
+
+## D-411 — STOP: review round 11 of PR #79, the last authorised (D-375), ends DO NOT MERGE
+- Date: 2026-12-07
+- Status: STOP (operator decision needed)
+- Applies to: PR #79, head a250cccccc26e0a6a739d17448adffb30ab2624d.
+  - make verify: GREEN (1835 unit, 160 container).
+  - CI green on all three jobs: verify 146720051589, verify-rootless 146720051661, verify-rootless-operator 146720051168.
+- **Round 11's finding (one FAIL, a new mechanism in an already-seen class, introduced by D-410).** The session layer's "already stopped?" check, when it stops every session (`#stopEverySession` → `#stopSession`, `packages/enforcement/src/session-layer.ts`), judges two ways:
+  - **A session held in memory** is judged by its own stop. Since D-410, a task rebuilt after a crash-cut journal-wide stop no longer carries that stop in its session, so the layer writes it a second `stopped` note.
+  - **A session not in memory** is judged by its start-up replay (`recoveredRecord`), which includes the journal-wide stop, so the layer writes nothing.
+  - **Result:** a restart that touches no task changes the task's journal. If the journal's own record then breaks, the task's failure reason changes too: `anchor_unavailable` without the restart, `journal_record_unverifiable` with it. This breaks D-365's and D-374's "a restart changes nothing".
+  - **Not unsafe:** it fails closed either way; the task fails in both runs.
+  - **Missed by the differential test:** it admits both tasks before any step, so it never names a task after a journal-wide stop, then has the layer stop every session while that rebuilt task is held.
+- **Confirmed by the builder** in the code: `#stopSession` calls `session.stop(reason)` for a held session, and checks `recovered.replay.stop` (which includes the journal-wide stop) for one not held.
+- **The fix, ready to build if authorised:** the layer's per-session "already stopped?" check uses the same rule as the runner's `#stopOf`: a session's own stop, else the first journal-wide stop made after it was named, read now, for a session held or not. The differential test gains a task admitted after a journal-wide stop and a layer-wide stop while a rebuilt task is held.
+- D-375: "If round 11 ends DO NOT MERGE, STOP with the finding in one plain paragraph." Rounds 9 to 11 are used; no further round is authorised.
+
+## D-412 — The session layer decides "already stopped" by the runner's one rule; the differential test covers every order (operator ruling on D-411, 1)
+- Date: 2026-12-07
+- Status: operator ruling
+- **Ruling (verbatim):** "Build the proposed fix: the session layer decides \"already stopped\" by the runner's one rule (the task's own stop, else the first journal-wide stop since it was named), for every task, held or not. Extend the differential test: a task admitted after a journal-wide stop; a stop of every task while a rebuilt task is held; and the generator produces every order of admission, journal-wide stop, crash and restart."
+
+## D-413 — Standing design rule: every fact is decided by exactly one function (operator ruling on D-411, 2)
+- Date: 2026-12-07
+- Status: operator ruling (standing design rule for JUNO; added to CLAUDE.md §2 under rule 1)
+- **Ruling (verbatim):** "Standing design rule for JUNO (record it, and add one line to CLAUDE.md §2 under rule 1): every fact (whether a task can run, whether it is stopped, what a park offers, what a screen says, what a restart rebuilds) is decided by exactly one function. A second computation of the same fact is a defect even if it agrees today, and a review finding of two computations disagreeing is fixed by removing one of them. Add a structural test wherever a fact is decided, as D-342 and D-364 did."
+
+## D-414 — Review rounds for the rest of Slice 2 (operator ruling on D-411, 3)
+- Date: 2026-12-07
+- Status: operator ruling
+- **Ruling (verbatim):** "Review rounds for the rest of Slice 2: PR #79 gets rounds 12 to 20. Every later increment (5 to 9) gets up to 10 rounds each, without asking. Within those rounds, a finding where nothing unsafe runs is fixed under rule 2 and review continues. STOP early only if a round finds something unsafe actually running (an action allowed that should be denied, a value reaching an instruction field, a grant widened, a secret leaving), or under CLAUDE.md §7's other STOP rules. If an increment's rounds run out, STOP with the finding in one plain paragraph."
+
+## D-415 — On each MERGE, continue to the next increment (operator ruling on D-411, 4)
+- Date: 2026-12-07
+- Status: operator ruling
+- **Ruling (verbatim):** "On each MERGE: read CI on the head yourself (all three jobs green), merge through the gate, record it in STATE.md, and continue with the next increment, until Slice 2 is complete, a STOP fires, or a usage limit hits."
+
+## D-416 — How D-412 and D-413 are built for "stopped", and a start-up defect the new test found (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot rulings (restrictive where a choice was open)
+- Applies to: `packages/enforcement/src/session-layer.ts`, `journal-read.ts`; `packages/runner/src/runner.ts`; `packages/runner/test/live-replay.property.test.ts`, `stop-for-good.test.ts`; `test/evidence/one-fact-stopped.test.ts` (new), `live-equals-replay.test.ts`, `override-refusals.test.ts`
+- **One function for "stopped for good" (D-412, D-413).**
+  - **The rule.** `stopOf(own, wide, id)` (`session-layer.ts`) is the only place a session's own stop and the journal-wide stops are combined: its own stop, else the first journal-wide stop made after it was named, and every session when the journal's own record does not verify. The layer's `stopFor(id, own)` applies it to the journal as it stands now.
+  - **Every reader asks it:**
+    - a service's start and `juno journal report` (`recoveredRecord`);
+    - the layer's stop of every session;
+    - the own loop (`#stopOf`, from the stop the replay of the task's own entries derived);
+    - the console's plan (`planOfRecord`, so the console's screens and the decision queue);
+    - the console's task list.
+  - Before this, the console's plan and task list computed a stop from a record's own entries alone, a second computation that ignored journal-wide stops. It is removed.
+- **The layer's stop of every session (round 11's finding).** It now decides which sessions are already stopped by `stopFor`, for every session alike, held in memory or not, before it journals the journal-wide stop. Only those not yet stopped get a `stopped` note. A held, rebuilt session and one not held are judged the same, so a restart touching no task changes no task's journal.
+- **The differential test (D-412):**
+  - **Admission at any point.** The second task may be admitted only by an `admit` step, at any point, including after a journal-wide stop.
+  - **A stop of every session at any point.** The `journal_stop` step makes the layer stop every session at that very point, whatever the tasks' state: when no task's run anchors anything, the layer's own anchoring meets the read-back failure.
+  - **Every order.** A new test runs every order of the four events (admission, a stop of every session, a journal-wide stop cut short by a crash, a restart): 24 orders, each with a restart touching none, the first, the second or both tasks. Each run is compared with the same run without the restart: every step's outcome, every task's state, and the journal.
+  - With the layer's old two-way check put back, it fails ("admit → cut → restart → stop, restart touching second").
+- **A pre-existing defect it found, fixed.** A runner could not start again after the anchoring layer noted a failed anchoring of the runner's own record. Its start-up read of that record took the layer's `anchor_failed` note for one of its own entries and refused it ("not readable"). The start now reads past exactly that note (actor `juno.anchoring`, type `anchor_failed`) and still refuses any other entry it cannot read. Tested: the start succeeds after such a note, and without the fix the test fails with the old error.
+- **The comparison of a restarted and an unrestarted run** excludes the anchoring layer's notes of a failed anchoring, in every record. A start anchors every record not yet anchored, by design (§3.4.1, D-201), so a restart moves when a record is anchored, and so whether a later failure finds it unanchored, and nothing else.
+  - Every other entry, the layer's own `stopped` notes included, is still compared, in order (by place, since those notes shift the seq).
+  - Every step's outcome and every task's state are compared as before.
+- **The structural test for this fact** (`test/evidence/one-fact-stopped.test.ts`) reads every package's sources and asserts:
+  - the combination is made in `stopOf` alone;
+  - `journalWideStop` is called only there;
+  - `stopOf` is called only by `recoveredRecord` and `stopFor`;
+  - `stopFor` is asked only by the layer's stop of every session, the runner and the console;
+  - no reader decides a stop from a record's own entries alone.
+- Reason: D-412, D-413 (operator rulings); D-201, D-203, D-365, D-373, D-374, D-409; §3.4.1.
+
+## D-417 — STOP: review round 12 of PR #79 finds an action allowed that should be denied (D-414)
+- Date: 2026-12-07
+- Status: STOP (operator decision needed)
+- Applies to: PR #79, head a0f593cf48949a03a791b2697802ac8342a91ea7 (make verify GREEN: 1838 unit, 160 container).
+- **CI on this head:** the `verify` workflow run 47900985484 ended `startup_failure` with no job started (GitHub did not start the workflow); no test ran. The run on the previous head 410b36a (47866341720) failed in the live-replay property test on round 11's defect, which a0f593c fixes. There is no green CI on a0f593c.
+- **Round 12's F1 (DO NOT MERGE; an early STOP under D-414: "an action allowed that should be denied").**
+  - **The rule:** D-409, D-410 and D-416 made JUNO's one rule (`stopOf`) say that when the journal's own record does not verify, every session is stopped for good (`journal_record_unverifiable`). The console's screens say so, with "every later call of this session is denied".
+  - **The gap:** a hook or gateway session's calls are let through by the session's own in-memory stop (`GovernedSession.anchor`, via `beginCall`, from `packages/mediated/src/session.ts` and `gateway.ts`), a second computation of "stopped" that never sees that rule.
+  - **Reproduced by the reviewer:** a hook session, one call allowed, then a forged line appended to the journal's own record. `stopFor` answered `journal_record_unverifiable` and the console's plan answered ended, yet the next PreToolUse was allowed and its call journalled.
+  - **Bounds:** the call stays within the session's grants; no grant is widened, no secret leaves, nothing reaches an instruction field. Mediated sessions also ignored a broken own record on main, but this PR declared the stop for every session and showed it on the console without enforcing it at the mediated boundary.
+- **Round 12's F2 (not a STOP: nothing unsafe; a repeat on a sibling record).** The registry's record has the start-up defect D-416 fixed for the runner's: a failed anchoring noted on `juno.registry` makes the next start refuse ("the quarantine record … is not readable"). It fails closed: availability only.
+- **Minor:** the layer's `#ownStop` passes a stop already combined at start as the record's "own" stop (same result; D-413 hygiene).
+- **The fix, ready to build if authorised (D-413):** the mediated boundary decides whether a call may start by the one rule. `beginCall` and the session's anchoring check ask `stopFor(id, own)` instead of the in-memory field. The structural test is widened to every read of a session's stop. The registry record's start reads past the anchoring layer's note, as the runner's does. `#ownStop` passes the record's own stop only.
+- D-414: "STOP early only if a round finds something unsafe actually running (an action allowed that should be denied, …)".
+
+## D-418 — The hook and gateway gate decides whether a call may start by the one rule (operator ruling on D-417, 1)
+- Date: 2026-12-07
+- Status: operator ruling, recorded verbatim
+- "Authorised: the hook and gateway gate decides whether a call may start by the one rule stopFor, never by a session's in-memory stop. Widen the structural test to fail on any read of a session's stop outside stopFor, in every mode. Add the reviewer's reproduction as a test, in hook and gateway mode: a damaged journal record while the service runs, then the next call is denied and journalled, and the console and the gate say the same."
+
+## D-419 — The registry record's restart defect and the doubly combined stop are fixed in this PR (operator ruling on D-417, 2)
+- Date: 2026-12-07
+- Status: operator ruling, recorded verbatim
+- "Also fix, in this PR: the registry record's restart defect (same fix as D-416), and the doubly combined stop value (under D-413: remove the second combination, so the helper takes the raw value and stopFor combines once)."
+
+## D-420 — Versions up to main before this merge do not deny these calls; the operator's machine must be upgraded (operator ruling on D-417, 3)
+- Date: 2026-12-07
+- Status: operator ruling, recorded verbatim
+- "Record in STATE.md and the evidence document: versions up to and including main before this merge (the operator's machine runs 68c7fa8) do not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. The operator's machine must be upgraded before it is used again."
+
+## D-421 — Continue under D-414 (operator ruling on D-417, 4)
+- Date: 2026-12-07
+- Status: operator ruling, recorded verbatim
+- "Continue under D-414: rounds 13 to 20 on PR #79, then Increments 5 to 9 with up to 10 rounds each, merging each through the gate (CI on the head read by you; if a workflow fails to start, re-run it; never merge on an unread or absent result), until Slice 2 is complete, a STOP fires, or a usage limit hits."
+
+## D-422 — How D-418 and D-419 are built (autopilot rulings)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-413, D-418, D-419)
+- **The gate (D-418).** A session's `stopped` (`GovernedSession.stopped`) is now THE rule: `stopFor(id, own)`. The session's own stop (`#stopped`) is read nowhere else. `anchor()` refuses a session `stopped` says is stopped, so `beginCall`, the one start of every hook and gateway call, refuses it too. Its refusal is now `{ reason: "stopped", stop }` (it was `anchor_unavailable`), with the rule's reason.
+- **The denial, journalled and worded once.** The hook and the gateway journal a `state: failed` note with that reason in the session's record. They answer with one text, `stoppedCallText(reason)`, beside the plan's words (`packages/enforcement/src/plan.ts`); for `anchor_unavailable` the text is unchanged. The same happens when an admission's first anchor is refused. Every later call is denied by the session's failed state.
+- **Combined once (D-419).**
+  - A start's replay (`recoveredRecord`) now holds the record's own stop only; it no longer combines it with the journal-wide stops. `juno journal report` never showed that value.
+  - `stopOf` is called only by `stopFor`, and nothing already decided by the rule is passed to it again: the runner's `#stopOf` returns `run.session.stopped`, and the layer's `#stopNow` asks a held session's `stopped`, else `stopFor` with the record's own stop.
+  - A restored session gets its record's own stop (`restoreStop`), and the rule combines it when asked.
+- **One fold of a record's own stop (D-413).** "The first stop for good a record's own entries hold" was folded in three places: `replaySession`, `resumeFactsOf` and the runner's replay of each entry. All three now use one function, `ownStopStep` (`replay.ts`). The runner folds each entry through `GovernedSession.noteEntry`.
+- **The registry record's start (D-419).** It reads past the anchoring layer's note of a failed anchoring of it, as the runner's start does (D-416). Whether an entry is that note is decided by one function, `anchorFailedNote`, which the journal's own record, the runner's record and the registry's record all ask.
+- **Tests.**
+  - `test/evidence/one-fact-stopped.test.ts` is restated and widened (D-418). It fails on any read of a session's own stop outside `stopFor` or THE fold, in any package. It also fails on a replay's stop read anywhere but as `stopFor`'s argument (or to restore a rebuilt session's own stop), on a stop combined twice, and on a gate in hook, gateway or own-loop mode that does not ask the rule.
+  - The reviewer's reproduction runs in hook and gateway mode. The next call is denied and journalled; the gate, `stopFor` and the console's plan agree.
+  - A registry-record restart test was added.
+  - `packages/enforcement/test/journal-wide-stop.test.ts`'s check of `recoveredRecord` is restated as the same property through `stopOf`, with two more cases. The record's own stop comes first, and an unverifiable own record stops every record.
+  - `test/evidence/live-equals-replay.test.ts` and `test/evidence/override-refusals.test.ts` pinned the runner's former fold and double combination as text. They are restated to the same properties, the runner's replay folding a stop by the layer's one fold and `#stopOf` asking the one rule; they are not weakened.
+  - **Mutation checks.** The gate's old reading (the getter returning the session's own stop) fails both reproductions. Removing the registry start's read-past fails the registry test.
+- Reason: D-413, D-418, D-419 (operator rulings); D-203, D-373, D-412, D-416; §3.4.1, §3.4.5.
+
+## D-423 — A session already stopped is never stopped again (review round 13 of PR #79; autopilot ruling under D-414)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-413, D-414: nothing unsafe runs, so it is fixed and review continues)
+- **Round 13's finding (one FAIL, introduced by D-422):**
+  - **The cause:** D-422 removed `GovernedSession.stop()`'s own guard, on the rule that every caller asks THE rule first. But the layer's stop of each session whose own record could not be anchored (`anchorPending`) did not ask it.
+  - **The effect:** while anchoring keeps failing for one session's record alone, a session held in memory gets a new `stopped` note at each try. A session held only in the journal (after a restart) already did, on main and before D-422: that branch never had a guard.
+  - **Not unsafe:** the session is already stopped and every call is denied; the reason is always `anchor_unavailable`, so its stop and its replay are unchanged. Only the journal gains repeated notes.
+- **Fixed, the class closed:** a session's stop is journalled only after THE rule (`#stopNow`) found it not stopped, at every write of one.
+  - `anchorPending` now stops only the failed records the rule says are not stopped, as `#stopEverySession` does. This covers both ways a session is held.
+  - A structural test (`test/evidence/one-fact-stopped.test.ts`) pins this. The layer's two stops of sessions each filter by the rule. A session in memory is stopped by `#stopSession`, or by its own failed anchor after asking `stopped`. No other code writes a `stopped` note.
+- **Tested:** the reviewer's reproduction, in held and restarted form (`packages/enforcement/test/journal-wide-stop.test.ts`, "D-423"). Anchoring fails three times for one record, and the record holds one stop while the other session holds none. Removing the filter fails it, with three stops.
+- Reason: D-373, D-412, D-413, D-414, D-422; §3.4.1.
+
+## D-424 — Which records a stop for good reaches is decided by one function (review round 14 of PR #79; autopilot ruling under D-414)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-413, D-414: nothing unsafe runs, so it is fixed and review continues)
+- **Round 14's finding (one FAIL, a new mechanism in an already-seen class):**
+  - **Where:** the layer's stop of each record whose own anchoring failed (`anchorPending`), added by D-373 in this PR. It stopped every failed record the start had read back, and never asked whether the record is a session.
+  - **The second computation:** the stop of every session (`#stopEverySession`) did ask (`admitted`). So which records a stop reaches was decided two ways (D-413).
+  - **The effect:** when anchoring failed for JUNO's own runner or registry record alone, read back at a start, a session `stopped` note was written into it. The runner's start refuses that note, so the runner could not start on that journal again.
+  - **The class:** a layer note in JUNO's own record breaks its start, as in D-416 and D-419. Earlier tests failed every record, so only the stop of every session ran.
+  - **Not unsafe:** it fails closed. Nothing is allowed, no grant is widened, nothing reaches an instruction field, no secret leaves. Availability only.
+- **Fixed, the class closed:** one function, `#stoppable(id)`, decides which records a stop reaches: a session the journal admitted that THE rule says is not stopped yet. Both stops of sessions ask it, and nothing else filters them.
+  - The structural test pins this: `#stoppable` is asked twice, and `#stopNow` only inside it.
+  - The existing pin (D-423) is that a `stopped` note is written only by the layer's two stops of sessions.
+- **Tested** (`packages/runner/test/stop-for-good.test.ts`, one case each for `juno.runner` and `juno.registry`):
+  - after a restart, anchoring fails for that record alone;
+  - the record gains `anchor_failed` and no stop;
+  - the runner starts again;
+  - putting the old filter back fails both.
+- **Also from round 14:**
+  - A stray build file (`tsconfig.tsbuildinfo`, inert) committed in 11b0490 is removed, and `*.tsbuildinfo` is ignored.
+  - **Observation recorded, not changed:** the gate reads the journal's own record through D-409's cache, keyed by the file's size and modification time. An edit that keeps both unchanged is not seen until the record next changes. The journal is outside every workload mount and owned by the service account, whose holder is trusted (D-065, Slice 1.5 evidence item 25). Each start verifies every record (§3.4.2), and the anchors held off the host catch a changed history (§3.4.1).
+- Reason: D-373, D-412, D-413, D-414, D-416, D-419, D-423; §3.4.1.
+
+## D-425 — A journal's own record that does not verify never stops the service (review round 15 of PR #79; autopilot ruling under D-414)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-414: nothing unsafe runs, so it is fixed and review continues)
+- **Round 15's finding (one FAIL, a new mechanism introduced in this PR by D-373):**
+  - **The cause:** when the journal's own record no longer verifies, anchoring fails for it. The stop of every session then wrote the journal-wide `journal_stopped` note into that same record. The journal writer refuses to append to a chain that does not verify, so it threw. The anchoring interval's fail-closed handler called the same stop again, which threw again, as an unhandled rejection.
+  - **The effect:** the hook, gateway or runner service ended at the next interval. A call after that was blocked (the hook client fails closed), but not journalled, against D-418's "denied and journalled". `close()` threw as well.
+- **Not unsafe:** nothing is allowed; the service ends and the next start refuses the damaged journal. Availability and journalling only.
+- **Fixed:** the journal-wide note is never written into a journal's own record that does not verify (`#ownReading()` null). THE rule already stops every session by it (`journal_record_unverifiable`), so the sessions to stop are none and nothing is written. The interval and `close()` run on and report the damaged record as not anchored.
+- **What still ends a service, recorded (restrictive, D8):** if the stop cannot be journalled while the journal's own record verifies (a write that fails, say a full disk), the interval's rejection ends the service. No session then goes on with its stop unjournalled. This is unchanged from main for a session's own stop.
+- **Tested:**
+  - `packages/enforcement/test/journal-wide-stop.test.ts` ("D-425") damages the record, then runs the interval every 20 ms for 200 ms and closes. There is no unhandled rejection, the damaged record is left byte for byte as it was, THE rule stops the session, and the session's record still takes the denial. Putting the old write back fails it.
+  - The D-418 reproductions in hook and gateway mode now run the interval's anchoring pass between the damage and the call.
+  - The structural test pins the guard, and that `journal_stopped` is written in one place.
+- **Observation, not changed:** a mediated session's `state: failed` with reason `journal_record_unverifiable` is an end, not a stop under `sessionEnd`, which counts only `anchor_unavailable`. It is denied either way: by its failed state, and by THE rule while the own record does not verify.
+- Reason: D-203, D-373, D-414, D-418; §3.4.1, §3.4.5.
+
+## D-426 — No stop is ever written into a record that does not verify: D-425's class closed (review round 16 of PR #79; autopilot ruling)
+- Date: 2026-12-07
+- Status: autopilot ruling (D-413, D-414; the operator's standing instruction that a repeated mechanism is fixed by closing its class structurally, with a test, and is not a STOP)
+- **Round 16's finding (one FAIL; D-425's mechanism on a sibling record):**
+  - **The cause:** after a restart, a session held only in the journal had its own record damaged while the service ran. At the next anchoring pass, the layer's one decision of which records a stop reaches (`#stoppable`) said yes, and a `stopped` note was written into that damaged record. The journal writer refused it, and the interval's handler failed again in the same way.
+  - **The effect:** an unhandled rejection ended the service, as in round 15, so calls of the healthy sessions after that were blocked but not journalled.
+  - **The held case:** the same happens for a session held in memory, except that the handler then stopped every other session.
+  - **Why this was a repeat:** D-425 guarded only the journal's own record.
+  - **A correction:** D-425's line that a failed stop write "is unchanged from main for a session's own stop" was wrong for a session held only in the journal. Main never wrote stops into records it did not hold.
+- **Not unsafe:** nothing is allowed; the service ends and the hook client fails closed. Availability and journalling only.
+- **The class closed (D-413):** whether a stop reaches a record is decided by one function, `#stoppable`. It now also requires that the record verifies now (§3.4.2). A record that does not verify can take nothing, and it never runs again anyway (§3.4.5). Every stop of a session asks that function:
+  - the stop of every session;
+  - the stop of each record whose anchoring failed;
+  - a session's own failed anchor, which now goes through the layer (`stopIfOpen`) instead of deciding for itself.
+  - `GovernedSession.stop()` is called only by the layer's `#stopSession`.
+- **Tested** (`packages/enforcement/test/journal-wide-stop.test.ts`, "D-426"): the reviewer's reproduction, with the session held in memory and held only in the journal. The damaged record is left byte for byte as it was, nothing raises through the interval or close, no other session is stopped, and no journal-wide stop is written. Removing the verification fails both. The structural test pins the function, its three callers, and that nothing else stops a session.
+- **A call of a session whose own record is damaged** (same class, fixed here too). No call is ever allowed: its anchor fails, and the mode's denial note is refused by the record (§3.4.5). The next start refuses the journal (§3.4.2).
+  - **Hook:** judging the call fails at the record, and the hook service answers any failure as a denial (`hook-service.ts`). Nothing is written into the damaged record.
+  - **Gateway:** before, it journalled the failure (`gateway_error`) into the same record, threw again, and ended the gateway; main does the same. Now that note is written only where the record can take it. The call is answered as an error, never forwarded, and the gateway runs on.
+  - **Tested** (`packages/mediated/test/session.test.ts` and `gateway.test.ts`, "D-426"). Without the gateway change, its test fails.
+- Reason: D-203, D-373, D-413, D-414, D-424, D-425; §3.4.1, §3.4.2, §3.4.5.
+
+## D-427 — STOP: review round 17 of PR #79 finds an action allowed that should be denied (D-414)
+- Date: 2026-12-08
+- Status: STOP (operator decision needed)
+- Applies to: PR #79, head e0c04cf6f3a62624cf54cda7d1c4596ef80ff8d6 (make verify GREEN on 5b034f3, its code: 1853 unit, 160 container).
+- **Round 17's finding (DO NOT MERGE; an early STOP under D-414: "an action allowed that should be denied"):**
+  - **What D-425 and D-426 changed:** to keep the service running when a record does not verify, no stop is written into such a record, and the layer's one decision (`#stoppable`) now skips a record that does not verify.
+  - **The cause:** for a session whose own record is damaged, that also skips the session's stop in memory. For the journal's own record, THE rule's `journal_record_unverifiable` is a live reading of the record, not a lasting stop. So the stop depends on the damage still being there.
+  - **The effect:** if someone damages a session's record and then puts its exact bytes back, the session's anchoring fails while it is damaged, yet nothing records a stop. The next call is allowed and journalled. The same holds for the journal's own record (since D-425).
+  - **On main (bebaa0a):** the session is stopped for good (`anchor_unavailable`) and the call is denied, as §3.4.1 and D-198 require ("a session whose head cannot be anchored stops for good").
+  - **Reproduced by the orchestrator on e0c04cf (hook mode):**
+    1. One call is allowed.
+    2. `{"forged":true}` is appended to the session's record, and `anchorPending()` answers that record as failed; `stopped` stays null.
+    3. The original bytes are written back.
+    4. The next PreToolUse answers `{decision: "none"}`.
+- **Bounds:**
+  - It needs someone who can write the journal storage (the service account or root). That is the same precondition as round 12's F1, which was a STOP (D-417).
+  - The calls stay within the session's grants. No grant is widened, no secret leaves, and nothing reaches an instruction field.
+  - It was introduced by D-425 (journal's own record) and D-426 (a session's own record) in this PR.
+- **Also found (minor, not unsafe):** the gateway's new inner catch (D-426) swallows any failed write of its `gateway_error` note, including one to a record that still verifies, such as a full disk. D-425 says such a failure ends the service. The call is still answered as an error.
+- **The fix, ready to build if authorised (D-413):**
+  - A record found not to verify while the service runs is stopped for good, held by the layer as a lasting fact: once found, never forgotten while the service runs, and found again at the next start, which refuses the journal (§3.4.2).
+  - That fact is fed into THE rule (`stopOf`, a third input), so `stopFor` answers it whatever the record says later. This covers both the journal's own record (every session) and a session's own record (that session).
+  - Nothing is written into a record that does not verify (D-425, D-426 kept). The service runs on, denying.
+  - The gateway's failure note is swallowed only when the record does not verify; any other failure ends the service, as D-425 records.
+  - Tests: damage, then restore, for the journal's own record and for a session's record, in hook, gateway and own-loop modes. Every later call is denied, and the console says the same.
+- D-414: "STOP early only if a round finds something unsafe actually running (an action allowed that should be denied, …)".
+
+## D-428 — A record found damaged while the service runs is stopped for good, remembered across a restart (operator ruling on D-427, 1)
+- Date: 2026-12-08
+- Status: operator ruling, recorded verbatim
+- "Authorised, with one addition. A record (a session's, or the journal's own) found damaged while the service runs is stopped for good for the rest of the run, through the one rule stopFor, whatever happens to the file afterwards; nothing is written into the damaged record. Addition: the observation is also written into the runner's own record when that record is intact, so a restart keeps the session stopped; if the runner's own record is itself damaged, the service stops serving altogether (fail closed). The gateway swallows a failed note only when the record is damaged; any other failure to journal ends the service (D-425). Tests: damage then restore, for both kinds of record, in hook, gateway and own-loop modes, with and without a restart in between."
+
+## D-429 — Standing rule: a finding that needs control of juno-runner or root is a recorded residual, not an early STOP (operator ruling on D-427, 2; amends D-414)
+- Date: 2026-12-08
+- Status: operator ruling, recorded verbatim
+- "Standing rule (amends D-414's early STOP): a finding whose precondition is control of juno-runner or root is a recorded residual (D-211), not an early STOP. Exception: if the PR makes JUNO behave worse than main for that finding (a regression), it is fixed within the review rounds, without a STOP. An early STOP remains only for something unsafe that a party without those powers can cause."
+
+## D-430 — Review rounds 18 to 25 on PR #79, then Increments 5 to 9 (operator ruling on D-427, 3)
+- Date: 2026-12-08
+- Status: operator ruling, recorded verbatim
+- "Review rounds 18 to 25 on PR #79 are authorised. Then continue under D-414: Increments 5 to 9 with up to 10 rounds each, merging each through the gate (CI on the head read by you; re-run a cancelled or unstarted job; never merge on an unread result), until Slice 2 is complete, a STOP fires, or a usage limit hits."
+
+## D-431 — How D-428 is built (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-413, D-428; the more restrictive reading where D-428's words leave a choice)
+- **One check, one observation (D-413).**
+  - While the service runs, every check of whether a record verifies goes through one function, `#verify`.
+  - Every append goes through one function, `#appendTo`, where the journal writer refuses a record whose chain does not verify.
+  - A failure of either is observed once, by one function, `#observeDamage`. It alone changes what THE rule reads of damage (`JournalDamage`): the sessions stopped, whether the journal's own record was found damaged this run, and whether the service is halted.
+  - The start reads back earlier observations.
+- **THE rule (`stopOf`) takes the damage as a fourth input.** In order:
+  1. the session's own stop;
+  2. the journal's own record not verifying now, or found damaged this run (`journal_record_unverifiable`, every session for the rest of the run);
+  3. the service halted (`runner_record_unverifiable`);
+  4. the session's own record found damaged (`record_unverifiable`);
+  5. the first journal-wide stop.
+- **Nothing is written into a damaged record** (D-425 and D-426 kept). A mode's denial note that such a record refuses is skipped, and the session is denied by THE rule. Any other failure to journal goes on and ends the service (D-425).
+- **"The runner's own record" (D-428's addition): restrictive reading, recorded.**
+  - **The record:** the observation is kept in the runner's own record of this journal (`juno.runner.<folder digest>`, `observationRecordId`), in every mode, named after the journal's folder like the journal's own record (D-202).
+  - **Why not the fixed name `juno.runner`:** anchors are kept by a record's name, so that name would collide when two journals anchor to one repository. The entry-point tests found exactly that, after a manual recovery.
+  - **When it is opened:** before the first session record is named (an `observations_opened` note). An observation can then always be kept while that record is intact, even after the journal's own record can no longer name anything.
+  - **The note:** `record_damaged`, with the sessions it stops. For the journal's own record it says `journal: true`, not that record's folder-named id.
+  - **When it cannot be kept:** if this record, or the own loop's `juno.runner`, is found damaged, or the note cannot be written, the service serves nothing for the rest of the run. Every session is stopped by THE rule, `runner_record_unverifiable`, one admitted later included. A start afterwards verifies every record (§3.4.2).
+- **After a restart.**
+  - The sessions an observation stopped stay stopped (`record_unverifiable`).
+  - For the journal's own record, these are the sessions it named then. Sessions admitted after the restart are not stopped by it; while it is damaged, the start refuses the journal.
+- **Readers.** The layer's notes in JUNO's own records are read past by one function, `layerNote`: `anchor_failed`, `observations_opened` and `record_damaged`. The report places both new note types. Its count of verified records now includes the runner's own record of the journal; two report tests are restated from 3 records to 4, same property.
+- **Correction:** D-426 said a record that does not verify "never runs again anyway (§3.4.5)". That was not so while the service ran, and it is now made so by this observation.
+- **Tests.**
+  - **Damage then restore, 12 cases:** the session's (or task's) record and the journal's own record; in hook, gateway and own-loop mode; with and without a restart. Each checks that the next call is denied (or the resume fails, asking the model nothing), that the denial is journalled in the record with THE rule's reason, that the console's plan agrees, and that nothing is forwarded or run.
+  - **The halt:** the runner's own record is damaged then restored, and every session, one admitted later included, stays stopped.
+  - **Mutations:** without the read-back at a start, 6 restart cases fail; without session-record damage in the rule, 9 fail; without journal-record damage, 3 fail.
+  - **Structural pins:** one check, one append, one observer, one reader of the note, and the modes' narrowed catches.
+- Reason: D-202, D-413, D-425, D-426, D-428; §3.4.1, §3.4.2, §3.4.5.
+
+## D-432 — Round 18's two findings: the journal's own record moved away is remembered as damaged; the own loop asks the layer's one check and memory (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-413, D-414, D-429; the operator's standing instruction that a repeated mechanism is closed structurally, not a STOP)
+- **Round 18's F1 (round 17's mechanism on a path D-431 missed).**
+  - **The gap:** when the journal's own record could not be read at all (its entries file moved away), `#ownReading` answered "does not verify", and THE rule and the console said every session had ended for good. But this path skipped `#observeDamage`, so once the file was put back, calls were allowed again. D-431's sentence "every check … goes through `#verify`" was not true of it.
+  - **Precondition:** write access to the journal folder, which means juno-runner or root (D-429). It is not a regression in what is allowed: main allows those calls throughout.
+  - **Fixed, since it is this PR's own claim (D-428):** an unreadable own record is observed as damaged, exactly as one that does not verify.
+  - **Tested:** the hook matrix gains "moved away and back", in the same run and across a restart. Removing the observation fails both cases.
+- **Round 18's F2 (two computations of one fact, D-413; fixed by removing one).**
+  - **The two computations:** the own loop kept its own memory of "this task's journal was found broken" (`#unverifiable`, read by its plan and `#held`), beside the layer's one memory (D-431). A task the runner failed `journal_unverifiable`, then restored, was "never runs again" on the runner's screen and "run" on the console.
+  - **Precondition:** juno-runner or root. Main does the same.
+  - **Fixed by removing the runner's computation:**
+    - The runner's plan, `#held` and `#journalVerifies` now ask the layer's one check (`recordVerifies`, which observes) and its one memory (`foundDamaged`).
+    - The runner's `task_failed` note stays, as the runner's record of failing the task (D-056). A private set (`#failedNoted`) only writes that note once and is never read to judge a task.
+    - Old journals, whose `task_failed` notes have no observation, are taken in by the layer's one observer at a start (`observeRecordedDamage`).
+  - **Two effects:**
+    - A task found broken and then restored is now failed by THE rule with `record_unverifiable` (it was `journal_unverifiable`), the reason the console shows. `packages/runner/test/resume.test.ts`'s "repaired by hand" check is restated: the same property (it still fails, and the model is asked nothing), with the one rule's reason.
+    - A task found damaged is still held, rebuilt like any other, because a restart changes nothing (D-365). The live-replay property test found the difference when `#held` skipped it.
+  - **Tested:** the own loop, found broken by the runner, then restored, in the same run and across a restart. THE rule, the console's plan, the runner's screen and resume all agree. Putting the runner's memory back fails both cases.
+  - **Structural pins:** the runner calls `recordVerifies`, `foundDamaged` and `observeRecordedDamage` where pinned and keeps no `#unverifiable`. `#failedNoted` is read once.
+- Reason: D-056, D-365, D-413, D-428, D-429, D-431; §3.4.5.
+
+## D-433 — Round 19: a behavioural test for "noted once"; a fresh journal's own record is not damage (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (operator instruction of round 19: "if it does not [cover], add one"; D-413)
+- **Round 19 verdict: MERGE, on f3a1119** (code as of faef4a9). No FAIL. It found one test gap and one latent defect; both are fixed here, and so the head moves and is reviewed again (round 20).
+- **The operator's question (a): the runner notes a broken task failed once, however often it is met.** No behavioural test covered it; only the structural pins in `test/evidence/override-refusals.test.ts` did. The reviewer deleted the guard and all 928 runner and mediated tests still passed.
+  - **Added:** `packages/runner/test/stop-for-good.test.ts`, "notes a task failed for a broken journal once, however often it is met, in one run and across a restart". It resumes three times, then reads, shows and runs the task. It restarts and breaks the record again, then resumes three more times. One `task_failed` note, the task fails each time, and the model is asked nothing.
+  - **Mutation:** removing the guard gives four notes, and the test fails.
+  - The structural pins are kept unchanged.
+- **The operator's question (b): the runner keeps no memory of its own that judges a broken task.** Covered behaviourally by D-432's "agrees with the console …" tests (same run and across a restart) and by `resume.test.ts`'s "repaired by hand" case. A memory that disagrees fails them; one merely kept that agrees is caught by the structural pins.
+- **The latent defect, fixed (fails closed today, no path reaches it):**
+  - **The cause:** D-432 treated a journal's own record that cannot be read as damaged. On a fresh journal that record does not exist until the first record is named, so THE rule asked before any write would stop every session for the run.
+  - **Now:** a journal's own record this layer has neither read nor written is "not created yet". It says nothing, and nothing is stopped by it. One it has read or written, then cannot read, is still found damaged (D-432).
+  - **Tested:** `packages/enforcement/test/journal-wide-stop.test.ts`, "D-433". THE rule is asked before anything is written, then a session is admitted and is not stopped. Moving the record away afterwards is still found damaged and remembered. Removing the distinction fails the test. The structural pin is extended.
+- Reason: D-056, D-413, D-428, D-432; operator instruction of round 19.

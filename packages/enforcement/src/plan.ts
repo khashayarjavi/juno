@@ -1,4 +1,4 @@
-import { sessionEnd } from "./replay.js";
+import { ownStopStep, sessionEnd } from "./replay.js";
 import { NON_OVERRIDABLE_PARKS } from "./session-layer.js";
 
 /**
@@ -58,6 +58,15 @@ export const NEVER_RUNS_AGAIN_REMEDY = "none: the task fails on its next resume"
 export const SESSION_NEVER_RUNS_AGAIN_REMEDY = "none: every later call of this session is denied; start a new session";
 const FAILS = NEVER_RUNS_AGAIN_REMEDY;
 const SESSION = SESSION_NEVER_RUNS_AGAIN_REMEDY;
+
+/**
+ * D-418: what the gate of a hook or gateway session answers a call when THE rule (`stopFor`) says the session is
+ * stopped for good, with the same reason the console shows. The one text for it, in both modes.
+ */
+export function stoppedCallText(reason: string): string {
+  if (reason === "anchor_unavailable") return "JUNO could not copy this session's journal head off the host, so the session has stopped (§3.4.1)";
+  return `JUNO has stopped this session for good (${JSON.stringify(reason)}), so this call is denied: ${SESSION_NEVER_RUNS_AGAIN_REMEDY} (§3.4.1, D-418)`;
+}
 
 /** D-203, D-372: why a task stopped for good is never resumed or overridden, in the operator's words. */
 export function stoppedForGoodWhy(reason: string): string {
@@ -151,10 +160,9 @@ export function resumeFactsOf(all: readonly { readonly entry: { readonly kind: s
   let stopped: string | null = null;
   let ended = false;
   for (const { entry, payload } of entries) {
-    const end = sessionEnd(entry as never, payload);
-    if (end === null) continue;
-    ended = true;
-    if (end.stop && stopped === null) stopped = end.reason;
+    // D-419: the record's own stop, by THE fold of it; whether it is stopped for good is `stopOf`'s, asked by the reader.
+    stopped = ownStopStep(stopped, entry, payload);
+    if (sessionEnd(entry as never, payload) !== null) ended = true;
   }
   const last = entries.filter(({ entry }) => entry.kind === "park").at(-1);
   return {

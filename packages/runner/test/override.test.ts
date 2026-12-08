@@ -485,14 +485,14 @@ describe("D-339: an Override waives exactly what its screen shows", () => {
     expect(section.risk_statement).toMatch(/ceiling, "(public|internal)"/);
   });
 
-  // proves D-339 (review round 7 of PR #78, minor): an Override for a record this runner does not hold is refused, and
-  // where the journal holds the record the refusal is journalled there
+  // proves D-339 (review round 7 of PR #78, minor), D-367: an Override for a record that is no task of JUNO's own loop is
+  // refused, and where the journal holds the record the refusal is journalled there
   it("journals a refusal for a record the journal holds but this runner does not", async () => {
     const { runner } = h.runner([turn([])]);
     h.layer.append("task-elsewhere", "note", { sensitivity: "internal", integrity: "derived" }, { type: "context" }, { actor: "juno.test" });
     const seq = h.layer.append("task-elsewhere", "park", { sensitivity: "internal", integrity: "derived" }, { reason: "awaiting_grant", overridable: true }, { actor: "juno.test" });
-    expect(runner.presentPark("task-elsewhere", seq).override).toMatchObject({ offered: false, why: expect.stringContaining("has not loaded task") });
-    await expect(runner.override(surfaces, consoleId, { record: "task-elsewhere", park_seq: seq, risk_hash: "sha256:x", justification: "x" })).rejects.toThrow(/has not loaded task/);
+    expect(runner.presentPark("task-elsewhere", seq).override).toMatchObject({ offered: false, why: expect.stringContaining("this runner holds no task") });
+    await expect(runner.override(surfaces, consoleId, { record: "task-elsewhere", park_seq: seq, risk_hash: "sha256:x", justification: "x" })).rejects.toThrow(/this runner holds no task/);
     expect(h.entries("task-elsewhere").map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused" }));
   });
 });

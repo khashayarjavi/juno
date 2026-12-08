@@ -1,15 +1,15 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { JournalRead, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, type SessionLayer, Surfaces, overrideLines, refusalOf, stoppedForGoodWhy } from "../../enforcement/src/index.js";
+import { JournalRead, LAYER_ACTOR, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, planOfRecord, type SessionLayer, Surfaces, overrideLines, refusalOf, stoppedForGoodWhy } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { MemoryAnchorSink } from "../../enforcement/test/anchoring.js";
-import { type Anchor, AnchorReadBackError } from "../../journal/src/index.js";
-import { type Adapter, type CapabilityCall } from "../../registry/src/index.js";
+import { type Anchor, AnchorReadBackError, JournalWriter, canonicalJson, readTrajectory, taskDigest } from "../../journal/src/index.js";
+import { type Adapter, type CapabilityCall, CapabilityRegistry, WORKLOAD_EXECFILE, loadRegistryEntry } from "../../registry/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { ScriptedProvider } from "../src/provider.js";
-import { RUNNER_RECORD, Runner } from "../src/runner.js";
-import { type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
+import { REGISTRY_RECORD, RUNNER_ACTOR, RUNNER_RECORD, Runner } from "../src/runner.js";
+import { type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
 import { type PathResolver } from "../../enforcement/src/index.js";
 
 /**
@@ -22,8 +22,11 @@ import { type PathResolver } from "../../enforcement/src/index.js";
 /** A destination whose read-back can be made to fail (D-213): then every session the layer holds stops for good. */
 class ReadBackSink extends MemoryAnchorSink {
   failing = false;
+  /** When set, the destination cannot be reached for this one record only (D-424): no read-back failure, no journal-wide stop. */
+  failFor: string | null = null;
   override append(anchor: Anchor): Promise<void> {
     if (this.failing) return Promise.reject(new AnchorReadBackError("the anchor could not be read back from the pinned repository"));
+    if (this.failFor !== null && anchor.task === taskDigest(this.failFor)) return Promise.reject(new Error("the destination cannot be reached for this record"));
     return super.append(anchor);
   }
 }
@@ -127,6 +130,287 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
     expect(await runner.resume("task-a")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(provider.requests.length).toBe(asked);
   });
+
+  // proves D-373 (operator ruling on D-371, PR #79): a task's state is the replay of its own entries plus every
+  // journal-wide entry that applies to it. A stop for good of every session, journalled journal-wide, whose write into
+  // the task's own record a crash cut short, reaches the task after a restart: its screen says the stop first, an
+  // Override is refused, resume fails it with the stop's reason and asks the model nothing, and a fresh replay holds the
+  // stop; a task named after that stop is not reached by it, and runs
+  it("applies a journal-wide stop for good to a task whose own record never got it, and not to a task named after it", async () => {
+    const first = h.runner([turn([shellRun([{ slot: "outside" }])])]);
+    admit(first.runner);
+    await first.runner.run("task-1");
+    const own = h.layer.journalRecord;
+    first.runner.close();
+    await h.layer.close();
+    // The crash: the layer's journal-wide stop was written (D-373), and nothing after it.
+    JournalWriter.open(join(h.dir, "journal"), { clock: () => h.now.value }).append(own, { kind: "note", actor: LAYER_ACTOR, provider: null, data_class: { sensitivity: "internal", integrity: "derived" }, cost: { tokens_in: 0, tokens_out: 0, tokens_cached: 0, currency: 0, duration_ms: 0 } }, new TextEncoder().encode(canonicalJson({ type: "journal_stopped", reason: "anchor_unavailable" })));
+    const layer: SessionLayer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+    const provider = new ScriptedProvider(PROFILE, [turn([])]);
+    const runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [provider], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+    try {
+      // The task's own record holds no stop: only the journal-wide entry reaches it.
+      expect(h.entries("task-1").filter((entry) => entry.kind === "note" && h.payload(entry)["type"] === "stopped")).toEqual([]);
+      const park = parkSeq();
+      const shown = runner.presentPark("task-1", park);
+      expect(shown.override).toMatchObject({ offered: false, why: stoppedForGoodWhy("anchor_unavailable"), remedy: NEVER_RUNS_AGAIN_REMEDY });
+      const layerSurfaces = new Surfaces(layer);
+      const console = layerSurfaces.open("console", "operator", { journal_read: true }).id;
+      await expect(runner.override(layerSurfaces, console, { record: "task-1", park_seq: park, risk_hash: "sha256:none", justification: "go on" })).rejects.toThrow(/stopped for good/);
+      expect(runner.replayState("task-1")?.stopped).toBe("anchor_unavailable");
+      expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
+      expect(provider.requests).toEqual([]);
+      // A task named after the journal-wide stop is not reached by it.
+      admit(runner, "task-2");
+      expect(runner.replayState("task-2")?.stopped).toBeNull();
+      expect((await runner.run("task-2")).state).not.toBe("failed");
+    } finally {
+      runner.close();
+      await layer.close();
+    }
+  });
+
+  // proves D-373, D-408 (§3.4.5; review round 9 of PR #79, note b): when the journal's own record stops verifying while
+  // the service runs, a task the runner does not hold is replayed as stopped for good, with that reason; resuming it
+  // fails it in its own record (which still verifies), so the task is recorded failed, never left parked
+  it("fails, in its own record, a task resumed after the journal's own record stops verifying", async () => {
+    const first = h.runner([turn([shellRun([{ slot: "outside" }])])]);
+    admit(first.runner);
+    expect((await first.runner.run("task-1")).reason).toBe("scope_violation");
+    first.runner.close();
+    // A runner that does not hold the task, on the same running service.
+    const provider = new ScriptedProvider(PROFILE, [turn([])]);
+    const runner = new Runner({ layer: h.layer, registry: h.registry, grants: h.grants, providers: [provider], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+    try {
+      appendFileSync(entriesFile(h.journal.root, h.layer.journalRecord), '{"forged":true}\n');
+      expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason: "journal_record_unverifiable" });
+      expect(provider.requests).toEqual([]);
+      expect(h.entries("task-1").map(h.payload).filter((payload) => payload["type"] === "state").at(-1)).toMatchObject({ to: "failed", reason: "journal_record_unverifiable" });
+    } finally {
+      runner.close();
+    }
+  });
+
+  // proves D-409 (round 10 of PR #79, F1; §3.4.5): when the journal's own record stops verifying while the service runs,
+  // a task the runner holds is judged exactly as a restarted runner judges it: its live state still equals a replay of
+  // its journal, its screen says it never runs again, and resuming it fails it, in its own record, asking the model
+  // nothing
+  it("fails a held task, as a restarted runner would, once the journal's own record stops verifying", async () => {
+    const { runner, provider } = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
+    admit(runner);
+    expect((await runner.run("task-1")).reason).toBe("scope_violation");
+    appendFileSync(entriesFile(h.journal.root, h.layer.journalRecord), '{"forged":true}\n');
+    const at = h.now.value.getTime();
+    expect(runner.derivedState("task-1", at)).toEqual(runner.replayState("task-1", at));
+    expect(runner.presentPark("task-1", parkSeq()).override).toMatchObject({ offered: false, why: stoppedForGoodWhy("journal_record_unverifiable"), remedy: NEVER_RUNS_AGAIN_REMEDY });
+    const asked = provider.requests.length;
+    expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason: "journal_record_unverifiable" });
+    expect(provider.requests.length).toBe(asked);
+    expect(h.entries("task-1").map(h.payload).filter((payload) => payload["type"] === "state").at(-1)).toMatchObject({ to: "failed", reason: "journal_record_unverifiable" });
+  });
+
+  // proves D-341, D-409 (round 10 of PR #79, F2): an Override sent for a task whose own record no longer verifies is
+  // refused, and the refusal is recorded in the runner's own record, naming the task (its record cannot take it)
+  it("records in the runner's own record an Override refused for a task whose record is broken", async () => {
+    const { runner } = h.runner([turn([shellRun([{ slot: "outside" }])])]);
+    admit(runner);
+    await runner.run("task-1");
+    const park = parkSeq();
+    appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
+    await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: park, risk_hash: "sha256:none", justification: "go on" })).rejects.toThrow(/refused/);
+    expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "override_refused", task: "task-1", surface: consoleId }));
+  });
+
+  // proves D-203, D-416 (found by D-412's differential test): a runner whose own record holds the anchoring layer's note
+  // of a failed anchoring of it starts again after a restart: its start reads past the layer's note, and still refuses
+  // any other entry it cannot read
+  it("starts again after its own record's anchoring failed", async () => {
+    const { runner } = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
+    // A steer for a task the journal does not hold is refused in the runner's own record (D-409), not yet anchored.
+    expect(() => runner.steer(surfaces, consoleId, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "x" } })).toThrow(/refused/);
+    sink.failing = true;
+    await h.layer.anchorPending();
+    sink.failing = false;
+    expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "anchor_failed" }));
+    runner.close();
+    await h.layer.close();
+    const layer: SessionLayer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+    let again: Runner | undefined;
+    try {
+      again = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, [turn([])])], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+      expect(again.task("task-none")).toBeUndefined();
+    } finally {
+      again?.close();
+      await layer.close();
+    }
+  });
+
+  // proves D-203, D-419 (round 12 of PR #79, F2; as D-416 for the runner's record): a runner whose registry record holds
+  // the anchoring layer's note of a failed anchoring of it starts again after a restart, and still applies every
+  // quarantine the record holds (§2.5, D-064); any other entry it cannot read is still refused
+  it("starts again after its registry record's anchoring failed, with its quarantines", async () => {
+    const { runner } = h.runner([turn([])]);
+    // A quarantine, as the runner records one (D-064).
+    h.layer.append(REGISTRY_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "quarantine", capability: "shell.run", adapter: WORKLOAD_EXECFILE, observation: "test" }, { actor: RUNNER_ACTOR });
+    sink.failing = true;
+    await h.layer.anchorPending();
+    sink.failing = false;
+    expect(h.entries(REGISTRY_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "anchor_failed" }));
+    runner.close();
+    await h.layer.close();
+    const reopen = (): Promise<SessionLayer> => openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+    const start = (layer: SessionLayer, registry: CapabilityRegistry): Runner => new Runner({ layer, registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, [turn([])])], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+    const layer = await reopen();
+    const registry = new CapabilityRegistry();
+    expect(registry.register(loadRegistryEntry(SHELL_RUN_FILE), [standInAdapter]).registered).toBe(true);
+    let again: Runner | undefined;
+    try {
+      again = start(layer, registry);
+      expect(registry.quarantined("shell.run", WORKLOAD_EXECFILE)).toBeDefined();
+    } finally {
+      again?.close();
+    }
+    // Any other entry the start cannot read is refused, as before.
+    layer.append(REGISTRY_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "not_a_quarantine" }, { actor: RUNNER_ACTOR });
+    await layer.close();
+    const third = await reopen();
+    try {
+      expect(() => start(third, new CapabilityRegistry())).toThrow(/is not readable/);
+    } finally {
+      await third.close();
+    }
+  });
+
+  // proves D-203, D-413, D-424 (round 14 of PR #79): when anchoring fails for one of JUNO's own records alone (the
+  // runner's or the registry's), read back at a start, no stop for good is written into it (it is no session: which
+  // records a stop reaches is decided by one function), and the runner starts again on that journal
+  for (const target of [RUNNER_RECORD, REGISTRY_RECORD]) {
+    it(`starts again after anchoring failed for ${target} alone, with no stop written into it`, async () => {
+      const reopen = (): Promise<SessionLayer> => openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+      const start = (layer: SessionLayer): Runner => new Runner({ layer, registry: h.registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, [turn([])])], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+      const quarantine = (layer: SessionLayer): void => {
+        layer.append(REGISTRY_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "quarantine", capability: "shell.run", adapter: WORKLOAD_EXECFILE, observation: "test" }, { actor: RUNNER_ACTOR });
+      };
+      const { runner } = h.runner([turn([])]);
+      // Both records hold an entry, so a start reads both back (D-201).
+      expect(() => runner.steer(surfaces, consoleId, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "x" } })).toThrow(/refused/);
+      quarantine(h.layer);
+      runner.close();
+      await h.layer.close();
+      const second = await reopen();
+      const again = start(second);
+      // One more entry in the target record, then its anchoring alone fails.
+      const reopened = new Surfaces(second);
+      const consoleAgain = reopened.open("console", "operator", { journal_read: true }).id;
+      if (target === RUNNER_RECORD) expect(() => again.steer(reopened, consoleAgain, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "y" } })).toThrow(/refused/);
+      else quarantine(second);
+      sink.failFor = target;
+      expect(await second.anchorPending()).toEqual([target]);
+      sink.failFor = null;
+      const notes = readTrajectory(second.root, target).map((entry) => h.payload(entry));
+      expect(notes).toContainEqual(expect.objectContaining({ type: "anchor_failed" }));
+      expect(notes.filter((note) => note["type"] === "stopped")).toEqual([]);
+      again.close();
+      await second.close();
+      const third = await reopen();
+      let restarted: Runner | undefined;
+      try {
+        restarted = start(third);
+        expect(restarted.task("task-none")).toBeUndefined();
+      } finally {
+        restarted?.close();
+        await third.close();
+      }
+    });
+  }
+
+  // proves D-428 (operator ruling on D-427), §3.4.1, §3.4.5 in JUNO's own loop: the task's record, or the journal's own
+  // record, is damaged while the service runs and found so by the anchoring pass; its exact bytes are then put back.
+  // The task stays stopped for good, by THE rule, for the rest of the run and after a restart (the runner's own record
+  // of the journal keeps the observation): its screen offers no Override, and resuming it fails it, asking the model
+  // nothing, journalled in its record
+  for (const which of ["task", "journal"] as const) {
+    for (const restart of [false, true]) {
+      it(`keeps the task stopped after its ${which === "task" ? "own" : "journal's own"} record is damaged and restored, ${restart ? "across a restart" : "in the same run"}`, async () => {
+        const first = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
+        admit(first.runner);
+        expect((await first.runner.run("task-1")).reason).toBe("scope_violation");
+        const park = parkSeq();
+        const target = entriesFile(h.journal.root, which === "task" ? "task-1" : h.layer.journalRecord);
+        const original = readFileSync(target, "utf8");
+        appendFileSync(target, '{"forged":true}\n');
+        await h.layer.anchorPending();
+        writeFileSync(target, original);
+        let layer = h.layer;
+        let runner = first.runner;
+        let provider = first.provider;
+        if (restart) {
+          runner.close();
+          expect(await h.layer.close()).toEqual([]);
+          layer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+          provider = new ScriptedProvider(PROFILE, [turn([])]);
+          runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [provider], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+        }
+        try {
+          const reason = which === "journal" && !restart ? "journal_record_unverifiable" : "record_unverifiable";
+          expect(layer.stopFor("task-1", null)).toBe(reason);
+          expect(runner.presentPark("task-1", park).override).toMatchObject({ offered: false, why: stoppedForGoodWhy(reason), remedy: NEVER_RUNS_AGAIN_REMEDY });
+          const asked = provider.requests.length;
+          expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason });
+          expect(provider.requests.length).toBe(asked);
+          expect(h.entries("task-1").map(h.payload).filter((payload) => payload["type"] === "state").at(-1)).toMatchObject({ to: "failed", reason });
+        } finally {
+          if (restart) {
+            runner.close();
+            await layer.close();
+          }
+        }
+      });
+    }
+  }
+
+  // proves D-413, D-432 (round 18 of PR #79, F2): a task whose record the runner itself finds broken (resume fails it,
+  // `journal_unverifiable`), and whose bytes are then put back, is judged by the runner and the console alike: THE rule
+  // keeps it stopped for good (`record_unverifiable`), its screen offers no Override, and resume fails it asking the
+  // model nothing, in the same run and after a restart
+  for (const restart of [false, true]) {
+    it(`agrees with the console on a task the runner found broken and was then restored, ${restart ? "across a restart" : "in the same run"}`, async () => {
+      const first = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
+      admit(first.runner);
+      expect((await first.runner.run("task-1")).reason).toBe("scope_violation");
+      const park = parkSeq();
+      const target = entriesFile(h.journal.root, "task-1");
+      const original = readFileSync(target, "utf8");
+      appendFileSync(target, '{"forged":true}\n');
+      expect(await first.runner.resume("task-1")).toMatchObject({ state: "failed", reason: "journal_unverifiable" });
+      expect(planOfRecord(h.layer, "task-1", h.now.value.getTime())).toMatchObject({ kind: "fail", reason: "journal_unverifiable" });
+      writeFileSync(target, original);
+      let layer = h.layer;
+      let runner = first.runner;
+      let provider = first.provider;
+      if (restart) {
+        runner.close();
+        expect(await h.layer.close()).toEqual([]);
+        layer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+        provider = new ScriptedProvider(PROFILE, [turn([])]);
+        runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [provider], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+      }
+      try {
+        const reason = "record_unverifiable";
+        expect(layer.stopFor("task-1", null)).toBe(reason);
+        expect(planOfRecord(layer, "task-1", h.now.value.getTime())).toMatchObject({ kind: "fail", reason, why: stoppedForGoodWhy(reason) });
+        expect(runner.presentPark("task-1", park).override).toMatchObject({ offered: false, why: stoppedForGoodWhy(reason), remedy: NEVER_RUNS_AGAIN_REMEDY });
+        const asked = provider.requests.length;
+        expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason });
+        expect(provider.requests.length).toBe(asked);
+      } finally {
+        if (restart) {
+          runner.close();
+          await layer.close();
+        }
+      }
+    });
+  }
 
   // proves D-203, D-372 (§3.4.5): after a real restart (the runner and the session layer dropped, the layer opened again
   // from the journal on disk), the stop is found in the journal, and the task is still never resumed or overridden
@@ -452,7 +736,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
     await parks.untrusted_scope(first.runner);
     const old = parkSeq();
     // The task was resumed and was running when the runner stopped: its journal shows it running.
-    h.layer.append("task-1", "note", { sensitivity: "internal", integrity: "derived" }, { type: "state", from: "parked", to: "running", reason: "resumed" }, { actor: "juno.runner" });
+    h.layer.append("task-1", "note", { sensitivity: "internal", integrity: "derived" }, { type: "state", from: "parked", to: "running", reason: "resumed" }, { actor: RUNNER_ACTOR });
     first.runner.close();
     const { runner, provider } = h.runner([turn([])]);
     const shown = runner.presentPark("task-1", old).override;
@@ -495,6 +779,44 @@ describe("D-382: a task that can never run again is said so first, on every scre
     expect(await runner.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "journal_unverifiable" });
     expect(provider.requests.length).toBe(asked);
     expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "task_failed", task: "task-1", reason: "journal_unverifiable" }));
+  });
+
+  // proves D-056, D-432 (review round 19 of PR #79, the operator's question (a)): the runner's own record notes a task
+  // failed for a broken journal once, however often the broken task is met (resumed again, read, shown, run), in one run
+  // and across a restart; and each meeting still fails it, asking the model nothing
+  it("notes a task failed for a broken journal once, however often it is met, in one run and across a restart", async () => {
+    const first = h.runner([...scripts.integrity_floor, turn([])]);
+    admit(first.runner);
+    await parks.integrity_floor(first.runner);
+    const seq = parkSeq();
+    appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
+    const noted = (): number => h.entries(RUNNER_RECORD).map(h.payload).filter((payload) => payload["type"] === "task_failed" && payload["task"] === "task-1").length;
+    const asked = first.provider.requests.length;
+    for (let round = 0; round < 3; round += 1) expect(await first.runner.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "journal_unverifiable" });
+    first.runner.task("task-1");
+    first.runner.presentPark("task-1", seq);
+    expect(await first.runner.run("task-1")).toMatchObject({ state: "failed" });
+    expect(first.provider.requests.length).toBe(asked);
+    expect(noted()).toBe(1);
+    // Across a restart, with the record still broken (the start refuses it, so the record is put back, restarted on,
+    // and broken again): still one note, and the task still fails.
+    first.runner.close();
+    const target = entriesFile(h.journal.root, "task-1");
+    const broken = readFileSync(target, "utf8");
+    writeFileSync(target, broken.slice(0, broken.lastIndexOf('{"forged":true}\n')));
+    expect(await h.layer.close()).toEqual([]);
+    const layer = await openTestLayer("runner", { journal: join(h.dir, "journal"), workspaces: [join(h.dir, "work")], state: [{ what: "the checkpoint store", path: join(h.dir, "checkpoints"), kind: "dir" }], anchoring: h.anchoring, clock: () => h.now.value });
+    const provider = new ScriptedProvider(PROFILE, [turn([])]);
+    const runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [provider], sources: [PROJECT_SOURCE], clock: () => h.now.value, resolver: hostResolver(join(h.dir, "work")) });
+    try {
+      appendFileSync(target, '{"forged":true}\n');
+      for (let round = 0; round < 3; round += 1) expect(await runner.resume("task-1")).toMatchObject({ state: "failed" });
+      expect(provider.requests).toEqual([]);
+      expect(noted()).toBe(1);
+    } finally {
+      runner.close();
+      await layer.close();
+    }
   });
 
   // proves D-056, D-382: a journal broken while the task runs ends it there, recorded failed journal_unverifiable, with

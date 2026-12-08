@@ -186,10 +186,12 @@ describe("verification and closure (§3.4.4, §6.1)", () => {
     expect(hashCall?.argument_provenance?.filter((item) => item.integrity !== "operator").map((item) => item.argument)).toEqual(["argv[2]", "argv[3]", "argv[4]"]);
     expect(notes(entries, "verification", h.payload).at(-1)).toMatchObject({ result: "pass", protected_paths: "unchanged", inputs: "unchanged", changed_paths: [] });
     const verificationCall = verificationCalls[0];
+    // D-364: the criterion as the admission entry records it (canonical JSON, its fields in order), the order a task
+    // rebuilt from its journal always called it in; the running task now holds the same.
     expect(verificationCall?.argument_provenance).toEqual([
-      { argument: "program", class: "constant", integrity: "operator" },
       { argument: "argv[0]", class: "constant", integrity: "operator" },
       { argument: "cwd", class: "constant", integrity: "operator" },
+      { argument: "program", class: "constant", integrity: "operator" },
     ]);
   });
 

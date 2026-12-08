@@ -33,7 +33,9 @@ import {
   type TaskContext,
   type Verdict,
   readCommandString,
+  stoppedCallText,
 } from "../../enforcement/src/index.js";
+import { JournalIntegrityError } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
@@ -666,8 +668,10 @@ export class MediatedSessions {
     // §3.4.1 (D-198): the shared layer records the interval and anchors the admitted session's head before its first
     // call; a session whose head cannot be anchored is never run.
     if (!(await governed.anchor(this.#class(session), { force: true }))) {
-      this.#stopForAnchor(session);
-      return { admitted: false, failures: ["the session's journal head could not be anchored off the host, so the session does not start (§3.4.1, D-198)"] };
+      // D-418: why, by THE rule: this anchor failed, or the session was already stopped for good.
+      const stop = governed.stopped ?? "anchor_unavailable";
+      this.#stopForGood(session, stop);
+      return { admitted: false, failures: [stop === "anchor_unavailable" ? "the session's journal head could not be anchored off the host, so the session does not start (§3.4.1, D-198)" : `${stoppedCallText(stop)}; the session does not start`] };
     }
     return { admitted: true, task_id: id };
   }
@@ -720,9 +724,10 @@ export class MediatedSessions {
     }
     // §4.3 in the shared layer: the budget is checked and the call counted there; a `budget_exceeded` park is journalled there.
     const started = await session.governed.beginCall(this.#class(session), SESSION_ACTOR, { tool: input.tool_name });
-    if (!started.ok && started.reason === "anchor_unavailable") {
-      this.#stopForAnchor(session);
-      return deny("JUNO could not copy this session's journal head off the host, so the session has stopped (§3.4.1)");
+    // D-418: a session stopped for good by THE rule (`stopFor`) starts no call; the denial is journalled with its reason.
+    if (!started.ok && started.reason === "stopped") {
+      this.#stopForGood(session, started.stop);
+      return deny(stoppedCallText(started.stop));
     }
     if (!started.ok && started.reason === "ttl_expired") {
       session.task = Task.parse({ ...session.task, state: "failed", runtime_substate: null });
@@ -1000,11 +1005,20 @@ export class MediatedSessions {
     return deny("JUNO parked this call: integrity_floor. This cannot be overridden (§8.3).");
   }
 
-  /** §3.4.1 (D-198): a session whose head cannot be anchored stops for good, journalled; every later call is denied. */
-  #stopForAnchor(session: Session): void {
+  /**
+   * §3.4.1 (D-198, D-418): a session THE rule says is stopped for good (its head could not be anchored, a journal-wide
+   * stop, or the journal's own record no longer verifies) ends, journalled with that reason; every later call is denied.
+   */
+  #stopForGood(session: Session, reason: string): void {
     if (session.task.state === "failed") return;
     session.task = Task.parse({ ...session.task, state: "failed", runtime_substate: null });
-    this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "state", to: "failed", reason: "anchor_unavailable" });
+    try {
+      this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "state", to: "failed", reason });
+    } catch (error: unknown) {
+      // D-428: a record that does not verify takes nothing (§3.4.5); the layer has observed it damaged, and the session
+      // stays stopped for good by THE rule. Any other failure to journal goes on (D-425).
+      if (!(error instanceof JournalIntegrityError)) throw error;
+    }
   }
 
   /** The shared session layer this service admits and journals through (D-194). */

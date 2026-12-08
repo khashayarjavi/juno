@@ -65,6 +65,7 @@ export class JournalWriter {
   readonly root: AbsolutePath;
   private readonly clock: () => Date;
   private readonly tasks = new Map<string, TaskState>();
+  private readonly observers = new Set<(entry: TrajectoryEntry, payload: Uint8Array) => void>();
 
   private constructor(root: AbsolutePath, clock: () => Date) {
     this.root = root;
@@ -103,7 +104,20 @@ export class JournalWriter {
     replaceDurably(headFile(this.root, taskId), headText);
 
     this.tasks.set(taskId, { head, entriesSize: state.entriesSize + Buffer.byteLength(line, "utf8"), headText });
+    // D-364: whoever derives state from the journal is given each entry as written, after it is durable, whoever wrote
+    // it. An observer that throws makes the append throw (the entry stays written): a state that could not take in an
+    // entry is never left to diverge from the journal silently.
+    for (const observer of this.observers) observer(entry, payload);
     return entry;
+  }
+
+  /**
+   * D-364: `observer` is given every entry this writer appends, with its payload, after the entry is durable. Answers
+   * the function that stops it.
+   */
+  observe(observer: (entry: TrajectoryEntry, payload: Uint8Array) => void): () => void {
+    this.observers.add(observer);
+    return () => this.observers.delete(observer);
   }
 
   /**

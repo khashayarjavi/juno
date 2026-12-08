@@ -75,6 +75,19 @@ export function sessionEnd(entry: TrajectoryEntry, payload: unknown): { readonly
   return null;
 }
 
+/**
+ * D-419 (D-413): THE fold of a record's OWN stop for good, one entry at a time: the first stop for good its own entries
+ * hold (`sessionEnd`). Every reader that rebuilds a record's own stop folds it with this alone: the replay a start and
+ * `juno journal report` run (`replaySession`), the plan's facts of a record (`resumeFactsOf`), and a session rebuilt
+ * entry by entry (`GovernedSession.noteEntry`, the own loop). Whether the session is stopped for good is then decided by
+ * `stopOf` alone, which combines this with the journal-wide stops.
+ */
+export function ownStopStep(stop: string | null, entry: { readonly kind: string }, payload: unknown): string | null {
+  if (stop !== null) return stop;
+  const end = sessionEnd(entry as TrajectoryEntry, payload);
+  return end?.stop === true ? end.reason : null;
+}
+
 export type AdmissionJudgement = { readonly kind: "admitted"; readonly payload: Readonly<Record<string, unknown>>; readonly refused_before: number; readonly refused_after: number } | { readonly kind: "refused"; readonly payload: Readonly<Record<string, unknown>>; readonly attempts: number } | { readonly kind: "not_recorded" };
 
 /**
@@ -133,10 +146,13 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:server_request_refused": { not_counted: "a request from the upstream server to the client, refused (D-186); not a call of the session" },
   "note:record": { not_counted: "the journal's own record naming a record" },
   "note:recovery_epoch": { not_counted: "the journal's own record of its recovery epoch" },
+  "note:journal_stopped": { not_counted: "the journal's own record of a stop for good of every session it held then (D-373); each such session's stop is counted from its own record, or from this note when its own was never written" },
   "note:stale_lock_reclaimed": { not_counted: "the journal's own record of a lock taken over at a start (D-243)" },
   "note:stale_lock_cleared": { not_counted: "the own loop's runner record of a lock taken over" },
   "note:grant_charge": { not_counted: "the own loop's runner record of a grant charged" },
   "note:task_failed": { not_counted: "the own loop's runner record of a task failed" },
+  "note:observations_opened": { not_counted: "the runner's own record, opened before the first session so a record found damaged can always be noted there (D-428)" },
+  "note:record_damaged": { not_counted: "the runner's own record of a record found damaged while a service ran: the sessions it stops for good (D-428)" },
   "note:quarantine": { not_counted: "the own loop's registry record of an adapter quarantined" },
   "note:verification": { not_counted: "the own loop's verification of a task" },
   "note:verification_pins": { not_counted: "the own loop's verification pins" },
@@ -152,6 +168,9 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:queue_item": { not_counted: "the decision queue's own record: a park enqueued (Slice 2, D-316)" },
   "note:queue_skipped": { not_counted: "the decision queue's own record: a park seen and not enqueued: its task had already ended, its record was never admitted, or its admission records no TTL (D-316, D-318, D-319)" },
   "note:override_not_applied": { not_counted: "an Override journalled whose resume could not start after all: nothing was applied (D-338)" },
+  "note:steer_applied": { not_counted: "a steer applied to its task at its timing (§7.2, §7.3, D-284)" },
+  "note:steer_dropped": { not_counted: "a steer not applied because applying it parked the task (§7.7, D-358, D-359)" },
+  "note:steer_refused": { not_counted: "a steer refused: not from the console, an intent its integrity does not allow, a task that cannot receive it (§7.4, §7.8, D-277, D-296)" },
   "note:override_refused": { not_counted: "an Override refused: not from the console, not offered, a blank justification, or another risk statement (§8.2, §8.3, D-277, D-326)" },
   "note:policy_review": { not_counted: "the decision queue's own record: a policy-review artifact, 3 overrides of one check in 7 days (§8.4, D-282)" },
   "note:policy_review_addressed": { not_counted: "the decision queue's own record: the principal addressed a policy review at the console (§8.4, D-327)" },
@@ -167,12 +186,12 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   turn: { not_counted: "a model turn of the own loop" },
   resume: { not_counted: "the own loop's resume of a task" },
   binding_resolution: { not_counted: "the boundary's binding resolution for a judged call" },
-  steer: { not_counted: "not written in Slice 1.5 (Steer is out of scope)" },
+  steer: { not_counted: "a steer received for a task in JUNO's own loop, its own attributed entry (§7.4 rule 4, Slice 2 Increment 4)" },
   block: { not_counted: "not written in Slice 1.5" },
   unblock: { not_counted: "not written in Slice 1.5" },
   override: { not_counted: "an operator's Override of a park in JUNO's own loop (§8.1, Slice 2 Increment 3, D-326)" },
   gate: { not_counted: "not written in Slice 1.5" },
-  abandon: { not_counted: "not written in Slice 1.5" },
+  abandon: { not_counted: "the calls of a step a next_turn steer interrupted, recorded, never discarded (§7.2, Slice 2 Increment 4)" },
   classification_proposal: { not_counted: "not written in Slice 1.5" },
   classification_contradiction: { not_counted: "not written in Slice 1.5" },
 });
@@ -349,7 +368,7 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
     } else if (call?.kind === "park") counts.parked += 1;
     if (ended !== null) {
       if (end === null) end = { ...ended, seq: entry.seq, at: entry.timestamp };
-      if (ended.stop && stop === null) stop = ended.reason;
+      stop = ownStopStep(stop, entry, payload);
     }
     if (grant !== null) grantUse.set(grant, (grantUse.get(grant) ?? 0) + 1);
     const type = entry.kind === "note" ? field(payload, "type") : undefined;

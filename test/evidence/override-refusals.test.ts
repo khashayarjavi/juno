@@ -113,14 +113,24 @@ describe("D-342: every refusal of an Override goes through the shared decision",
       return runner.slice(start, runner.indexOf("\n  }\n", start));
     };
     // The one plan, read in one place: no other read of a stop, a time limit or the task's runnability in the runner.
-    expect(runner.match(/planResume\(/g) ?? []).toHaveLength(3);
+    // D-373 (PR #79): two calls, both in `#plan`: one from the task's replay (live, or held by nothing), one for a record
+    // that holds no task.
+    expect(runner.match(/planResume\(/g) ?? []).toHaveLength(2);
     for (const call of runner.match(/planResume\(/g) ?? []) expect(call).toBe("planResume(");
     const plan = body("#plan(id: string, fresh = true): ResumePlan {");
-    expect(plan.match(/planResume\(/g) ?? []).toHaveLength(3);
+    expect(plan.match(/planResume\(/g) ?? []).toHaveLength(2);
+    // D-410 (PR #79): a task's stop for good is read in one place, `#stopOf` (its own, else what the journal says now);
+    // the plan and D-365's snapshots read it only through it.
     expect(runner.match(/\.session\.stopped\b/g) ?? []).toHaveLength(1);
+    expect(body("#stopOf(run: TaskRun): string | null {")).toContain("run.session.stopped");
     expect(runner.match(/\.session\.expired\(\)/g) ?? []).toHaveLength(1);
-    expect(plan).toContain("run.session.stopped");
-    expect(plan).toContain("run.session.expired()");
+    expect(plan).toContain("stopped_for_good: this.#stopOf(replayed),");
+    expect(plan).toContain("replayed.session.expired()");
+    // D-373: a task the runner does not hold is planned from its replay, held by nothing: a detached session, nothing
+    // registered, written or failed.
+    expect(plan).toContain("const replayed = run ?? (trajectory === null ? undefined : this.#replayDetached(id, trajectory));");
+    expect(body("#replayDetached(id: string,")).toContain("this.#layer.detachedSession(id,");
+    expect(body("#replayDetached(id: string,")).not.toMatch(/#append|#write|#fail\(|#load\(|#runs\.set|\.restore\(/);
     // Side-effect free: the plan writes nothing and loads nothing.
     expect(plan).not.toMatch(/#append|#write|#fail\(|#load\(|#journalVerifies|\.set\(/);
     // Resume executes the plan and acts on nothing else: its first acts are the plan's, and it decides nothing itself.
@@ -140,7 +150,12 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // Every model turn and every call: checked right before the provider is asked (before the turn is charged), right
     // before the boundary judges a call, and before a call is made.
     expect(runner.match(/provider\.complete\(/g) ?? []).toHaveLength(1);
-    expect(runner).toMatch(/this\.#requireCanRun\(run\);\n\s+run\.session\.charge\(\{ turns: 1 \}\);\n\s+run\.turns \+= 1;\n\s+const started = this\.#clock\(\)\.getTime\(\);\n\s+let raw: unknown;\n\s+try \{\n\s+raw = await provider\.complete\(request\);/);
+    // D-364 (PR #79): a turn is counted only by the replay of its turn entry, written once the provider has answered, so
+    // the check right before the provider is asked comes before any count of the turn; nothing else counts one.
+    expect(runner).toMatch(/this\.#requireCanRun\(run\);\n\s+const started = this\.#clock\(\)\.getTime\(\);\n\s+let raw: unknown;\n\s+try \{\n\s+raw = await provider\.complete\(request\);/);
+    expect(runner.match(/charge\(\{ turns: 1/g) ?? []).toHaveLength(1);
+    expect(runner.match(/run\.turns \+= 1;/g) ?? []).toHaveLength(1);
+    expect(body("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {")).toMatch(/case "turn": \{\n\s+run\.turns \+= 1;\n(.*\n){1,3}\s+run\.session\.charge\(\{ turns: 1,/);
     expect(body("async #loop(")).toMatch(/for \(;;\) \{\n(\s+\/\/.*\n)*\s+this\.#requireCanRun\(run\);/);
     expect(runner.match(/this\.#boundary\.authorize\(/g) ?? []).toHaveLength(1);
     expect(runner).toMatch(/this\.#requireCanRun\(run\);\n\s+const verdict = this\.#boundary\.authorize\(context, proposal\);/);
@@ -149,18 +164,37 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // D-380: one way into the layer; only the record of a refusal is written past the gate; a stopped step fails.
     expect(runner.match(/this\.#layer\.append\(/g) ?? []).toHaveLength(1);
     expect(runner.match(/this\.#write\(/g) ?? []).toHaveLength(2);
+    // The two refusals a task's record holds whatever its state: an Override's and (PR #79) a steer's; both written by
+    // one writer, into the runner's own record when the task's cannot take the note (D-409).
     expect(runner.match(/this\.#appendRefusal\(/g) ?? []).toHaveLength(1);
+    expect(body("#journalRefusal(target: string | null,")).toContain("this.#appendRefusal(target, refusal);");
+    expect(body("#journalRefusal(target: string | null,")).toContain('this.#append(RUNNER_RECORD, "note",');
+    expect(runner.match(/this\.#journalRefusal\(/g) ?? []).toHaveLength(2);
+    expect(runner).toContain('this.#journalRefusal(request.record, { type: "override_refused",');
+    expect(runner).toContain('this.#journalRefusal(target, { type: "steer_refused",');
+    // D-408 (round 9 of PR #79): a steer asks the plan first, and a steer whose entry the write gate refuses is refused,
+    // journalled: no steer is ever lost to the gate.
+    const steer = body("steer(surfaces: Surfaces, surfaceId: string, input: unknown)");
+    expect(steer).toMatch(/const plan = this\.#plan\(request\.target_task\);\n\s+if \(plan\.kind === "fail" \|\| plan\.kind === "ended"\) return refuse\(plan\.why\);\n\s+const run = this\.#held\(request\.target_task\);/);
+    expect(steer).toMatch(/catch \(error: unknown\) \{\n\s+if \(!\(error instanceof NeverRunsAgain\)\) throw error;[\s\S]*return refuse\(/);
     expect(body("async #resume(")).toContain("return this.#stoppedOutcome(id, error);");
     expect(body("async #start(")).toContain("return this.#stoppedOutcome(id, error);");
     expect(body("async #continue(")).toContain("if (error instanceof NeverRunsAgain) return this.#fail(run, error.reason);");
     // Every state change other than to failed returns what it recorded; the state is set in three places.
     for (const line of runner.split("\n").filter((l) => l.includes("this.#setState(run, "))) {
       if (/this\.#setState\(run, "failed",/.test(line)) continue;
-      expect(line.trim(), "a state change whose recorded reason is used").toMatch(/^(return this\.#outcome\(run, this\.#setState\(|return this\.#anchoredOutcome\(id, this\.#outcome\(run, this\.#setState\(|const started = this\.#setState\()/);
+      expect(line.trim(), "a state change whose recorded reason is used").toMatch(/^(return this\.#outcome\(run, this\.#setState\(|return this\.#anchoredOutcome\(id, this\.#outcome\(run, this\.#setState\(|const started = this\.#setState\(|const aborted = this\.#setState\()/);
     }
-    expect(runner.match(/run\.task = TaskSchema\.parse\(\{ \.\.\.run\.task, state:/g) ?? []).toHaveLength(3);
+    // D-364 (PR #79): the task is changed in one place, the replay of its entries (`#reduce`); its state with it, by the
+    // state note `#setState` writes (`test/evidence/live-equals-replay.test.ts` proves nothing else changes it).
+    expect(runner.match(/run\.task = TaskSchema\.parse\(/g) ?? []).toHaveLength(1);
+    expect(body("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {")).toContain("run.task = TaskSchema.parse({ ...run.task, ...change });");
     // A broken journal is recorded where resume executes a plan to fail for it, or a step meets it, or a start rebuilds.
-    expect(runner.match(/this\.#unverifiable\.set\(/g) ?? []).toHaveLength(2);
+    // D-432: the runner notes it once (`#failedNoted`, written where a broken journal is met and read back at a start);
+    // whether the record was found damaged is the shared layer's one memory, which the runner asks and never keeps.
+    expect(runner.match(/this\.#failedNoted\.add\(/g) ?? []).toHaveLength(2);
+    expect(runner).not.toMatch(/#unverifiable\b/);
+    expect(runner.match(/this\.#failedNoted\.has\(/g) ?? []).toHaveLength(1);
     // The runner's screen reads the plan, and the shared decision says a plan to fail, an ended or a running task first.
     expect(body("presentPark(record: string,")).toContain("const plan = this.#plan(record);");
     const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");
@@ -172,14 +206,21 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // rule of its own.
     const read = readFileSync(new URL("enforcement/src/journal-read.ts", packages), "utf8");
     const reading = read.slice(read.indexOf("export function planOfRecord("), read.indexOf("\n}\n", read.indexOf("export function planOfRecord(")));
-    expect(reading.match(/planResume\(resumeFactsOf\(/g) ?? []).toHaveLength(2);
+    expect(reading.match(/planResume\(resumeFactsOf\(/g) ?? []).toHaveLength(1);
+    // D-412, D-413: the stop it plans with is the one rule's (`stopFor`): its own, else what the journal says now.
+    expect(reading).toContain("return planResume({ ...facts, stopped_for_good: layer.stopFor(record, facts.stopped_for_good) });");
     expect(read).toContain("const plan = planOfRecord(this.#layer, record, this.#layer.now());");
     expect(read).toContain("const planned = plan === null ? unknownHolder() : planHolder(plan);");
     const queue = readFileSync(new URL("enforcement/src/queue.ts", packages), "utf8");
     // No reader decides runnability with a rule of its own: the states, stops and time limits are read only in plan.ts.
     for (const [file, text] of [["runner", runner], ["override", override], ["journal-read", read], ["queue", queue]] as const) {
-      expect(text, file).not.toMatch(/CLOSED_STATES|ENDED_TASK_STATES|sessionEnd\(/);
+      expect(text, file).not.toMatch(/CLOSED_STATES|ENDED_TASK_STATES/);
+      // D-369 (PR #79), D-419: no reader uses the rule of a session's end itself. The runner's replay (`#reduce`) folds
+      // each entry into the task's session's own stop by the layer's one fold (`ownStopStep`, through `noteEntry`), as
+      // the layer does; whether the task can run is then the plan's, which reads that stop through THE rule.
+      expect(text.match(/sessionEnd\(|ownStopStep\(/g) ?? [], file).toEqual([]);
     }
+    expect(body("#reduce(run: TaskRun, entry: TrajectoryEntry, payload: unknown): void {")).toMatch(/\n\s+run\.session\.noteEntry\(entry, payload\);\n/);
   });
 
   // proves D-397, D-398, D-399 (operator rulings on D-396): the decision queue keeps no model of a task's state and decides
@@ -259,4 +300,26 @@ describe("D-342: every refusal of an Override goes through the shared decision",
       expect(lines.filter((line) => /risk_statement\s*[:=]\s*`|risk_statement\s*[:=]\s*"/.test(line)), file).toEqual([]);
     }
   });
+
+  // proves D-359: whether a pending steer is due, and whether applying it parks the task, are each decided in one place,
+  // which applying steers and the runner's screen both use
+  it("decides a steer's landing and its park in one place each, for the runner and its screen", () => {
+    const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
+    const body = (name: string): string => {
+      const start = runner.indexOf(`  ${name}(`);
+      expect(start, name).toBeGreaterThan(-1);
+      return runner.slice(start, runner.indexOf("\n  }\n", start));
+    };
+    expect(body("#applySteer")).toContain("this.#steerVerdict(");
+    expect(body("#pendingSteerPark")).toContain("this.#steerVerdict(");
+    expect(body("#applySteers")).toContain("this.#steerDue(");
+    expect(body("#pendingSteerPark")).toContain("this.#steerDue(");
+    expect(body("#blockedBeforeNextCall")).toContain("this.#pendingSteerPark(");
+    // Nothing else decides a steer park: each reason is chosen once, in #steerVerdict.
+    for (const reason of ["steer_routing_violation", "steer_conflict"]) {
+      expect(runner.match(new RegExp(`reason: "${reason}", why`, "g")) ?? [], reason).toHaveLength(1);
+      expect(body("#steerVerdict"), reason).toContain(`reason: "${reason}"`);
+    }
+  });
 });
+

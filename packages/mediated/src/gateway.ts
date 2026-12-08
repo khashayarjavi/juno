@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type DataClass, type Sensitivity, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
-import { type CanonicalPaths, type EnforcementBoundary, type GovernedSession, type GrantStore, type PathResolver, REFUSED_ADMISSION_CLASS, SessionLayer, type SessionLimits, type TaskContext, type Verdict, type Workspace } from "../../enforcement/src/index.js";
-import { canonicalJson } from "../../journal/src/index.js";
+import { type CanonicalPaths, type EnforcementBoundary, type GovernedSession, type GrantStore, type PathResolver, REFUSED_ADMISSION_CLASS, SessionLayer, type SessionLimits, type TaskContext, type Verdict, type Workspace, stoppedCallText } from "../../enforcement/src/index.js";
+import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry } from "../../registry/src/index.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
@@ -261,8 +261,10 @@ export class McpGateway {
     // §3.4.1 (D-198): the shared layer records the interval and anchors the admitted session's head before its first
     // call; a session whose head cannot be anchored is never run.
     if (!(await this.#session.anchor(this.#class(), { force: true }))) {
-      this.#stopForAnchor();
-      return { admitted: false, failures: ["the session's journal head could not be anchored off the host, so the session does not start (§3.4.1, D-198)"] };
+      // D-418: why, by THE rule: this anchor failed, or the session was already stopped for good.
+      const stop = this.#session.stopped ?? "anchor_unavailable";
+      this.#stopForGood(stop);
+      return { admitted: false, failures: [stop === "anchor_unavailable" ? "the session's journal head could not be anchored off the host, so the session does not start (§3.4.1, D-198)" : `${stoppedCallText(stop)}; the session does not start`] };
     }
     return { admitted: true, task_id: id };
   }
@@ -296,7 +298,14 @@ export class McpGateway {
           return error(-32601, `JUNO's gateway does not offer ${message.method}`);
       }
     } catch (failure: unknown) {
-      if (this.#task !== null) this.#append(this.#task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "gateway_error", method: message.method, error: failure instanceof Error ? failure.message : String(failure) });
+      // D-426, D-428: the failure is journalled where the record can take it. A record that does not verify takes nothing
+      // (§3.4.5): the call is still answered as an error, and the gateway runs on. Any other failure to journal ends the
+      // service (D-425): the error goes on, and no call of this session goes on unjournalled.
+      try {
+        if (this.#task !== null) this.#append(this.#task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "gateway_error", method: message.method, error: failure instanceof Error ? failure.message : String(failure) });
+      } catch (unjournalled: unknown) {
+        if (!(unjournalled instanceof JournalIntegrityError)) throw unjournalled;
+      }
       return error(-32603, `JUNO's gateway could not complete ${message.method}: ${failure instanceof Error ? failure.message : String(failure)} (§4.3 fail-closed)`);
     }
   }
@@ -353,9 +362,10 @@ export class McpGateway {
     // §6.4 and §4.3, in the shared layer: TTL, then the budget, then the call is counted, so every call counts, a call
     // to a tool the operator did not define included (D-192, D-194).
     const started = await session.beginCall(this.#class(), GATEWAY_ACTOR, { tool: toolName });
-    if (!started.ok && started.reason === "anchor_unavailable") {
-      this.#stopForAnchor();
-      return denied("JUNO could not copy this session's journal head off the host, so the session has stopped (§3.4.1)");
+    // D-418: a session stopped for good by THE rule (`stopFor`) starts no call; the denial is journalled with its reason.
+    if (!started.ok && started.reason === "stopped") {
+      this.#stopForGood(started.stop);
+      return denied(stoppedCallText(started.stop));
     }
     if (!started.ok && started.reason === "ttl_expired") {
       this.#task = Task.parse({ ...task, state: "failed", runtime_substate: null });
@@ -416,12 +426,21 @@ export class McpGateway {
     return denied(`JUNO rejected this call: ${why}`);
   }
 
-  /** §3.4.1 (D-198): a session whose head cannot be anchored stops for good, journalled; every later call is denied. */
-  #stopForAnchor(): void {
+  /**
+   * §3.4.1 (D-198, D-418): a session THE rule says is stopped for good (its head could not be anchored, a journal-wide
+   * stop, or the journal's own record no longer verifies) ends, journalled with that reason; every later call is denied.
+   */
+  #stopForGood(reason: string): void {
     const task = this.#task;
     if (task === null || task.state === "failed") return;
     this.#task = Task.parse({ ...task, state: "failed", runtime_substate: null });
-    this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "state", to: "failed", reason: "anchor_unavailable" });
+    try {
+      this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "state", to: "failed", reason });
+    } catch (error: unknown) {
+      // D-428: a record that does not verify takes nothing (§3.4.5); the layer has observed it damaged, and the session
+      // stays stopped for good by THE rule. Any other failure to journal goes on (D-425).
+      if (!(error instanceof JournalIntegrityError)) throw error;
+    }
   }
 
   #class(): DataClass {

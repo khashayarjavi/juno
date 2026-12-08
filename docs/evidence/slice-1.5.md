@@ -12,6 +12,14 @@
 4. **Authority comes only from your key** (§3.2): grants are signed by a key kept off your computer and loaded into Windows' key agent only while you sign (D-214). A tampered grant, one signed by another key and an unsigned one are each refused in modes A and C, and a tampered one in mode B.
 5. **What JUNO cannot see, it cannot govern.** The limits below are stated plainly: above all, a Claude Code session you start on Windows itself is not governed, and your Windows account is trusted like your key.
 
+## Upgrade required: a hook or gateway call after the journal's own record is damaged (D-417, D-420)
+
+**Versions up to and including main before PR #79's merge (your machine runs 68c7fa8) do not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs.** In those versions, a Claude Code (mode C) or gateway (mode B) session decides whether a call may start by its own stop alone. If the journal's own record (the one that names every session) stops verifying while the service runs, that session's next calls are still judged and, within its grants, allowed and journalled. A service started again verifies every record and refuses to start on one that does not verify (§3.4.2), so the gap lasts while the service keeps running. Review round 12 of PR #79 found it (D-417).
+
+**Fixed by PR #79 (D-418):** every call, in every mode, starts only if JUNO's one rule for "stopped for good" (`stopFor`) says the session may go on. When the journal's own record no longer verifies, the next call is denied, the denial is journalled in the session's record with the reason `journal_record_unverifiable`, every later call is denied, and the console shows the session ended for the same reason. Tests: the reviewer's reproduction in hook and gateway mode (`packages/mediated/test/session.test.ts`, `packages/mediated/test/gateway.test.ts`, "D-418"), and a structural test that fails on any read of a session's stop outside the rule (`test/evidence/one-fact-stopped.test.ts`).
+
+**Your machine must be upgraded before it is used again** (operator ruling D-420).
+
 ## What Slice 1.5 proves
 
 Each line is a property of the specification, the section it comes from, and where it is proven.

@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GrantStore, HostPathResolver, type PathResolver, StartupRefused, Workspace, execFileScript } from "../../enforcement/src/index.js";
+import { GrantStore, HostPathResolver, type PathResolver, StartupRefused, Workspace, execFileScript, planOfRecord, stoppedCallText } from "../../enforcement/src/index.js";
+import { entriesFile } from "../../journal/src/layout.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
@@ -364,4 +365,100 @@ describe("D-192: §2.7.1 A4 and §4.3 budgets in gateway mode, and JUNO's state 
     // Positive control: state beside the workspace is accepted.
     await expect(make(join(dir, "journal-ok"), [join(dir, "session.json")])).resolves.toBeInstanceOf(McpGateway);
   });
+});
+
+describe("D-418: the gate of a gateway session decides whether a call may start by THE rule (stopFor)", () => {
+  // proves D-418, §3.4.1, §3.4.5 (round 12 of PR #79, the reviewer's reproduction in gateway mode): one call is
+  // forwarded; then the journal's own record is damaged while the service runs. The next tools/call is denied by the
+  // gate and never reaches the upstream, and its denial is journalled with the rule's reason; the gate, the layer's
+  // rule and the console's plan say the same. Every later call is denied.
+  it("denies and journals the next call after the journal's own record is damaged, and says what the console says", async () => {
+    const g = gateway();
+    await opened(g);
+    const id = g.taskId ?? "";
+    expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).toMatchObject({ result: { content: [{ type: "text" }] } });
+    expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).not.toMatchObject({ result: { isError: true } });
+    const forwarded = received().length;
+    appendFileSync(entriesFile(journal.root, layer.journalRecord), '{"forged":true}\n');
+    // D-425: what the anchoring interval does next runs on, raising nothing, and journals nothing for this session.
+    expect(await layer.anchorPending()).toEqual([layer.journalRecord]);
+    const before = entries(g).length;
+    // The gate: denied, by the rule's reason, and never forwarded.
+    expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).toEqual({ jsonrpc: "2.0", id: ids, result: { content: [{ type: "text", text: stoppedCallText("journal_record_unverifiable") }], isError: true } });
+    expect(received()).toHaveLength(forwarded);
+    // The journal: the denial, with that reason, and nothing judged or forwarded.
+    expect(entries(g).slice(before)).toEqual([expect.objectContaining({ kind: "note", type: "state", to: "failed", reason: "journal_record_unverifiable" })]);
+    // The layer's rule, and the console: the session has ended, for the same reason.
+    expect(layer.stopFor(id, null)).toBe("journal_record_unverifiable");
+    expect(planOfRecord(layer, id, T0.getTime())).toMatchObject({ kind: "ended", reason: "journal_record_unverifiable" });
+    // Every later call is denied, and never forwarded.
+    expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).toMatchObject({ result: { isError: true } });
+    expect(received()).toHaveLength(forwarded);
+    expect(entries(g).slice(before).filter((entry) => entry.kind === "capability_call")).toEqual([]);
+    g.close();
+  });
+});
+
+describe("D-426: a gateway session whose own record is damaged is answered as an error, and the gateway runs on", () => {
+  // proves D-426, D-428, §3.4.5 (fail-closed): once the session's own record is found not to verify, the session is
+  // stopped for good by THE rule: each later tools/call is denied with the one text for it and never forwarded; the
+  // gateway neither raises nor ends, and the anchoring pass runs on
+  it("answers each later call as an error, forwards none, and raises nothing", async () => {
+    const g = gateway();
+    await opened(g);
+    expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).not.toMatchObject({ result: { isError: true } });
+    const forwarded = received().length;
+    appendFileSync(entriesFile(journal.root, g.taskId ?? ""), '{"forged":true}\n');
+    expect(await layer.anchorPending()).toEqual([g.taskId]);
+    for (let round = 0; round < 2; round += 1) {
+      const answer = await call(g, "files.read", { path: "/work/project/notes.txt" });
+      expect(answer).toMatchObject({ result: { isError: true, content: [{ type: "text", text: round === 0 ? stoppedCallText("record_unverifiable") : expect.stringContaining("no call is allowed") }] } });
+      expect(received()).toHaveLength(forwarded);
+    }
+    g.close();
+  });
+});
+
+describe("D-428: a record found damaged while the gateway runs stops its session for good, whatever happens to the file after", () => {
+  // proves D-428 (operator ruling on D-427), §3.4.1, §3.4.5: the session's record, or the journal's own record, is
+  // damaged while the gateway runs and found so by the anchoring pass; its exact bytes are then put back. The session
+  // stays stopped for good, by THE rule, for the rest of the run and after a restart (the runner's own record of the
+  // journal keeps the observation): its next tools/call is denied, journalled in its record, never forwarded, and the
+  // console says the same
+  for (const which of ["session", "journal"] as const) {
+    for (const restart of [false, true]) {
+      it(`keeps the session stopped after its ${which === "session" ? "own" : "journal's own"} record is damaged and restored, ${restart ? "across a restart" : "in the same run"}`, async () => {
+        let g = gateway();
+        await opened(g);
+        const id = g.taskId ?? "";
+        expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).not.toMatchObject({ result: { isError: true } });
+        const forwarded = received().length;
+        const target = entriesFile(journal.root, which === "session" ? id : layer.journalRecord);
+        const original = readFileSync(target, "utf8");
+        appendFileSync(target, '{"forged":true}\n');
+        await layer.anchorPending();
+        writeFileSync(target, original);
+        if (restart) {
+          g.close();
+          expect(await layer.close()).toEqual([]);
+          layer = await openTestLayer("gateway", { journal: join(dir, "journal"), workspaces: [work] });
+          grants = new GrantStore(TEST_ANCHOR);
+          grants.add(signed(grantRecord("grant-gw")));
+          g = gateway();
+          // As `juno gateway serve` does at every start: the session file is given again, and the session rebuilt.
+          expect(await g.admit(request())).toMatchObject({ admitted: true, resumed: true });
+          expect(await g.handle(rpc("initialize", { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } }))).toMatchObject({ result: { protocolVersion: MCP_REVISION } });
+        }
+        const reason = which === "journal" && !restart ? "journal_record_unverifiable" : "record_unverifiable";
+        expect(layer.stopFor(id, null)).toBe(reason);
+        const before = entries(g).length;
+        expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).toMatchObject({ result: { isError: true, content: [{ type: "text", text: stoppedCallText(reason) }] } });
+        expect(entries(g).slice(before)).toEqual([expect.objectContaining({ kind: "note", type: "state", to: "failed", reason })]);
+        expect(planOfRecord(layer, id, T0.getTime())).toMatchObject({ kind: "ended", reason });
+        expect(await call(g, "files.read", { path: "/work/project/notes.txt" })).toMatchObject({ result: { isError: true } });
+        expect(received()).toHaveLength(forwarded);
+        g.close();
+      });
+    }
+  }
 });

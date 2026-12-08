@@ -258,6 +258,25 @@ describe("D-278, §7.5: the console surface", () => {
     expect(notes).toContainEqual(expect.objectContaining({ type: "override_refused", park_seq: parkSeq }));
   });
 
+  // proves §7.8 (Slice 2 Increment 4): a Claude Code session (steer_capability none) is offered no steer control on the
+  // console: it has no steer command; and a steer sent to the service anyway is refused and journalled in the record
+  it("offers no steer control for a hook session, and refuses and journals a steer sent anyway", async () => {
+    expect(parseCommand("steer session-a add_constraint be careful")).toMatchObject({ invalid: expect.any(String) });
+    const session = await connectConsole(socketPath);
+    try {
+      const answer = await session.ask({ steer: { target_task: "session-a", payload: { intent: "add_constraint", constraint: "be careful" } } });
+      expect(String(answer["error"])).toMatch(/steer_capability is none/);
+    } finally {
+      session.close();
+    }
+    const notes = readTrajectory(layer.root, "session-a").map((entry) => {
+      const blob = readPayload(layer.root, entry.payload_ref);
+      return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
+    });
+    expect(notes).toContainEqual(expect.objectContaining({ type: "steer_refused", why: expect.stringContaining("§7.8") }));
+    expect(readTrajectory(layer.root, "session-a").filter((entry) => entry.kind === "steer")).toEqual([]);
+  });
+
   it("parses only its own commands", () => {
     expect(parseCommand("show session-a 2 5")).toEqual({ request: { view: "trajectory", record: "session-a", from: 2, limit: 5 } });
     expect(parseCommand("show session-a x")).toMatchObject({ invalid: expect.any(String) });

@@ -248,7 +248,8 @@ export class JournalRead {
         admission: replay.admission.kind,
         state,
         ended: replay.end !== null,
-        stopped: replay.stop !== null,
+        // D-412, D-413: by the one rule (`stopFor`): its own stop, else what the journal says of it now.
+        stopped: this.#layer.stopFor(record, replay.stop) !== null,
         calls: { allowed: replay.calls.allowed, parked: replay.calls.parked, rejected: replay.calls.rejected },
         entries: entries.length,
       };
@@ -444,7 +445,9 @@ export function planOfRecord(layer: SessionLayer, record: string, now: number): 
   // A record with no admission it can read (one named whose entries are not written yet, or no longer there) has no task
   // whose plan could be read.
   if (!entries.some(({ entry, payload }) => entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted")) return null;
-  return planResume(resumeFactsOf(entries, true, now));
+  // D-412, D-413: its stop for good by the one rule (`stopFor`): its own, else what the journal says of it now.
+  const facts = resumeFactsOf(entries, true, now);
+  return planResume({ ...facts, stopped_for_good: layer.stopFor(record, facts.stopped_for_good) });
 }
 
 /**

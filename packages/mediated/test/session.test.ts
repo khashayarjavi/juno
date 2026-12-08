@@ -1,8 +1,9 @@
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, linkSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, Workspace, execFileScript } from "../../enforcement/src/index.js";
+import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, Workspace, execFileScript, planOfRecord, stoppedCallText } from "../../enforcement/src/index.js";
+import { entriesFile } from "../../journal/src/layout.js";
 import { unsealedLauncher } from "../../enforcement/test/sealed.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
@@ -878,4 +879,94 @@ describe("D-173 (operator ruling on D-172, option b): Claude Code is governed on
     expect(new PathMap([work]).toWork(join(work, "project"))).toBe("/work/project");
     expect(new PathMap([work]).toWork(work + "\\project")).toBeNull();
   });
+});
+
+describe("D-418: the gate of a hook session decides whether a call may start by THE rule (stopFor)", () => {
+  // proves D-418, §3.4.1, §3.4.5 (round 12 of PR #79, the reviewer's reproduction): one call is allowed; then the
+  // journal's own record is damaged (a forged line appended) while the service runs. The next call is denied by the
+  // gate, never reaching the boundary, and its denial is journalled with the rule's reason; the gate, the layer's rule
+  // and the console's plan say the same. Every later call is denied.
+  it("denies and journals the next call after the journal's own record is damaged, and says what the console says", async () => {
+    const id = `session-${SESSION}`;
+    expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).not.toMatchObject({ decision: "deny" });
+    expect(layer.stopFor(id, null)).toBeNull();
+    appendFileSync(entriesFile(journal.root, layer.journalRecord), '{"forged":true}\n');
+    // D-425: what the anchoring interval does next runs on, raising nothing, and journals nothing for this session.
+    expect(await layer.anchorPending()).toEqual([layer.journalRecord]);
+    const before = entries().length;
+    const decision = await sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }));
+    // The gate: denied, by the rule's reason.
+    expect(decision).toEqual({ decision: "deny", reason: stoppedCallText("journal_record_unverifiable") });
+    // The journal: the denial, with that reason, and nothing judged or allowed.
+    const added = entries().slice(before);
+    expect(added.map((entry) => [entry.kind, payload(entry)])).toEqual([["note", { type: "state", to: "failed", reason: "journal_record_unverifiable" }]]);
+    // The layer's rule, and the session's own answer, which asks it.
+    expect(layer.stopFor(id, null)).toBe("journal_record_unverifiable");
+    expect(layer.session(id)?.stopped).toBe("journal_record_unverifiable");
+    // The console: the session has ended, for the same reason.
+    expect(planOfRecord(layer, id, now.getTime())).toMatchObject({ kind: "ended", reason: "journal_record_unverifiable" });
+    // Every later call is denied, and nothing of it runs.
+    expect(await sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toMatchObject({ decision: "deny" });
+    expect(entries().slice(before).filter((entry) => entry.kind === "capability_call")).toEqual([]);
+  });
+});
+
+describe("D-426: a hook session whose own record is damaged runs no call", () => {
+  // proves D-426, D-428, §3.4.5 (fail-closed): once the session's own record is found not to verify, the session is
+  // stopped for good by THE rule (`record_unverifiable`): the next call is denied with the one text for it, nothing is
+  // written into the damaged record, and the anchoring pass runs on
+  it("never allows a call, and writes nothing into the damaged record", async () => {
+    expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).not.toMatchObject({ decision: "deny" });
+    const record = entriesFile(journal.root, `session-${SESSION}`);
+    appendFileSync(record, '{"forged":true}\n');
+    const damaged = readFileSync(record, "utf8");
+    expect(await layer.anchorPending()).toEqual([`session-${SESSION}`]);
+    expect(await sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toEqual({ decision: "deny", reason: stoppedCallText("record_unverifiable") });
+    expect(readFileSync(record, "utf8")).toBe(damaged);
+  });
+});
+
+describe("D-428: a record found damaged while the hook service runs stops its sessions for good, whatever happens to the file after", () => {
+  // proves D-428 (operator ruling on D-427), §3.4.1, §3.4.5: a session's record, or the journal's own record, is damaged
+  // while the service runs and found so by the anchoring pass; its exact bytes are then put back. The session stays
+  // stopped for good, by THE rule, for the rest of the run and after a restart (the runner's own record of the journal
+  // keeps the observation): its next call is denied and journalled in its record, and the console says the same
+  // D-432 (round 18 of PR #79, F1): "journal-moved" moves the journal's own record away while the console reads it, then
+  // puts it back: found damaged the same way (it cannot be read), and remembered the same way
+  for (const which of ["session", "journal", "journal-moved"] as const) {
+    for (const restart of [false, true]) {
+      it(`keeps the session stopped after its ${which === "session" ? "own" : "journal's own"} record is ${which === "journal-moved" ? "moved away and back" : "damaged and restored"}, ${restart ? "across a restart" : "in the same run"}`, async () => {
+        const id = `session-${SESSION}`;
+        expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).not.toMatchObject({ decision: "deny" });
+        const target = entriesFile(journal.root, which === "session" ? id : layer.journalRecord);
+        if (which === "journal-moved") {
+          renameSync(target, `${target}.moved`);
+          expect(planOfRecord(layer, id, now.getTime())).toMatchObject({ kind: "ended", reason: "journal_record_unverifiable" });
+          renameSync(`${target}.moved`, target);
+        } else {
+          const original = readFileSync(target, "utf8");
+          appendFileSync(target, '{"forged":true}\n');
+          await layer.anchorPending();
+          writeFileSync(target, original);
+        }
+        let served = sessions;
+        if (restart) {
+          expect(await layer.close()).toEqual([]);
+          layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(dir, "checkpoints"), kind: "dir" }], clock: () => now });
+          grants = new GrantStore(TEST_ANCHOR);
+          grants.add(grant("grant-cc", ["cc.read", "cc.glob", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write", "cc.webfetch"]));
+          served = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) } });
+        }
+        // In the same run, the journal's own record stops every session; after a restart, the sessions it named then.
+        const reason = which !== "session" && !restart ? "journal_record_unverifiable" : "record_unverifiable";
+        expect(layer.stopFor(id, null)).toBe(reason);
+        const before = entries().length;
+        expect(await served.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toEqual({ decision: "deny", reason: stoppedCallText(reason) });
+        expect(entries().slice(before).map((entry) => [entry.kind, payload(entry)])).toEqual([["note", { type: "state", to: "failed", reason }]]);
+        expect(planOfRecord(layer, id, now.getTime())).toMatchObject({ kind: "ended", reason });
+        expect(await served.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toMatchObject({ decision: "deny" });
+        expect(entries().slice(before).filter((entry) => entry.kind === "capability_call")).toEqual([]);
+      });
+    }
+  }
 });
