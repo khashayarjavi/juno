@@ -5787,3 +5787,51 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - The gateway's failure note is swallowed only when the record does not verify; any other failure ends the service, as D-425 records.
   - Tests: damage, then restore, for the journal's own record and for a session's record, in hook, gateway and own-loop modes. Every later call is denied, and the console says the same.
 - D-414: "STOP early only if a round finds something unsafe actually running (an action allowed that should be denied, …)".
+
+## D-428 — A record found damaged while the service runs is stopped for good, remembered across a restart (operator ruling on D-427, 1)
+- Date: 2026-12-08
+- Status: operator ruling, recorded verbatim
+- "Authorised, with one addition. A record (a session's, or the journal's own) found damaged while the service runs is stopped for good for the rest of the run, through the one rule stopFor, whatever happens to the file afterwards; nothing is written into the damaged record. Addition: the observation is also written into the runner's own record when that record is intact, so a restart keeps the session stopped; if the runner's own record is itself damaged, the service stops serving altogether (fail closed). The gateway swallows a failed note only when the record is damaged; any other failure to journal ends the service (D-425). Tests: damage then restore, for both kinds of record, in hook, gateway and own-loop modes, with and without a restart in between."
+
+## D-429 — Standing rule: a finding that needs control of juno-runner or root is a recorded residual, not an early STOP (operator ruling on D-427, 2; amends D-414)
+- Date: 2026-12-08
+- Status: operator ruling, recorded verbatim
+- "Standing rule (amends D-414's early STOP): a finding whose precondition is control of juno-runner or root is a recorded residual (D-211), not an early STOP. Exception: if the PR makes JUNO behave worse than main for that finding (a regression), it is fixed within the review rounds, without a STOP. An early STOP remains only for something unsafe that a party without those powers can cause."
+
+## D-430 — Review rounds 18 to 25 on PR #79, then Increments 5 to 9 (operator ruling on D-427, 3)
+- Date: 2026-12-08
+- Status: operator ruling, recorded verbatim
+- "Review rounds 18 to 25 on PR #79 are authorised. Then continue under D-414: Increments 5 to 9 with up to 10 rounds each, merging each through the gate (CI on the head read by you; re-run a cancelled or unstarted job; never merge on an unread result), until Slice 2 is complete, a STOP fires, or a usage limit hits."
+
+## D-431 — How D-428 is built (autopilot rulings)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-413, D-428; the more restrictive reading where D-428's words leave a choice)
+- **One check, one observation (D-413).**
+  - While the service runs, every check of whether a record verifies goes through one function, `#verify`.
+  - Every append goes through one function, `#appendTo`, where the journal writer refuses a record whose chain does not verify.
+  - A failure of either is observed once, by one function, `#observeDamage`. It alone changes what THE rule reads of damage (`JournalDamage`): the sessions stopped, whether the journal's own record was found damaged this run, and whether the service is halted.
+  - The start reads back earlier observations.
+- **THE rule (`stopOf`) takes the damage as a fourth input.** In order:
+  1. the session's own stop;
+  2. the journal's own record not verifying now, or found damaged this run (`journal_record_unverifiable`, every session for the rest of the run);
+  3. the service halted (`runner_record_unverifiable`);
+  4. the session's own record found damaged (`record_unverifiable`);
+  5. the first journal-wide stop.
+- **Nothing is written into a damaged record** (D-425 and D-426 kept). A mode's denial note that such a record refuses is skipped, and the session is denied by THE rule. Any other failure to journal goes on and ends the service (D-425).
+- **"The runner's own record" (D-428's addition): restrictive reading, recorded.**
+  - **The record:** the observation is kept in the runner's own record of this journal (`juno.runner.<folder digest>`, `observationRecordId`), in every mode, named after the journal's folder like the journal's own record (D-202).
+  - **Why not the fixed name `juno.runner`:** anchors are kept by a record's name, so that name would collide when two journals anchor to one repository. The entry-point tests found exactly that, after a manual recovery.
+  - **When it is opened:** before the first session record is named (an `observations_opened` note). An observation can then always be kept while that record is intact, even after the journal's own record can no longer name anything.
+  - **The note:** `record_damaged`, with the sessions it stops. For the journal's own record it says `journal: true`, not that record's folder-named id.
+  - **When it cannot be kept:** if this record, or the own loop's `juno.runner`, is found damaged, or the note cannot be written, the service serves nothing for the rest of the run. Every session is stopped by THE rule, `runner_record_unverifiable`, one admitted later included. A start afterwards verifies every record (§3.4.2).
+- **After a restart.**
+  - The sessions an observation stopped stay stopped (`record_unverifiable`).
+  - For the journal's own record, these are the sessions it named then. Sessions admitted after the restart are not stopped by it; while it is damaged, the start refuses the journal.
+- **Readers.** The layer's notes in JUNO's own records are read past by one function, `layerNote`: `anchor_failed`, `observations_opened` and `record_damaged`. The report places both new note types. Its count of verified records now includes the runner's own record of the journal; two report tests are restated from 3 records to 4, same property.
+- **Correction:** D-426 said a record that does not verify "never runs again anyway (§3.4.5)". That was not so while the service ran, and it is now made so by this observation.
+- **Tests.**
+  - **Damage then restore, 12 cases:** the session's (or task's) record and the journal's own record; in hook, gateway and own-loop mode; with and without a restart. Each checks that the next call is denied (or the resume fails, asking the model nothing), that the denial is journalled in the record with THE rule's reason, that the console's plan agrees, and that nothing is forwarded or run.
+  - **The halt:** the runner's own record is damaged then restored, and every session, one admitted later included, stays stopped.
+  - **Mutations:** without the read-back at a start, 6 restart cases fail; without session-record damage in the rule, 9 fail; without journal-record damage, 3 fail.
+  - **Structural pins:** one check, one append, one observer, one reader of the note, and the modes' narrowed catches.
+- Reason: D-202, D-413, D-425, D-426, D-428; §3.4.1, §3.4.2, §3.4.5.

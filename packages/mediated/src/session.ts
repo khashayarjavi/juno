@@ -35,6 +35,7 @@ import {
   readCommandString,
   stoppedCallText,
 } from "../../enforcement/src/index.js";
+import { JournalIntegrityError } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
@@ -1011,7 +1012,13 @@ export class MediatedSessions {
   #stopForGood(session: Session, reason: string): void {
     if (session.task.state === "failed") return;
     session.task = Task.parse({ ...session.task, state: "failed", runtime_substate: null });
-    this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "state", to: "failed", reason });
+    try {
+      this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "state", to: "failed", reason });
+    } catch (error: unknown) {
+      // D-428: a record that does not verify takes nothing (§3.4.5); the layer has observed it damaged, and the session
+      // stays stopped for good by THE rule. Any other failure to journal goes on (D-425).
+      if (!(error instanceof JournalIntegrityError)) throw error;
+    }
   }
 
   /** The shared session layer this service admits and journals through (D-194). */

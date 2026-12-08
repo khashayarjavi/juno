@@ -49,12 +49,18 @@ describe("D-412, D-413: whether a task is stopped for good is decided by one fun
   it("combines a task's own stop with journal-wide stops in stopOf alone, once, and every reader asks it", () => {
     const layer = code.get("enforcement/src/session-layer.ts") ?? "";
     const rule = layer.slice(layer.indexOf("export function stopOf("), layer.indexOf("\n}\n", layer.indexOf("export function stopOf(")));
-    expect(rule).toContain('return own ?? (wide === null ? "journal_record_unverifiable" : journalWideStop(wide, recordId));');
+    // D-428: its inputs are the session's own stop, the journal-wide stops, and what the layer found damaged while a
+    // service ran (the journal's own record, a session's own record, an observation that could not be kept).
+    expect(rule).toContain("if (own !== null) return own;");
+    expect(rule).toContain('if (wide === null || damage.journal) return "journal_record_unverifiable";');
+    expect(rule).toContain('if (damage.halted) return "runner_record_unverifiable";');
+    expect(rule).toContain('if (damage.records.has(recordId)) return "record_unverifiable";');
+    expect(rule).toContain("return journalWideStop(wide, recordId);");
     expect(uses(/journalWideStop\(/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
     expect(layer).toMatch(/export function journalWideStop\(/);
     // D-419: `stopOf` is defined once and called once, in `stopFor`; a start's replay holds the record's own stop only.
     expect(uses(/(?<![#\w])stopOf\(/)).toEqual({ "enforcement/src/session-layer.ts": 2 });
-    expect(layer).toContain("return stopOf(own, this.#ownReading(), id);");
+    expect(layer).toContain("return stopOf(own, wide, id, { records: this.#damaged, journal: this.#journalDamaged, halted: this.#halted });");
     expect(layer).toMatch(/export function recoveredRecord\(id: string, entries: readonly RecoveredEntry\[\]\): RecoveredRecord \{\n\s+const replay = replaySession\(entries\);/);
     // Every caller of `stopFor`: a session's `stopped`, the layer's stop of every session, and the console's plan and list.
     expect(uses(/\.stopFor\(/)).toEqual({ "enforcement/src/journal-read.ts": 2, "enforcement/src/session-layer.ts": 2 });
@@ -124,7 +130,7 @@ describe("D-412, D-413: whether a task is stopped for good is decided by one fun
     // D-424: which records a stop reaches is decided by one function, `#stoppable` (an admitted session the rule says
     // is not stopped), which both stops of sessions ask; nothing else filters them.
     // D-426: and never a record that does not verify; a session's own failed anchor asks the same function.
-    expect(layer).toContain("return this.admitted(id) && this.#stopNow(id) === null && verifyTrajectory(this.#journal.root, id).ok;");
+    expect(layer).toContain("return this.admitted(id) && this.#stopNow(id) === null && this.#verify(id).ok;");
     expect(layer.match(/this\.#stoppable\(/g)?.length).toBe(3);
     expect(layer).toContain("if (this.#stoppable(id)) this.#stopSession(id, reason);");
     expect(layer).toContain('this.#layer.stopIfOpen(this.id, "anchor_unavailable");');
@@ -155,5 +161,36 @@ describe("D-412, D-413: whether a task is stopped for good is decided by one fun
     }
     // The own loop: the gate before the loop, the provider call and each call asks the plan, whose stop is `stopped`.
     expect(code.get("runner/src/runner.ts")).toMatch(/#requireCanRun\(/);
+  });
+});
+
+describe("D-428: a record found damaged while the service runs is a fact the layer keeps, decided in one place", () => {
+  // proves D-413, D-428 (operator ruling on D-427): the layer checks whether a record verifies, while it runs, by one
+  // function (`#verify`), and every append goes through one (`#appendTo`); a failure of either is observed once, by one
+  // function (`#observeDamage`), the only code that changes what THE rule reads of it
+  it("verifies, observes and keeps damage in one place each", () => {
+    const layer = code.get("enforcement/src/session-layer.ts") ?? "";
+    // Outside the start (and its repair of a torn final write), every check of a record is `#verify`.
+    const run = layer.slice(layer.indexOf("  #ownReading(): JournalWide | null {"));
+    expect(run.match(/verifyTrajectory\(/g)?.length).toBe(1);
+    expect(run).toContain("const verdict = verifyTrajectory(this.#journal.root, id);\n    if (!verdict.ok) this.#observeDamage(id);");
+    expect(run.match(/this\.#journal\.append\(/g)?.length).toBe(1);
+    expect(run).toMatch(/return this\.#journal\.append\(id, draft, bytes\);\n\s+\} catch \(error: unknown\) \{\n\s+if \(error instanceof JournalIntegrityError\) this\.#observeDamage\(id\);/);
+    // What THE rule reads of damage is changed by `#observeDamage` alone (and read back at a start).
+    expect(layer.match(/this\.#damaged\.add\(/g)?.length).toBe(2);
+    expect(layer.match(/this\.#journalDamaged = /g)?.length).toBe(1);
+    expect(layer.match(/this\.#halted = /g)?.length).toBe(2);
+    const observe = layer.slice(layer.indexOf("  #observeDamage(id: string): void {"), layer.indexOf("\n  }\n", layer.indexOf("  #observeDamage(id: string): void {")));
+    expect(observe.match(/this\.#damaged\.add\(|this\.#journalDamaged = |this\.#halted = /g)?.length).toBe(4);
+    // Its note in the runner's own record is read by one function, at a start and by every reader that reads past it.
+    expect(uses(/damageNoteStops\(/)).toEqual({ "enforcement/src/session-layer.ts": 3 });
+    expect(uses(/layerNote\(/)).toEqual({ "enforcement/src/session-layer.ts": 2, "runner/src/runner.ts": 2 });
+    // A mode's denial note, or the gateway's failure note, is skipped only when the record does not verify; any other
+    // failure to journal goes on and ends the service (D-425, D-428).
+    for (const file of ["mediated/src/session.ts", "mediated/src/gateway.ts"]) {
+      const mode = code.get(file) ?? "";
+      expect(mode.match(/catch \(\w+: unknown\) \{\n\s+if \(!\(\w+ instanceof JournalIntegrityError\)\) throw \w+;\n\s+\}/g)?.length, file).toBe(file.endsWith("gateway.ts") ? 2 : 1);
+      expect(mode, file).not.toMatch(/catch \{\n\s*\}/);
+    }
   });
 });

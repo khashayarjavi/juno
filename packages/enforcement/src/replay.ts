@@ -151,6 +151,8 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:stale_lock_cleared": { not_counted: "the own loop's runner record of a lock taken over" },
   "note:grant_charge": { not_counted: "the own loop's runner record of a grant charged" },
   "note:task_failed": { not_counted: "the own loop's runner record of a task failed" },
+  "note:observations_opened": { not_counted: "the runner's own record, opened before the first session so a record found damaged can always be noted there (D-428)" },
+  "note:record_damaged": { not_counted: "the runner's own record of a record found damaged while a service ran: the sessions it stops for good (D-428)" },
   "note:quarantine": { not_counted: "the own loop's registry record of an adapter quarantined" },
   "note:verification": { not_counted: "the own loop's verification of a task" },
   "note:verification_pins": { not_counted: "the own loop's verification pins" },

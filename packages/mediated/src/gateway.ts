@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type DataClass, type Sensitivity, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
 import { type CanonicalPaths, type EnforcementBoundary, type GovernedSession, type GrantStore, type PathResolver, REFUSED_ADMISSION_CLASS, SessionLayer, type SessionLimits, type TaskContext, type Verdict, type Workspace, stoppedCallText } from "../../enforcement/src/index.js";
-import { canonicalJson } from "../../journal/src/index.js";
+import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry } from "../../registry/src/index.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
@@ -298,12 +298,13 @@ export class McpGateway {
           return error(-32601, `JUNO's gateway does not offer ${message.method}`);
       }
     } catch (failure: unknown) {
-      // D-426: the failure is journalled where the record can take it. A record that does not verify takes nothing
-      // (§3.4.5); the call is still answered as an error, never forwarded, and the gateway runs on.
+      // D-426, D-428: the failure is journalled where the record can take it. A record that does not verify takes nothing
+      // (§3.4.5): the call is still answered as an error, and the gateway runs on. Any other failure to journal ends the
+      // service (D-425): the error goes on, and no call of this session goes on unjournalled.
       try {
         if (this.#task !== null) this.#append(this.#task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "gateway_error", method: message.method, error: failure instanceof Error ? failure.message : String(failure) });
-      } catch {
-        // Nothing more can be written to this record; the next start refuses the journal (§3.4.2).
+      } catch (unjournalled: unknown) {
+        if (!(unjournalled instanceof JournalIntegrityError)) throw unjournalled;
       }
       return error(-32603, `JUNO's gateway could not complete ${message.method}: ${failure instanceof Error ? failure.message : String(failure)} (§4.3 fail-closed)`);
     }
@@ -433,7 +434,13 @@ export class McpGateway {
     const task = this.#task;
     if (task === null || task.state === "failed") return;
     this.#task = Task.parse({ ...task, state: "failed", runtime_substate: null });
-    this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "state", to: "failed", reason });
+    try {
+      this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "state", to: "failed", reason });
+    } catch (error: unknown) {
+      // D-428: a record that does not verify takes nothing (§3.4.5); the layer has observed it damaged, and the session
+      // stays stopped for good by THE rule. Any other failure to journal goes on (D-425).
+      if (!(error instanceof JournalIntegrityError)) throw error;
+    }
   }
 
   #class(): DataClass {

@@ -194,7 +194,8 @@ describe("juno journal report (D-251 queue item 2, D-254)", () => {
     const result = await report(copy, ["--json"]);
     expect(result.code, result.out + result.err).toBe(0);
     const parsed = JSON.parse(result.out) as Record<string, unknown> & { sessions: Record<string, unknown>[]; total: Record<string, unknown> };
-    expect(parsed).toMatchObject({ ok: true, verified: { records: 3, history: "checked", never_written: [] } });
+    // Four records: the journal's own, the runner's own record of this journal (D-428, D-431), and the two sessions.
+    expect(parsed).toMatchObject({ ok: true, verified: { records: 4, history: "checked", never_written: [] } });
     const [first, second] = parsed.sessions;
     expect(first).toMatchObject({ id: `session-${SESSIONS[0] ?? ""}`, mode: "hook", principal: PRINCIPAL, allowed: 2, parked: 6, rejected: 1 });
     expect(first?.["parks_by_reason"]).toEqual([{ value: "integrity_floor", count: 5 }, { value: "scope_violation", count: 1 }]);
@@ -733,7 +734,8 @@ describe("juno journal report (D-251 queue item 2, D-254)", () => {
     mkdirSync(join(copy.journal, "tasks", empty));
     const result = await report(copy, ["--json"]);
     expect(result.code, result.out).toBe(0);
-    expect(JSON.parse(result.out)).toMatchObject({ ok: true, verified: { records: 3, empty_folders: [empty] } });
+    // Four records: the journal's own, the runner's own record of this journal (D-428, D-431), and the two sessions.
+    expect(JSON.parse(result.out)).toMatchObject({ ok: true, verified: { records: 4, empty_folders: [empty] } });
     expect((await report(copy)).out).toContain(`Empty record folders (a crash before a record's first entry; nothing in them): "${empty}".`);
   }, 120_000);
 

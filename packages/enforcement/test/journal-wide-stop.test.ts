@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -223,4 +223,29 @@ describe("D-426: no stop is ever written into a record that does not verify", ()
       }
     });
   }
+});
+
+describe("D-428: when the runner's own record cannot keep an observation, the service serves nothing", () => {
+  // proves D-428 (operator ruling on D-427, its addition; fail closed): the runner's own record of the journal, which
+  // keeps the observations of damaged records, is itself found damaged while the service runs; its bytes are then put
+  // back. For the rest of the run every session is stopped by THE rule (`runner_record_unverifiable`), one admitted
+  // later included, and nothing is written into the damaged record
+  it("stops every session for the rest of the run, whatever happens to the file after", async () => {
+    const layer = await open();
+    admit(layer, "session-a");
+    const observations = layer.journalRecords().find((id) => id.startsWith("juno.runner."));
+    expect(observations).toBeDefined();
+    const target = entriesFile(layer.root, observations ?? "");
+    const original = readFileSync(target, "utf8");
+    appendFileSync(target, '{"forged":true}\n');
+    const damaged = readFileSync(target, "utf8");
+    expect(await layer.anchorPending()).toContain(observations);
+    expect(readFileSync(target, "utf8")).toBe(damaged);
+    writeFileSync(target, original);
+    expect(layer.stopFor("session-a", null)).toBe("runner_record_unverifiable");
+    expect(layer.session("session-a")?.stopped).toBe("runner_record_unverifiable");
+    admit(layer, "session-later");
+    expect(layer.session("session-later")?.stopped).toBe("runner_record_unverifiable");
+    expect(await layer.close()).toEqual([]);
+  });
 });

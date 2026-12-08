@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { anchorFailedNote, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
+import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
 import { type BudgetAxis, NO_SPEND, type Spend } from "./budget.js";
@@ -108,7 +108,8 @@ export const REGISTRY_RECORD = `${RESERVED_ID_PREFIX}registry`;
 export const CALL_POINTS = ["executing", "verification", "protected_baseline", "protected_check", "pin_baseline", "pin_check"] as const;
 export type CallPoint = (typeof CALL_POINTS)[number];
 
-export const RUNNER_RECORD = `${RESERVED_ID_PREFIX}runner`;
+/** The runner's own record (D-056); the shared layer names the same id `RUNNER_RECORD_ID` (D-428). */
+export const RUNNER_RECORD = RUNNER_RECORD_ID;
 
 /** Parks the boundary produces and the runner adds (§6.2). */
 export type ParkReason = ParkDetail["reason"] | "budget_exceeded" | "routing_unavailable" | "rejection_limit" | "steer_routing_violation" | "steer_conflict";
@@ -2226,7 +2227,7 @@ export class Runner {
       // D-416: the anchoring layer's note of a failed anchoring of this record (D-203) is the layer's, not the runner's:
       // a start reads past it. Any other entry the runner cannot read is refused, as before.
       const payload = this.#payloadOf(entry.payload_ref);
-      if (anchorFailedNote(entry, payload)) continue;
+      if (layerNote(entry, payload)) continue;
       const record = RunnerRecordEntry.safeParse(payload);
       if (!record.success) throw new RunnerError(`the runner record at ${RUNNER_RECORD} entry ${String(entry.seq)} is not readable`);
       // D-201: every grant's use count is rebuilt by the shared session layer, for every mode, from the calls the journal
@@ -2257,7 +2258,7 @@ export class Runner {
       const payload: unknown = JSON.parse(decoder.decode(blob.bytes));
       // D-419 (as D-416 for the runner's record): the anchoring layer's note of a failed anchoring of this record is the
       // layer's, not a quarantine: a start reads past it. Any other entry it cannot read is refused, as before.
-      if (anchorFailedNote(entry, payload)) continue;
+      if (layerNote(entry, payload)) continue;
       const record = QuarantineRecord.safeParse(payload);
       if (!record.success) throw new RunnerError(`the quarantine record at ${REGISTRY_RECORD} entry ${String(entry.seq)} is not readable`);
       const { capability, adapter, observation } = record.data;

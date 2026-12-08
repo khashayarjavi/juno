@@ -912,16 +912,53 @@ describe("D-418: the gate of a hook session decides whether a call may start by 
 });
 
 describe("D-426: a hook session whose own record is damaged runs no call", () => {
-  // proves D-426, §3.4.5 (fail-closed): once the session's own record no longer verifies, the next call is never allowed:
-  // judging it fails at the record (which takes nothing), and the hook service answers a failure as a denial
-  // (`hook-service.ts`); nothing is written into the damaged record, and the anchoring pass runs on
+  // proves D-426, D-428, §3.4.5 (fail-closed): once the session's own record is found not to verify, the session is
+  // stopped for good by THE rule (`record_unverifiable`): the next call is denied with the one text for it, nothing is
+  // written into the damaged record, and the anchoring pass runs on
   it("never allows a call, and writes nothing into the damaged record", async () => {
     expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).not.toMatchObject({ decision: "deny" });
     const record = entriesFile(journal.root, `session-${SESSION}`);
     appendFileSync(record, '{"forged":true}\n');
     const damaged = readFileSync(record, "utf8");
     expect(await layer.anchorPending()).toEqual([`session-${SESSION}`]);
-    await expect(sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).rejects.toThrow(/failed verification/);
+    expect(await sessions.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toEqual({ decision: "deny", reason: stoppedCallText("record_unverifiable") });
     expect(readFileSync(record, "utf8")).toBe(damaged);
   });
+});
+
+describe("D-428: a record found damaged while the hook service runs stops its sessions for good, whatever happens to the file after", () => {
+  // proves D-428 (operator ruling on D-427), §3.4.1, §3.4.5: a session's record, or the journal's own record, is damaged
+  // while the service runs and found so by the anchoring pass; its exact bytes are then put back. The session stays
+  // stopped for good, by THE rule, for the rest of the run and after a restart (the runner's own record of the journal
+  // keeps the observation): its next call is denied and journalled in its record, and the console says the same
+  for (const which of ["session", "journal"] as const) {
+    for (const restart of [false, true]) {
+      it(`keeps the session stopped after its ${which === "session" ? "own" : "journal's own"} record is damaged and restored, ${restart ? "across a restart" : "in the same run"}`, async () => {
+        const id = `session-${SESSION}`;
+        expect(await call("Read", { file_path: join(work, "project", "notes.txt") })).not.toMatchObject({ decision: "deny" });
+        const target = entriesFile(journal.root, which === "session" ? id : layer.journalRecord);
+        const original = readFileSync(target, "utf8");
+        appendFileSync(target, '{"forged":true}\n');
+        await layer.anchorPending();
+        writeFileSync(target, original);
+        let served = sessions;
+        if (restart) {
+          expect(await layer.close()).toEqual([]);
+          layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(dir, "checkpoints"), kind: "dir" }], clock: () => now });
+          grants = new GrantStore(TEST_ANCHOR);
+          grants.add(grant("grant-cc", ["cc.read", "cc.glob", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write", "cc.webfetch"]));
+          served = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) } });
+        }
+        // In the same run, the journal's own record stops every session; after a restart, the sessions it named then.
+        const reason = which === "journal" && !restart ? "journal_record_unverifiable" : "record_unverifiable";
+        expect(layer.stopFor(id, null)).toBe(reason);
+        const before = entries().length;
+        expect(await served.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toEqual({ decision: "deny", reason: stoppedCallText(reason) });
+        expect(entries().slice(before).map((entry) => [entry.kind, payload(entry)])).toEqual([["note", { type: "state", to: "failed", reason }]]);
+        expect(planOfRecord(layer, id, now.getTime())).toMatchObject({ kind: "ended", reason });
+        expect(await served.preToolUse(pre("Read", { file_path: join(work, "project", "notes.txt") }))).toMatchObject({ decision: "deny" });
+        expect(entries().slice(before).filter((entry) => entry.kind === "capability_call")).toEqual([]);
+      });
+    }
+  }
 });
