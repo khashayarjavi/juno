@@ -1,9 +1,23 @@
 # STATE
 
 ## Current increment
+**Slice 2, Increment 5 — Telegram, the first phone surface.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main f559741. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414, D-430). Not started beyond reading the plan (`docs/plans/slice-2-build-plan.md`, Increment 5). Every Telegram test uses the fake server with a per-run throwaway token; no step needs your PC.
+
+### UPGRADE REQUIRED (D-420)
+Main before f559741 (your machine runs 68c7fa8) does not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. Main from f559741 on does. **Your machine must be upgraded before it is used again** (to f559741 or later; the guide's "Upgrading JUNO to a new commit").
+
+## Merged: Increment 4 (Steer), PR #79
+- **PR:** [khashayarjavi/juno#79](https://github.com/khashayarjavi/juno/pull/79), merged as `f559741d6a6699e204864577d4f64d0f910fd355`, pinned to head `3fbc229a42abd53aa1454551b89e1f5412136659`.
+- **Reviewer verdict:** MERGE on 3fbc229 (review round 20). No objection open.
+- **CI on the head 3fbc229:** workflow run 48040528743, all three jobs green (verify 147388350586, verify-rootless 147388350482, verify-rootless-operator 147388350011).
+- **CI on main for f559741:** workflow run 48041847631, all three jobs green (verify 147392897871, verify-rootless 147392897787, verify-rootless-operator 147392897359).
+- **make verify on 84f58aa** (the head's code): GREEN (1873 unit, 160 container).
+- **Review round 20** (3fbc229): MERGE, no FAIL; the "not created yet" rule (D-433) cannot hide a journal's own record that existed.
+
+## Increment 4's record (merged above)
 **Slice 2, Increment 4 — Steer, in JUNO's own loop (resumed).** Branch `claude/busy-edison-uuvxw8` (PR #79), main merged in (D-372). Spec v0.6.1. No objection open. Under review rounds 18 to 25 (D-430); earlier STOPPED after round 17 (D-427). Earlier: STOPPED after round 8 (D-371); the operator ruled D-372 to D-375: increment "2-stop-fix" first (merged: PR #80), then D-373's journal-wide entries, D-374's test extension, and review rounds 9 to 11 on PR #79 (D-375).
 
-### Progress (Increment 4, PR #79)
+### Progress (Increment 4, PR #79, merged)
 - **Built, with tests** (`packages/runner/test/steer.test.ts`, `packages/mediated/test/console-service.test.ts`):
   - the Steer object and its five intents, with §7.3's timing defaults, overridable per steer (`packages/contracts/src/steer.ts`);
   - `Runner.steer`, the console's own-loop steer.
