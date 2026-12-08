@@ -5923,3 +5923,21 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   2. The relay and the fake Telegram server.
   3. The socket between them, the CLI, the token-file check, the network guard and STATE's BotFather steps.
 - Reason: D-277, D-279, D-286, D-287, D-288, D-294, D-297, D-302, D-306, D-308, D-311; §3.6, §8.3, §12; CLAUDE.md rule 9.
+
+## D-436 — The link between the service and the relay (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-276, D-286, D-300, D-435)
+- **Why it is guarded:** whoever holds the link receives the button tokens, so a wrong peer could press "decline". The link is therefore as guarded as the console's.
+- **Who listens:** the service listens on a Unix socket, never a port. The relay connects and listens on nothing (D-286: "listens on no socket").
+- **Who can reach it:** the socket's folder is the service's own. The socket and the challenge files are group-readable by one configured group, `juno-phone`, whose only members are the relay's user and the service's user. `juno-agent` is never a member. The relay's token file belongs to root and the relay's own private group, which `juno-runner` is not in (D-286), so the link's group never reaches the token.
+- **The peer check (as D-300):** Node cannot read a Unix socket's peer credentials, so every connection must answer a challenge.
+  - The service writes a fresh 32-byte secret to a new file beside the socket, mode 0640, group `juno-phone`.
+  - The peer must send it back within 10 seconds, or the connection ends with nothing sent.
+  - The file is removed once answered, refused or timed out.
+  - At start, the service refuses a socket folder that others can write, and a group that does not match its configuration.
+- **The protocol, one JSON line each way, every line bounded (64 KiB):**
+  - service → `{ "challenge": "<path>" }`; relay → `{ "answer": "<hex>" }`; service → `{ "linked": true }`;
+  - then service → `{ "send": <message> }` for each message the desk made, and relay → `{ "update": <anything> }` for each update Telegram gave it, answered by the service with `{ "answer": <callback answer or null> }`.
+- **One relay at a time.** A second connection, while one is linked, is refused.
+- **While no relay is linked,** a message is not kept back. Its presentation still counted as one interruption, and its item waits in the queue, visible at the console (D-302 read restrictively: nothing is sent later outside the budget).
+- Reason: D-276, D-286, D-287, D-300, D-302, D-435; §3.6.
