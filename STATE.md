@@ -41,7 +41,9 @@ Nothing in the code or the tests waits for this. Do it only when you want Telegr
   - Also closed: no hot poll loop; a clock set back never lengthens a button's life; juno-agent is never in the link's group.
 - **make verify on bcae952:** GREEN (1915 unit, 164 container).
 - **Review round 2** (6f9a5f3): DO NOT MERGE, two findings, nothing unsafe; fixed (D-438): the token scans' pattern missed real tokens (one ending in "-", the reference's example, the CI's own throwaway tokens) and its self-tests were flaky, now one wider shape in one file with deterministic self-tests; the phone refused any update numbered at or below the highest seen, which Telegram's renumbering after a quiet week would have turned into a permanent silence, now removed (single-use tokens stop replay). Also: an oversized update no longer ends the link; the relay never runs as root.
-- **make verify on a887a96:** GREEN (1916 unit, 164 container). the socket between service and relay, the CLI, the token-file check, the network guard, own-loop and D-311 decline-after-console tests, and STATE's BotFather steps.
+- **make verify on a887a96:** GREEN (1916 unit, 164 container).
+- **Review round 3** (718d69c): DO NOT MERGE, one test gap, nothing unsafe; fixed (D-439): the property test for untrusted Telegram updates now tries forged tokens shaped exactly as JUNO's, and checks that every refused update is journalled once, under its own number, with its fixed reason (breaking the code either way fails it). Also: a FIFO cannot hang the relay; phone ids must be safe integers.
+- **make verify on ad16998:** GREEN (1916 unit, 164 container). the socket between service and relay, the CLI, the token-file check, the network guard, own-loop and D-311 decline-after-console tests, and STATE's BotFather steps.
 
 ### UPGRADE REQUIRED (D-420)
 Main before f559741 (your machine runs 68c7fa8) does not deny calls in hook or gateway sessions after the journal's own record is damaged while the service runs. Main from f559741 on does. **Your machine must be upgraded before it is used again** (to f559741 or later; the guide's "Upgrading JUNO to a new commit").
