@@ -3,6 +3,14 @@
 ## Current increment
 **Slice 2, Increment 6 — Resource locking.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 425574a. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). Not started (`docs/plans/slice-2-build-plan.md`, Increment 6).
 
+### Plan of work (Increment 6), saved before building
+1. **The lock table** (enforcement, no I/O): canonical resources per call (§3.3: resolved absolute paths, repository ids, `host:port`, record ids; one that cannot be canonicalized contends with its whole capability class); locks for `write` and `irreversible` calls only; contention by containment for paths, equality otherwise; the wait-for graph, a cycle found when a wait would close one (`resource_deadlock`); released on completion, park, abort or TTL. One function decides contention (D-413).
+2. **`blocked`** (a sub-state of `running`, not a park): no queue item, no notification; retried on release with bounded exponential backoff and jitter; blocked time that would pass the task's TTL parks `resource_starved` (D-292).
+3. **Concurrent tasks in the own loop** (D-305): up to 4 at once by default (a configured constant); admission refuses one beyond the limit, journalled; no task starts, steers or reads another.
+4. **Hook and gateway** (D-289): a call contending for a resource another task holds is denied at once with its reason, journalled, never held.
+5. **Resume** (§6.3 step 4) re-acquires the task's locks; failure is `blocked`, not a park.
+6. **The plan's tests**, each naming its section; STATE.md says when work waits for other work, and that it never interrupts the operator for it.
+
 ## Merged: Increment 5 (Telegram, the first phone surface), PR #81
 - **PR:** [khashayarjavi/juno#81](https://github.com/khashayarjavi/juno/pull/81), merged as `425574a130d0802f1888314318a3277f7b9de912`, pinned to head `ed4d74283bf7fc13f281fc44107e79820fe58406`.
 - **Reviewer verdict:** MERGE on ed4d742 (review round 5). No objection open.
