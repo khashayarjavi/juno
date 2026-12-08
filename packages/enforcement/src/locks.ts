@@ -84,6 +84,11 @@ export function release(state: LockState, holder: string): LockState {
   return { held: state.held.filter((lock) => lock.holder !== holder), waits: without(state.waits, holder) };
 }
 
+/** Withdraws `holder`'s wait and keeps its locks: a waiter that stopped waiting (D-445) closes no cycle. */
+export function withdraw(state: LockState, holder: string): LockState {
+  return { held: state.held, waits: without(state.waits, holder) };
+}
+
 /** Whether blocked time threatens the task's TTL (D-292): it has waited longer than the TTL it has left. */
 export function starved(blockedSinceMs: number, ttlEndMs: number, nowMs: number): boolean {
   return nowMs - blockedSinceMs > ttlEndMs - nowMs;

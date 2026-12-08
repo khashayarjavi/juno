@@ -1,7 +1,7 @@
 import { symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DecisionQueue, MemoryLockTable, type Presentation } from "../../enforcement/src/index.js";
+import { DecisionQueue, MemoryLockTable, type Presentation, Surfaces } from "../../enforcement/src/index.js";
 import { loadRegistryEntry } from "../../registry/src/index.js";
 import type { Runner } from "../src/runner.js";
 import { type Harness, SHELL_RUN_FILE, grant, harness, request, standInAdapter, turn, writeWork } from "./helpers.js";
@@ -167,6 +167,34 @@ describe("§3.3: blocked is a sub-state of running: no queue item, no message", 
     await queue.step(() => h.now.value.getTime());
     expect(queue.items()).toEqual([]);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("§7.2, D-445: a steer reaches a blocked task", () => {
+  // proves §7.2 ("the calls of this step not yet made are abandoned and recorded") for a call waiting for its locks: it
+  // has not been made, so an abort sent while it waits stops the wait (the wait withdrawn, so it closes no cycle),
+  // abandons the call, and lands; the call never runs, and a replay holds the same state
+  it("abandons a call waiting for its locks when a next_turn steer arrives, and applies the steer", async () => {
+    const surfaces = new Surfaces(h.layer);
+    const consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
+    const first = holder();
+    const { runner } = h.runner([turn([call("shell.write", "src", "a")]), first.step, turn([call("shell.write", "src", "a")])], { locks, wait });
+    admit(runner, "task-a", ["grant-src"]);
+    admit(runner, "task-b", ["grant-src"]);
+    const runA = runner.run("task-a");
+    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    const runB = runner.run("task-b");
+    await vi.waitFor(() => expect(runner.task("task-b")?.runtime_substate).toBe("blocked"));
+    runner.steer(surfaces, consoleId, { target_task: "task-b", payload: { intent: "abort", reason: "not needed" } });
+    expect(await runB).toMatchObject({ state: "aborted" });
+    expect(results("task-b")).toBe(0);
+    expect(notes("task-b", "unblocked")).toEqual([expect.objectContaining({ acquired: false })]);
+    expect(h.entries("task-b").filter((entry) => entry.kind === "abandon").map(h.payload)).toEqual([expect.objectContaining({ abandoned: [expect.any(String)], done: [] })]);
+    expect(Object.keys(locks.read().waits)).toEqual([]);
+    const at = h.now.value.getTime();
+    expect(runner.replayState("task-b", at)).toEqual(runner.derivedState("task-b", at));
+    first.answer(turn([]));
+    expect((await runA).state).toBe("complete_unverified");
   });
 });
 

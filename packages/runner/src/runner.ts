@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved } from "../../enforcement/src/index.js";
+import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved, withdraw } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
 import { MAX_PINNED_FILES, PIN_HASH_BATCH, type Pin, changedPins, filesToHash, parseHashes, parseListing, pinsOf, within } from "./pins.js";
@@ -211,6 +211,17 @@ class LockPark extends Error {
     super(`the task parked waiting for its locks (${outcome.reason ?? "parked"})`);
     this.outcome = outcome;
   }
+}
+
+/** A call's result, as the runner journalled it (§2.1 `output_class`). */
+type Performed = { readonly seq: number; readonly dataClass: DataClass; readonly exitCode: number | null; readonly payload: Record<string, unknown> };
+
+/**
+ * §7.2 (D-445): a next_turn steer arrived while a call waited for its locks. The call has not been made, so it is
+ * abandoned like any call of the step not yet made, and the steer lands at the next turn.
+ */
+class StepInterrupted extends Error {
+  override readonly name = "StepInterrupted";
 }
 
 /** A context item, its class, and the `seq` of the journal note that recorded it (§11.1 "possible sources"). */
@@ -1108,7 +1119,14 @@ export class Runner {
     try {
       // §6.3 step 4 (D-444): a resumed task re-acquires the locks it released when it last stopped, before anything else
       // it does; one it cannot take makes it `blocked`, not parked.
-      if (run.locks.length === 0 && run.released.length > 0) await this.#acquireLocks(run, run.released, null);
+      // A next_turn steer stops the wait: the run goes on to apply it, and each call still takes its own locks first.
+      if (run.locks.length === 0 && run.released.length > 0) {
+        try {
+          await this.#acquireLocks(run, run.released, null);
+        } catch (error: unknown) {
+          if (!(error instanceof StepInterrupted)) throw error;
+        }
+      }
       // §2.2.2 (D-136): every reversible workspace is checkpointed before the task's first turn, so before its first
       // effect. A workspace that cannot be checkpointed is not reversible, and the task fails before any turn.
       for (const root of run.admission.reversible_workspaces) {
@@ -1144,7 +1162,9 @@ export class Runner {
    * it already holds are not taken again. A refusal makes the task `blocked` (journalled; no park, no queue item, no
    * notification), and it tries again after a bounded backoff with jitter (D-442). A wait that would close a cycle parks
    * it `resource_deadlock`; once it has waited longer than its TTL has left (D-292), `resource_starved`. A table that is
-   * busy grants nothing: the task waits as if blocked (fail-closed). Before every try, whether it can run at all.
+   * busy grants nothing: the task waits as if blocked (fail-closed). Before every try, whether it can run at all. A
+   * next_turn steer pending ends the wait (§7.2, D-445): its wait is withdrawn and `StepInterrupted` thrown, so the steer
+   * lands before anything the wait was for runs.
    */
   async #acquireLocks(run: TaskRun, resources: readonly Resource[], callSeq: number | null): Promise<void> {
     const wanted = resources.filter((resource) => !run.locks.some((held) => sameResource(held, resource)));
@@ -1170,6 +1190,11 @@ export class Runner {
       }
       const detail = { call_seq: callSeq, resources: wanted, waits_on: result.blockers };
       if (result.deadlock) throw new LockPark(this.#park(run, "resource_deadlock", this.#runnerClass(run), detail));
+      if (run.steers.some((pending) => pending.steer.timing === "next_turn")) {
+        this.#locks.change((state) => ({ state: withdraw(state, holder), value: null }));
+        if (run.blockedSince !== null) this.#append(run.task.id, "note", this.#runnerClass(run), { type: "unblocked", call_seq: callSeq, waited_ms: Math.max(0, now.getTime() - run.blockedSince), acquired: false });
+        throw new StepInterrupted();
+      }
       if (run.blockedSince === null) this.#append(run.task.id, "note", this.#runnerClass(run), { type: "blocked", ...detail, since: now.toISOString() });
       const since = run.blockedSince ?? now.getTime();
       if (starved(since, run.session.admittedAt + run.session.limits.ttl, now.getTime())) {
@@ -1507,7 +1532,17 @@ export class Runner {
           continue;
         }
         // §2.7.1: the rejection count reset when the call proceeded (its entry's replay).
-        const { seq, dataClass, payload } = await this.#perform(run, verdict.authorization);
+        let performed: Performed;
+        try {
+          performed = await this.#perform(run, verdict.authorization);
+        } catch (error: unknown) {
+          // §7.2 (D-445): a next_turn steer arrived while the call waited for its locks: it was not made, so it is
+          // abandoned with the rest of the step, and the steer lands at the next turn.
+          if (!(error instanceof StepInterrupted)) throw error;
+          this.#abandon(run, turnSeq, response.tool_calls.slice(0, index).map((done) => done.id), [call.id, ...rest]);
+          break;
+        }
+        const { seq, dataClass, payload } = performed;
         this.#pushContext(run, { role: "tool", content: { tool_call: call.id, call_seq: verdict.call_seq, result_seq: seq, ...payload } }, dataClass);
       }
     }
@@ -1739,7 +1774,7 @@ export class Runner {
   }
 
   /** Performs an authorized call through the boundary and journals its result (§2.1 `output_class`). */
-  async #perform(run: TaskRun, authorization: Authorization): Promise<{ seq: number; dataClass: DataClass; exitCode: number | null; payload: Record<string, unknown> }> {
+  async #perform(run: TaskRun, authorization: Authorization): Promise<Performed> {
     // D-372: no call is made for a task stopped for good, even one judged before the stop.
     this.#requireCanRun(run);
     const capability = this.#registry.capability(authorization.capability);
