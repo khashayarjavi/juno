@@ -52,7 +52,7 @@ export {
 } from "./sinks.js";
 export { SSH_ENVIRONMENT, sshInvocation } from "./anchor-ssh.js";
 export { HISTORY_GIT, type HistoryVerdict, anchorHistoryVerdict } from "./history.js";
-export { LOCK_FILE, RunnerLockError, RunnerLockRefused, type RunnerLock, acquireRunnerLock, ensureLivenessPipe } from "./lock.js";
+export { type HostProbe, LOCK_FILE, RunnerLockError, RunnerLockRefused, type RunnerLock, acquireRunnerLock, ensureLivenessPipe, systemProbe } from "./lock.js";
 export {
   GUIDE_SECTIONS,
   HOOK_SERVICE_UNIT,

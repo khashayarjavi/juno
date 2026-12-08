@@ -13,7 +13,8 @@
 
 ### Progress (Increment 6)
 - **Step 1 built, with tests (`packages/enforcement/src/locks.ts`, `packages/enforcement/test/locks.test.ts`, 9 tests; D-442):** the one place that decides contention (paths by containment, whole segments; exact keys by equality; an unresolved resource contends with every lock), all-or-none acquisition, the wait-for graph with a deadlock found when a wait closes a cycle, release, D-292's starvation threshold, bounded backoff with jitter.
-- **Next:** the lock store shared by the runner, the hook service and the gateway (D-442's design); then `blocked` in the own loop, concurrent own-loop tasks (D-305), the hook and gateway denials (D-289), resume re-acquiring, and the plan's tests.
+- **Step 2 built, with tests (`packages/enforcement/src/lock-store.ts`, `packages/enforcement/test/lock-store.test.ts`, 4 tests; D-442):** one lock table for every mode on the host, in a 0700 folder of juno-runner's; every change under a mutex created exclusively; a process's locks dropped once it is provably no longer running (not running, PID reused, another boot: D-243's liveness); a stale mutex cleared, a held one making the change fail closed; a folder others can reach, or an unreadable table, refused.
+- **Next: `blocked` in the own loop, concurrent own-loop tasks (D-305), the hook and gateway denials (D-289), resume re-acquiring, and the plan's tests.
 
 ## Merged: Increment 5 (Telegram, the first phone surface), PR #81
 - **PR:** [khashayarjavi/juno#81](https://github.com/khashayarjavi/juno/pull/81), merged as `425574a130d0802f1888314318a3277f7b9de912`, pinned to head `ed4d74283bf7fc13f281fc44107e79820fe58406`.
