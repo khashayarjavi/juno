@@ -5872,3 +5872,26 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Now:** a journal's own record this layer has neither read nor written is "not created yet". It says nothing, and nothing is stopped by it. One it has read or written, then cannot read, is still found damaged (D-432).
   - **Tested:** `packages/enforcement/test/journal-wide-stop.test.ts`, "D-433". THE rule is asked before anything is written, then a session is admitted and is not stopped. Moving the record away afterwards is still found damaged and remembered. Removing the distinction fails the test. The structural pin is extended.
 - Reason: D-056, D-413, D-428, D-432; operator instruction of round 19.
+
+## D-434 — Increment 5: the Telegram Bot API as read before building, and what the relay uses of it (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (CLAUDE.md rule 13; plan §1: "read by Increment 5 before it builds")
+- **Read on 2026-12-08:** https://core.telegram.org/bots/api ("Bot API 10.5", November 22, 2026, the same version the plan read) and https://core.telegram.org/bots/faq.
+- **The plan's three unverified items, as read:**
+  - **`sendMessage`.** `text` is "1-4096 characters after entities parsing". `chat_id` is listed as optional ("required unless the message is sent as an ephemeral reply to a callback query"); the relay always sends it. `parse_mode` and `entities` are optional, and so are `reply_markup` (an `InlineKeyboardMarkup`), `link_preview_options` (`disable_web_page_preview` is no longer listed), `protect_content` and `disable_notification`. It answers the sent `Message`.
+  - **`answerCallbackQuery`.** `callback_query_id` is required; `text` is optional, "0-200 characters"; `show_alert`, `url` and `cache_time` are optional. It answers `True`. "Telegram clients will display a progress bar until you call answerCallbackQuery", and it is "necessary to react by calling answerCallbackQuery even if no notification to the user is needed".
+  - **`InlineKeyboardMarkup`.** `inline_keyboard` is an array of button rows. `InlineKeyboardButton` has `text` and `callback_data` ("1-64 bytes"); exactly one field other than `text`, `icon_custom_emoji_id` and `style` sets the button's type.
+- **Also confirmed as the plan read it:**
+  - The request form: "All queries … must be served over HTTPS … `https://api.telegram.org/bot<token>/METHOD_NAME`". GET and POST are accepted, and `application/json`.
+  - The answer: `ok`, `result`, `description`, an `error_code` "subject to change", and optional `parameters` holding `retry_after`.
+  - `getUpdates`: `offset`, `limit` 1–100, `timeout`, `allowed_updates`. An update is "confirmed as soon as getUpdates is called with an offset higher than its update_id"; updates are kept at most 24 hours.
+  - `Update`: at most one optional field. `CallbackQuery`: `id`, `from`, `message`, `chat_instance`, `data`. `User.id` and `Chat.id`: at most 52 significant bits. Chat types: "private", "group", "supergroup", "channel".
+  - The FAQ: "In a single chat, avoid sending more than one message per second … eventually you'll begin receiving 429 errors."
+- **What the relay uses (restrictive readings):**
+  - **Methods:** `getUpdates` (with `allowed_updates: ["message", "edited_message", "callback_query"]`, so it sees what it must refuse), `sendMessage` and `answerCallbackQuery`. No other method, and never `setWebhook` (D-286).
+  - **Sending:** JSON bodies by POST. `chat_id` is always the one configured chat. Text is plain: no `parse_mode` and no entities, so nothing JUNO sends can be read as formatting or a link, and link previews are off.
+  - **Callbacks:** every callback query is answered (`answerCallbackQuery`), refused or not, with JUNO's own fixed text only, never echoing anything received.
+  - **Limits:** a message longer than 4096 characters is never sent; it is split by item or refused, and stays in the queue. `callback_data` is a token of at most 64 bytes (D-287).
+  - **Rate:** at most one message a second to the chat (the FAQ). On a 429 or `parameters.retry_after`, the relay waits at least that long, within D-302's limit of 3 retries in an hour.
+  - **Ids:** `chat.id` and `from.id` are compared as exact integers, safe within 52 bits.
+- Reason: CLAUDE.md rule 13; plan §1, §4; D-286, D-287, D-288, D-302.
