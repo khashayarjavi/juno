@@ -1222,6 +1222,18 @@ export class SessionLayer {
     return this.admitted(id) && this.#stopNow(id) === null && this.#verify(id).ok;
   }
 
+  /**
+   * D-435 (D-287, D-294, D-306, D-311): a phone "decline": stops one session or task for good, reason `declined`,
+   * journalled in its record with who answered and with what (the phone surface, the token's id, the queue item), if a
+   * stop reaches it (`#stoppable`, the one decision); else nothing. Answers whether it stopped it. A hook or gateway
+   * session's every later call is then denied; a task of JUNO's own loop must then fail, as at TTL expiry (§6.4).
+   */
+  decline(id: string, actor: string, detail: Readonly<Record<string, unknown>>): boolean {
+    if (!this.#stoppable(id)) return false;
+    this.#stopSession(id, "declined", { actor, detail });
+    return true;
+  }
+
   /** D-424, D-426: stops one session for good, `reason` journalled, if a stop reaches it (`#stoppable`); else nothing. */
   stopIfOpen(id: string, reason: string): void {
     if (this.#stoppable(id)) this.#stopSession(id, reason);
@@ -1241,15 +1253,15 @@ export class SessionLayer {
    * D-373, D-412: one session not yet stopped stops for good: its stop journalled in its record, in memory or not. D-423:
    * every caller has asked THE rule (`#stopNow`) and found the session not stopped, before any stop it journals.
    */
-  #stopSession(id: string, reason: string): void {
+  #stopSession(id: string, reason: string, by: StopBy = ANCHORING_STOP): void {
     const session = this.#sessions.get(id);
     if (session !== undefined) {
-      session.stop(reason);
+      session.stop(reason, by);
       return;
     }
     const recovered = this.#recovered.get(id);
     if (recovered === undefined) return;
-    this.#write(id, "note", this.classOf(id), { type: "stopped", reason }, { actor: ANCHOR_ACTOR });
+    this.#write(id, "note", this.classOf(id), { ...by.detail, type: "stopped", reason }, { actor: by.actor });
     this.#recovered.set(id, { ...recovered, replay: { ...recovered.replay, stop: reason } });
   }
 
@@ -1419,6 +1431,10 @@ export type CallStart =
 /** The actor of the layer's own anchoring records. */
 export const ANCHOR_ACTOR = "juno.anchoring";
 
+/** D-435: who journals a stop for good, and what else its note records (a phone "decline": the surface, token and item). */
+export type StopBy = { readonly actor: string; readonly detail: Readonly<Record<string, unknown>> };
+const ANCHORING_STOP: StopBy = Object.freeze({ actor: ANCHOR_ACTOR, detail: Object.freeze({}) });
+
 /**
  * D-203, D-416, D-419, D-428: whether an entry is one of the shared layer's own notes in a record of JUNO's: the
  * anchoring layer's note of a failed anchoring of the record it is in (any record, JUNO's own included), or the layer's
@@ -1558,11 +1574,11 @@ export class GovernedSession {
    * Called by the layer alone (`#stopSession`), once its one decision (`#stoppable`) says a stop reaches the session
    * (D-412, D-418, D-424, D-426).
    */
-  stop(reason: string): void {
+  stop(reason: string, by: StopBy = ANCHORING_STOP): void {
     this.#stopped = reason;
     // D-203: the stop is journalled when it happens, whoever stops the session (a call, or the interval's anchoring in
-    // the background), so a restart finds it. The journal is on this host; it does not need the destination.
-    this.#layer.append(this.id, "note", this.#layer.classOf(this.id), { type: "stopped", reason }, { actor: ANCHOR_ACTOR });
+    // the background, or a phone "decline", D-435), so a restart finds it. The journal is on this host.
+    this.#layer.append(this.id, "note", this.#layer.classOf(this.id), { ...by.detail, type: "stopped", reason }, { actor: by.actor });
   }
 
   /**
