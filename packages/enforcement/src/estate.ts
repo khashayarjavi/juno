@@ -25,6 +25,9 @@ export type EstateConfig = {
 
 export type EstateSpend = { readonly currency: number; readonly tokens: number };
 
+/** The ledger's reading of a day: what was spent, and the records it could not read (D-448, review round 1 F3). */
+export type EstateLedger = { readonly spent: EstateSpend; readonly unreadable: readonly string[] };
+
 export const NO_ESTATE_SPEND: EstateSpend = Object.freeze({ currency: 0, tokens: 0 });
 
 /** The local day holding `at`: from its midnight to the next, in milliseconds since the epoch. */
@@ -41,18 +44,20 @@ export function estateOffset(config: EstateConfig, at: number): number {
 
 /**
  * THE estate ledger (§9, D-413): what every record the journal admitted spent in the day holding `at`, from each entry's
- * cost fields (tokens in, out and cached; currency), by the entry's journal time. A record that cannot be read counts
- * nothing here; THE rule stops its task for good elsewhere (D-428).
+ * cost fields (tokens in, out and cached; currency), by the entry's journal time. A record that cannot be read is named
+ * (`unreadable`): what it spent cannot be known, so the estate reads as exhausted (`estateExhausted`, fail-closed, D-448).
  */
-export function estateSpent(layer: SessionLayer, config: EstateConfig, at: number): EstateSpend {
+export function estateSpent(layer: SessionLayer, config: EstateConfig, at: number): EstateLedger {
   const day = estateDay(at, estateOffset(config, at));
   let currency = 0;
   let tokens = 0;
+  const unreadable: string[] = [];
   for (const record of layer.admittedRecords()) {
     let entries;
     try {
       entries = readTrajectory(layer.root, record);
     } catch {
+      unreadable.push(record);
       continue;
     }
     for (const entry of entries) {
@@ -62,15 +67,20 @@ export function estateSpent(layer: SessionLayer, config: EstateConfig, at: numbe
       tokens += entry.cost.tokens_in + entry.cost.tokens_out + entry.cost.tokens_cached;
     }
   }
-  return { currency, tokens };
+  return { spent: { currency, tokens }, unreadable };
 }
 
-/** The axes on which `spent` has reached the ceiling (§9): exhausted when spent is at or above it. */
-export function estateExhausted(config: EstateConfig, spent: EstateSpend): EstateAxis[] {
-  return ESTATE_AXES.filter((axis) => spent[axis] >= config[axis]);
+/**
+ * The axes on which the estate is exhausted (§9): spent at or above the ceiling; every axis when a record could not be
+ * read (fail-closed: what it spent is unknown).
+ */
+export function estateExhausted(config: EstateConfig, ledger: EstateLedger): EstateAxis[] {
+  if (ledger.unreadable.length > 0) return [...ESTATE_AXES];
+  return ESTATE_AXES.filter((axis) => ledger.spent[axis] >= config[axis]);
 }
 
-/** What the estate has left today, never below zero. */
-export function estateRemaining(config: EstateConfig, spent: EstateSpend): EstateSpend {
-  return { currency: Math.max(0, config.currency - spent.currency), tokens: Math.max(0, config.tokens - spent.tokens) };
+/** What the estate has left today, never below zero; nothing when a record could not be read (fail-closed). */
+export function estateRemaining(config: EstateConfig, ledger: EstateLedger): EstateSpend {
+  if (ledger.unreadable.length > 0) return { currency: 0, tokens: 0 };
+  return { currency: Math.max(0, config.currency - ledger.spent.currency), tokens: Math.max(0, config.tokens - ledger.spent.tokens) };
 }

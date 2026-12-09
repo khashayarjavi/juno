@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DecisionQueue, type Presentation } from "../../enforcement/src/index.js";
+import { appendFileSync } from "node:fs";
+import { DecisionQueue, type Presentation, Surfaces } from "../../enforcement/src/index.js";
+import { entriesFile } from "../../journal/src/layout.js";
+import type { ProviderRequest } from "../src/provider.js";
 import type { Runner, RunOutcome } from "../src/runner.js";
 import { RUNNER_RECORD } from "../src/runner.js";
 import { DAY_MS, type Harness, PROFILE, T0, grant, harness, request, shellRun, turn } from "./helpers.js";
@@ -64,6 +67,29 @@ describe("§9: the estate's two axes, currency and tokens", () => {
     expect(parks("task-b")).toEqual([expect.objectContaining({ reason: "estate_budget_exceeded", overridable: true, axes: ["tokens"], estate_spent: { currency: 0, tokens: 1200 }, not_acted_on: [expect.any(String)] })]);
     expect(runner.estateStatus()).toMatchObject({ spent: { currency: 0, tokens: 1200 }, exhausted: ["tokens"] });
     expect(h.entries("task-b").filter((entry) => entry.kind === "capability_result")).toEqual([]);
+    // Review round 1 F1 (D-448): while the estate stays exhausted, resuming would park it again before its next turn, so
+    // its screen offers no Override, saying why, and an Override is refused.
+    const seq = h.entries("task-b").filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
+    const shown = runner.presentPark("task-b", seq);
+    expect(shown.override).toMatchObject({ offered: false, why: expect.stringContaining("the estate's daily budget is exhausted (tokens)") });
+    const surfaces = new Surfaces(h.layer);
+    const consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
+    await expect(runner.override(surfaces, consoleId, { record: "task-b", park_seq: seq, risk_hash: "sha256:none-shown", justification: "go on" })).rejects.toThrow(/refused/);
+    expect(runner.task("task-b")?.state).toBe("parked");
+  });
+
+  // proves D-448 (review round 1 F3, fail-closed): a record the ledger cannot read spent what cannot be known, so the
+  // estate reads as exhausted on both axes: admission refuses, and an autonomous task parks, naming the record
+  it("reads the estate as exhausted when a record cannot be read", async () => {
+    const { runner } = h.runner([turn([call()], tokens(10)), turn([])], { profile: ZERO_COST, estate: ESTATE });
+    admit(runner, "task-a", 900);
+    admit(runner, "task-b", 900);
+    expect((await runner.run("task-a")).state).toBe("complete_unverified");
+    appendFileSync(entriesFile(h.journal.root, "task-a"), '{"forged":true}\n');
+    expect(runner.estateStatus()).toMatchObject({ exhausted: ["currency", "tokens"] });
+    expect(runner.admit(request({ id: "task-c", budget: budget(1), ttl: 3 * DAY_MS, grants: ["grant-week"] }))).toMatchObject({ admitted: false, failures: expect.arrayContaining([expect.objectContaining({ check: "6" })]) });
+    expect(await runner.run("task-b")).toMatchObject({ state: "parked", reason: "estate_budget_exceeded" });
+    expect(parks("task-b")).toEqual([expect.objectContaining({ axes: ["currency", "tokens"], unreadable: ["task-a"] })]);
   });
 
   // proves §5.4 check 6 ("within remaining estate budget", D-290): a task whose budget exceeds what the estate has left
@@ -114,17 +140,36 @@ describe("§9, D-305: exhaustion parks every running autonomous task; a gated ta
 });
 
 describe("§9.1: recovery is serial and metered", () => {
-  // proves §9.1 steps 1 to 5: the next day, the tasks the estate parked resume one at a time in §12's order (here, age),
-  // the estate re-evaluated before each, halting once half the day's budget is committed (spent, plus what each resumed
-  // task may still spend); the rest stay parked as estate_deferred: in the status view, never in the queue, sending
-  // nothing, and journalled in the runner's own record
+  // proves §9.1 steps 1 to 5: the next day, the tasks the estate parked resume one at a time in §12's order (here, age):
+  // each waits until the one before has taken its first model turn (none start together, review round 1 F2), the
+  // estate re-read before each; resumption halts once half the day's budget is committed (spent today, plus what every
+  // task not ended may still spend); the rest stay parked as estate_deferred: in the status view, never in the queue,
+  // sending nothing, journalled in the runner's own record
   it("resumes one at a time in order, halts at half the budget committed, and defers the rest out of the queue", async () => {
     const sent: Presentation[] = [];
     const queue = new DecisionQueue(h.layer, { notifier: { send: (presentation) => void sent.push(presentation) }, sideEffect: () => "read", utcOffsetMinutes: 0 });
-    const { runner } = h.runner([turn([call()], tokens(600)), turn([]), turn([call()], tokens(600)), turn([]), turn([]), turn([]), turn([])], { profile: ZERO_COST, estate: ESTATE, maxTasks: 8 });
-    admit(runner, "task-x", 700);
-    admit(runner, "task-y", 700);
-    for (const id of ["task-1", "task-2", "task-3"]) admit(runner, id, 300);
+    const [y, one, two, oneNext, twoNext] = [holder(), holder(), holder(), holder(), holder()];
+    // Each task's turns, in order; the provider answers each request by the task it is for.
+    const script: Record<string, (() => unknown)[]> = {
+      "task-x": [() => turn([call()], tokens(600)), () => turn([])],
+      "task-y": [() => turn([call()], tokens(600)), y.step, () => turn([])],
+      "task-1": [one.step, oneNext.step],
+      "task-2": [two.step, twoNext.step],
+      "task-3": [() => turn([])],
+    };
+    const asked: Record<string, number> = {};
+    const dispatch = (sent_: ProviderRequest): unknown => {
+      const id = Object.keys(script).find((task) => JSON.stringify(sent_.context).includes(`the work of ${task}`)) ?? "";
+      const n = (asked[id] = (asked[id] ?? 0) + 1);
+      const step = script[id]?.[n - 1];
+      if (step === undefined) throw new Error(`no turn ${String(n)} for ${id}`);
+      return step();
+    };
+    const { runner } = h.runner(Array.from({ length: 20 }, () => dispatch), { profile: ZERO_COST, estate: ESTATE, maxTasks: 8 });
+    const of = (id: string) => ({ objective: `the work of ${id}` });
+    admit(runner, "task-x", 700, of("task-x"));
+    admit(runner, "task-y", 700, of("task-y"));
+    for (const id of ["task-1", "task-2", "task-3"]) admit(runner, id, 300, of(id));
     expect((await runner.run("task-x")).state).toBe("complete_unverified");
     expect(await runner.run("task-y")).toMatchObject({ reason: "estate_budget_exceeded" });
     for (const id of ["task-1", "task-2", "task-3"]) {
@@ -133,19 +178,35 @@ describe("§9.1: recovery is serial and metered", () => {
     }
     expect(runner.estateStatus()?.tasks).toEqual(["task-y", "task-1", "task-2", "task-3"].map((id) => ({ id, status: "estate_parked" })));
     // While the estate is exhausted, recovery resumes nothing.
-    expect(runner.recoverEstate()).toMatchObject({ resumed: [], deferred: ["task-y", "task-1", "task-2", "task-3"] });
-    // The next day: task-y (100 tokens left in its budget), then task-1 (300 more: 400 committed, under half of 1000),
-    // then task-2 (700 committed); task-3 finds half the day's budget committed and is deferred.
+    expect(await runner.recoverEstate()).toMatchObject({ resumed: [], deferred: ["task-y", "task-1", "task-2", "task-3"] });
+    const resumes = (id: string): number => h.entries(id).filter((entry) => entry.kind === "resume").length;
+    // The next day.
     h.now.value = new Date(h.now.value.getTime() + DAY_MS);
-    const recovery = runner.recoverEstate();
+    const recovering = runner.recoverEstate();
+    // task-y first; task-1 is not resumed until task-y's first turn is answered.
+    await vi.waitFor(() => expect(y.asked()).toBe(true));
+    expect(resumes("task-1")).toBe(0);
+    y.answer(turn([call()], tokens(100)));
+    await vi.waitFor(() => expect(one.asked()).toBe(true));
+    expect(resumes("task-2")).toBe(0);
+    one.answer(turn([call()], tokens(100)));
+    // Committed now: 200 spent today, plus 200 task-1 may still spend: 400, under half of 1000: task-2 resumes.
+    await vi.waitFor(() => expect(two.asked()).toBe(true));
+    two.answer(turn([call()], tokens(100)));
+    // Committed: 300 spent, plus 200 each that task-1 and task-2 may still spend: 700: task-3 is deferred.
+    const recovery = await recovering;
     expect(recovery).toMatchObject({ resumed: ["task-y", "task-1", "task-2"], deferred: ["task-3"] });
-    await Promise.all(recovery.runs);
+    expect(resumes("task-3")).toBe(0);
     expect(runner.estateStatus()?.tasks).toEqual([{ id: "task-3", status: "estate_deferred" }]);
     expect(h.entries(RUNNER_RECORD).map(h.payload).filter((note) => note["type"] === "estate_deferred").at(-1)).toMatchObject({ tasks: ["task-3"], fraction: 0.5 });
     // Never in the queue, and nothing sent: each estate park was seen and skipped.
     await queue.step(() => h.now.value.getTime());
     queue.tick(h.now.value.getTime());
-    expect(queue.items()).toEqual([]);
-    expect(sent).toEqual([]);
+    expect(queue.items().filter((item) => item.reason === "estate_budget_exceeded" || item.record === "task-3")).toEqual([]);
+    expect(sent.filter((presentation) => JSON.stringify(presentation).includes("task-3") || JSON.stringify(presentation).includes("estate"))).toEqual([]);
+    await vi.waitFor(() => expect(oneNext.asked() && twoNext.asked()).toBe(true));
+    oneNext.answer(turn([]));
+    twoNext.answer(turn([]));
+    await Promise.all(recovery.runs);
   });
 });

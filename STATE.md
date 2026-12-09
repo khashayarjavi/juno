@@ -26,7 +26,13 @@
   - **F3:** the ledger counted an unreadable record as zero spend.
   - Notes U1 to U3: the queue's presentation of a gated task's park, hook and gateway sessions, "committed".
   - None is an early-STOP class.
-- **Next:** fix round 1.
+- **Round 1 fixed** (D-448):
+  - **F1:** one decision for the loop and the screen; no Override is offered while the estate is exhausted.
+  - **F2:** recovery waits for each resumed task's first step before the next.
+  - **F3:** a record the ledger cannot read makes the estate read as exhausted.
+  - **U1 to U3:** recorded; "committed" now counts every task not ended.
+  - Each is tested.
+- **Next:** `make verify`, CI, review round 2.
 
 ### When the estate runs out (Increment 7, in plain words)
 - **What it is:** you set a daily budget for all of JUNO's own tasks together, in money and in tokens. Both count, so a cheap provider cannot run away on tokens.

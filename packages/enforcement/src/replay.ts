@@ -180,7 +180,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:surface_opened": { not_counted: "a console surface opened (Slice 2, D-301): in the surface's own record, never a session's" },
   "note:surface_read": { not_counted: "a trajectory read on a console surface, with the floor and sensitivity_max it left (§7.5, D-301)" },
   "note:queue_item": { not_counted: "the decision queue's own record: a park enqueued (Slice 2, D-316)" },
-  "note:queue_skipped": { not_counted: "the decision queue's own record: a park seen and not enqueued: its task had already ended, its record was never admitted, or its admission records no TTL (D-316, D-318, D-319)" },
+  "note:queue_skipped": { not_counted: "the decision queue's own record: a park seen and not enqueued: its task had already ended, its record was never admitted, its admission records no TTL (D-316, D-318, D-319), or it is an estate park, which resumes on its own (§9.1, D-448)" },
   "note:override_not_applied": { not_counted: "an Override journalled whose resume could not start after all: nothing was applied (D-338)" },
   "note:steer_applied": { not_counted: "a steer applied to its task at its timing (§7.2, §7.3, D-284)" },
   "note:steer_dropped": { not_counted: "a steer not applied because applying it parked the task (§7.7, D-358, D-359)" },
