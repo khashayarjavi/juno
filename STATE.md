@@ -46,7 +46,9 @@
 ### STOP (D-414): a round found something an early STOP names
 - **Why:** review round 3's F5 is, as reproduced, "an action allowed that main denies" (your words for this increment; D-414: "something unsafe actually running (an action allowed that should be denied …)"). An automatic estate recovery lifted a `rejection_limit` park, which only you may lift, and main never resumes a park on its own.
   - The task's later calls still passed the boundary and its grants, so nothing reached the outside beyond what its grants allow. But a safety stop (§2.7.1's rejection limit) was cleared with no person in the loop.
-- **What I did:** fixed it, and F6, in the open PR #83, with tests that fail on the old code. `make verify` and CI on the new head are recorded below. I ran no further review round and did not merge.
+- **What I did:** fixed it, and F6, in the open PR #83 at 4309058, with tests that fail on the old code. I ran no further review round and did not merge.
+  - **make verify on 4309058:** GREEN (1971 unit, 164 container).
+  - **CI on 4309058:** run 48244637170, all three jobs green (verify 148099958865, verify-rootless 148099958675, verify-rootless-operator 148099958343).
 - **What I need from you:** whether to continue review rounds on PR #83 (round 4 onward, up to 10) toward the merge gate, now that F5 is fixed.
 - **Next, on your word:** review round 4 on the new head, then the merge gate, then Increment 8.
 
