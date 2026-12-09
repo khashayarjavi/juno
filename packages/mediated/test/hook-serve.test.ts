@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -141,6 +141,9 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     expect(journalled.filter((entry) => entry["kind"] === "capability_result")).toEqual([expect.objectContaining({ tool: "Read", outcome: "succeeded" })]);
     expect(journalled.filter((entry) => entry["kind"] === "park")).toEqual([expect.objectContaining({ reason: "scope_violation", mode: "hook", answer: "deny" })]);
     expect(existsSync(join(dir, "outside.txt"))).toBe(false);
+    // D-289, D-445 (review round 2 N2): with no --locks, the service locks in the shared folder beside its journal, made
+    // 0700: the one a gateway whose journal sits beside it uses too.
+    expect((statSync(join(dir, "state", "locks")).mode & 0o777).toString(8)).toBe("700");
   }, 60_000);
 
   // proves D-276, D-278, §7.5 (Slice 2 Increment 1) through the commands the operator runs: the service started with

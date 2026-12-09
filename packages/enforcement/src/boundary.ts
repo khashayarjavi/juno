@@ -40,6 +40,7 @@ import type { CanonicalPaths } from "./canonical.js";
 import { type DeliveryFailure, deliveryFailures } from "./delivery.js";
 import type { GrantRefusal, GrantStore } from "./grants.js";
 import { ArgumentSource, ProposalEnvelope, ProposedCall, type TaskContext } from "./proposal.js";
+import type { Resource } from "./locks.js";
 import { type ScopeViolation, scopePaths, scopeViolations } from "./scope.js";
 
 /**
@@ -192,6 +193,11 @@ export type Authorization = {
   readonly invocation: OutboundInvocation;
   /** The join of every argument's data class; the result's class is computed from it (§2.1 `output_class`). */
   readonly input_class: DataClass;
+  /**
+   * §3.3 (D-445): the canonical resources the call locks before its effect runs, as `lockResources` reads them from the
+   * call judged and the canonical paths it was judged on. Empty for a `read` or `external` call.
+   */
+  readonly resources: readonly Resource[];
 };
 
 export type Verdict =
@@ -568,6 +574,36 @@ function targetValues(entry: RegistryEntry, call: CapabilityCall): { readonly ar
 }
 
 /**
+ * §3.3 (D-442, D-445): THE resources a call locks, read from the call judged and the canonical paths it was judged on.
+ * Only a `write` or `irreversible` call locks. Each path the boundary judges (`scopePaths`, the same reading as scope)
+ * is its canonical form, or, with none, unresolved (contending with every lock, fail-closed). Each other target value
+ * (not a path, and not a program's flag) has no canonical form JUNO knows, so it is unresolved too; and a call that names
+ * no target at all locks unresolved, since what it changes is not known.
+ */
+export function lockResources(entry: RegistryEntry, call: CapabilityCall, canonical: CanonicalPaths): Resource[] {
+  const { id, side_effect: effect } = entry.capability;
+  if (effect !== "write" && effect !== "irreversible") return [];
+  const unresolved: Resource = { kind: "unresolved", capability: id };
+  const scoped = scopePaths(entry, call);
+  const judged = new Set(scoped.map((path) => path.argument));
+  const argv = programShape(entry)?.argv;
+  const resources: Resource[] = scoped.map((path) => {
+    const answer = canonical.get(path.raw);
+    return answer === undefined || !answer.ok ? unresolved : { kind: "path", path: answer.canonical };
+  });
+  const targets = targetValues(entry, call);
+  for (const target of targets) if (!judged.has(target.argument) && target.field !== argv) resources.push(unresolved);
+  if (resources.length === 0) resources.push(unresolved);
+  const seen = new Set<string>();
+  return resources.filter((resource) => {
+    const key = JSON.stringify(resource);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
  * §2.2.2's table for one candidate grant (D-135): under a `read` or a reversible `write`, nothing; under `external` or
  * `irreversible` (a `write` outside a reversible workspace included), every untrusted target value (or one with no
  * established integrity, §1.5; for a relative argv operand, the lower of it and `cwd`) the grant does not enumerate for
@@ -864,6 +900,7 @@ export class EnforcementBoundary {
       call: parsedCall,
       invocation,
       input_class: Object.freeze({ ...inputClass }),
+      resources: Object.freeze(lockResources(entry, parsedCall, canonical)),
     });
     this.#issued.add(authorization);
     return { outcome: "proceed", call_seq: callSeq, authorization };

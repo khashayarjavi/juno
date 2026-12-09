@@ -99,6 +99,8 @@ export class HookService {
   }
 
   close(): Promise<void> {
+    // D-445: the service stops: its lock sweep ends with it (its locks end with its process, judged by the shared table).
+    this.#sessions.close();
     return new Promise((resolve) => this.#server.close(() => resolve()));
   }
 

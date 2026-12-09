@@ -222,7 +222,9 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   // D-351: what the model does on its first turn after an applied Override.
   const next_ = atVerifier || state.next_turn === "same" ? first_ : state.next_turn === "other_call" ? turn([shellRun([{ slot: "project" }])]) : turn([]);
   const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), next_, turn([]), turn([])] : [next_, turn([]), turn([]), turn([])];
-  const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([]))] : [first_, ...after];
+  // D-305: with another task running, its turn (held until the end) is the provider's second step; task-1's turns, once
+  // an Override applies, follow it, as they would without the other task.
+  const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([])), ...after] : [first_, ...after];
   if (state.kind === "awaiting_grant" && !atVerifier) steps.unshift(turn([call]));
   if (state.kind === "rejection_limit" && !atVerifier) steps.unshift(turn([call]), turn([call]));
   if (state.kind === "routing_unavailable" && !atVerifier) steps.unshift(() => Promise.reject(new Error("the provider is unavailable")));
@@ -268,8 +270,14 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   if (state.other_running) {
     const other = runner.admit(request({ id: "task-2", grants: ["grant-inbox"], constants: NOTES }));
     if (!other.admitted) throw new Error("task-2 not admitted");
+    // D-305: task-2 takes its own held turn (the provider's next step) before anything of task-1's runs again; waited for
+    // until it has asked, never for a fixed time, so a slow machine cannot hand that turn to task-1 (D-446's class).
+    const asked = provider.requests.length;
     running = runner.run("task-2").catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let tries = 0; provider.requests.length <= asked; tries += 1) {
+      if (tries >= 4000) throw new Error("task-2 never asked for its turn");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
   }
   if (state.pending_steer !== null && !state.tampered) {
     // D-359: a steer accepted while the task is parked lands when it resumes, and may park it again before any turn.
@@ -577,13 +585,13 @@ describe("D-342: the screen and the apply path agree, for random states, through
   }, 400_000);
 
   // proves D-341, D-344: the states D-340 and review round 9 named, each by name, through the real runner: an expired
-  // TTL, another task running, a journal that does not verify, an expired grant, a stop for good (D-372) and a spent
-  // budget each show "cannot be overridden" with the reason the apply path then refuses with. D-367 (from D-365): a
-  // restarted runner is no longer one of them; it acts as the runner that never stopped (the test below)
-  it("refuses, as its screen says, after the TTL, while another task runs, when the journal does not verify, after a grant expires, when stopped for good, and with the budget spent", async () => {
+  // TTL, a journal that does not verify, an expired grant, a stop for good (D-372) and a spent budget each show "cannot
+  // be overridden" with the reason the apply path then refuses with. D-367 (from D-365): a restarted runner is no longer
+  // one of them; it acts as the runner that never stopped (the test below). D-305: nor is another task running (tasks
+  // run at once); the generated states still include it, so the screen and the apply path agree with it too
+  it("refuses, as its screen says, after the TTL, when the journal does not verify, after a grant expires, when stopped for good, and with the budget spent", async () => {
     const named: readonly [Partial<State>, RegExp][] = [
       [{ ttl_expired: true }, /TTL has expired/],
-      [{ other_running: true }, /one task at a time/],
       [{ tampered: true }, /does not verify/],
       [{ grant_expired: true }, /awaiting_grant before its next model turn/],
       // D-372: a task stopped for good (D-203).

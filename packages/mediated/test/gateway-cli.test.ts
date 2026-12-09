@@ -144,6 +144,9 @@ describe("juno gateway serve (D-191)", () => {
       return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
     });
     expect(parks).toEqual([expect.objectContaining({ reason: "integrity_floor" })]);
+    // D-289, D-445 (review round 1 F2): with no --locks, the gateway locks in the shared folder beside its journal,
+    // made 0700: the one the hook service beside it uses too.
+    expect((lstatSync(join(dir, "locks")).mode & 0o777).toString(8)).toBe("700");
   }, 60_000);
 
   // proves D-191: as root, with a session file or grant file others could change, or with bad input, it refuses and serves nothing
@@ -169,11 +172,14 @@ describe("juno gateway serve (D-191)", () => {
     ["the journal", "--journal", (): string => join(work, "project", ".journal")],
     ["the socket", "--socket", (): string => join(work, "sock", "gateway.sock")],
     ["the anchor", "--anchor", (): string => join(work, "operator.pub")],
+    // D-445: the shared lock folder is JUNO's state too; one a tool call could reach is refused, and never made.
+    ["the lock folder", "--locks", (): string => join(work, "project", ".locks")],
   ])("refuses when %s lies in the workspace", async (_what, option, path) => {
     const target = io();
     expect(await runGatewayCli(args({ [option]: path() }), target)).toBe(1);
     expect(target.said.join("")).toContain("D-148");
     expect(existsSync(join(work, "project", ".journal"))).toBe(false);
+    expect(existsSync(join(work, "project", ".locks"))).toBe(false);
   });
 
   // proves D-198: the anchoring options it advertises are accepted, and the anchoring options are required.

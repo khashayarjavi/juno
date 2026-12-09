@@ -6010,3 +6010,143 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `--phone` requires `--console` (D-435, D-299). The phone's surface is held among the console's, the only maker of surfaces, and the console is where a queue item is decided.
   - A token's hour runs from the moment the service hands its message to the relay, not from Telegram's actual send. It never runs longer than an hour after the send (restrictive, D-297, D-311).
 - Reason: D-288, D-297, D-299, D-311, D-414, D-435, D-436; plan Increment 5's tests.
+
+## D-441 — Review round 5 of PR #81 (MERGE): its notes, recorded
+- Date: 2026-12-08
+- Status: autopilot ruling (recorded residuals; none lets anything unsafe run)
+- **Round 5: MERGE on ed4d742**, all six checks passing; merged as 425574a.
+- **The relay's update offset (note b):**
+  - **The issue:** the relay keeps the offset of the last update it confirmed, in memory, and only raises it. If Telegram restarts its update numbering after a quiet week (as the reference says; D-438), updates numbered below that offset would not be fetched until the relay restarts. Button presses would then go unanswered: fail-closed, with the console still deciding everything.
+  - **Recorded as a residual,** to be closed with Increment 9's end-to-end steps: the relay will start a fresh offset when a long poll returns nothing for longer than Telegram keeps updates (24 hours).
+- **The relay's start command (note d):** STATE.md now names root's copy of JUNO, never a copy juno-runner can write, as the service's own printed command does.
+- **The relay's socket folder (note c):** only the service checks the folder. An impostor at the socket path needs juno-runner's control (D-429). It could send well-shaped text to the operator's chat, but never get the token (D-437).
+- **The service's answers through the relay (note a):** they reach only `answerCallbackQuery`'s two fields, at Telegram's own origin.
+- **`--phone-group -1`:** it passes the integer check, but no relay can then link, because the challenge file's group check fails. That fails closed.
+- Reason: D-429, D-434 to D-440.
+
+## D-442 — Increment 6: the lock table, and how locks are shared across the modes (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (§3.3; D-289, D-292, D-305, D-413)
+- **One function decides contention** (`contends`, `packages/enforcement/src/locks.ts`; D-413):
+  - Paths contend by containment, by whole segments: `/repo/src/a` and `/repo` contend; `/repo/src` and `/repo/srcx` do not.
+  - Exact keys (a repository id, a `host:port`, a record id) contend on equality. A path never contends with an exact key.
+- **"Everything in their capability class" (§3.3), read restrictively:** the spec does not define a capability class, so a resource that cannot be resolved before the call contends with every lock, whatever its capability.
+- **All or none:** a call acquires all its resources or none, so no holder holds part of a call's resources. A holder never contends with itself.
+- **The wait-for graph:** a holder that cannot acquire waits on the holders of every contending lock. A wait that would close a cycle is a deadlock (`resource_deadlock`), found at the moment of that wait.
+- **Starvation (D-292):** a blocked task is starved once it has waited longer than the TTL it has left (strictly longer).
+- **Backoff (§3.3):** bounded exponential, with jitter. The next try waits between half and all of a ceiling that starts at 100 ms, doubles with each try, and is capped at 10 s.
+- **Shared across the modes (D-289):** the runner, the hook service and the gateway are separate processes on one host, all as juno-runner, each with its own journal. Locks must hold across them, so the lock table is kept in one shared folder that only juno-runner can reach (0700), outside every workload mount.
+  - **Reading and writing:** each change is made under a mutual-exclusion file (created exclusively). A holder that left a stale file is detected as no longer running, as the journal lock is (D-243), and its locks are released.
+  - **What each process journals:** its own waits, acquisitions and releases, in the records of the tasks they concern.
+  - This store is built next.
+- Reason: §3.3, §6.2, §6.4; D-243, D-289, D-292, D-305, D-413.
+
+## D-443 — Increment 6: concurrent tasks in JUNO's own loop (D-305), as built (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (D-305, D-389, D-413)
+- **"One task at a time" is gone.** It was Slice 1's rule (§18), held in the runner's `#active` and in the plan's `other_running` refusal. D-305 replaces it:
+  - `#active` is now the set of tasks running.
+  - The plan and the Override decision no longer take or say "another task is running". The dead computation is removed (D-413), not left unread.
+  - A task is started, resumed or overridden while others run.
+- **The limit (D-305):**
+  - At most `maxTasks` tasks that have not ended, default `RUNNER_MAX_TASKS` = 4, a configured constant (at least 1).
+  - **What counts:** every task the layer admitted (`admittedRecords`, the layer's one memory of its admissions, held or not, this run or before) whose plan (D-389) has not ended. A task whose plan is to fail counts until it is failed (restrictive).
+  - **A refusal:** an admission beyond the limit is refused with the check `concurrency`. It is journalled in the runner's own record (`admission_deferred`), never under the task's id, so the id stays free and the task is admitted once one has ended.
+- **Three tests restated, not weakened (an operator ruling changed the behaviour they asserted):**
+  - `runner.test.ts`: "refuses to start a second task while one is running" became "runs a second task while one is running".
+  - `override.test.ts`: "journals no Override while another task runs" became "applies an Override while another task runs".
+  - `override-differential.property.test.ts`: the named list of states that cannot be overridden loses "another task runs". The generated states keep it, so the screen and the apply path must still agree while another task runs. The script gives the overridden task its later turns after the other task's held one, so D-354's assertion (an applied Override reaches a turn) still holds and is unchanged.
+- **Tested** (`packages/runner/test/concurrency.test.ts`):
+  - four tasks running at once; a fifth refused and journalled, then admitted once one ended;
+  - a configured limit of 2, counted the same by a second runner on the journal;
+  - each task's model shown only its own task.
+- Reason: D-305 (operator ruling), D-389, D-413; §18 as amended for Slice 2.
+
+## D-444 — Increment 6: locks in JUNO's own loop, the design before building (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (§3.3, §6.3 step 4, §6.4; D-292, D-364, D-442)
+- **When a task holds locks:** from its first `write` or `irreversible` call until it completes, parks, is aborted or reaches its TTL (§3.3: "Locks release on completion, park, abort, or TTL expiry"). These are task-level events, so the literal reading is that a task's locks accumulate over its calls. A call's own end does not release them; that is the more restrictive reading.
+- **Acquired between judgement and effect:** after the boundary judges a call to proceed, and before its effect. The resources are the call's canonical paths, as the boundary resolved them (C4). A call whose resources cannot be resolved locks the whole of its class (D-442). A `read` call takes no lock.
+- **Journalled, so a replay derives them (D-364):**
+  - a `locked` note with the resources, when acquired;
+  - a `blocked` note with the holders waited on, when refused (the task's `runtime_substate` becomes `blocked`; it is not a park, makes no queue item and sends no notification);
+  - an `unblocked` note, when acquired after waiting;
+  - a `locks_released` note with every resource the task held, at completion, park, abort or TTL.
+  - Only the replay of these notes changes the task.
+- **Retried while blocked:** after a bounded exponential backoff with jitter (D-442). The runner's clock and wait are injected, so tests pass time.
+  - If a wait would close a cycle, the task parks `resource_deadlock`.
+  - Once its blocked time exceeds the TTL it has left (D-292), it parks `resource_starved`.
+  - Both parks can be overridden (§6.2's table).
+- **On resume (§6.3 step 4):** a task re-acquires the resources its last `locks_released` note names before its next turn. If it cannot, it is `blocked`, not parked.
+- **Without a shared store** (a runner given none, as the unit tests' runners): the runner keeps the table in memory, so its own tasks still contend. A runner given the shared store (D-442) contends with every mode.
+- Reason: §3.3, §6.2, §6.3, §6.4; D-292, D-364, D-442.
+
+## D-445 — Increment 6: locks as built, in every mode (autopilot rulings, restrictive)
+- Date: 2026-12-08
+- Status: autopilot ruling (§3.3, §6.3 step 4, §6.4; D-289, D-292, D-365, D-380, D-413, D-442, D-444)
+- **What a call locks: one reading (D-413).** `lockResources` in the boundary reads it from the call judged and the canonical paths it was judged on. The authorization carries the answer (`resources`), so every mode locks exactly what the boundary judged.
+  - Only a `write` or `irreversible` call locks. A `read` or `external` call locks nothing (§3.3 names only `write` and `irreversible`).
+  - Each path the boundary judges (`scopePaths`, the same reading as scope) locks its canonical form. A path with no canonical form locks unresolved.
+  - Any other target value (not a path, and not a program's flag) has no canonical form JUNO knows, so it locks unresolved. So does a write that names no target, since what it changes is not known. An unresolved resource contends with every lock (D-442).
+- **The own loop (D-444, as built):**
+  - The lock is taken inside the runner's one effect path (`#perform`), after the grant charge is journalled and before the effect. Every effect passes there, so none runs unlocked. The charge comes first so a restart counts it, even for a call that then parks on its locks (over-counting is the restrictive side).
+  - Locks are released, journalled (`locks_released`), wherever the run ends: completion, park, abort, the TTL or a stop for good. This is one place, the end of the run. A task found interrupted by a crash is failed (`runner_interrupted`) with the same release written.
+  - The release may be written after a stop for good: it records what already happened (D-380's class).
+  - **Resume (§6.3):** the spec lists re-acquiring (step 4) before the `resume` entry (step 5). But `blocked` is a sub-state of `running`, so it can be recorded only once the task runs. The `resume` entry is therefore written first, and the task re-acquires what its last release named before anything else it does. No turn and no call happen before the locks are held again.
+  - A shared table that stays busy grants nothing: the task waits as if blocked.
+  - **A steer reaches a blocked task (§7.2):** a call waiting for its locks has not been made. When a next_turn steer arrives (abort and narrow_authority are next_turn by default, §7.3), the wait stops: the wait is withdrawn (so it closes no cycle), `unblocked` is journalled with `acquired: false`, and the call is abandoned with the rest of its step, recorded as any such call is. The steer then lands. The grant charge written before the wait stays (restrictive). A resume's re-acquisition stops the same way, and the run goes on to apply the steer; each later call still takes its own locks before its effect.
+  - Deadlock: the task whose wait would close the cycle parks `resource_deadlock`, naming whom it waited on.
+  - Starvation: `resource_starved` is judged against the TTL's end (admission time plus TTL), by D-292's rule.
+- **Hook and gateway (D-289), per call:** a call's locks are taken at once or not at all, never waited for, so they record no wait and can close no cycle. Each call holds its locks under a holder of its own, so releasing one call's locks never drops another's.
+  - **Held until the end of the call's effect is seen, never past the session's end (review rounds 2 and 3):**
+    - In hook mode, a call's locks are released at its result (PostToolUse), whenever it arrives, a result recorded missing and arriving later included (matched by its `tool_use_id`). Parallel subagents' calls can make a result "missing" while the call still runs.
+    - A call whose result never arrives (a declined permission prompt, a crash) keeps its locks until its session ends. §6.4 ("releases all locks" at TTL expiry) and §3.3 (released on completion or abort) put the end there, so a lock never outlives its session.
+    - An ended session's locks are released, journalled `session_ended`. A session has ended when its TTL has passed, when it was stopped for good from anywhere (its own call, a phone decline, a journal-wide stop: THE rule's `stopped`), or when its state has left running.
+    - The release happens at the end JUNO records, at every hook call, and, while any call holds a lock, on a timer (every second by default; review round 4, F2). So an end that no call notices still releases. The timer runs only while a lock is held, and only with the shared table: within one process every contending call is itself a hook call, which sweeps first, so the timer serves the other processes that wait. It never keeps the process alive, and stops when the service stops (`close()`).
+    - **For the operator:** a shell write also locks its working folder, so one result that mentions the background keeps the whole project locked for the rest of that session, in every mode. This is the restrictive side, by design.
+    - **U1 (review round 4, autopilot ruling, restrictive):** a shell command's result that mentions the background anywhere, in a key or a text, may be one moved to the background while it ran, so its end is unseen. Its locks are kept until its session ends. Nothing in the repository shows Claude Code's own shape for that (rule 13). The residual is a backgrounding that Claude Code reports with no such word, which JUNO would read as ended; Increment 9's end-to-end run records the real shape.
+    - **A write run in the background is denied** with its reason (`lock_denied`, `why: "runs_in_background"`). Its result says it started, never that it ended, so JUNO could not hold its locks for as long as it runs. Claude Code can run it in the foreground.
+    - **At a start, the hook service takes again the locks of every call of a still-running session that its journal shows locked and not released** (D-201's restore, extended). A lock another process took meanwhile is journalled `locks_not_retaken`.
+    - **A denial caused by this service's own earlier call** says so, in hook and gateway modes alike, by THE one denial text (`lockDeniedText`, given the service's own holder prefix; D-413, review round 4 F1): whose lock it is, and what releases it. It never blames "another task".
+      - For a call kept after its result (U1), only its session's end releases it, and the denial says that (review round 5, F1). This holds on every path (review round 6, B): one function finds a held call (`#heldCall`: by call_seq, else tool_use_id), so a result recorded missing and arriving late is found as every release finds it. A restart marks a re-taken lock whose result its record already holds.
+    - In gateway mode, the locks are released once the upstream's answer is seen. A call with no answer (a timeout, an upstream that exited) may still be running there, so it keeps its locks until the session ends, or until the gateway's process ends, judged by the shared table.
+      - "The session ends" means its TTL passes or it is stopped for good. Each is noticed at the next call, and, while a lock is kept, on a timer as in hook mode. The release is journalled `session_ended`.
+    - **Closing the gateway releases nothing** (review round 3, F1): asking the upstream to stop is not seeing it stopped. Closing the gateway is also what a client's disconnect does while the service runs on (review round 6, A), so closing stops nothing. Each sweep (the gateway's and the hook's) stops itself once its service's journal has closed: THE one fact, the layer's `writable` (D-413). Kept locks then end with the process, judged by the shared table. While the journal is open, the session's end still releases them.
+    - **No write without the journal's lock (review round 5, F2, the class closed at its root):** a session layer that held the journal's lock and released it (its service closed) refuses every later write (`SessionLayerError`). Whatever path tries, nothing is appended after the last anchor, and no chain is forked by a second writer.
+    - A process's locks always end with it.
+    - **Residual:** an upstream, or a Claude Code command, that keeps running after JUNO's own process has ended is beyond what JUNO can observe. Its locks end with JUNO's process (or the session's TTL, as §6.4 orders).
+  - **A steer interrupts only the model's own calls and a resume's re-acquisition,** never the verifier's (D-360 refuses steers while the verifier decides).
+  - **Trust boundary, unchanged:** hook-mode release trusts a PostToolUse from whatever can reach the hook socket (0660, D-173), as every result already does.
+  - **A contended call:** denied at once with its reason (the hook's `deny`, the gateway's error), naming the holder. It is journalled `lock_denied` after the call's judgement, and never runs or is forwarded. The journal report counts it as denied (`denied_locked`), not allowed. The grant charge stays (restrictive).
+  - **A busy or unreadable table:** the call is denied, naming no holder (fail-closed).
+- **One table across the modes (review round 1, F2: the restrictive reading of D-289):** hook serve and gateway serve always lock in a shared folder. It is the one `--locks <dir>` names, else `locks` beside the service's journal folder, so services whose journals sit side by side, as in the operator guide, share one table with nothing for the operator to do.
+  - The folder is named to the start-up check as state before anything is made, so one inside a workspace is refused, and never made.
+  - It is made 0700 after the check passes, and the store refuses one others can reach.
+  - The runner keeps an in-memory table only when given none. It has no service of its own; every runner that runs beside the services must be given the shared store.
+- **The shared table's own lock and liveness are the journal lock's (review round 1, F1, D-413; D-069, D-243, D-270):**
+  - Each change holds the folder's lock file, taken by `acquireRunnerLock`: created exclusively; a stale one taken over only through the exclusive take-over file, once its owner is proved dead and the lock is re-read unchanged; on release, only this process's own lock is removed.
+  - A refusal is retried briefly. Then the change fails closed with the journal lock's reason and remedy: a take-over in progress, or a lock file left empty by a crash, names its file.
+  - Each process holding locks is recorded as a journal lock records its owner (host, boot, PID namespace, PID and start time). Its locks are dropped only when `judgeLock` proves it dead. Another namespace, or an unknown host or boot, proves nothing, and the locks stay.
+  - **A process is named by its whole identity (review round 2, F2):** its key is its service, PID and a fingerprint of its host, boot, PID namespace, PID and start time; with any of those unknown, a nonce of its own too. So no two processes share a key, none overwrites another's owner record, and only a store's own key is spared the liveness judgement. A twin with the same service name and PID in another namespace, or a new process reusing a dead one's PID, can neither drop nor adopt another's locks.
+  - A table that cannot be read is a `LockStoreError` (fail-closed), never another error.
+- **Lock parks** name the call they stopped at (`tool_call`), its turn, and the calls of the step not acted on, as other parks in a step do. A wait that cannot be withdrawn because the table is busy leaves the steer to land all the same; at worst another task parks `resource_deadlock` (fail-safe).
+- **Residuals, recorded (corrected in review round 4, F3):**
+  - At a start, a hook call's lock that another process took while the service was down cannot be re-taken. It is journalled `locks_not_retaken`, and that call, if it still runs, runs unlocked until its result. This is narrower than before round 3, when every open call lost its lock at a restart.
+  - A crash between a call's `locked` note and its decision, or between its result and its release note, makes the next start re-take a lock whose call never ran or already ended. The lock is held until the session ends: too long, which is safe.
+  - A lock table that stays busy at release drops the locks only when the holding process ends. Until then, tasks blocked on them wait and may park `resource_starved`. This is fail-safe: never two writers at once.
+  - The table's lock is waited for synchronously (at most 2 s), so a busy table pauses the whole hook service briefly. A sweep that finds the table busy pauses it the same way. This affects performance only.
+  - The runner keeps a lock table in its own memory only when given none. No production command constructs it yet; one that does must give it the shared store.
+- Reason: §3.3, §6.2, §6.3, §6.4; D-289, D-292, D-365, D-380, D-413, D-442, D-444.
+
+## D-446 — A property test's cost made linear, its assertions and time limit unchanged (autopilot ruling)
+- Date: 2026-12-08
+- Status: autopilot ruling (standing rule: never raise a test's time limit; never weaken a test)
+- **What happened:** CI's `verify` job on d4814b5 failed. Increment 5's property test "never acts on an update that is not a live button press" (`packages/enforcement/test/phone.test.ts`) took 5.3 s on CI against its 5 s limit. Locally it took 2.8 s; this increment does not touch the phone.
+- **The cause was the test's own reading:** each of its 300 cases read every payload of the phone's record twice, and that record grows by one refusal per case, so the cost grew with the square of the runs.
+- **The change:** each case now reads only the entries written since the previous case. It asserts exactly what it asserted: the outcome, the answer's text, exactly one refusal added under its own update id with its reason and nothing more, the parked session untouched and not stopped. Locally 1.2 s.
+- **Unchanged:** the time limit and the number of runs.
+- **The same class, found on d4e8223's CI (verify run 48199210345):** the runner's Override differential property test timed out at 400 s; it had taken 35 s on 68758f5.
+  - Since D-443, with "another task running", the test started task-2 and waited a fixed 10 ms for it to ask for its held model turn. On a slow machine task-2 had not asked yet, so task-1's resumed run took that held turn, and the test waited on itself.
+  - `override.test.ts`'s "applies an Override while another task runs" waited a fixed 20 ms the same way.
+  - Both now wait until task-2 has asked for its turn, never a fixed time. The assertions and limits are unchanged.
+- Reason: the standing rules (no raised limit, no weakened test); CI must be green on the head before a merge.

@@ -27,7 +27,6 @@ export type ResumeFacts = {
    */
   readonly running_here: boolean | null;
   /** Another task the runner asking is running now, or null. */
-  readonly other_running: string | null;
   /** Why its session is stopped for good (D-203), or null. */
   readonly stopped_for_good: string | null;
   /** Its time limit has run out (§6.4). */
@@ -99,7 +98,6 @@ export function planResume(facts: ResumeFacts): ResumePlan {
     const why = facts.running_here === true ? "the task is running now, so it is not parked on this park; only a parked task resumes" : "the task's journal shows it running, so it is not parked on this park: its runner is running it now, or its run was cut short and its runner fails it on its next resume (D-066)";
     return { kind: "running", why, remedy: "none on this park" };
   }
-  if (facts.other_running !== null) return { kind: "refuse", why: `task ${facts.other_running} is running; this runner runs one task at a time` };
   if (facts.state !== "parked") return { kind: "refuse", why: `the task is ${String(facts.state)}; only a parked task resumes` };
   const park = facts.park;
   // §8.2: only a scope violation is cleared by a grant; any other park recorded not overridable is never resumed (§8.3).
@@ -149,7 +147,7 @@ export function planReadsEntry(entry: { readonly kind: string }, payload: unknow
  * D-389: the plan's facts as a journal record alone shows them, for a reader that holds no task (the console, the queue,
  * a runner that has not loaded it). `verifies`: whether the record verifies; `now`: the reader's clock.
  */
-export function resumeFactsOf(all: readonly { readonly entry: { readonly kind: string; readonly seq: number }; readonly payload: unknown }[], verifies: boolean, now: number, asker: { readonly running_here?: boolean; readonly other_running?: string | null } = {}): ResumeFacts {
+export function resumeFactsOf(all: readonly { readonly entry: { readonly kind: string; readonly seq: number }; readonly payload: unknown }[], verifies: boolean, now: number, asker: { readonly running_here?: boolean } = {}): ResumeFacts {
   // D-404: the plan reads only the entries `planReadsEntry` names.
   const entries = all.filter(({ entry, payload }) => planReadsEntry(entry, payload));
   const admission = entries.find(({ entry, payload }) => entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted")?.payload;
@@ -170,7 +168,6 @@ export function resumeFactsOf(all: readonly { readonly entry: { readonly kind: s
     verifies,
     state: mode === "own_loop" ? ownLoopState(entries) : ended ? "failed" : "running",
     running_here: asker.running_here ?? null,
-    other_running: asker.other_running ?? null,
     stopped_for_good: stopped,
     ttl_expired: typeof ttl === "number" && !Number.isNaN(admittedAt) && now - admittedAt >= ttl,
     park: last === undefined ? null : plannedParkOf(last.payload),

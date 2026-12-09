@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type DataClass, type Sensitivity, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
+import { LockStore, type LockTable, MemoryLockTable, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { type CanonicalPaths, type EnforcementBoundary, type GovernedSession, type GrantStore, type PathResolver, REFUSED_ADMISSION_CLASS, SessionLayer, type SessionLimits, type TaskContext, type Verdict, type Workspace, stoppedCallText } from "../../enforcement/src/index.js";
 import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry } from "../../registry/src/index.js";
@@ -101,6 +102,14 @@ export type GatewayOptions = {
   /** Starts the upstream; `refused` is called for each request the upstream sent the client, which the gateway refuses (D-186). */
   readonly upstream: (refused: (method: string) => void) => Upstream;
   readonly clock?: () => Date;
+  /**
+   * §3.3, D-289 (D-445): the lock table a call's locks are taken in: the one shared by every mode on the host
+   * (`LockStore`), or, when none is given, one in this process's memory. A call that contends with a lock another task
+   * holds is denied at once with its reason, never held.
+   */
+  readonly locks?: LockTable;
+  /** D-445 (review round 4 F2): how often, while a call keeps a lock, the session's end is checked for. Default 1000 ms. */
+  readonly lockSweepMs?: number;
 };
 
 export class GatewayError extends Error {
@@ -120,6 +129,13 @@ export class McpGateway {
   #session: GovernedSession | null = null;
   #floor: Sensitivity = "public";
   readonly #layer: SessionLayer;
+  readonly #locks: LockTable;
+  /**
+   * §3.3 (D-445): calls with no answer from the upstream, whose effect may still run: their locks, kept until the
+   * session ends (§6.4: TTL expiry or a stop for good releases all locks) or this process does.
+   */
+  readonly #kept: { readonly call_seq: number; readonly resources: readonly unknown[]; readonly holder: string }[] = [];
+  #sweep: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: GatewayOptions) {
     // D-194: only through the shared session layer, whose start-up check judged JUNO's state against this workspace
@@ -129,6 +145,9 @@ export class McpGateway {
     this.#layer.requireGrants(options.grants);
     this.#options = options;
     this.#clock = options.clock ?? (() => new Date());
+    // D-445: a shared lock folder is JUNO's state, judged by the start-up check like the rest (outside every workspace).
+    if (options.locks instanceof LockStore) this.#layer.requireState("the lock folder", options.locks.folder);
+    this.#locks = options.locks ?? new MemoryLockTable("gateway");
   }
 
   /** The shared session layer this gateway admits and journals through (D-194). */
@@ -313,6 +332,10 @@ export class McpGateway {
   close(): void {
     this.#upstream?.close();
     this.#upstream = null;
+    // D-445 (review rounds 3, 5 and 6): asking the upstream to stop is not seeing it stopped, so kept locks are not
+    // released here. A client that disconnected closes this too while the service runs on: the sweep goes on, so the
+    // session's end still releases them; it stops itself once this service's journal has closed (the layer's
+    // `writable`), and kept locks then end with this process.
   }
 
   async #initialize(params: unknown, reply: (result: unknown) => Reply, error: (code: number, text: string) => Reply): Promise<Reply> {
@@ -370,6 +393,7 @@ export class McpGateway {
     if (!started.ok && started.reason === "ttl_expired") {
       this.#task = Task.parse({ ...task, state: "failed", runtime_substate: null });
       this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "state", to: "failed", reason: "ttl_expired" });
+      this.#releaseKept(task.id);
       return denied("the session's time to live has expired (§6.4)");
     }
     if (!started.ok) return denied(parkText("budget_exceeded", true));
@@ -403,20 +427,88 @@ export class McpGateway {
       return denied(parkText(verdict.detail.reason, parked.overridable));
     }
     session.clearRejections();
-    // Proceed: forwarded exactly as judged, the boundary's own copy of the call and nothing the client sent (D-053, D-195).
-    // The response is untrusted content at the class of what the call read (§1.2).
-    const answered = await this.#upstream.request("tools/call", { name: toolName, arguments: structuredClone(verdict.authorization.call) });
-    const result = CallResult.safeParse(answered);
-    const multiRound = typeof answered === "object" && answered !== null && ["input_required", "inputRequired", "inputRequests"].some((key) => Object.hasOwn(answered, key));
-    this.#floor = maxSensitivity(this.#floor, reads);
-    const recorded: DataClass = { sensitivity: reads, integrity: "untrusted" };
-    if (multiRound || !result.success) {
-      // D-186: a multi-round-trip (input_required) answer is refused; a malformed one is an error, never passed on.
-      this.#append(task.id, "capability_result", recorded, UPSTREAM_ACTOR, { call_seq: verdict.call_seq, tool: toolName, outcome: "refused", why: multiRound ? "input_required" : "malformed", response: answered ?? null });
-      throw new GatewayError(multiRound ? "the upstream server asked for more input (input_required), which Slice 1.5 refuses (D-186)" : "the upstream server's result could not be read");
+    // §3.3, D-289 (D-445): the call's resources are locked while it is forwarded and answered; one another task holds
+    // denies it at once, with its reason, journalled. It is not held, and it is never forwarded.
+    const { resources } = verdict.authorization;
+    // Each call under a holder of its own, so releasing one never drops a lock another call keeps (D-445).
+    const holder = this.#locks.holder(`${task.id}#${String(verdict.call_seq)}`);
+    const locked = lockForCall(this.#locks, holder, resources);
+    if (!locked.ok) {
+      this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: toolName, resources, held_by: locked.blockers });
+      return denied(lockDeniedText(locked.blockers, { prefix: this.#locks.holder(""), ends: "this session ends (its time to live or a stop, §6.4) or this gateway stops" }));
     }
-    this.#append(task.id, "capability_result", recorded, UPSTREAM_ACTOR, { call_seq: verdict.call_seq, tool: toolName, outcome: result.data.isError === true ? "failed" : "succeeded", response: result.data });
-    return reply(result.data);
+    // §3.3 (D-445, review round 2 F1): the locks are released when the upstream's answer is seen, so its effect has ended;
+    // a call with no answer (a timeout, an upstream that exited) may still be running, and keeps them until the session
+    // ends.
+    let ended = false;
+    try {
+      if (resources.length > 0) this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
+      // Proceed: forwarded exactly as judged, the boundary's own copy of the call and nothing the client sent (D-053, D-195).
+      // The response is untrusted content at the class of what the call read (§1.2).
+      const answered = await this.#upstream.request("tools/call", { name: toolName, arguments: structuredClone(verdict.authorization.call) });
+      ended = true;
+      const result = CallResult.safeParse(answered);
+      const multiRound = typeof answered === "object" && answered !== null && ["input_required", "inputRequired", "inputRequests"].some((key) => Object.hasOwn(answered, key));
+      this.#floor = maxSensitivity(this.#floor, reads);
+      const recorded: DataClass = { sensitivity: reads, integrity: "untrusted" };
+      if (multiRound || !result.success) {
+        // D-186: a multi-round-trip (input_required) answer is refused; a malformed one is an error, never passed on.
+        this.#append(task.id, "capability_result", recorded, UPSTREAM_ACTOR, { call_seq: verdict.call_seq, tool: toolName, outcome: "refused", why: multiRound ? "input_required" : "malformed", response: answered ?? null });
+        throw new GatewayError(multiRound ? "the upstream server asked for more input (input_required), which Slice 1.5 refuses (D-186)" : "the upstream server's result could not be read");
+      }
+      this.#append(task.id, "capability_result", recorded, UPSTREAM_ACTOR, { call_seq: verdict.call_seq, tool: toolName, outcome: result.data.isError === true ? "failed" : "succeeded", response: result.data });
+      return reply(result.data);
+    } finally {
+      if (resources.length > 0) {
+        if (ended) this.#unlock(task.id, { call_seq: verdict.call_seq, resources, holder });
+        else {
+          this.#kept.push({ call_seq: verdict.call_seq, resources, holder });
+          this.#sweepWhileKept();
+        }
+      }
+    }
+  }
+
+  /** §3.3 (D-445): releases a call's locks, journalling the release; a broken record takes no note. */
+  #unlock(taskId: string, call: { readonly call_seq: number; readonly resources: readonly unknown[]; readonly holder: string }, kept = false): void {
+    try {
+      this.#noteUnlessBroken(taskId, { type: "locks_released", call_seq: call.call_seq, resources: call.resources, ...(kept ? { session_ended: true } : {}) });
+    } finally {
+      unlockCall(this.#locks, call.holder);
+    }
+  }
+
+  /** §3.3, §6.4 (D-445): the session has ended (its TTL, a stop for good): every kept lock is released, journalled. */
+  #releaseKept(taskId: string): void {
+    for (const call of this.#kept.splice(0)) this.#unlock(taskId, call, true);
+    this.#sweepWhileKept();
+  }
+
+  /**
+   * §6.4 (D-445, review round 4 F2): while a call keeps a lock, the session's end is checked on a timer, so a TTL that
+   * passes, or a stop for good from elsewhere, releases the locks with no call to notice it. The timer never keeps the
+   * process alive.
+   */
+  #sweepWhileKept(): void {
+    // Only for the shared table: a gateway holds one session, so only other processes can wait on its kept locks.
+    if (this.#kept.length > 0 && this.#sweep === null && this.#layer.writable && this.#locks instanceof LockStore) {
+      this.#sweep = setInterval(() => {
+        // The service closed its journal: nothing more is written; kept locks end with this process.
+        if (!this.#layer.writable) {
+          if (this.#sweep !== null) clearInterval(this.#sweep);
+          this.#sweep = null;
+          return;
+        }
+        const task = this.#task;
+        const session = this.#session;
+        if (task === null || session === null) return;
+        if (task.state !== "running" || session.expired() || session.stopped !== null) this.#releaseKept(task.id);
+      }, this.#options.lockSweepMs ?? 1000);
+      this.#sweep.unref();
+    } else if (this.#kept.length === 0 && this.#sweep !== null) {
+      clearInterval(this.#sweep);
+      this.#sweep = null;
+    }
   }
 
   /** A rejection, journalled; §2.7.1 A4: the shared layer counts it and parks `rejection_limit` at the limit (per session in gateway mode). */
@@ -434,8 +526,14 @@ export class McpGateway {
     const task = this.#task;
     if (task === null || task.state === "failed") return;
     this.#task = Task.parse({ ...task, state: "failed", runtime_substate: null });
+    this.#noteUnlessBroken(task.id, { type: "state", to: "failed", reason });
+    this.#releaseKept(task.id);
+  }
+
+  /** Journals a note of the session's end or of a release, unless its record no longer verifies. */
+  #noteUnlessBroken(taskId: string, payload: Record<string, unknown>): void {
     try {
-      this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "state", to: "failed", reason });
+      this.#append(taskId, "note", this.#class(), GATEWAY_ACTOR, payload);
     } catch (error: unknown) {
       // D-428: a record that does not verify takes nothing (§3.4.5); the layer has observed it damaged, and the session
       // stays stopped for good by THE rule. Any other failure to journal goes on (D-425).

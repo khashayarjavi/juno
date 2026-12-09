@@ -1,7 +1,97 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 5 — Telegram, the first phone surface.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main f559741. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414, D-430). Not started beyond reading the plan (`docs/plans/slice-2-build-plan.md`, Increment 5). Every Telegram test uses the fake server with a per-run throwaway token; no step needs your PC.
+**Slice 2, Increment 6 — Resource locking.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 425574a. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 6). **PR: [khashayarjavi/juno#82](https://github.com/khashayarjavi/juno/pull/82)** (draft, opened from 3719cd1; supersedes nothing: #79 is merged and cannot take new commits).
+
+### Plan of work (Increment 6), saved before building
+1. **The lock table** (enforcement, no I/O): canonical resources per call (§3.3: resolved absolute paths, repository ids, `host:port`, record ids; one that cannot be canonicalized contends with its whole capability class); locks for `write` and `irreversible` calls only; contention by containment for paths, equality otherwise; the wait-for graph, a cycle found when a wait would close one (`resource_deadlock`); released on completion, park, abort or TTL. One function decides contention (D-413).
+2. **`blocked`** (a sub-state of `running`, not a park): no queue item, no notification; retried on release with bounded exponential backoff and jitter; blocked time that would pass the task's TTL parks `resource_starved` (D-292).
+3. **Concurrent tasks in the own loop** (D-305): up to 4 at once by default (a configured constant); admission refuses one beyond the limit, journalled; no task starts, steers or reads another.
+4. **Hook and gateway** (D-289): a call contending for a resource another task holds is denied at once with its reason, journalled, never held.
+5. **Resume** (§6.3 step 4) re-acquires the task's locks; failure is `blocked`, not a park.
+6. **The plan's tests**, each naming its section; STATE.md says when work waits for other work, and that it never interrupts the operator for it.
+
+### Progress (Increment 6)
+- **Step 1 built, with tests (`packages/enforcement/src/locks.ts`, `packages/enforcement/test/locks.test.ts`, 9 tests; D-442):** the one place that decides contention (paths by containment, whole segments; exact keys by equality; an unresolved resource contends with every lock), all-or-none acquisition, the wait-for graph with a deadlock found when a wait closes a cycle, release, D-292's starvation threshold, bounded backoff with jitter.
+- **Step 2 built, with tests (`packages/enforcement/src/lock-store.ts`, `packages/enforcement/test/lock-store.test.ts`, 4 tests; D-442):** one lock table for every mode on the host, in a 0700 folder of juno-runner's; every change under a mutex created exclusively; a process's locks dropped once it is provably no longer running (not running, PID reused, another boot: D-243's liveness); a stale mutex cleared, a held one making the change fail closed; a folder others can reach, or an unreadable table, refused.
+- **Step 3a built, with tests (D-443; `packages/runner/test/concurrency.test.ts`, 3 tests):** tasks of JUNO's own loop now run at once, at most 4 by default (a configured constant); admission refuses one beyond the limit, journalled in the runner's own record, and admits it once one has ended; a second runner on the journal counts the same; each task's model sees only its own task. Three tests that asserted "one task at a time" restated to D-305 (recorded). Affected suites: 1695 tests pass.
+- **Step 3b built, with tests (D-444, D-445):**
+  - **JUNO's own loop** (`packages/runner/test/locks.test.ts`, 9 tests):
+    - writes take locks on what they change, as the boundary resolved it, and keep them until the task ends, parks, is stopped or reaches its time limit;
+    - a task that must wait is `blocked`: no park, no queue item, no message;
+    - a cycle parks `resource_deadlock`; waiting longer than the time left parks `resource_starved`;
+    - the time limit releases every lock;
+    - a resumed task re-takes its locks, or waits (blocked, not parked);
+    - the release is journalled, and a replay derives the same state in the same run and after a restart (D-365).
+  - **Claude Code and the gateway** (`packages/mediated/test/locks-across-modes.test.ts`, 3 tests): a call that contends with an own-loop task's lock is denied at once with its reason, never held, journalled (`lock_denied`), and allowed once the task ends; the shared lock folder must be state the start-up check judged.
+  - **The resource reading and the table** (`packages/enforcement/test/locks.test.ts`, 14 tests).
+- **make verify on d4814b5:** GREEN (1950 unit, 164 container). **CI on d4814b5** (run 48176341884): verify-rootless and verify-rootless-operator green; verify red, because Increment 5's phone property test hit its 5 s limit (5.3 s). Fixed by making the test's cost linear, with the same assertions and the same limit (D-446, e216ec8).
+- **A steer reaches a blocked task** (ea4b22e, D-445): a call waiting for its locks is abandoned when a next_turn steer arrives, and the steer lands.
+- **Review round 1 (on ea4b22e): DO NOT MERGE.**
+  - **F1:** the shared table's mutex and its owner-liveness test re-implement what D-069 and D-243 already settled for the journal lock: clearing a stale mutex is not exclusive; another PID namespace or an unknown boot is judged dead; an empty mutex has no remedy. **Fix:** use the journal lock's own code (one function, D-413).
+  - **F2:** sharing across modes is opt-in, the permissive reading of D-289. **Fix:** a default shared folder the start-up check judges.
+  - **Notes N1 to N7:** fixed or recorded.
+  - Neither finding is an early-STOP class: each matches main, with no regression (D-414, D-429).
+- **Round 1 fixed at 68758f5** (D-445): the shared table now uses the journal lock's own code; services always share a lock folder. **make verify on 68758f5:** GREEN (1955 unit, 164 container). **CI on 68758f5:** run 48196429548, all three jobs green.
+- **Review round 2 (on 68758f5): DO NOT MERGE.**
+  - **F1:** a hook or gateway call's lock was released before its effect was known to have ended: a result recorded missing, a background Bash command, an upstream timeout.
+  - **F2:** the shared table named a process by service and PID only. A same-named service with the same PID in another namespace could drop a live process's locks. This is a new mechanism in round 1's class.
+  - Neither is an early-STOP class (D-414); neither is worse than main.
+- **Round 2 fixed** (D-445):
+  - each Claude Code or gateway call holds its locks under its own holder, released only when the end of its effect is seen (a background command, or a call never answered, keeps them until the service stops);
+  - each process is named by its whole identity in the shared table;
+  - notes: the hook's default folder is tested; "no task starts or steers another" is tested; the refusal text is clearer.
+- **make verify on d4e8223:** GREEN (1959 unit, 164 container). **CI on d4e8223** (run 48199210345): verify-rootless and verify-rootless-operator green; **verify red.** The Override differential property test timed out: a fixed 10 ms wait in it, from D-443's restatement, could hand task-2's held turn to task-1 on a slow machine. Fixed (D-446's class): it now waits until task-2 has asked, with the same assertions and limits.
+- **Review round 3 (on d4e8223): DO NOT MERGE.**
+  - **F1:** the gateway released an unanswered call's lock when it asked the upstream to stop, without seeing it stop.
+  - **F2:** a hook call whose end is never seen (a background write, a declined prompt) locked its path until a restart, and the denial blamed "another task".
+  - **Fixed** (D-445): a lock never outlives its session (§6.4), and is released earlier when the call's end is seen; background writes are denied; a restart re-takes the locks still open; denials name an earlier call of this service truthfully; the gateway's `close()` releases nothing.
+- **Review round 4 (on 8493608): DO NOT MERGE.**
+  - **F1:** the gateway blamed "another task" for its own call's lock. Fixed by one shared denial text.
+  - **F2:** a session's end that no call noticed did not release its locks. Fixed: a timer while locks are held, and a stop for good from anywhere counts as an end.
+  - **F3:** D-445 still listed the old restart residual. Corrected.
+  - **U1:** a command moved to the background. Restrictive ruling: a Bash result mentioning the background keeps its lock until the session ends.
+  - Each is fixed with a test. A test-only leak (a service object kept running across tests) was closed with the service's `close()`.
+- **make verify on d34069b:** GREEN (1961 unit, 164 container). **CI on d34069b:** all three jobs green (verify 147976843642, verify-rootless 147976844064, verify-rootless-operator 147976843102).
+- **Review round 5 (on d34069b): DO NOT MERGE.**
+  - **F1:** the denial for a lock kept after a "background" result promised release when the result arrives.
+  - **F2:** the gateway's sweep could write to its journal after the journal had closed and released its lock; worse than main, so fixed here.
+  - **Fixed** (D-445): the denial says only the session's end releases such a lock; closing the gateway stops its sweep; and the session layer refuses any write once it has released the journal's lock (the class closed at its root).
+- **make verify on 30adf1e:** GREEN (1961 unit, 164 container). **CI on 30adf1e:** run 48209952338, all three jobs green (verify 147983328414, verify-rootless 147983328374, verify-rootless-operator 147983328080).
+- **Review round 6 (on 1717900): DO NOT MERGE.**
+  - **A:** round 5 made the gateway's `close()` stop its sweep, but `close()` also runs when a client disconnects while the service runs on; a kept lock could then outlive its session.
+  - **B:** round 5's wording fix missed a late result and a restart.
+  - **Fixed** (D-445), each class closed by one fact or one function: the sweep stops itself only when the layer can no longer write; one function finds a held call; a restart marks a re-taken lock whose result is recorded. Round 4's TTL-after-disconnect assertion is restored as its own test.
+  - Not a STOP: your instruction for this increment limits early STOPs to the four unsafe classes, and says a repeated mechanism is fixed by closing its class structurally, with a test.
+- **make verify on a10d66f:** GREEN (1963 unit, 164 container). **CI on a10d66f:** run 48211948177, all three jobs green.
+- **Review round 7** (on a10d66f): started; its reviewer stopped on the usage limit and was resumed.
+- **Next:** round 7's verdict; fix and re-review, or the merge gate.
+
+### When work waits for other work (Increment 6, plan done-when)
+- **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.
+- **Two pieces of work wait for each other only when they would change the same thing.** That includes one inside the other: a whole folder and a file in it. If JUNO cannot tell what a call would change, it treats the call as touching everything, and it waits or is denied.
+- **JUNO's own tasks wait quietly.** A task that needs something another task holds pauses as "blocked" and tries again by itself, a little later each time. **This never interrupts you.** There is no item in your queue, no phone message, and nothing to approve. It continues as soon as the other task finishes, parks or is stopped.
+- **You hear about it only when waiting cannot end by itself:**
+  - Two tasks each wait for what the other holds (a deadlock). One of them parks, reason `resource_deadlock`, and the other goes on.
+  - A task has waited longer than the time it has left. It parks `resource_starved`.
+  - Both parks are ordinary decisions in your queue, and you can override them.
+- **Claude Code and the MCP gateway never wait,** because their own time limits would expire. A call that would change something one of JUNO's tasks is changing is denied at once, with the reason ("another task holds a lock…"). Claude Code sees that and can try again later. Nothing is queued for you.
+- **Locks are let go** when a task finishes, parks, is stopped or reaches its time limit, and when a Claude Code or gateway call's result arrives. A resumed task takes its locks back before it does anything else.
+- **Across services:** Claude Code's hook service and the gateway always see each other's locks and those of JUNO's own tasks. Each keeps its locks in a shared folder: the one `--locks <folder>` names, else a folder named `locks` beside its journal. In the operator guide's layout that is `/var/lib/juno-runner/locks` for both, so there is nothing to set up. The folder must be juno-runner's own, mode 0700, outside the work folder; JUNO makes it and checks it at every start.
+- **A Claude Code or gateway call keeps its locks until its effect is known to have ended,** never longer than its session (§6.4). That is its result, even a late one, or the upstream's answer. A call whose result never comes (for example a permission prompt you declined) keeps them until its session's time to live ends.
+  - A Claude Code command that would change files in the background is refused; run it in the foreground.
+  - When the hook service restarts, it takes such locks back from the journal.
+
+## Merged: Increment 5 (Telegram, the first phone surface), PR #81
+- **PR:** [khashayarjavi/juno#81](https://github.com/khashayarjavi/juno/pull/81), merged as `425574a130d0802f1888314318a3277f7b9de912`, pinned to head `ed4d74283bf7fc13f281fc44107e79820fe58406`.
+- **Reviewer verdict:** MERGE on ed4d742 (review round 5). No objection open.
+- **CI on the head ed4d742:** workflow run 48078002639, all three jobs green (verify 147518051503, verify-rootless 147518050878, verify-rootless-operator 147518051382).
+- **CI on main for 425574a:** workflow run 48142354943, all three jobs green (verify 147747144149, verify-rootless 147747144245, verify-rootless-operator 147747143656).
+- **make verify on ba4aa57** (the head's code): GREEN (1917 unit, 164 container).
+- **Rounds:** 1 to 4 DO NOT MERGE, each fixed (D-437 to D-440); round 5 MERGE (its notes recorded, D-441).
+
+## Increment 5's record (merged above)
+**Slice 2, Increment 5 — Telegram, the first phone surface.**
 
 ### Plan of work (Increment 5), saved before building
 1. **Read the Bot API reference first** (plan §1's unverified items: `sendMessage`, `answerCallbackQuery`, `InlineKeyboardMarkup`); record what was read, and any difference from the plan, as the next D-number.
@@ -29,7 +119,7 @@ Nothing in the code or the tests waits for this. Do it only when you want Telegr
 4. **Install the token** (as root): `install -o root -g juno-relay -m 0640 /dev/null /etc/juno/telegram.token`, then open it with `nano /etc/juno/telegram.token`, paste the token, save. Check: `ls -l /etc/juno/telegram.token` shows `-rw-r----- root juno-relay`.
 5. **Create the link's group** (as root): `groupadd juno-phone`, then `usermod -aG juno-phone juno-relay` and `usermod -aG juno-phone juno-runner`. Never add `juno-agent`.
 6. **Start the hook service with the phone** (the guide's service file gains): `--phone /run/juno/phone.sock --phone-chat <your chat id> --phone-user <your user id> --phone-group <the gid of juno-phone>` (`getent group juno-phone` shows the gid).
-7. **Start the relay** as its own user: `sudo -u juno-relay juno telegram relay --socket /run/juno/phone.sock --token-file /etc/juno/telegram.token --chat <your chat id>`. It refuses to start if the token file is anything but root's, 0640 in `juno-relay`, or if it runs as `juno-runner` or `juno-agent`.
+7. **Start the relay** as its own user, from root's copy of JUNO (never a copy juno-runner can write): `sudo -u juno-relay /opt/node22/bin/node /opt/juno/dist/runner/src/juno.js telegram relay --socket /run/juno/phone.sock --token-file /etc/juno/telegram.token --chat <your chat id>`. The hook service prints this command, with its own paths, when it starts with `--phone`. It refuses to start if the token file is anything but root's, 0640 in `juno-relay`, or if it runs as `juno-runner` or `juno-agent`.
 - **What you will see:** at most the day's budget of messages (default 5); each lists only task ids, park reasons and counts. Under each item: "keep parked" (nothing changes) and "decline" (that task fails, or that Claude Code session ends). Each button works once, within one hour.
 - **make verify on 36ed6b2:** RED: four structural guards met the new files (the network guard, the surfaces guard, the operator's commands, the stop pins). Each was extended by exactly the new files, or met by design (the phone surface is held among the console's, so `--phone` needs `--console`; the desk reads through the read interface); none was weakened.
 - **make verify on 5879af4:** GREEN (1911 unit, 160 container).

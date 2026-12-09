@@ -24,7 +24,7 @@ function field(payload: unknown, name: string): unknown {
 }
 
 /** What one journal entry is as a tool call. */
-export type CallJudgement = { readonly kind: "call"; readonly outcome: unknown } | { readonly kind: "park"; readonly judged: boolean; readonly reason: unknown; readonly command: boolean } | { readonly kind: "rejection_limit" } | { readonly kind: "rejection" } | { readonly kind: "result_missing" } | { readonly kind: "session_ended"; readonly reason: string; readonly call: boolean } | { readonly kind: "gateway_call" };
+export type CallJudgement = { readonly kind: "call"; readonly outcome: unknown } | { readonly kind: "park"; readonly judged: boolean; readonly reason: unknown; readonly command: boolean } | { readonly kind: "rejection_limit" } | { readonly kind: "rejection" } | { readonly kind: "result_missing" } | { readonly kind: "session_ended"; readonly reason: string; readonly call: boolean } | { readonly kind: "gateway_call" } | { readonly kind: "lock_denied"; readonly call_seq: number | null };
 
 /**
  * What one journal entry is as a tool call (D-256 to D-258), or null when it is none. Each tool call for which JUNO
@@ -52,6 +52,8 @@ export function journalledCall(entry: TrajectoryEntry, payload: unknown): CallJu
   if (type === "gateway_call") return { kind: "gateway_call" };
   if (type === "rejection" && !judged) return { kind: "rejection" };
   if (type === "result_missing") return { kind: "result_missing" };
+  // D-445: the outcome of a judged call: allowed, then denied at once for a lock another task holds (not a call of its own).
+  if (type === "lock_denied") return { kind: "lock_denied", call_seq: seqOrNull(field(payload, "call_seq")) ?? null };
   const reason = field(payload, "reason");
   // The hook's and the gateway's end of a session: only `ttl_expired` is always written while a call is handled.
   if (type === "state" && field(payload, "to") === "failed" && typeof reason === "string") return { kind: "session_ended", reason, call: reason === "ttl_expired" };
@@ -151,6 +153,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:stale_lock_cleared": { not_counted: "the own loop's runner record of a lock taken over" },
   "note:grant_charge": { not_counted: "the own loop's runner record of a grant charged" },
   "note:task_failed": { not_counted: "the own loop's runner record of a task failed" },
+  "note:admission_deferred": { not_counted: "the own loop's runner record of an admission refused because its task limit was reached (D-305)" },
   "note:phone_token": { not_counted: "the phone's own record of a button token minted, by its hash (D-435)" },
   "note:phone_used": { not_counted: "the phone's own record of a button token used, once (D-287, D-435)" },
   "note:phone_refused": { not_counted: "the phone's own record of an update refused: untrusted input, never acted on (D-435)" },
@@ -167,6 +170,12 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:closure": { not_counted: "the own loop's task closure" },
   "note:sensitivity_floor": { not_counted: "the own loop's sensitivity floor raised" },
   "note:context": { not_counted: "the own loop's context item" },
+  "note:lock_denied": { counted: "a call JUNO judged allowed, then denied at once because another task holds a lock on what it would change (D-289, D-445): counted as denied, not allowed" },
+  "note:locked": { not_counted: "resources locked before a write or irreversible call: by an own-loop task until it ends or parks, or on its resume (D-444); by a hook or gateway call until its result (D-445)" },
+  "note:blocked": { not_counted: "an own-loop task waiting for a lock another task holds: a sub-state of running, never a park (§3.3, D-444)" },
+  "note:locks_not_retaken": { not_counted: "at a start, a Claude Code call's locks that another process took while JUNO's hook service was stopped (D-445): its end is still awaited" },
+  "note:unblocked": { not_counted: "an own-loop task that took the locks it waited for (§3.3, D-444)" },
+  "note:locks_released": { not_counted: "locks released: an own-loop task's when its run ended (completion, park, abort or TTL, D-444); a hook or gateway call's at its result or the session's end (D-445)" },
   "note:surface_opened": { not_counted: "a console surface opened (Slice 2, D-301): in the surface's own record, never a session's" },
   "note:surface_read": { not_counted: "a trajectory read on a console surface, with the floor and sensitivity_max it left (§7.5, D-301)" },
   "note:queue_item": { not_counted: "the decision queue's own record: a park enqueued (Slice 2, D-316)" },
@@ -260,6 +269,11 @@ export type CallCounts = {
   readonly denied_session_ended: number;
   /** Calls denied because an earlier call's result had not arrived when they came (`result_missing`, plan item 8). */
   readonly denied_result_missing: number;
+  /**
+   * Calls JUNO judged allowed, then denied at once because another task holds a lock on what they would change (D-289,
+   * D-445): never run, and not counted in `allowed`.
+   */
+  readonly denied_locked: number;
   /** Calls the hook passed to JUNO's gateway, which judged them there and journals them in its own journal (D-190). */
   readonly passed_to_gateway: number;
   /** Times the session parked at its rejection limit: each after a rejected call counted above, not a call of its own (D-257). */
@@ -321,7 +335,7 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
   const admission = admissionOf(entries);
   const mode = admission.kind === "not_recorded" ? null : typeof admission.payload["mode"] === "string" ? admission.payload["mode"] : null;
   const judged: EntryJudgement[] = [];
-  const counts = { allowed: 0, parked: 0, rejected: 0, denied_session_ended: 0, denied_result_missing: 0, passed_to_gateway: 0, rejection_limit_reached: 0, gateway_errors: 0 };
+  const counts = { allowed: 0, parked: 0, rejected: 0, denied_session_ended: 0, denied_result_missing: 0, denied_locked: 0, passed_to_gateway: 0, rejection_limit_reached: 0, gateway_errors: 0 };
   const admittedAt = admission.kind === "admitted" ? Date.parse(String(admission.payload["admitted_at"])) : Number.NaN;
   const proceeded = new Map<number, boolean>();
   const calls = new Map<number, RecoveredEntry>();
@@ -366,6 +380,15 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
     } else if (call?.kind === "rejection") counts.rejected += 1;
     else if (call?.kind === "gateway_call") counts.passed_to_gateway += 1;
     else if (call?.kind === "result_missing") counts.denied_result_missing += 1;
+    else if (call?.kind === "lock_denied") {
+      // D-445: the judged call it names was allowed, then denied for a lock another task holds: it never ran, so it is
+      // counted as denied, not allowed.
+      if (call.call_seq !== null && proceeded.get(call.call_seq) === true) {
+        counts.allowed -= 1;
+        proceeded.set(call.call_seq, false);
+      }
+      counts.denied_locked += 1;
+    }
     else if (call?.kind === "rejection_limit") counts.rejection_limit_reached += 1;
     else if (call?.kind === "session_ended") {
       if (call.call) counts.denied_session_ended += 1;

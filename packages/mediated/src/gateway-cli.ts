@@ -17,6 +17,7 @@ import {
   parseAnchorInterval,
   systemHostIo,
 } from "../../enforcement/src/index.js";
+import { type LockStore, openLockStore, sharedLockFolder } from "../../enforcement/src/index.js";
 import { displayLine, junoProgramText, operatorPath, operatorText } from "../../journal/src/index.js";
 import { type FilesystemIo, systemFilesystemIo } from "./filesystem.js";
 import { GatewaySessionRequest, McpGateway } from "./gateway.js";
@@ -66,10 +67,10 @@ export type GatewayCliIo = {
   readonly err: (text: string) => void;
 };
 
-const USAGE = `usage: ${junoProgramText()} gateway serve --session <file> --socket <path> --journal <dir> --anchor <operator.pub> --workspace <dir> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --grant <file> [--grant <file> ...]\n`;
+const USAGE = `usage: ${junoProgramText()} gateway serve --session <file> --socket <path> --journal <dir> --anchor <operator.pub> --workspace <dir> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] [--locks <dir>] --grant <file> [--grant <file> ...]\n`;
 
 /** What `juno gateway serve` asks the shared start-up check to judge (D-194). */
-export function gatewayStartupSpec(options: { readonly session: string; readonly socket: string; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly grants: readonly string[]; readonly anchoring: AnchoringConfig }): StartupSpec {
+export function gatewayStartupSpec(options: { readonly session: string; readonly socket: string; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly grants: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string }): StartupSpec {
   return {
     service: "gateway",
     journal: options.journal,
@@ -78,6 +79,8 @@ export function gatewayStartupSpec(options: { readonly session: string; readonly
       { what: "the session file", path: options.session, kind: "file" },
       ...options.grants.map((path) => ({ what: "the grant file", path, kind: "file" as const })),
       { what: "the gateway socket", path: options.socket, kind: "socket" },
+      // Slice 2 Increment 6 (D-289, D-445): the lock table every mode shares, judged like the rest of JUNO's state.
+      { what: "the lock folder", path: options.locks, kind: "dir" as const },
       ...anchoringState(options.anchoring),
     ],
     anchor: options.anchor,
@@ -93,7 +96,7 @@ function refused(io: GatewayCliIo, refusals: readonly string[]): number {
 /** Admits the session and serves it; returns the exit code once stopped (or at once, when refused). */
 export async function runGatewayCli(args: readonly string[], io: GatewayCliIo): Promise<number> {
   const [command, ...rest] = args;
-  const single = ["--session", "--socket", "--journal", "--anchor", "--workspace", "--journal-key", "--anchors", "--anchor-interval", "--anchor-pin"];
+  const single = ["--session", "--socket", "--journal", "--anchor", "--workspace", "--journal-key", "--anchors", "--anchor-interval", "--anchor-pin", "--locks"];
   const options = new Map<string, string>();
   const grantFiles: string[] = [];
   for (let index = 0; index < rest.length; index += 2) {
@@ -107,16 +110,19 @@ export async function runGatewayCli(args: readonly string[], io: GatewayCliIo): 
     else options.set(name, value);
   }
   const [session, socket, journalDir, anchor, workspace, journalKeyDir, anchorClone] = single.map((name) => options.get(name));
+
   const intervalMs = parseAnchorInterval(options.get("--anchor-interval"));
   if (command !== "serve" || session === undefined || socket === undefined || journalDir === undefined || anchor === undefined || workspace === undefined || journalKeyDir === undefined || anchorClone === undefined || intervalMs === null || grantFiles.length === 0) {
     io.err(USAGE);
     return 2;
   }
   const anchoring: AnchoringConfig = { journalKeyDir, anchorClone, intervalMs, pin: options.get("--anchor-pin") ?? DEFAULT_ANCHOR_PIN };
+  // D-289, D-445: the lock table every mode shares: the one given, else `locks` beside the journal, judged as state.
+  const lockFolder = sharedLockFolder(options.get("--locks"), journalDir);
   // THE shared start-up check, before anything is opened (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(gatewayStartupSpec({ session, socket, journal: journalDir, anchor, workspace, grants: grantFiles, anchoring }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno gateway: ${displayLine(operatorText(line))}\n`) });
+    layer = await SessionLayer.open(gatewayStartupSpec({ session, socket, journal: journalDir, anchor, workspace, grants: grantFiles, anchoring, locks: lockFolder }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno gateway: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     if (error instanceof StartupRefused) return refused(io, error.refusals);
     return refused(io, [error instanceof Error ? error.message : String(error)]);
@@ -150,6 +156,14 @@ export async function runGatewayCli(args: readonly string[], io: GatewayCliIo): 
     }
   }
   const upstream = file.upstream;
+  // D-289, D-445: the lock table every mode shares.
+  let locks: LockStore;
+  try {
+    locks = openLockStore(lockFolder, "gateway");
+  } catch (error: unknown) {
+    layer.releaseLock();
+    return refused(io, [error instanceof Error ? error.message : String(error)]);
+  }
   const gateway = new McpGateway({
     layer,
     grants: store,
@@ -158,6 +172,7 @@ export async function runGatewayCli(args: readonly string[], io: GatewayCliIo): 
     view: new HostReadView(workspace),
     filesystem: io.filesystem,
     upstream: (refusedRequest) => new StdioUpstream(upstream.program, upstream.argv, { env: { ...upstream.env }, refused: refusedRequest }),
+    locks,
   });
   const admitted = await gateway.admit(file.session);
   if (!admitted.admitted) {

@@ -74,7 +74,6 @@ export type RunnerFacts = {
   /** The task is parked, on this very entry. */
   readonly parked_here: boolean;
   /** Another task the runner is running now, or null. */
-  readonly other_running: string | null;
   /** What would stop the task before its next model call once resumed (the runner's own checks, D-344), or null. */
   readonly blocked_before_next_call: { readonly why: string; readonly remedy: string; readonly remedy_kind: RemedyKind } | null;
   /** A steer is pending and lands before the task's next call (D-359). */
@@ -103,7 +102,6 @@ export function runnerHolder(facts: RunnerFacts): OverrideHolder {
   // record that is no such task.
   if (!facts.held) return { applies: false, why: `this runner holds no task ${JSON.stringify(facts.record)}: the journal holds no task of that id admitted in JUNO's own loop`, remedy: "nothing on this screen" };
   if (!facts.parked_here) return { applies: false, why: `task ${facts.record} is not parked on entry ${String(facts.park_seq)}`, remedy: "nothing on this screen: present the park it is parked on now" };
-  if (facts.other_running !== null) return { applies: false, why: `task ${facts.other_running} is running; this runner runs one task at a time, so nothing would apply the Override now`, remedy: "nothing now: present the park again once that task stops" };
   return { applies: true, blocked_before_next_call: facts.blocked_before_next_call, steer_pending: facts.steer_pending };
 }
 

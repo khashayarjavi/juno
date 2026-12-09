@@ -21,3 +21,5 @@ export * from "./queue.js";
 export * from "./override.js";
 export * from "./plan.js";
 export * from "./phone.js";
+export * from "./locks.js";
+export * from "./lock-store.js";

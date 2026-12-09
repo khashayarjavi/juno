@@ -66,10 +66,12 @@ export function openTestLayer(
     readonly clock?: () => Date;
     readonly journalOptions?: JournalWriterOptions;
     readonly anchoring?: Anchoring;
+    /** Takes the journal's lock, as every service does (D-221). */
+    readonly lockJournal?: boolean;
   },
 ): Promise<SessionLayer> {
   return SessionLayer.open(
     { service, journal: options.journal, workspaces: options.workspaces, state: options.state ?? [], anchor: options.anchor ?? null },
-    { host: ordinaryHost(), anchoring: options.anchoring ?? testAnchoring(), ...(options.clock === undefined ? {} : { clock: options.clock }), ...(options.journalOptions === undefined ? {} : { journal: options.journalOptions }) },
+    { host: ordinaryHost(), anchoring: options.anchoring ?? testAnchoring(), ...(options.clock === undefined ? {} : { clock: options.clock }), ...(options.journalOptions === undefined ? {} : { journal: options.journalOptions }), ...(options.lockJournal === true ? { lockJournal: true } : {}) },
   );
 }
