@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { type EstateAxis, type EstateConfig, type EstateSpend, estateExhausted, estateRemaining, estateSpent } from "../../enforcement/src/index.js";
+import { ESTATE_AXES, type EstateAxis, type EstateConfig, type EstateSpend, estateExhausted, estateRemaining, estateSpent, parkFacts, queueOrder } from "../../enforcement/src/index.js";
 import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved, withdraw } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
@@ -726,6 +726,80 @@ export class Runner {
     return this.#resumeAnchored(id, { grants: options.grants, remove_grants: options.remove_grants });
   }
 
+  /**
+   * §9.1 (D-448): the estate's serial, metered recovery. The tasks the estate parked resume one at a time, in §12's order
+   * (the queue's own comparator: irreversibility, then budget at risk, then age), the estate re-evaluated before each.
+   * Recovery halts while the estate is exhausted, or once the share `recoveryFraction` (default 50%) of the day's budget
+   * is committed on either axis; the rest stay parked as `estate_deferred`, journalled in the runner's own record and
+   * shown in `estateStatus`, never in the queue, sending nothing. It needs no operator action (§9.1 step 4).
+   *
+   * "Committed" (D-448, restrictive): what the estate has spent today, plus what every running task may still spend (its
+   * budget less its spend), the tasks this recovery resumed included. Each resumed task's run is answered, not awaited.
+   */
+  recoverEstate(): { readonly resumed: readonly string[]; readonly deferred: readonly string[]; readonly runs: readonly Promise<RunOutcome>[] } {
+    const estate = this.#estate;
+    if (estate === undefined) return { resumed: [], deferred: [], runs: [] };
+    const fraction = estate.recoveryFraction ?? 0.5;
+    const candidates = this.#estateParked();
+    const resumed: string[] = [];
+    const runs: Promise<RunOutcome>[] = [];
+    let deferred: string[] = [];
+    for (const [index, id] of candidates.entries()) {
+      const now = this.#estateNow();
+      if (now === null) break;
+      const committed = this.#estateCommitted(now.spent, resumed);
+      if (now.exhausted.length > 0 || ESTATE_AXES.some((axis) => committed[axis] >= fraction * estate[axis])) {
+        deferred = candidates.slice(index);
+        break;
+      }
+      resumed.push(id);
+      runs.push(this.resume(id));
+    }
+    if (deferred.length > 0) this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "estate_deferred", tasks: deferred, fraction });
+    return { resumed, deferred, runs };
+  }
+
+  /**
+   * §9.1 step 5 (D-448): the estate's status view: what it spent today and its budget, the axes exhausted, and each task
+   * the estate parked: `estate_parked` while the estate is exhausted, `estate_deferred` while it is not (waiting for
+   * recovery's room). Showing it changes nothing.
+   */
+  estateStatus(): { readonly spent: EstateSpend; readonly budget: EstateSpend; readonly exhausted: readonly EstateAxis[]; readonly tasks: readonly { readonly id: string; readonly status: "estate_parked" | "estate_deferred" }[] } | null {
+    const estate = this.#estate;
+    const now = this.#estateNow();
+    if (estate === undefined || now === null) return null;
+    const status = now.exhausted.length > 0 ? ("estate_parked" as const) : ("estate_deferred" as const);
+    return { spent: now.spent, budget: { currency: estate.currency, tokens: estate.tokens }, exhausted: now.exhausted, tasks: this.#estateParked().map((id) => ({ id, status })) };
+  }
+
+  /** The tasks the estate parked, in §12's order (the queue's comparator, D-413). */
+  #estateParked(): string[] {
+    const items: { readonly id: string; readonly informational: boolean; readonly irreversible: boolean; readonly budget_at_risk: number; readonly enqueued_at: number }[] = [];
+    for (const id of this.#layer.admittedRecords()) {
+      if (id.startsWith(RESERVED_ID_PREFIX)) continue;
+      const run = this.#held(id);
+      if (run === undefined || run.task.state !== "parked" || run.park?.reason !== "estate_budget_exceeded") continue;
+      const entry = this.#entryAt(id, run.park.seq);
+      const facts = parkFacts(this.#layer, id, run.park.seq, this.#payloadOf(entry.payload_ref));
+      // An estate park names no call: JUNO cannot tell its next effect, so it is ordered as irreversible (as the queue does).
+      items.push({ id, informational: false, irreversible: true, budget_at_risk: facts.kind === "park" ? facts.budget_at_risk : 0, enqueued_at: Date.parse(entry.timestamp) });
+    }
+    return items.sort(queueOrder).map((item) => item.id);
+  }
+
+  /** §9.1 (D-448): spent today plus what each running task (and each just resumed) may still spend, per axis. */
+  #estateCommitted(spent: EstateSpend, resumed: readonly string[]): EstateSpend {
+    let currency = spent.currency;
+    let tokens = spent.tokens;
+    for (const [id, run] of this.#runs) {
+      if (run.task.state !== "running" && !resumed.includes(id)) continue;
+      const used = run.session.spent();
+      currency += Math.max(0, run.task.budget.currency - used.currency);
+      tokens += Math.max(0, run.task.budget.tokens - used.tokens);
+    }
+    return { currency, tokens };
+  }
+
   async #resumeAnchored(id: string, options: ResumeOptions): Promise<RunOutcome> {
     const outcome = await this.#resume(id, options);
     return outcome.reason === "journal_unverifiable" ? outcome : this.#anchoredOutcome(id, outcome);
@@ -773,7 +847,12 @@ export class Runner {
       steer_pending: run !== undefined && run.steers.some((pending) => this.#steerDue(run, pending)),
     });
     if (entries === null) return unverifiedPresentation(record, parkSeq, holder, hash);
-    return presentPark(record, entries, parkSeq, "own_loop", holder, (capability) => this.#registry.capability(capability)?.side_effect ?? null, hash);
+    const presented = presentPark(record, entries, parkSeq, "own_loop", holder, (capability) => this.#registry.capability(capability)?.side_effect ?? null, hash);
+    // §9 (D-448): a gated task is not parked by an exhausted estate; its next approval (a presentation of its own park)
+    // names the condition, with what was spent and the ceiling.
+    const estate = run?.task.attendance === "gated" ? this.#estateNow() : null;
+    if (estate === null || estate.exhausted.length === 0 || this.#estate === undefined) return presented;
+    return { ...presented, estate: { exhausted: estate.exhausted, spent: estate.spent, budget: { currency: this.#estate.currency, tokens: this.#estate.tokens } } };
   }
 
   async override(surfaces: Surfaces, surfaceId: string, request: { readonly record: string; readonly park_seq: number; readonly risk_hash: string; readonly justification: string }): Promise<RunOutcome> {

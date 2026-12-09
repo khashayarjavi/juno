@@ -13,7 +13,20 @@
 
 ### Progress (Increment 7)
 - **Item 6 done (D-447):** a layer reads as not writable from the moment its closing starts, so no sweep can append after the final anchor. Tested.
-- **Next:** items 1 to 5 (the estate ledger, admission check 6, exhaustion, recovery, the plan's tests).
+- **Items 1 to 5 built, with tests (D-448; `packages/runner/test/estate.test.ts`, 4 tests):**
+  - the daily estate ledger (currency and tokens, from the journal's cost fields, one function);
+  - check 6 at admission;
+  - exhaustion parks every running autonomous task, while a gated task is not parked and its next approval names the condition;
+  - serial, metered recovery in §12's order, halting at half the budget committed, the rest `estate_deferred` in a status view, never queued or sent.
+  - Full unit suite: 1968 tests pass.
+- **Next:** the PR, `make verify`, CI, review rounds.
+
+### When the estate runs out (Increment 7, in plain words)
+- **What it is:** you set a daily budget for all of JUNO's own tasks together, in money and in tokens. Both count, so a cheap provider cannot run away on tokens.
+- **A new task:** it is refused if its own budget would not fit in what is left today.
+- **When the day's budget is used up:** every task running on its own (autonomous) pauses before its next step. A task you are attending (gated) keeps going, and the next time it asks you anything, the screen tells you the estate is spent.
+- **These pauses do not reach your queue or your phone;** they show in the estate status view.
+- **The next day:** the paused tasks restart one at a time, most important first. JUNO stops restarting once half of the day's budget is committed. The rest wait (`estate_deferred`) and need nothing from you.
 
 ## Merged: Increment 6 (resource locking), PR #82
 - **PR:** [khashayarjavi/juno#82](https://github.com/khashayarjavi/juno/pull/82), merged as `9c0c194a8bd5f168bab64251f9e92f9a0e9500f8`, pinned to head `79ca4936c04017dcfac08ad252a9ad1117f00731`.

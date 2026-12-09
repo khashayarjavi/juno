@@ -352,6 +352,8 @@ export type ParkPresentation = {
   readonly mark: string;
   /** Built from the one decision (D-334): risk statement, responsibility line and code only when an Override is offered. */
   readonly override: OverrideSection;
+  /** §9 (D-448): for a gated task while the estate's daily budget is exhausted: the condition its approval names. */
+  readonly estate?: { readonly exhausted: readonly string[]; readonly spent: { readonly currency: number; readonly tokens: number }; readonly budget: { readonly currency: number; readonly tokens: number } };
 };
 
 /** A record's entry as the presentation reads it. */

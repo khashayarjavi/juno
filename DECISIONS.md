@@ -6158,3 +6158,26 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The ruling:** `SessionLayer.close()` marks the layer closing before it awaits anything, and `writable`, the one fact a service's timer reads (D-413), is false from then on. The layer's own closing writes (its anchoring) are not a timer's, and go on. `#write`'s refusal stays tied to the lock's release (D-445).
 - **Tested** (`packages/mediated/test/locks-across-modes.test.ts`): a layer reads as not writable from the moment its closing starts, before the last anchoring completes.
 - Reason: D-221, D-413, D-445; Increment 6's review round 7, note N1.
+
+## D-448 — Increment 7: estate budgets, as built (autopilot rulings, restrictive)
+- Date: 2026-12-09
+- Status: autopilot rulings (§9, §9.1, §5.4 check 6, §6.2, §12; D-290, D-305, D-413)
+- **The estate:** every record the runner's journal admitted. Its budget is daily, on two axes, currency and tokens (§9), configured on the runner (`estate`: the two ceilings, the recovery fraction, default 0.5, and the local day's offset, default the host's). Without it, no estate ceiling applies. The runner has no production command yet; one that builds a runner must configure it.
+- **The ledger: one function (`estateSpent`, D-413).** It sums each entry's cost fields (tokens in, out and cached; currency) over the local day holding now, by each entry's journal time. A restarted runner and a replay find the same totals; a record that cannot be read counts nothing there, and THE rule stops its task elsewhere (D-428). The estate is exhausted on an axis once spent reaches the ceiling.
+- **§5.4 check 6, "within remaining estate budget" (restrictive):** a task's whole budget must fit in what the estate has left today, on each axis. Otherwise admission refuses it (check `6`).
+- **Exhaustion (§9):** an autonomous task parks `estate_budget_exceeded` (overridable, §6.2) before its next model turn, and before each call, so the turn that spent the estate's last tokens makes no call after it. The park names the axes, what was spent and the ceiling. With D-305's concurrent tasks, every running autonomous task parks at its next such point.
+  - A gated task is not parked. "Its next approval" (§9) is read as the next presentation of its own park (the approval surface, `presentPark`): while the estate is exhausted, it names the condition (`estate`: the axes, spent, the budget). An autonomous task's presentation carries no such line, since it was parked for it.
+- **Not enqueued (§12 "Not enqueued: … estate-deferred resumptions", §9.1 step 5):** an estate park needs no operator action, since its task resumes on its own. The decision queue sees it and skips it, journalled (`queue_skipped`), and it is shown in the estate's status view (`estateStatus`). It stays in the console's park view (D-298) like every park.
+- **Recovery (§9.1), `recoverEstate`:**
+  - The tasks the estate parked resume one at a time, in §12's order, by the queue's own comparator (`queueOrder`, D-413). An estate park names no call, so it is ordered as irreversible, as the queue orders one.
+  - Before each resumption the estate is re-evaluated. Recovery halts while it is exhausted, or once the recovery fraction of the day's budget is committed on either axis.
+  - **"Committed" (restrictive):** what the estate has spent today, plus what every running task may still spend (its budget less its spend), the tasks this recovery resumed included.
+  - The tasks left stay parked as `estate_deferred`, journalled in the runner's own record, shown in the status view, never in the queue, and sending nothing. Each resumption is an ordinary resume (§6.3: grants, routing and floor re-evaluated; locks re-taken).
+  - Recovery needs no operator action (§9.1 step 4). The runner exposes it as a call; what calls it (a tick at the day's start) belongs to the service that hosts the runner.
+- **Tested** (`packages/runner/test/estate.test.ts`):
+  - token runaway on a zero-cost provider exhausts the token axis with currency untouched;
+  - exhaustion parks several running autonomous tasks, while a gated task is not parked and its next approval names the condition;
+  - recovery resumes one at a time in order and halts at half the budget committed, the rest `estate_deferred` in the status view, never queued or sent;
+  - check 6 refuses a task whose budget exceeds the estate's remainder.
+- **Residual:** the ledger reads every admitted record's journal at each check, so its cost grows with the journal. This affects performance only; a ledger kept up to date from the layer's observed entries can replace it without changing what it computes.
+- Reason: §9, §9.1, §5.4, §6.2, §12; D-290, D-305, D-413.

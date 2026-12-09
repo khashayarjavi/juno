@@ -190,7 +190,7 @@ export class DecisionQueue {
 
   /** The items waiting now, in §12's order: what the queue holds, saying nothing of their tasks (D-397). */
   items(): QueueItem[] {
-    return [...this.#items.values()].sort(order);
+    return [...this.#items.values()].sort(queueOrder);
   }
 
   /**
@@ -430,6 +430,12 @@ export class DecisionQueue {
     const id = `${record}#${String(seq)}`;
     if (this.#seen.has(id)) return;
     this.#seen.add(id);
+    // §9.1 step 5, §12 "Not enqueued" (D-448): an estate park needs no operator action; its task resumes on its own in
+    // §9.1's serial recovery, and is shown in the estate's status view. Seen, said, and not enqueued.
+    if (parkReasonOf(payload) === "estate_budget_exceeded") {
+      this.#journal({ type: "queue_skipped", item: id, why: "an estate park resumes on its own (§9.1); it is shown in the estate's status view, not the queue" });
+      return;
+    }
     const facts = parkFacts(this.#layer, record, seq, payload);
     // A park of a record never admitted, or admitted with no TTL, has nothing to decide (D-319: an item must have a TTL,
     // so none can wait for ever, §6.4): seen, said, and not enqueued.
@@ -613,7 +619,8 @@ function parkReasonOf(payload: unknown): ParkReason | null {
 }
 
 /** §12's order: irreversibility, then budget at risk, then age; informational items after every decision (D-308). */
-function order(a: QueueItem, b: QueueItem): number {
+/** §12's ordering (irreversibility, then budget at risk, then age): THE one comparator, for the queue and §9.1's recovery. */
+export function queueOrder(a: Pick<QueueItem, "informational" | "irreversible" | "budget_at_risk" | "enqueued_at" | "id">, b: Pick<QueueItem, "informational" | "irreversible" | "budget_at_risk" | "enqueued_at" | "id">): number {
   if (a.informational !== b.informational) return a.informational ? 1 : -1;
   if (a.irreversible !== b.irreversible) return a.irreversible ? -1 : 1;
   if (a.budget_at_risk !== b.budget_at_risk) return b.budget_at_risk - a.budget_at_risk;

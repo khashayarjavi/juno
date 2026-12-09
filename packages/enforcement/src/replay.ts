@@ -153,6 +153,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:stale_lock_cleared": { not_counted: "the own loop's runner record of a lock taken over" },
   "note:grant_charge": { not_counted: "the own loop's runner record of a grant charged" },
   "note:task_failed": { not_counted: "the own loop's runner record of a task failed" },
+  "note:estate_deferred": { not_counted: "the own loop's runner record of tasks the estate's recovery left parked: estate_deferred, shown in the status view, not the queue (§9.1, D-448)" },
   "note:admission_deferred": { not_counted: "the own loop's runner record of an admission refused because its task limit was reached (D-305)" },
   "note:phone_token": { not_counted: "the phone's own record of a button token minted, by its hash (D-435)" },
   "note:phone_used": { not_counted: "the phone's own record of a button token used, once (D-287, D-435)" },
