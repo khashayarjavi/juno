@@ -32,7 +32,12 @@
   - **F3:** a record the ledger cannot read makes the estate read as exhausted.
   - **U1 to U3:** recorded; "committed" now counts every task not ended.
   - Each is tested.
-- **Next:** `make verify`, CI, review round 2.
+- **make verify on 9bcc52a:** GREEN (1969 unit, 164 container).
+- **Review round 2 (on 9bcc52a): DO NOT MERGE.**
+  - **F4:** two recovery calls at once could resume two tasks together, and a refused resume was reported as resumed.
+  - **Fixed** (D-448): recovery is single-flight, a second call gets the running one's result, and only resumes that began are reported. Tested.
+  - The reviewer's notes N1 to N6 are already recorded or cosmetic.
+- **Next:** `make verify`, CI, review round 3.
 
 ### When the estate runs out (Increment 7, in plain words)
 - **What it is:** you set a daily budget for all of JUNO's own tasks together, in money and in tokens. Both count, so a cheap provider cannot run away on tokens.

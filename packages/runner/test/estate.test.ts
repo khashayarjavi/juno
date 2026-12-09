@@ -183,6 +183,9 @@ describe("§9.1: recovery is serial and metered", () => {
     // The next day.
     h.now.value = new Date(h.now.value.getTime() + DAY_MS);
     const recovering = runner.recoverEstate();
+    // Review round 2 F4: a second call while recovery runs gets that recovery, and starts nothing of its own.
+    const again = runner.recoverEstate();
+    expect(again).toBe(recovering);
     // task-y first; task-1 is not resumed until task-y's first turn is answered.
     await vi.waitFor(() => expect(y.asked()).toBe(true));
     expect(resumes("task-1")).toBe(0);
@@ -195,7 +198,8 @@ describe("§9.1: recovery is serial and metered", () => {
     two.answer(turn([call()], tokens(100)));
     // Committed: 300 spent, plus 200 each that task-1 and task-2 may still spend: 700: task-3 is deferred.
     const recovery = await recovering;
-    expect(recovery).toMatchObject({ resumed: ["task-y", "task-1", "task-2"], deferred: ["task-3"] });
+    expect(recovery).toMatchObject({ resumed: ["task-y", "task-1", "task-2"], deferred: ["task-3"], refused: [] });
+    expect(await again).toBe(recovery);
     expect(resumes("task-3")).toBe(0);
     expect(runner.estateStatus()?.tasks).toEqual([{ id: "task-3", status: "estate_deferred" }]);
     expect(h.entries(RUNNER_RECORD).map(h.payload).filter((note) => note["type"] === "estate_deferred").at(-1)).toMatchObject({ tasks: ["task-3"], fraction: 0.5 });

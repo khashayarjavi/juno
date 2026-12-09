@@ -179,6 +179,9 @@ export type RunnerOptions = {
 /** How the runner anchors journal heads off the host: its session layer's anchoring (§3.4.1, D-122, D-198). */
 export type { Anchoring } from "../../enforcement/src/index.js";
 
+/** §9.1 (D-448): what one estate recovery did: tasks resumed (each began), deferred, refused at resume, and their runs. */
+export type EstateRecovery = { readonly resumed: readonly string[]; readonly deferred: readonly string[]; readonly refused: readonly string[]; readonly runs: readonly Promise<RunOutcome>[] };
+
 export class RunnerError extends Error {
   override readonly name = "RunnerError";
 }
@@ -487,6 +490,8 @@ export class Runner {
   readonly #wait: (ms: number) => Promise<void>;
   readonly #random: () => number;
   readonly #estate: EstateConfig | undefined;
+  /** §9.1 (D-448, review round 2 F4): the recovery running now, if any: one at a time. */
+  #recovering: Promise<EstateRecovery> | null = null;
   /** §9.1 (D-448): who waits for a task's first model turn after recovery resumed it. */
   readonly #firstTurn = new Map<string, () => void>();
   /** The deferred set last journalled, so the note is written only when it changes. */
@@ -743,12 +748,24 @@ export class Runner {
    * spend (its budget less its spend): running, admitted and not yet started, or parked for any other reason, and every
    * task this recovery resumed. Each resumed task's whole run is answered, not awaited.
    */
-  async recoverEstate(): Promise<{ readonly resumed: readonly string[]; readonly deferred: readonly string[]; readonly runs: readonly Promise<RunOutcome>[] }> {
+  recoverEstate(): Promise<EstateRecovery> {
+    // Review round 2 F4: single-flight. A call made while a recovery runs gets that recovery's result and starts nothing,
+    // so two recoveries can never resume two tasks together.
+    if (this.#recovering !== null) return this.#recovering;
+    const recovering = this.#recover().finally(() => {
+      this.#recovering = null;
+    });
+    this.#recovering = recovering;
+    return recovering;
+  }
+
+  async #recover(): Promise<EstateRecovery> {
     const estate = this.#estate;
-    if (estate === undefined) return { resumed: [], deferred: [], runs: [] };
+    if (estate === undefined) return { resumed: [], deferred: [], refused: [], runs: [] };
     const fraction = estate.recoveryFraction ?? 0.5;
     const candidates = this.#estateParked();
     const resumed: string[] = [];
+    const refused: string[] = [];
     const runs: Promise<RunOutcome>[] = [];
     let deferred: string[] = [];
     for (const [index, id] of candidates.entries()) {
@@ -759,18 +776,31 @@ export class Runner {
         deferred = candidates.slice(index);
         break;
       }
-      resumed.push(id);
       const firstStep = new Promise<void>((resolve) => this.#firstTurn.set(id, resolve));
       const run = this.resume(id);
-      runs.push(run);
-      // A resumed task's failure is its own run's outcome; recovery goes on with the next.
-      await Promise.race([firstStep, run.then(() => undefined, () => undefined)]);
+      let failed = false;
+      const settled = run.then(
+        () => undefined,
+        () => {
+          failed = true;
+        },
+      );
+      await Promise.race([firstStep, settled]);
       this.#firstTurn.delete(id);
+      // Review round 2 F4: only a resume that began is reported as one; a refused resume stops recovery, so the estate
+      // and the tasks are read again by the next.
+      if (failed) {
+        refused.push(id);
+        deferred = candidates.slice(index + 1);
+        break;
+      }
+      resumed.push(id);
+      runs.push(run);
     }
     const key = JSON.stringify(deferred);
     if (deferred.length > 0 && key !== this.#lastDeferred) this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "estate_deferred", tasks: deferred, fraction });
     this.#lastDeferred = key;
-    return { resumed, deferred, runs };
+    return { resumed, deferred, refused, runs };
   }
 
   /**
