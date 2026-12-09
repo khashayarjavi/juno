@@ -25,7 +25,14 @@
     - the release is journalled, and a replay derives the same state in the same run and after a restart (D-365).
   - **Claude Code and the gateway** (`packages/mediated/test/locks-across-modes.test.ts`, 3 tests): a call that contends with an own-loop task's lock is denied at once with its reason, never held, journalled (`lock_denied`), and allowed once the task ends; the shared lock folder must be state the start-up check judged.
   - **The resource reading and the table** (`packages/enforcement/test/locks.test.ts`, 14 tests).
-- **Next:** `make verify`, then CI and review rounds on PR #82.
+- **make verify on d4814b5:** GREEN (1950 unit, 164 container). **CI on d4814b5** (run 48176341884): verify-rootless and verify-rootless-operator green; verify red, because Increment 5's phone property test hit its 5 s limit (5.3 s). Fixed by making the test's cost linear, with the same assertions and the same limit (D-446, e216ec8).
+- **A steer reaches a blocked task** (ea4b22e, D-445): a call waiting for its locks is abandoned when a next_turn steer arrives, and the steer lands.
+- **Review round 1 (on ea4b22e): DO NOT MERGE.**
+  - **F1:** the shared table's mutex and its owner-liveness test re-implement what D-069 and D-243 already settled for the journal lock: clearing a stale mutex is not exclusive; another PID namespace or an unknown boot is judged dead; an empty mutex has no remedy. **Fix:** use the journal lock's own code (one function, D-413).
+  - **F2:** sharing across modes is opt-in, the permissive reading of D-289. **Fix:** a default shared folder the start-up check judges.
+  - **Notes N1 to N7:** fixed or recorded.
+  - Neither finding is an early-STOP class: each matches main, with no regression (D-414, D-429).
+- **Next:** fix round 1, `make verify`, CI, review round 2.
 
 ### When work waits for other work (Increment 6, plan done-when)
 - **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.
