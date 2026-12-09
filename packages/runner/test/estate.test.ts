@@ -213,4 +213,65 @@ describe("§9.1: recovery is serial and metered", () => {
     twoNext.answer(turn([]));
     await Promise.all(recovery.runs);
   });
+
+  // proves D-448 (review round 3 F5): recovery resumes only a task still parked by the estate, on the park it listed.
+  // While recovery waits on one task's first turn, the operator resumes another listed task, which parks rejection_limit
+  // (a park only the operator decides): recovery writes no resume for it, does not report it, and it stays parked
+  it("never resumes a task that parked for another reason while recovery ran", async () => {
+    const [a] = [holder()];
+    const script: Record<string, (() => unknown)[]> = {
+      "task-x": [() => turn([call()], tokens(1000))],
+      "task-a": [a.step, () => turn([])],
+      "task-b": [() => ({ unreadable: 1 }), () => ({ unreadable: 2 }), () => ({ unreadable: 3 }), () => ({ unreadable: 4 })],
+    };
+    const asked: Record<string, number> = {};
+    const dispatch = (sent_: ProviderRequest): unknown => {
+      const id = Object.keys(script).find((task) => JSON.stringify(sent_.context).includes(`the work of ${task}`)) ?? "";
+      const n = (asked[id] = (asked[id] ?? 0) + 1);
+      const step = script[id]?.[n - 1];
+      if (step === undefined) throw new Error(`no turn ${String(n)} for ${id}`);
+      return step();
+    };
+    const { runner } = h.runner(Array.from({ length: 20 }, () => dispatch), { profile: ZERO_COST, estate: { ...ESTATE, tokens: 10_000 } });
+    admit(runner, "task-x", 1000, { objective: "the work of task-x", budget: { ...budget(1000), turns: 1 } });
+    admit(runner, "task-a", 300, { objective: "the work of task-a" });
+    admit(runner, "task-b", 300, { objective: "the work of task-b" });
+    // task-x spends a tenth of the estate, then the estate is set as spent by moving its ceiling: a runner with a ceiling
+    // of 1000 tokens reads the same journal.
+    await runner.run("task-x");
+    runner.close();
+    const { runner: tight } = h.runner(Array.from({ length: 20 }, () => dispatch), { profile: ZERO_COST, estate: ESTATE });
+    expect(await tight.run("task-a")).toMatchObject({ reason: "estate_budget_exceeded" });
+    h.now.value = new Date(h.now.value.getTime() + 1000);
+    expect(await tight.run("task-b")).toMatchObject({ reason: "estate_budget_exceeded" });
+    h.now.value = new Date(h.now.value.getTime() + DAY_MS);
+    const recovering = tight.recoverEstate();
+    await vi.waitFor(() => expect(a.asked()).toBe(true));
+    // The operator resumes task-b by hand; its model's turns cannot be read, and it parks rejection_limit.
+    expect(await tight.resume("task-b")).toMatchObject({ state: "parked", reason: "rejection_limit" });
+    const resumesOfB = h.entries("task-b").filter((entry) => entry.kind === "resume").length;
+    a.answer(turn([]));
+    const recovery = await recovering;
+    expect(recovery.resumed).toEqual(["task-a"]);
+    expect(recovery.resumed).not.toContain("task-b");
+    expect(h.entries("task-b").filter((entry) => entry.kind === "resume")).toHaveLength(resumesOfB);
+    expect(tight.task("task-b")?.state).toBe("parked");
+    expect(parks("task-b").at(-1)).toMatchObject({ reason: "rejection_limit" });
+    await Promise.all(recovery.runs);
+  });
+
+  // proves D-448 (review round 3 F6): a resume began only when its entry was written: a listed task that fails instead
+  // (its time to live ran out while it waited) is reported refused, not resumed
+  it("reports a task failed instead of resumed as refused", async () => {
+    const { runner } = h.runner([turn([call()], tokens(1000)), turn([])], { profile: ZERO_COST, estate: ESTATE });
+    admit(runner, "task-x", 1000, { budget: { ...budget(1000), turns: 1 } });
+    admit(runner, "task-b", 300, { ttl: DAY_MS / 2 });
+    await runner.run("task-x");
+    expect(await runner.run("task-b")).toMatchObject({ reason: "estate_budget_exceeded" });
+    h.now.value = new Date(h.now.value.getTime() + DAY_MS);
+    const recovery = await runner.recoverEstate();
+    expect(recovery).toMatchObject({ resumed: [], refused: ["task-b"] });
+    expect(h.entries("task-b").filter((entry) => entry.kind === "resume")).toEqual([]);
+    expect(runner.task("task-b")).toMatchObject({ state: "failed" });
+  });
 });

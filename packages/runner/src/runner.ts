@@ -289,7 +289,16 @@ type TaskRun = {
 };
 
 /** What resuming a task takes: grants added and dropped; and, for an Override's resume only, its waiver (D-326, D-364). */
-type ResumeOptions = { readonly grants?: readonly string[] | undefined; readonly remove_grants?: readonly string[] | undefined; readonly waiver?: TaskContext["waiver"] | undefined };
+type ResumeOptions = {
+  readonly grants?: readonly string[] | undefined;
+  readonly remove_grants?: readonly string[] | undefined;
+  readonly waiver?: TaskContext["waiver"] | undefined;
+  /**
+   * §9.1 (D-448, review round 3 F5): estate recovery's precondition: the task's last park must still be this one (the
+   * estate's, at this seq); anything else is refused before any resume entry is written. Never set by the public resume.
+   */
+  readonly expectPark?: { readonly reason: "estate_budget_exceeded"; readonly seq: number } | undefined;
+};
 
 /** The states a task does not leave: no steer reaches it. */
 const ENDED_STATES: ReadonlySet<TaskState> = new Set<TaskState>(["complete_unverified", "verified", "failed", "aborted", "accepted"]);
@@ -763,44 +772,61 @@ export class Runner {
     const estate = this.#estate;
     if (estate === undefined) return { resumed: [], deferred: [], refused: [], runs: [] };
     const fraction = estate.recoveryFraction ?? 0.5;
-    const candidates = this.#estateParked();
     const resumed: string[] = [];
     const refused: string[] = [];
     const runs: Promise<RunOutcome>[] = [];
+    const handled = new Set<string>();
     let deferred: string[] = [];
-    for (const [index, id] of candidates.entries()) {
+    for (;;) {
+      // §9.1 step 2 (review round 3 F5): the tasks still parked by the estate, read again before each resumption.
+      const waiting = this.#estateParked().filter((candidate) => !handled.has(candidate.id));
+      const next = waiting[0];
+      if (next === undefined) break;
       const now = this.#estateNow();
       if (now === null) break;
-      const committed = this.#estateCommitted(now.spent, candidates.slice(index));
+      const committed = this.#estateCommitted(
+        now.spent,
+        waiting.map((candidate) => candidate.id),
+      );
       if (now.exhausted.length > 0 || ESTATE_AXES.some((axis) => committed[axis] >= fraction * estate[axis])) {
-        deferred = candidates.slice(index);
+        deferred = waiting.map((candidate) => candidate.id);
         break;
       }
-      const firstStep = new Promise<void>((resolve) => this.#firstTurn.set(id, resolve));
-      const run = this.resume(id);
-      let failed = false;
+      handled.add(next.id);
+      const resumesBefore = this.#resumeCount(next.id);
+      const firstStep = new Promise<void>((resolve) => this.#firstTurn.set(next.id, resolve));
+      const run = this.#resumeAnchored(next.id, { expectPark: { reason: "estate_budget_exceeded", seq: next.seq } });
       const settled = run.then(
         () => undefined,
-        () => {
-          failed = true;
-        },
+        () => undefined,
       );
       await Promise.race([firstStep, settled]);
-      this.#firstTurn.delete(id);
-      // Review round 2 F4: only a resume that began is reported as one; a refused resume stops recovery, so the estate
-      // and the tasks are read again by the next.
-      if (failed) {
-        refused.push(id);
-        deferred = candidates.slice(index + 1);
+      this.#firstTurn.delete(next.id);
+      // Review round 3 F6: a resume began only when its entry was written (the journal says so); a task refused, or
+      // failed instead (its TTL, a stop for good), did not resume. Recovery stops there; the next reads all again.
+      if (this.#resumeCount(next.id) === resumesBefore) {
+        refused.push(next.id);
+        deferred = this.#estateParked()
+          .map((candidate) => candidate.id)
+          .filter((id) => !handled.has(id));
         break;
       }
-      resumed.push(id);
+      resumed.push(next.id);
       runs.push(run);
     }
     const key = JSON.stringify(deferred);
     if (deferred.length > 0 && key !== this.#lastDeferred) this.#append(RUNNER_RECORD, "note", { sensitivity: "internal", integrity: "derived" }, { type: "estate_deferred", tasks: deferred, fraction });
     this.#lastDeferred = key;
     return { resumed, deferred, refused, runs };
+  }
+
+  /** How many resume entries a task's record holds (review round 3 F6: a resume began only when one was written). */
+  #resumeCount(id: string): number {
+    try {
+      return readTrajectory(this.#layer.root, id).filter((entry) => entry.kind === "resume").length;
+    } catch {
+      return -1;
+    }
   }
 
   /**
@@ -813,12 +839,12 @@ export class Runner {
     const now = this.#estateNow();
     if (estate === undefined || now === null) return null;
     const status = now.exhausted.length > 0 ? ("estate_parked" as const) : ("estate_deferred" as const);
-    return { spent: now.spent, budget: { currency: estate.currency, tokens: estate.tokens }, exhausted: now.exhausted, tasks: this.#estateParked().map((id) => ({ id, status })) };
+    return { spent: now.spent, budget: { currency: estate.currency, tokens: estate.tokens }, exhausted: now.exhausted, tasks: this.#estateParked().map(({ id }) => ({ id, status })) };
   }
 
-  /** The tasks the estate parked, in §12's order (the queue's comparator, D-413). */
-  #estateParked(): string[] {
-    const items: { readonly id: string; readonly informational: boolean; readonly irreversible: boolean; readonly budget_at_risk: number; readonly enqueued_at: number }[] = [];
+  /** The tasks the estate parked, each with its estate park's seq, in §12's order (the queue's comparator, D-413). */
+  #estateParked(): { readonly id: string; readonly seq: number }[] {
+    const items: { readonly id: string; readonly seq: number; readonly informational: boolean; readonly irreversible: boolean; readonly budget_at_risk: number; readonly enqueued_at: number }[] = [];
     for (const id of this.#layer.admittedRecords()) {
       if (id.startsWith(RESERVED_ID_PREFIX)) continue;
       const run = this.#held(id);
@@ -826,9 +852,9 @@ export class Runner {
       const entry = this.#entryAt(id, run.park.seq);
       const facts = parkFacts(this.#layer, id, run.park.seq, this.#payloadOf(entry.payload_ref));
       // An estate park names no call: JUNO cannot tell its next effect, so it is ordered as irreversible (as the queue does).
-      items.push({ id, informational: false, irreversible: true, budget_at_risk: facts.kind === "park" ? facts.budget_at_risk : 0, enqueued_at: Date.parse(entry.timestamp) });
+      items.push({ id, seq: run.park.seq, informational: false, irreversible: true, budget_at_risk: facts.kind === "park" ? facts.budget_at_risk : 0, enqueued_at: Date.parse(entry.timestamp) });
     }
-    return items.sort(queueOrder).map((item) => item.id);
+    return items.sort(queueOrder).map((item) => ({ id: item.id, seq: item.seq }));
   }
 
   /**
@@ -978,6 +1004,13 @@ export class Runner {
     if (plan.kind !== "run") throw new RunnerError(`task ${id} is not resumed: ${plan.why}`);
     const run = this.#runs.get(id) ?? this.#loadToRun(id);
     const park = this.#lastPark(run);
+    // §9.1 (D-448, review round 3 F5): recovery resumes only a task still parked by the estate, on the park it listed: the
+    // park the plan to run read. One parked again meanwhile (on rejection_limit, awaiting_grant, any park the operator
+    // decides) is never resumed by recovery; refused before anything is written.
+    const expected = options.expectPark;
+    if (expected !== undefined && (park === null || park.reason !== expected.reason || park.seq !== expected.seq)) {
+      throw new RunnerError(`task ${id} is no longer parked by the estate (park ${String(expected.seq)}), so estate recovery does not resume it (§9.1, D-448)`);
+    }
     // §8.2 (A2): a park the plan lets run only with a grant (an untrusted scope violation) runs once one covers it (below).
     const grantRemedy = park !== null && !park.overridable && park.reason === "scope_violation" && park.remedy === "grant";
 

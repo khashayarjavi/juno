@@ -37,7 +37,18 @@
   - **F4:** two recovery calls at once could resume two tasks together, and a refused resume was reported as resumed.
   - **Fixed** (D-448): recovery is single-flight, a second call gets the running one's result, and only resumes that began are reported. Tested.
   - The reviewer's notes N1 to N6 are already recorded or cosmetic.
-- **Next:** `make verify`, CI, review round 3.
+- **make verify on 239a233:** GREEN (1969 unit, 164 container).
+- **Review round 3 (on 239a233): DO NOT MERGE.**
+  - **F5:** recovery resumed from a list read once. A listed task that the operator resumed and that then parked `rejection_limit` (a park only the operator decides) was resumed again automatically, its rejection count reset. Reproduced.
+  - **F6:** a task failed instead of resumed (its TTL) was reported as resumed.
+- **Both fixed, with tests that fail on the old code** (D-448): recovery re-reads the list before each resumption, and resumes only through a path whose precondition is that the same estate park still stands; "resumed" is decided by the journal.
+
+### STOP (D-414): a round found something an early STOP names
+- **Why:** review round 3's F5 is, as reproduced, "an action allowed that main denies" (your words for this increment; D-414: "something unsafe actually running (an action allowed that should be denied …)"). An automatic estate recovery lifted a `rejection_limit` park, which only you may lift, and main never resumes a park on its own.
+  - The task's later calls still passed the boundary and its grants, so nothing reached the outside beyond what its grants allow. But a safety stop (§2.7.1's rejection limit) was cleared with no person in the loop.
+- **What I did:** fixed it, and F6, in the open PR #83, with tests that fail on the old code. `make verify` and CI on the new head are recorded below. I ran no further review round and did not merge.
+- **What I need from you:** whether to continue review rounds on PR #83 (round 4 onward, up to 10) toward the merge gate, now that F5 is fixed.
+- **Next, on your word:** review round 4 on the new head, then the merge gate, then Increment 8.
 
 ### When the estate runs out (Increment 7, in plain words)
 - **What it is:** you set a daily budget for all of JUNO's own tasks together, in money and in tokens. Both count, so a cheap provider cannot run away on tokens.
