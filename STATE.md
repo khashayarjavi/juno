@@ -46,7 +46,13 @@
   - **F1:** the gateway released an unanswered call's lock when it asked the upstream to stop, without seeing it stop.
   - **F2:** a hook call whose end is never seen (a background write, a declined prompt) locked its path until a restart, and the denial blamed "another task".
   - **Fixed** (D-445): a lock never outlives its session (§6.4), and is released earlier when the call's end is seen; background writes are denied; a restart re-takes the locks still open; denials name an earlier call of this service truthfully; the gateway's `close()` releases nothing.
-- **Next:** `make verify`, CI, review round 4.
+- **Review round 4 (on 8493608): DO NOT MERGE.**
+  - **F1:** the gateway blamed "another task" for its own call's lock. Fixed by one shared denial text.
+  - **F2:** a session's end that no call noticed did not release its locks. Fixed: a timer while locks are held, and a stop for good from anywhere counts as an end.
+  - **F3:** D-445 still listed the old restart residual. Corrected.
+  - **U1:** a command moved to the background. Restrictive ruling: a Bash result mentioning the background keeps its lock until the session ends.
+  - Each is fixed with a test. A test-only leak (a service object kept running across tests) was closed with the service's `close()`.
+- **Next:** `make verify`, CI, review round 5.
 
 ### When work waits for other work (Increment 6, plan done-when)
 - **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.

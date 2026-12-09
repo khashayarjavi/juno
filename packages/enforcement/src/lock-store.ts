@@ -231,8 +231,16 @@ export function unlockCall(table: LockTable, holder: string): void {
   }
 }
 
-/** D-289: the reason a contended hook or gateway call is denied, in plain words. */
-export function lockDeniedText(blockers: readonly string[]): string {
-  const who = blockers.length === 0 ? "JUNO's lock table could not be read now" : `another task holds a lock on what this call would change (${blockers.join(", ")})`;
-  return `JUNO denied this call at once: ${who}. It is not held; retry once that work has finished (§3.3, D-289)`;
+/**
+ * D-289, D-445 (review rounds 3 and 4): THE reason a contended hook or gateway call is denied, in true words. A lock held
+ * by this service's own earlier call (its holders start with `own.prefix`) is named as that, with what releases it
+ * (`own.ends`); any other as another task's.
+ */
+export function lockDeniedText(blockers: readonly string[], own?: { readonly prefix: string; readonly ends: string }): string {
+  if (blockers.length === 0) return "JUNO denied this call at once: JUNO's lock table could not be read now. It is not held; retry shortly (§3.3, D-289)";
+  if (own !== undefined && blockers.every((blocker) => blocker.startsWith(own.prefix))) {
+    const calls = blockers.map((blocker) => blocker.slice(own.prefix.length)).join(", ");
+    return `JUNO denied this call at once: an earlier call JUNO allowed here (${calls}) still holds a lock on what this call would change, because JUNO has not seen it end and it may still be running. The lock is released when ${own.ends}. It is not held; retry then (§3.3, D-445)`;
+  }
+  return `JUNO denied this call at once: another task holds a lock on what this call would change (${blockers.join(", ")}). It is not held; retry once that work has finished (§3.3, D-289)`;
 }

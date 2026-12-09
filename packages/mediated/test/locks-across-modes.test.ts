@@ -150,7 +150,10 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     expect(payloads(layer.root, id).filter((note) => note["type"] === "locks_released")).toHaveLength(1);
 
     await task.release();
-    expect(await sessions.preToolUse(pre({ file_path: join(work, "project/src/a.txt"), content: "b" }))).toEqual({ decision: "none" });
+    const after = pre({ file_path: join(work, "project/src/a.txt"), content: "b" });
+    expect(await sessions.preToolUse(after)).toEqual({ decision: "none" });
+    // Its result: the Write has ended, and the service holds no lock past this test.
+    expect(await sessions.postToolUse({ ...after, hook_event_name: "PostToolUse", tool_response: { ok: true } })).toEqual({ recorded: true });
     // D-445: the journal report counts the denied Write as denied, never as allowed: two Writes ran, one was denied.
     const entries = readTrajectory(layer.root, id).map((entry) => {
       const blob = readPayload(layer.root, entry.payload_ref);
@@ -206,8 +209,9 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     expect(await sessions.preToolUse(pre("Write", { file_path: join(work, "project/third.txt"), content: "3" }))).toMatchObject({ decision: "deny" });
     expect(held()).toEqual(["/work/project/other.txt"]);
     // A later Write of the same file is denied, and the denial says whose lock it is: the earlier call's, not another task's.
-    expect(await sessions.preToolUse(pre("Write", { file_path: join(work, "project/other.txt"), content: "2" }))).toEqual({ decision: "deny", reason: expect.stringContaining("an earlier call JUNO allowed in Claude Code") });
+    expect(await sessions.preToolUse(pre("Write", { file_path: join(work, "project/other.txt"), content: "2" }))).toEqual({ decision: "deny", reason: expect.stringContaining("an earlier call JUNO allowed here") });
     // The service restarts: the call's end is still unseen, so its lock is taken again from the journal.
+    sessions.close();
     unlockAllOf("hook");
     expect(held()).toEqual([]);
     layer = await hookLayer("hook-journal-2");
@@ -296,7 +300,7 @@ describe("D-445 (review rounds 2 and 3): a gateway call with no answer keeps its
     let alive = true;
     const gatewayProbe: HostProbe = { ...systemProbe, pid: 4242, startTime: (pid) => (pid === 4242 ? 77 : systemProbe.startTime(pid)), isRunning: (pid) => (pid === 4242 ? alive : systemProbe.isRunning(pid)) };
     const readerProbe: HostProbe = { ...systemProbe, startTime: gatewayProbe.startTime, isRunning: gatewayProbe.isRunning };
-    const gateway = new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => h.now.value, upstream: () => silent, locks: new LockStore(lockDir, "gateway", { probe: gatewayProbe }) });
+    const gateway = new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => h.now.value, upstream: () => silent, locks: new LockStore(lockDir, "gateway", { probe: gatewayProbe }), lockSweepMs: 5 });
     const wipe = { capability: { id: "mcp.admin.wipe", interface: { path: { type: { kind: "path" }, role: "data", data_effect: "target" } }, providers: ["gateway.mcp"], side_effect: "write", isolation_tier: 1, max_input_sensitivity: "internal", min_argument_integrity: "operator", output_class: { sensitivity: "input", integrity: "untrusted" }, cost_model: { expected_cost: 0, expected_latency_ms: 100, cost_of_failure: 0 } } };
     expect(await gateway.admit({ session_id: "gw-silent", principal: "alireza", attendance: "autonomous", ttl: 3_600_000, grants: ["grant-gw"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources: [...sources, { id: "wipe-acks", selector: { kind: "tool_result", tool: "mcp.admin.wipe" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }], tools: [{ tool: "admin.wipe", entry: wipe, constants: { path: [FILE] } }] })).toMatchObject({ admitted: true });
     await gateway.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } } });
@@ -304,10 +308,58 @@ describe("D-445 (review rounds 2 and 3): a gateway call with no answer keeps its
     const held = (): string[] => new LockStore(lockDir, "probe", { probe: readerProbe }).read().held.map((lock) => (lock.resource.kind === "path" ? lock.resource.path : lock.resource.kind));
     expect(await gateway.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "admin.wipe", arguments: { path: FILE } } })).toMatchObject({ error: { code: -32603 } });
     expect(held()).toEqual([FILE]);
+    // A second call of the same file is denied, and the denial names this gateway's own earlier call, not another task.
+    expect(await gateway.handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "admin.wipe", arguments: { path: FILE } } })).toMatchObject({ result: { isError: true, content: [{ type: "text", text: expect.stringContaining("an earlier call JUNO allowed here") }] } });
     gateway.close();
     expect(held()).toEqual([FILE]);
     alive = false;
     expect(held()).toEqual([]);
     expect(payloads(layer.root, gateway.taskId ?? "").filter((note) => note["type"] === "locks_released")).toEqual([]);
+    // The session's time to live passes: its kept lock's release is journalled too, and no sweep outlives this test.
+    h.now.value = new Date(h.now.value.getTime() + 3_600_001);
+    await vi.waitFor(() => expect(payloads(layer.root, gateway.taskId ?? "").filter((note) => note["type"] === "locks_released")).toHaveLength(1), { timeout: 5000 });
   });
 });
+
+describe("D-445 (review round 4 F2, U1): a session's end releases its locks with no call to notice it", () => {
+  const wipe = { capability: { id: "mcp.admin.wipe", interface: { path: { type: { kind: "path" }, role: "data", data_effect: "target" } }, providers: ["gateway.mcp"], side_effect: "write", isolation_tier: 1, max_input_sensitivity: "internal", min_argument_integrity: "operator", output_class: { sensitivity: "input", integrity: "untrusted" }, cost_model: { expected_cost: 0, expected_latency_ms: 100, cost_of_failure: 0 } } };
+  const held = (): string[] => new LockStore(lockDir, "probe").read().held.map((lock) => (lock.resource.kind === "path" ? lock.resource.path : lock.resource.kind));
+
+  // proves §6.4 ("releases all locks") for the gateway: an unanswered call's kept lock is released when the session's
+  // time to live passes, though no call comes to notice it, and the release is journalled as the session's end
+  it("releases a gateway session's kept lock at its TTL, with no call", async () => {
+    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-4"), workspaces: [work], state: [lockState()] });
+    const grants = new GrantStore(TEST_ANCHOR);
+    grants.add(ccGrant("grant-gw", ["mcp.admin.wipe"]));
+    const silent = { request: (method: string): Promise<unknown> => (method === "initialize" ? Promise.resolve({ protocolVersion: MCP_REVISION, capabilities: { tools: {} } }) : Promise.reject(new Error("no answer"))), notify: (): void => undefined, close: (): void => undefined };
+    const gateway = new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => h.now.value, upstream: () => silent, locks: new LockStore(lockDir, "gateway"), lockSweepMs: 5 });
+    expect(await gateway.admit({ session_id: "gw-ttl", principal: "alireza", attendance: "autonomous", ttl: 600_000, grants: ["grant-gw"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources: [...sources, { id: "wipe-acks", selector: { kind: "tool_result", tool: "mcp.admin.wipe" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }], tools: [{ tool: "admin.wipe", entry: wipe, constants: { path: [FILE] } }] })).toMatchObject({ admitted: true });
+    await gateway.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } } });
+    await gateway.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
+    expect(await gateway.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "admin.wipe", arguments: { path: FILE } } })).toMatchObject({ error: { code: -32603 } });
+    expect(held()).toEqual([FILE]);
+    h.now.value = new Date(h.now.value.getTime() + 600_001);
+    await vi.waitFor(() => expect(held()).toEqual([]));
+    expect(payloads(layer.root, gateway.taskId ?? "").filter((note) => note["type"] === "locks_released")).toEqual([expect.objectContaining({ session_ended: true })]);
+    gateway.close();
+  });
+
+  // proves §3.3, §6.4 for Claude Code: a session stopped for good from outside its own calls (here, by the layer, as an
+  // anchoring failure or a phone decline stops it) releases its calls' locks with no call to notice it; and U1, a shell
+  // command whose result mentions the background (it may have been moved there while it ran) keeps its lock until then
+  it("releases a Claude Code session's locks when it is stopped from elsewhere; keeps a backgrounded command's", async () => {
+    const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "hook-journal-4"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(h.dir, "hook-checkpoints-4"), kind: "dir" }, lockState()], clock: () => h.now.value });
+    const grants = new GrantStore(TEST_ANCHOR);
+    grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
+    const sessions = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-4")) }, locks: new LockStore(lockDir, "hook"), lockSweepMs: 5 });
+    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
+    const asked = { session_id: SESSION, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "rm other.txt" }, tool_use_id: "toolu_bg", cwd: join(work, "project") };
+    expect(await sessions.preToolUse(asked)).toMatchObject({ decision: "allow" });
+    expect(await sessions.postToolUse({ ...asked, hook_event_name: "PostToolUse", tool_response: { stdout: "", backgroundTaskId: "bash_1" } })).toEqual({ recorded: true });
+    expect(held()).toEqual(["/work/project", "/work/project/other.txt"]);
+    layer.session(`session-${SESSION}`)?.stop("anchor_unavailable");
+    await vi.waitFor(() => expect(held()).toEqual([]));
+    expect(payloads(layer.root, `session-${SESSION}`).filter((note) => note["type"] === "locks_released").at(-1)).toMatchObject({ session_ended: "anchor_unavailable" });
+  });
+});
+

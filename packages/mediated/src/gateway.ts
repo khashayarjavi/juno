@@ -108,6 +108,8 @@ export type GatewayOptions = {
    * holds is denied at once with its reason, never held.
    */
   readonly locks?: LockTable;
+  /** D-445 (review round 4 F2): how often, while a call keeps a lock, the session's end is checked for. Default 1000 ms. */
+  readonly lockSweepMs?: number;
 };
 
 export class GatewayError extends Error {
@@ -133,6 +135,7 @@ export class McpGateway {
    * session ends (§6.4: TTL expiry or a stop for good releases all locks) or this process does.
    */
   readonly #kept: { readonly call_seq: number; readonly resources: readonly unknown[]; readonly holder: string }[] = [];
+  #sweep: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: GatewayOptions) {
     // D-194: only through the shared session layer, whose start-up check judged JUNO's state against this workspace
@@ -330,7 +333,8 @@ export class McpGateway {
     this.#upstream?.close();
     this.#upstream = null;
     // D-445 (review round 3 F1): asking the upstream to stop is not seeing it stopped, so kept locks are not released
-    // here: they end with this process (the shared table's liveness judgement), or at the session's end (§6.4).
+    // here: they end with this process (the shared table's liveness judgement), or at the session's end (§6.4), which
+    // the sweep timer goes on checking.
   }
 
   async #initialize(params: unknown, reply: (result: unknown) => Reply, error: (code: number, text: string) => Reply): Promise<Reply> {
@@ -430,7 +434,7 @@ export class McpGateway {
     const locked = lockForCall(this.#locks, holder, resources);
     if (!locked.ok) {
       this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: toolName, resources, held_by: locked.blockers });
-      return denied(lockDeniedText(locked.blockers));
+      return denied(lockDeniedText(locked.blockers, { prefix: this.#locks.holder(""), ends: "this session ends (its time to live or a stop, §6.4) or this gateway stops" }));
     }
     // §3.3 (D-445, review round 2 F1): the locks are released when the upstream's answer is seen, so its effect has ended;
     // a call with no answer (a timeout, an upstream that exited) may still be running, and keeps them until the session
@@ -456,7 +460,10 @@ export class McpGateway {
     } finally {
       if (resources.length > 0) {
         if (ended) this.#unlock(task.id, { call_seq: verdict.call_seq, resources, holder });
-        else this.#kept.push({ call_seq: verdict.call_seq, resources, holder });
+        else {
+          this.#kept.push({ call_seq: verdict.call_seq, resources, holder });
+          this.#sweepWhileKept();
+        }
       }
     }
   }
@@ -473,6 +480,28 @@ export class McpGateway {
   /** §3.3, §6.4 (D-445): the session has ended (its TTL, a stop for good): every kept lock is released, journalled. */
   #releaseKept(taskId: string): void {
     for (const call of this.#kept.splice(0)) this.#unlock(taskId, call, true);
+    this.#sweepWhileKept();
+  }
+
+  /**
+   * §6.4 (D-445, review round 4 F2): while a call keeps a lock, the session's end is checked on a timer, so a TTL that
+   * passes, or a stop for good from elsewhere, releases the locks with no call to notice it. The timer never keeps the
+   * process alive.
+   */
+  #sweepWhileKept(): void {
+    // Only for the shared table: a gateway holds one session, so only other processes can wait on its kept locks.
+    if (this.#kept.length > 0 && this.#sweep === null && this.#locks instanceof LockStore) {
+      this.#sweep = setInterval(() => {
+        const task = this.#task;
+        const session = this.#session;
+        if (task === null || session === null) return;
+        if (task.state !== "running" || session.expired() || session.stopped !== null) this.#releaseKept(task.id);
+      }, this.#options.lockSweepMs ?? 1000);
+      this.#sweep.unref();
+    } else if (this.#kept.length === 0 && this.#sweep !== null) {
+      clearInterval(this.#sweep);
+      this.#sweep = null;
+    }
   }
 
   /** A rejection, journalled; §2.7.1 A4: the shared layer counts it and parks `rejection_limit` at the limit (per session in gateway mode). */
