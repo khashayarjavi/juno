@@ -57,7 +57,8 @@
   - **F1:** the denial for a lock kept after a "background" result promised release when the result arrives.
   - **F2:** the gateway's sweep could write to its journal after the journal had closed and released its lock; worse than main, so fixed here.
   - **Fixed** (D-445): the denial says only the session's end releases such a lock; closing the gateway stops its sweep; and the session layer refuses any write once it has released the journal's lock (the class closed at its root).
-- **Next:** `make verify`, CI, review round 6.
+- **make verify on 30adf1e:** GREEN (1961 unit, 164 container). **CI on 30adf1e:** run 48209952338, all three jobs green (verify 147983328414, verify-rootless 147983328374, verify-rootless-operator 147983328080).
+- **Next:** review round 6 (running on 30adf1e).
 
 ### When work waits for other work (Increment 6, plan done-when)
 - **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.
