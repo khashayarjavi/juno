@@ -1343,6 +1343,14 @@ export class SessionLayer {
     }
   }
 
+  /**
+   * D-445 (review round 6): whether this layer may still write: false once it released the journal's lock it held (its
+   * service closed). THE one fact a timer of the service reads to stop itself.
+   */
+  get writable(): boolean {
+    return !this.#released;
+  }
+
   /** Releases the journal's lock, if this layer holds it (D-221); the layer writes nothing more after it. */
   releaseLock(): void {
     if (this.#lock !== null) this.#released = true;

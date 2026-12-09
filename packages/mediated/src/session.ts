@@ -862,9 +862,10 @@ export class MediatedSessions {
     // locks are kept until its session ends.
     if (!(input.tool_name === "Bash" && mentionsBackground(input.tool_response ?? input.error ?? null))) this.#unlock(session, call?.call_seq ?? null, input.tool_use_id ?? null);
     else {
-      // Its result has arrived: only its session's end releases it now, and a denial it causes says so (review round 5).
-      const kept = call?.call_seq === undefined || call.call_seq === null ? undefined : this.#held.get(id)?.get(call.call_seq);
-      if (kept !== undefined) kept.after_result = true;
+      // Its result has arrived: only its session's end releases it now, and a denial it causes says so (review rounds 5
+      // and 6: found as every release finds it, a late result included).
+      const kept = this.#heldCall(id, call?.call_seq ?? null, input.tool_use_id ?? null);
+      if (kept !== undefined) kept[1].after_result = true;
     }
     return { recorded: true };
   }
@@ -881,7 +882,16 @@ export class MediatedSessions {
     if (session === undefined || this.#ended(session) !== null) return;
     const open = new Map<number, { resources: Resource[]; tool_use_id: string | null }>();
     const toolUse = new Map<number, string | null>();
+    // The results the record holds, by call_seq and by tool_use_id (a late one names no call_seq): a lock still open
+    // after its call's result is one kept after it (U1), which only the session's end releases (review round 6).
+    const resultSeqs = new Set<number>();
+    const resultIds = new Set<string>();
     for (const { entry, payload } of record.entries) {
+      if (entry.kind === "capability_result" && typeof payload === "object" && payload !== null) {
+        const result = payload as Record<string, unknown>;
+        if (typeof result["call_seq"] === "number") resultSeqs.add(result["call_seq"]);
+        if (typeof result["tool_use_id"] === "string") resultIds.add(result["tool_use_id"]);
+      }
       if (entry.kind !== "note" || typeof payload !== "object" || payload === null) continue;
       const body = payload as Record<string, unknown>;
       const seq = typeof body["call_seq"] === "number" ? body["call_seq"] : null;
@@ -897,10 +907,19 @@ export class MediatedSessions {
         continue;
       }
       const calls = this.#held.get(record.id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>();
-      calls.set(seq, { resources: call.resources, tool_use_id: toolUse.get(seq) ?? null });
+      const toolUseId = toolUse.get(seq) ?? null;
+      const resulted = resultSeqs.has(seq) || (toolUseId !== null && resultIds.has(toolUseId));
+      calls.set(seq, { resources: call.resources, tool_use_id: toolUseId, ...(resulted ? { after_result: true as const } : {}) });
       this.#held.set(record.id, calls);
       this.#sweepWhileHeld();
     }
+  }
+
+  /** D-445 (review round 6, D-413): THE way a call's held locks are found: by its call_seq, else by its tool_use_id. */
+  #heldCall(sessionId: string, callSeq: number | null, toolUseId: string | null): [number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }] | undefined {
+    const calls = this.#held.get(sessionId);
+    if (calls === undefined) return undefined;
+    return [...calls.entries()].find(([seq, held]) => (callSeq !== null ? seq === callSeq : toolUseId !== null && held.tool_use_id === toolUseId));
   }
 
   /**
@@ -964,8 +983,16 @@ export class MediatedSessions {
   #sweepWhileHeld(): void {
     // Only for the shared table: within this process every contending call is a hook call, which sweeps first; the timer
     // serves the other processes (the runner, the gateway) that wait on these locks.
-    if (this.#held.size > 0 && this.#sweep === null && !this.#closed && this.#locks instanceof LockStore) {
-      this.#sweep = setInterval(() => this.#releaseEnded(), this.#lockSweepMs);
+    if (this.#held.size > 0 && this.#sweep === null && !this.#closed && this.#layer.writable && this.#locks instanceof LockStore) {
+      this.#sweep = setInterval(() => {
+        // The service closed its journal: nothing more is written; the locks end with this process (D-445).
+        if (!this.#layer.writable) {
+          if (this.#sweep !== null) clearInterval(this.#sweep);
+          this.#sweep = null;
+          return;
+        }
+        this.#releaseEnded();
+      }, this.#lockSweepMs);
       this.#sweep.unref();
     } else if (this.#held.size === 0 && this.#sweep !== null) {
       clearInterval(this.#sweep);
@@ -995,7 +1022,7 @@ export class MediatedSessions {
     const id = session.task.id;
     const calls = this.#held.get(id);
     if (calls === undefined) return;
-    const found = [...calls.entries()].find(([seq, held]) => (callSeq !== null ? seq === callSeq : toolUseId !== null && held.tool_use_id === toolUseId));
+    const found = this.#heldCall(id, callSeq, toolUseId);
     if (found === undefined) return;
     const [seq, held] = found;
     calls.delete(seq);

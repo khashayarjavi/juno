@@ -58,7 +58,12 @@
   - **F2:** the gateway's sweep could write to its journal after the journal had closed and released its lock; worse than main, so fixed here.
   - **Fixed** (D-445): the denial says only the session's end releases such a lock; closing the gateway stops its sweep; and the session layer refuses any write once it has released the journal's lock (the class closed at its root).
 - **make verify on 30adf1e:** GREEN (1961 unit, 164 container). **CI on 30adf1e:** run 48209952338, all three jobs green (verify 147983328414, verify-rootless 147983328374, verify-rootless-operator 147983328080).
-- **Next:** review round 6 (running on 30adf1e).
+- **Review round 6 (on 1717900): DO NOT MERGE.**
+  - **A:** round 5 made the gateway's `close()` stop its sweep, but `close()` also runs when a client disconnects while the service runs on; a kept lock could then outlive its session.
+  - **B:** round 5's wording fix missed a late result and a restart.
+  - **Fixed** (D-445), each class closed by one fact or one function: the sweep stops itself only when the layer can no longer write; one function finds a held call; a restart marks a re-taken lock whose result is recorded. Round 4's TTL-after-disconnect assertion is restored as its own test.
+  - Not a STOP: your instruction for this increment limits early STOPs to the four unsafe classes, and says a repeated mechanism is fixed by closing its class structurally, with a test.
+- **Next:** `make verify`, CI, review round 7.
 
 ### When work waits for other work (Increment 6, plan done-when)
 - **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.

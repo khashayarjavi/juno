@@ -372,5 +372,59 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     await vi.waitFor(() => expect(held()).toEqual([]));
     expect(payloads(layer.root, `session-${SESSION}`).filter((note) => note["type"] === "locks_released").at(-1)).toMatchObject({ session_ended: "anchor_unavailable" });
   });
-});
 
+  // proves D-445 (review round 6, A; round 4's assertion restored for this path): a client that disconnects closes the
+  // gateway while its service runs on, journal open; the session's time to live passing still releases the kept lock,
+  // journalled, with no call to notice it
+  it("releases a kept gateway lock at the TTL after the client disconnected, the service still running", async () => {
+    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-6"), workspaces: [work], state: [lockState()], lockJournal: true });
+    const grants = new GrantStore(TEST_ANCHOR);
+    grants.add(ccGrant("grant-gw", ["mcp.admin.wipe"]));
+    const silent = { request: (method: string): Promise<unknown> => (method === "initialize" ? Promise.resolve({ protocolVersion: MCP_REVISION, capabilities: { tools: {} } }) : Promise.reject(new Error("no answer"))), notify: (): void => undefined, close: (): void => undefined };
+    const gateway = new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => h.now.value, upstream: () => silent, locks: new LockStore(lockDir, "gateway"), lockSweepMs: 5 });
+    expect(await gateway.admit({ session_id: "gw-gone", principal: "alireza", attendance: "autonomous", ttl: 600_000, grants: ["grant-gw"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources: [...sources, { id: "wipe-acks", selector: { kind: "tool_result", tool: "mcp.admin.wipe" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }], tools: [{ tool: "admin.wipe", entry: wipe, constants: { path: [FILE] } }] })).toMatchObject({ admitted: true });
+    await gateway.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } } });
+    await gateway.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
+    expect(await gateway.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "admin.wipe", arguments: { path: FILE } } })).toMatchObject({ error: { code: -32603 } });
+    gateway.close();
+    expect(held()).toEqual([FILE]);
+    h.now.value = new Date(h.now.value.getTime() + 600_001);
+    await vi.waitFor(() => expect(held()).toEqual([]));
+    expect(payloads(layer.root, gateway.taskId ?? "").filter((note) => note["type"] === "locks_released")).toEqual([expect.objectContaining({ session_ended: true })]);
+    await layer.close();
+  });
+
+  // proves D-445 (review round 6, B): a lock kept after a "background" result is named truthfully (only the session's
+  // end releases it) on every path: a result that arrives late, after being recorded missing, and after a restart that
+  // takes the lock again from the journal
+  it("names a lock kept after a late background result truthfully, before and after a restart", async () => {
+    const hookLayer = (): Promise<SessionLayer> => openTestLayer("hook", { journal: join(h.dir, "hook-journal-6"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(h.dir, "hook-checkpoints-6"), kind: "dir" }, lockState()], clock: () => h.now.value });
+    const service = (layer: SessionLayer): MediatedSessions => {
+      const grants = new GrantStore(TEST_ANCHOR);
+      grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
+      return new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => h.now.value, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-6")) }, locks: new LockStore(lockDir, "hook") });
+    };
+    let sessions = service(await hookLayer());
+    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
+    const ask = (tool: string, input: Record<string, unknown>, id: string): Record<string, unknown> => ({ session_id: SESSION, hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: id, cwd: join(work, "project") });
+    const bash = ask("Bash", { command: "rm other.txt" }, "toolu_late");
+    expect(await sessions.preToolUse(bash)).toMatchObject({ decision: "allow" });
+    // Another call first: the command's result is recorded missing; then it arrives late, saying it is in the background.
+    expect(await sessions.preToolUse(ask("Read", { file_path: join(work, "project/notes.txt") }, "toolu_r"))).toMatchObject({ decision: "deny" });
+    expect(await sessions.postToolUse({ ...bash, hook_event_name: "PostToolUse", tool_response: { backgroundTaskId: "bash_2" } })).toEqual({ recorded: true });
+    const write = (): Promise<unknown> => sessions.preToolUse(ask("Write", { file_path: join(work, "project/notes.txt"), content: "n" }, `toolu_w${String(Math.random()).slice(2, 8)}`));
+    expect(await write()).toEqual({ decision: "deny", reason: expect.stringContaining("may still be running in the background") });
+    // A restart takes the lock again from the journal, and names it the same way.
+    sessions.close();
+    unlockAllOf("hook");
+    sessions = service(await hookLayer());
+    await sessions.confirmReversible();
+    expect(held()).toEqual(["/work/project", "/work/project/other.txt"]);
+    expect(await write()).toEqual({ decision: "deny", reason: expect.stringContaining("may still be running in the background") });
+    // The session's end releases it, as nothing else would.
+    h.now.value = new Date(h.now.value.getTime() + 3_600_001);
+    expect(await write()).toMatchObject({ decision: "deny", reason: expect.stringContaining("time to live") });
+    expect(held()).toEqual([]);
+    sessions.close();
+  });
+});
