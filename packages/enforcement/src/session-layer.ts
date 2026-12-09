@@ -339,6 +339,8 @@ export class SessionLayer {
   #lock: RunnerLock | null = null;
   /** D-221, D-445 (review round 5): this layer held the journal's lock and has released it: it writes nothing more. */
   #released = false;
+  /** D-445 (Increment 6 review round 7, N1): the service is closing: its timers write nothing more from now on. */
+  #closing = false;
   /** How this start retries reading its anchors, and where it says each failed attempt (D-272). */
   #anchorRetry: AnchorReadRetry = START_ANCHOR_READ_RETRY;
   #notice: (line: string) => void = () => undefined;
@@ -1334,6 +1336,10 @@ export class SessionLayer {
 
   /** Stops the interval and anchors everything pending (a service's last act, §3.4.1). Answers the records that failed. */
   async close(): Promise<string[]> {
+    // N1 (Increment 6 review round 7): from the moment closing starts, before the last anchoring is awaited, a service's
+    // timers see the layer as no longer writable, so nothing they write can follow the final anchor. The layer's own
+    // closing writes (its anchoring) are not timers', and go on.
+    this.#closing = true;
     if (this.#timer !== null) clearInterval(this.#timer);
     this.#timer = null;
     try {
@@ -1348,7 +1354,7 @@ export class SessionLayer {
    * service closed). THE one fact a timer of the service reads to stop itself.
    */
   get writable(): boolean {
-    return !this.#released;
+    return !this.#released && !this.#closing;
   }
 
   /** Releases the journal's lock, if this layer holds it (D-221); the layer writes nothing more after it. */

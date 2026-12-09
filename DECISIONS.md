@@ -6150,3 +6150,11 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `override.test.ts`'s "applies an Override while another task runs" waited a fixed 20 ms the same way.
   - Both now wait until task-2 has asked for its turn, never a fixed time. The assertions and limits are unchanged.
 - Reason: the standing rules (no raised limit, no weakened test); CI must be green on the head before a merge.
+
+## D-447 — Increment 7, carried from Increment 6's review round 7 (N1): a closing layer is not writable (autopilot ruling)
+- Date: 2026-12-09
+- Status: autopilot ruling (D-221, D-413, D-445)
+- **What it fixes:** a gateway service's shutdown awaits its last anchoring off the host (`SessionLayer.close()`), and its lock sweep (D-445) kept running meanwhile. A session's TTL passing in those seconds could append a release after the record's head was anchored. The journal's lock was still held, so the chain could not fork.
+- **The ruling:** `SessionLayer.close()` marks the layer closing before it awaits anything, and `writable`, the one fact a service's timer reads (D-413), is false from then on. The layer's own closing writes (its anchoring) are not a timer's, and go on. `#write`'s refusal stays tied to the lock's release (D-445).
+- **Tested** (`packages/mediated/test/locks-across-modes.test.ts`): a layer reads as not writable from the moment its closing starts, before the last anchoring completes.
+- Reason: D-221, D-413, D-445; Increment 6's review round 7, note N1.

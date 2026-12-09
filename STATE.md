@@ -12,7 +12,8 @@
 6. **Carried from Increment 6's review round 7 (N1, a note, not a FAIL):** on a gateway service's shutdown, a TTL release can be journalled after the final anchoring. The journal's lock is still held, so the chain does not fork. Fix first: `SessionLayer.close()` marks the layer closing before it awaits anything, and `writable` reads it (one fact, D-413), with a test.
 
 ### Progress (Increment 7)
-- Not started.
+- **Item 6 done (D-447):** a layer reads as not writable from the moment its closing starts, so no sweep can append after the final anchor. Tested.
+- **Next:** items 1 to 5 (the estate ledger, admission check 6, exhaustion, recovery, the plan's tests).
 
 ## Merged: Increment 6 (resource locking), PR #82
 - **PR:** [khashayarjavi/juno#82](https://github.com/khashayarjavi/juno/pull/82), merged as `9c0c194a8bd5f168bab64251f9e92f9a0e9500f8`, pinned to head `79ca4936c04017dcfac08ad252a9ad1117f00731`.
