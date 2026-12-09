@@ -65,6 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
+import { type SecretPattern, inspectForSecrets, loadSecretPatterns } from "../../enforcement/src/index.js";
 import { ESTATE_AXES, type EstateAxis, type EstateConfig, type EstateSpend, automaticallyLiftable, estateExhausted, estateRemaining, estateSpent, parkFacts, queueOrder } from "../../enforcement/src/index.js";
 import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved, withdraw } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
@@ -160,6 +161,11 @@ export type RunnerOptions = {
    * how recovery is metered. Without it, no estate ceiling applies.
    */
   readonly estate?: EstateConfig;
+  /**
+   * §1.4 C2 (D-291, D-450): the secret patterns every context entry is inspected with. Defaults to the operator's list
+   * (`packages/registry/secrets/patterns.json`), read when the runner starts; a list that cannot be read stops it.
+   */
+  readonly secretPatterns?: readonly SecretPattern[];
   /** Resolves the paths a call names to their canonical forms where the effect will run (§2.7.1 C4, D-113). */
   readonly resolver: PathResolver;
   /**
@@ -194,7 +200,8 @@ export class RunnerError extends Error {
  * a verifier step, a checkpoint, a closure), and is refused for a stopped task.
  */
 function writableWhenStopped(kind: EntryDraft["kind"], payload: unknown): boolean {
-  if (kind === "turn" || kind === "capability_result") return true;
+  // §1.4 C2 (D-450): the detector's record of a result already in, raised to secret, is what that result was.
+  if (kind === "turn" || kind === "capability_result" || kind === "classification_contradiction") return true;
   if (kind !== "note" || typeof payload !== "object" || payload === null) return false;
   const body = payload as Record<string, unknown>;
   if (body["type"] === "state") return body["to"] === "failed";
@@ -500,6 +507,7 @@ export class Runner {
   readonly #wait: (ms: number) => Promise<void>;
   readonly #random: () => number;
   readonly #estate: EstateConfig | undefined;
+  readonly #secretPatterns: readonly SecretPattern[];
   /** §9.1 (D-448, review round 2 F4): the recovery running now, if any: one at a time. */
   #recovering: Promise<EstateRecovery> | null = null;
   /** §9.1 (D-448): who waits for a task's first model turn after recovery resumed it. */
@@ -532,6 +540,7 @@ export class Runner {
     this.#wait = options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.#random = options.random ?? Math.random;
     this.#estate = options.estate;
+    this.#secretPatterns = options.secretPatterns ?? loadSecretPatterns();
     if (this.#estate !== undefined) {
       const { currency, tokens, recoveryFraction } = this.#estate;
       if (!(currency >= 0 && tokens >= 0 && Number.isFinite(currency) && Number.isFinite(tokens))) throw new RunnerError("the estate's daily budget must be finite and not negative (§9)");
@@ -805,7 +814,9 @@ export class Runner {
       this.#firstTurn.delete(next.id);
       // Review round 3 F6: a resume began only when its entry was written (the journal says so); a task refused, or
       // failed instead (its TTL, a stop for good), did not resume. Recovery stops there; the next reads all again.
-      if (this.#resumeCount(next.id) === resumesBefore) {
+      // N1 (Increment 7 review round 4): a count that cannot be read (-1) is never read as a resume (fail-closed).
+      const resumesAfter = this.#resumeCount(next.id);
+      if (resumesAfter < 0 || resumesAfter <= resumesBefore) {
         refused.push(next.id);
         deferred = this.#estateParked()
           .map((candidate) => candidate.id)
@@ -2253,8 +2264,17 @@ export class Runner {
 
   /** Adds an item to the task's context and journals it, so a rebuilt task sends exactly the same context (D-066). */
   #pushContext(run: TaskRun, item: ContextItem, dataClass: DataClass): void {
+    // §1.4 C2 (D-450): every entry entering the context passes the secret detector. A hit raises the entry's sensitivity
+    // to secret (never lowers one, never confers integrity), recorded as a classification_contradiction that names the
+    // patterns, never the value; the raise then propagates as any read does (§1.2), and §10.3's routing applies to it.
+    const inspected = inspectForSecrets(dataClass, JSON.stringify(item.content) ?? "", this.#secretPatterns);
+    const raised = inspected.dataClass.sensitivity !== dataClass.sensitivity;
+    if (raised) {
+      this.#append(run.task.id, "classification_contradiction", this.#runnerClass(run), { source: "secret_detector", declared: dataClass, raised_to: inspected.dataClass, patterns: inspected.hits, role: item.role });
+    }
     // D-364: the replay of the note adds it to the context.
-    this.#append(run.task.id, "note", join([dataClass, this.#runnerClass(run)]), { type: "context", item, data_class: dataClass });
+    const seq = this.#append(run.task.id, "note", join([inspected.dataClass, this.#runnerClass(run)]), { type: "context", item, data_class: inspected.dataClass });
+    if (raised) this.#raiseFloor(run, inspected.dataClass.sensitivity, seq);
   }
 
   /** The park entry the task is parked on, with the call it stopped at (D-364: as the replay derived it). */
