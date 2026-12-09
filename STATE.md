@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 8 — C2: secret detection at context assembly.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 2c4af43. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). Not started (`docs/plans/slice-2-build-plan.md`, Increment 8). Under D-307 (one PR per increment).
+**Slice 2, Increment 8 — C2: secret detection at context assembly.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 2c4af43. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 8). Under D-307 (one PR per increment).
 
 ### Plan of work (Increment 8), saved before building
 1. **The pattern list** (D-291): a fixed, operator-authored list of secret patterns, kept as data beside the registry. Each pattern has its own test that it matches a planted value, and a test fails if any pattern has none. Planted values are built at run time, never written whole in the repository.
@@ -18,7 +18,21 @@
 4. **Carried from Increment 7's review round 4 (N1, a note):** recovery's "began" must not read an unreadable record as a resume. Either an unreadable count is "did not begin", or the resume path answers the seq of the entry it wrote.
 
 ### Progress (Increment 8)
-- Not started.
+- **Items 1 to 4 built, with tests (D-450):**
+  - **the pattern list:** 12 patterns, data, each with its own planted value; a bad list is refused;
+  - **the detector:** at the one place every context entry enters;
+  - **a hit:** raises the entry to secret and records a `classification_contradiction` (the patterns, never the value); the floor rises and §10.3's routing parks `routing_unavailable` on a provider that holds the conversation;
+  - **the property test:** the detector never lowers a sensitivity or changes an integrity;
+  - **a deliberate miss:** keeps its source's class;
+  - **N1:** an unreadable count is "did not begin".
+- **Next:** the PR, `make verify`, CI, review rounds.
+
+### When JUNO spots a secret (Increment 8, in plain words)
+- Everything that enters what a task's model sees is checked against your list of secret patterns (keys, tokens, private keys, passwords in links).
+- If one matches, that piece is treated as **secret**, never less. JUNO records which kind of secret it looked like, never the secret itself.
+- A secret can then only go to a provider allowed to hold secrets. If the task's provider keeps conversations on its servers, the task pauses (`routing_unavailable`) rather than send it.
+- The check only ever makes things more protected; it never makes anything look safer or more trusted.
+- A secret that matches none of the patterns is missed and keeps its normal label. That is the known limit (§16), so the list is yours to extend: one entry per pattern, each with a test.
 
 ## Merged: Increment 7 (estate budgets), PR #83
 - **PR:** [khashayarjavi/juno#83](https://github.com/khashayarjavi/juno/pull/83), merged as `2c4af4396b7a7695805ef9743cd2c21aadf1ef17`, pinned to head `cf00b798781e6b3a94bd7524fadf71b824d96a22`.

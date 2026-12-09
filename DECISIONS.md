@@ -6208,3 +6208,28 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   7. On DO NOT MERGE, record the finding and the round in STATE.md. Early STOP applies only to something a non-privileged party can cause, as D-414 says. Otherwise fix and continue.
   No step may require the operator's PC. End with the §7 report."
 - Reason: the operator's instruction of 2026-12-09.
+
+## D-450 — Increment 8: C2, secret detection at context assembly, as built (autopilot rulings, restrictive)
+- Date: 2026-12-09
+- Status: autopilot rulings (§1.4 C2, §1.2, §10.3, §16; D-095, D-291, D-380, D-413)
+- **The pattern list (D-291):** a fixed, operator-authored list kept as data beside the registry, in `packages/registry/secrets/patterns.json`. It is in its own folder, because the hook service reads every file of the capability definitions folder as a capability.
+  - It holds 12 patterns: PEM private keys, AWS key ids, GitHub tokens (classic and fine-grained), Anthropic and `sk-` API keys, Google API keys, Slack and Telegram tokens, JSON Web Tokens, bearer authorization headers, and passwords in URLs.
+  - The list is read when the runner starts. A list that cannot be read, a pattern that does not compile, a repeated id, or a pattern matching empty text (which would match everything) refuses the whole list, and the runner does not start (fail-closed).
+  - Every pattern has its own test with a planted value; a pattern added without one fails a test. Planted values are built at run time from pieces, so no key-shaped text is stored whole in the repository. Patterns use only what the JavaScript engine of Node 22 compiles (no inline case modifiers; rule 13).
+- **Where the detector runs (§1.4 "content entering an assembled context"):** in JUNO's own loop, at the one place every context entry enters (`#pushContext`): tool results, the model's own turns, the runner's messages and steers alike. In hook and gateway modes the harness assembles its own context, so C2 does not run there (D-095: "where JUNO routes model calls again").
+- **A hit:**
+  - It raises the entry's sensitivity to `secret` and keeps its integrity: never lower, never more trusted (§1.4).
+  - It is recorded as the journal's own `classification_contradiction` entry, which names the patterns, the declared and raised classes and the entry's role, and never the value.
+  - The context entry is journalled at the raised class. The task's floor then rises as any read raises it (§1.2), and §10.3's routing applies: a provider that holds the conversation may not serve a secret floor, so the task parks `routing_unavailable` before its next turn.
+  - A hit on content already `secret` changes and records nothing.
+  - The contradiction is a record of what a result already was, so it is written for a task stopped for good too (D-380's class).
+- **A miss (§16 item 5):** content no pattern describes keeps the class its source gave it. One deliberate miss is tested and recorded.
+- **Carried from Increment 7's review round 4 (N1):** recovery's count of resume entries that cannot be read is read as "did not begin" (fail-closed).
+- **Tested** (`packages/enforcement/test/secrets.test.ts`, `packages/runner/test/secrets.test.ts`):
+  - every pattern matches its planted value;
+  - a bad list is refused;
+  - a property test over random contents and every class: the detector never lowers a sensitivity or changes an integrity;
+  - a planted key in a tool result raises the entry and the floor, recording the contradiction without the value;
+  - the raise parks `routing_unavailable` on a provider that holds the conversation;
+  - a deliberate miss keeps its source's class.
+- Reason: §1.4, §1.2, §10.3, §16; D-095, D-291, D-380, D-413.
