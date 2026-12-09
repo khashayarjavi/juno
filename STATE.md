@@ -52,7 +52,12 @@
   - **F3:** D-445 still listed the old restart residual. Corrected.
   - **U1:** a command moved to the background. Restrictive ruling: a Bash result mentioning the background keeps its lock until the session ends.
   - Each is fixed with a test. A test-only leak (a service object kept running across tests) was closed with the service's `close()`.
-- **Next:** `make verify`, CI, review round 5.
+- **make verify on d34069b:** GREEN (1961 unit, 164 container). **CI on d34069b:** all three jobs green (verify 147976843642, verify-rootless 147976844064, verify-rootless-operator 147976843102).
+- **Review round 5 (on d34069b): DO NOT MERGE.**
+  - **F1:** the denial for a lock kept after a "background" result promised release when the result arrives.
+  - **F2:** the gateway's sweep could write to its journal after the journal had closed and released its lock; worse than main, so fixed here.
+  - **Fixed** (D-445): the denial says only the session's end releases such a lock; closing the gateway stops its sweep; and the session layer refuses any write once it has released the journal's lock (the class closed at its root).
+- **Next:** `make verify`, CI, review round 6.
 
 ### When work waits for other work (Increment 6, plan done-when)
 - **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.

@@ -349,7 +349,7 @@ export class MediatedSessions {
    * arrives keeps them until its session ends (§6.4: TTL expiry, or a stop for good, releases all locks), never past it.
    * A write run in the background, whose end JUNO can never see, is denied.
    */
-  readonly #held = new Map<string, Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null }>>();
+  readonly #held = new Map<string, Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>>();
   readonly #registries = new Map<string, { registry: CapabilityRegistry; boundary: EnforcementBoundary }>();
   /** Sessions whose admission was refused and journalled: task id → the refused request's name map (D-152). */
   readonly #refused = new Map<string, ReadonlyMap<string, string>>();
@@ -801,10 +801,10 @@ export class MediatedSessions {
       const locked = lockForCall(this.#locks, this.#callHolder(id, verdict.call_seq), resources);
       if (!locked.ok) {
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: input.tool_name, resources, held_by: locked.blockers });
-        return deny(lockDeniedText(locked.blockers, { prefix: this.#locks.holder(""), ends: "its result arrives, or its session ends (its time to live or a stop, §6.4)" }));
+        return deny(lockDeniedText(locked.blockers, { prefix: this.#locks.holder(""), ends: this.#ownLockEnds(locked.blockers) }));
       }
       if (resources.length > 0) {
-        const calls = this.#held.get(id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null }>();
+        const calls = this.#held.get(id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>();
         calls.set(verdict.call_seq, { resources, tool_use_id: input.tool_use_id ?? null });
         this.#held.set(id, calls);
         this.#sweepWhileHeld();
@@ -861,6 +861,11 @@ export class MediatedSessions {
     // mentions the background anywhere may be one moved to the background while it ran, whose end JUNO cannot see; its
     // locks are kept until its session ends.
     if (!(input.tool_name === "Bash" && mentionsBackground(input.tool_response ?? input.error ?? null))) this.#unlock(session, call?.call_seq ?? null, input.tool_use_id ?? null);
+    else {
+      // Its result has arrived: only its session's end releases it now, and a denial it causes says so (review round 5).
+      const kept = call?.call_seq === undefined || call.call_seq === null ? undefined : this.#held.get(id)?.get(call.call_seq);
+      if (kept !== undefined) kept.after_result = true;
+    }
     return { recorded: true };
   }
 
@@ -891,11 +896,27 @@ export class MediatedSessions {
         this.#noteUnlessBroken(session, { type: "locks_not_retaken", call_seq: seq, resources: call.resources, held_by: locked.blockers });
         continue;
       }
-      const calls = this.#held.get(record.id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null }>();
+      const calls = this.#held.get(record.id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null; after_result?: true }>();
       calls.set(seq, { resources: call.resources, tool_use_id: toolUse.get(seq) ?? null });
       this.#held.set(record.id, calls);
       this.#sweepWhileHeld();
     }
+  }
+
+  /**
+   * D-445 (review round 5): what releases the locks of this service's own earlier calls that a denial names, in true
+   * words: a call whose result has not arrived is released by its result or its session's end; one kept after its
+   * result (U1) only by its session's end.
+   */
+  #ownLockEnds(blockers: readonly string[]): string {
+    const prefix = this.#locks.holder("");
+    const afterResult = blockers.some((blocker) => {
+      const [session, seq] = blocker.slice(prefix.length).split("#");
+      return session !== undefined && seq !== undefined && this.#held.get(session)?.get(Number(seq))?.after_result === true;
+    });
+    return afterResult
+      ? "its session ends (its time to live or a stop, §6.4): its result said it may still be running in the background"
+      : "its result arrives, or its session ends (its time to live or a stop, §6.4)";
   }
 
   /** §3.3 (D-445): the holder of one call's locks: each call its own, so releasing one never drops another's. */

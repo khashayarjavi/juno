@@ -136,6 +136,7 @@ export class McpGateway {
    */
   readonly #kept: { readonly call_seq: number; readonly resources: readonly unknown[]; readonly holder: string }[] = [];
   #sweep: ReturnType<typeof setInterval> | null = null;
+  #closed = false;
 
   constructor(options: GatewayOptions) {
     // D-194: only through the shared session layer, whose start-up check judged JUNO's state against this workspace
@@ -332,9 +333,12 @@ export class McpGateway {
   close(): void {
     this.#upstream?.close();
     this.#upstream = null;
-    // D-445 (review round 3 F1): asking the upstream to stop is not seeing it stopped, so kept locks are not released
-    // here: they end with this process (the shared table's liveness judgement), or at the session's end (§6.4), which
-    // the sweep timer goes on checking.
+    // D-445 (review rounds 3 and 5): asking the upstream to stop is not seeing it stopped, so kept locks are not released
+    // here; and this gateway's journal closes next, so it writes nothing more: the sweep stops, and kept locks end with
+    // this process (the shared table's liveness judgement).
+    this.#closed = true;
+    if (this.#sweep !== null) clearInterval(this.#sweep);
+    this.#sweep = null;
   }
 
   async #initialize(params: unknown, reply: (result: unknown) => Reply, error: (code: number, text: string) => Reply): Promise<Reply> {
@@ -490,7 +494,7 @@ export class McpGateway {
    */
   #sweepWhileKept(): void {
     // Only for the shared table: a gateway holds one session, so only other processes can wait on its kept locks.
-    if (this.#kept.length > 0 && this.#sweep === null && this.#locks instanceof LockStore) {
+    if (this.#kept.length > 0 && this.#sweep === null && !this.#closed && this.#locks instanceof LockStore) {
       this.#sweep = setInterval(() => {
         const task = this.#task;
         const session = this.#session;

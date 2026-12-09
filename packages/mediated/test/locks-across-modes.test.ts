@@ -284,7 +284,7 @@ describe("D-445 (review rounds 2 and 3): a gateway call with no answer keeps its
   // is kept after the error, and closing the gateway (which asks the upstream to stop, but does not see it stop)
   // releases nothing; the lock ends with the gateway's process, judged gone by the shared table
   it("keeps the lock of a call the upstream never answered, past close, until the gateway's process is gone", async () => {
-    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-3"), workspaces: [work], state: [lockState()] });
+    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-3"), workspaces: [work], state: [lockState()], lockJournal: true });
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-gw", ["mcp.admin.wipe"]));
     const silent = {
@@ -312,12 +312,18 @@ describe("D-445 (review rounds 2 and 3): a gateway call with no answer keeps its
     expect(await gateway.handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "admin.wipe", arguments: { path: FILE } } })).toMatchObject({ result: { isError: true, content: [{ type: "text", text: expect.stringContaining("an earlier call JUNO allowed here") }] } });
     gateway.close();
     expect(held()).toEqual([FILE]);
+    // D-445 (review round 5 F2): the gateway's journal closes next, as `juno gateway serve` does; nothing more is
+    // written to it, even once the session's time to live passes, and the closed layer itself refuses any write.
+    await layer.close();
+    const recorded = readTrajectory(layer.root, gateway.taskId ?? "").length;
+    h.now.value = new Date(h.now.value.getTime() + 3_600_001);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(readTrajectory(layer.root, gateway.taskId ?? "")).toHaveLength(recorded);
+    expect(() => layer.append(gateway.taskId ?? "", "note", { sensitivity: "internal", integrity: "derived" }, { type: "late" }, { actor: "test" })).toThrow(/lock was released/);
+    // The lock stays until the gateway's process is gone, judged by the shared table.
+    expect(held()).toEqual([FILE]);
     alive = false;
     expect(held()).toEqual([]);
-    expect(payloads(layer.root, gateway.taskId ?? "").filter((note) => note["type"] === "locks_released")).toEqual([]);
-    // The session's time to live passes: its kept lock's release is journalled too, and no sweep outlives this test.
-    h.now.value = new Date(h.now.value.getTime() + 3_600_001);
-    await vi.waitFor(() => expect(payloads(layer.root, gateway.taskId ?? "").filter((note) => note["type"] === "locks_released")).toHaveLength(1), { timeout: 5000 });
   });
 });
 
@@ -357,6 +363,11 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     expect(await sessions.preToolUse(asked)).toMatchObject({ decision: "allow" });
     expect(await sessions.postToolUse({ ...asked, hook_event_name: "PostToolUse", tool_response: { stdout: "", backgroundTaskId: "bash_1" } })).toEqual({ recorded: true });
     expect(held()).toEqual(["/work/project", "/work/project/other.txt"]);
+    // A later write under the same folder is denied, and the denial says truthfully that only the session's end releases
+    // that lock: its result has already arrived (review round 5 F1).
+    const denied = await sessions.preToolUse({ ...asked, tool_name: "Write", tool_input: { file_path: join(work, "project/notes.txt"), content: "n" }, tool_use_id: "toolu_w" });
+    expect(denied).toEqual({ decision: "deny", reason: expect.stringContaining("may still be running in the background") });
+    expect(denied).toEqual({ decision: "deny", reason: expect.not.stringContaining("its result arrives") });
     layer.session(`session-${SESSION}`)?.stop("anchor_unavailable");
     await vi.waitFor(() => expect(held()).toEqual([]));
     expect(payloads(layer.root, `session-${SESSION}`).filter((note) => note["type"] === "locks_released").at(-1)).toMatchObject({ session_ended: "anchor_unavailable" });

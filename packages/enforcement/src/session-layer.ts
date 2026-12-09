@@ -337,6 +337,8 @@ export class SessionLayer {
   readonly #workspaces: readonly { readonly path: string; readonly real: string }[];
   /** The journal's one-writer lock, held by the hook and gateway services while they run (D-221). */
   #lock: RunnerLock | null = null;
+  /** D-221, D-445 (review round 5): this layer held the journal's lock and has released it: it writes nothing more. */
+  #released = false;
   /** How this start retries reading its anchors, and where it says each failed attempt (D-272). */
   #anchorRetry: AnchorReadRetry = START_ANCHOR_READ_RETRY;
   #notice: (line: string) => void = () => undefined;
@@ -1111,6 +1113,9 @@ export class SessionLayer {
 
   /** Every journal write of this layer; the journal's own record is written only from inside the layer. */
   #write(taskId: string, kind: EntryDraft["kind"], dataClass: DataClass, payload: unknown, options: RecordOptions): number {
+    // D-221, D-445 (review round 5): no write without the journal's lock: once a layer that held it has released it (its
+    // service closed), another writer may hold it, and an entry written now would fork the chain after the last anchor.
+    if (this.#released) throw new SessionLayerError(`the journal's lock was released when this service closed, so nothing more is written to ${taskId} (D-221, D-445)`);
     // D-428: before the first session record is named, the runner's own record is opened (named, with the layer's note
     // that opens it), so an observation of a damaged record can always be kept there while it is intact, even once the
     // journal's own record cannot name anything more.
@@ -1340,6 +1345,7 @@ export class SessionLayer {
 
   /** Releases the journal's lock, if this layer holds it (D-221); the layer writes nothing more after it. */
   releaseLock(): void {
+    if (this.#lock !== null) this.#released = true;
     this.#lock?.release();
     this.#lock = null;
   }
