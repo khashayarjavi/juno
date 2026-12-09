@@ -6101,10 +6101,20 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Held:** from the call's allow until its result. In hook mode, that is its PostToolUse, its result being recorded missing, or the session's end (TTL, stop for good); a hook session has at most one call in flight. In gateway mode, it is until the upstream's answer is journalled.
   - **A contended call:** denied at once with its reason (the hook's `deny`, the gateway's error), naming the holder. It is journalled `lock_denied` after the call's judgement, and never runs or is forwarded. The journal report counts it as denied (`denied_locked`), not allowed. The grant charge stays (restrictive).
   - **A busy or unreadable table:** the call is denied, naming no holder (fail-closed).
-- **One table across the modes:** each service takes an optional `--locks <dir>` (hook serve, gateway serve; the runner's `locks` option). It names the shared `LockStore` folder, which must be state its start-up check judged: a lock folder inside a workspace is refused. Without it, each service keeps a table in its own memory, so its own tasks or sessions still contend.
+- **One table across the modes (review round 1, F2: the restrictive reading of D-289):** hook serve and gateway serve always lock in a shared folder. It is the one `--locks <dir>` names, else `locks` beside the service's journal folder, so services whose journals sit side by side, as in the operator guide, share one table with nothing for the operator to do.
+  - The folder is named to the start-up check as state before anything is made, so one inside a workspace is refused, and never made.
+  - It is made 0700 after the check passes, and the store refuses one others can reach.
+  - The runner keeps an in-memory table only when given none. It has no service of its own; every runner that runs beside the services must be given the shared store.
+- **The shared table's own lock and liveness are the journal lock's (review round 1, F1, D-413; D-069, D-243, D-270):**
+  - Each change holds the folder's lock file, taken by `acquireRunnerLock`: created exclusively; a stale one taken over only through the exclusive take-over file, once its owner is proved dead and the lock is re-read unchanged; on release, only this process's own lock is removed.
+  - A refusal is retried briefly. Then the change fails closed with the journal lock's reason and remedy: a take-over in progress, or a lock file left empty by a crash, names its file.
+  - Each process holding locks is recorded as a journal lock records its owner (host, boot, PID namespace, PID and start time). Its locks are dropped only when `judgeLock` proves it dead. Another namespace, or an unknown host or boot, proves nothing, and the locks stay.
+  - A table that cannot be read is a `LockStoreError` (fail-closed), never another error.
+- **Lock parks** name the call they stopped at (`tool_call`), its turn, and the calls of the step not acted on, as other parks in a step do. A wait that cannot be withdrawn because the table is busy leaves the steer to land all the same; at worst another task parks `resource_deadlock` (fail-safe).
 - **Residuals, recorded:**
   - A hook call whose allow was given before a restart of the hook service loses its lock with the old process, until its result arrives. The pending call is restored (D-201); its lock is not.
   - A lock table that stays busy at release drops the locks only when the holding process ends; until then, tasks blocked on them wait and may park `resource_starved`. This is fail-safe: never two writers at once.
+  - The table's lock is waited for synchronously (at most 2 s), so a busy table pauses the whole hook service briefly. This affects performance only.
 - Reason: §3.3, §6.2, §6.3, §6.4; D-289, D-292, D-365, D-380, D-413, D-442, D-444.
 
 ## D-446 — A property test's cost made linear, its assertions and time limit unchanged (autopilot ruling)

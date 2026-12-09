@@ -922,7 +922,6 @@ export class SessionLayer {
     return [...this.#recovered.values()];
   }
 
-  /** Whether the journal already holds an admission under this id: an id is admitted once, across restarts (D-201). */
   /**
    * D-305: every record this journal admitted a session or task in, held in memory or not, this run or one before it:
    * what JUNO's own loop counts its tasks from, so a runner restarted on the journal counts the same.
@@ -931,6 +930,7 @@ export class SessionLayer {
     return [...this.#known].filter((id) => this.admitted(id)).sort();
   }
 
+  /** Whether the journal already holds an admission under this id: an id is admitted once, across restarts (D-201). */
   admitted(taskId: string): boolean {
     const record = this.#recovered.get(taskId);
     return this.#sessions.has(taskId) || (record !== undefined && record.admission !== null);

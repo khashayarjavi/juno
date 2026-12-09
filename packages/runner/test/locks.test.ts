@@ -198,6 +198,32 @@ describe("§7.2, D-445: a steer reaches a blocked task", () => {
   });
 });
 
+describe("§7.2, §6.3 step 4, D-445: a steer reaches a task blocked on its resume", () => {
+  // proves D-445: a resumed task waiting to re-take its locks is reached by an abort sent while it waits: it stops
+  // waiting, the abort lands, and it never took the locks or made a call
+  it("lands an abort on a task waiting to re-take its locks on resume", async () => {
+    const surfaces = new Surfaces(h.layer);
+    const consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
+    const second = holder();
+    const { runner } = h.runner([turn([call("shell.write", "src", "a")]), () => Promise.reject(new Error("the provider is down")), turn([call("shell.write", "src", "a")]), second.step], { locks, wait });
+    admit(runner, "task-a", ["grant-src"]);
+    admit(runner, "task-b", ["grant-src"]);
+    expect(await runner.run("task-a")).toMatchObject({ state: "parked", reason: "routing_unavailable" });
+    const runB = runner.run("task-b");
+    await vi.waitFor(() => expect(second.asked()).toBe(true));
+    const resumed = runner.resume("task-a");
+    await vi.waitFor(() => expect(runner.task("task-a")?.runtime_substate).toBe("blocked"));
+    const lockedBefore = notes("task-a", "locked").length;
+    runner.steer(surfaces, consoleId, { target_task: "task-a", payload: { intent: "abort", reason: "not needed" } });
+    expect(await resumed).toMatchObject({ state: "aborted" });
+    expect(notes("task-a", "locked")).toHaveLength(lockedBefore);
+    expect(results("task-a")).toBe(1);
+    second.answer(turn([]));
+    expect((await runB).state).toBe("complete_unverified");
+    expect(locks.read()).toEqual({ held: [], waits: {} });
+  });
+});
+
 describe("§3.3, §6.2, D-292: only a deadlock or starvation parks", () => {
   // proves §3.3 ("Park only on deadlock detection (a cycle in the wait-for graph) → resource_deadlock"): task-a holds
   // `one` and task-b holds `two`; task-b waits for `one`, then task-a asks for `two`, closing the cycle: task-a parks
@@ -213,7 +239,7 @@ describe("§3.3, §6.2, D-292: only a deadlock or starvation parks", () => {
     await vi.waitFor(() => expect(runner.task("task-b")?.runtime_substate).toBe("blocked"));
     first.answer(turn([call("shell.write", "two", "y")]));
     expect(await runA).toMatchObject({ state: "parked", reason: "resource_deadlock" });
-    expect(parks("task-a")).toEqual([expect.objectContaining({ reason: "resource_deadlock", overridable: true, waits_on: [locks.holder("task-b")] })]);
+    expect(parks("task-a")).toEqual([expect.objectContaining({ reason: "resource_deadlock", overridable: true, waits_on: [locks.holder("task-b")], tool_call: expect.any(String), not_acted_on: [] })]);
     expect(notes("task-a", "locks_released")).toEqual([expect.objectContaining({ state: "parked" })]);
     expect((await runB).state).toBe("complete_unverified");
     expect(parks("task-b")).toEqual([]);

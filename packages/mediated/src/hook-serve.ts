@@ -24,7 +24,7 @@ import {
   runtimeRefusal,
   systemHostIo,
 } from "../../enforcement/src/index.js";
-import { LockStore } from "../../enforcement/src/index.js";
+import { openLockStore, sharedLockFolder } from "../../enforcement/src/index.js";
 import { commandText, displayLine, junoCommand, junoProgramText, operatorPath, operatorText } from "../../journal/src/index.js";
 import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "./filesystem.js";
 import { HookAdmissionService, askAdmission } from "./hook-admission.js";
@@ -82,7 +82,7 @@ const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock>
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
 
 /** What `juno hook serve` asks the shared start-up check to judge (D-194, D-196). */
-export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly phone?: string; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks?: string }): StartupSpec {
+export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly phone?: string; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string }): StartupSpec {
   return {
     service: "hook",
     journal: options.journal,
@@ -96,7 +96,7 @@ export function hookStartupSpec(options: { readonly socket: string; readonly con
       ...(options.phone === undefined ? [] : [{ what: "the phone socket", path: options.phone, kind: "socket" as const }]),
       { what: "the checkpoint store", path: options.checkpoints, kind: "dir" },
       // Slice 2 Increment 6 (D-289, D-445): the lock table every mode shares, judged like the rest of JUNO's state.
-      ...(options.locks === undefined ? [] : [{ what: "the lock folder", path: options.locks, kind: "dir" as const }]),
+      { what: "the lock folder", path: options.locks, kind: "dir" as const },
       ...anchoringState(options.anchoring),
       ...options.protect.map((path) => ({ what: "protected state", path, kind: "path" as const })),
     ],
@@ -166,10 +166,12 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // start as well as at every admission; a workspace JUNO cannot check is refused.
   const folding = await caseFoldingRefusals([{ what: "the workspace", path: workspace }], io.filesystem);
   if (folding.length > 0) return refused(io, "serve", folding);
+  // D-289, D-445: the lock table every mode shares: the one given, else `locks` beside the journal, judged as state.
+  const lockFolder = sharedLockFolder(options.get("--locks"), journal);
   // THE shared start-up check, before anything is opened; the two checks above open nothing either (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(phone === null ? {} : { phone: phone.socket }), journal, anchor, workspace, checkpoints, protect, anchoring, ...(options.get("--locks") === undefined ? {} : { locks: options.get("--locks") as string }) }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
+    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(phone === null ? {} : { phone: phone.socket }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     return refused(io, "serve", error instanceof StartupRefused ? error.refusals : [error instanceof Error ? error.message : String(error)]);
   }
@@ -191,8 +193,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       filesystem: io.filesystem,
       checkpoints: { workspace: new SealedWorkspace(workspace, io.sealed ?? dockerSealedLauncher({ rootless })), store: new CheckpointStore(checkpoints) },
       ...(gateway === undefined ? {} : { gateway: { server: gateway } }),
-      // D-289, D-445: the shared lock table, when given; otherwise this service's own, in memory.
-      ...(options.get("--locks") === undefined ? {} : { locks: new LockStore(options.get("--locks") as string, "hook") }),
+      // D-289, D-445: the lock table every mode shares.
+      locks: openLockStore(lockFolder, "hook"),
     });
   } catch (error: unknown) {
     { layer.releaseLock(); return refused(io, "serve", [error instanceof Error ? error.message : String(error)]); }

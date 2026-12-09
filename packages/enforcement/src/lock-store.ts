@@ -1,24 +1,28 @@
-import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, closeSync, constants, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { z } from "zod";
-import { type HostProbe, systemProbe } from "../../journal/src/index.js";
+import type { AbsolutePath } from "../../contracts/src/index.js";
+import { type HostProbe, type RunnerLock, RunnerLockRefused, acquireRunnerLock, judgeLock, systemProbe } from "../../journal/src/index.js";
 import { type Acquired, type LockState, type LockTable, NO_LOCKS, type Resource, release, tryAcquire } from "./locks.js";
 
 /**
- * The lock table shared by every mode on the host (Slice 2 Increment 6; D-289, D-442). The runner, the hook service and
- * the gateway are separate processes, all as juno-runner; a lock one holds must hold against the others, so the table is
- * kept in one folder only juno-runner can reach (0700, its own, outside every workload mount).
+ * The lock table shared by every mode on the host (Slice 2 Increment 6; D-289, D-442, D-445). The runner, the hook
+ * service and the gateway are separate processes, all as juno-runner; a lock one holds must hold against the others, so
+ * the table is kept in one folder only juno-runner can reach (0700, its own, judged as state at every start-up).
  *
- * - **One change at a time:** every read-and-change runs under a mutual-exclusion file created exclusively. A mutex left
- *   by a process that is provably no longer running (another boot, its PID not running, or its PID reused, as the
- *   journal lock judges it, D-243) is removed; one held by a running process is waited for, briefly, then the change
- *   fails closed (the caller treats the call as blocked, or denies it).
- * - **A process's locks die with it:** each process is recorded with its PID, the PID's start time and the boot; at
- *   every change, the locks and waits of a process provably no longer running are dropped.
+ * - **One change at a time, by the journal's own lock (D-413, D-445):** every read-and-change holds the folder's lock
+ *   file, taken exactly as a journal's is (`acquireRunnerLock`): created exclusively, a stale one taken over only through
+ *   the exclusive take-over file after its owner is proved dead and the lock re-read unchanged, and only this process's
+ *   own lock removed on release (D-069, D-243, D-270). A lock held by a running process is waited for, briefly; then,
+ *   or on any refusal that names no live owner, the change fails closed with the journal lock's own reason and remedy
+ *   (the caller treats the call as blocked, or denies it).
+ * - **A process's locks die with it, by the journal lock's one judgement (`judgeLock`, D-243):** each process is
+ *   recorded as a journal lock records its owner (host, boot, PID namespace, PID and its start time). Its locks and
+ *   waits are dropped only once it is provably no longer running; an unknown host, boot or namespace, or another
+ *   namespace, proves nothing, and its locks stay (fail-closed: a lock kept too long only makes others wait).
  * - **Written whole:** the table is written to a new file, synced, then renamed over the old one.
  */
 
-const MUTEX = "locks.mutex";
 const TABLE = "locks.json";
 const WAIT_STEP_MS = 5;
 
@@ -29,15 +33,14 @@ export class LockStoreError extends Error {
   }
 }
 
-const Owner = z.strictObject({ pid: z.number().int().min(1), pid_start: z.number().int().nullable(), boot: z.string().nullable() });
-type Owner = z.infer<typeof Owner>;
 const Resource = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("path"), path: z.string() }),
   z.strictObject({ kind: z.literal("exact"), key: z.string() }),
   z.strictObject({ kind: z.literal("unresolved"), capability: z.string() }),
 ]);
 const Table = z.strictObject({
-  owners: z.record(z.string(), Owner),
+  /** Each process with locks or waits, by its key: its owner record, as a journal lock records its owner (D-243). */
+  owners: z.record(z.string(), z.string()),
   held: z.array(z.strictObject({ holder: z.string(), resource: Resource })),
   waits: z.record(z.string(), z.array(z.string())),
 });
@@ -49,21 +52,6 @@ function processOf(holder: string): string {
   return slash < 0 ? holder : holder.slice(0, slash);
 }
 
-/** Whether an owner is provably no longer running (another boot, its PID gone, or reused; D-243). */
-function gone(owner: Owner, probe: HostProbe): boolean {
-  const boot = probe.bootId();
-  if (owner.boot !== null && boot !== null && owner.boot !== boot) return true;
-  if (owner.pid === probe.pid) {
-    const mine = probe.startTime(probe.pid);
-    return owner.pid_start !== null && mine !== null && owner.pid_start !== mine;
-  }
-  const running = probe.isRunning(owner.pid);
-  if (running === false) return true;
-  if (running === null || owner.pid_start === null) return false;
-  const start = probe.startTime(owner.pid);
-  return start !== null && start !== owner.pid_start;
-}
-
 function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
@@ -71,7 +59,8 @@ function sleep(ms: number): void {
 export class LockStore implements LockTable {
   readonly #folder: string;
   readonly #probe: HostProbe;
-  readonly #self: Owner;
+  /** This process's owner record, in the journal lock's form (D-243). */
+  readonly #self: string;
   readonly #key: string;
   readonly #waitMs: number;
 
@@ -85,8 +74,9 @@ export class LockStore implements LockTable {
     if (!facts.isDirectory() || facts.uid !== uid || (facts.mode & 0o077) !== 0) throw new LockStoreError(`the lock folder ${folder} must be this service's own, mode 0700 (D-442)`);
     this.#folder = folder;
     this.#probe = options.probe ?? systemProbe;
-    this.#self = { pid: this.#probe.pid, pid_start: this.#probe.startTime(this.#probe.pid), boot: this.#probe.bootId() };
-    this.#key = `${service}:${String(this.#self.pid)}`;
+    const probe = this.#probe;
+    this.#self = JSON.stringify({ pid: probe.pid, host: probe.hostId(), boot: probe.bootId(), pid_ns: probe.pidNamespace(), pid_start: probe.startTime(probe.pid), started_at: new Date().toISOString(), nonce: Math.random().toString(36).slice(2) });
+    this.#key = `${service}:${String(probe.pid)}`;
     this.#waitMs = options.waitMs ?? 2_000;
   }
 
@@ -100,23 +90,23 @@ export class LockStore implements LockTable {
     return `${this.#key}/${task}`;
   }
 
-  /** The table as it stands, with every lock of a process no longer running dropped. Reads only. */
+  /** The table as it stands, with every lock of a process provably no longer running dropped. Reads only. */
   read(): LockState {
     return this.#live(this.#load());
   }
 
   /**
-   * One change of the table, under the mutex: `change` is given the table as it stands (the dead dropped) and answers the
-   * new table and a value. This process is recorded as an owner whenever it holds or waits. Fails closed (throws) when
-   * the mutex stays held by a running process for longer than the wait.
+   * One change of the table, under the folder's lock: `change` is given the table as it stands (the dead dropped) and
+   * answers the new table and a value. This process is recorded as an owner whenever it holds or waits. Fails closed
+   * (throws `LockStoreError`) when the lock cannot be taken in time, or the table cannot be read.
    */
   change<T>(change: (state: LockState) => { readonly state: LockState; readonly value: T }): T {
-    this.#lock();
+    const mutex = this.#lock();
     try {
       const table = this.#load();
       const live = this.#live(table);
       const { state, value } = change(live);
-      const owners: Record<string, Owner> = {};
+      const owners: Record<string, string> = {};
       for (const holder of [...state.held.map((lock) => lock.holder), ...Object.keys(state.waits)]) {
         const process = processOf(holder);
         const owner = process === this.#key ? this.#self : table.owners[process];
@@ -125,7 +115,7 @@ export class LockStore implements LockTable {
       this.#save({ owners, held: [...state.held], waits: Object.fromEntries(Object.entries(state.waits).map(([waiter, on]) => [waiter, [...on]])) });
       return value;
     } finally {
-      this.#unlock();
+      mutex.release();
     }
   }
 
@@ -135,16 +125,22 @@ export class LockStore implements LockTable {
       text = readFileSync(join(this.#folder, TABLE), "utf8");
     } catch (error: unknown) {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return { owners: {}, ...NO_LOCKS, held: [], waits: {} };
-      throw error;
+      throw new LockStoreError(`the lock table cannot be read, so no lock is granted (D-442, fail-closed): ${error instanceof Error ? error.message : String(error)}`);
     }
-    const parsed = Table.safeParse(JSON.parse(text));
-    if (!parsed.success) throw new LockStoreError("the lock table cannot be read, so no lock is granted (D-442, fail-closed)");
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+    const parsed = Table.safeParse(json);
+    if (!parsed.success) throw new LockStoreError(`the lock table ${join(this.#folder, TABLE)} cannot be read, so no lock is granted (D-442, fail-closed)`);
     return parsed.data;
   }
 
-  /** The table without the locks and waits of a process provably no longer running. */
+  /** The table without the locks and waits of a process provably no longer running (`judgeLock`, D-243). */
   #live(table: Table): LockState {
-    const dead = new Set(Object.entries(table.owners).filter(([key, owner]) => key !== this.#key && gone(owner, this.#probe)).map(([key]) => key));
+    const dead = new Set(Object.entries(table.owners).filter(([key, owner]) => key !== this.#key && judgeLock(owner, this.#probe).dead).map(([key]) => key));
     const keep = (holder: string): boolean => !dead.has(processOf(holder)) && (table.owners[processOf(holder)] !== undefined || processOf(holder) === this.#key);
     return {
       held: table.held.filter((lock) => keep(lock.holder)),
@@ -164,50 +160,40 @@ export class LockStore implements LockTable {
     renameSync(temp, join(this.#folder, TABLE));
   }
 
-  #lock(): void {
-    const path = join(this.#folder, MUTEX);
+  /** The folder's lock, as a journal's is taken (D-069, D-243, D-270); retried briefly while refused, then fails closed. */
+  #lock(): RunnerLock {
     const deadline = Date.now() + this.#waitMs;
     for (;;) {
       try {
-        const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-        try {
-          writeSync(fd, JSON.stringify(this.#self));
-          if (fstatSync(fd).uid !== (process.getuid?.() ?? -1)) throw new LockStoreError("the lock mutex is not this service's own (D-442)");
-        } finally {
-          closeSync(fd);
-        }
-        return;
+        return acquireRunnerLock(this.#folder as AbsolutePath, () => new Date(), this.#probe, { shown: this.#folder });
       } catch (error: unknown) {
-        if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+        if (!(error instanceof RunnerLockRefused)) throw error;
+        if (Date.now() >= deadline) throw new LockStoreError(`the lock table is busy or its lock cannot be taken, so no lock is granted now (D-442, D-445, fail-closed): ${error.message}`);
       }
-      // Held: removed if its process is provably no longer running; else waited for, briefly.
-      let holder: Owner | null;
-      try {
-        const parsed = Owner.safeParse(JSON.parse(readFileSync(path, "utf8")));
-        holder = parsed.success ? parsed.data : null;
-      } catch {
-        holder = null;
-      }
-      if (holder !== null && gone(holder, this.#probe)) {
-        try {
-          unlinkSync(path);
-        } catch {
-          // Another process removed it first.
-        }
-        continue;
-      }
-      if (Date.now() >= deadline) throw new LockStoreError("the lock table is busy, so no lock is granted now (D-442, fail-closed)");
       sleep(WAIT_STEP_MS);
     }
   }
+}
 
-  #unlock(): void {
-    try {
-      unlinkSync(join(this.#folder, MUTEX));
-    } catch {
-      // Already gone.
-    }
+/**
+ * D-289 (D-445, review round 1 F2): THE shared lock folder of a service: the one given (`--locks`), else `locks` beside
+ * its journal folder, so services whose journals sit side by side (the operator guide's layout) share one table without
+ * being told. Every mode always locks in a shared folder. It is named to the start-up check as state before anything is
+ * made, so one inside a workspace is refused first; `openLockStore` then makes it.
+ */
+export function sharedLockFolder(given: string | undefined, journal: string): string {
+  return given ?? join(dirname(journal), "locks");
+}
+
+/** D-445: the store in a service's shared lock folder, after its start-up check judged it: made 0700 when absent. */
+export function openLockStore(folder: string, service: string): LockStore {
+  try {
+    mkdirSync(folder, { mode: 0o700 });
+    chmodSync(folder, 0o700);
+  } catch (error: unknown) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
   }
+  return new LockStore(folder, service);
 }
 
 /**

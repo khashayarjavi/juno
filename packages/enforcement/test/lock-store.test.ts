@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,15 +12,18 @@ import { LockStore, LockStoreError, type Resource, acquire, release } from "../s
 
 let dir: string;
 const running = new Map<number, number>();
-const probe = (pid: number, boot = "boot-1"): HostProbe => ({
+const probe = (pid: number, boot = "boot-1", ns = "ns"): HostProbe => ({
   pid,
   hostId: () => "host",
   bootId: () => boot,
-  pidNamespace: () => "ns",
+  pidNamespace: () => ns,
   isRunning: (other) => running.has(other),
   startTime: (other) => running.get(other) ?? null,
 });
 const path = (value: string): Resource => ({ kind: "path", path: value });
+/** A lock file's content as the journal lock writes it (D-243), for an owner `pid` on this host, boot and namespace. */
+const ownerRecord = (pid: number, extra: Record<string, unknown> = {}): string =>
+  JSON.stringify({ pid, host: "host", boot: "boot-1", pid_ns: "ns", pid_start: 1, started_at: new Date(0).toISOString(), nonce: "n", ...extra });
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "juno-locks-"));
@@ -65,15 +68,44 @@ describe("D-289, D-442: one lock table for every mode on the host", () => {
     expect(new LockStore(join(dir, "locks"), "hook", { probe: probe(202, "boot-1") }).read().held).toEqual([]);
   });
 
-  // proves D-442: a mutex left by a process no longer running is removed; one held by a running process makes a change
-  // fail closed after the wait, granting nothing
-  it("clears a stale mutex, and fails closed on a held one", () => {
+  // proves D-445 (D-069, D-243 by the journal lock's own code): the table's lock file left by a process provably no
+  // longer running is taken over; one held by a running process makes a change fail closed after the wait, granting
+  // nothing, with the reason
+  it("takes over the lock of a process no longer running, and fails closed on a held one", () => {
     const hook = new LockStore(join(dir, "locks"), "hook", { probe: probe(202), waitMs: 30 });
-    writeFileSync(join(dir, "locks", "locks.mutex"), JSON.stringify({ pid: 303, pid_start: 1, boot: "boot-1" }), { mode: 0o600 });
+    writeFileSync(join(dir, "locks", "runner.lock"), ownerRecord(303), { mode: 0o600 });
     expect(hook.change((state) => ({ state, value: "changed" }))).toBe("changed");
-    writeFileSync(join(dir, "locks", "locks.mutex"), JSON.stringify({ pid: 101, pid_start: 5000, boot: "boot-1" }), { mode: 0o600 });
-    expect(() => hook.change((state) => ({ state: acquire(state, hook.holder("s"), [path("/x")]).state, value: null }))).toThrow(LockStoreError);
+    expect(existsSync(join(dir, "locks", "runner.lock"))).toBe(false);
+    writeFileSync(join(dir, "locks", "runner.lock"), ownerRecord(101, { pid_start: 5000 }), { mode: 0o600 });
+    expect(() => hook.change((state) => ({ state: acquire(state, hook.holder("s"), [path("/x")]).state, value: null }))).toThrow(/owner_running/);
     expect(hook.read().held).toEqual([]);
+  });
+
+  // proves D-445 (D-069's "clearing is exclusive"): while another process is taking a stale lock over (its take-over file
+  // is there), no other clears it at the same time; and a lock file left empty by a crash is never judged stale. Each
+  // fails closed, and the refusal names the file and the remedy
+  it("never clears a lock another process is taking over, nor an empty one, and names the remedy", () => {
+    const hook = new LockStore(join(dir, "locks"), "hook", { probe: probe(202), waitMs: 20 });
+    writeFileSync(join(dir, "locks", "runner.lock"), ownerRecord(303), { mode: 0o600 });
+    writeFileSync(join(dir, "locks", "runner.lock.takeover"), ownerRecord(303), { mode: 0o600 });
+    expect(() => hook.change((state) => ({ state, value: null }))).toThrow(/takeover_in_progress[\s\S]*runner\.lock\.takeover/);
+    rmSync(join(dir, "locks", "runner.lock.takeover"));
+    writeFileSync(join(dir, "locks", "runner.lock"), "", { mode: 0o600 });
+    expect(() => hook.change((state) => ({ state, value: null }))).toThrow(/lock_unreadable[\s\S]*runner\.lock/);
+  });
+
+  // proves D-445 (D-243's rules): an owner in another PID namespace, or one whose boot cannot be known, is never judged
+  // dead: its locks stay, and contend
+  it("keeps the locks of an owner it cannot prove dead: another namespace, an unknown boot", () => {
+    for (const [why, owner] of [["another namespace", probe(101, "boot-1", "ns-other")], ["an unknown boot", { ...probe(101), bootId: () => null }]] as const) {
+      rmSync(join(dir, "locks", "locks.json"), { force: true });
+      running.delete(101);
+      const runner = new LockStore(join(dir, "locks"), "runner", { probe: owner });
+      runner.change((state) => ({ state: acquire(state, runner.holder("task-1"), [path("/x")]).state, value: null }));
+      const hook = new LockStore(join(dir, "locks"), "hook", { probe: probe(202) });
+      expect(hook.read().held, why).toEqual([{ holder: runner.holder("task-1"), resource: path("/x") }]);
+      running.set(101, 5000);
+    }
   });
 
   // proves D-442: the folder must be the service's own and reachable by no one else; a table it cannot read grants nothing
@@ -83,6 +115,7 @@ describe("D-289, D-442: one lock table for every mode on the host", () => {
     chmodSync(join(dir, "locks"), 0o700);
     writeFileSync(join(dir, "locks", "locks.json"), "{not json", { mode: 0o600 });
     const hook = new LockStore(join(dir, "locks"), "hook", { probe: probe(202) });
-    expect(() => hook.change((state) => ({ state, value: null }))).toThrow();
+    expect(() => hook.change((state) => ({ state, value: null }))).toThrow(LockStoreError);
+    expect(() => hook.read()).toThrow(/cannot be read, so no lock is granted/);
   });
 });

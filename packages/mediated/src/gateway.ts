@@ -423,8 +423,8 @@ export class McpGateway {
       this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: toolName, resources, held_by: locked.blockers });
       return denied(lockDeniedText(locked.blockers));
     }
-    if (resources.length > 0) this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
     try {
+      if (resources.length > 0) this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
       // Proceed: forwarded exactly as judged, the boundary's own copy of the call and nothing the client sent (D-053, D-195).
       // The response is untrusted content at the class of what the call read (§1.2).
       const answered = await this.#upstream.request("tools/call", { name: toolName, arguments: structuredClone(verdict.authorization.call) });
