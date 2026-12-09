@@ -49,6 +49,7 @@ build:
 	npx tsc -p tsconfig.build.json
 	cp -R packages/mediated/definitions dist/mediated/definitions
 	cp -R packages/registry/definitions dist/registry/definitions
+	cp -R packages/registry/secrets dist/registry/secrets
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
 	chmod -R go-w dist

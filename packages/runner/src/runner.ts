@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { type SecretPattern, inspectForSecrets, loadSecretPatterns } from "../../enforcement/src/index.js";
+import { type SecretPattern, classifyContent, loadSecretPatterns } from "../../enforcement/src/index.js";
 import { ESTATE_AXES, type EstateAxis, type EstateConfig, type EstateSpend, automaticallyLiftable, estateExhausted, estateRemaining, estateSpent, parkFacts, queueOrder } from "../../enforcement/src/index.js";
 import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved, withdraw } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
@@ -599,7 +599,7 @@ export class Runner {
     const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : null;
     const now = this.#clock();
     const estateNow = this.#estateNow();
-    const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now, ...(estateNow === null ? {} : { estateRemaining: estateNow.remaining }) };
+    const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now, secretPatterns: this.#secretPatterns, ...(estateNow === null ? {} : { estateRemaining: estateNow.remaining }) };
     const result = admit(input, env);
     if (override !== undefined) {
       // D-353: the one decision for an admission Override in Slice 2 is a refusal, journalled.
@@ -816,7 +816,7 @@ export class Runner {
       // failed instead (its TTL, a stop for good), did not resume. Recovery stops there; the next reads all again.
       // N1 (Increment 7 review round 4): a count that cannot be read (-1) is never read as a resume (fail-closed).
       const resumesAfter = this.#resumeCount(next.id);
-      if (resumesAfter < 0 || resumesAfter <= resumesBefore) {
+      if (resumesBefore < 0 || resumesAfter < 0 || resumesAfter <= resumesBefore) {
         refused.push(next.id);
         deferred = this.#estateParked()
           .map((candidate) => candidate.id)
@@ -1197,7 +1197,10 @@ export class Runner {
       intent,
       payload: request.payload,
       integrity,
-      sensitivity: maxSensitivity(surface.sensitivity_max, request.payload_sensitivity ?? "public"),
+      // §1.4 C2 (D-450, review round 1 F1): the steer's sensitivity is decided once, as it is received: its surface's
+      // and payload's, raised to secret when its payload holds one, so its verdict, the screen and its application all
+      // read this one recorded fact, and a steer carrying a secret parks steer_routing_violation unapplied (§7.7).
+      sensitivity: classifyContent({ sensitivity: maxSensitivity(surface.sensitivity_max, request.payload_sensitivity ?? "public"), integrity }, request.payload, this.#secretPatterns).dataClass.sensitivity,
       timing: request.timing ?? STEER_TIMING_DEFAULTS[intent],
       issued_at: now,
       surface: surfaceId,
@@ -1209,6 +1212,8 @@ export class Runner {
     let seq: number;
     try {
       seq = this.#append(run.task.id, "steer", { sensitivity: steer.sensitivity, integrity: minIntegrity(integrity, "derived") }, { ...steer, status: "received" });
+      const declared = maxSensitivity(surface.sensitivity_max, request.payload_sensitivity ?? "public");
+      if (steer.sensitivity !== declared) this.#recordContradiction(run, { sensitivity: declared, integrity }, { sensitivity: steer.sensitivity, integrity }, classifyContent({ sensitivity: declared, integrity }, request.payload, this.#secretPatterns).hits, "steer");
     } catch (error: unknown) {
       if (!(error instanceof NeverRunsAgain)) throw error;
       const now = this.#plan(run.task.id);
@@ -1660,6 +1665,8 @@ export class Runner {
       const duration = Math.max(0, this.#clock().getTime() - started);
       const parsed = ProviderResponse.safeParse(raw);
       const usage = parsed.success ? parsed.data.usage : { tokens_in: 0, tokens_out: 0, tokens_cached: 0 };
+      // §1.4 C2 (D-450, review round 1 F1): what the model wrote is classified once, before its turn entry is written.
+      const responseClass = this.#classify(run, turnClass, parsed.success ? parsed.data : unreadText(raw), "turn");
       const { cost } = provider.profile;
       const currency = usage.tokens_in * cost.per_token_in + usage.tokens_out * cost.per_token_out + usage.tokens_cached * cost.per_token_cached;
       // D-364: the replay of the turn entry counts the turn, charges its cost, adds its model to the executing actors,
@@ -1668,7 +1675,7 @@ export class Runner {
       const turnSeq = this.#append(
         run.task.id,
         "turn",
-        turnClass,
+        responseClass,
         {
           turn: run.turns + 1,
           provider: provider.profile.id,
@@ -1687,15 +1694,17 @@ export class Runner {
         provider.profile.id,
       );
       if (!parsed.success) {
-        this.#pushContext(run, { role: "user", content: { turn_seq: turnSeq, error: "the runner could not read that turn", detail: parsed.error.message } }, turnClass);
+        this.#pushContext(run, { role: "user", content: { turn_seq: turnSeq, error: "the runner could not read that turn", detail: parsed.error.message } }, responseClass);
         // A turn the runner cannot read counts as one rejection and never resets the count (§2.7.1, D-102); the turn
         // entry's replay counted it.
-        const counted = run.session.atRejectionLimit((marks) => this.#rejectionPark(run, marks, turnClass, { turn_seq: turnSeq, not_acted_on: [] }));
+        const counted = run.session.atRejectionLimit((marks) => this.#rejectionPark(run, marks, responseClass, { turn_seq: turnSeq, not_acted_on: [] }));
         if (counted.parked) return counted.result;
         continue;
       }
       const response = parsed.data;
-      this.#pushContext(run, { role: "assistant", content: { turn_seq: turnSeq, text: response.text, tool_calls: response.tool_calls } }, turnClass);
+      this.#pushContext(run, { role: "assistant", content: { turn_seq: turnSeq, text: response.text, tool_calls: response.tool_calls } }, responseClass);
+      // §1.2: a turn that held a secret raises the floor, as reading one does.
+      if (responseClass.sensitivity !== turnClass.sensitivity) this.#raiseFloor(run, responseClass.sensitivity, turnSeq);
 
       const overrun = run.session.overrun();
       if (overrun.length > 0) return this.#budgetPark(run, overrun, { turn_seq: turnSeq, not_acted_on: response.tool_calls.map((call) => call.id) });
@@ -1723,7 +1732,7 @@ export class Runner {
         const estateCall = this.#estatePark(run, { turn_seq: turnSeq, not_acted_on: [call.id, ...rest] });
         if (estateCall !== null) return estateCall;
 
-        const verdict = await this.#authorize(run, toProposal(call), turnClass.sensitivity, "executing");
+        const verdict = await this.#authorize(run, toProposal(call), responseClass.sensitivity, "executing");
         if (verdict.outcome === "park") return this.#boundaryPark(run, verdict, call.capability, "executing", { tool_call: call.id, not_acted_on: rest });
         if (verdict.outcome === "reject") {
           // The rejection's text can name an instruction field's allowed values (for example a registry message listing
@@ -2003,7 +2012,7 @@ export class Runner {
     // The output carries what was read: every source the task references (§1.3, D-063).
     for (const source of run.admission.sources) sensitivity = maxSensitivity(sensitivity, source.data_class.sensitivity);
     const integrity: Integrity = compareIntegrity(rule.integrity, authorization.input_class.integrity) <= 0 ? rule.integrity : authorization.input_class.integrity;
-    const dataClass: DataClass = { sensitivity, integrity };
+    const declared: DataClass = { sensitivity, integrity };
     const stdout = result === null ? null : decodeOutput(result.stdout);
     const stderr = result === null ? null : decodeOutput(result.stderr);
     const payload: Record<string, unknown> =
@@ -2020,6 +2029,9 @@ export class Runner {
             stderr: stderr?.text ?? null,
             stderr_base64: stderr?.base64 ?? null,
           };
+    // §1.4 C2 (D-450, review round 1 F1): the result's class is decided once, here, before it is journalled: what a bound
+    // reference to it, the console and the model's context all read is this class.
+    const dataClass = this.#classify(run, declared, payload, "tool_result");
     const seq = this.#append(
       run.task.id,
       "capability_result",
@@ -2029,7 +2041,7 @@ export class Runner {
       authorization.adapter,
       authorization.adapter,
     );
-    this.#raiseFloor(run, sensitivity, seq);
+    this.#raiseFloor(run, dataClass.sensitivity, seq);
     return { seq, dataClass, exitCode: result?.exitCode ?? null, payload };
   }
 
@@ -2264,17 +2276,27 @@ export class Runner {
 
   /** Adds an item to the task's context and journals it, so a rebuilt task sends exactly the same context (D-066). */
   #pushContext(run: TaskRun, item: ContextItem, dataClass: DataClass): void {
-    // §1.4 C2 (D-450): every entry entering the context passes the secret detector. A hit raises the entry's sensitivity
-    // to secret (never lowers one, never confers integrity), recorded as a classification_contradiction that names the
-    // patterns, never the value; the raise then propagates as any read does (§1.2), and §10.3's routing applies to it.
-    const inspected = inspectForSecrets(dataClass, JSON.stringify(item.content) ?? "", this.#secretPatterns);
-    const raised = inspected.dataClass.sensitivity !== dataClass.sensitivity;
-    if (raised) {
-      this.#append(run.task.id, "classification_contradiction", this.#runnerClass(run), { source: "secret_detector", declared: dataClass, raised_to: inspected.dataClass, patterns: inspected.hits, role: item.role });
-    }
+    // §1.4 C2 (D-450): content entering the context was classified where it first got its class (a tool result, a turn,
+    // a steer), and its entry here copies that class. The same one function runs here once more as a backstop, for the
+    // runner's own messages; for content classified at its source it changes nothing (it only ever raises).
+    const classed = this.#classify(run, dataClass, item.content, item.role);
     // D-364: the replay of the note adds it to the context.
-    const seq = this.#append(run.task.id, "note", join([inspected.dataClass, this.#runnerClass(run)]), { type: "context", item, data_class: inspected.dataClass });
-    if (raised) this.#raiseFloor(run, inspected.dataClass.sensitivity, seq);
+    const seq = this.#append(run.task.id, "note", join([classed, this.#runnerClass(run)]), { type: "context", item, data_class: classed });
+    if (classed.sensitivity !== dataClass.sensitivity) this.#raiseFloor(run, classed.sensitivity, seq);
+  }
+
+  /**
+   * §1.4 C2 (D-413, D-450): THE class of content `value` declared at `declared`: raised to secret on a pattern's hit,
+   * recorded as a classification_contradiction that names the patterns, never the value. Never lower, never more trusted.
+   */
+  #classify(run: TaskRun, declared: DataClass, value: unknown, role: string): DataClass {
+    const classified = classifyContent(declared, value, this.#secretPatterns);
+    if (classified.dataClass.sensitivity !== declared.sensitivity) this.#recordContradiction(run, declared, classified.dataClass, classified.hits, role);
+    return classified.dataClass;
+  }
+
+  #recordContradiction(run: TaskRun, declared: DataClass, raised: DataClass, patterns: readonly string[], role: string): void {
+    this.#append(run.task.id, "classification_contradiction", this.#runnerClass(run), { source: "secret_detector", declared, raised_to: raised, patterns, role });
   }
 
   /** The park entry the task is parked on, with the call it stopped at (D-364: as the replay derived it). */

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { INTEGRITY_LEVELS, SENSITIVITY_LEVELS, compareSensitivity } from "../../contracts/src/index.js";
-import { SECRET_PATTERNS_FILE, SecretPatternError, detectSecrets, inspectForSecrets, loadSecretPatterns } from "../src/secrets.js";
+import { SECRET_PATTERNS_FILE, SecretPatternError, classifyContent, detectSecrets, inspectForSecrets, loadSecretPatterns } from "../src/secrets.js";
 
 /**
  * C2 (spec §1.4, Slice 2 Increment 8; D-291, D-450): the operator's secret patterns, kept as data, each with its own
@@ -98,3 +98,31 @@ describe("§1.4: inspection may only raise sensitivity; it never lowers one and 
     expect(inspectForSecrets({ sensitivity: "internal", integrity: "untrusted" }, missed, PATTERNS)).toEqual({ dataClass: { sensitivity: "internal", integrity: "untrusted" }, hits: [] });
   });
 });
+
+describe("D-450 (review round 1 F2): the detector reads each text as it is", () => {
+  // proves §1.4 through the runner's input shape: a planted value anywhere in a content value (any string leaf, at any
+  // depth, after a newline or a tab, or inside a base64 field) is found, and the class only ever rises
+  it("finds a planted value in any string leaf, after control characters, or in base64", () => {
+    const shape = fc.tuple(fc.constantFrom(...Object.values(PLANTED)), fc.constantFrom("\n", "\t", "\r\n", " "), fc.string({ maxLength: 20 }), fc.constantFrom("stdout", "stderr", "text", "detail"), fc.boolean());
+    fc.assert(
+      fc.property(shape, fc.constantFrom(...SENSITIVITY_LEVELS), fc.constantFrom(...INTEGRITY_LEVELS), ([planted, before, prefix, field, nested], sensitivity, integrity) => {
+        const leaf = `${prefix}${before}${planted}`;
+        const value = nested ? { result: [{ [field]: leaf }] } : { [field]: leaf };
+        const { dataClass, hits } = classifyContent({ sensitivity, integrity }, value, PATTERNS);
+        expect(hits.length).toBeGreaterThan(0);
+        expect(dataClass).toEqual({ sensitivity: "secret", integrity });
+      }),
+      { numRuns: 300 },
+    );
+    expect(classifyContent({ sensitivity: "internal", integrity: "untrusted" }, { stderr: ["boom", "\n", PLANTED["aws_access_key_id"] ?? ""].join("") }, PATTERNS).hits).toContain("aws_access_key_id");
+    expect(classifyContent({ sensitivity: "internal", integrity: "untrusted" }, { stdout_base64: Buffer.from(`bin\u0000${PLANTED["github_token"] ?? ""}`, "latin1").toString("base64") }, PATTERNS).hits).toContain("github_token");
+  });
+
+  // proves D-450 (review round 1 N2): the build ships the pattern list where a built module looks for it
+  it("is copied by the build to where a built module resolves it", () => {
+    const makefile = readFileSync(new URL("../../../Makefile", import.meta.url), "utf8");
+    expect(makefile).toContain("cp -R packages/registry/secrets dist/registry/secrets");
+    expect(SECRET_PATTERNS_FILE.endsWith(join("registry", "secrets", "patterns.json"))).toBe(true);
+  });
+});
+

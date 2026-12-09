@@ -64,6 +64,45 @@ export function detectSecrets(text: string, patterns: readonly SecretPattern[]):
 }
 
 /**
+ * D-450 (review round 1, F2): the texts a content value holds, each as it is (never its JSON spelling, whose escapes would
+ * hide a key after a newline or a tab): every string leaf and every key, at any depth; and a field named `..._base64`
+ * decoded to text as well, so output kept in base64 is read too.
+ */
+export function textsOf(value: unknown): string[] {
+  const texts: string[] = [];
+  const walk = (item: unknown, key: string | null): void => {
+    if (typeof item === "string") {
+      texts.push(item);
+      if (key !== null && key.endsWith("_base64")) texts.push(Buffer.from(item, "base64").toString("latin1"));
+      return;
+    }
+    if (Array.isArray(item)) {
+      for (const element of item) walk(element, null);
+      return;
+    }
+    if (typeof item === "object" && item !== null) {
+      for (const [name, element] of Object.entries(item as Record<string, unknown>)) {
+        texts.push(name);
+        walk(element, name);
+      }
+    }
+  };
+  walk(value, null);
+  return texts;
+}
+
+/**
+ * THE class of a piece of content (§1.4, D-413, D-450 review round 1 F1): its declared class, raised to `secret` when any
+ * text it holds (`textsOf`) matches a pattern. Called once, where the content first gets its class (a tool result, a
+ * model turn, a steer, an objective); everything that holds the content afterwards copies that class.
+ */
+export function classifyContent(dataClass: DataClass, value: unknown, patterns: readonly SecretPattern[]): { readonly dataClass: DataClass; readonly hits: readonly string[] } {
+  const hits = [...new Set(textsOf(value).flatMap((text) => detectSecrets(text, patterns)))];
+  if (hits.length === 0 || dataClass.sensitivity === "secret") return { dataClass, hits };
+  return { dataClass: { sensitivity: "secret", integrity: dataClass.integrity }, hits };
+}
+
+/**
  * §1.4: inspects one entry's content. A hit answers the class at `secret`, with the integrity it had; no hit, or one
  * already `secret`, answers it unchanged. Never lower, never more trusted.
  */

@@ -27,7 +27,17 @@
   - **N1:** an unreadable count is "did not begin".
 - **make verify on f2a6338:** GREEN (2024 unit, 164 container). **CI on f2a6338:** run 48255379477, all three jobs green.
 - **Review round 1** (on f2a6338): its reviewer stopped on the usage limit and was resumed.
-- **Next:** round 1's verdict.
+- **Review round 1 (on 8e0a222): DO NOT MERGE.**
+  - **F1:** a secret's class was decided only for the model's context, so the journal entry kept the lower class and a bound reference passed the sensitivity limit (reproduced). A steer was applied before being found secret, and admission did not see a key in the objective.
+  - **F2:** the detector read the JSON text, so a key after a newline or a tab, or in base64, was missed.
+  - **N1, N2:** half of Increment 7's carried note; the build left the list out of `dist`.
+  - Not an early STOP: the same reference proceeds on main, which has no detector, so the PR makes nothing worse.
+- **Fixed** (D-450):
+  - one function classifies content where it first gets a class (tool result, turn, steer, admission), and the context copies it;
+  - each text is read as it is, base64 decoded;
+  - N1 and N2 closed;
+  - each with a test.
+- **Next:** `make verify`, CI, review round 2.
 
 ### When JUNO spots a secret (Increment 8, in plain words)
 - Everything that enters what a task's model sees is checked against your list of secret patterns (keys, tokens, private keys, passwords in links).
