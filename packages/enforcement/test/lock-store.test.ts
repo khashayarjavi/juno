@@ -108,6 +108,31 @@ describe("D-289, D-442: one lock table for every mode on the host", () => {
     }
   });
 
+  // proves D-445 (review round 2 F2): a process is named by its whole identity, never by its service and PID alone. A
+  // live gateway in one PID namespace keeps its lock though a gateway with the same PID in another namespace wrote the
+  // table and is gone; and a new process that reuses a dead one's PID neither adopts its locks nor keeps them alive
+  it("never confuses two processes that share a service name and a PID", () => {
+    running.set(345, 7000);
+    const live = new LockStore(join(dir, "locks"), "gateway", { probe: probe(345, "boot-1", "ns-x") });
+    live.change((state) => ({ state: acquire(state, live.holder("gw-1"), [path("/work/a")]).state, value: null }));
+    const twin = new LockStore(join(dir, "locks"), "gateway", { probe: probe(345, "boot-1", "ns-y") });
+    expect(twin.holder("gw-1")).not.toBe(live.holder("gw-1"));
+    twin.change((state) => ({ state: acquire(state, twin.holder("gw-2"), [path("/work/b")]).state, value: null }));
+    // The twin is gone; a hook in the twin's namespace judges: the twin dead, the live gateway (another namespace) not.
+    running.delete(345);
+    const hook = new LockStore(join(dir, "locks"), "hook", { probe: probe(202, "boot-1", "ns-y") });
+    expect(hook.change((state) => { const next = acquire(state, hook.holder("s"), [path("/work/a")]); return { state: next.state, value: next.result }; })).toEqual({ ok: false, blockers: [live.holder("gw-1")], deadlock: false });
+    expect(hook.read().held.map((lock) => lock.holder)).not.toContain(twin.holder("gw-2"));
+    // PID 101 dies and is reused by a new process (another start time): the new one is another holder, and the old
+    // one's lock is dropped.
+    const old = new LockStore(join(dir, "locks"), "runner", { probe: probe(101) });
+    old.change((state) => ({ state: acquire(state, old.holder("task-1"), [path("/work/c")]).state, value: null }));
+    running.set(101, 9999);
+    const reused = new LockStore(join(dir, "locks"), "runner", { probe: probe(101) });
+    expect(reused.holder("task-1")).not.toBe(old.holder("task-1"));
+    expect(reused.read().held.map((lock) => lock.holder)).not.toContain(old.holder("task-1"));
+  });
+
   // proves D-442: the folder must be the service's own and reachable by no one else; a table it cannot read grants nothing
   it("refuses a folder others can reach, and an unreadable table", () => {
     chmodSync(join(dir, "locks"), 0o750);

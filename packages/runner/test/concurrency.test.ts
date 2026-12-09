@@ -71,4 +71,25 @@ describe("D-305: concurrent tasks in JUNO's own loop, at most 4 at once by defau
       expect(text).not.toContain(own === "task-1" ? "list the project" : "read the notes");
     }
   });
+
+  // proves D-305 ("One task never starts, steers or reads another"): a task's model is offered only the registered
+  // capabilities, none of JUNO's own (D-299), so it has no tool that starts or steers a task; a call naming one anyway
+  // is rejected (`unknown_capability`), and the other task's record gains nothing
+  it("offers no model a way to start or steer another task", async () => {
+    const reach = { id: "reach-1", capability: "juno.task.steer", arguments: { target_task: "task-2", intent: "abort" } };
+    const { runner, provider } = h.runner([turn([reach]), turn([]), turn([])]);
+    expect(admit(runner, "task-1").admitted).toBe(true);
+    expect(admit(runner, "task-2").admitted).toBe(true);
+    await runner.run("task-1");
+    const registered = h.registry.capabilities().map((capability) => capability.id).sort();
+    for (const sent of provider.requests) {
+      const offered = sent.tools.map((tool) => tool.capability).sort();
+      expect(offered).toEqual(registered);
+      expect(offered.some((id) => id.startsWith("juno"))).toBe(false);
+    }
+    const calls = h.entries("task-1").filter((entry) => entry.kind === "capability_call").map(h.payload);
+    expect(calls).toEqual([expect.objectContaining({ verdict: expect.objectContaining({ outcome: "reject" }) })]);
+    expect(h.entries("task-2").map((entry) => entry.kind)).toEqual(["note"]);
+    expect(runner.task("task-2")?.state).toBe("admitted");
+  });
 });

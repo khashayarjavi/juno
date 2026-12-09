@@ -128,6 +128,8 @@ export class McpGateway {
   #floor: Sensitivity = "public";
   readonly #layer: SessionLayer;
   readonly #locks: LockTable;
+  /** §3.3 (D-445): calls with no answer from the upstream, whose effect may still run: their locks, kept until the session ends. */
+  readonly #kept: { readonly call_seq: number; readonly resources: readonly unknown[]; readonly holder: string }[] = [];
 
   constructor(options: GatewayOptions) {
     // D-194: only through the shared session layer, whose start-up check judged JUNO's state against this workspace
@@ -324,6 +326,8 @@ export class McpGateway {
   close(): void {
     this.#upstream?.close();
     this.#upstream = null;
+    // The upstream is stopped, so no call of it still runs: kept locks are released.
+    this.#releaseKept();
   }
 
   async #initialize(params: unknown, reply: (result: unknown) => Reply, error: (code: number, text: string) => Reply): Promise<Reply> {
@@ -417,17 +421,23 @@ export class McpGateway {
     // §3.3, D-289 (D-445): the call's resources are locked while it is forwarded and answered; one another task holds
     // denies it at once, with its reason, journalled. It is not held, and it is never forwarded.
     const { resources } = verdict.authorization;
-    const holder = this.#locks.holder(task.id);
+    // Each call under a holder of its own, so releasing one never drops a lock another call keeps (D-445).
+    const holder = this.#locks.holder(`${task.id}#${String(verdict.call_seq)}`);
     const locked = lockForCall(this.#locks, holder, resources);
     if (!locked.ok) {
       this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: toolName, resources, held_by: locked.blockers });
       return denied(lockDeniedText(locked.blockers));
     }
+    // §3.3 (D-445, review round 2 F1): the locks are released when the upstream's answer is seen, so its effect has ended;
+    // a call with no answer (a timeout, an upstream that exited) may still be running, and keeps them until the session
+    // ends.
+    let ended = false;
     try {
       if (resources.length > 0) this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
       // Proceed: forwarded exactly as judged, the boundary's own copy of the call and nothing the client sent (D-053, D-195).
       // The response is untrusted content at the class of what the call read (§1.2).
       const answered = await this.#upstream.request("tools/call", { name: toolName, arguments: structuredClone(verdict.authorization.call) });
+      ended = true;
       const result = CallResult.safeParse(answered);
       const multiRound = typeof answered === "object" && answered !== null && ["input_required", "inputRequired", "inputRequests"].some((key) => Object.hasOwn(answered, key));
       this.#floor = maxSensitivity(this.#floor, reads);
@@ -440,16 +450,28 @@ export class McpGateway {
       this.#append(task.id, "capability_result", recorded, UPSTREAM_ACTOR, { call_seq: verdict.call_seq, tool: toolName, outcome: result.data.isError === true ? "failed" : "succeeded", response: result.data });
       return reply(result.data);
     } finally {
-      if (resources.length > 0) this.#unlock(task.id, verdict.call_seq, resources, holder);
+      if (resources.length > 0) {
+        if (ended) this.#unlock(task.id, { call_seq: verdict.call_seq, resources, holder });
+        else this.#kept.push({ call_seq: verdict.call_seq, resources, holder });
+      }
     }
   }
 
-  /** §3.3 (D-445): releases a forwarded call's locks once it is answered, journalling the release; a broken record takes no note. */
-  #unlock(taskId: string, callSeq: number, resources: readonly unknown[], holder: string): void {
+  /** §3.3 (D-445): releases a call's locks, journalling the release; a broken record takes no note. */
+  #unlock(taskId: string, call: { readonly call_seq: number; readonly resources: readonly unknown[]; readonly holder: string }, kept = false): void {
     try {
-      this.#noteUnlessBroken(taskId, { type: "locks_released", call_seq: callSeq, resources });
+      this.#noteUnlessBroken(taskId, { type: "locks_released", call_seq: call.call_seq, resources: call.resources, ...(kept ? { kept_until: "upstream_stopped" } : {}) });
     } finally {
-      unlockCall(this.#locks, holder);
+      unlockCall(this.#locks, call.holder);
+    }
+  }
+
+  /** §3.3, §6.4 (D-445): the session has ended (a stop for good, its TTL, the gateway closing): every kept lock is released. */
+  #releaseKept(): void {
+    const task = this.#task;
+    for (const call of this.#kept.splice(0)) {
+      if (task === null) unlockCall(this.#locks, call.holder);
+      else this.#unlock(task.id, call, true);
     }
   }
 

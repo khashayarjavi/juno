@@ -37,7 +37,11 @@
   - **F1:** a hook or gateway call's lock was released before its effect was known to have ended: a result recorded missing, a background Bash command, an upstream timeout.
   - **F2:** the shared table named a process by service and PID only. A same-named service with the same PID in another namespace could drop a live process's locks. This is a new mechanism in round 1's class.
   - Neither is an early-STOP class (D-414); neither is worse than main.
-- **Next:** fix round 2, `make verify`, CI, review round 3.
+- **Round 2 fixed** (D-445):
+  - each Claude Code or gateway call holds its locks under its own holder, released only when the end of its effect is seen (a background command, or a call never answered, keeps them until the service stops);
+  - each process is named by its whole identity in the shared table;
+  - notes: the hook's default folder is tested; "no task starts or steers another" is tested; the refusal text is clearer.
+- **Next:** `make verify`, CI, review round 3.
 
 ### When work waits for other work (Increment 6, plan done-when)
 - **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.
@@ -49,7 +53,8 @@
   - Both parks are ordinary decisions in your queue, and you can override them.
 - **Claude Code and the MCP gateway never wait,** because their own time limits would expire. A call that would change something one of JUNO's tasks is changing is denied at once, with the reason ("another task holds a lock…"). Claude Code sees that and can try again later. Nothing is queued for you.
 - **Locks are let go** when a task finishes, parks, is stopped or reaches its time limit, and when a Claude Code or gateway call's result arrives. A resumed task takes its locks back before it does anything else.
-- **Across services:** Claude Code's hook service and the gateway see each other's locks, and those of JUNO's own tasks, only when each is started with the same `--locks <folder>`. It must be a folder of juno-runner's own, mode 0700, outside the work folder. Without it, each service still keeps its own sessions from clashing.
+- **Across services:** Claude Code's hook service and the gateway always see each other's locks and those of JUNO's own tasks. Each keeps its locks in a shared folder: the one `--locks <folder>` names, else a folder named `locks` beside its journal. In the operator guide's layout that is `/var/lib/juno-runner/locks` for both, so there is nothing to set up. The folder must be juno-runner's own, mode 0700, outside the work folder; JUNO makes it and checks it at every start.
+- **A Claude Code or gateway call keeps its locks until its effect is known to have ended:** its result has arrived, even late, or the upstream answered. A command Claude Code runs in the background, or a gateway call the upstream never answered, keeps them until the service stops.
 
 ## Merged: Increment 5 (Telegram, the first phone surface), PR #81
 - **PR:** [khashayarjavi/juno#81](https://github.com/khashayarjavi/juno/pull/81), merged as `425574a130d0802f1888314318a3277f7b9de912`, pinned to head `ed4d74283bf7fc13f281fc44107e79820fe58406`.
