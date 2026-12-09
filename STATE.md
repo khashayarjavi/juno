@@ -32,7 +32,12 @@
   - **F2:** sharing across modes is opt-in, the permissive reading of D-289. **Fix:** a default shared folder the start-up check judges.
   - **Notes N1 to N7:** fixed or recorded.
   - Neither finding is an early-STOP class: each matches main, with no regression (D-414, D-429).
-- **Next:** fix round 1, `make verify`, CI, review round 2.
+- **Round 1 fixed at 68758f5** (D-445): the shared table now uses the journal lock's own code; services always share a lock folder. **make verify on 68758f5:** GREEN (1955 unit, 164 container). **CI on 68758f5:** run 48196429548, all three jobs green.
+- **Review round 2 (on 68758f5): DO NOT MERGE.**
+  - **F1:** a hook or gateway call's lock was released before its effect was known to have ended: a result recorded missing, a background Bash command, an upstream timeout.
+  - **F2:** the shared table named a process by service and PID only. A same-named service with the same PID in another namespace could drop a live process's locks. This is a new mechanism in round 1's class.
+  - Neither is an early-STOP class (D-414); neither is worse than main.
+- **Next:** fix round 2, `make verify`, CI, review round 3.
 
 ### When work waits for other work (Increment 6, plan done-when)
 - **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.
