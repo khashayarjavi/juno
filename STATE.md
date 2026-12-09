@@ -1,8 +1,64 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 6 — Resource locking.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 425574a. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 6). **PR: [khashayarjavi/juno#82](https://github.com/khashayarjavi/juno/pull/82)** (draft, opened from 3719cd1; supersedes nothing: #79 is merged and cannot take new commits).
+**Slice 2, Increment 7 — Estate budgets.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 9c0c194. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 7). Under D-307 (one PR per increment). **PR: [khashayarjavi/juno#83](https://github.com/khashayarjavi/juno/pull/83)** (draft; supersedes nothing).
 
+### Plan of work (Increment 7), saved before building
+1. **The daily estate ledger** (§9): currency and tokens spent across every task, read from the journal's cost fields, per local day; one function computes it (D-413), and a replay derives the same totals.
+2. **Admission check 6** (§5.4, D-290): a task whose budget exceeds the estate's remaining budget is refused at admission.
+3. **Exhaustion** (§9, D-305): when either axis is exhausted, every running autonomous task parks `estate_budget_exceeded`; a gated task is not parked, and its next approval names the condition.
+4. **Recovery** (§9.1): one task at a time in §12's order, each re-evaluated before it resumes, stopping once the configured fraction (default 50%) of the estate is committed; the rest are `estate_deferred`, shown in a status view, never in the queue, and sending no notification.
+5. **The plan's tests**, each naming its section (token runaway on a zero-cost provider exhausts the token axis while currency is untouched included).
+6. **Carried from Increment 6's review round 7 (N1, a note, not a FAIL):** on a gateway service's shutdown, a TTL release can be journalled after the final anchoring. The journal's lock is still held, so the chain does not fork. Fix first: `SessionLayer.close()` marks the layer closing before it awaits anything, and `writable` reads it (one fact, D-413), with a test.
+
+### Progress (Increment 7)
+- **Item 6 done (D-447):** a layer reads as not writable from the moment its closing starts, so no sweep can append after the final anchor. Tested.
+- **Items 1 to 5 built, with tests (D-448; `packages/runner/test/estate.test.ts`, 4 tests):**
+  - the daily estate ledger (currency and tokens, from the journal's cost fields, one function);
+  - check 6 at admission;
+  - exhaustion parks every running autonomous task, while a gated task is not parked and its next approval names the condition;
+  - serial, metered recovery in §12's order, halting at half the budget committed, the rest `estate_deferred` in a status view, never queued or sent.
+  - Full unit suite: 1968 tests pass.
+- **make verify on 111f7ca:** GREEN (1968 unit, 164 container). **CI on 111f7ca:** run 48239459735, all three jobs green.
+- **Review round 1 (on 111f7ca): DO NOT MERGE.**
+  - **F1:** an Override was offered on an estate park while the estate stayed exhausted.
+  - **F2:** recovery started every resumed task at once.
+  - **F3:** the ledger counted an unreadable record as zero spend.
+  - Notes U1 to U3: the queue's presentation of a gated task's park, hook and gateway sessions, "committed".
+  - None is an early-STOP class.
+- **Round 1 fixed** (D-448):
+  - **F1:** one decision for the loop and the screen; no Override is offered while the estate is exhausted.
+  - **F2:** recovery waits for each resumed task's first step before the next.
+  - **F3:** a record the ledger cannot read makes the estate read as exhausted.
+  - **U1 to U3:** recorded; "committed" now counts every task not ended.
+  - Each is tested.
+- **make verify on 9bcc52a:** GREEN (1969 unit, 164 container).
+- **Review round 2 (on 9bcc52a): DO NOT MERGE.**
+  - **F4:** two recovery calls at once could resume two tasks together, and a refused resume was reported as resumed.
+  - **Fixed** (D-448): recovery is single-flight, a second call gets the running one's result, and only resumes that began are reported. Tested.
+  - The reviewer's notes N1 to N6 are already recorded or cosmetic.
+- **make verify on 239a233:** GREEN (1969 unit, 164 container).
+- **Review round 3 (on 239a233): DO NOT MERGE.**
+  - **F5:** recovery resumed from a list read once. A listed task that the operator resumed and that then parked `rejection_limit` (a park only the operator decides) was resumed again automatically, its rejection count reset. Reproduced.
+  - **F6:** a task failed instead of resumed (its TTL) was reported as resumed.
+- **Both fixed, with tests that fail on the old code** (D-448): recovery re-reads the list before each resumption, and resumes only through a path whose precondition is that the same estate park still stands; "resumed" is decided by the journal.
+
+### The round 3 STOP is closed (D-449, operator ruling): review rounds 4 to 10 authorised
+- **The STOP, kept for the record:** round 3's F5 reproduced an automatic estate restart lifting a `rejection_limit` park, a pause only the operator lifts. It was fixed at 4309058, where `make verify` was GREEN and CI run 48244637170 was green.
+- **D-449 item 1 (one shared fact):** whether an automatic restart may lift a park is now one function (`automaticallyLiftable`: the estate's pause only), asked by recovery's list, its check before each resumption, and the queue. None keeps a copy.
+- **D-449 item 2:** an exhaustive property test (`estate-restart.property.test.ts`, 33 tests) covers every pair of the 16 pause reasons, in the same run and after a restart. Recovery lifts a pause only when it is the estate's; a `rejection_limit` pause is never lifted.
+- **D-449 item 3:** a task that ended instead of restarting (its TTL) is reported `refused`, never `resumed` (`estate.test.ts`, "reports a task failed instead of resumed as refused").
+- **Next:** `make verify` and CI on the new head, then review round 4 (fresh context).
+
+## Merged: Increment 6 (resource locking), PR #82
+- **PR:** [khashayarjavi/juno#82](https://github.com/khashayarjavi/juno/pull/82), merged as `9c0c194a8bd5f168bab64251f9e92f9a0e9500f8`, pinned to head `79ca4936c04017dcfac08ad252a9ad1117f00731`.
+- **Reviewer verdict:** MERGE on 79ca493 (review round 7). No objection open. Round 7's one note (N1) is carried into Increment 7, item 6.
+- **CI on the head 79ca493:** workflow run 48235478250, all three jobs green (verify 148069369799, verify-rootless 148069369476, verify-rootless-operator 148069369766).
+- **CI on main for 9c0c194:** workflow run 48236783864, all three jobs green (verify 148073730422, verify-rootless 148073730004, verify-rootless-operator 148073730391).
+- **make verify on a10d66f** (the head's code; 79ca493 changed only STATE.md): GREEN (1963 unit, 164 container).
+- **Rounds:** 1 to 6 DO NOT MERGE, each fixed (D-445, D-446); round 7 MERGE.
+
+## Increment 6's record (merged above)
 ### Plan of work (Increment 6), saved before building
 1. **The lock table** (enforcement, no I/O): canonical resources per call (§3.3: resolved absolute paths, repository ids, `host:port`, record ids; one that cannot be canonicalized contends with its whole capability class); locks for `write` and `irreversible` calls only; contention by containment for paths, equality otherwise; the wait-for graph, a cycle found when a wait would close one (`resource_deadlock`); released on completion, park, abort or TTL. One function decides contention (D-413).
 2. **`blocked`** (a sub-state of `running`, not a park): no queue item, no notification; retried on release with bounded exponential backoff and jitter; blocked time that would pass the task's TTL parks `resource_starved` (D-292).

@@ -170,6 +170,8 @@ export type AdmissionEnvironment = {
   readonly providers: readonly ProviderProfile[];
   readonly sources: readonly SourceRegistration[];
   readonly now: Date;
+  /** §5.4 check 6 (D-290, D-448): what the estate has left today, when an estate budget is configured. */
+  readonly estateRemaining?: { readonly currency: number; readonly tokens: number };
 };
 
 /** §7.8: what a task can receive, from its context mode and the provider's profile. */
@@ -311,6 +313,14 @@ export function admit(input: unknown, env: AdmissionEnvironment): AdmissionResul
 
   // Check 1.
   if (request.objective.trim() === "") fail("1", "the objective is missing");
+
+  // Check 6, "within remaining estate budget" (§5.4, D-290, D-448, restrictive): the task's whole budget must fit in what
+  // the estate has left today, on each of its two axes, so no admitted task can spend past the estate.
+  const estate = env.estateRemaining;
+  if (estate !== undefined) {
+    if (request.budget.currency > estate.currency) fail("6", `the task's currency budget ${String(request.budget.currency)} exceeds what the estate has left today, ${String(estate.currency)} (§5.4 check 6, §9)`);
+    if (request.budget.tokens > estate.tokens) fail("6", `the task's token budget ${String(request.budget.tokens)} exceeds what the estate has left today, ${String(estate.tokens)} (§5.4 check 6, §9)`);
+  }
 
   // Checks 2 and 3: the criterion's integrity is its author's; only an operator criterion with a method licenses `verified`.
   const criterion = request.criterion?.statement ?? null;

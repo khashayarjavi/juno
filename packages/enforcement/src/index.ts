@@ -23,3 +23,4 @@ export * from "./plan.js";
 export * from "./phone.js";
 export * from "./locks.js";
 export * from "./lock-store.js";
+export * from "./estate.js";

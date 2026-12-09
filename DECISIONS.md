@@ -6150,3 +6150,61 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `override.test.ts`'s "applies an Override while another task runs" waited a fixed 20 ms the same way.
   - Both now wait until task-2 has asked for its turn, never a fixed time. The assertions and limits are unchanged.
 - Reason: the standing rules (no raised limit, no weakened test); CI must be green on the head before a merge.
+
+## D-447 — Increment 7, carried from Increment 6's review round 7 (N1): a closing layer is not writable (autopilot ruling)
+- Date: 2026-12-09
+- Status: autopilot ruling (D-221, D-413, D-445)
+- **What it fixes:** a gateway service's shutdown awaits its last anchoring off the host (`SessionLayer.close()`), and its lock sweep (D-445) kept running meanwhile. A session's TTL passing in those seconds could append a release after the record's head was anchored. The journal's lock was still held, so the chain could not fork.
+- **The ruling:** `SessionLayer.close()` marks the layer closing before it awaits anything, and `writable`, the one fact a service's timer reads (D-413), is false from then on. The layer's own closing writes (its anchoring) are not a timer's, and go on. `#write`'s refusal stays tied to the lock's release (D-445).
+- **Tested** (`packages/mediated/test/locks-across-modes.test.ts`): a layer reads as not writable from the moment its closing starts, before the last anchoring completes.
+- Reason: D-221, D-413, D-445; Increment 6's review round 7, note N1.
+
+## D-448 — Increment 7: estate budgets, as built (autopilot rulings, restrictive)
+- Date: 2026-12-09
+- Status: autopilot rulings (§9, §9.1, §5.4 check 6, §6.2, §12; D-290, D-305, D-413)
+- **The estate:** every record the runner's journal admitted. Its budget is daily, on two axes, currency and tokens (§9), configured on the runner (`estate`: the two ceilings, the recovery fraction, default 0.5, and the local day's offset, default the host's). Without it, no estate ceiling applies. The runner has no production command yet; one that builds a runner must configure it.
+- **The ledger: one function (`estateSpent`, D-413).** It sums each entry's cost fields (tokens in, out and cached; currency) over the local day holding now, by each entry's journal time. A restarted runner and a replay find the same totals. The estate is exhausted on an axis once spent reaches the ceiling.
+  - **A record the ledger cannot read (review round 1, F3, fail-closed):** what it spent cannot be known, so the estate reads as exhausted on both axes, with nothing remaining. Admission refuses, autonomous tasks park (the park names the record, `unreadable`), and recovery defers, until the record is put right.
+- **§5.4 check 6, "within remaining estate budget" (restrictive):** a task's whole budget must fit in what the estate has left today, on each axis. Otherwise admission refuses it (check `6`).
+- **Exhaustion (§9):** an autonomous task parks `estate_budget_exceeded` (overridable, §6.2) before its next model turn, and before each call, so the turn that spent the estate's last tokens makes no call after it. The park names the axes, what was spent and the ceiling. With D-305's concurrent tasks, every running autonomous task parks at its next such point.
+  - **One decision for the loop and the screen (review round 1, F1, D-413):** whether the estate stops a task before its next step is decided by one function (`#estateStops`). The park screen reads it too: while the estate stays exhausted, an estate park's screen offers no Override, saying why (resuming would park it again; it resumes on its own in recovery), and an Override is refused. This is the class D-344, D-354 and D-359 closed, met by a new check and closed the same way.
+  - A gated task is not parked. "Its next approval" (§9) is read as the next presentation of its own park (the approval surface, `presentPark`): while the estate is exhausted, it names the condition (`estate`: the axes, spent, the budget). An autonomous task's presentation carries no such line, since it was parked for it.
+- **Not enqueued (§12 "Not enqueued: … estate-deferred resumptions", §9.1 step 5):** an estate park needs no operator action, since its task resumes on its own. The decision queue sees it and skips it, journalled (`queue_skipped`), and it is shown in the estate's status view (`estateStatus`). It stays in the console's park view (D-298) like every park.
+- **Recovery (§9.1), `recoverEstate`:**
+  - The tasks the estate parked resume one at a time, in §12's order, by the queue's own comparator (`queueOrder`, D-413). An estate park names no call, so it is ordered as irreversible, as the queue orders one.
+  - **One at a time, truly (review round 1, F2, restrictive):** each resumed task must take its first step before the next is resumed. Its first step is its first model turn journalled, or a park or change of state. So no two start together, and no provider burst or synchronised lock re-acquisition happens (§9.1).
+  - Before each resumption the estate is read again from the journal. Recovery halts while it is exhausted, or once the recovery fraction of the day's budget is committed on either axis.
+  - **Only a task still parked by the estate (review round 3, F5):** before each resumption the list of estate-parked tasks is read again. Recovery resumes only through an internal path whose precondition is that the task's last park is still that estate park (its reason and seq), checked before anything is written. A task the operator resumed, or one parked again for another reason meanwhile (`rejection_limit`, `awaiting_grant`, any park the operator decides), is never resumed by recovery. Recovery never calls the public resume.
+  - **One fact, asked everywhere (D-449 item 1, D-413):** whether an automatic restart may lift a park is one function, `automaticallyLiftable`: only the estate's own pause. Recovery's list, its check just before each resumption, and the queue's choice not to enqueue an estate park all ask it, and none keeps a copy. The pauses themselves are each decided by one function: the rejection limit by the shared layer's count (D-194), and the estate's pause by `#estateStops`. Tested exhaustively (`packages/runner/test/estate-restart.property.test.ts`): for every pair of pause reasons (an earlier pause lifted by the operator, then the current one), in the same run and after a restart, recovery resumes the task exactly when its current pause is the estate's.
+  - **"Began" is the journal's fact (review round 3, F6):** a task is reported resumed only if a `resume` entry was written for it during that resumption. One refused, or failed instead (its TTL, a stop for good), is reported `refused`, and recovery stops there for the next to read everything again.
+  - **The operator's own Override or resume of an estate park (review round 3, N1):** while the estate is not exhausted, the screen offers an Override (§6.2 makes the park overridable), and the operator may resume the task by hand. That is a deliberate operator action and runs beside recovery, outside its metering. Recovery then never resumes that task again (F5).
+  - **Single-flight (review round 2, F4):** one recovery runs at a time. A call made while one runs gets that recovery's result and starts nothing, so no two recoveries can resume tasks together. Only a resume that began is reported as resumed. A resume refused (the task was no longer parked, say) is reported as `refused`, and recovery stops there, so the next reads the estate and the tasks again.
+  - **"Committed" (review round 1, U3, restrictive):** what the estate has spent today, plus what every own-loop task not ended may still spend (its budget less its spend). That counts tasks running, admitted and not started, or parked for any other reason, and the tasks this recovery resumed. The estate-parked tasks still waiting are excepted, since recovery decides them. Because the fraction is checked before each resumption, one large task can take committed past it, as §9.1's text allows.
+  - The tasks left stay parked as `estate_deferred`, journalled in the runner's own record when that set changes, shown in the status view, never in the queue, and sending nothing. Each resumption is an ordinary resume (§6.3: grants, routing and floor re-evaluated; locks re-taken).
+  - Recovery needs no operator action (§9.1 step 4). The runner exposes it as a call; what calls it (a tick at the day's start) belongs to the service that hosts the runner.
+- **Recorded (review round 1, U1, U2):**
+  - **U1:** a gated task's "next approval" is the presentation of its own park, the approval surface the console shows. The queue's digest and the phone carry the park's reason but not the estate's line. The operator opening the park sees it.
+  - **U2:** hook and gateway sessions are Tasks (§4.3), but JUNO does not meter their tokens or currency (they are `unmetered`, accepted at their admission). So the estate neither counts nor parks them. The estate is the own loop's.
+  - Recovery's production caller (a tick at the day's start, §9.1 step 4) belongs to the service that will host the runner. None exists yet; Increment 9 must wire it with the estate's configuration.
+- **Tested** (`packages/runner/test/estate.test.ts`):
+  - token runaway on a zero-cost provider exhausts the token axis with currency untouched; the screen offers no Override while the estate is exhausted, and an Override is refused;
+  - a record that cannot be read makes the estate read as exhausted;
+  - exhaustion parks several running autonomous tasks, while a gated task is not parked and its next approval names the condition;
+  - recovery resumes one at a time in order (the next task's resume does not exist until the previous task's first turn is answered), and halts at half the budget committed, the rest `estate_deferred` in the status view, never queued or sent;
+  - check 6 refuses a task whose budget exceeds the estate's remainder.
+- **Residual:** the ledger reads every admitted record's journal at each check, so its cost grows with the journal. This affects performance only; a ledger kept up to date from the layer's observed entries can replace it without changing what it computes.
+- Reason: §9, §9.1, §5.4, §6.2, §12; D-290, D-305, D-413.
+
+## D-449 — Increment 7 resumes at review round 4; the round 3 STOP is closed (operator ruling)
+- Date: 2026-12-09
+- Status: operator ruling
+- **Ruling (verbatim):** "Increment 7 (PR #83) resumes at review round 4 on head 4309058, under D-414 (rounds 4 to 10 authorised). The round 3 STOP is closed by the restart re-check and its tests.
+  1. Round 4 must confirm that the restart re-check is the one shared fact (D-413): the rejection-limit pause and the budget pause are each decided by one function, and the restart path asks it and keeps no copy of its own.
+  2. Add or confirm a property test over every pair of pause reasons, across a restart and in the same run: an automatic restart may lift a budget pause only, and never a rejection-limit pause, a pause only the operator lifts. Do not weaken any existing test or raise a time limit.
+  3. Confirm the second fault is closed: a task that ended instead of restarting is never reported as restarted, and a test shows it.
+  4. Run make verify on the head. It must be GREEN. Record the run and its result in STATE.md.
+  5. Read CI on the head yourself: all three jobs (verify, verify-rootless, verify-rootless-operator) green. Re-run any cancelled or unstarted job. Never merge on an unread result.
+  6. Round 4 is reviewed by a fresh-context reviewer (CLAUDE.md §7). On MERGE, pass the SHA-pinned merge gate, record the merge in STATE.md, and continue to Increment 8 (C2 secret detection) under D-307.
+  7. On DO NOT MERGE, record the finding and the round in STATE.md. Early STOP applies only to something a non-privileged party can cause, as D-414 says. Otherwise fix and continue.
+  No step may require the operator's PC. End with the §7 report."
+- Reason: the operator's instruction of 2026-12-09.

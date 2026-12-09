@@ -394,6 +394,17 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     await layer.close();
   });
 
+  // proves D-445 (Increment 6 review round 7, N1): from the moment a service starts closing its journal, before the last
+  // anchoring is awaited, the layer reads as not writable, so no sweep tick can append after the final anchor
+  it("reads a closing layer as not writable before its last anchoring completes", async () => {
+    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-7"), workspaces: [work], state: [lockState()], lockJournal: true });
+    expect(layer.writable).toBe(true);
+    const closing = layer.close();
+    expect(layer.writable).toBe(false);
+    await closing;
+    expect(layer.writable).toBe(false);
+  });
+
   // proves D-445 (review round 6, B): a lock kept after a "background" result is named truthfully (only the session's
   // end releases it) on every path: a result that arrives late, after being recorded missing, and after a restart that
   // takes the lock again from the journal
