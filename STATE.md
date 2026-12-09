@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 8 — C2: secret detection at context assembly.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 2c4af43. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 8). Under D-307 (one PR per increment).
+**Slice 2, Increment 8 — C2: secret detection at context assembly.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 2c4af43. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 8). **PR: [khashayarjavi/juno#84](https://github.com/khashayarjavi/juno/pull/84)** (draft; supersedes nothing). Under D-307 (one PR per increment).
 
 ### Plan of work (Increment 8), saved before building
 1. **The pattern list** (D-291): a fixed, operator-authored list of secret patterns, kept as data beside the registry. Each pattern has its own test that it matches a planted value, and a test fails if any pattern has none. Planted values are built at run time, never written whole in the repository.
@@ -25,7 +25,9 @@
   - **the property test:** the detector never lowers a sensitivity or changes an integrity;
   - **a deliberate miss:** keeps its source's class;
   - **N1:** an unreadable count is "did not begin".
-- **Next:** the PR, `make verify`, CI, review rounds.
+- **make verify on f2a6338:** GREEN (2024 unit, 164 container). **CI on f2a6338:** run 48255379477, all three jobs green.
+- **Review round 1** (on f2a6338): its reviewer stopped on the usage limit and was resumed.
+- **Next:** round 1's verdict.
 
 ### When JUNO spots a secret (Increment 8, in plain words)
 - Everything that enters what a task's model sees is checked against your list of secret patterns (keys, tokens, private keys, passwords in links).
