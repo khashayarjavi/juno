@@ -1,8 +1,37 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 7 — Estate budgets.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 9c0c194. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 7). Under D-307 (one PR per increment). **PR: [khashayarjavi/juno#83](https://github.com/khashayarjavi/juno/pull/83)** (draft; supersedes nothing).
+**Slice 2, Increment 8 — C2: secret detection at context assembly.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 2c4af43. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). Not started (`docs/plans/slice-2-build-plan.md`, Increment 8). Under D-307 (one PR per increment).
 
+### Plan of work (Increment 8), saved before building
+1. **The pattern list** (D-291): a fixed, operator-authored list of secret patterns, kept as data beside the registry. Each pattern has its own test that it matches a planted value, and a test fails if any pattern has none. Planted values are built at run time, never written whole in the repository.
+2. **The detector at context assembly** (§1.4 C2): every entry entering a task's context in JUNO's own loop passes the detector.
+   - A hit raises that entry's sensitivity to `secret` and records a `classification_contradiction` (naming the patterns, never the value).
+   - It never lowers a sensitivity, never confers integrity, and never removes content.
+   - The raise propagates as any read does (§1.2), and §10.3's routing then applies.
+3. **The plan's tests**, each naming its section:
+   - a planted key raises its entry and records the contradiction;
+   - a property test that the detector can only raise sensitivity and never raise integrity;
+   - the raise on a task whose provider holds the conversation parks `routing_unavailable` mid-run;
+   - every pattern has a test;
+   - one deliberate miss stays labelled by its source (§16's residual).
+4. **Carried from Increment 7's review round 4 (N1, a note):** recovery's "began" must not read an unreadable record as a resume. Either an unreadable count is "did not begin", or the resume path answers the seq of the entry it wrote.
+
+### Progress (Increment 8)
+- Not started.
+
+## Merged: Increment 7 (estate budgets), PR #83
+- **PR:** [khashayarjavi/juno#83](https://github.com/khashayarjavi/juno/pull/83), merged as `2c4af4396b7a7695805ef9743cd2c21aadf1ef17`, pinned to head `cf00b798781e6b3a94bd7524fadf71b824d96a22`.
+- **Reviewer verdict:** MERGE on cf00b79 (review round 4, under D-449). No objection open. Round 4's note N1 is carried into Increment 8, item 4.
+- **CI on the head cf00b79:** workflow run 48251857418, all three jobs green (verify 148123927486, verify-rootless 148123927483, verify-rootless-operator 148123927011).
+- **CI on main for 2c4af43:** workflow run 48253027121, all three jobs green (verify 148127844406, verify-rootless 148127844355, verify-rootless-operator 148127844472).
+- **make verify on cf00b79:** GREEN (2004 unit, 164 container).
+- **Rounds:**
+  - 1 and 2: DO NOT MERGE, each fixed (D-448).
+  - 3: DO NOT MERGE. F5 was an early-STOP class: the work stopped, the fix was made, and the operator closed the STOP (D-449).
+  - 4: MERGE.
+
+## Increment 7's record (merged above)
 ### Plan of work (Increment 7), saved before building
 1. **The daily estate ledger** (§9): currency and tokens spent across every task, read from the journal's cost fields, per local day; one function computes it (D-413), and a replay derives the same totals.
 2. **Admission check 6** (§5.4, D-290): a task whose budget exceeds the estate's remaining budget is refused at admission.
