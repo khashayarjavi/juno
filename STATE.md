@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 7 — Estate budgets.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 9c0c194. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). Not started (`docs/plans/slice-2-build-plan.md`, Increment 7). Under D-307 (one PR per increment).
+**Slice 2, Increment 7 — Estate budgets.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 9c0c194. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 7). Under D-307 (one PR per increment). **PR: [khashayarjavi/juno#83](https://github.com/khashayarjavi/juno/pull/83)** (draft; supersedes nothing).
 
 ### Plan of work (Increment 7), saved before building
 1. **The daily estate ledger** (§9): currency and tokens spent across every task, read from the journal's cost fields, per local day; one function computes it (D-413), and a replay derives the same totals.
@@ -19,7 +19,14 @@
   - exhaustion parks every running autonomous task, while a gated task is not parked and its next approval names the condition;
   - serial, metered recovery in §12's order, halting at half the budget committed, the rest `estate_deferred` in a status view, never queued or sent.
   - Full unit suite: 1968 tests pass.
-- **Next:** the PR, `make verify`, CI, review rounds.
+- **make verify on 111f7ca:** GREEN (1968 unit, 164 container). **CI on 111f7ca:** run 48239459735, all three jobs green.
+- **Review round 1 (on 111f7ca): DO NOT MERGE.**
+  - **F1:** an Override was offered on an estate park while the estate stayed exhausted.
+  - **F2:** recovery started every resumed task at once.
+  - **F3:** the ledger counted an unreadable record as zero spend.
+  - Notes U1 to U3: the queue's presentation of a gated task's park, hook and gateway sessions, "committed".
+  - None is an early-STOP class.
+- **Next:** fix round 1.
 
 ### When the estate runs out (Increment 7, in plain words)
 - **What it is:** you set a daily budget for all of JUNO's own tasks together, in money and in tokens. Both count, so a cheap provider cannot run away on tokens.
