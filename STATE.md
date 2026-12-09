@@ -63,7 +63,9 @@
   - **B:** round 5's wording fix missed a late result and a restart.
   - **Fixed** (D-445), each class closed by one fact or one function: the sweep stops itself only when the layer can no longer write; one function finds a held call; a restart marks a re-taken lock whose result is recorded. Round 4's TTL-after-disconnect assertion is restored as its own test.
   - Not a STOP: your instruction for this increment limits early STOPs to the four unsafe classes, and says a repeated mechanism is fixed by closing its class structurally, with a test.
-- **Next:** `make verify`, CI, review round 7.
+- **make verify on a10d66f:** GREEN (1963 unit, 164 container). **CI on a10d66f:** run 48211948177, all three jobs green.
+- **Review round 7** (on a10d66f): started; its reviewer stopped on the usage limit and was resumed.
+- **Next:** round 7's verdict; fix and re-review, or the merge gate.
 
 ### When work waits for other work (Increment 6, plan done-when)
 - **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.
