@@ -1,8 +1,28 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 6 — Resource locking.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 425574a. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 6). **PR: [khashayarjavi/juno#82](https://github.com/khashayarjavi/juno/pull/82)** (draft, opened from 3719cd1; supersedes nothing: #79 is merged and cannot take new commits).
+**Slice 2, Increment 7 — Estate budgets.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 9c0c194. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). Not started (`docs/plans/slice-2-build-plan.md`, Increment 7). Under D-307 (one PR per increment).
 
+### Plan of work (Increment 7), saved before building
+1. **The daily estate ledger** (§9): currency and tokens spent across every task, read from the journal's cost fields, per local day; one function computes it (D-413), and a replay derives the same totals.
+2. **Admission check 6** (§5.4, D-290): a task whose budget exceeds the estate's remaining budget is refused at admission.
+3. **Exhaustion** (§9, D-305): when either axis is exhausted, every running autonomous task parks `estate_budget_exceeded`; a gated task is not parked, and its next approval names the condition.
+4. **Recovery** (§9.1): one task at a time in §12's order, each re-evaluated before it resumes, stopping once the configured fraction (default 50%) of the estate is committed; the rest are `estate_deferred`, shown in a status view, never in the queue, and sending no notification.
+5. **The plan's tests**, each naming its section (token runaway on a zero-cost provider exhausts the token axis while currency is untouched included).
+6. **Carried from Increment 6's review round 7 (N1, a note, not a FAIL):** on a gateway service's shutdown, a TTL release can be journalled after the final anchoring. The journal's lock is still held, so the chain does not fork. Fix first: `SessionLayer.close()` marks the layer closing before it awaits anything, and `writable` reads it (one fact, D-413), with a test.
+
+### Progress (Increment 7)
+- Not started.
+
+## Merged: Increment 6 (resource locking), PR #82
+- **PR:** [khashayarjavi/juno#82](https://github.com/khashayarjavi/juno/pull/82), merged as `9c0c194a8bd5f168bab64251f9e92f9a0e9500f8`, pinned to head `79ca4936c04017dcfac08ad252a9ad1117f00731`.
+- **Reviewer verdict:** MERGE on 79ca493 (review round 7). No objection open. Round 7's one note (N1) is carried into Increment 7, item 6.
+- **CI on the head 79ca493:** workflow run 48235478250, all three jobs green (verify 148069369799, verify-rootless 148069369476, verify-rootless-operator 148069369766).
+- **CI on main for 9c0c194:** workflow run 48236783864, all three jobs green (verify 148073730422, verify-rootless 148073730004, verify-rootless-operator 148073730391).
+- **make verify on a10d66f** (the head's code; 79ca493 changed only STATE.md): GREEN (1963 unit, 164 container).
+- **Rounds:** 1 to 6 DO NOT MERGE, each fixed (D-445, D-446); round 7 MERGE.
+
+## Increment 6's record (merged above)
 ### Plan of work (Increment 6), saved before building
 1. **The lock table** (enforcement, no I/O): canonical resources per call (§3.3: resolved absolute paths, repository ids, `host:port`, record ids; one that cannot be canonicalized contends with its whole capability class); locks for `write` and `irreversible` calls only; contention by containment for paths, equality otherwise; the wait-for graph, a cycle found when a wait would close one (`resource_deadlock`); released on completion, park, abort or TTL. One function decides contention (D-413).
 2. **`blocked`** (a sub-state of `running`, not a park): no queue item, no notification; retried on release with bounded exponential backoff and jitter; blocked time that would pass the task's TTL parks `resource_starved` (D-292).
