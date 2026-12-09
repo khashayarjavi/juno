@@ -30,6 +30,16 @@ export type EstateLedger = { readonly spent: EstateSpend; readonly unreadable: r
 
 export const NO_ESTATE_SPEND: EstateSpend = Object.freeze({ currency: 0, tokens: 0 });
 
+/**
+ * §9.1, §6.2 (D-413, D-449): THE one fact whether an automatic restart may lift a park: only the estate's own pause
+ * (`estate_budget_exceeded`), which resumes on its own in §9.1's recovery. Every other park (`rejection_limit`,
+ * `awaiting_grant`, every reason §6.2 lists) is lifted only by the operator. Recovery's list, its check just before each
+ * resumption, and the queue's choice not to enqueue an estate park all ask this, and keep no copy of their own.
+ */
+export function automaticallyLiftable(reason: unknown): boolean {
+  return reason === "estate_budget_exceeded";
+}
+
 /** The local day holding `at`: from its midnight to the next, in milliseconds since the epoch. */
 export function estateDay(at: number, utcOffsetMinutes: number): { readonly start: number; readonly end: number } {
   const offset = utcOffsetMinutes * 60_000;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { type DataClass, PARK_REASONS, type ParkReason, type SideEffect, type Surface } from "../../contracts/src/index.js";
 import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError, parkFacts, planOfRecord, queueRecord } from "./journal-read.js";
 import { type ShownStatus, planReadsEntry, shownStatus } from "./plan.js";
+import { automaticallyLiftable } from "./estate.js";
 import { SessionLayer } from "./session-layer.js";
 
 /**
@@ -432,7 +433,7 @@ export class DecisionQueue {
     this.#seen.add(id);
     // §9.1 step 5, §12 "Not enqueued" (D-448): an estate park needs no operator action; its task resumes on its own in
     // §9.1's serial recovery, and is shown in the estate's status view. Seen, said, and not enqueued.
-    if (parkReasonOf(payload) === "estate_budget_exceeded") {
+    if (automaticallyLiftable(parkReasonOf(payload))) {
       this.#journal({ type: "queue_skipped", item: id, why: "an estate park resumes on its own (§9.1); it is shown in the estate's status view, not the queue" });
       return;
     }

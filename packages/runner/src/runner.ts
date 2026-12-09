@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { ESTATE_AXES, type EstateAxis, type EstateConfig, type EstateSpend, estateExhausted, estateRemaining, estateSpent, parkFacts, queueOrder } from "../../enforcement/src/index.js";
+import { ESTATE_AXES, type EstateAxis, type EstateConfig, type EstateSpend, automaticallyLiftable, estateExhausted, estateRemaining, estateSpent, parkFacts, queueOrder } from "../../enforcement/src/index.js";
 import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved, withdraw } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
@@ -294,10 +294,11 @@ type ResumeOptions = {
   readonly remove_grants?: readonly string[] | undefined;
   readonly waiver?: TaskContext["waiver"] | undefined;
   /**
-   * §9.1 (D-448, review round 3 F5): estate recovery's precondition: the task's last park must still be this one (the
-   * estate's, at this seq); anything else is refused before any resume entry is written. Never set by the public resume.
+   * §9.1 (D-448, D-449): estate recovery's precondition: the task's last park must still be this one (at this seq), and
+   * one an automatic restart may lift (`automaticallyLiftable`, the one fact); anything else is refused before any
+   * resume entry is written. Never set by the public resume.
    */
-  readonly expectPark?: { readonly reason: "estate_budget_exceeded"; readonly seq: number } | undefined;
+  readonly automaticOf?: { readonly seq: number } | undefined;
 };
 
 /** The states a task does not leave: no steer reaches it. */
@@ -795,7 +796,7 @@ export class Runner {
       handled.add(next.id);
       const resumesBefore = this.#resumeCount(next.id);
       const firstStep = new Promise<void>((resolve) => this.#firstTurn.set(next.id, resolve));
-      const run = this.#resumeAnchored(next.id, { expectPark: { reason: "estate_budget_exceeded", seq: next.seq } });
+      const run = this.#resumeAnchored(next.id, { automaticOf: { seq: next.seq } });
       const settled = run.then(
         () => undefined,
         () => undefined,
@@ -848,7 +849,7 @@ export class Runner {
     for (const id of this.#layer.admittedRecords()) {
       if (id.startsWith(RESERVED_ID_PREFIX)) continue;
       const run = this.#held(id);
-      if (run === undefined || run.task.state !== "parked" || run.park?.reason !== "estate_budget_exceeded") continue;
+      if (run === undefined || run.task.state !== "parked" || run.park === null || !automaticallyLiftable(run.park.reason)) continue;
       const entry = this.#entryAt(id, run.park.seq);
       const facts = parkFacts(this.#layer, id, run.park.seq, this.#payloadOf(entry.payload_ref));
       // An estate park names no call: JUNO cannot tell its next effect, so it is ordered as irreversible (as the queue does).
@@ -1007,8 +1008,8 @@ export class Runner {
     // §9.1 (D-448, review round 3 F5): recovery resumes only a task still parked by the estate, on the park it listed: the
     // park the plan to run read. One parked again meanwhile (on rejection_limit, awaiting_grant, any park the operator
     // decides) is never resumed by recovery; refused before anything is written.
-    const expected = options.expectPark;
-    if (expected !== undefined && (park === null || park.reason !== expected.reason || park.seq !== expected.seq)) {
+    const expected = options.automaticOf;
+    if (expected !== undefined && (park === null || !automaticallyLiftable(park.reason) || park.seq !== expected.seq)) {
       throw new RunnerError(`task ${id} is no longer parked by the estate (park ${String(expected.seq)}), so estate recovery does not resume it (§9.1, D-448)`);
     }
     // §8.2 (A2): a park the plan lets run only with a grant (an untrusted scope violation) runs once one covers it (below).

@@ -43,21 +43,12 @@
   - **F6:** a task failed instead of resumed (its TTL) was reported as resumed.
 - **Both fixed, with tests that fail on the old code** (D-448): recovery re-reads the list before each resumption, and resumes only through a path whose precondition is that the same estate park still stands; "resumed" is decided by the journal.
 
-### STOP (D-414): a round found something an early STOP names
-- **Why:** review round 3's F5 is, as reproduced, "an action allowed that main denies" (your words for this increment; D-414: "something unsafe actually running (an action allowed that should be denied …)"). An automatic estate recovery lifted a `rejection_limit` park, which only you may lift, and main never resumes a park on its own.
-  - The task's later calls still passed the boundary and its grants, so nothing reached the outside beyond what its grants allow. But a safety stop (§2.7.1's rejection limit) was cleared with no person in the loop.
-- **What I did:** fixed it, and F6, in the open PR #83 at 4309058, with tests that fail on the old code. I ran no further review round and did not merge.
-  - **make verify on 4309058:** GREEN (1971 unit, 164 container).
-  - **CI on 4309058:** run 48244637170, all three jobs green (verify 148099958865, verify-rootless 148099958675, verify-rootless-operator 148099958343).
-- **What I need from you:** whether to continue review rounds on PR #83 (round 4 onward, up to 10) toward the merge gate, now that F5 is fixed.
-- **Next, on your word:** review round 4 on the new head, then the merge gate, then Increment 8.
-
-### When the estate runs out (Increment 7, in plain words)
-- **What it is:** you set a daily budget for all of JUNO's own tasks together, in money and in tokens. Both count, so a cheap provider cannot run away on tokens.
-- **A new task:** it is refused if its own budget would not fit in what is left today.
-- **When the day's budget is used up:** every task running on its own (autonomous) pauses before its next step. A task you are attending (gated) keeps going, and the next time it asks you anything, the screen tells you the estate is spent.
-- **These pauses do not reach your queue or your phone;** they show in the estate status view.
-- **The next day:** the paused tasks restart one at a time, most important first. JUNO stops restarting once half of the day's budget is committed. The rest wait (`estate_deferred`) and need nothing from you.
+### The round 3 STOP is closed (D-449, operator ruling): review rounds 4 to 10 authorised
+- **The STOP, kept for the record:** round 3's F5 reproduced an automatic estate restart lifting a `rejection_limit` park, a pause only the operator lifts. It was fixed at 4309058, where `make verify` was GREEN and CI run 48244637170 was green.
+- **D-449 item 1 (one shared fact):** whether an automatic restart may lift a park is now one function (`automaticallyLiftable`: the estate's pause only), asked by recovery's list, its check before each resumption, and the queue. None keeps a copy.
+- **D-449 item 2:** an exhaustive property test (`estate-restart.property.test.ts`, 33 tests) covers every pair of the 16 pause reasons, in the same run and after a restart. Recovery lifts a pause only when it is the estate's; a `rejection_limit` pause is never lifted.
+- **D-449 item 3:** a task that ended instead of restarting (its TTL) is reported `refused`, never `resumed` (`estate.test.ts`, "reports a task failed instead of resumed as refused").
+- **Next:** `make verify` and CI on the new head, then review round 4 (fresh context).
 
 ## Merged: Increment 6 (resource locking), PR #82
 - **PR:** [khashayarjavi/juno#82](https://github.com/khashayarjavi/juno/pull/82), merged as `9c0c194a8bd5f168bab64251f9e92f9a0e9500f8`, pinned to head `79ca4936c04017dcfac08ad252a9ad1117f00731`.
