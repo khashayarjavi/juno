@@ -65,6 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
+import { type EstateAxis, type EstateConfig, type EstateSpend, estateExhausted, estateRemaining, estateSpent } from "../../enforcement/src/index.js";
 import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved, withdraw } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
 import { type RestoreOutcome, restoreCheckpoint } from "./restore.js";
@@ -113,7 +114,7 @@ export type CallPoint = (typeof CALL_POINTS)[number];
 export const RUNNER_RECORD = RUNNER_RECORD_ID;
 
 /** Parks the boundary produces and the runner adds (§6.2). */
-export type ParkReason = ParkDetail["reason"] | "budget_exceeded" | "routing_unavailable" | "rejection_limit" | "steer_routing_violation" | "steer_conflict" | "resource_deadlock" | "resource_starved";
+export type ParkReason = ParkDetail["reason"] | "budget_exceeded" | "routing_unavailable" | "rejection_limit" | "steer_routing_violation" | "steer_conflict" | "resource_deadlock" | "resource_starved" | "estate_budget_exceeded";
 
 /** §8.3: a park is not overridable when the operator cannot observe the consequence of proceeding. */
 export const NON_OVERRIDABLE: ReadonlySet<ParkReason> = new Set<ParkReason>(["integrity_floor", "adapter_quarantined", "steer_routing_violation"]);
@@ -154,6 +155,11 @@ export type RunnerOptions = {
   readonly wait?: (ms: number) => Promise<void>;
   /** D-442: the jitter of the backoff, a number in [0, 1). Defaults to `Math.random`. */
   readonly random?: () => number;
+  /**
+   * §9, §9.1 (D-290, D-448): the estate's daily budget (currency and tokens) across every task the journal admitted, and
+   * how recovery is metered. Without it, no estate ceiling applies.
+   */
+  readonly estate?: EstateConfig;
   /** Resolves the paths a call names to their canonical forms where the effect will run (§2.7.1 C4, D-113). */
   readonly resolver: PathResolver;
   /**
@@ -480,6 +486,7 @@ export class Runner {
   readonly #locks: LockTable;
   readonly #wait: (ms: number) => Promise<void>;
   readonly #random: () => number;
+  readonly #estate: EstateConfig | undefined;
   /** Stops this runner's observing of the journal (D-364). */
   readonly #unobserve: () => void;
 
@@ -505,6 +512,12 @@ export class Runner {
     this.#locks = options.locks ?? new MemoryLockTable("runner");
     this.#wait = options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.#random = options.random ?? Math.random;
+    this.#estate = options.estate;
+    if (this.#estate !== undefined) {
+      const { currency, tokens, recoveryFraction } = this.#estate;
+      if (!(currency >= 0 && tokens >= 0 && Number.isFinite(currency) && Number.isFinite(tokens))) throw new RunnerError("the estate's daily budget must be finite and not negative (§9)");
+      if (recoveryFraction !== undefined && !(recoveryFraction > 0 && recoveryFraction <= 1)) throw new RunnerError("the estate's recovery fraction must be above 0 and at most 1 (§9.1)");
+    }
     this.#verifier = options.verifierIdentity ?? VERIFIER_ACTOR;
     if (options.containerRuntime !== undefined) {
       const refusal = runtimeRefusal(options.containerRuntime);
@@ -557,7 +570,8 @@ export class Runner {
   admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly risk_hash: string; readonly justification: string }): AdmissionResult {
     const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : null;
     const now = this.#clock();
-    const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now };
+    const estateNow = this.#estateNow();
+    const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now, ...(estateNow === null || this.#estate === undefined ? {} : { estateRemaining: estateRemaining(this.#estate, estateNow.spent) }) };
     const result = admit(input, env);
     if (override !== undefined) {
       // D-353: the one decision for an admission Override in Slice 2 is a refusal, journalled.
@@ -1441,6 +1455,10 @@ export class Runner {
       if (this.#anchorDue(run.task.id) && !(await this.#anchorRecords(run.task.id))) return this.#fail(run, "anchor_unavailable");
       const before = this.#exhausted(run);
       if (before.length > 0) return this.#budgetPark(run, before);
+      // §9 (D-448): an exhausted estate parks an autonomous task before its next turn; a gated one goes on, and its next
+      // approval names the condition.
+      const estateBefore = this.#estatePark(run);
+      if (estateBefore !== null) return estateBefore;
       const provider = run.provider;
       if (provider === null || !this.#routable(run)) {
         return this.#park(run, "routing_unavailable", this.#runnerClass(run), { provider: run.admission.provider.id, sensitivity_floor: run.task.sensitivity_floor });
@@ -1525,6 +1543,9 @@ export class Runner {
         }
         const clock = run.session.exhausted(["wall_clock_ms"]);
         if (clock.length > 0) return this.#budgetPark(run, clock, { turn_seq: turnSeq, not_acted_on: [call.id, ...rest] });
+        // §9 (D-448): and before each call, so the turn that spent the estate's last tokens makes no call after it.
+        const estateCall = this.#estatePark(run, { turn_seq: turnSeq, not_acted_on: [call.id, ...rest] });
+        if (estateCall !== null) return estateCall;
 
         const verdict = await this.#authorize(run, toProposal(call), turnClass.sensitivity, "executing");
         if (verdict.outcome === "park") return this.#boundaryPark(run, verdict, call.capability, "executing", { tool_call: call.id, not_acted_on: rest });
@@ -1873,6 +1894,24 @@ export class Runner {
 
   #budgetPark(run: TaskRun, axes: readonly BudgetAxis[], extra: Record<string, unknown> = {}): RunOutcome {
     return this.#park(run, "budget_exceeded", this.#runnerClass(run), { axes, spent: run.session.spent(), budget: run.task.budget, ...extra });
+  }
+
+  /** §9 (D-448): what the estate has spent today, and the axes exhausted; null without an estate configured. */
+  #estateNow(): { readonly spent: EstateSpend; readonly exhausted: readonly EstateAxis[] } | null {
+    if (this.#estate === undefined) return null;
+    const spent = estateSpent(this.#layer, this.#estate, this.#clock().getTime());
+    return { spent, exhausted: estateExhausted(this.#estate, spent) };
+  }
+
+  /**
+   * §9 (D-448): an exhausted estate parks an autonomous task (`estate_budget_exceeded`, overridable, §6.2), naming the
+   * axes, what was spent and the ceiling; a gated task is not parked (§9), and null is answered for it.
+   */
+  #estatePark(run: TaskRun, extra: Record<string, unknown> = {}): RunOutcome | null {
+    if (run.task.attendance !== "autonomous") return null;
+    const now = this.#estateNow();
+    if (now === null || now.exhausted.length === 0 || this.#estate === undefined) return null;
+    return this.#park(run, "estate_budget_exceeded", this.#runnerClass(run), { axes: now.exhausted, estate_spent: now.spent, estate_budget: { currency: this.#estate.currency, tokens: this.#estate.tokens }, ...extra });
   }
 
   #park(run: TaskRun, reason: ParkReason, dataClass: DataClass, detail: Record<string, unknown>, remedy: "grant" | null = null, charged: { readonly turns?: number } = {}): RunOutcome {

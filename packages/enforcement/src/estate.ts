@@ -1,0 +1,76 @@
+import { readTrajectory } from "../../journal/src/index.js";
+import type { SessionLayer } from "./session-layer.js";
+
+/**
+ * Estate budgets (spec §9, §9.1; Slice 2 Increment 7; D-290, D-448). The estate is every task the journal admitted, and
+ * its budget is daily, on two axes: currency and tokens (§9: "a currency-only ceiling is escaped by token runaway on a
+ * cheap provider"). What the estate has spent on a day is read from the journal's own cost fields, by one function
+ * (D-413), so a restarted service and a replay find the same totals.
+ */
+
+/** The axes of the estate's budget (§9). */
+export const ESTATE_AXES = ["currency", "tokens"] as const;
+export type EstateAxis = (typeof ESTATE_AXES)[number];
+
+export type EstateConfig = {
+  /** The daily ceiling of currency across every task. */
+  readonly currency: number;
+  /** The daily ceiling of tokens (in, out and cached) across every task. */
+  readonly tokens: number;
+  /** §9.1 step 3: recovery halts once this share of the daily budget is committed. Default 0.5. */
+  readonly recoveryFraction?: number;
+  /** The local time zone's offset from UTC in minutes east, which fixes when a day starts (default: the host's). */
+  readonly utcOffsetMinutes?: number;
+};
+
+export type EstateSpend = { readonly currency: number; readonly tokens: number };
+
+export const NO_ESTATE_SPEND: EstateSpend = Object.freeze({ currency: 0, tokens: 0 });
+
+/** The local day holding `at`: from its midnight to the next, in milliseconds since the epoch. */
+export function estateDay(at: number, utcOffsetMinutes: number): { readonly start: number; readonly end: number } {
+  const offset = utcOffsetMinutes * 60_000;
+  const start = Math.floor((at + offset) / 86_400_000) * 86_400_000 - offset;
+  return { start, end: start + 86_400_000 };
+}
+
+/** The offset a configuration names, else the host's at `at`. */
+export function estateOffset(config: EstateConfig, at: number): number {
+  return config.utcOffsetMinutes ?? -new Date(at).getTimezoneOffset();
+}
+
+/**
+ * THE estate ledger (§9, D-413): what every record the journal admitted spent in the day holding `at`, from each entry's
+ * cost fields (tokens in, out and cached; currency), by the entry's journal time. A record that cannot be read counts
+ * nothing here; THE rule stops its task for good elsewhere (D-428).
+ */
+export function estateSpent(layer: SessionLayer, config: EstateConfig, at: number): EstateSpend {
+  const day = estateDay(at, estateOffset(config, at));
+  let currency = 0;
+  let tokens = 0;
+  for (const record of layer.admittedRecords()) {
+    let entries;
+    try {
+      entries = readTrajectory(layer.root, record);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const time = Date.parse(entry.timestamp);
+      if (!(time >= day.start && time < day.end)) continue;
+      currency += entry.cost.currency;
+      tokens += entry.cost.tokens_in + entry.cost.tokens_out + entry.cost.tokens_cached;
+    }
+  }
+  return { currency, tokens };
+}
+
+/** The axes on which `spent` has reached the ceiling (§9): exhausted when spent is at or above it. */
+export function estateExhausted(config: EstateConfig, spent: EstateSpend): EstateAxis[] {
+  return ESTATE_AXES.filter((axis) => spent[axis] >= config[axis]);
+}
+
+/** What the estate has left today, never below zero. */
+export function estateRemaining(config: EstateConfig, spent: EstateSpend): EstateSpend {
+  return { currency: Math.max(0, config.currency - spent.currency), tokens: Math.max(0, config.tokens - spent.tokens) };
+}
