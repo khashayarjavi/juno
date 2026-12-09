@@ -128,7 +128,10 @@ export class McpGateway {
   #floor: Sensitivity = "public";
   readonly #layer: SessionLayer;
   readonly #locks: LockTable;
-  /** §3.3 (D-445): calls with no answer from the upstream, whose effect may still run: their locks, kept until the session ends. */
+  /**
+   * §3.3 (D-445): calls with no answer from the upstream, whose effect may still run: their locks, kept until the
+   * session ends (§6.4: TTL expiry or a stop for good releases all locks) or this process does.
+   */
   readonly #kept: { readonly call_seq: number; readonly resources: readonly unknown[]; readonly holder: string }[] = [];
 
   constructor(options: GatewayOptions) {
@@ -326,8 +329,8 @@ export class McpGateway {
   close(): void {
     this.#upstream?.close();
     this.#upstream = null;
-    // The upstream is stopped, so no call of it still runs: kept locks are released.
-    this.#releaseKept();
+    // D-445 (review round 3 F1): asking the upstream to stop is not seeing it stopped, so kept locks are not released
+    // here: they end with this process (the shared table's liveness judgement), or at the session's end (§6.4).
   }
 
   async #initialize(params: unknown, reply: (result: unknown) => Reply, error: (code: number, text: string) => Reply): Promise<Reply> {
@@ -385,6 +388,7 @@ export class McpGateway {
     if (!started.ok && started.reason === "ttl_expired") {
       this.#task = Task.parse({ ...task, state: "failed", runtime_substate: null });
       this.#append(task.id, "note", this.#class(), GATEWAY_ACTOR, { type: "state", to: "failed", reason: "ttl_expired" });
+      this.#releaseKept(task.id);
       return denied("the session's time to live has expired (§6.4)");
     }
     if (!started.ok) return denied(parkText("budget_exceeded", true));
@@ -460,19 +464,15 @@ export class McpGateway {
   /** §3.3 (D-445): releases a call's locks, journalling the release; a broken record takes no note. */
   #unlock(taskId: string, call: { readonly call_seq: number; readonly resources: readonly unknown[]; readonly holder: string }, kept = false): void {
     try {
-      this.#noteUnlessBroken(taskId, { type: "locks_released", call_seq: call.call_seq, resources: call.resources, ...(kept ? { kept_until: "upstream_stopped" } : {}) });
+      this.#noteUnlessBroken(taskId, { type: "locks_released", call_seq: call.call_seq, resources: call.resources, ...(kept ? { session_ended: true } : {}) });
     } finally {
       unlockCall(this.#locks, call.holder);
     }
   }
 
-  /** §3.3, §6.4 (D-445): the session has ended (a stop for good, its TTL, the gateway closing): every kept lock is released. */
-  #releaseKept(): void {
-    const task = this.#task;
-    for (const call of this.#kept.splice(0)) {
-      if (task === null) unlockCall(this.#locks, call.holder);
-      else this.#unlock(task.id, call, true);
-    }
+  /** §3.3, §6.4 (D-445): the session has ended (its TTL, a stop for good): every kept lock is released, journalled. */
+  #releaseKept(taskId: string): void {
+    for (const call of this.#kept.splice(0)) this.#unlock(taskId, call, true);
   }
 
   /** A rejection, journalled; §2.7.1 A4: the shared layer counts it and parks `rejection_limit` at the limit (per session in gateway mode). */
@@ -491,6 +491,7 @@ export class McpGateway {
     if (task === null || task.state === "failed") return;
     this.#task = Task.parse({ ...task, state: "failed", runtime_substate: null });
     this.#noteUnlessBroken(task.id, { type: "state", to: "failed", reason });
+    this.#releaseKept(task.id);
   }
 
   /** Journals a note of the session's end or of a release, unless its record no longer verifies. */

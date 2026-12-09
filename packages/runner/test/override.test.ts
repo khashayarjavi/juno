@@ -1,6 +1,6 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contentAddress } from "../../journal/src/index.js";
 import { type OverrideSection, Surfaces, overrideLines, presentPark } from "../../enforcement/src/index.js";
 import { RUNNER_RECORD, type Runner } from "../src/runner.js";
@@ -424,7 +424,7 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
       release = resolve;
     });
     // task-1 takes the first turn and parks; task-2's turn waits until released, so task-2 is running meanwhile.
-    const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), () => held.then(() => turn([])), turn([])]);
+    const { runner, provider } = h.runner([turn([shellRun([{ slot: "notes" }])]), () => held.then(() => turn([])), turn([])]);
     for (const id of ["task-1", "task-2"]) {
       const ok = runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
       if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
@@ -433,7 +433,8 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
     const shown = runner.presentPark("task-1", parkSeq());
     // task-2 runs while the Override arrives: its first turn waits until released.
     const running = runner.run("task-2");
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Waited for until task-2 has asked for its held turn, never for a fixed time (D-446's class).
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(2));
     expect(shown.override.offered).toBe(true);
     await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(shown), justification: "once" });
     release();

@@ -41,7 +41,12 @@
   - each Claude Code or gateway call holds its locks under its own holder, released only when the end of its effect is seen (a background command, or a call never answered, keeps them until the service stops);
   - each process is named by its whole identity in the shared table;
   - notes: the hook's default folder is tested; "no task starts or steers another" is tested; the refusal text is clearer.
-- **Next:** `make verify`, CI, review round 3.
+- **make verify on d4e8223:** GREEN (1959 unit, 164 container). **CI on d4e8223** (run 48199210345): verify-rootless and verify-rootless-operator green; **verify red.** The Override differential property test timed out: a fixed 10 ms wait in it, from D-443's restatement, could hand task-2's held turn to task-1 on a slow machine. Fixed (D-446's class): it now waits until task-2 has asked, with the same assertions and limits.
+- **Review round 3 (on d4e8223): DO NOT MERGE.**
+  - **F1:** the gateway released an unanswered call's lock when it asked the upstream to stop, without seeing it stop.
+  - **F2:** a hook call whose end is never seen (a background write, a declined prompt) locked its path until a restart, and the denial blamed "another task".
+  - **Fixed** (D-445): a lock never outlives its session (§6.4), and is released earlier when the call's end is seen; background writes are denied; a restart re-takes the locks still open; denials name an earlier call of this service truthfully; the gateway's `close()` releases nothing.
+- **Next:** `make verify`, CI, review round 4.
 
 ### When work waits for other work (Increment 6, plan done-when)
 - **What locks:** only work that changes something. A task, a Claude Code call or a gateway call that writes or deletes takes a lock on exactly what it changes: the real file or folder, after links are followed. Reading never locks and never waits.
@@ -54,7 +59,9 @@
 - **Claude Code and the MCP gateway never wait,** because their own time limits would expire. A call that would change something one of JUNO's tasks is changing is denied at once, with the reason ("another task holds a lock…"). Claude Code sees that and can try again later. Nothing is queued for you.
 - **Locks are let go** when a task finishes, parks, is stopped or reaches its time limit, and when a Claude Code or gateway call's result arrives. A resumed task takes its locks back before it does anything else.
 - **Across services:** Claude Code's hook service and the gateway always see each other's locks and those of JUNO's own tasks. Each keeps its locks in a shared folder: the one `--locks <folder>` names, else a folder named `locks` beside its journal. In the operator guide's layout that is `/var/lib/juno-runner/locks` for both, so there is nothing to set up. The folder must be juno-runner's own, mode 0700, outside the work folder; JUNO makes it and checks it at every start.
-- **A Claude Code or gateway call keeps its locks until its effect is known to have ended:** its result has arrived, even late, or the upstream answered. A command Claude Code runs in the background, or a gateway call the upstream never answered, keeps them until the service stops.
+- **A Claude Code or gateway call keeps its locks until its effect is known to have ended,** never longer than its session (§6.4). That is its result, even a late one, or the upstream's answer. A call whose result never comes (for example a permission prompt you declined) keeps them until its session's time to live ends.
+  - A Claude Code command that would change files in the background is refused; run it in the foreground.
+  - When the hook service restarts, it takes such locks back from the journal.
 
 ## Merged: Increment 5 (Telegram, the first phone surface), PR #81
 - **PR:** [khashayarjavi/juno#81](https://github.com/khashayarjavi/juno/pull/81), merged as `425574a130d0802f1888314318a3277f7b9de912`, pinned to head `ed4d74283bf7fc13f281fc44107e79820fe58406`.

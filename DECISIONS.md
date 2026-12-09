@@ -6098,12 +6098,19 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - Deadlock: the task whose wait would close the cycle parks `resource_deadlock`, naming whom it waited on.
   - Starvation: `resource_starved` is judged against the TTL's end (admission time plus TTL), by D-292's rule.
 - **Hook and gateway (D-289), per call:** a call's locks are taken at once or not at all, never waited for, so they record no wait and can close no cycle. Each call holds its locks under a holder of its own, so releasing one call's locks never drops another's.
-  - **Held until the end of the call's effect is seen (review round 2, F1, restrictive):**
-    - In hook mode, that is its result (PostToolUse), whenever it arrives, a result recorded missing and arriving later included (matched by its `tool_use_id`). Parallel subagents' calls can make a result "missing" while the call still runs.
-    - A command Claude Code runs in the background has a result when it has started, not when it has ended: its locks are kept until the hook service ends.
-    - The end of a session releases nothing, since Claude Code may still be running what JUNO allowed.
-    - In gateway mode, the locks are released once the upstream's answer is seen. A call with no answer (a timeout, an upstream that exited) may still be running there, so its locks are kept until the gateway closes, which stops the upstream; that release is journalled `kept_until: "upstream_stopped"`.
-    - A process's locks always end with it (the shared table's liveness judgement, or the memory table dying with it).
+  - **Held until the end of the call's effect is seen, never past the session's end (review rounds 2 and 3):**
+    - In hook mode, a call's locks are released at its result (PostToolUse), whenever it arrives, a result recorded missing and arriving later included (matched by its `tool_use_id`). Parallel subagents' calls can make a result "missing" while the call still runs.
+    - A call whose result never arrives (a declined permission prompt, a crash) keeps its locks until its session ends. §6.4 ("releases all locks" at TTL expiry) and §3.3 (released on completion or abort) put the end there, so a lock never outlives its session.
+    - An ended session's locks are released, journalled `session_ended`, at the end JUNO records, and at the next hook call for a session whose TTL passed with no call to notice it.
+    - **A write run in the background is denied** with its reason (`lock_denied`, `why: "runs_in_background"`). Its result says it started, never that it ended, so JUNO could not hold its locks for as long as it runs. Claude Code can run it in the foreground.
+    - **At a start, the hook service takes again the locks of every call of a still-running session that its journal shows locked and not released** (D-201's restore, extended). A lock another process took meanwhile is journalled `locks_not_retaken`.
+    - **A denial caused by this service's own earlier call** says so: whose lock it is, and that its result or its session's end releases it. It never blames "another task".
+    - In gateway mode, the locks are released once the upstream's answer is seen. A call with no answer (a timeout, an upstream that exited) may still be running there, so it keeps its locks until the session ends (TTL, stop for good; journalled `session_ended`), or until the gateway's process ends, judged by the shared table.
+    - **Closing the gateway releases nothing** (review round 3, F1): asking the upstream to stop is not seeing it stopped.
+    - A process's locks always end with it.
+    - **Residual:** an upstream, or a Claude Code command, that keeps running after JUNO's own process has ended is beyond what JUNO can observe. Its locks end with JUNO's process (or the session's TTL, as §6.4 orders).
+  - **A steer interrupts only the model's own calls and a resume's re-acquisition,** never the verifier's (D-360 refuses steers while the verifier decides).
+  - **Trust boundary, unchanged:** hook-mode release trusts a PostToolUse from whatever can reach the hook socket (0660, D-173), as every result already does.
   - **A contended call:** denied at once with its reason (the hook's `deny`, the gateway's error), naming the holder. It is journalled `lock_denied` after the call's judgement, and never runs or is forwarded. The journal report counts it as denied (`denied_locked`), not allowed. The grant charge stays (restrictive).
   - **A busy or unreadable table:** the call is denied, naming no holder (fail-closed).
 - **One table across the modes (review round 1, F2: the restrictive reading of D-289):** hook serve and gateway serve always lock in a shared folder. It is the one `--locks <dir>` names, else `locks` beside the service's journal folder, so services whose journals sit side by side, as in the operator guide, share one table with nothing for the operator to do.
@@ -6130,4 +6137,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The cause was the test's own reading:** each of its 300 cases read every payload of the phone's record twice, and that record grows by one refusal per case, so the cost grew with the square of the runs.
 - **The change:** each case now reads only the entries written since the previous case. It asserts exactly what it asserted: the outcome, the answer's text, exactly one refusal added under its own update id with its reason and nothing more, the parked session untouched and not stopped. Locally 1.2 s.
 - **Unchanged:** the time limit and the number of runs.
+- **The same class, found on d4e8223's CI (verify run 48199210345):** the runner's Override differential property test timed out at 400 s; it had taken 35 s on 68758f5.
+  - Since D-443, with "another task running", the test started task-2 and waited a fixed 10 ms for it to ask for its held model turn. On a slow machine task-2 had not asked yet, so task-1's resumed run took that held turn, and the test waited on itself.
+  - `override.test.ts`'s "applies an Override while another task runs" waited a fixed 20 ms the same way.
+  - Both now wait until task-2 has asked for its turn, never a fixed time. The assertions and limits are unchanged.
 - Reason: the standing rules (no raised limit, no weakened test); CI must be green on the head before a merge.

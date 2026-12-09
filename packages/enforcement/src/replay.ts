@@ -173,6 +173,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:lock_denied": { counted: "a call JUNO judged allowed, then denied at once because another task holds a lock on what it would change (D-289, D-445): counted as denied, not allowed" },
   "note:locked": { not_counted: "resources locked before a write or irreversible call: by an own-loop task until it ends or parks, or on its resume (D-444); by a hook or gateway call until its result (D-445)" },
   "note:blocked": { not_counted: "an own-loop task waiting for a lock another task holds: a sub-state of running, never a park (§3.3, D-444)" },
+  "note:locks_not_retaken": { not_counted: "at a start, a Claude Code call's locks that another process took while JUNO's hook service was stopped (D-445): its end is still awaited" },
   "note:unblocked": { not_counted: "an own-loop task that took the locks it waited for (§3.3, D-444)" },
   "note:locks_released": { not_counted: "locks released: an own-loop task's when its run ended (completion, park, abort or TTL, D-444); a hook or gateway call's at its result or the session's end (D-445)" },
   "note:surface_opened": { not_counted: "a console surface opened (Slice 2, D-301): in the surface's own record, never a session's" },

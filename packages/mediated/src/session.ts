@@ -334,13 +334,13 @@ export class MediatedSessions {
   readonly #sessions = new Map<string, Session>();
   readonly #locks: LockTable;
   /**
-   * §3.3 (D-445, review round 2 F1): what each session's calls hold locked, by session and call, each call under a holder
-   * of its own. A call's locks are released only when the end of its effect is seen: its result, for a call Claude Code
-   * runs in the foreground, whenever it arrives (a result recorded missing and arriving later included). A command run
-   * in the background (whose result says only that it started) keeps them until this service ends. The end of a
-   * session releases nothing: Claude Code may still be running what JUNO allowed.
+   * §3.3 (D-445, review rounds 2 and 3): what each session's calls hold locked, by session and call, each call under a
+   * holder of its own. A call's locks are released when the end of its effect is seen: its result, whenever it arrives
+   * (a result recorded missing and arriving later included, matched by its `tool_use_id`). A call whose result never
+   * arrives keeps them until its session ends (§6.4: TTL expiry, or a stop for good, releases all locks), never past it.
+   * A write run in the background, whose end JUNO can never see, is denied.
    */
-  readonly #held = new Map<string, Map<number, { readonly resources: readonly Resource[]; readonly background: boolean; readonly tool_use_id: string | null }>>();
+  readonly #held = new Map<string, Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null }>>();
   readonly #registries = new Map<string, { registry: CapabilityRegistry; boundary: EnforcementBoundary }>();
   /** Sessions whose admission was refused and journalled: task id → the refused request's name map (D-152). */
   readonly #refused = new Map<string, ReadonlyMap<string, string>>();
@@ -381,6 +381,7 @@ export class MediatedSessions {
       else if (record.admission["mode"] === "hook") {
         try {
           this.#restore(record);
+          this.#retakeLocks(record);
         } catch (error: unknown) {
           this.#unrestored.set(record.id, error instanceof Error ? error.message : String(error));
         }
@@ -722,6 +723,8 @@ export class MediatedSessions {
     if (!parsed.success || parsed.data.hook_event_name !== "PreToolUse") return deny("JUNO could not read the hook input, so the call is blocked (§4.3 fail-closed)");
     const input = parsed.data;
     const id = `session-${input.session_id}`;
+    // §6.4 (D-445): the locks of every session that has ended since the last call are released first.
+    this.#releaseEnded();
     const session = this.#sessions.get(id);
     const built = this.#registries.get(id);
     if (session === undefined || built === undefined) {
@@ -732,6 +735,7 @@ export class MediatedSessions {
     if (session.governed.expired()) {
       session.task = Task.parse({ ...session.task, state: "failed", runtime_substate: null });
       this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "state", to: "failed", reason: "ttl_expired" });
+      this.#releaseAll(id, session, "ttl_expired");
       return deny("the session's time to live has expired (§6.4)");
     }
     // A call whose result never arrived is recorded, and this call is denied, so a missing result is never silent (plan item 8).
@@ -753,6 +757,7 @@ export class MediatedSessions {
     if (!started.ok && started.reason === "ttl_expired") {
       session.task = Task.parse({ ...session.task, state: "failed", runtime_substate: null });
       this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "state", to: "failed", reason: "ttl_expired" });
+      this.#releaseAll(id, session, "ttl_expired");
       return deny("the session's time to live has expired (§6.4)");
     }
     if (!started.ok) return deny(parkText("budget_exceeded", "", true));
@@ -776,16 +781,21 @@ export class MediatedSessions {
       // §3.3, D-289 (D-445): the call's resources are locked from its allow until its result; one another task holds
       // denies it at once, with its reason, journalled. It is not held, and it never runs.
       const { resources } = verdict.authorization;
+      // §3.3 (D-445, review round 3 F2): a command Claude Code runs in the background has a result when it has started,
+      // never when it has ended, so JUNO could not hold its locks for exactly as long as it runs: one that changes
+      // anything is denied, with that reason.
+      if (resources.length > 0 && input.tool_name === "Bash" && input.tool_input["run_in_background"] === true) {
+        this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: input.tool_name, resources, held_by: [], why: "runs_in_background" });
+        return deny("JUNO denied this command: it would change files while running in the background, and JUNO cannot see when a background command ends, so it cannot hold its locks for as long as it runs (§3.3, D-445). Run it in the foreground");
+      }
       const locked = lockForCall(this.#locks, this.#callHolder(id, verdict.call_seq), resources);
       if (!locked.ok) {
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "lock_denied", call_seq: verdict.call_seq, tool: input.tool_name, resources, held_by: locked.blockers });
-        return deny(lockDeniedText(locked.blockers));
+        return deny(this.#lockDenial(locked.blockers));
       }
       if (resources.length > 0) {
-        // A command run in the background has a result when it has started, not when it has ended: its locks are kept.
-        const background = input.tool_name === "Bash" && input.tool_input["run_in_background"] === true;
-        const calls = this.#held.get(id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly background: boolean; readonly tool_use_id: string | null }>();
-        calls.set(verdict.call_seq, { resources, background, tool_use_id: input.tool_use_id ?? null });
+        const calls = this.#held.get(id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null }>();
+        calls.set(verdict.call_seq, { resources, tool_use_id: input.tool_use_id ?? null });
         this.#held.set(id, calls);
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
       }
@@ -835,10 +845,43 @@ export class MediatedSessions {
       ...(call?.gateway === true ? { judged_by: "gateway" } : {}),
       response: input.hook_event_name === "PostToolUse" ? (input.tool_response ?? null) : (input.error ?? null),
     });
-    // §3.3 (D-445): the call's result has arrived, so its effect has ended (unless it runs in the background): its locks
-    // are released. A result recorded missing before is matched by its tool_use_id.
+    // §3.3 (D-445): the call's result has arrived, so its effect has ended: its locks are released. A result recorded
+    // missing before is matched by its tool_use_id.
     this.#unlock(session, call?.call_seq ?? null, input.tool_use_id ?? null);
     return { recorded: true };
+  }
+
+  /**
+   * §3.3 (D-445, review round 3): at a start, each call the journal shows locked and not released (allowed before the
+   * service stopped, its end never seen) takes its locks again under its own holder, so Claude Code's call does not run
+   * on unlocked because JUNO restarted. One another process took meanwhile is journalled (`locks_not_retaken`): the
+   * call's end is still awaited, and the other holder now has the resources.
+   */
+  #retakeLocks(record: RecoveredRecord): void {
+    const session = this.#sessions.get(record.id);
+    // §6.4: an ended session holds no lock; its calls' locks were released with its end (or are now).
+    if (session === undefined || session.task.state !== "running" || session.governed.expired()) return;
+    const open = new Map<number, { resources: Resource[]; tool_use_id: string | null }>();
+    const toolUse = new Map<number, string | null>();
+    for (const { entry, payload } of record.entries) {
+      if (entry.kind !== "note" || typeof payload !== "object" || payload === null) continue;
+      const body = payload as Record<string, unknown>;
+      const seq = typeof body["call_seq"] === "number" ? body["call_seq"] : null;
+      if (seq === null) continue;
+      if (body["type"] === "authorized" || body["type"] === "updated_input") toolUse.set(seq, typeof body["tool_use_id"] === "string" ? body["tool_use_id"] : null);
+      else if (body["type"] === "locked" && Array.isArray(body["resources"])) open.set(seq, { resources: body["resources"] as Resource[], tool_use_id: null });
+      else if (body["type"] === "locks_released") open.delete(seq);
+    }
+    for (const [seq, call] of open) {
+      const locked = lockForCall(this.#locks, this.#callHolder(record.id, seq), call.resources);
+      if (!locked.ok) {
+        this.#noteUnlessBroken(session, { type: "locks_not_retaken", call_seq: seq, resources: call.resources, held_by: locked.blockers });
+        continue;
+      }
+      const calls = this.#held.get(record.id) ?? new Map<number, { readonly resources: readonly Resource[]; readonly tool_use_id: string | null }>();
+      calls.set(seq, { resources: call.resources, tool_use_id: toolUse.get(seq) ?? null });
+      this.#held.set(record.id, calls);
+    }
   }
 
   /** §3.3 (D-445): the holder of one call's locks: each call its own, so releasing one never drops another's. */
@@ -847,16 +890,50 @@ export class MediatedSessions {
   }
 
   /**
+   * §6.4, §3.3 (D-445): a session that has ended (its TTL, a stop for good, any end) holds no lock: every lock its calls
+   * still hold is released, each release journalled with why. Run at the end JUNO records, and at every hook call for
+   * any session whose end came since (a TTL passes with no call to notice it).
+   */
+  #releaseEnded(): void {
+    for (const id of [...this.#held.keys()]) {
+      const session = this.#sessions.get(id);
+      if (session === undefined || session.task.state !== "running" || session.governed.expired()) this.#releaseAll(id, session, session === undefined || session.governed.expired() ? "ttl_expired" : session.task.state);
+    }
+  }
+
+  #releaseAll(id: string, session: Session | undefined, why: string): void {
+    const calls = this.#held.get(id);
+    this.#held.delete(id);
+    for (const [seq, held] of calls ?? []) {
+      try {
+        if (session !== undefined) this.#noteUnlessBroken(session, { type: "locks_released", call_seq: seq, resources: held.resources, session_ended: why });
+      } finally {
+        unlockCall(this.#locks, this.#callHolder(id, seq));
+      }
+    }
+  }
+
+  /**
+   * D-289, D-445: why a contended call is denied, in true words: a lock of this service's own earlier call (whose result
+   * has not arrived) is named as that, with what ends it; any other as another task's.
+   */
+  #lockDenial(blockers: readonly string[]): string {
+    const own = this.#locks.holder("");
+    if (blockers.length === 0 || !blockers.every((blocker) => blocker.startsWith(own))) return lockDeniedText(blockers);
+    const calls = blockers.map((blocker) => blocker.slice(own.length)).join(", ");
+    return `JUNO denied this call at once: an earlier call JUNO allowed in Claude Code (${calls}) still holds a lock on what this call would change, because its result has not arrived and it may still be running. The lock is released when that result arrives, or when that session ends (its time to live, §6.4). It is not held; retry then (§3.3, D-445)`;
+  }
+
+  /**
    * §3.3 (D-445): at a call's result, releases its locks, journalling the release: the call named by `callSeq`, else the
-   * one allowed under `toolUseId`. A call run in the background keeps them. A record that no longer verifies takes no
-   * note; the locks are released all the same.
+   * one allowed under `toolUseId`. A record that no longer verifies takes no note; the locks are released all the same.
    */
   #unlock(session: Session, callSeq: number | null, toolUseId: string | null): void {
     const id = session.task.id;
     const calls = this.#held.get(id);
     if (calls === undefined) return;
     const found = [...calls.entries()].find(([seq, held]) => (callSeq !== null ? seq === callSeq : toolUseId !== null && held.tool_use_id === toolUseId));
-    if (found === undefined || found[1].background) return;
+    if (found === undefined) return;
     const [seq, held] = found;
     calls.delete(seq);
     if (calls.size === 0) this.#held.delete(id);
@@ -1079,6 +1156,8 @@ export class MediatedSessions {
     if (session.task.state === "failed") return;
     session.task = Task.parse({ ...session.task, state: "failed", runtime_substate: null });
     this.#noteUnlessBroken(session, { type: "state", to: "failed", reason });
+    // §3.3 (D-445): an ended session holds no lock.
+    this.#releaseAll(session.task.id, session, reason);
   }
 
   /** Journals a note of the session's end or of a release, unless its record no longer verifies. */

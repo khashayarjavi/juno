@@ -7,7 +7,7 @@ import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, LockStore,
 import { openTestLayer } from "../../enforcement/test/layer.js";
 import { unsealedLauncher } from "../../enforcement/test/sealed.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
-import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { type HostProbe, readPayload, readTrajectory, systemProbe } from "../../journal/src/index.js";
 import { loadRegistryEntry } from "../../registry/src/index.js";
 import type { Runner } from "../../runner/src/runner.js";
 import { type Harness, SHELL_RUN_FILE, grant, harness, request, standInAdapter, turn, writeWork } from "../../runner/test/helpers.js";
@@ -54,6 +54,13 @@ afterEach(() => {
 });
 
 const lockState = () => ({ what: "the lock folder", path: lockDir, kind: "dir" as const });
+
+/** A service's process ended: its locks go with it (in a test, one process stands for all, so they are removed). */
+function unlockAllOf(service: string): void {
+  const store = new LockStore(lockDir, service);
+  const prefix = store.holder("");
+  store.change((state) => ({ state: { held: state.held.filter((lock) => !lock.holder.startsWith(prefix)), waits: state.waits }, value: null }));
+}
 
 /** An own-loop task that has written FILE and holds its lock while its next model turn is held. */
 async function holding(): Promise<{ readonly runner: Runner; readonly release: () => Promise<void> }> {
@@ -152,52 +159,73 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     expect(replaySession(entries).calls).toMatchObject({ allowed: 2, denied_locked: 1 });
   });
 
-  // proves D-445 (review round 2 F1): a Claude Code call's locks are released only when the end of its effect is seen. A
-  // call whose result is recorded missing (another call came first, as parallel subagents' calls do) keeps its lock
-  // until its result arrives, late; a command run in the background keeps its lock after its result, which says only
-  // that it started; the session's end releases neither
-  it("keeps a Claude Code call's lock until the end of its effect is seen", async () => {
-    const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "hook-journal-2"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(h.dir, "hook-checkpoints-2"), kind: "dir" }, lockState()], clock: () => h.now.value });
-    const grants = new GrantStore(TEST_ANCHOR);
-    grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
-    const hookLocks = new LockStore(lockDir, "hook");
-    const sessions = new MediatedSessions({
-      layer,
-      grants,
-      paths: new PathMap([work]),
-      resolver: new HostPathResolver(work),
-      view: new HostReadView(work),
-      filesystem: systemFilesystemIo(),
-      clock: () => h.now.value,
-      checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-2")) },
-      locks: hookLocks,
-    });
+  // proves D-445 (review rounds 2 and 3): a Claude Code call's locks are released when the end of its effect is seen,
+  // and never outlive its session (§6.4). A call whose result is recorded missing (another call came first, as parallel
+  // subagents' calls do) keeps its lock, and the denial it causes says truthfully whose lock it is; a restart of the
+  // service takes the lock again from the journal; its late result releases it. A write run in the background, whose end
+  // JUNO can never see, is denied. A call whose result never arrives keeps its lock until its session's time to live
+  // passes, noticed at the next call
+  it("keeps a Claude Code call's lock until its end is seen or its session ends", async () => {
+    const hookLayer = async (journal: string): Promise<SessionLayer> => openTestLayer("hook", { journal: join(h.dir, journal), workspaces: [work], state: [{ what: "the checkpoint store", path: join(h.dir, "hook-checkpoints-2"), kind: "dir" }, lockState()], clock: () => h.now.value });
+    // A fresh grant store each start: its counts are rebuilt from the journal (D-202).
+    const freshGrants = (): GrantStore => {
+      const store = new GrantStore(TEST_ANCHOR);
+      store.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
+      return store;
+    };
+    const service = (layer: SessionLayer): MediatedSessions =>
+      new MediatedSessions({
+        layer,
+        grants: freshGrants(),
+        paths: new PathMap([work]),
+        resolver: new HostPathResolver(work),
+        view: new HostReadView(work),
+        filesystem: systemFilesystemIo(),
+        clock: () => h.now.value,
+        checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-2")) },
+        locks: new LockStore(lockDir, "hook"),
+      });
+    let layer = await hookLayer("hook-journal-2");
+    let sessions = service(layer);
     const admitted = await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] });
     expect(admitted).toMatchObject({ admitted: true });
     let uses = 0;
     const pre = (tool: string, input: Record<string, unknown>): Record<string, unknown> => ({ session_id: SESSION, hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: `toolu_${String((uses += 1))}`, cwd: join(work, "project") });
     const post = (asked: Record<string, unknown>): Record<string, unknown> => ({ ...asked, hook_event_name: "PostToolUse", tool_response: { ok: true } });
     const held = (): string[] => new LockStore(lockDir, "probe").read().held.map((lock) => (lock.resource.kind === "path" ? lock.resource.path : lock.resource.kind));
+    const id = `session-${SESSION}`;
+
+    // A write run in the background is denied, with its reason, and takes no lock.
+    expect(await sessions.preToolUse(pre("Bash", { command: "rm other.txt", run_in_background: true }))).toEqual({ decision: "deny", reason: expect.stringContaining("in the background") });
+    expect(payloads(layer.root, id)).toContainEqual(expect.objectContaining({ type: "lock_denied", why: "runs_in_background" }));
+    expect(held()).toEqual([]);
 
     // A Write is allowed; another call arrives before its result: the Write's result is recorded missing, its lock stays.
     const first = pre("Write", { file_path: join(work, "project/other.txt"), content: "1" });
     expect(await sessions.preToolUse(first)).toEqual({ decision: "none" });
     expect(await sessions.preToolUse(pre("Write", { file_path: join(work, "project/third.txt"), content: "3" }))).toMatchObject({ decision: "deny" });
     expect(held()).toEqual(["/work/project/other.txt"]);
+    // A later Write of the same file is denied, and the denial says whose lock it is: the earlier call's, not another task's.
+    expect(await sessions.preToolUse(pre("Write", { file_path: join(work, "project/other.txt"), content: "2" }))).toEqual({ decision: "deny", reason: expect.stringContaining("an earlier call JUNO allowed in Claude Code") });
+    // The service restarts: the call's end is still unseen, so its lock is taken again from the journal.
+    unlockAllOf("hook");
+    expect(held()).toEqual([]);
+    layer = await hookLayer("hook-journal-2");
+    sessions = service(layer);
+    // As the service does before it serves (D-224): the rebuilt session's workspace is reversible again once confirmed.
+    await sessions.confirmReversible();
+    expect(held()).toEqual(["/work/project/other.txt"]);
     // Its result arrives late: the Write has ended, and its lock is released.
     expect(await sessions.postToolUse(post(first))).toEqual({ recorded: true });
     expect(held()).toEqual([]);
 
-    // A command run in the background: its result says it started, not that it ended, so its lock stays.
-    const background = pre("Bash", { command: "rm other.txt", run_in_background: true });
-    expect(await sessions.preToolUse(background)).toMatchObject({ decision: "allow" });
-    expect(held()).toEqual(["/work/project", "/work/project/other.txt"]);
-    expect(await sessions.postToolUse(post(background))).toEqual({ recorded: true });
-    expect(held()).toEqual(["/work/project", "/work/project/other.txt"]);
-    // The session ends (its TTL): Claude Code may still be running the command, so the lock still stays.
+    // A Write whose result never arrives keeps its lock until the session's time to live passes, noticed at the next call.
+    expect(await sessions.preToolUse(pre("Write", { file_path: join(work, "project/other.txt"), content: "4" }))).toEqual({ decision: "none" });
+    expect(held()).toEqual(["/work/project/other.txt"]);
     h.now.value = new Date(h.now.value.getTime() + 3_600_001);
     expect(await sessions.preToolUse(pre("Write", { file_path: join(work, "project/x.txt"), content: "x" }))).toMatchObject({ decision: "deny", reason: expect.stringContaining("time to live") });
-    expect(held()).toEqual(["/work/project", "/work/project/other.txt"]);
+    expect(held()).toEqual([]);
+    expect(payloads(layer.root, id).filter((note) => note["type"] === "locks_released").at(-1)).toMatchObject({ session_ended: "ttl_expired" });
   });
 
   // proves D-289 for mode B (§4.3): a gateway call that would change the file an own-loop task holds locked is answered
@@ -247,10 +275,11 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
   });
 });
 
-describe("D-445 (review round 2 F1): a gateway call with no answer keeps its lock", () => {
-  // proves D-445: the upstream gave no answer (a timeout, or it exited), so the call may still be running there: its lock
-  // is kept after the error, and released only when the gateway closes, which stops the upstream
-  it("keeps the lock of a call the upstream never answered until the gateway closes", async () => {
+describe("D-445 (review rounds 2 and 3): a gateway call with no answer keeps its lock", () => {
+  // proves D-445: the upstream gave no answer (a timeout, or it exited), so the call may still be running there. Its lock
+  // is kept after the error, and closing the gateway (which asks the upstream to stop, but does not see it stop)
+  // releases nothing; the lock ends with the gateway's process, judged gone by the shared table
+  it("keeps the lock of a call the upstream never answered, past close, until the gateway's process is gone", async () => {
     const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-3"), workspaces: [work], state: [lockState()] });
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-gw", ["mcp.admin.wipe"]));
@@ -263,16 +292,22 @@ describe("D-445 (review round 2 F1): a gateway call with no answer keeps its loc
       notify: (): void => undefined,
       close: (): void => undefined,
     };
-    const gateway = new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => h.now.value, upstream: () => silent, locks: new LockStore(lockDir, "gateway") });
+    // The gateway stands for another process (PID 4242), whose life the test decides; the reader judges it.
+    let alive = true;
+    const gatewayProbe: HostProbe = { ...systemProbe, pid: 4242, startTime: (pid) => (pid === 4242 ? 77 : systemProbe.startTime(pid)), isRunning: (pid) => (pid === 4242 ? alive : systemProbe.isRunning(pid)) };
+    const readerProbe: HostProbe = { ...systemProbe, startTime: gatewayProbe.startTime, isRunning: gatewayProbe.isRunning };
+    const gateway = new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => h.now.value, upstream: () => silent, locks: new LockStore(lockDir, "gateway", { probe: gatewayProbe }) });
     const wipe = { capability: { id: "mcp.admin.wipe", interface: { path: { type: { kind: "path" }, role: "data", data_effect: "target" } }, providers: ["gateway.mcp"], side_effect: "write", isolation_tier: 1, max_input_sensitivity: "internal", min_argument_integrity: "operator", output_class: { sensitivity: "input", integrity: "untrusted" }, cost_model: { expected_cost: 0, expected_latency_ms: 100, cost_of_failure: 0 } } };
     expect(await gateway.admit({ session_id: "gw-silent", principal: "alireza", attendance: "autonomous", ttl: 3_600_000, grants: ["grant-gw"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources: [...sources, { id: "wipe-acks", selector: { kind: "tool_result", tool: "mcp.admin.wipe" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }], tools: [{ tool: "admin.wipe", entry: wipe, constants: { path: [FILE] } }] })).toMatchObject({ admitted: true });
     await gateway.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } } });
     await gateway.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
-    const held = (): string[] => new LockStore(lockDir, "probe").read().held.map((lock) => (lock.resource.kind === "path" ? lock.resource.path : lock.resource.kind));
+    const held = (): string[] => new LockStore(lockDir, "probe", { probe: readerProbe }).read().held.map((lock) => (lock.resource.kind === "path" ? lock.resource.path : lock.resource.kind));
     expect(await gateway.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "admin.wipe", arguments: { path: FILE } } })).toMatchObject({ error: { code: -32603 } });
     expect(held()).toEqual([FILE]);
     gateway.close();
+    expect(held()).toEqual([FILE]);
+    alive = false;
     expect(held()).toEqual([]);
-    expect(payloads(layer.root, gateway.taskId ?? "").filter((note) => note["type"] === "locks_released")).toEqual([expect.objectContaining({ kept_until: "upstream_stopped", resources: [{ kind: "path", path: FILE }] })]);
+    expect(payloads(layer.root, gateway.taskId ?? "").filter((note) => note["type"] === "locks_released")).toEqual([]);
   });
 });

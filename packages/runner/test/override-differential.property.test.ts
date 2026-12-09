@@ -270,8 +270,14 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   if (state.other_running) {
     const other = runner.admit(request({ id: "task-2", grants: ["grant-inbox"], constants: NOTES }));
     if (!other.admitted) throw new Error("task-2 not admitted");
+    // D-305: task-2 takes its own held turn (the provider's next step) before anything of task-1's runs again; waited for
+    // until it has asked, never for a fixed time, so a slow machine cannot hand that turn to task-1 (D-446's class).
+    const asked = provider.requests.length;
     running = runner.run("task-2").catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let tries = 0; provider.requests.length <= asked; tries += 1) {
+      if (tries >= 4000) throw new Error("task-2 never asked for its turn");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
   }
   if (state.pending_steer !== null && !state.tampered) {
     // D-359: a steer accepted while the task is parked lands when it resumes, and may park it again before any turn.
