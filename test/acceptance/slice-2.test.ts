@@ -622,8 +622,7 @@ describe("§5 test 2: no surface approves what the operator cannot evaluate (§8
       if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
       expect((await runner.run("task-1")).reason).toBe("scope_violation");
       const shown = runner.presentPark("task-1", lastPark());
-      expect(shown.override).toMatchObject({ offered: false });
-      expect(JSON.stringify(shown)).toMatch(/grant/);
+      expect(shown.override).toMatchObject({ offered: false, remedy_kind: "grant" });
       await noSurfaceApproves(runner, "scope_violation");
     });
   });
