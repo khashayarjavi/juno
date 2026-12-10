@@ -1,5 +1,8 @@
 # STATE
 
+## Slice 2: complete when PR #86 merges
+Increment 9 is Slice 2's last increment. When PR #86 merges through the CLAUDE.md §7 gate (a fresh reviewer's MERGE on the exact head, all three CI jobs green on it, the SHA-pinned merge, main's CI read), **Slice 2 is complete**: §5's six acceptance tests, §18's five and §4.3's four pass together in one CI `make verify` run, with the scripted fake provider and the local fake Telegram server only. No further increment starts; the v0.7 spec pass comes from the director next. Open for the director: D-453 (the `jwt` pattern's worst case).
+
 ## Current increment
 **Slice 2, Increment 9 — Slice 2's acceptance, end to end.** Branch `claude/project-thread-s0crhe`, from main dc28d8c, with draft PR #85's commit (Increment 8's merge record) folded in; #85 is closed as superseded when this PR merges. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 9, §4, §5). **PR: [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86)** (draft; supersedes #85).
 
