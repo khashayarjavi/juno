@@ -6258,3 +6258,35 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - A structural test (D-413) reads every package's source: the matcher and the text walk are used only in `secrets.ts`, no `inspectForSecrets` exists, only admission and the runner ask `classifyContent`, and `secrets.ts` raises to secret in one place.
 - **Recorded (review round 2, note, measured):** the `jwt` pattern, on adversarial tool output made of many `-eyJ` starts, costs about 2.4 s per MB of output (measured on fd761ba's list: 1 MB in 2398 ms; ordinary text of the same size, 3 ms). Output can be up to 64 MiB. This is a slowdown only: nothing is skipped or lowered, and no class is wrong. The list is operator data (D-291), so the pattern is left as authored; tightening its bounds, or a linear scan, is the operator's choice.
 - Reason: §1.4; D-413, D-450.
+
+## D-452 — Increment 9: D-441's relay offset closed; Increment 8's notes N1 and N4 closed (autopilot rulings, restrictive)
+- Date: 2026-12-10
+- Status: autopilot ruling (the operator's Increment 9 items 1 to 3; D-413, D-438, D-441)
+- **D-441 (the relay's update offset):**
+  - **The fix:** the relay remembers when it last received an update (or started). Before each `getUpdates`, if no update has come for 24 hours or more, it asks from offset 0 instead of its old offset.
+  - **Why this is safe:** the Bot API reference (Bot API 10.5, re-read 2026-12-10) says updates "will not be kept longer than 24 hours", so after 24 hours with none, nothing the relay already received can come back. Replay is stopped anyway by each button token's single use (D-438).
+  - **Why it closes D-441:** Telegram renumbers at random only "after at least a week" without updates. By then the relay has already returned to offset 0, so a renumbered press is fetched and answered, never confirmed unseen by the old offset.
+  - **Checked before the call, not after an empty one:** a relay that slept through the whole week (a suspended machine) also asks from 0 on its first poll.
+  - **The fake Telegram server** now keeps updates at most 24 hours and numbers the next update at random (below 1000) after a week with none, as the reference says, so the tests meet the real behaviour.
+  - **Tested** (`telegram-relay.test.ts`): a press numbered below the old offset after a quiet week is answered, with the relay polling hourly all week and with it asleep all week; the offset is kept inside the 24 hours. All three fail on the old relay. §5 test 4 covers it end to end.
+- **N1 (a constant's own class):** at admission each constant is classified once, on its own, by `classifyContent`. That one answer both raises the task's floor and is the constant's own class. A constant declared `public` whose value matches a pattern is now `secret` itself. A constant with no declared class takes the floor, as before. Tested (`packages/runner/test/secrets.test.ts`).
+- **N4 (one comparison in two places):** `classifyContent` now also answers `raised` ("the detector raised this class"). The runner's `#classify`, the steer path and admission read `raised`, and none compares classes itself any more. The D-413 structural test now fails if a file that calls `classifyContent` compares the classes beside it, or does not read `raised`.
+- **Restated assertions (rule 5, not weakened):** three `toEqual` checks in `packages/enforcement/test/secrets.test.ts` now include `raised: false` in the object they expect, because the answer gained that field. The property test also asserts that `raised` is exactly "the class changed".
+- Reason: D-413, D-438, D-441; §1.4.
+
+## D-453 — Increment 9: the `jwt` pattern's worst case, measured through context assembly (residual; sent to the director)
+- Date: 2026-12-10
+- Status: autopilot ruling (a recorded residual and a finding for the director, the operator's Increment 9 item 5). The pattern list is left as authored (D-291).
+- **How it was measured:** a real runner (the unit harness, scripted provider) ran one task whose one tool call printed crafted output, the text `-eyJ` repeated, on stdout and on stderr. The time of `runner.run` was measured on this cloud machine (4 cores, Node 22.23.5). Nothing matched, so no class changed.
+- **The numbers:**
+  - 1 MiB on each stream: 13.3 s. 2 MiB: 26.7 s. 4 MiB: 54.1 s. Linear: about 6.6 s per MiB of output.
+  - **Worst case:** 15 MiB on each stream, just under the adapter's 16 MiB limit per stream: **199.5 s (about 3 minutes 20 seconds) for one call.** The same output with no `eyJ` in it takes about 0.1 s.
+  - This is slower than D-451's 2.4 s per MB because the real path reads each output more than once.
+- **What it does:**
+  - The scan is synchronous. While it runs, the runner's process does nothing else: every other own-loop task in it (up to 4, D-305) waits as well.
+  - The time limit (TTL) and the wall-clock budget are checked at each step boundary, not by a timer. So a task with less than about 3 minutes 20 seconds left can pass its time limit during the scan. It is failed `ttl_expired` at the next check, and no new call starts after that. The other tasks frozen by the scan can pass theirs the same way.
+  - Nothing is skipped, lowered or wrongly classed, and no action runs after a time limit. The damage is delay only.
+- **Who can cause it:** anyone who can put text where a task reads it (a file in the repository, a web page, a tool's output). That is a non-privileged party.
+- **The ruling:** the operator's instruction for this case is "treat that as a finding and send it to the director". It is sent, with this entry. It is **not an early STOP** under D-414: it causes no action main denies, puts no value in an instruction field, widens no grant and lets no secret out. Main already has it (Increment 8), and this PR does not make it worse. Increment 9 continues.
+- **What the director could choose (none built here):** tighten the pattern's bounds (the operator's data, D-291); scan in fixed-size overlapping pieces with a time limit, raising to secret when it runs out (only ever raises, §1.4); or run the scan off the runner's main thread.
+- Reason: D-291, D-414, D-450, D-451; §1.4, §6.4.
