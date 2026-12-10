@@ -1,7 +1,16 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 9 — Slice 2's acceptance, end to end.** Not started: it begins when the operator starts it. Spec v0.6.1. No objection open. Increment 8 is merged (below).
+**Slice 2, Increment 9 — Slice 2's acceptance, end to end.** Branch `claude/project-thread-s0crhe`, from main dc28d8c, with draft PR #85's commit (Increment 8's merge record) folded in; #85 is closed as superseded when this PR merges. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 9, §4, §5).
+
+### Plan of work (Increment 9), saved before building
+1. **D-441 (the operator's item 1):** after Telegram restarts its update numbering, button presses must be answered without restarting the relay. The relay starts a fresh offset once no update has come for longer than Telegram keeps updates (24 hours). Covered by a unit test and by §5 test 4.
+2. **Increment 8 review note N1 (item 2):** a constant whose value matches a secret pattern raises its own class to secret, not only the task's floor; one function decides it (D-413).
+3. **Increment 8 review note N4 (item 3):** "is a contradiction recorded" is decided in one place, not two (D-413).
+4. **The `jwt` pattern's cost (item 5):** measure the worst case through the real context-assembly path; record it as a residual D-number with the number. If a non-privileged party can stall a task past its time limit with it, that is a finding for the director.
+5. **§5's six acceptance tests** in `test/acceptance/slice-2.test.ts`, run in the same `make verify` container stage as §18's five and §4.3's four (the regression, item 7), with the scripted fake provider and the fake Telegram server only.
+6. **Increment 7's carried wiring (D-448):** the estate's recovery has no production caller yet; Increment 9 wires it if §5 needs it, else records why not.
+7. `make verify`, CI, review rounds, the SHA-pinned merge, STATE.md records Slice 2 complete.
 
 ### Carried into Increment 9 (Increment 8's review round 3 notes, not FAILs)
 - **N1:** admission raises the task's floor when a constant's value matches a secret pattern, but not that constant's own class (`admission.ts`, `constant.sensitivity ?? floor`). Constants reach the model by name only, so this is not a C2 breach; record it, or raise the constant's class too (the more restrictive reading).
