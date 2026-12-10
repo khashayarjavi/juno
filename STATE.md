@@ -12,6 +12,10 @@
 6. **Increment 7's carried wiring (D-448):** the estate's recovery has no production caller yet; Increment 9 wires it if §5 needs it, else records why not.
 7. `make verify`, CI, review rounds, the SHA-pinned merge, STATE.md records Slice 2 complete.
 
+### Progress (Increment 9)
+- **Items 1 to 4 done** (D-452, D-453): the relay's fresh offset after 24 quiet hours (D-441), a matching constant secret itself (N1), `raised` decided once (N4); the `jwt` worst case measured at 199.5 s for one call and sent to the director as a finding (D-453; not an early STOP).
+- **Open question for the director (2026-12-10), blocking §5 test 1:** JUNO's own loop has no service yet (D-317, D-326, D-448 left it to Increment 9), and the console, the queue and the phone run only in `juno hook serve`, on the hook service's own journal (D-194). §5 test 1 counts own-loop and hook parks against ONE budget of 5 and ONE digest. How the own loop joins them is a design choice: see the "For the director" message of 2026-12-10. Until it is ruled, the tests that do not depend on it (§5 tests 3 to 6, and the hook-side parts of 1 and 2) are built.
+
 ### Carried into Increment 9 (Increment 8's review round 3 notes, not FAILs)
 - **N1:** admission raises the task's floor when a constant's value matches a secret pattern, but not that constant's own class (`admission.ts`, `constant.sensitivity ?? floor`). Constants reach the model by name only, so this is not a C2 breach; record it, or raise the constant's class too (the more restrictive reading).
 - **N4:** whether a contradiction is recorded is compared in two places (`#classify` and the steer path); make it one (D-413).
