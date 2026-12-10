@@ -6290,3 +6290,15 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The ruling:** the operator's instruction for this case is "treat that as a finding and send it to the director". It is sent, with this entry. It is **not an early STOP** under D-414: it causes no action main denies, puts no value in an instruction field, widens no grant and lets no secret out. Main already has it (Increment 8), and this PR does not make it worse. Increment 9 continues.
 - **What the director could choose (none built here):** tighten the pattern's bounds (the operator's data, D-291); scan in fixed-size overlapping pieces with a time limit, raising to secret when it runs out (only ever raises, §1.4); or run the scan off the runner's main thread.
 - Reason: D-291, D-414, D-450, D-451; §1.4, §6.4.
+
+## D-454 — The hook service also hosts JUNO's own loop, on the same journal; D-194 amended (operator ruling, Increment 9)
+- Date: 2026-12-10
+- Status: operator ruling
+- **The question put (2026-12-10, head 5689bed):** §5 test 1 counts own-loop and Claude Code parks against one budget of 5 and one digest, but the console, the queue and the phone ran only in `juno hook serve`, on its own journal, and the own loop had no service. The options were: (1) `juno hook serve` also hosts the own loop, on the same journal (one queue, one budget, one digest, one phone link, one console; estate recovery gets its daily caller; D-194 amended so the hook service may run the runner); (2) a separate runner service with its own queue, console and phone link and a budget split by configuration; (3) one queue in the hook service that also reads the runner's journal, with own-loop decisions sent to the runner's socket.
+- **Ruling (verbatim):** "1"
+- **What it means, as built in Increment 9:**
+  - **D-194 amended:** a `Runner` runs on a layer the shared start-up check opened for the `runner` service, or for the `hook` service. A layer opened for any other service (the gateway) is still refused. Every other class keeps its one service.
+  - **One journal:** own-loop tasks and Claude Code sessions are records of the same journal, so the one decision queue, its one interruption budget and its one digest, the one console and the one phone link see both.
+  - **The console decides for the own loop through the runner:** for a record the hosted runner holds, the console's presentation, Override and steer are the runner's own (one decision each, D-413). Every other record keeps the console's own answers.
+  - **Estate recovery's caller (D-448):** the host runs the runner's recovery once each local day, at the day's start, beside the queue's steps.
+- Reason: the operator's answer of 2026-12-10 to the question above; §12, §5 test 1; D-194, D-317, D-326, D-448.
