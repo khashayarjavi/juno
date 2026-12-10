@@ -37,7 +37,14 @@
   - each text is read as it is, base64 decoded;
   - N1 and N2 closed;
   - each with a test.
-- **Next:** `make verify`, CI, review round 2.
+- **CI on fd761ba:** run 48403370763. `verify` was cancelled at its 30-minute limit on 2026-12-09; re-run on 2026-12-10 and green, with verify-rootless and verify-rootless-operator green.
+- **make verify on fd761ba (local, 2026-12-10):** unit stage GREEN (2030 tests); the container stage could not run here because Docker Hub answered 429 (rate limit) pulling the base image, twice. CI's full `make verify` is green on the same head.
+- **Review round 2 (on fd761ba): DO NOT MERGE.**
+  - **Checks 1 and 5:** the §1.4 property test ran on `inspectForSecrets`, a second classifier production never calls (D-413); the steer path classified twice; no structural test.
+  - **Note:** the `jwt` pattern is slow on adversarial output (measured about 2.4 s per MB).
+  - Not an early STOP.
+- **Fixed** (D-451): one classifier, property-tested over random content values; the steer classifies once; a structural test; the slowdown measured and recorded for the operator.
+- **Next:** `make verify`, CI, review round 3.
 
 ### When JUNO spots a secret (Increment 8, in plain words)
 - Everything that enters what a task's model sees is checked against your list of secret patterns (keys, tokens, private keys, passwords in links).

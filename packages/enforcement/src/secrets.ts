@@ -7,7 +7,8 @@ import type { DataClass } from "../../contracts/src/index.js";
  * C2: secret detection at context assembly (spec §1.4, v0.6; Slice 2 Increment 8; D-095, D-291, D-450). Content entering
  * an assembled context passes a detector; a hit raises that entry's sensitivity to `secret`, recorded as a
  * `classification_contradiction`. "Inspection may only raise sensitivity. It never lowers sensitivity and never confers
- * integrity" (§1.4): `inspect` answers the class unchanged, or the same integrity at `secret`. A miss is an accepted
+ * integrity" (§1.4): `classifyContent`, the one function that decides it (D-413), answers the class unchanged, or the same
+ * integrity at `secret`. A miss is an accepted
  * residual (§16): the content keeps the class its source gave it.
  *
  * The patterns are a fixed, operator-authored list kept as data beside the registry (D-291), each with its own test.
@@ -102,12 +103,3 @@ export function classifyContent(dataClass: DataClass, value: unknown, patterns: 
   return { dataClass: { sensitivity: "secret", integrity: dataClass.integrity }, hits };
 }
 
-/**
- * §1.4: inspects one entry's content. A hit answers the class at `secret`, with the integrity it had; no hit, or one
- * already `secret`, answers it unchanged. Never lower, never more trusted.
- */
-export function inspectForSecrets(dataClass: DataClass, text: string, patterns: readonly SecretPattern[]): { readonly dataClass: DataClass; readonly hits: readonly string[] } {
-  const hits = detectSecrets(text, patterns);
-  if (hits.length === 0 || dataClass.sensitivity === "secret") return { dataClass, hits };
-  return { dataClass: { sensitivity: "secret", integrity: dataClass.integrity }, hits };
-}

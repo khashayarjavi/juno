@@ -1190,6 +1190,9 @@ export class Runner {
       return refuse(`a ${intent} steer needs ${STEER_MIN_INTEGRITY[intent]} integrity, and this surface's floor is ${integrity}, lowered by what it read (§7.4, §7.5); there is no clean compose in Slice 2 (D-285): open a new surface that has read nothing`);
     }
     const now = this.#clock().toISOString();
+    // §1.4 C2 (D-450, review round 1 F1; review round 2: computed once, D-413): the steer's class, decided as it is received.
+    const declared = maxSensitivity(surface.sensitivity_max, request.payload_sensitivity ?? "public");
+    const classified = classifyContent({ sensitivity: declared, integrity }, request.payload, this.#secretPatterns);
     const steer = SteerSchema.parse({
       id: `steer-${contentAddress(new TextEncoder().encode(`${run.task.id}#${surfaceId}#${now}#${String(readTrajectory(this.#layer.root, run.task.id).length)}`)).slice(7, 39)}`,
       target_task: run.task.id,
@@ -1200,7 +1203,7 @@ export class Runner {
       // §1.4 C2 (D-450, review round 1 F1): the steer's sensitivity is decided once, as it is received: its surface's
       // and payload's, raised to secret when its payload holds one, so its verdict, the screen and its application all
       // read this one recorded fact, and a steer carrying a secret parks steer_routing_violation unapplied (§7.7).
-      sensitivity: classifyContent({ sensitivity: maxSensitivity(surface.sensitivity_max, request.payload_sensitivity ?? "public"), integrity }, request.payload, this.#secretPatterns).dataClass.sensitivity,
+      sensitivity: classified.dataClass.sensitivity,
       timing: request.timing ?? STEER_TIMING_DEFAULTS[intent],
       issued_at: now,
       surface: surfaceId,
@@ -1212,8 +1215,7 @@ export class Runner {
     let seq: number;
     try {
       seq = this.#append(run.task.id, "steer", { sensitivity: steer.sensitivity, integrity: minIntegrity(integrity, "derived") }, { ...steer, status: "received" });
-      const declared = maxSensitivity(surface.sensitivity_max, request.payload_sensitivity ?? "public");
-      if (steer.sensitivity !== declared) this.#recordContradiction(run, { sensitivity: declared, integrity }, { sensitivity: steer.sensitivity, integrity }, classifyContent({ sensitivity: declared, integrity }, request.payload, this.#secretPatterns).hits, "steer");
+      if (steer.sensitivity !== declared) this.#recordContradiction(run, { sensitivity: declared, integrity }, { sensitivity: steer.sensitivity, integrity }, classified.hits, "steer");
     } catch (error: unknown) {
       if (!(error instanceof NeverRunsAgain)) throw error;
       const now = this.#plan(run.task.id);

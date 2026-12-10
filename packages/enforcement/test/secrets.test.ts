@@ -1,10 +1,10 @@
 import fc from "fast-check";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { INTEGRITY_LEVELS, SENSITIVITY_LEVELS, compareSensitivity } from "../../contracts/src/index.js";
-import { SECRET_PATTERNS_FILE, SecretPatternError, classifyContent, detectSecrets, inspectForSecrets, loadSecretPatterns } from "../src/secrets.js";
+import { SECRET_PATTERNS_FILE, SecretPatternError, classifyContent, detectSecrets, loadSecretPatterns } from "../src/secrets.js";
 
 /**
  * C2 (spec §1.4, Slice 2 Increment 8; D-291, D-450): the operator's secret patterns, kept as data, each with its own
@@ -73,14 +73,19 @@ describe("D-291: the operator's pattern list, each pattern with its own test", (
 });
 
 describe("§1.4: inspection may only raise sensitivity; it never lowers one and never confers integrity", () => {
-  // proves §1.4 ("Inspection may only raise sensitivity. It never lowers sensitivity and never confers integrity"):
-  // over random content (planted values mixed in) and every class, the inspected class is never less sensitive, its
-  // integrity is never changed, and a hit always ends at secret
+  // proves §1.4 ("Inspection may only raise sensitivity. It never lowers sensitivity and never confers integrity") on
+  // the one function the system runs (D-413, D-450 review round 2): over random content values (strings, arrays and
+  // objects at any depth, with and without a planted value somewhere in them) and every class, the class is never less
+  // sensitive, its integrity is never changed, a hit always ends at secret, and no hit leaves the class exactly as declared
   it("never lowers a sensitivity or changes an integrity, over random contents", () => {
-    const content = fc.oneof(fc.string({ maxLength: 300 }), fc.tuple(fc.string({ maxLength: 50 }), fc.constantFrom(...Object.values(PLANTED)), fc.string({ maxLength: 50 })).map(([a, b, c]) => a + b + c));
+    const planted = fc.tuple(fc.string({ maxLength: 50 }), fc.constantFrom(...Object.values(PLANTED)), fc.string({ maxLength: 50 })).map(([a, b, c]) => a + b + c);
+    const leaf = fc.oneof(fc.string({ maxLength: 300 }), planted, fc.integer(), fc.boolean(), fc.constant(null));
+    const { value: content } = fc.letrec((tie) => ({
+      value: fc.oneof({ depthSize: "small", withCrossShrink: true }, leaf, fc.array(tie("value"), { maxLength: 4 }), fc.dictionary(fc.oneof(fc.string({ maxLength: 20 }), planted), tie("value"), { maxKeys: 4 })),
+    }));
     fc.assert(
-      fc.property(content, fc.constantFrom(...SENSITIVITY_LEVELS), fc.constantFrom(...INTEGRITY_LEVELS), (text, sensitivity, integrity) => {
-        const { dataClass, hits } = inspectForSecrets({ sensitivity, integrity }, text, PATTERNS);
+      fc.property(content, fc.constantFrom(...SENSITIVITY_LEVELS), fc.constantFrom(...INTEGRITY_LEVELS), (value, sensitivity, integrity) => {
+        const { dataClass, hits } = classifyContent({ sensitivity, integrity }, value, PATTERNS);
         expect(compareSensitivity(dataClass.sensitivity, sensitivity)).toBeGreaterThanOrEqual(0);
         expect(dataClass.integrity).toBe(integrity);
         if (hits.length > 0) expect(dataClass.sensitivity).toBe("secret");
@@ -88,6 +93,10 @@ describe("§1.4: inspection may only raise sensitivity; it never lowers one and 
       }),
       { numRuns: 500 },
     );
+    // no hit at every class: the class comes back exactly as declared, whatever the content's shape
+    for (const sensitivity of SENSITIVITY_LEVELS)
+      for (const integrity of INTEGRITY_LEVELS)
+        expect(classifyContent({ sensitivity, integrity }, { stdout: "ok", items: [1, "two", { three: null }] }, PATTERNS)).toEqual({ dataClass: { sensitivity, integrity }, hits: [] });
   });
 
   // proves §1.4 and §16 item 5 ("A detector miss is an accepted residual"): a secret no pattern describes is missed, and
@@ -95,7 +104,7 @@ describe("§1.4: inspection may only raise sensitivity; it never lowers one and 
   it("misses a secret no pattern describes, which keeps its source's class (the accepted residual)", () => {
     const missed = ["the vault password is ", "correct-horse", "-battery-staple"].join("");
     expect(detectSecrets(missed, PATTERNS)).toEqual([]);
-    expect(inspectForSecrets({ sensitivity: "internal", integrity: "untrusted" }, missed, PATTERNS)).toEqual({ dataClass: { sensitivity: "internal", integrity: "untrusted" }, hits: [] });
+    expect(classifyContent({ sensitivity: "internal", integrity: "untrusted" }, { stdout: missed }, PATTERNS)).toEqual({ dataClass: { sensitivity: "internal", integrity: "untrusted" }, hits: [] });
   });
 });
 
@@ -126,3 +135,29 @@ describe("D-450 (review round 1 F2): the detector reads each text as it is", () 
   });
 });
 
+
+describe("D-413 (review round 2): one function decides the class of content after inspection", () => {
+  // proves D-413 ("one fact, one function") for §1.4's class: in every package's source, the pattern matcher and the
+  // text walk are used only inside secrets.ts, where classifyContent is the one function that turns a hit into a class;
+  // no second classifier exists, and every other module asks classifyContent
+  it("leaves classifyContent the only place a hit becomes a class", () => {
+    const packages = new URL("../../", import.meta.url);
+    const sources = readdirSync(packages, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .flatMap((pkg) => {
+        const src = new URL(`${pkg.name}/src/`, packages);
+        try {
+          return readdirSync(src, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts")).map((name) => ({ file: `${pkg.name}/src/${name}`, text: readFileSync(new URL(name, src), "utf8") }));
+        } catch {
+          return [];
+        }
+      });
+    expect(sources.some((source) => source.file === "enforcement/src/secrets.ts")).toBe(true);
+    const outside = sources.filter((source) => source.file !== "enforcement/src/secrets.ts");
+    expect(outside.filter((source) => /\b(?:detectSecrets|textsOf)\b/.test(source.text)).map((source) => source.file)).toEqual([]);
+    expect(sources.filter((source) => /\binspectForSecrets\b/.test(source.text)).map((source) => source.file)).toEqual([]);
+    expect(outside.filter((source) => /\bclassifyContent\(/.test(source.text)).map((source) => source.file).toSorted()).toEqual(["runner/src/admission.ts", "runner/src/runner.ts"]);
+    const secrets = sources.find((source) => source.file === "enforcement/src/secrets.ts")?.text ?? "";
+    expect(secrets.match(/sensitivity: "secret"/g)?.length).toBe(1);
+  });
+});

@@ -6246,3 +6246,15 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - the raise parks `routing_unavailable` on a provider that holds the conversation;
   - a deliberate miss keeps its source's class.
 - Reason: §1.4, §1.2, §10.3, §16; D-095, D-291, D-380, D-413.
+
+## D-451 — Increment 8 review round 2: one classifier, property-tested where it runs (autopilot ruling, restrictive)
+- Date: 2026-12-10
+- Status: autopilot ruling
+- **Finding (review round 2, head fd761ba; fresh reviewer, P2 verbatim; checks 2, 3, 4, 6 PASS; checks 1 and 5 FAIL):** §1.4's property ("never lowers, never confers integrity") was proven on `inspectForSecrets`, a second function deciding the same fact as `classifyContent`, which production never called (D-413: a defect even if it agrees). The steer path ran `classifyContent` twice. No structural test proved one place decides the class. Not an early STOP (D-414): the code that runs only ever raises a class.
+- **Fixed:**
+  - `inspectForSecrets` is deleted; `classifyContent` is the one function that turns a pattern hit into a class.
+  - The steer's class is computed once, and its sensitivity and its contradiction's patterns both read that one result.
+  - The §1.4 property test runs on `classifyContent` over random content values (strings, arrays, objects at any depth, keys included, with and without a planted value) and every class: never less sensitive, integrity unchanged, a hit ends at secret, no hit leaves the class exactly as declared.
+  - A structural test (D-413) reads every package's source: the matcher and the text walk are used only in `secrets.ts`, no `inspectForSecrets` exists, only admission and the runner ask `classifyContent`, and `secrets.ts` raises to secret in one place.
+- **Recorded (review round 2, note, measured):** the `jwt` pattern, on adversarial tool output made of many `-eyJ` starts, costs about 2.4 s per MB of output (measured on fd761ba's list: 1 MB in 2398 ms; ordinary text of the same size, 3 ms). Output can be up to 64 MiB. This is a slowdown only: nothing is skipped or lowered, and no class is wrong. The list is operator data (D-291), so the pattern is left as authored; tightening its bounds, or a linear scan, is the operator's choice.
+- Reason: §1.4; D-413, D-450.
