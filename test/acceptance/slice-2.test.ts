@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
@@ -565,8 +565,10 @@ describe("§5 test 2: no surface approves what the operator cannot evaluate (§8
       const desk = phoneDesk();
       const message = desk.message({ kind: "individual", slot: "normal", at: now, items: [{ id: `task-1#${String(park)}`, reason: reason as never, informational: false, status: shownStatus(planOfRecord(h.layer, "task-1", now), false) }] }, now);
       expect(message?.buttons ?? []).toEqual([]);
+      const refusedBefore = payloadsOf(h.layer, desk.record).filter((payload) => payload["type"] === "phone_refused").length;
       const answered = desk.answer({ update_id: 1, callback_query: { id: "q1", from: { id: USER }, message: { chat: { id: CHAT } }, data: "B".repeat(32) } }, now);
-      expect(answered.outcome).not.toBe("declined");
+      expect(answered.outcome).toMatch(/^refused:/);
+      expect(payloadsOf(h.layer, desk.record).filter((payload) => payload["type"] === "phone_refused")).toHaveLength(refusedBefore + 1);
       expect(runner.task("task-1")?.state).toBe("parked");
     }
 
@@ -771,6 +773,16 @@ describe("§5 test 5: contention never interrupts (§3.3, D-292)", () => {
   });
 });
 
+/** A call's program that stays in flight until its gate file exists (or 20 s pass), then reads as the stand-in does. */
+const GATED = `const fs = require("fs");
+const [gate, , , ...args] = process.argv.slice(1);
+const started = Date.now();
+const timer = setInterval(() => {
+  if (!fs.existsSync(gate) && Date.now() - started < 20000) return;
+  clearInterval(timer);
+  process.stdout.write(args.map((arg) => "read:" + arg + "\\n").join(""));
+}, 5);`;
+
 describe("§5 test 6: a steer lands where it says (§7.2, §7.3, §7.4)", () => {
   let h: Harness;
   beforeEach(async () => {
@@ -815,17 +827,39 @@ describe("§5 test 6: a steer lands where it says (§7.2, §7.3, §7.4)", () => 
     expect(h.entries("task-1").filter((entry) => entry.kind === "park").map(h.payload).at(-1)).toMatchObject({ capability: "shell.extra" });
     expect(h.entries("task-1").filter((entry) => entry.kind === "steer").map(h.payload)).toEqual([expect.objectContaining({ intent: "narrow_authority", principal: "operator", surface: consoleId, integrity: "operator" })]);
 
-    // The abort, sent while a call is in flight: the call completes and is journalled, and the task ends aborted.
+    // The abort, sent while a call is in flight: the call is held open (its program waits for a gate file) until the
+    // abort is received and journalled, so the abort lands mid-call on every machine; then the call completes, its result
+    // is journalled, and the task ends aborted without another turn.
     runner.close();
-    const { runner: second } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([])]);
-    const again = second.admit(request({ id: "task-2", grants: ["grant-1"], constants: NOTES }));
+    const gate = join(mkdtempSync(join(tmpdir(), "juno-gate-")), "open");
+    const gated: Adapter = {
+      id: WORKLOAD_EXECFILE,
+      plan: (call) => {
+        const argv = (call["argv"] as readonly unknown[]).map(String);
+        if (argv.some((element) => element.startsWith("juno-canary-"))) return standInAdapter.plan(call);
+        return { file: process.execPath, args: ["-e", GATED, gate, String(call["program"]), String(call["cwd"]), ...argv] };
+      },
+    };
+    if (!h.registry.register({ ...reader, capability: { ...reader.capability, id: "shell.gated" } }, [gated]).registered) throw new Error("shell.gated did not register");
+    h.grants.add(grant({ id: "grant-gated", capability_selector: { capabilities: ["shell.gated"] } }));
+    const gatedCall = (): unknown => ({ ...(shellRun([{ slot: "notes" }]) as Record<string, unknown>), capability: "shell.gated" });
+    const { runner: second } = h.runner([turn([gatedCall()]), turn([gatedCall()]), turn([])]);
+    const again = second.admit(request({ id: "task-2", grants: ["grant-gated"], constants: NOTES }));
     if (!again.admitted) throw new Error(JSON.stringify(again.failures));
     const fresh = surfaces.open("console", "operator", { journal_read: false }).id;
     const running = second.run("task-2");
     await vi.waitFor(() => expect(h.entries("task-2").some((entry) => entry.kind === "capability_call")).toBe(true));
     second.steer(surfaces, fresh, { target_task: "task-2", payload: { intent: "abort", reason: "not needed" } });
+    // The abort is received while the call is still open: the steer is journalled and no result exists yet.
+    expect(h.entries("task-2").filter((entry) => entry.kind === "steer")).toHaveLength(1);
+    expect(h.entries("task-2").filter((entry) => entry.kind === "capability_result")).toEqual([]);
+    writeFileSync(gate, "");
     expect(await running).toMatchObject({ state: "aborted" });
-    expect(h.entries("task-2").filter((entry) => entry.kind === "capability_result")).toHaveLength(1);
+    const kinds = h.entries("task-2").map((entry) => entry.kind);
+    expect(kinds.filter((kind) => kind === "capability_call")).toHaveLength(1);
+    expect(kinds.filter((kind) => kind === "capability_result")).toHaveLength(1);
+    expect(kinds.indexOf("steer")).toBeLessThan(kinds.indexOf("capability_result"));
+    expect(h.entries("task-2").filter((entry) => entry.kind === "capability_result").map(h.payload)).toEqual([expect.objectContaining({ capability: "shell.gated" })]);
     expect(h.entries("task-2").filter((entry) => entry.kind === "steer").map(h.payload)).toEqual([expect.objectContaining({ intent: "abort", principal: "operator", surface: fresh, integrity: "operator" })]);
   });
 });

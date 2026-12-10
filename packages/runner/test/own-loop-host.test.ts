@@ -40,6 +40,11 @@ describe("D-454: the hosted own loop", () => {
     const host = hostOwnLoop(runner, h.registry, { utcOffsetMinutes: 0 });
     expect(host.console.holds("task-1")).toBe(true);
     expect(host.console.holds("session-x")).toBe(false);
+    // A real Claude Code session's record on the same journal is the hook side's, not the runner's.
+    const ttl = 86_400_000;
+    h.layer.admit("session-cc", { rejection_limit: 3, ttl, budget: { tokens: 0, currency: 0, wall_clock_ms: ttl, turns: 1000 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" }, { dataClass: { sensitivity: "internal", integrity: "operator" }, actor: "juno.test", payload: { mode: "hook", admitted_at: h.now.value.toISOString(), task: { ttl, budget: { tool_calls: 1000 } } } });
+    expect(host.console.holds("session-cc")).toBe(false);
+    expect(host.console.holds("task-1")).toBe(true);
     expect(host.sideEffect("shell.run")).toBe("read");
     expect(host.sideEffect("cc.write")).toBeNull();
   });
