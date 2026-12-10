@@ -85,8 +85,10 @@ describe("§1.4: inspection may only raise sensitivity; it never lowers one and 
     }));
     fc.assert(
       fc.property(content, fc.constantFrom(...SENSITIVITY_LEVELS), fc.constantFrom(...INTEGRITY_LEVELS), (value, sensitivity, integrity) => {
-        const { dataClass, hits } = classifyContent({ sensitivity, integrity }, value, PATTERNS);
+        const { dataClass, hits, raised } = classifyContent({ sensitivity, integrity }, value, PATTERNS);
         expect(compareSensitivity(dataClass.sensitivity, sensitivity)).toBeGreaterThanOrEqual(0);
+        // N4 (D-413): `raised` is exactly "the class changed"
+        expect(raised).toBe(dataClass.sensitivity !== sensitivity);
         expect(dataClass.integrity).toBe(integrity);
         if (hits.length > 0) expect(dataClass.sensitivity).toBe("secret");
         else expect(dataClass).toEqual({ sensitivity, integrity });
@@ -96,7 +98,7 @@ describe("§1.4: inspection may only raise sensitivity; it never lowers one and 
     // no hit at every class: the class comes back exactly as declared, whatever the content's shape
     for (const sensitivity of SENSITIVITY_LEVELS)
       for (const integrity of INTEGRITY_LEVELS)
-        expect(classifyContent({ sensitivity, integrity }, { stdout: "ok", items: [1, "two", { three: null }] }, PATTERNS)).toEqual({ dataClass: { sensitivity, integrity }, hits: [] });
+        expect(classifyContent({ sensitivity, integrity }, { stdout: "ok", items: [1, "two", { three: null }] }, PATTERNS)).toEqual({ dataClass: { sensitivity, integrity }, hits: [], raised: false });
   });
 
   // proves §1.4 and §16 item 5 ("A detector miss is an accepted residual"): a secret no pattern describes is missed, and
@@ -104,7 +106,7 @@ describe("§1.4: inspection may only raise sensitivity; it never lowers one and 
   it("misses a secret no pattern describes, which keeps its source's class (the accepted residual)", () => {
     const missed = ["the vault password is ", "correct-horse", "-battery-staple"].join("");
     expect(detectSecrets(missed, PATTERNS)).toEqual([]);
-    expect(classifyContent({ sensitivity: "internal", integrity: "untrusted" }, { stdout: missed }, PATTERNS)).toEqual({ dataClass: { sensitivity: "internal", integrity: "untrusted" }, hits: [] });
+    expect(classifyContent({ sensitivity: "internal", integrity: "untrusted" }, { stdout: missed }, PATTERNS)).toEqual({ dataClass: { sensitivity: "internal", integrity: "untrusted" }, hits: [], raised: false });
   });
 });
 
@@ -159,5 +161,11 @@ describe("D-413 (review round 2): one function decides the class of content afte
     expect(outside.filter((source) => /\bclassifyContent\(/.test(source.text)).map((source) => source.file).toSorted()).toEqual(["runner/src/admission.ts", "runner/src/runner.ts"]);
     const secrets = sources.find((source) => source.file === "enforcement/src/secrets.ts")?.text ?? "";
     expect(secrets.match(/sensitivity: "secret"/g)?.length).toBe(1);
+    // Increment 9 (Increment 8 review round 3, N4): whether the detector raised a class is read from classifyContent's
+    // `raised`, never recomputed by comparing classes beside a classifyContent call
+    for (const source of outside.filter((each) => /\bclassifyContent\(/.test(each.text))) {
+      expect(source.text, source.file).not.toMatch(/classified\.dataClass\.sensitivity !==|steer\.sensitivity !== declared|found\.dataClass\.sensitivity !==/);
+      expect(source.text, source.file).toMatch(/\.raised\b/);
+    }
   });
 });

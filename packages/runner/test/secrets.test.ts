@@ -151,4 +151,18 @@ describe("D-450 (review round 1): content's class is decided once, where it firs
     expect(refused).toMatchObject({ admitted: false, failures: expect.arrayContaining([expect.objectContaining({ check: "5" })]) });
     expect(JSON.stringify(refused)).not.toContain(PLANTED);
   });
+
+  // proves §1.4 with D-413 (Increment 9; Increment 8 review round 3, N1): a constant declared public whose value matches
+  // a pattern is itself secret, not only the task's floor; one classification decides both, and a constant that matched
+  // nothing keeps its declared class
+  it("raises a constant whose value holds a key to secret, as well as the floor", () => {
+    const { runner } = h.runner([]);
+    const admitted = runner.admit(request({ id: "task-1", constants: { cat: { value: "/bin/cat" }, project: { value: "/work/project" }, key: { value: PLANTED, sensitivity: "public" }, plain: { value: "hello", sensitivity: "public" } } }));
+    if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
+    expect(admitted.admission.task.sensitivity_floor).toBe("secret");
+    expect(admitted.admission.constants["key"]?.data_class).toEqual({ sensitivity: "secret", integrity: "operator" });
+    expect(admitted.admission.constants["plain"]?.data_class).toEqual({ sensitivity: "public", integrity: "operator" });
+    expect(admitted.admission.constants["project"]?.data_class.sensitivity).toBe("secret");
+    expect(JSON.stringify(admitted.admission.warnings)).not.toContain(PLANTED);
+  });
 });

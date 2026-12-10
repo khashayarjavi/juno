@@ -1215,7 +1215,7 @@ export class Runner {
     let seq: number;
     try {
       seq = this.#append(run.task.id, "steer", { sensitivity: steer.sensitivity, integrity: minIntegrity(integrity, "derived") }, { ...steer, status: "received" });
-      if (steer.sensitivity !== declared) this.#recordContradiction(run, { sensitivity: declared, integrity }, { sensitivity: steer.sensitivity, integrity }, classified.hits, "steer");
+      if (classified.raised) this.#recordContradiction(run, { sensitivity: declared, integrity }, classified.dataClass, classified.hits, "steer");
     } catch (error: unknown) {
       if (!(error instanceof NeverRunsAgain)) throw error;
       const now = this.#plan(run.task.id);
@@ -2293,7 +2293,7 @@ export class Runner {
    */
   #classify(run: TaskRun, declared: DataClass, value: unknown, role: string): DataClass {
     const classified = classifyContent(declared, value, this.#secretPatterns);
-    if (classified.dataClass.sensitivity !== declared.sensitivity) this.#recordContradiction(run, declared, classified.dataClass, classified.hits, role);
+    if (classified.raised) this.#recordContradiction(run, declared, classified.dataClass, classified.hits, role);
     return classified.dataClass;
   }
 
