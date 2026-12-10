@@ -1,8 +1,22 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 8 — C2: secret detection at context assembly.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 2c4af43. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 8). **PR: [khashayarjavi/juno#84](https://github.com/khashayarjavi/juno/pull/84)** (draft; supersedes nothing). Under D-307 (one PR per increment).
+**Slice 2, Increment 9 — Slice 2's acceptance, end to end.** Not started: it begins when the operator starts it. Spec v0.6.1. No objection open. Increment 8 is merged (below).
 
+### Carried into Increment 9 (Increment 8's review round 3 notes, not FAILs)
+- **N1:** admission raises the task's floor when a constant's value matches a secret pattern, but not that constant's own class (`admission.ts`, `constant.sensitivity ?? floor`). Constants reach the model by name only, so this is not a C2 breach; record it, or raise the constant's class too (the more restrictive reading).
+- **N4:** whether a contradiction is recorded is compared in two places (`#classify` and the steer path); make it one (D-413).
+- **For the operator (D-451):** the `jwt` pattern costs about 2.4 s per MB on crafted output; tightening it is the operator's choice (the list is operator data, D-291).
+
+## Merged: Increment 8 (C2, secret detection at context assembly), PR #84
+- **PR:** [khashayarjavi/juno#84](https://github.com/khashayarjavi/juno/pull/84), merged as `dc28d8c98cdebcd35b660701df4104f5ac1b6a70`, pinned to head `3f904eb9c125c4440521c041e83d5795e9c9e32b`, with the operator's go-ahead (2026-12-10).
+- **Reviewer verdict:** MERGE on 3f904eb (review round 3). No objection open.
+- **CI on the head 3f904eb:** workflow run 48611014055, all three jobs green (verify 149390202658, verify-rootless 149390205398, verify-rootless-operator 149390305606). The first `verify` attempt timed out on `phone-queue.test.ts` ("sends at most the budget's messages", 5 s limit; it takes about 3.7 s locally), a file the change did not touch; the re-run was green. No time limit was raised.
+- **CI on main for dc28d8c:** workflow run 48616627531, all three jobs green (verify 149403211627, verify-rootless 149403212101, verify-rootless-operator 149403212232).
+- **make verify on 3f904eb:** GREEN in CI. Locally: typecheck, lint and 2031 unit tests green; the container stage could not pull its base image (Docker Hub 429).
+- **Rounds:** 1 and 2 DO NOT MERGE, each fixed (D-450, D-451); 3 MERGE.
+
+## Increment 8's record (merged above)
 ### Plan of work (Increment 8), saved before building
 1. **The pattern list** (D-291): a fixed, operator-authored list of secret patterns, kept as data beside the registry. Each pattern has its own test that it matches a planted value, and a test fails if any pattern has none. Planted values are built at run time, never written whole in the repository.
 2. **The detector at context assembly** (§1.4 C2): every entry entering a task's context in JUNO's own loop passes the detector.
@@ -44,7 +58,8 @@
   - **Note:** the `jwt` pattern is slow on adversarial output (measured about 2.4 s per MB).
   - Not an early STOP.
 - **Fixed** (D-451): one classifier, property-tested over random content values; the steer classifies once; a structural test; the slowdown measured and recorded for the operator.
-- **Next:** `make verify`, CI, review round 3.
+- **CI on 3f904eb:** run 48611014055, all three jobs green.
+- **Review round 3 (on 3f904eb): MERGE.** Notes N1 to N4: N2 and N3 already recorded (D-450, D-451); N1 and N4 carried into Increment 9.
 
 ### When JUNO spots a secret (Increment 8, in plain words)
 - Everything that enters what a task's model sees is checked against your list of secret patterns (keys, tokens, private keys, passwords in links).
