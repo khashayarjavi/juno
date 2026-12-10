@@ -14,19 +14,32 @@ export function throwawayToken(): string {
   return `${String(100000 + Math.floor(Math.random() * 899999))}:${randomBytes(27).toString("base64url")}`;
 }
 
+/** The reference: a week with no updates, after which the next update's number is chosen at random. */
+export const FAKE_RENUMBER_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The reference: updates "will not be kept longer than 24 hours". */
+export const FAKE_KEEP_MS = 24 * 60 * 60 * 1000;
+
 export class FakeTelegram {
   readonly token = throwawayToken();
   readonly requests: FakeRequest[] = [];
   readonly #updates: Record<string, unknown>[] = [];
-  #nextUpdate = 1;
+  #nextUpdate: number;
+  #lastPushAt: number | null = null;
+  readonly #pushedAt = new Map<number, number>();
   #nextMessage = 1;
   /** Failures to give `sendMessage`, in order: a 429 with that `retry_after`, or "drop" to cut the connection. */
   readonly sendFailures: (number | "drop")[] = [];
   #server: Server | null = null;
   #clock: () => number;
 
-  constructor(clock: () => number = () => Date.now()) {
+  /**
+   * `firstUpdateId`: where numbering starts. The reference: after no updates for at least a week, "the identifier of the
+   * next update will be chosen randomly instead of sequentially"; this server does so, choosing below 1000 (D-441).
+   */
+  constructor(clock: () => number = () => Date.now(), firstUpdateId = 1) {
     this.#clock = clock;
+    this.#nextUpdate = firstUpdateId;
   }
 
   async start(): Promise<string> {
@@ -49,8 +62,12 @@ export class FakeTelegram {
 
   /** An update as Telegram would deliver it (the next `update_id`). */
   push(update: Record<string, unknown>): number {
+    const at = this.#clock();
+    if (this.#lastPushAt !== null && at - this.#lastPushAt >= FAKE_RENUMBER_AFTER_MS) this.#nextUpdate = 1 + Math.floor(Math.random() * 999);
+    this.#lastPushAt = at;
     const id = this.#nextUpdate++;
     this.#updates.push({ update_id: id, ...update });
+    this.#pushedAt.set(id, at);
     return id;
   }
 
@@ -89,6 +106,9 @@ export class FakeTelegram {
         const offset = typeof params["offset"] === "number" ? params["offset"] : 0;
         // "An update is considered confirmed as soon as getUpdates is called with an offset higher than its update_id."
         while (this.#updates.length > 0 && (this.#updates[0]?.["update_id"] as number) < offset) this.#updates.shift();
+        // "They will not be kept longer than 24 hours."
+        const now = this.#clock();
+        for (let index = this.#updates.length - 1; index >= 0; index -= 1) if (now - (this.#pushedAt.get(this.#updates[index]?.["update_id"] as number) ?? now) > FAKE_KEEP_MS) this.#updates.splice(index, 1);
         reply(200, { ok: true, result: [...this.#updates] });
         return;
       }

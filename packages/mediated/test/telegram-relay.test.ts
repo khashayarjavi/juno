@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PhoneDesk, type Presentation, type SessionLayer, type SessionLimits, Surfaces, planOfRecord, shownStatus } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
-import { RELAY_RETRIES, TELEGRAM_API, TelegramRelay, relayOrigin } from "../src/telegram-relay.js";
-import { FakeTelegram } from "./fake-telegram.js";
+import { RELAY_RETRIES, TELEGRAM_API, TELEGRAM_UPDATE_KEEP_MS, TelegramRelay, relayOrigin } from "../src/telegram-relay.js";
+import { FAKE_RENUMBER_AFTER_MS, FakeTelegram } from "./fake-telegram.js";
 
 /**
  * Slice 2 Increment 5 (D-286, D-302, D-434, D-435): the Telegram relay against the fake Telegram server, with a per-run
@@ -170,5 +170,56 @@ describe("D-435: the relay carries, the desk decides", () => {
     } finally {
       await layer.close();
     }
+  });
+});
+
+describe("D-441: a press is answered after Telegram restarts its update numbering, with no relay restart", () => {
+  const HOUR = 60 * 60 * 1000;
+  for (const kept of ["polling all week", "asleep all week"] as const) {
+    // proves D-441 (Increment 9): after a quiet week Telegram numbers the next update at random, below the relay's
+    // offset; the relay, polling throughout or waking from a week asleep, fetches that update and answers it (the old
+    // offset would have confirmed it unseen)
+    it(`answers a renumbered press (${kept})`, async () => {
+      await fake.stop();
+      fake = new FakeTelegram(clock, 1_000_000);
+      api = await fake.start();
+      const r = relay();
+      const seen: number[] = [];
+      const handle = (update: unknown): { callback_query_id: string; text: string } => {
+        const u = update as { update_id: number; callback_query: { id: string } };
+        seen.push(u.update_id);
+        return { callback_query_id: u.callback_query.id, text: "Not accepted." };
+      };
+      fake.pressButton("a".repeat(32), CHAT, USER);
+      expect(await r.poll(handle)).toBe(1);
+      expect(seen).toEqual([1_000_000]);
+      // A week and more with nothing: polled hourly, or not at all.
+      const end = now + FAKE_RENUMBER_AFTER_MS + HOUR;
+      if (kept === "polling all week") while (now < end) {
+        now += HOUR;
+        expect(await r.poll(handle)).toBe(0);
+      }
+      else now = end;
+      const renumbered = fake.pressButton("b".repeat(32), CHAT, USER);
+      expect(renumbered).toBeLessThan(1_000_000);
+      expect(await r.poll(handle)).toBe(1);
+      expect(seen).toEqual([1_000_000, renumbered]);
+      expect(fake.requests.filter((request) => request.method === "answerCallbackQuery")).toHaveLength(2);
+      // And the next poll confirms it: it is not handed over twice.
+      expect(await r.poll(handle)).toBe(0);
+    });
+  }
+
+  // proves D-441: the offset is kept while updates are within Telegram's 24 hours, so nothing confirmed comes back
+  it("keeps its offset within the 24 hours", async () => {
+    const r = relay();
+    fake.pressButton("a".repeat(32), CHAT, USER);
+    await r.poll(() => null);
+    now += TELEGRAM_UPDATE_KEEP_MS - 1;
+    await r.poll(() => null);
+    now += 2;
+    await r.poll(() => null);
+    const offsets = fake.requests.filter((request) => request.method === "getUpdates").map((request) => request.params["offset"]);
+    expect(offsets).toEqual([0, 2, 0]);
   });
 });
