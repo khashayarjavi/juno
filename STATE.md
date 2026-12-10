@@ -1,9 +1,22 @@
 # STATE
 
-## Slice 2: complete when PR #86 merges
-Increment 9 is Slice 2's last increment. When PR #86 merges through the CLAUDE.md §7 gate (a fresh reviewer's MERGE on the exact head, all three CI jobs green on it, the SHA-pinned merge, main's CI read), **Slice 2 is complete**: §5's six acceptance tests, §18's five and §4.3's four pass together in one CI `make verify` run, with the scripted fake provider and the local fake Telegram server only. No further increment starts; the v0.7 spec pass comes from the director next. Open for the director: D-453 (the `jwt` pattern's worst case).
+## Slice 2: COMPLETE
+Increment 9, Slice 2's last increment, merged through the CLAUDE.md §7 gate as PR #86 (record below). §5's six acceptance tests, §18's five and §4.3's four pass together in one CI `make verify` run, with the scripted fake provider and the local fake Telegram server only; no paid model and no real Telegram call. **No further increment starts:** the v0.7 spec pass comes from the director next. Open for the director: D-453 (the `jwt` pattern's worst case, 199.5 s for one call; a task can pass its time limit during that scan).
 
 ## Current increment
+None. Slice 2 is complete; waiting for the director's v0.7 spec pass.
+
+## Merged: Increment 9 (Slice 2's acceptance, end to end), PR #86
+- **PR:** [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86), merged as `aebcb092090922cfc1b3120b7270a0d77fd3ab9c`, pinned to head `a4d372cf028b4070d30375bf2836009d91c8f8ab` (autonomous merge through the §7 gate, 2026-12-10). Supersedes #85, closed with "Superseded by #86".
+- **Reviewer verdict:** MERGE on a4d372c (review round 3). No objection open.
+- **CI on the head a4d372c:** workflow run 48646204053, all three jobs green (verify 149508943694, verify-rootless 149508944468, verify-rootless-operator 149508944285).
+- **CI on main for aebcb09:** workflow run 48648562688, all three jobs green (verify 149517377021, verify-rootless 149517377639, verify-rootless-operator 149517377593).
+- **make verify on a4d372c:** GREEN in CI: unit 113 files / 2041 tests, containers 25 files / 179 tests (`slice-2.test.ts` 15, beside §18's and §4.3's files).
+- **Rounds:** 1 DO NOT MERGE (test 6's abort raced the task's end; CI red; also an unrelated `queue.test.ts` timeout, green on the next run with no limit raised); 2 DO NOT MERGE (test 2's "offers a grant" check could not fail); both fixed; 3 MERGE.
+- **Rulings:** D-452 (D-441 relay offset, N1, N4), D-453 (jwt residual, to the director), D-454 (operator ruling: the hook service hosts the own loop), D-455 (how it is built).
+- **Residuals carried:** D-453 awaits the director. `juno hook serve` has no flag to start an own loop in real use (D-455). Round 3 notes: the console decides "the runner holds this record" by asking the runner (`own-loop-host.ts`), while the journal read and queue decide a record's mode by replay; a disagreement fails closed (a refused Override or steer), but no D-413 structural test ties the two yet. §5 test 3's secret-read case marks the surface by a direct read call, not a read of a real secret entry.
+
+## Increment 9's record (merged above)
 **Slice 2, Increment 9 — Slice 2's acceptance, end to end.** Branch `claude/project-thread-s0crhe`, from main dc28d8c, with draft PR #85's commit (Increment 8's merge record) folded in; #85 is closed as superseded when this PR merges. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 9, §4, §5). **PR: [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86)** (draft; supersedes #85).
 
 ### Plan of work (Increment 9), saved before building
