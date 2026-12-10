@@ -29,7 +29,7 @@ import { commandText, displayLine, junoCommand, junoProgramText, operatorPath, o
 import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "./filesystem.js";
 import { HookAdmissionService, askAdmission } from "./hook-admission.js";
 import { HookService } from "./hook-service.js";
-import { CONSOLE_PRINCIPAL, ConsoleService } from "./console-service.js";
+import { CONSOLE_PRINCIPAL, ConsoleService, type HostedOwnLoop } from "./console-service.js";
 import { PhoneService } from "./phone-service.js";
 import { MediatedSessions, PathMap, claudeCodeSideEffects } from "./session.js";
 
@@ -72,6 +72,11 @@ export type HookServeIo = {
   /** Tests only: how often the decision queue takes a step, and when a running step counts as stalled (60 s each in real use; D-323). */
   readonly queueEveryMs?: number;
   readonly queueStallMs?: number;
+  /**
+   * D-454 (operator ruling): the own loop this service hosts on its own journal, built on the service's layer: what the
+   * console asks of it, its daily tick (estate recovery, §9.1 step 4), and its close. Unset: the service hosts none.
+   */
+  readonly ownLoop?: (layer: SessionLayer) => HostedOwnLoop;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   readonly out: (text: string) => void;
@@ -212,8 +217,11 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // Slice 2 Increment 5 (D-435, D-436): the queue presents through the phone, when there is one; the phone's surface is
   // held among the console's (D-299), so the phone is made once the console's service is.
   let phoneService: PhoneService | null = null;
-  const queue = new DecisionQueue(layer, { notifier: { send: (presentation) => phoneService?.send(presentation) }, sideEffect: (capability) => sideEffects.get(capability) ?? null, ...(interruptionBudget === undefined ? {} : { budget: interruptionBudget }) });
-  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue, sideEffect: (capability) => sideEffects.get(capability) ?? null });
+  // D-454: the hosted own loop, on this journal: its parks reach this one queue, its decisions this one console; a
+  // capability's side effect is the own loop's registry's when it has one, else Claude Code's.
+  const ownLoop = io.ownLoop?.(layer) ?? null;
+  const queue = new DecisionQueue(layer, { notifier: { send: (presentation) => phoneService?.send(presentation) }, sideEffect: (capability) => ownLoop?.sideEffect(capability) ?? sideEffects.get(capability) ?? null, ...(interruptionBudget === undefined ? {} : { budget: interruptionBudget }) });
+  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue, sideEffect: (capability) => ownLoop?.sideEffect(capability) ?? sideEffects.get(capability) ?? null, ...(ownLoop === null ? {} : { ownLoop: ownLoop.console }) });
   if (phone !== null && consoleService !== null) phoneService = new PhoneService(layer, { console: consoleService, chatId: phone.chat, userId: phone.user, principal: CONSOLE_PRINCIPAL, group: phone.group, now: () => layer.now(), said: (line) => io.err(`juno hook: ${line}\n`) });
   try {
     await hook.listen(socket);
@@ -228,6 +236,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   layer.startAnchoring();
   // D-323: the queue's steps run beside the hook requests, never ahead of them: in slices that yield, one at a time; a
   // step that fails or stalls is journalled, and the hook goes on answering.
+  // D-454, §9.1 step 4: the own loop's daily tick (estate recovery at the day's start), beside the queue's steps.
+  const ownLoopTicks = ownLoop === null ? null : setInterval(() => void ownLoop.tick(layer.now()).catch((error: unknown) => io.err(`juno hook: the own loop's daily step failed: ${displayLine(operatorText(error instanceof Error ? error.message : String(error)))}\n`)), io.queueEveryMs ?? 60_000);
+  ownLoopTicks?.unref();
   const queueRunner = queue.run({ everyMs: io.queueEveryMs ?? 60_000, stallMs: io.queueStallMs ?? 60_000, now: () => layer.now(), said: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   // D-243: the lock of a service that was provably no longer running was taken over at this start, and recorded.
   const reclaimed = layer.reclaimedLock;
@@ -246,7 +257,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (consoleSocket !== undefined) io.out(`juno hook: the console's socket is ${consoleSocket}; open the console with: ${commandText(junoCommand(["console", "--control", consoleSocket]))} (D-276).\n`);
   io.ready?.({ layer });
   await io.stopped();
+  if (ownLoopTicks !== null) clearInterval(ownLoopTicks);
   await queueRunner.stop();
+  ownLoop?.close();
   // D-278: every console surface closes when the service stops, journalled before the last anchors.
   await Promise.all([hook.close(), admission.close(), consoleService?.close(), phoneService?.close()]);
   const unanchored = await layer.close();

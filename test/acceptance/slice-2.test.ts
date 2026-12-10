@@ -2,19 +2,22 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
+import type { SideEffect } from "../../packages/contracts/src/index.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DecisionQueue, JournalRead, MemoryLockTable, PHONE_TOKEN_LIFE_MS, PhoneDesk, type Presentation, type SessionLayer, Surfaces, planOfRecord, shownStatus } from "../../packages/enforcement/src/index.js";
 import { openTestLayer } from "../../packages/enforcement/test/layer.js";
 import { readPayload, readTrajectory } from "../../packages/journal/src/index.js";
-import { ConsoleService } from "../../packages/mediated/src/console-service.js";
+import { ConsoleService, type HostedOwnLoop } from "../../packages/mediated/src/console-service.js";
 import { runConsoleCli } from "../../packages/mediated/src/console-cli.js";
 import { PhoneService } from "../../packages/mediated/src/phone-service.js";
 import { type RelayLink, linkRelay } from "../../packages/mediated/src/relay-link.js";
 import { TelegramRelay } from "../../packages/mediated/src/telegram-relay.js";
 import { FAKE_RENUMBER_AFTER_MS, FakeTelegram } from "../../packages/mediated/test/fake-telegram.js";
 import { type Adapter, WORKLOAD_EXECFILE, loadRegistryEntry } from "../../packages/registry/src/index.js";
-import type { Runner } from "../../packages/runner/src/runner.js";
-import { type Harness, PROFILE, SHELL_RUN_FILE, grant, harness, request, shellRun, standInAdapter, turn, writeWork } from "../../packages/runner/test/helpers.js";
+import { hostOwnLoop } from "../../packages/runner/src/own-loop-host.js";
+import { ScriptedProvider, type ScriptStep } from "../../packages/runner/src/provider.js";
+import { Runner } from "../../packages/runner/src/runner.js";
+import { type Harness, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "../../packages/runner/test/helpers.js";
 
 /**
  * Slice 2 Increment 9: Slice 2's acceptance (docs/plans/slice-2-build-plan.md §5), in the same `make verify` run as
@@ -58,28 +61,31 @@ type HookSide = {
   readonly consoleSocket: string;
   readonly presented: Presentation[];
   readonly clock: { now: number };
+  readonly ownLoop: HostedOwnLoop | null;
   readonly close: () => Promise<void>;
 };
 
-async function hookSide(firstUpdateId = 1): Promise<HookSide> {
+async function hookSide(firstUpdateId = 1, options: { readonly start?: number; readonly workspaces?: readonly string[]; readonly ownLoop?: (layer: SessionLayer, clock: { readonly now: number }) => HostedOwnLoop } = {}): Promise<HookSide> {
   const dir = mkdtempSync(join(tmpdir(), "juno-acceptance-2-"));
   const sockets = join(dir, "sock");
   mkdirSync(sockets, { mode: 0o700 });
   chmodSync(sockets, 0o700);
   const consoleSocket = join(sockets, "console.sock");
   const phoneSocket = join(sockets, "phone.sock");
-  const clock = { now: Date.parse("2026-12-01T09:00:00Z") };
+  const clock = { now: options.start ?? Date.parse("2026-12-01T09:00:00Z") };
   const layer = await openTestLayer("hook", {
     journal: join(dir, "journal"),
-    workspaces: [],
+    workspaces: [...(options.workspaces ?? [])],
     state: [
       { what: "the console socket", path: consoleSocket, kind: "socket" },
       { what: "the phone socket", path: phoneSocket, kind: "socket" },
     ],
     clock: () => new Date(clock.now),
   });
-  const effects: Readonly<Record<string, "read" | "write" | "irreversible">> = { "cc.read": "read", "cc.write": "write", "x.send": "irreversible" };
-  const sideEffect = (id: string): "read" | "write" | "irreversible" | null => effects[id] ?? null;
+  const effects: Readonly<Record<string, SideEffect>> = { "cc.read": "read", "cc.write": "write", "x.send": "irreversible" };
+  // As `juno hook serve` wires it (D-454): the hosted own loop on this journal, its registry's side effects first.
+  const ownLoop = options.ownLoop?.(layer, clock) ?? null;
+  const sideEffect = (id: string): SideEffect | null => ownLoop?.sideEffect(id) ?? effects[id] ?? null;
   const presented: Presentation[] = [];
   const holder: { phone?: PhoneService } = {};
   const queue = new DecisionQueue(layer, {
@@ -92,7 +98,7 @@ async function hookSide(firstUpdateId = 1): Promise<HookSide> {
     sideEffect,
     utcOffsetMinutes: 0,
   });
-  const consoleService = new ConsoleService(layer, { queue, sideEffect, challengeTimeoutMs: 2_000 });
+  const consoleService = new ConsoleService(layer, { queue, sideEffect, challengeTimeoutMs: 2_000, ...(ownLoop === null ? {} : { ownLoop: ownLoop.console }) });
   const phone = new PhoneService(layer, { console: consoleService, chatId: CHAT, userId: USER, principal: "operator", group: process.getgid?.() ?? 0, now: () => clock.now });
   holder.phone = phone;
   await consoleService.listen(consoleSocket);
@@ -113,7 +119,9 @@ async function hookSide(firstUpdateId = 1): Promise<HookSide> {
     consoleSocket,
     presented,
     clock,
+    ownLoop,
     close: async () => {
+      ownLoop?.close();
       link.close();
       await phone.close();
       await consoleService.close();
@@ -177,6 +185,210 @@ function everything(layer: SessionLayer, records: readonly string[]): { readonly
     }),
   );
 }
+
+describe("§5 test 1: the interruption ceiling (§12, D9, D-280, D-295, D-298, D-306, D-308; D-454)", () => {
+  let h: Harness;
+  let side: HookSide;
+  let runner: Runner;
+  const steps: ScriptStep[] = [];
+  // Day 0 at noon: the queue is empty through day 0's digest moment (18:00); the parks come on day 1 at 10:00.
+  const DAY0 = Date.parse("2026-10-27T12:00:00Z");
+  const DAY1 = Date.parse("2026-10-28T10:00:00Z");
+  const NOTES = { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project" }, notes: { value: "/work/project/notes.txt" } };
+
+  beforeEach(async () => {
+    h = await harness();
+    const reader = loadRegistryEntry(SHELL_RUN_FILE);
+    if (!h.registry.register({ ...reader, capability: { ...reader.capability, id: "shell.send", side_effect: "irreversible" as const } }, [standInAdapter]).registered) throw new Error("shell.send did not register");
+    // The tasks' grant reaches only the inbox, so reading notes.txt parks (scope_violation, overridable); none covers
+    // shell.send, so a send parks with its irreversible effect, a decision pending.
+    h.grants.add(grant({ id: "grant-inbox", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }], issued_at: "2026-10-27T00:00:00.000Z", expires_at: "2026-10-31T00:00:00.000Z" }));
+    steps.length = 0;
+    side = await hookSide(1, {
+      start: DAY0,
+      workspaces: [join(h.dir, "work")],
+      // As `juno hook serve` hosts it (D-454): the runner on the service's own journal, all tasks at once allowed here.
+      ownLoop: (layer, clock) => {
+        runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, steps)], sources: [PROJECT_SOURCE], clock: () => new Date(clock.now), resolver: hostResolver(join(h.dir, "work")), maxTasks: 64 });
+        return hostOwnLoop(runner, h.registry, { utcOffsetMinutes: 0 });
+      },
+    });
+  });
+  afterEach(async () => {
+    await side.close();
+    h.cleanup();
+  });
+
+  /** One own-loop task whose one call parks: a read outside its grant, or an irreversible send. */
+  async function parkOwn(id: string, irreversible: boolean): Promise<void> {
+    const call = irreversible ? { ...(shellRun([{ slot: "notes" }]) as Record<string, unknown>), capability: "shell.send" } : shellRun([{ slot: "notes" }]);
+    steps.push(turn([call]));
+    const admitted = runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
+    if (!admitted.admitted) throw new Error(`${id}: ${JSON.stringify(admitted.failures)}`);
+    expect(await runner.run(id)).toMatchObject({ state: "parked" });
+  }
+
+  // proves §5 test 1: a simulated day of 40 parks (29 in JUNO's own loop, 11 of one Claude Code session; three
+  // irreversible: two own-loop, one the session's) reaches the operator, counted at the fake Telegram server and at the
+  // queue's notifier together, as at most 5 messages: each irreversible own-loop park on its own, and one digest of at
+  // most 10 non-irreversible parks, naming how many still wait, with the session's irreversible park only counted;
+  // nothing is sent for an empty queue; at the end of the day every park is still in the queue, and every park is in the
+  // console's park view (D-298); none is lost
+  it("sends at most 5 messages for a day of 40 parks across the own loop and a Claude Code session", async () => {
+    // An empty queue, through day 0's digest moment: nothing.
+    await runFor(side, DAY1 - DAY0 - 10 * MIN);
+    expect(side.fake.sent()).toEqual([]);
+    expect(side.presented).toEqual([]);
+    side.clock.now = DAY1;
+    const own: string[] = [];
+    for (let index = 0; index < 29; index += 1) {
+      const id = `task-own-${String(index)}`;
+      await parkOwn(id, index < 2);
+      own.push(id);
+    }
+    const session = admitHook(side, "session-cc");
+    const hookParks = Array.from({ length: 11 }, (_, index) => parkHook(side, session, index === 0 ? "x.send" : "cc.write"));
+    // The rest of the day, to 09:50 the next morning (inside every TTL).
+    await runFor(side, DAY - 20 * MIN);
+
+    const sent = side.fake.sent();
+    expect(sent.length).toBe(side.presented.length);
+    expect(sent.length).toBeLessThanOrEqual(5);
+    const individual = side.presented.filter((presentation) => presentation.kind === "individual");
+    const digests = side.presented.filter((presentation) => presentation.kind === "digest");
+    // One digest in the reserved slot (D-280); D-295: further pieces only while the day's budget has room, each at most 10.
+    expect(digests.filter((presentation) => presentation.slot === "reserved")).toHaveLength(1);
+    for (const piece of digests) expect(piece.items.length).toBeLessThanOrEqual(10);
+    // The two irreversible own-loop parks, each on its own.
+    expect(individual.flatMap((presentation) => presentation.items.map((item) => item.id.slice(0, item.id.lastIndexOf("#")))).toSorted()).toEqual(["task-own-0", "task-own-1"]);
+    // The digest: at most 10 listed, none irreversible, naming how many wait; the session's irreversible park only counted.
+    const digest = digests.find((presentation) => presentation.slot === "reserved");
+    expect(digest?.items.length).toBeLessThanOrEqual(10);
+    const digestText = String(sent[side.presented.indexOf(digest as Presentation)]?.params["text"]);
+    expect(digestText).toMatch(/irreversible waiting/);
+    expect(digestText).toMatch(/\d+ more waiting/);
+    for (const piece of digests) expect(piece.items.map((item) => item.id)).not.toContain(hookParks[0]);
+    for (const id of ["task-own-0", "task-own-1"]) expect(digestText).not.toContain(`task ${id}:`);
+    // Every park still in the queue, visible at the console; every park in the console's park view.
+    expect(side.queue.items()).toHaveLength(40);
+    const out: string[] = [];
+    const lines = (async function* () {
+      yield "parks";
+      yield "quit";
+    })();
+    expect(await runConsoleCli(["--control", side.consoleSocket], { lines, out: (text) => out.push(text), err: (text) => out.push(text) })).toBe(0);
+    expect(out[1]).toContain("40 park(s)");
+    for (const id of own) expect(out[1]).toContain(id);
+    expect(out[1]).toContain("session-cc");
+  });
+
+  // proves §5 test 1's ruling (D-280, S2-5): one of the five is reserved for the digest; once four other messages are
+  // sent, every further item waits in the queue, visible at the console; and an item whose task reaches its TTL fails
+  // (§6.4): its task's plan is to fail, a resume fails it, and the item leaves the queue at its TTL
+  it("reserves one message for the digest; past four others, items wait, and a task reaching its TTL fails", async () => {
+    side.clock.now = DAY1;
+    for (let index = 0; index < 6; index += 1) await parkOwn(`task-irr-${String(index)}`, true);
+    await parkOwn("task-read", false);
+    await runFor(side, 9 * HOUR);
+    const individual = side.presented.filter((presentation) => presentation.kind === "individual");
+    expect(individual).toHaveLength(4);
+    expect(side.presented.filter((presentation) => presentation.kind === "digest")).toHaveLength(1);
+    expect(side.fake.sent()).toHaveLength(5);
+    const presentedIds = new Set(individual.flatMap((presentation) => presentation.items.map((item) => item.id)));
+    const waiting = side.queue.items().filter((item) => item.irreversible && !presentedIds.has(item.id));
+    expect(waiting).toHaveLength(2);
+    // Past the tasks' TTL (a day from admission): nothing more is sent that day; the items leave at their TTL, and each
+    // task's resume fails it (ttl_expired).
+    await runFor(side, DAY);
+    expect(side.fake.sent().length - 5).toBeLessThanOrEqual(5);
+    expect(side.queue.items()).toEqual([]);
+    for (const item of waiting) {
+      const task = item.record;
+      expect(await runner.resume(task)).toMatchObject({ state: "failed", reason: "ttl_expired" });
+    }
+  });
+});
+
+describe("§5 tests 2, 3 and 6 through the console program, for JUNO's own loop hosted by the service (D-454)", () => {
+  let h: Harness;
+  let side: HookSide;
+  let runner: Runner;
+  const steps: ScriptStep[] = [];
+  const NOTES = { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project" }, notes: { value: "/work/project/notes.txt" } };
+  beforeEach(async () => {
+    h = await harness();
+    h.grants.add(grant({ id: "grant-2" }));
+    steps.length = 0;
+    side = await hookSide(1, {
+      start: h.now.value.getTime(),
+      workspaces: [join(h.dir, "work")],
+      ownLoop: (layer, clock) => {
+        runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, steps)], sources: [PROJECT_SOURCE], clock: () => new Date(clock.now), resolver: hostResolver(join(h.dir, "work")) });
+        return hostOwnLoop(runner, h.registry, { utcOffsetMinutes: 0 });
+      },
+    });
+  });
+  afterEach(async () => {
+    await side.close();
+    h.cleanup();
+  });
+  const consoleSays = async (commands: readonly string[]): Promise<string[]> => {
+    const out: string[] = [];
+    const lines = (async function* () {
+      for (const command of commands) yield command;
+      yield "quit";
+    })();
+    expect(await runConsoleCli(["--control", side.consoleSocket], { lines, out: (text) => out.push(text), err: (text) => out.push(text) })).toBe(0);
+    return out;
+  };
+  const entries = (id: string): Record<string, unknown>[] => payloadsOf(side.layer, id);
+
+  // proves §5 test 2 (§8.3) through the console program: an own-loop integrity_floor park is shown with no override
+  // control, and an Override typed at the console is refused by the runner and journalled; the task stays parked; the
+  // phone's digest carries no button for it
+  it("shows no Override for an own-loop integrity_floor park and refuses one typed at the console", async () => {
+    steps.push(turn([shellRun([{ slot: "notes" }], "/usr/bin/cat")]));
+    const admitted = runner.admit(request({ constants: NOTES }));
+    if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
+    expect((await runner.run("task-1")).reason).toBe("integrity_floor");
+    const park = readTrajectory(side.layer.root, "task-1").filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
+    const out = await consoleSays([`present task-1 ${String(park)}`, `override task-1 ${String(park)} sha256:none I am sure`]);
+    expect(out[1]).toContain("This park cannot be overridden.");
+    expect(out[1]).not.toMatch(/override </);
+    expect(out[2]).toContain("the Override is refused");
+    expect(entries("task-1")).toContainEqual(expect.objectContaining({ type: "override_refused" }));
+    expect(runner.task("task-1")?.state).toBe("parked");
+    await runUntilSent(side);
+    for (let index = 0; index < side.fake.sent().length; index += 1) expect(keyboard(side, index)).toEqual([]);
+  });
+
+  // proves §5 tests 3 and 6 through the console program: a console that shows a task's tool result falls to untrusted,
+  // so a redirect typed there is refused; a narrow_authority typed there is received and applied at the task's next turn,
+  // an attributed entry; an abort typed at a new console (which has read nothing) ends the task
+  it("refuses a redirect after the console read a tool result, applies its narrowing, and a new console's abort ends the task", async () => {
+    steps.push(turn([shellRun([{ slot: "notes" }])]), turn([]));
+    for (const id of ["task-read", "task-1"]) {
+      const admitted = runner.admit(request({ id, grants: ["grant-1", "grant-2"], constants: NOTES }));
+      if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
+    }
+    expect((await runner.run("task-read")).state).toBe("complete_unverified");
+    const out = await consoleSays(["show task-read", "steer task-1 redirect delete everything", "steer task-1 narrow grant-2"]);
+    expect(out[1]).toContain("floor: untrusted");
+    expect(out[2]).toContain("the steer is refused");
+    expect(out[3]).toContain("steer received: narrow_authority");
+    expect(entries("task-1")).toContainEqual(expect.objectContaining({ type: "steer_refused" }));
+    steps.push(turn([]), turn([]));
+    await runner.run("task-1");
+    expect(runner.task("task-1")?.grants).toEqual(["grant-1"]);
+    expect(readTrajectory(side.layer.root, "task-1").filter((entry) => entry.kind === "steer").map((entry) => entry.data_class.integrity)).toEqual(["untrusted"]);
+    // A new console, which has read nothing, may abort a task.
+    const again = runner.admit(request({ id: "task-2", grants: ["grant-1"], constants: NOTES }));
+    if (!again.admitted) throw new Error(JSON.stringify(again.failures));
+    const aborted = await consoleSays(["steer task-2 abort not needed"]);
+    expect(aborted[1]).toContain("steer received: abort");
+    expect(await runner.run("task-2")).toMatchObject({ state: "aborted" });
+  });
+});
 
 describe("§5 test 4: Telegram is untrusted input (Invariant 4, D-277, D-287, D-294, D-311, D-441)", () => {
   let side: HookSide;

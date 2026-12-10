@@ -6302,3 +6302,20 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **The console decides for the own loop through the runner:** for a record the hosted runner holds, the console's presentation, Override and steer are the runner's own (one decision each, D-413). Every other record keeps the console's own answers.
   - **Estate recovery's caller (D-448):** the host runs the runner's recovery once each local day, at the day's start, beside the queue's steps.
 - Reason: the operator's answer of 2026-12-10 to the question above; §12, §5 test 1; D-194, D-317, D-326, D-448.
+
+## D-455 — Increment 9: how D-454 is built; the restated entry-point test (autopilot rulings, restrictive)
+- Date: 2026-12-10
+- Status: autopilot ruling (D-454, D-413, D-342)
+- **The runner on the hook journal:** `Runner` accepts a layer opened for the `runner` or the `hook` service, and refuses every other (the gateway's).
+- **`juno hook serve` hosts it through one option** (`ownLoop`, given the service's layer): the hosted runner's registry gives the queue and the console the side effects of its capabilities first, then Claude Code's; its daily tick runs beside the queue's steps; it closes before the journal.
+  - **Recorded (not a scope cut):** the command line gains no flag to configure the own loop's model provider, registry or sources. Real model calls are paid (operator constraint), and nothing in Slice 2's plan starts an own-loop task from the command line. Until such a flag exists, `juno hook serve` hosts no own loop in real use; the host is exercised by §5's acceptance tests and its own unit tests, built exactly as the service builds it.
+- **The console for a task the hosted runner holds (D-413, one decision each):**
+  - its presentation is the runner's own `presentPark`, and the read is accounted on the surface as for any presentation (§7.5);
+  - an Override typed there goes to the runner's `override`, the one decision (D-342). Its refusal (journalled by the runner) is relayed in the runner's own words, so no second refusal text exists;
+  - a steer typed there goes to the runner's `steer`, which receives or refuses it and journals both. The console program gains `steer <task> narrow|constraint|redirect|abort ...`.
+  - Every other record keeps the console's own answers (a hook or gateway park: no Override, no steer).
+- **Estate recovery's caller (D-448):** the host runs `recoverEstate` at the first tick of each local day (and at the service's first tick).
+- **A record the runner holds:** `runner.task(id)` (held, or rebuilt from the journal, D-367). A Claude Code session is never one (its admission names `mode: hook`).
+- **Restated test (rule 5, not weakened):** the entry-point test's "refuses a layer opened for another service" now uses the gateway as the Runner's other service. The Runner on a hook layer is proven to start (positive), and every other non-hook class is proven to still refuse a hook layer. The hook service's own classes are unchanged.
+- **§5 test 1 and D-295:** the reserved slot sends one digest piece (D-280). Further pieces, each at most 10, go out only while the day's budget has room. The test asserts exactly one reserved piece and at most 5 messages in all.
+- Reason: D-454; §12, §9.1, §7, §8; D-194, D-280, D-295, D-342, D-367, D-413, D-448.

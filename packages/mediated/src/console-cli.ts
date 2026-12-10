@@ -31,6 +31,10 @@ const HELP = [
   "  present <record> <park seq>   the presentation of one park: its effect, each value's source, the risk",
   "  override <record> <park seq> <risk hash> <justification ...>   override that one park, once (typed; nothing is pre-selected)",
   "  review <check>                address the policy reviews of one check (§8.4)",
+  "  steer <task> narrow <grant ...>        remove grants from one of JUNO's own tasks (§7.4)",
+  "  steer <task> constraint <text ...>     add a constraint to it, as quoted data (§7.6)",
+  "  steer <task> redirect <objective ...>  change its objective (needs a console that has read nothing, §7.4)",
+  "  steer <task> abort <reason ...>        end it at its next turn (needs a console that has read nothing, §7.4)",
   "  help                          this list",
   "  quit                          close this surface and leave",
 ].join("\n");
@@ -118,6 +122,14 @@ export function renderAnswer(answer: Record<string, unknown>): string {
     for (const review of reviews) lines.push(`  ${displayLine(review.check)}  since ${new Date(review.at).toISOString()}  ${String(review.tasks.length)} task(s)  ${review.addressed ? "addressed" : "WAITING: address it with: review " + displayLine(review.check)}`);
   }
   if (Array.isArray(answer["cleared"])) lines.push(`cleared ${String((answer["cleared"] as unknown[]).length)} item(s): ${(answer["cleared"] as unknown[]).map((id) => displayLine(String(id))).join(", ")}`);
+  if (typeof answer["steer"] === "object" && answer["steer"] !== null) {
+    const steer = answer["steer"] as Record<string, unknown>;
+    lines.push(`steer received: ${displayLine(String(steer["intent"]))}, entry ${displayLine(String(steer["seq"]))}; it lands at its timing (§7.3)`);
+  }
+  if (typeof answer["outcome"] === "object" && answer["outcome"] !== null) {
+    const outcome = answer["outcome"] as Record<string, unknown>;
+    lines.push(`override applied: task ${quoted(String(outcome["task_id"]))} is now ${displayLine(String(outcome["state"]))}`);
+  }
   if (answer["closed"] === true) lines.push("this surface is closed");
   return `${lines.join("\n")}\n`;
 }
@@ -137,6 +149,14 @@ export function parseCommand(line: string): { readonly request: Record<string, u
     return { request: { override: { record: rest[0], park_seq: Number(rest[1]), risk_hash: rest[2], justification } } };
   }
   if (command === "review" && rest.length === 1) return { request: { review: rest[0] } };
+  // D-454: a steer for one of JUNO's own tasks, which the service's hosted runner receives or refuses (§7.4 to §7.8).
+  if (command === "steer" && rest.length >= 3) {
+    const [task, kind, ...words] = rest;
+    const text = words.join(" ");
+    const payload = kind === "narrow" ? { intent: "narrow_authority", remove_grants: words } : kind === "constraint" ? { intent: "add_constraint", constraint: text } : kind === "redirect" ? { intent: "redirect", objective: text } : kind === "abort" ? { intent: "abort", reason: text } : null;
+    if (payload === null) return { invalid: "steer <task> narrow|constraint|redirect|abort ..." };
+    return { request: { steer: { target_task: task, payload } } };
+  }
   if (command === "show" && rest.length >= 1 && rest.length <= 3) {
     const [record, from, count] = rest;
     const number = (text: string | undefined): number | undefined | null => (text === undefined ? undefined : /^\d{1,9}$/.test(text) ? Number(text) : null);

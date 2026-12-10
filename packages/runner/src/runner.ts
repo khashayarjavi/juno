@@ -519,8 +519,9 @@ export class Runner {
 
   /** Takes the journal's runner lock (one runner per journal) and reapplies the recorded quarantines. */
   constructor(options: RunnerOptions) {
-    // D-194: only through the shared session layer, opened by the shared start-up check for the runner.
-    this.#layer = SessionLayer.require(options.layer, "runner");
+    // D-194: only through the shared session layer, opened by the shared start-up check for the runner, or (D-454,
+    // operator ruling) for the hook service, which hosts the own loop on its own journal. Never the gateway's.
+    this.#layer = SessionLayer.genuine(options.layer) && options.layer.service === "hook" ? SessionLayer.require(options.layer, "hook") : SessionLayer.require(options.layer, "runner");
     this.#maxTasks = options.maxTasks ?? RUNNER_MAX_TASKS;
     if (!Number.isSafeInteger(this.#maxTasks) || this.#maxTasks < 1) throw new RunnerError("the runner's task limit must be a whole number of at least 1 (D-305)");
     this.#layer.requireGrants(options.grants);
