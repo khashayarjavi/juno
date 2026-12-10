@@ -1,7 +1,7 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 9 — Slice 2's acceptance, end to end.** Branch `claude/project-thread-s0crhe`, from main dc28d8c, with draft PR #85's commit (Increment 8's merge record) folded in; #85 is closed as superseded when this PR merges. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 9, §4, §5).
+**Slice 2, Increment 9 — Slice 2's acceptance, end to end.** Branch `claude/project-thread-s0crhe`, from main dc28d8c, with draft PR #85's commit (Increment 8's merge record) folded in; #85 is closed as superseded when this PR merges. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 9, §4, §5). **PR: [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86)** (draft; supersedes #85).
 
 ### Plan of work (Increment 9), saved before building
 1. **D-441 (the operator's item 1):** after Telegram restarts its update numbering, button presses must be answered without restarting the relay. The relay starts a fresh offset once no update has come for longer than Telegram keeps updates (24 hours). Covered by a unit test and by §5 test 4.
@@ -15,6 +15,8 @@
 ### Progress (Increment 9)
 - **Items 1 to 4 done** (D-452, D-453): the relay's fresh offset after 24 quiet hours (D-441), a matching constant secret itself (N1), `raised` decided once (N4); the `jwt` worst case measured at 199.5 s for one call and sent to the director as a finding (D-453; not an early STOP).
 - **Open question for the director (2026-12-10), blocking §5 test 1:** JUNO's own loop has no service yet (D-317, D-326, D-448 left it to Increment 9), and the console, the queue and the phone run only in `juno hook serve`, on the hook service's own journal (D-194). §5 test 1 counts own-loop and hook parks against ONE budget of 5 and ONE digest. How the own loop joins them is a design choice: see the "For the director" message of 2026-12-10. Until it is ruled, the tests that do not depend on it (§5 tests 3 to 6, and the hook-side parts of 1 and 2) are built.
+- **§5 tests 2 to 6 built** (`test/acceptance/slice-2.test.ts`, 11 tests, run in the container stage beside §18's and §4.3's acceptance): all pass locally. Full unit suite on 4ef8ef0: 2035 tests pass. Test 2's phone half for own-loop parks uses the phone desk on the runner's journal, since no phone link reaches the own loop yet (the director's question above).
+- **Next:** the director's ruling for §5 test 1; then build it, `make verify`, CI, review round 1.
 
 ### Carried into Increment 9 (Increment 8's review round 3 notes, not FAILs)
 - **N1:** admission raises the task's floor when a constant's value matches a secret pattern, but not that constant's own class (`admission.ts`, `constant.sensitivity ?? floor`). Constants reach the model by name only, so this is not a C2 breach; record it, or raise the constant's class too (the more restrictive reading).
