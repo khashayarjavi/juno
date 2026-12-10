@@ -436,12 +436,15 @@ export function admit(input: unknown, env: AdmissionEnvironment): AdmissionResul
   // §1.4 C2 (D-450, review round 1 F1): what admission puts in front of the model is classified by the one function: a
   // secret in the objective or a constant raises the floor to secret before routing, so §10.3 refuses here a provider
   // that may not hold it, rather than parking the task at its first turn. The warning names the patterns, never the value.
-  if (env.secretPatterns !== undefined) {
-    const found = classifyContent({ sensitivity: floor, integrity: "operator" }, { objective: request.objective, constants: Object.values(request.constants).map((constant) => constant.value) }, env.secretPatterns);
-    if (found.hits.length > 0 && found.dataClass.sensitivity !== floor) {
-      floor = found.dataClass.sensitivity;
-      warnings.push(`the objective or a constant holds what the secret detector matched (${found.hits.join(", ")}); the task's sensitivity floor is secret (§1.4)`);
-    }
+  // Increment 9 (Increment 8 review round 3, N1; D-413): each constant is classified once, on its own, and that one
+  // answer is both what raises the floor and the constant's own class, so a constant whose value matched is secret too.
+  const patterns = env.secretPatterns ?? [];
+  const objectiveClass = classifyContent({ sensitivity: floor, integrity: "operator" }, request.objective, patterns);
+  const constantClasses = new Map(Object.entries(request.constants).map(([slot, constant]) => [slot, classifyContent({ sensitivity: constant.sensitivity ?? floor, integrity: "operator" }, constant.value, patterns)] as const));
+  const raisedBy = [objectiveClass, ...constantClasses.values()].filter((classified) => classified.raised);
+  if (raisedBy.length > 0) {
+    floor = "secret";
+    warnings.push(`the objective or a constant holds what the secret detector matched (${[...new Set(raisedBy.flatMap((classified) => classified.hits))].join(", ")}); the task's sensitivity floor is secret (§1.4)`);
   }
 
   // Checks 5, 8 and 10: route to a provider the policy permits at this floor, that offers native context
@@ -490,7 +493,9 @@ export function admit(input: unknown, env: AdmissionEnvironment): AdmissionResul
   });
   const constants: Record<string, AdmittedConstant> = {};
   for (const [slot, constant] of Object.entries(request.constants)) {
-    constants[slot] = { value: constant.value, data_class: { sensitivity: constant.sensitivity ?? floor, integrity: "operator" }, actors: [...constant.actors] };
+    // A constant with no declared class takes the floor (which already holds every raise); one declared takes its own
+    // classified class (N1).
+    constants[slot] = { value: constant.value, data_class: { sensitivity: constant.sensitivity === undefined ? floor : (constantClasses.get(slot)?.dataClass.sensitivity ?? "secret"), integrity: "operator" }, actors: [...constant.actors] };
   }
   if (criterion !== null) {
     const entry = env.registry.entry(criterion.command.capability);

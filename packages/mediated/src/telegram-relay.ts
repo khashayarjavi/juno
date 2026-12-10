@@ -23,6 +23,14 @@ export const RELAY_RETRIES = 3;
 export const RELAY_RETRY_WINDOW_MS = 60 * 60 * 1000;
 /** The FAQ: "In a single chat, avoid sending more than one message per second." */
 export const RELAY_MESSAGE_GAP_MS = 1000;
+/**
+ * The reference (Bot API 10.5, read 2026-12-10): incoming updates are kept until the bot receives them, but "they will
+ * not be kept longer than 24 hours"; after no updates for at least a week, "the identifier of the next update will be
+ * chosen randomly instead of sequentially". Once no update
+ * has come for this long, every update the relay ever confirmed is gone, so a fresh offset (0: the oldest unconfirmed)
+ * can bring back nothing old, and a renumbered update is fetched instead of confirmed unseen (D-441, Increment 9).
+ */
+export const TELEGRAM_UPDATE_KEEP_MS = 24 * 60 * 60 * 1000;
 
 export class RelayError extends Error {
   constructor(message: string) {
@@ -76,6 +84,8 @@ export class TelegramRelay {
   readonly #outbox: Pending[] = [];
   #lastSent = Number.NEGATIVE_INFINITY;
   #offset = 0;
+  /** When the relay last received an update (or started): the age D-441's fresh offset is measured from. */
+  #lastUpdateAt: number;
   /** What it could not deliver, by count only (never a message's words). */
   #dropped = 0;
 
@@ -84,6 +94,7 @@ export class TelegramRelay {
     if (!/^[0-9]{1,20}:[A-Za-z0-9_-]{20,200}$/.test(options.token)) throw new RelayError("the relay's token is not shaped as a bot token");
     if (!Number.isSafeInteger(options.chatId)) throw new RelayError("the relay's chat id is not an integer");
     this.#options = options;
+    this.#lastUpdateAt = options.now();
   }
 
   get dropped(): number {
@@ -137,12 +148,17 @@ export class TelegramRelay {
    * Each update is confirmed by the next call's offset, whatever `handle` made of it (D-434).
    */
   async poll(handle: (update: unknown) => RelayAnswer | Promise<RelayAnswer>): Promise<number> {
+    // D-441: no update for longer than Telegram keeps one, so everything ever confirmed is gone: this poll starts afresh.
+    // Checked before the call, so even a relay that slept through the quiet week never sends the old offset, which would
+    // confirm (and so lose, unseen) an update Telegram renumbered below it.
+    if (this.#options.now() - this.#lastUpdateAt >= TELEGRAM_UPDATE_KEEP_MS) this.#offset = 0;
     const got = await this.#call("getUpdates", { offset: this.#offset, timeout: this.#options.pollSeconds ?? 25, allowed_updates: ["message", "edited_message", "callback_query"] });
     // A failed poll (a bad token, a conflict, a 429, no network) waits before the next: never a hot loop (D-437).
     if (!got.ok || !Array.isArray(got.result)) {
       await this.#options.sleep(Math.max(5 * RELAY_MESSAGE_GAP_MS, (got.retryAfter ?? 0) * 1000));
       return 0;
     }
+    if (got.result.length > 0) this.#lastUpdateAt = this.#options.now();
     for (const update of got.result as unknown[]) {
       const id = typeof update === "object" && update !== null ? (update as Record<string, unknown>)["update_id"] : undefined;
       if (typeof id === "number" && Number.isSafeInteger(id) && id >= this.#offset) this.#offset = id + 1;

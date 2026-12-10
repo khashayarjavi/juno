@@ -4,8 +4,8 @@ import { basename, dirname, join } from "node:path";
 import { type Server, type Socket, connect, createServer } from "node:net";
 import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
-import { type DecisionQueue, JournalRead, NO_PARK, type OverrideHolder, QueueError, SessionLayer, SurfaceError, Surfaces, acceptOverride } from "../../enforcement/src/index.js";
-import type { Surface } from "../../contracts/src/index.js";
+import { type DecisionQueue, JournalRead, NO_PARK, type ParkPresentation, type OverrideHolder, QueueError, SessionLayer, SurfaceError, Surfaces, acceptOverride } from "../../enforcement/src/index.js";
+import type { SideEffect, Surface } from "../../contracts/src/index.js";
 import { readTrajectory } from "../../journal/src/index.js";
 
 /**
@@ -83,6 +83,27 @@ function removeQuietly(path: string): void {
   }
 }
 
+/**
+ * D-454 (operator ruling): the own loop the hook service hosts on its own journal, as the console asks it. The runner is
+ * behind it: for a record it holds, its presentation, its Override and its steer are the runner's own decisions.
+ */
+export type OwnLoopHost = {
+  readonly holds: (record: string) => boolean;
+  readonly present: (record: string, parkSeq: number) => ParkPresentation;
+  readonly override: (surfaces: Surfaces, surfaceId: string, request: { readonly record: string; readonly park_seq: number; readonly risk_hash: string; readonly justification: string }) => Promise<unknown>;
+  readonly steer: (surfaces: Surfaces, surfaceId: string, request: unknown) => { readonly steer: { readonly id: string; readonly intent: string }; readonly seq: number };
+};
+
+/** D-454: what the hook service holds of the own loop it hosts: the console's side, its side effects, its daily tick. */
+export type HostedOwnLoop = {
+  readonly console: OwnLoopHost;
+  /** A capability's side effect, from the own loop's registry; null for one it does not register. */
+  readonly sideEffect: (capability: string) => SideEffect | null;
+  /** Called every minute; runs the estate's recovery once each local day, at its start (§9.1 step 4, D-448). */
+  readonly tick: (now: number) => Promise<void>;
+  readonly close: () => void;
+};
+
 export class ConsoleService {
   readonly #layer: SessionLayer;
   readonly #surfaces: Surfaces;
@@ -94,8 +115,9 @@ export class ConsoleService {
   readonly #challengeMs: number;
   readonly #queue: DecisionQueue | null;
   readonly #sideEffect: (capability: string) => string | null;
+  readonly #ownLoop: OwnLoopHost | null;
 
-  constructor(layer: unknown, options: { readonly uid?: number; readonly challengeTimeoutMs?: number; readonly queue?: DecisionQueue; readonly sideEffect?: (capability: string) => string | null } = {}) {
+  constructor(layer: unknown, options: { readonly uid?: number; readonly challengeTimeoutMs?: number; readonly queue?: DecisionQueue; readonly sideEffect?: (capability: string) => string | null; readonly ownLoop?: OwnLoopHost } = {}) {
     // D-194: only on a hook layer the shared start-up check opened.
     this.#layer = SessionLayer.require(layer, "hook");
     this.#surfaces = new Surfaces(this.#layer);
@@ -103,6 +125,7 @@ export class ConsoleService {
     this.#uid = options.uid ?? process.getuid?.() ?? -1;
     this.#queue = options.queue ?? null;
     this.#sideEffect = options.sideEffect ?? (() => null);
+    this.#ownLoop = options.ownLoop ?? null;
     this.#challengeMs = Math.min(options.challengeTimeoutMs ?? CHALLENGE_TIMEOUT_MS, CHALLENGE_TIMEOUT_MS);
     // D-278: a surface that closes (expired, or the service stopping) ends its connection.
     this.#surfaces.onClose((surface) => {
@@ -177,6 +200,7 @@ export class ConsoleService {
     socket.write(`${JSON.stringify({ challenge: challengePath })}\n`);
 
     let buffered = "";
+    let replies: Promise<void> = Promise.resolve();
     socket.on("data", (chunk: Buffer) => {
       buffered += chunk.toString("utf8");
       if (Buffer.byteLength(buffered, "utf8") > MAX_LINE_BYTES) {
@@ -204,13 +228,15 @@ export class ConsoleService {
           socket.write(`${JSON.stringify({ surface })}\n`);
           continue;
         }
+        // D-454: an own-loop Override is the runner's, and asynchronous; answers are written in the order asked.
         const answer = this.#answer(surfaceId, line);
-        // A close (asked for, or the surface's life over) has already sent its closing line and ended the connection.
-        if (!socket.writableEnded) socket.write(`${JSON.stringify(answer)}\n`);
-        if (this.#surfaces.get(surfaceId) === null) {
-          if (!socket.writableEnded) socket.end();
-          return;
-        }
+        replies = replies.then(async () => {
+          const settled = await answer;
+          // A close (asked for, or the surface's life over) has already sent its closing line and ended the connection.
+          if (!socket.writableEnded) socket.write(`${JSON.stringify(settled)}\n`);
+          if (this.#surfaces.get(surfaceId) === null && !socket.writableEnded) socket.end();
+        });
+        if (this.#surfaces.get(surfaceId) === null) return;
       }
     });
     const ended = (): void => {
@@ -225,7 +251,12 @@ export class ConsoleService {
     socket.on("error", () => socket.destroy());
   }
 
-  #answer(surfaceId: string, line: string): Record<string, unknown> {
+  /** D-454: the hosted own loop, when it holds this record; otherwise null. */
+  #ownLoopFor(record: string): OwnLoopHost | null {
+    return this.#ownLoop !== null && this.#ownLoop.holds(record) ? this.#ownLoop : null;
+  }
+
+  #answer(surfaceId: string, line: string): Record<string, unknown> | Promise<Record<string, unknown>> {
     let request: z.infer<typeof Request>;
     try {
       const parsed = Request.safeParse(JSON.parse(line));
@@ -243,13 +274,25 @@ export class ConsoleService {
       if ("view" in request && request.view === "present") {
         // §11.1: the presentation of one park; it shows content, so the surface's floor falls to it first (§7.5, D-315).
         // D-334: its Override section comes from the one decision, for this service, which holds no task to resume.
-        return { ...this.#read.present(surfaceId, request.record, request.park_seq, CONSOLE_HOLDER, this.#sideEffect) };
+        // D-454: for a task the hosted own loop holds, the presentation is the runner's own.
+        return { ...this.#read.present(surfaceId, request.record, request.park_seq, CONSOLE_HOLDER, this.#sideEffect, this.#ownLoopFor(request.record)?.present) };
       }
       if ("override" in request) {
         // §8.2, §8.3, D-306, D-326: a decision is checked against the one rule wherever it arrives. This service holds no
         // own-loop task (its parks are hook or gateway parks, which offer no Override), so every Override it receives is
         // refused, and the refusal is journalled in the park's record.
         const { record, park_seq: parkSeq } = request.override;
+        // D-454: an Override of a task the hosted own loop holds is decided by the runner, the one decision there (it
+        // checks the surface, the screen's code and §8.3 itself, and journals a refusal); the read is accounted first.
+        const ownLoop = this.#ownLoopFor(record);
+        if (ownLoop !== null) {
+          const read = this.#read.present(surfaceId, record, parkSeq, CONSOLE_HOLDER, this.#sideEffect, ownLoop.present);
+          return ownLoop.override(this.#surfaces, surfaceId, request.override).then(
+            (outcome) => ({ surface: this.#surfaces.get(surfaceId) ?? read.surface, outcome }),
+            // The runner's own refusal (its shared decision's words, journalled by it), relayed as it is.
+            (error: unknown) => ({ surface: this.#surfaces.get(surfaceId) ?? read.surface, error: error instanceof Error ? error.message : String(error) }),
+          );
+        }
         const shown = this.#read.present(surfaceId, record, parkSeq, CONSOLE_HOLDER, this.#sideEffect);
         const section = shown.presentation.override;
         // D-334, D-341, D-342: accepted or refused by the one decision the screen was built from, in its own words. This
@@ -266,6 +309,17 @@ export class ConsoleService {
         // §7.8: no surface offers a steer control for a session JUNO sees only the calls of (steer_capability none); a
         // steer sent anyway is refused, and the refusal journalled in the record it named, if the journal holds it.
         const record = request.steer.target_task;
+        // D-454: a steer for a task the hosted own loop holds is the runner's to receive or refuse (§7.4 to §7.8); it
+        // journals both itself.
+        const ownLoop = this.#ownLoopFor(record);
+        if (ownLoop !== null) {
+          try {
+            const received = ownLoop.steer(this.#surfaces, surfaceId, request.steer);
+            return { surface: this.#surfaces.get(surfaceId), steer: { id: received.steer.id, intent: received.steer.intent, seq: received.seq } };
+          } catch (error: unknown) {
+            return { surface: this.#surfaces.get(surfaceId), error: `the steer is refused: ${error instanceof Error ? error.message : String(error)}` };
+          }
+        }
         const why = "this service's records are Claude Code and gateway sessions, whose steer_capability is none: no steer reaches them (§7.8)";
         let held = false;
         try {

@@ -95,11 +95,13 @@ export function textsOf(value: unknown): string[] {
 /**
  * THE class of a piece of content (§1.4, D-413, D-450 review round 1 F1): its declared class, raised to `secret` when any
  * text it holds (`textsOf`) matches a pattern. Called once, where the content first gets its class (a tool result, a
- * model turn, a steer, an objective); everything that holds the content afterwards copies that class.
+ * model turn, a steer, an objective, each constant); everything that holds the content afterwards copies that class.
+ * `raised` is THE answer to "did the detector raise it", so whether a classification_contradiction is recorded, or a
+ * floor raised, is read here and compared nowhere else (D-413; Increment 8 review round 3, N4).
  */
-export function classifyContent(dataClass: DataClass, value: unknown, patterns: readonly SecretPattern[]): { readonly dataClass: DataClass; readonly hits: readonly string[] } {
+export function classifyContent(dataClass: DataClass, value: unknown, patterns: readonly SecretPattern[]): { readonly dataClass: DataClass; readonly hits: readonly string[]; readonly raised: boolean } {
   const hits = [...new Set(textsOf(value).flatMap((text) => detectSecrets(text, patterns)))];
-  if (hits.length === 0 || dataClass.sensitivity === "secret") return { dataClass, hits };
-  return { dataClass: { sensitivity: "secret", integrity: dataClass.integrity }, hits };
+  if (hits.length === 0 || dataClass.sensitivity === "secret") return { dataClass, hits, raised: false };
+  return { dataClass: { sensitivity: "secret", integrity: dataClass.integrity }, hits, raised: true };
 }
 

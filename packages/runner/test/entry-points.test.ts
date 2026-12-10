@@ -524,7 +524,7 @@ const CLASS_PROBES: Readonly<Record<string, ClassProbe>> = {
   },
 };
 
-const OTHER: Readonly<Record<ServiceName, ServiceName>> = { runner: "hook", hook: "gateway", gateway: "runner" };
+const OTHER: Readonly<Record<ServiceName, ServiceName>> = { runner: "gateway", hook: "gateway", gateway: "runner" };
 
 describe("D-194 C: every registered class runs only on a layer the shared check opened for it", () => {
   const classes = ENTRY_POINTS.filter((entry) => entry.kind === "class");
@@ -557,11 +557,25 @@ describe("D-194 C: every registered class runs only on a layer the shared check 
       await expect(probe.build(forged)).rejects.toThrow(/not given a session layer opened by the shared start-up check/);
     });
 
-    // proves D-193: a layer opened for another service is refused
+    // proves D-193: a layer opened for another service is refused (D-454: the Runner's "other" is the gateway, since the
+    // hook service may host it; that it runs on a hook layer is proven below)
     it(`${entry.id}: refuses a layer opened for another service`, async () => {
       const other = await openTestLayer(OTHER[service], { journal: fx.journal, workspaces: [fx.work], state: stateOf(probe) });
       await expect(probe.build(other)).rejects.toThrow(/was opened for the .* service, not the/);
     });
+
+    // proves D-454 (operator ruling): the Runner, and only the Runner, also runs on a layer opened for the hook service
+    if (entry.id === "class.Runner") {
+      it(`${entry.id}: starts on a layer opened for the hook service (D-454)`, async () => {
+        const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], state: stateOf(probe) });
+        await expect(probe.build(layer)).resolves.toBeDefined();
+      });
+    } else if (service !== "hook") {
+      it(`${entry.id}: refuses a layer opened for the hook service (D-454 widens the Runner alone)`, async () => {
+        const other = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], state: stateOf(probe) });
+        await expect(probe.build(other)).rejects.toThrow(/was opened for the .* service, not the/);
+      });
+    }
 
     // proves D-148 / D-194: a layer whose check did not judge the workspace (or socket) this class uses is refused
     it(`${entry.id}: refuses a workspace or socket the shared check did not judge`, async () => {

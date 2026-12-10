@@ -277,7 +277,7 @@ export class JournalRead {
    * so, as any read of content does, it lowers the surface's floor and raises its `sensitivity_max` to theirs first,
    * journalled (§7.5); in a hook, gateway or unadmitted record, at `untrusted` (D-315).
    */
-  present(surfaceId: string, record: string, parkSeq: number, holder: OverrideHolder, sideEffect: (capability: string) => string | null): { readonly surface: Surface; readonly presentation: ParkPresentation } {
+  present(surfaceId: string, record: string, parkSeq: number, holder: OverrideHolder, sideEffect: (capability: string) => string | null, held?: (record: string, parkSeq: number) => ParkPresentation): { readonly surface: Surface; readonly presentation: ParkPresentation } {
     this.#reader(surfaceId);
     const entries = this.#layer.verifiedRecord(record);
     if (entries === null) throw new SurfaceError("the journal holds no record of that id that verifies now, so nothing of it is shown");
@@ -289,7 +289,9 @@ export class JournalRead {
     // is said as such, first, with no remedy.
     const plan = planOfRecord(this.#layer, record, this.#layer.now());
     const planned = plan === null ? unknownHolder() : planHolder(plan);
-    const presentation = presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, planned ?? holder, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
+    // D-454: for a task the hosted runner holds, the presentation is the runner's own (one decision, D-413); the read it
+    // makes of the journal is accounted here all the same.
+    const presentation = held !== undefined ? held(record, parkSeq) : presentPark(record, entries.map(({ entry, payload }) => ({ entry, payload })), parkSeq, mode, planned ?? holder, sideEffect, (text) => contentAddress(new TextEncoder().encode(text)));
     const shownSeqs = new Set([parkSeq, ...(presentation.effect === null ? [] : [presentation.effect.call_seq])]);
     const shown = entries.filter(({ entry, payload }) => shownSeqs.has(entry.seq) || (entry.kind === "note" && field(payload, "type") === "admission"));
     if (shown.length === 0) throw new SurfaceError("no park at that entry");

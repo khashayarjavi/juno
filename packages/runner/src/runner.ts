@@ -519,8 +519,9 @@ export class Runner {
 
   /** Takes the journal's runner lock (one runner per journal) and reapplies the recorded quarantines. */
   constructor(options: RunnerOptions) {
-    // D-194: only through the shared session layer, opened by the shared start-up check for the runner.
-    this.#layer = SessionLayer.require(options.layer, "runner");
+    // D-194: only through the shared session layer, opened by the shared start-up check for the runner, or (D-454,
+    // operator ruling) for the hook service, which hosts the own loop on its own journal. Never the gateway's.
+    this.#layer = SessionLayer.genuine(options.layer) && options.layer.service === "hook" ? SessionLayer.require(options.layer, "hook") : SessionLayer.require(options.layer, "runner");
     this.#maxTasks = options.maxTasks ?? RUNNER_MAX_TASKS;
     if (!Number.isSafeInteger(this.#maxTasks) || this.#maxTasks < 1) throw new RunnerError("the runner's task limit must be a whole number of at least 1 (D-305)");
     this.#layer.requireGrants(options.grants);
@@ -1215,7 +1216,7 @@ export class Runner {
     let seq: number;
     try {
       seq = this.#append(run.task.id, "steer", { sensitivity: steer.sensitivity, integrity: minIntegrity(integrity, "derived") }, { ...steer, status: "received" });
-      if (steer.sensitivity !== declared) this.#recordContradiction(run, { sensitivity: declared, integrity }, { sensitivity: steer.sensitivity, integrity }, classified.hits, "steer");
+      if (classified.raised) this.#recordContradiction(run, { sensitivity: declared, integrity }, classified.dataClass, classified.hits, "steer");
     } catch (error: unknown) {
       if (!(error instanceof NeverRunsAgain)) throw error;
       const now = this.#plan(run.task.id);
@@ -2293,7 +2294,7 @@ export class Runner {
    */
   #classify(run: TaskRun, declared: DataClass, value: unknown, role: string): DataClass {
     const classified = classifyContent(declared, value, this.#secretPatterns);
-    if (classified.dataClass.sensitivity !== declared.sensitivity) this.#recordContradiction(run, declared, classified.dataClass, classified.hits, role);
+    if (classified.raised) this.#recordContradiction(run, declared, classified.dataClass, classified.hits, role);
     return classified.dataClass;
   }
 

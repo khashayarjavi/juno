@@ -1,8 +1,47 @@
 # STATE
 
-## Current increment
-**Slice 2, Increment 8 — C2: secret detection at context assembly.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 2c4af43. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 8). **PR: [khashayarjavi/juno#84](https://github.com/khashayarjavi/juno/pull/84)** (draft; supersedes nothing). Under D-307 (one PR per increment).
+## Slice 2: complete when PR #86 merges
+Increment 9 is Slice 2's last increment. When PR #86 merges through the CLAUDE.md §7 gate (a fresh reviewer's MERGE on the exact head, all three CI jobs green on it, the SHA-pinned merge, main's CI read), **Slice 2 is complete**: §5's six acceptance tests, §18's five and §4.3's four pass together in one CI `make verify` run, with the scripted fake provider and the local fake Telegram server only. No further increment starts; the v0.7 spec pass comes from the director next. Open for the director: D-453 (the `jwt` pattern's worst case).
 
+## Current increment
+**Slice 2, Increment 9 — Slice 2's acceptance, end to end.** Branch `claude/project-thread-s0crhe`, from main dc28d8c, with draft PR #85's commit (Increment 8's merge record) folded in; #85 is closed as superseded when this PR merges. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 9, §4, §5). **PR: [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86)** (draft; supersedes #85).
+
+### Plan of work (Increment 9), saved before building
+1. **D-441 (the operator's item 1):** after Telegram restarts its update numbering, button presses must be answered without restarting the relay. The relay starts a fresh offset once no update has come for longer than Telegram keeps updates (24 hours). Covered by a unit test and by §5 test 4.
+2. **Increment 8 review note N1 (item 2):** a constant whose value matches a secret pattern raises its own class to secret, not only the task's floor; one function decides it (D-413).
+3. **Increment 8 review note N4 (item 3):** "is a contradiction recorded" is decided in one place, not two (D-413).
+4. **The `jwt` pattern's cost (item 5):** measure the worst case through the real context-assembly path; record it as a residual D-number with the number. If a non-privileged party can stall a task past its time limit with it, that is a finding for the director.
+5. **§5's six acceptance tests** in `test/acceptance/slice-2.test.ts`, run in the same `make verify` container stage as §18's five and §4.3's four (the regression, item 7), with the scripted fake provider and the fake Telegram server only.
+6. **Increment 7's carried wiring (D-448):** the estate's recovery has no production caller yet; Increment 9 wires it if §5 needs it, else records why not.
+7. `make verify`, CI, review rounds, the SHA-pinned merge, STATE.md records Slice 2 complete.
+
+### Progress (Increment 9)
+- **Items 1 to 4 done** (D-452, D-453): the relay's fresh offset after 24 quiet hours (D-441), a matching constant secret itself (N1), `raised` decided once (N4); the `jwt` worst case measured at 199.5 s for one call and sent to the director as a finding (D-453; not an early STOP).
+- **Open question for the director (2026-12-10), blocking §5 test 1:** JUNO's own loop has no service yet (D-317, D-326, D-448 left it to Increment 9), and the console, the queue and the phone run only in `juno hook serve`, on the hook service's own journal (D-194). §5 test 1 counts own-loop and hook parks against ONE budget of 5 and ONE digest. How the own loop joins them is a design choice: see the "For the director" message of 2026-12-10. Until it is ruled, the tests that do not depend on it (§5 tests 3 to 6, and the hook-side parts of 1 and 2) are built.
+- **§5 tests 2 to 6 built** (`test/acceptance/slice-2.test.ts`, 11 tests, run in the container stage beside §18's and §4.3's acceptance): all pass locally. Full unit suite on 4ef8ef0: 2035 tests pass. Test 2's phone half for own-loop parks uses the phone desk on the runner's journal, since no phone link reaches the own loop yet (the director's question above).
+- **The director ruled D-454 (option 1):** `juno hook serve` hosts the own loop on its own journal. Built (D-455): the runner on the hook journal, the console's presentation, Override and steer for own-loop tasks are the runner's, the queue reads both, and estate recovery runs at each day's start.
+- **§5 test 1 built and passing**, with the D-280 reserve test; all 15 tests of `test/acceptance/slice-2.test.ts` pass locally.
+- **Local `make verify` on 107f71e: GREEN.** Typecheck, lint, unit (113 files, 2041 tests), containers (25 files, 179 tests).
+- **Review round 1 (head 107f71e): DO NOT MERGE.** CI run 48641444663: `verify` red on an unrelated unit test timing out (`queue.test.ts` "holds the budget in every rolling 24 hours", 15.4 s in CI, 1.2 s locally; re-run, never a raised limit); `verify-rootless` red on §5 test 6's abort half, which was racy (the task could finish before the abort arrived); `verify-rootless-operator` green. Also: test 2's phone half did not assert the refusal was journalled; the host test checked `holds` with no real hook record; the PR text was stale.
+- **Round 1 fixed:** test 6 now holds the in-flight call open (its program waits on a gate file) until the abort is received and journalled, then releases it, and asserts one call, one result, the steer before the result, and the task aborted (passes 7 of 7 runs locally); test 2's phone half asserts `refused:` and one more `phone_refused` entry; the host test admits a real hook session record and checks the own loop does not hold it; PR text rewritten.
+- **CI on 0a21665: GREEN** (run 48643540434: verify 149499501066, unit 2041, containers 179; verify-rootless 149499500490; verify-rootless-operator 149499500983).
+- **Review round 2 (head 0a21665): DO NOT MERGE**, one FAIL: §5 test 2's "an untrusted scope_violation offers a grant" checked only that the screen's text contained the word "grant", which every screen does. Fixed: it asserts the screen's remedy is a grant (`remedy_kind: "grant"`). A new weak assertion, not a mechanism from round 1.
+- **Next:** push, read CI on the new head, review round 3 (fresh reviewer, P2).
+
+### Carried into Increment 9 (Increment 8's review round 3 notes, not FAILs)
+- **N1:** admission raises the task's floor when a constant's value matches a secret pattern, but not that constant's own class (`admission.ts`, `constant.sensitivity ?? floor`). Constants reach the model by name only, so this is not a C2 breach; record it, or raise the constant's class too (the more restrictive reading).
+- **N4:** whether a contradiction is recorded is compared in two places (`#classify` and the steer path); make it one (D-413).
+- **For the operator (D-451):** the `jwt` pattern costs about 2.4 s per MB on crafted output; tightening it is the operator's choice (the list is operator data, D-291).
+
+## Merged: Increment 8 (C2, secret detection at context assembly), PR #84
+- **PR:** [khashayarjavi/juno#84](https://github.com/khashayarjavi/juno/pull/84), merged as `dc28d8c98cdebcd35b660701df4104f5ac1b6a70`, pinned to head `3f904eb9c125c4440521c041e83d5795e9c9e32b`, with the operator's go-ahead (2026-12-10).
+- **Reviewer verdict:** MERGE on 3f904eb (review round 3). No objection open.
+- **CI on the head 3f904eb:** workflow run 48611014055, all three jobs green (verify 149390202658, verify-rootless 149390205398, verify-rootless-operator 149390305606). The first `verify` attempt timed out on `phone-queue.test.ts` ("sends at most the budget's messages", 5 s limit; it takes about 3.7 s locally), a file the change did not touch; the re-run was green. No time limit was raised.
+- **CI on main for dc28d8c:** workflow run 48616627531, all three jobs green (verify 149403211627, verify-rootless 149403212101, verify-rootless-operator 149403212232).
+- **make verify on 3f904eb:** GREEN in CI. Locally: typecheck, lint and 2031 unit tests green; the container stage could not pull its base image (Docker Hub 429).
+- **Rounds:** 1 and 2 DO NOT MERGE, each fixed (D-450, D-451); 3 MERGE.
+
+## Increment 8's record (merged above)
 ### Plan of work (Increment 8), saved before building
 1. **The pattern list** (D-291): a fixed, operator-authored list of secret patterns, kept as data beside the registry. Each pattern has its own test that it matches a planted value, and a test fails if any pattern has none. Planted values are built at run time, never written whole in the repository.
 2. **The detector at context assembly** (§1.4 C2): every entry entering a task's context in JUNO's own loop passes the detector.
@@ -44,7 +83,8 @@
   - **Note:** the `jwt` pattern is slow on adversarial output (measured about 2.4 s per MB).
   - Not an early STOP.
 - **Fixed** (D-451): one classifier, property-tested over random content values; the steer classifies once; a structural test; the slowdown measured and recorded for the operator.
-- **Next:** `make verify`, CI, review round 3.
+- **CI on 3f904eb:** run 48611014055, all three jobs green.
+- **Review round 3 (on 3f904eb): MERGE.** Notes N1 to N4: N2 and N3 already recorded (D-450, D-451); N1 and N4 carried into Increment 9.
 
 ### When JUNO spots a secret (Increment 8, in plain words)
 - Everything that enters what a task's model sees is checked against your list of secret patterns (keys, tokens, private keys, passwords in links).
