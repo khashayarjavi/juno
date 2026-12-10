@@ -6208,3 +6208,53 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   7. On DO NOT MERGE, record the finding and the round in STATE.md. Early STOP applies only to something a non-privileged party can cause, as D-414 says. Otherwise fix and continue.
   No step may require the operator's PC. End with the §7 report."
 - Reason: the operator's instruction of 2026-12-09.
+
+## D-450 — Increment 8: C2, secret detection at context assembly, as built (autopilot rulings, restrictive)
+- Date: 2026-12-09
+- Status: autopilot rulings (§1.4 C2, §1.2, §10.3, §16; D-095, D-291, D-380, D-413)
+- **The pattern list (D-291):** a fixed, operator-authored list kept as data beside the registry, in `packages/registry/secrets/patterns.json`. It is in its own folder, because the hook service reads every file of the capability definitions folder as a capability.
+  - It holds 12 patterns: PEM private keys, AWS key ids, GitHub tokens (classic and fine-grained), Anthropic and `sk-` API keys, Google API keys, Slack and Telegram tokens, JSON Web Tokens, bearer authorization headers, and passwords in URLs.
+  - The list is read when the runner starts. A list that cannot be read, a pattern that does not compile, a repeated id, or a pattern matching empty text (which would match everything) refuses the whole list, and the runner does not start (fail-closed).
+  - Every pattern has its own test with a planted value; a pattern added without one fails a test. Planted values are built at run time from pieces, so no key-shaped text is stored whole in the repository. Patterns use only what the JavaScript engine of Node 22 compiles (no inline case modifiers; rule 13).
+- **Where the detector runs (§1.4 "content entering an assembled context"):** in JUNO's own loop. In hook and gateway modes the harness assembles its own context, so C2 does not run there (D-095: "where JUNO routes model calls again").
+  - **One class, decided where the content first gets one (review round 1, F1; D-413):** one function, `classifyContent` (the declared class, raised to secret on a hit), runs at each such point:
+    - a tool result, before its `capability_result` entry is written;
+    - the model's turn, before its `turn` entry is written; the model's call arguments are then judged at that class;
+    - a steer, as it is received and before its entry is written, so its verdict, the screen and its application all read its one recorded sensitivity, and a steer carrying a secret parks `steer_routing_violation` unapplied (§7.7);
+    - at admission, the objective and every constant's value, so a secret raises the floor before check 5 and §10.3 refuses a provider that may not hold it there (the warning names the patterns, never the value).
+  - Everything that holds the content afterwards copies that class: a bound reference (judged at the entry's class), the console's reading, and the model's context entry. `#pushContext` runs the same function once more as a backstop for the runner's own messages; for content classified at its source it changes nothing, since it only ever raises.
+  - **Each text as it is (review round 1, F2):** the detector reads every string leaf and key of a content value as it is, never its JSON spelling (whose `\n` and `\t` would hide a key at the start of a line from a word boundary), and decodes `..._base64` fields to text too.
+- **A hit:**
+  - It raises the entry's sensitivity to `secret` and keeps its integrity: never lower, never more trusted (§1.4).
+  - It is recorded as the journal's own `classification_contradiction` entry, which names the patterns, the declared and raised classes and the entry's role, and never the value.
+  - The context entry is journalled at the raised class. The task's floor then rises as any read raises it (§1.2), and §10.3's routing applies: a provider that holds the conversation may not serve a secret floor, so the task parks `routing_unavailable` before its next turn.
+  - A hit on content already `secret` changes and records nothing.
+  - The contradiction is a record of what a result already was, so it is written for a task stopped for good too (D-380's class).
+- **A miss (§16 item 5):** content no pattern describes keeps the class its source gave it. One deliberate miss is tested and recorded.
+- **Carried from Increment 7's review round 4 (N1):** recovery reads a resume as "did not begin" when its count of resume entries cannot be read, before or after (fail-closed).
+- **The build (review round 1, N2):** `make build` copies `packages/registry/secrets` into `dist`, where a built module resolves the list. The build manifest then lists it like every shipped file (D-244).
+- **Tested** (`packages/enforcement/test/secrets.test.ts`, `packages/runner/test/secrets.test.ts`):
+  - every pattern matches its planted value;
+  - a bad list is refused;
+  - a property test over random contents and every class: the detector never lowers a sensitivity or changes an integrity;
+  - a planted key in a tool result raises the entry and the floor, recording the contradiction without the value;
+  - a bound reference to that result is judged secret and parks `sensitivity_ceiling`, and the context entry's class equals the result entry's;
+  - a key after a newline in the model's own text is caught;
+  - a steer carrying a key parks `steer_routing_violation` unapplied, and the screen says so first;
+  - an objective holding a key is refused at admission on a provider that holds the conversation;
+  - a planted value in any string leaf, after control characters, or in base64 is found;
+  - the raise parks `routing_unavailable` on a provider that holds the conversation;
+  - a deliberate miss keeps its source's class.
+- Reason: §1.4, §1.2, §10.3, §16; D-095, D-291, D-380, D-413.
+
+## D-451 — Increment 8 review round 2: one classifier, property-tested where it runs (autopilot ruling, restrictive)
+- Date: 2026-12-10
+- Status: autopilot ruling
+- **Finding (review round 2, head fd761ba; fresh reviewer, P2 verbatim; checks 2, 3, 4, 6 PASS; checks 1 and 5 FAIL):** §1.4's property ("never lowers, never confers integrity") was proven on `inspectForSecrets`, a second function deciding the same fact as `classifyContent`, which production never called (D-413: a defect even if it agrees). The steer path ran `classifyContent` twice. No structural test proved one place decides the class. Not an early STOP (D-414): the code that runs only ever raises a class.
+- **Fixed:**
+  - `inspectForSecrets` is deleted; `classifyContent` is the one function that turns a pattern hit into a class.
+  - The steer's class is computed once, and its sensitivity and its contradiction's patterns both read that one result.
+  - The §1.4 property test runs on `classifyContent` over random content values (strings, arrays, objects at any depth, keys included, with and without a planted value) and every class: never less sensitive, integrity unchanged, a hit ends at secret, no hit leaves the class exactly as declared.
+  - A structural test (D-413) reads every package's source: the matcher and the text walk are used only in `secrets.ts`, no `inspectForSecrets` exists, only admission and the runner ask `classifyContent`, and `secrets.ts` raises to secret in one place.
+- **Recorded (review round 2, note, measured):** the `jwt` pattern, on adversarial tool output made of many `-eyJ` starts, costs about 2.4 s per MB of output (measured on fd761ba's list: 1 MB in 2398 ms; ordinary text of the same size, 3 ms). Output can be up to 64 MiB. This is a slowdown only: nothing is skipped or lowered, and no class is wrong. The list is operator data (D-291), so the pattern is left as authored; tightening its bounds, or a linear scan, is the operator's choice.
+- Reason: §1.4; D-413, D-450.

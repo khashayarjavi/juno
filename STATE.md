@@ -1,8 +1,70 @@
 # STATE
 
 ## Current increment
-**Slice 2, Increment 7 — Estate budgets.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 9c0c194. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 7). Under D-307 (one PR per increment). **PR: [khashayarjavi/juno#83](https://github.com/khashayarjavi/juno/pull/83)** (draft; supersedes nothing).
+**Slice 2, Increment 8 — C2: secret detection at context assembly.** Branch `claude/busy-edison-uuvxw8`, fast-forwarded to main 2c4af43. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 8). **PR: [khashayarjavi/juno#84](https://github.com/khashayarjavi/juno/pull/84)** (draft; supersedes nothing). Under D-307 (one PR per increment).
 
+### Plan of work (Increment 8), saved before building
+1. **The pattern list** (D-291): a fixed, operator-authored list of secret patterns, kept as data beside the registry. Each pattern has its own test that it matches a planted value, and a test fails if any pattern has none. Planted values are built at run time, never written whole in the repository.
+2. **The detector at context assembly** (§1.4 C2): every entry entering a task's context in JUNO's own loop passes the detector.
+   - A hit raises that entry's sensitivity to `secret` and records a `classification_contradiction` (naming the patterns, never the value).
+   - It never lowers a sensitivity, never confers integrity, and never removes content.
+   - The raise propagates as any read does (§1.2), and §10.3's routing then applies.
+3. **The plan's tests**, each naming its section:
+   - a planted key raises its entry and records the contradiction;
+   - a property test that the detector can only raise sensitivity and never raise integrity;
+   - the raise on a task whose provider holds the conversation parks `routing_unavailable` mid-run;
+   - every pattern has a test;
+   - one deliberate miss stays labelled by its source (§16's residual).
+4. **Carried from Increment 7's review round 4 (N1, a note):** recovery's "began" must not read an unreadable record as a resume. Either an unreadable count is "did not begin", or the resume path answers the seq of the entry it wrote.
+
+### Progress (Increment 8)
+- **Items 1 to 4 built, with tests (D-450):**
+  - **the pattern list:** 12 patterns, data, each with its own planted value; a bad list is refused;
+  - **the detector:** at the one place every context entry enters;
+  - **a hit:** raises the entry to secret and records a `classification_contradiction` (the patterns, never the value); the floor rises and §10.3's routing parks `routing_unavailable` on a provider that holds the conversation;
+  - **the property test:** the detector never lowers a sensitivity or changes an integrity;
+  - **a deliberate miss:** keeps its source's class;
+  - **N1:** an unreadable count is "did not begin".
+- **make verify on f2a6338:** GREEN (2024 unit, 164 container). **CI on f2a6338:** run 48255379477, all three jobs green.
+- **Review round 1** (on f2a6338): its reviewer stopped on the usage limit and was resumed.
+- **Review round 1 (on 8e0a222): DO NOT MERGE.**
+  - **F1:** a secret's class was decided only for the model's context, so the journal entry kept the lower class and a bound reference passed the sensitivity limit (reproduced). A steer was applied before being found secret, and admission did not see a key in the objective.
+  - **F2:** the detector read the JSON text, so a key after a newline or a tab, or in base64, was missed.
+  - **N1, N2:** half of Increment 7's carried note; the build left the list out of `dist`.
+  - Not an early STOP: the same reference proceeds on main, which has no detector, so the PR makes nothing worse.
+- **Fixed** (D-450):
+  - one function classifies content where it first gets a class (tool result, turn, steer, admission), and the context copies it;
+  - each text is read as it is, base64 decoded;
+  - N1 and N2 closed;
+  - each with a test.
+- **CI on fd761ba:** run 48403370763. `verify` was cancelled at its 30-minute limit on 2026-12-09; re-run on 2026-12-10 and green, with verify-rootless and verify-rootless-operator green.
+- **make verify on fd761ba (local, 2026-12-10):** unit stage GREEN (2030 tests); the container stage could not run here because Docker Hub answered 429 (rate limit) pulling the base image, twice. CI's full `make verify` is green on the same head.
+- **Review round 2 (on fd761ba): DO NOT MERGE.**
+  - **Checks 1 and 5:** the §1.4 property test ran on `inspectForSecrets`, a second classifier production never calls (D-413); the steer path classified twice; no structural test.
+  - **Note:** the `jwt` pattern is slow on adversarial output (measured about 2.4 s per MB).
+  - Not an early STOP.
+- **Fixed** (D-451): one classifier, property-tested over random content values; the steer classifies once; a structural test; the slowdown measured and recorded for the operator.
+- **Next:** `make verify`, CI, review round 3.
+
+### When JUNO spots a secret (Increment 8, in plain words)
+- Everything that enters what a task's model sees is checked against your list of secret patterns (keys, tokens, private keys, passwords in links).
+- If one matches, that piece is treated as **secret**, never less. JUNO records which kind of secret it looked like, never the secret itself.
+- A secret can then only go to a provider allowed to hold secrets. If the task's provider keeps conversations on its servers, the task pauses (`routing_unavailable`) rather than send it.
+- The check only ever makes things more protected; it never makes anything look safer or more trusted.
+- A secret that matches none of the patterns is missed and keeps its normal label. That is the known limit (§16), so the list is yours to extend: one entry per pattern, each with a test.
+
+## Merged: Increment 7 (estate budgets), PR #83
+- **PR:** [khashayarjavi/juno#83](https://github.com/khashayarjavi/juno/pull/83), merged as `2c4af4396b7a7695805ef9743cd2c21aadf1ef17`, pinned to head `cf00b798781e6b3a94bd7524fadf71b824d96a22`.
+- **Reviewer verdict:** MERGE on cf00b79 (review round 4, under D-449). No objection open. Round 4's note N1 is carried into Increment 8, item 4.
+- **CI on the head cf00b79:** workflow run 48251857418, all three jobs green (verify 148123927486, verify-rootless 148123927483, verify-rootless-operator 148123927011).
+- **CI on main for 2c4af43:** workflow run 48253027121, all three jobs green (verify 148127844406, verify-rootless 148127844355, verify-rootless-operator 148127844472).
+- **make verify on cf00b79:** GREEN (2004 unit, 164 container).
+- **Rounds:**
+  - 1 and 2: DO NOT MERGE, each fixed (D-448).
+  - 3: DO NOT MERGE. F5 was an early-STOP class: the work stopped, the fix was made, and the operator closed the STOP (D-449).
+  - 4: MERGE.
+
+## Increment 7's record (merged above)
 ### Plan of work (Increment 7), saved before building
 1. **The daily estate ledger** (§9): currency and tokens spent across every task, read from the journal's cost fields, per local day; one function computes it (D-413), and a replay derives the same totals.
 2. **Admission check 6** (§5.4, D-290): a task whose budget exceeds the estate's remaining budget is refused at admission.

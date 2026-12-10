@@ -207,7 +207,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   gate: { not_counted: "not written in Slice 1.5" },
   abandon: { not_counted: "the calls of a step a next_turn steer interrupted, recorded, never discarded (§7.2, Slice 2 Increment 4)" },
   classification_proposal: { not_counted: "not written in Slice 1.5" },
-  classification_contradiction: { not_counted: "not written in Slice 1.5" },
+  classification_contradiction: { not_counted: "a context entry whose content the secret detector raised to secret: the patterns it matched, never the value (§1.4 C2, D-450)" },
 });
 
 /** The placement key of an entry: its kind, or `note:<type>` for a note (`note:` with no type for a note with none). */

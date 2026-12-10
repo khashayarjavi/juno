@@ -21,7 +21,7 @@ import {
   maxSensitivity,
   selectorWithin,
 } from "../../contracts/src/index.js";
-import { type GrantStore, operandPath, scopePaths } from "../../enforcement/src/index.js";
+import { type GrantStore, type SecretPattern, classifyContent, operandPath, scopePaths } from "../../enforcement/src/index.js";
 import { type CapabilityRegistry, type RegistryEntry, callSchemaFor, programShape } from "../../registry/src/index.js";
 import { PIN_HASH_FLAGS, PIN_HASH_PROGRAM, PIN_LISTING_FLAGS, pinRoots, within } from "./pins.js";
 import type { ProviderProfile } from "./profile.js";
@@ -170,6 +170,8 @@ export type AdmissionEnvironment = {
   readonly providers: readonly ProviderProfile[];
   readonly sources: readonly SourceRegistration[];
   readonly now: Date;
+  /** §1.4 C2 (D-450): the secret patterns the objective and constants are classified with, before routing (§10.3). */
+  readonly secretPatterns?: readonly SecretPattern[];
   /** §5.4 check 6 (D-290, D-448): what the estate has left today, when an estate budget is configured. */
   readonly estateRemaining?: { readonly currency: number; readonly tokens: number };
 };
@@ -431,6 +433,16 @@ export function admit(input: unknown, env: AdmissionEnvironment): AdmissionResul
   // The floor starts at what admission put in front of the model: the operator's floor and every constant's class.
   let floor = request.sensitivity_floor;
   for (const constant of Object.values(request.constants)) floor = maxSensitivity(floor, constant.sensitivity ?? floor);
+  // §1.4 C2 (D-450, review round 1 F1): what admission puts in front of the model is classified by the one function: a
+  // secret in the objective or a constant raises the floor to secret before routing, so §10.3 refuses here a provider
+  // that may not hold it, rather than parking the task at its first turn. The warning names the patterns, never the value.
+  if (env.secretPatterns !== undefined) {
+    const found = classifyContent({ sensitivity: floor, integrity: "operator" }, { objective: request.objective, constants: Object.values(request.constants).map((constant) => constant.value) }, env.secretPatterns);
+    if (found.hits.length > 0 && found.dataClass.sensitivity !== floor) {
+      floor = found.dataClass.sensitivity;
+      warnings.push(`the objective or a constant holds what the secret detector matched (${found.hits.join(", ")}); the task's sensitivity floor is secret (§1.4)`);
+    }
+  }
 
   // Checks 5, 8 and 10: route to a provider the policy permits at this floor, that offers native context
   // management when the task is native, and that offers full steering when live steering is required.
