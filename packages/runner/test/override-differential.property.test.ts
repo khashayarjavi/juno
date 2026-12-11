@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFailed } from "vitest";
 import { PARK_REASONS, type ParkReason } from "../../contracts/src/index.js";
 import { ADMISSION_OVERRIDE_REFUSED, type Claim, type ClaimId, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, Surfaces, callDigest, overrideLines, refusalOf } from "../../enforcement/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
@@ -144,7 +144,11 @@ function verifierGrant(h: Harness, limit: number, expiry: Record<string, unknown
 }
 
 /** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened, or null when the task did not park. */
+/** The state being attempted, named if the test fails or runs out of time (D-465: a stall names its cause). */
+let attempting: string | null = null;
+
 async function attempt(h: Harness, state: State): Promise<Attempt | null> {
+  attempting = JSON.stringify(state);
   writeWork(INBOX_FILES);
   // A real park at a verifier point (its grant refuses the call there); a waiving park at a verifier point is written
   // over a real park of the model's call instead, so the task's grants still stand and only D-347 can refuse it.
@@ -469,6 +473,12 @@ describe("D-342: the screen and the apply path agree, for random states, through
   // words are on the screen if and only if `Runner.override` applies it; where they are not, the screen's reason is the
   // refusal's reason, word for word; where they are, the statement journalled is the one shown
   it("shows Override words exactly when the Override applies, and the refusal's own reason otherwise", async () => {
+    // D-465: the random states are drawn from a seed this run names, and a failure (a time limit included) names the seed
+    // and the state it was attempting, so a stall on a slow machine can be run again exactly.
+    const seed = fc.sample(fc.integer({ min: 1, max: 2 ** 31 - 1 }), 1)[0] ?? 1;
+    onTestFailed(() => {
+      process.stderr.write(`override-differential: seed ${String(seed)}; the state being attempted: ${attempting ?? "none"}\n`);
+    });
     await prepare();
     expect(Object.keys(VERIFIER_BUDGET).sort(), "every verifier point is reached").toEqual([...VERIFIER_POINTS].sort());
     const seen = { applied: 0, refused: 0, points: new Set<unknown>(), shapes: new Set<string>(), reasons: new Set<string | null>(), never: new Set<string>() };
@@ -576,6 +586,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
       {
         // fast-check counts the fixed examples within `numRuns`: every one of them runs, then 60 random states.
         numRuns: examples.length + 60,
+        seed,
         // Every kind of park with nothing blocking, and the waiving kinds with their first turn failing, always run
         // first, so both outcomes always occur, whatever the random states are.
         // D-348: every accepted shape, and every verifier point with and without a waiving park, also always run.
