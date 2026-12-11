@@ -5,8 +5,10 @@ import { fileURLToPath } from "node:url";
 import fc from "fast-check";
 import type { SideEffect } from "../../packages/contracts/src/index.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DecisionQueue, JournalRead, Workspace, execFileScript, MemoryLockTable, PHONE_TOKEN_LIFE_MS, PhoneDesk, type Presentation, type SessionLayer, Surfaces, planOfRecord, shownStatus } from "../../packages/enforcement/src/index.js";
+import { type Anchoring, DecisionQueue, GrantStore, JournalRead, Workspace, execFileScript, MemoryLockTable, PHONE_TOKEN_LIFE_MS, PhoneDesk, type Presentation, type SessionLayer, Surfaces, planOfRecord, shownStatus } from "../../packages/enforcement/src/index.js";
 import { openTestLayer } from "../../packages/enforcement/test/layer.js";
+import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../packages/enforcement/test/anchoring.js";
+import { TEST_ANCHOR } from "../../packages/enforcement/test/test-keys.js";
 import { readPayload, readTrajectory } from "../../packages/journal/src/index.js";
 import { ConsoleService, type HostedOwnLoop } from "../../packages/mediated/src/console-service.js";
 import { runConsoleCli } from "../../packages/mediated/src/console-cli.js";
@@ -71,13 +73,22 @@ type HookSide = {
   readonly ownLoop: HostedOwnLoop | null;
   /** D-457: the gateway mode of the one service, on its layer, when the test hosts one. */
   readonly gateway: McpGateway | null;
-  readonly close: () => Promise<void>;
+  /** The layer's anchoring, which a restart on the same journal keeps (D-462). */
+  readonly anchoring: Anchoring;
+  /** `keep`: the journal's folder stays, for a restart on it (D-462); the side that made it removes it later. */
+  readonly close: (keep?: boolean) => Promise<void>;
 };
 
-async function hookSide(firstUpdateId = 1, options: { readonly start?: number; readonly workspaces?: readonly string[]; readonly ownLoop?: (layer: SessionLayer, clock: { readonly now: number }) => HostedOwnLoop; readonly gateway?: (layer: SessionLayer, clock: { readonly now: number }) => McpGateway } = {}): Promise<HookSide> {
-  const dir = mkdtempSync(join(tmpdir(), "juno-acceptance-2-"));
+/**
+ * `restartOf` (D-462): the service starts again on a journal a closed side left (its folder and its anchoring, as one
+ * installation keeps them); that side's folder is then this one's, removed by whoever made it. `journalOnClock`: entries
+ * are stamped on the test's clock, as the estate's day is read from them (D-448).
+ */
+async function hookSide(firstUpdateId = 1, options: { readonly start?: number; readonly workspaces?: readonly string[]; readonly ownLoop?: (layer: SessionLayer, clock: { readonly now: number }) => HostedOwnLoop; readonly gateway?: (layer: SessionLayer, clock: { readonly now: number }) => McpGateway; readonly restartOf?: { readonly dir: string; readonly anchoring: Anchoring }; readonly journalOnClock?: boolean } = {}): Promise<HookSide> {
+  const dir = options.restartOf?.dir ?? mkdtempSync(join(tmpdir(), "juno-acceptance-2-"));
+  const anchoring = options.restartOf?.anchoring ?? testAnchoring({ sink: new MemoryAnchorSink(), journalKey: testJournalKey() });
   const sockets = join(dir, "sock");
-  mkdirSync(sockets, { mode: 0o700 });
+  mkdirSync(sockets, { mode: 0o700, recursive: true });
   chmodSync(sockets, 0o700);
   const consoleSocket = join(sockets, "console.sock");
   const phoneSocket = join(sockets, "phone.sock");
@@ -90,6 +101,8 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
       { what: "the phone socket", path: phoneSocket, kind: "socket" },
     ],
     clock: () => new Date(clock.now),
+    anchoring,
+    ...(options.journalOnClock === true ? { journalOptions: { clock: () => new Date(clock.now) } } : {}),
   });
   const effects: Readonly<Record<string, SideEffect>> = { "cc.read": "read", "cc.write": "write", "x.send": "irreversible" };
   // As `juno hook serve` wires it (D-454): the hosted own loop on this journal, its registry's side effects first.
@@ -120,6 +133,7 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
   const link = await linkRelay(phoneSocket, (message) => relay.deliver(message));
   return {
     dir,
+    anchoring,
     layer,
     queue,
     console: consoleService,
@@ -132,7 +146,7 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
     clock,
     ownLoop,
     gateway,
-    close: async () => {
+    close: async (keep = false) => {
       gateway?.close();
       ownLoop?.close();
       link.close();
@@ -140,7 +154,7 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
       await consoleService.close();
       await fake.stop();
       await layer.close().catch(() => undefined);
-      rmSync(dir, { recursive: true, force: true });
+      if (!keep && options.restartOf === undefined) rmSync(dir, { recursive: true, force: true });
     },
   };
 }
@@ -1030,5 +1044,145 @@ describe("D-456: no content scan freezes the runner (D-453's stall, closed)", ()
     const entries = h.entries("task-crafted");
     expect(entries.find((entry) => entry.kind === "capability_result")?.data_class.sensitivity).toBe("secret");
     expect(entries.filter((entry) => entry.kind === "classification_contradiction").map(h.payload)).toContainEqual(expect.objectContaining({ source: "secret_detector", role: "tool_result", scan: "deadline", raised_to: expect.objectContaining({ sensitivity: "secret" }) }));
+  });
+});
+
+describe("D-462: JUNO's own loop counts only its own records (§5.4 check 12, D-305, §9.1; D-413, D-459)", () => {
+  let h: Harness;
+  let live: HookSide | null = null;
+  const dirs = new Set<string>();
+  let runner: Runner;
+  const steps: ScriptStep[] = [];
+  const START = Date.parse("2026-10-28T10:00:00Z");
+  const ESTATE = { currency: 100, tokens: 1000, utcOffsetMinutes: 0 };
+  // A provider that charges nothing, so the estate's tokens alone decide (as the estate's own tests do, D-448).
+  const ZERO_COST = { ...PROFILE, cost: { per_token_in: 0, per_token_out: 0, per_token_cached: 0 } };
+  const tokens = (n: number) => ({ tokens_in: n, tokens_out: 0, tokens_cached: 0 });
+  const own = (id: string, tokensBudget = 100) => request({ id, budget: { tokens: tokensBudget, currency: 10, wall_clock_ms: HOUR, turns: 50 }, ttl: 3 * DAY, grants: ["grant-week"] });
+
+  beforeEach(async () => {
+    h = await harness();
+    steps.length = 0;
+  });
+  afterEach(async () => {
+    await live?.close();
+    live = null;
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+    dirs.clear();
+    h.cleanup();
+  });
+
+  /**
+   * The one service as §5's acceptance runs it (D-454, D-457): JUNO's own loop hosted on the hook service's journal, here
+   * with a limit of 2 tasks at once and the estate's budget. `before`: the service started before, now closed and started
+   * again on its journal (a restart: the layer, the runner and every count rebuilt from the journal alone).
+   */
+  async function service(before?: HookSide): Promise<HookSide> {
+    if (before !== undefined) {
+      await before.close(true);
+      dirs.add(before.dir);
+    }
+    const side = await hookSide(1, {
+      start: before?.clock.now ?? START,
+      workspaces: [join(h.dir, "work")],
+      journalOnClock: true,
+      ...(before === undefined ? {} : { restartOf: { dir: before.dir, anchoring: before.anchoring } }),
+      ownLoop: (layer, clock) => {
+        // Each start has its own grant store, its use counts rebuilt from the journal (D-202), as a service's has.
+        const grants = new GrantStore(TEST_ANCHOR);
+        grants.add(grant({ id: "grant-week", expires_at: new Date(START + 7 * DAY).toISOString() }));
+        runner = new Runner({ layer, registry: h.registry, grants, providers: [new ScriptedProvider(ZERO_COST, steps)], sources: [PROJECT_SOURCE], clock: () => new Date(clock.now), resolver: hostResolver(join(h.dir, "work")), maxTasks: 2, estate: ESTATE });
+        return hostOwnLoop(runner, h.registry, { utcOffsetMinutes: 0 });
+      },
+    });
+    live = side;
+    return side;
+  }
+
+  /** A gateway session, admitted through the shared layer as the gateway mode admits one (its admission records `mode: "gateway"`, D-459). */
+  function admitGateway(side: HookSide, id: string, ttl = 30 * DAY): string {
+    side.layer.admit(id, { rejection_limit: 3, ttl, budget: { tokens: 0, currency: 0, wall_clock_ms: ttl, turns: 1000 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission", park_fields: { mode: "gateway", answer: "isError" } }, { mode: "gateway", dataClass: { sensitivity: "internal", integrity: "operator" }, actor: NOTE.actor, payload: { mode: "gateway", admitted_at: new Date(side.clock.now).toISOString(), task: { ttl, budget: { tool_calls: 1000 } } } });
+    return id;
+  }
+
+  /**
+   * A hook or gateway session whose record is, entry for entry, an own-loop task's record (its admission, its park),
+   * except that its admission records the session's mode. Only the recorded mode says it is not the own loop's (D-462
+   * item 2): the runner's other checks (that the admission reads as a task) would take it for one of its own.
+   */
+  function lookAlike(side: HookSide, from: string, id: string, mode: "hook" | "gateway", only: "admission" | "all" = "all"): string {
+    const [first, ...rest] = readTrajectory(side.layer.root, from);
+    if (first === undefined) throw new Error(`${from} has no record`);
+    // The admission as the runner recorded it, less the two fields the layer itself writes on every admission note.
+    const admission = Object.fromEntries(Object.entries(payloadsOf(side.layer, from)[0] ?? {}).filter(([key]) => key !== "type" && key !== "outcome"));
+    const ttl = 3 * DAY;
+    side.layer.admit(id, { rejection_limit: 3, ttl, budget: { tokens: 0, currency: 0, wall_clock_ms: ttl, turns: 1000 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" }, { mode, dataClass: first.data_class, actor: first.actor, payload: { ...admission, mode } });
+    if (only === "all") {
+      const payloads = payloadsOf(side.layer, from).slice(1);
+      rest.forEach((entry, index) => {
+        if (entry.kind === "park") side.layer.append(id, "park", entry.data_class, payloads[index] as Record<string, unknown>, { actor: entry.actor });
+      });
+    }
+    return id;
+  }
+
+  // proves D-462 items 1, 2 and 4, §5.4 check 12 (D-305): with a limit of 2, two live Claude Code sessions and a live
+  // gateway session on the service's one journal, JUNO's own loop still admits its first and its second task; its third
+  // is refused naming 2 of its own tasks, never a session; a further session admitted changes nothing. The same in one
+  // run and when the service restarts between each step (the count rebuilt from the journal alone)
+  it.each([
+    ["in the same run", false],
+    ["across a restart", true],
+  ] as const)("never counts a hook or gateway session toward the limit, nor lets one block admission, %s", async (_label, restart) => {
+    let side = await service();
+    admitHook(side, "cc-1");
+    admitHook(side, "cc-2");
+    admitGateway(side, "gw-1");
+    if (restart) side = await service(side);
+    expect(await runner.admit(own("task-1"))).toMatchObject({ admitted: true });
+    expect(await runner.admit(own("task-2"))).toMatchObject({ admitted: true });
+    if (restart) side = await service(side);
+    expect(await runner.admit(own("task-3"))).toMatchObject({ admitted: false, failures: [{ check: "concurrency", message: expect.stringContaining("2 tasks of JUNO's own loop have not ended, and the limit is 2") }] });
+    admitHook(side, "cc-3");
+    admitGateway(side, "gw-2");
+    if (restart) side = await service(side);
+    expect(await runner.admit(own("task-4"))).toMatchObject({ admitted: false, failures: [{ check: "concurrency", message: expect.stringContaining("2 tasks of JUNO's own loop") }] });
+    // The sessions are the service's all the same: every one is admitted on the journal, and live.
+    expect(side.layer.admittedRecords()).toEqual(expect.arrayContaining(["cc-1", "cc-2", "cc-3", "gw-1", "gw-2", "task-1", "task-2"]));
+    expect(side.layer.ownLoopRecords()).toEqual(["task-1", "task-2"]);
+  });
+
+  // proves D-462 items 1 to 4, §9.1 (D-448): the estate parks an own-loop task; a Claude Code session and a gateway
+  // session whose records read, entry for entry, as estate-parked own-loop tasks, and a third session reading as an
+  // own-loop task not ended with a large budget, are on the same journal. The estate's status names only the own loop's
+  // task (`#estateParked`); the next day, recovery is metered on the own loop's commitments alone (`#estateCommitted`)
+  // and resumes it, resuming no session. The same in one run and across a restart. The estate's ledger still counts
+  // every record the journal admitted (§9; D-462 item 3)
+  it.each([
+    ["in the same run", false],
+    ["across a restart", true],
+  ] as const)("leaves the estate's parked tasks and its commitments unchanged by hook and gateway sessions, %s", async (_label, restart) => {
+    let side = await service();
+    steps.push(turn([shellRun([{ slot: "project" }])], tokens(600)), turn([]), turn([shellRun([{ slot: "project" }])], tokens(600)));
+    expect(await runner.admit(own("task-a", 900))).toMatchObject({ admitted: true });
+    expect(await runner.admit(own("task-b", 900))).toMatchObject({ admitted: true });
+    expect((await runner.run("task-a")).state).toBe("complete_unverified");
+    expect(await runner.run("task-b")).toMatchObject({ state: "parked", reason: "estate_budget_exceeded" });
+    lookAlike(side, "task-b", "cc-parked", "hook");
+    lookAlike(side, "task-b", "gw-parked", "gateway");
+    lookAlike(side, "task-b", "cc-open", "hook", "admission");
+    lookAlike(side, "task-b", "gw-open", "gateway", "admission");
+    if (restart) side = await service(side);
+    expect(runner.estateStatus()).toMatchObject({ spent: { currency: 0, tokens: 1200 }, exhausted: ["tokens"], tasks: [{ id: "task-b", status: "estate_parked" }] });
+    // The next day the estate has room again: recovery resumes the own loop's task, and nothing else.
+    side.clock.now = START + DAY;
+    if (restart) side = await service(side);
+    expect(runner.estateStatus()).toMatchObject({ exhausted: [], tasks: [{ id: "task-b", status: "estate_deferred" }] });
+    steps.push(turn([]));
+    const recovery = await runner.recoverEstate();
+    expect(recovery).toMatchObject({ resumed: ["task-b"], deferred: [], refused: [] });
+    await Promise.all(recovery.runs);
+    for (const session of ["cc-parked", "gw-parked", "cc-open", "gw-open"]) expect(readTrajectory(side.layer.root, session).map((entry) => entry.kind)).not.toContain("resume");
+    expect(runner.estateStatus()).toMatchObject({ tasks: [] });
   });
 });

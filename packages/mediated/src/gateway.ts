@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type DataClass, type Sensitivity, type SideEffect, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
-import { LockStore, type LockTable, MemoryLockTable, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
+import { LockStore, type LockTable, MemoryLockTable, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { type CanonicalPaths, type EnforcementBoundary, type GovernedSession, type GrantStore, type PathResolver, REFUSED_ADMISSION_CLASS, SessionLayer, type SessionLimits, type TaskContext, type Verdict, type Workspace, stoppedCallText } from "../../enforcement/src/index.js";
 import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry } from "../../registry/src/index.js";
@@ -221,7 +221,7 @@ export class McpGateway {
       // D-201: never a second admission. The record is the admitted session's, so nothing is added to it for a refusal.
       const record = this.#layer.recovered().find((candidate) => candidate.id === id);
       const admission = record?.admission ?? null;
-      if (record === undefined || admission === null || admission["mode"] !== "gateway" || canonicalJson(admission["request"]) !== canonicalJson(request)) {
+      if (record === undefined || admission === null || admittedMode(admission) !== "gateway" || canonicalJson(admission["request"]) !== canonicalJson(request)) {
         failures.unshift(`the journal already holds an admission of ${id}, and this session file does not declare that same session; an id is admitted once, so a new or changed session needs a new session_id (D-201)`);
       }
       if (failures.length > 0) return { admitted: false, failures };

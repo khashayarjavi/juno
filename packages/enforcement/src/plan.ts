@@ -1,5 +1,5 @@
 import { ownStopStep, sessionEnd } from "./replay.js";
-import { NON_OVERRIDABLE_PARKS } from "./session-layer.js";
+import { NON_OVERRIDABLE_PARKS, admittedMode } from "./session-layer.js";
 
 /**
  * Operator ruling D-389 (from D-388): THE plan of what resuming a task would do now, with no side effect. Resume executes
@@ -151,8 +151,8 @@ export function resumeFactsOf(all: readonly { readonly entry: { readonly kind: s
   // D-404: the plan reads only the entries `planReadsEntry` names.
   const entries = all.filter(({ entry, payload }) => planReadsEntry(entry, payload));
   const admission = entries.find(({ entry, payload }) => entry.kind === "note" && field(payload, "type") === "admission" && field(payload, "outcome") === "admitted")?.payload;
-  const declared = field(admission, "mode");
-  const mode = declared === "hook" || declared === "gateway" ? declared : "own_loop";
+  // D-462: the record's mode by THE rule (`admittedMode`), as the runner's own-loop records are chosen by it.
+  const mode = admittedMode(admission);
   const ttl = field(field(admission, "task"), "ttl");
   const admittedAt = Date.parse(String(field(admission, "admitted_at")));
   let stopped: string | null = null;

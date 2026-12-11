@@ -17,7 +17,7 @@ import { replaySession } from "./replay.js";
 import { type OverrideHolder, type ParkPresentation, planHolder, presentPark, unknownHolder } from "./override.js";
 import { type ResumePlan, planResume, resumeFactsOf } from "./plan.js";
 import { contentAddress } from "../../journal/src/index.js";
-import { SessionLayer } from "./session-layer.js";
+import { SessionLayer, admittedMode, recordMode } from "./session-layer.js";
 
 /**
  * Surfaces and the journal read interface (spec §3.4.1, §3.6, §7.5; Slice 2 Increment 1).
@@ -203,7 +203,6 @@ export type ShownEntry = {
 
 /** Every mode a record is governed in: JUNO's own loop, a Claude Code (hook) session, an MCP gateway session (D-348). */
 export const RECORD_MODES = ["own_loop", "hook", "gateway"] as const;
-const MODES: ReadonlySet<string> = new Set(RECORD_MODES);
 const STATES: ReadonlySet<string> = new Set(TASK_STATES);
 const REASONS: ReadonlySet<string> = new Set(PARK_REASONS);
 
@@ -239,7 +238,8 @@ export class JournalRead {
       const entries = this.#layer.verifiedRecord(record);
       if (entries === null) return { record, verifies: false, mode: null, admission: null, state: null, ended: false, stopped: false, calls: { allowed: 0, parked: 0, rejected: 0 }, entries: 0 };
       const replay = replaySession(entries);
-      const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as TaskSummary["mode"]) : null;
+      // D-463: by THE rule (`recordMode`), as every other reader names a record's mode.
+      const mode = recordMode(replay);
       const state = replay.state !== null && STATES.has(replay.state) ? (replay.state as TaskSummary["state"]) : null;
       return {
         record,
@@ -282,7 +282,8 @@ export class JournalRead {
     const entries = this.#layer.verifiedRecord(record);
     if (entries === null) throw new SurfaceError("the journal holds no record of that id that verifies now, so nothing of it is shown");
     const replay = replaySession(entries);
-    const mode = replay.mode !== null && MODES.has(replay.mode) ? (replay.mode as "hook" | "gateway" | "own_loop") : replay.admission.kind === "admitted" ? "own_loop" : null;
+    // D-463: by THE rule (`recordMode`).
+    const mode = recordMode(replay);
     // D-389: what resuming the task would do now, as its journal shows it, is said first: a plan to fail, or a task that
     // has ended, whoever would otherwise hold it.
     // D-398: by the one reading of a record's plan, which every screen of the queue reads too; a plan that cannot be read
@@ -295,7 +296,7 @@ export class JournalRead {
     const shownSeqs = new Set([parkSeq, ...(presentation.effect === null ? [] : [presentation.effect.call_seq])]);
     const shown = entries.filter(({ entry, payload }) => shownSeqs.has(entry.seq) || (entry.kind === "note" && field(payload, "type") === "admission"));
     if (shown.length === 0) throw new SurfaceError("no park at that entry");
-    const ownLoop = mode === "own_loop" && replay.mode !== "hook" && replay.mode !== "gateway";
+    const ownLoop = mode === "own_loop";
     const [first, ...rest] = shown.map(({ entry }): DataClass => (ownLoop ? entry.data_class : { sensitivity: entry.data_class.sensitivity, integrity: "untrusted" }));
     const surface = this.#surfaces.read(surfaceId, join([first as DataClass, ...rest]), { record, presented_park: parkSeq });
     return { surface, presentation };
@@ -319,7 +320,9 @@ export class JournalRead {
     // §1.2's join over every entry shown: the highest sensitivity, the lowest integrity. In every record JUNO cannot
     // show to be its own loop's (hook, gateway, or no readable admission), any content shown is untrusted whatever class
     // its entry was journalled at: those notes carry values the model or an upstream server wrote (§2.6, D-315).
-    const ownLoop = replaySession(entries).mode === "own_loop";
+    // D-463: the own loop's by THE rule (`recordMode`), as `present` and the runner ask it (D-315: admitted, and no hook
+    // or gateway mode recorded).
+    const ownLoop = recordMode(replaySession(entries)) === "own_loop";
     const [first, ...rest] = shown.map(({ entry }): DataClass => (ownLoop ? entry.data_class : { sensitivity: entry.data_class.sensitivity, integrity: "untrusted" }));
     const read = join([first as DataClass, ...rest]);
     // Journalled and held before anything is returned (§7.5, D-301).
@@ -484,7 +487,8 @@ export function parkFacts(layer: SessionLayer, record: string, seq: number, payl
   return {
     kind: "park",
     capability: typeof named === "string" ? named : typeof called === "string" ? called : null,
-    mode: field(admission, "mode"),
+    // D-463: by THE rule (`admittedMode`).
+    mode: admittedMode(admission),
     ttl_ms: ttlMs,
     ttl_end: admittedAt + ttlMs,
     budget_at_risk: typeof budget === "number" && budget > 0 ? Math.min(1, calls.length / budget) : 0,

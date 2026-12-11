@@ -707,8 +707,8 @@ export class Runner {
    * its journal held at start, whether held now or not, so a restart counts the same.
    */
   #liveTasks(): number {
-    // The layer's one memory of what it admitted (D-413); every task a runner's layer admitted is its own loop's.
-    return this.#layer.admittedRecords().filter((id) => !id.startsWith(RESERVED_ID_PREFIX) && this.#plan(id).kind !== "ended").length;
+    // D-462: the own loop's records alone, by the layer's one answer (D-413); a hook or gateway session is never counted.
+    return this.#layer.ownLoopRecords().filter((id) => !id.startsWith(RESERVED_ID_PREFIX) && this.#plan(id).kind !== "ended").length;
   }
 
   /** Starts an admitted task and runs its turn loop until it parks or ends; its head is anchored when it stops (§3.4.1). */
@@ -900,7 +900,7 @@ export class Runner {
   /** The tasks the estate parked, each with its estate park's seq, in §12's order (the queue's comparator, D-413). */
   #estateParked(): { readonly id: string; readonly seq: number }[] {
     const items: { readonly id: string; readonly seq: number; readonly informational: boolean; readonly irreversible: boolean; readonly budget_at_risk: number; readonly enqueued_at: number }[] = [];
-    for (const id of this.#layer.admittedRecords()) {
+    for (const id of this.#layer.ownLoopRecords()) {
       if (id.startsWith(RESERVED_ID_PREFIX)) continue;
       const run = this.#held(id);
       if (run === undefined || run.task.state !== "parked" || run.park === null || !automaticallyLiftable(run.park.reason)) continue;
@@ -919,7 +919,7 @@ export class Runner {
   #estateCommitted(spent: EstateSpend, waiting: readonly string[]): EstateSpend {
     let currency = spent.currency;
     let tokens = spent.tokens;
-    for (const id of this.#layer.admittedRecords()) {
+    for (const id of this.#layer.ownLoopRecords()) {
       if (id.startsWith(RESERVED_ID_PREFIX) || waiting.includes(id)) continue;
       const run = this.#held(id);
       if (run === undefined || ENDED_STATES.has(run.task.state)) continue;
