@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // workflow is safe to run on a pull request from anyone, a fork included. This test reads every workflow and fails on:
 // a `pull_request_target` trigger; any permission but `contents: read`, or one granted per job; a secret; a third-party
 // action not pinned by its full commit SHA; a checkout that keeps the token; and a concurrency setting that could cancel
-// a run on main or a manual run (each is in a group of its own run id), or that is missing. It also pins the three verify jobs and their commands, so none can
+// a run on main or a manual run (each is in a group of its own run id), or that is missing. It also pins the four verify jobs and their commands, so none can
 // quietly stop running (CLAUDE.md §7: the CI workflow's checks are never loosened).
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -67,15 +67,20 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
     for (const { name, text } of all) expect(problems(text), name).toEqual([]);
   });
 
-  // proves CLAUDE.md §7 (the CI workflow's checks are never loosened): the three jobs the merge gate reads still run
-  // their full commands, on pull requests into main and on main
-  it("keeps the three verify jobs and the commands the merge gate reads", () => {
+  // proves CLAUDE.md §7 (the CI workflow's checks are never loosened): the four jobs the merge gate reads still run
+  // their full commands, on pull requests into main and on main; the fourth (D-465 item 4, D-466) runs them on half a CPU
+  // and checks at the end that the limit held
+  it("keeps the four verify jobs and the commands the merge gate reads", () => {
     const text = readFileSync(join(DIR, "verify.yml"), "utf8");
     expect(text).toContain("on:\n  pull_request:\n    branches: [main]\n  push:\n    branches: [main]\n");
     for (const [job, command] of [
       ["verify", "run: make verify"],
       ["verify-rootless", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
       ["verify-rootless-operator", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh --login-shell'],
+      ["verify-slow", "run: sudo bash scripts/slow-machine.sh\n"],
+      ["verify-slow", "run: make test\n"],
+      ["verify-slow", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
+      ["verify-slow", "run: bash scripts/slow-machine.sh --check"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);
