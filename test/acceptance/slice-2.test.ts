@@ -1,15 +1,20 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import fc from "fast-check";
 import type { SideEffect } from "../../packages/contracts/src/index.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DecisionQueue, JournalRead, MemoryLockTable, PHONE_TOKEN_LIFE_MS, PhoneDesk, type Presentation, type SessionLayer, Surfaces, planOfRecord, shownStatus } from "../../packages/enforcement/src/index.js";
+import { DecisionQueue, JournalRead, Workspace, execFileScript, MemoryLockTable, PHONE_TOKEN_LIFE_MS, PhoneDesk, type Presentation, type SessionLayer, Surfaces, planOfRecord, shownStatus } from "../../packages/enforcement/src/index.js";
 import { openTestLayer } from "../../packages/enforcement/test/layer.js";
 import { readPayload, readTrajectory } from "../../packages/journal/src/index.js";
 import { ConsoleService, type HostedOwnLoop } from "../../packages/mediated/src/console-service.js";
 import { runConsoleCli } from "../../packages/mediated/src/console-cli.js";
 import { PhoneService } from "../../packages/mediated/src/phone-service.js";
+import { MCP_REVISION, McpGateway } from "../../packages/mediated/src/gateway.js";
+import { StdioUpstream } from "../../packages/mediated/src/gateway-stdio.js";
+import { systemFilesystemIo } from "../../packages/mediated/src/filesystem.js";
+import { serviceSideEffect } from "../../packages/mediated/src/hook-serve.js";
 import { type RelayLink, linkRelay } from "../../packages/mediated/src/relay-link.js";
 import { TelegramRelay } from "../../packages/mediated/src/telegram-relay.js";
 import { FAKE_RENUMBER_AFTER_MS, FakeTelegram } from "../../packages/mediated/test/fake-telegram.js";
@@ -18,7 +23,7 @@ import { hostOwnLoop } from "../../packages/runner/src/own-loop-host.js";
 import { type ProviderRequest, ScriptedProvider, type ScriptStep } from "../../packages/runner/src/provider.js";
 import { manualTimer } from "../../packages/enforcement/test/scan-helpers.js";
 import { Runner } from "../../packages/runner/src/runner.js";
-import { type Harness, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "../../packages/runner/test/helpers.js";
+import { type Harness, PRINCIPAL, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "../../packages/runner/test/helpers.js";
 
 /**
  * Slice 2 Increment 9: Slice 2's acceptance (docs/plans/slice-2-build-plan.md §5), in the same `make verify` run as
@@ -31,6 +36,7 @@ import { type Harness, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, 
  * token expiry, Telegram's quiet week) passes on an injected clock.
  */
 
+const MCP_SERVER = fileURLToPath(new URL("../mcp/test-server.mjs", import.meta.url));
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -63,10 +69,12 @@ type HookSide = {
   readonly presented: Presentation[];
   readonly clock: { now: number };
   readonly ownLoop: HostedOwnLoop | null;
+  /** D-457: the gateway mode of the one service, on its layer, when the test hosts one. */
+  readonly gateway: McpGateway | null;
   readonly close: () => Promise<void>;
 };
 
-async function hookSide(firstUpdateId = 1, options: { readonly start?: number; readonly workspaces?: readonly string[]; readonly ownLoop?: (layer: SessionLayer, clock: { readonly now: number }) => HostedOwnLoop } = {}): Promise<HookSide> {
+async function hookSide(firstUpdateId = 1, options: { readonly start?: number; readonly workspaces?: readonly string[]; readonly ownLoop?: (layer: SessionLayer, clock: { readonly now: number }) => HostedOwnLoop; readonly gateway?: (layer: SessionLayer, clock: { readonly now: number }) => McpGateway } = {}): Promise<HookSide> {
   const dir = mkdtempSync(join(tmpdir(), "juno-acceptance-2-"));
   const sockets = join(dir, "sock");
   mkdirSync(sockets, { mode: 0o700 });
@@ -86,7 +94,9 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
   const effects: Readonly<Record<string, SideEffect>> = { "cc.read": "read", "cc.write": "write", "x.send": "irreversible" };
   // As `juno hook serve` wires it (D-454): the hosted own loop on this journal, its registry's side effects first.
   const ownLoop = options.ownLoop?.(layer, clock) ?? null;
-  const sideEffect = (id: string): SideEffect | null => ownLoop?.sideEffect(id) ?? effects[id] ?? null;
+  // D-457: the gateway mode on the same layer, and the service's one side-effect function over every mode.
+  const gateway = options.gateway?.(layer, clock) ?? null;
+  const sideEffect = serviceSideEffect({ ownLoop, claudeCode: new Map(Object.entries(effects)), gateway });
   const presented: Presentation[] = [];
   const holder: { phone?: PhoneService } = {};
   const queue = new DecisionQueue(layer, {
@@ -121,7 +131,9 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
     presented,
     clock,
     ownLoop,
+    gateway,
     close: async () => {
+      gateway?.close();
       ownLoop?.close();
       link.close();
       await phone.close();
@@ -213,6 +225,9 @@ describe("§5 test 1: the interruption ceiling (§12, D9, D-280, D-295, D-298, D
         runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, steps)], sources: [PROJECT_SOURCE], clock: () => new Date(clock.now), resolver: hostResolver(join(h.dir, "work")), maxTasks: 64 });
         return hostOwnLoop(runner, h.registry, { utcOffsetMinutes: 0 });
       },
+      // D-457: the gateway mode of the same service, on the same layer and grant store; its upstream is JUNO's test MCP
+      // server, which a park never reaches.
+      gateway: (layer, clock) => new McpGateway({ layer, grants: h.grants, resolver: hostResolver(join(h.dir, "work")), view: new Workspace(execFileScript(process.execPath, []), "/work", join(h.dir, "work")), filesystem: systemFilesystemIo(), clock: () => new Date(clock.now), upstream: (refused) => new StdioUpstream(process.execPath, [MCP_SERVER, join(h.dir, "work"), join(h.dir, "mcp-record.jsonl")], { refused, timeoutMs: 10_000 }) }),
     });
   });
   afterEach(async () => {
@@ -282,6 +297,81 @@ describe("§5 test 1: the interruption ceiling (§12, D9, D-280, D-295, D-298, D
     for (const id of own) expect(out[1]).toContain(id);
     expect(out[1]).toContain("session-cc");
   });
+
+  // proves §5 test 1 with D-457 item 2: the budget holds with all three modes of the one service raising parks at once:
+  // 20 own-loop parks (two irreversible), 10 of a Claude Code session (one irreversible) and 10 of a gateway session,
+  // raised concurrently, reach the operator as at most 5 messages; only the own loop's irreversible parks are sent on
+  // their own; the gateway's parks are queued exactly as the session's are (informational, listed in the digest, never
+  // sent on their own); every park is in the one queue and the console's park view
+  it("holds the budget with the own loop, a Claude Code session and a gateway session raising parks at once", async () => {
+    side.clock.now = DAY1;
+    h.grants.add(grant({ id: "grant-gw", capability_selector: { capabilities: ["mcp.files.read"] }, resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }], issued_at: "2026-10-27T00:00:00.000Z", expires_at: "2026-10-31T00:00:00.000Z" }));
+    const gateway = side.gateway;
+    if (gateway === null) throw new Error("the service hosts no gateway");
+    const read = { capability: { id: "mcp.files.read", interface: { path: { type: { kind: "path" }, role: "data", data_effect: "target" } }, providers: ["gateway.mcp"], side_effect: "read", isolation_tier: 1, max_input_sensitivity: "internal", min_argument_integrity: "operator", output_class: { sensitivity: "input", integrity: "untrusted" }, cost_model: { expected_cost: 0, expected_latency_ms: 100, cost_of_failure: 0 } } };
+    expect(await gateway.admit({ session_id: "gw-acc", principal: PRINCIPAL, attendance: "autonomous", ttl: 3 * DAY, grants: ["grant-gw"], budget: { tool_calls: 50, wall_clock_ms: 3 * DAY }, unmetered_accepted: true, provider_clearance: "internal", sources: [PROJECT_SOURCE], tools: [{ tool: "files.read", entry: read, reads: "path" }] })).toMatchObject({ admitted: true });
+    await gateway.handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } } });
+    await gateway.handle({ jsonrpc: "2.0", method: "notifications/initialized" });
+    // The own loop's twenty tasks, admitted; their turns are scripted first (two irreversible sends, then reads).
+    const own = Array.from({ length: 20 }, (_, index) => `task-own-${String(index)}`);
+    for (let index = 0; index < own.length; index += 1) steps.push(turn([index < 2 ? { ...(shellRun([{ slot: "notes" }]) as Record<string, unknown>), capability: "shell.send" } : shellRun([{ slot: "notes" }])]));
+    for (const id of own) {
+      const admitted = await runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
+      if (!admitted.admitted) throw new Error(`${id}: ${JSON.stringify(admitted.failures)}`);
+    }
+    const session = admitHook(side, "session-cc");
+    const hookParks: string[] = [];
+    // All three at once: the own loop's tasks run, the session parks, the gateway's calls park, interleaved.
+    const [ownResults] = await Promise.all([
+      Promise.all(own.map((id) => runner.run(id))),
+      (async () => {
+        for (let index = 0; index < 10; index += 1) {
+          hookParks.push(parkHook(side, session, index === 0 ? "x.send" : "cc.write"));
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      })(),
+      (async () => {
+        for (let index = 0; index < 10; index += 1) {
+          expect(await gateway.handle({ jsonrpc: "2.0", id: 10 + index, method: "tools/call", params: { name: "files.read", arguments: { path: "/work/project/notes.txt" } } })).toMatchObject({ result: { isError: true } });
+        }
+      })(),
+    ]);
+    for (const result of ownResults) expect(result).toMatchObject({ state: "parked" });
+    await runFor(side, DAY - 20 * MIN);
+
+    const sent = side.fake.sent();
+    expect(sent.length).toBe(side.presented.length);
+    expect(sent.length).toBeLessThanOrEqual(5);
+    const individual = side.presented.filter((presentation) => presentation.kind === "individual");
+    const digests = side.presented.filter((presentation) => presentation.kind === "digest");
+    expect(digests.filter((presentation) => presentation.slot === "reserved")).toHaveLength(1);
+    for (const piece of digests) expect(piece.items.length).toBeLessThanOrEqual(10);
+    // Only the own loop's two irreversible parks are sent on their own; no session's or gateway's park ever is.
+    const individualIds = individual.flatMap((presentation) => presentation.items.map((item) => item.id));
+    expect(individualIds).toHaveLength(2);
+    for (const id of individualIds) expect(id).toMatch(/^task-own-/);
+    for (const piece of digests) expect(piece.items.map((item) => item.id)).not.toContain(hookParks[0]);
+    // The gateway's parks: queued as the session's are, informational and not irreversible.
+    const items = side.queue.items();
+    expect(items).toHaveLength(40);
+    const gatewayItems = items.filter((item) => item.record === "gateway-gw-acc");
+    const sessionItems = items.filter((item) => item.record === session && !item.irreversible);
+    expect(gatewayItems).toHaveLength(10);
+    expect(sessionItems).toHaveLength(9);
+    for (const item of gatewayItems) expect({ informational: item.informational, irreversible: item.irreversible, reason: item.reason }).toEqual({ informational: true, irreversible: false, reason: "scope_violation" });
+    for (const item of sessionItems) expect({ informational: item.informational, irreversible: item.irreversible }).toEqual({ informational: true, irreversible: false });
+    // The upstream never received a parked call.
+    expect(existsSync(join(h.dir, "mcp-record.jsonl")) ? readFileSync(join(h.dir, "mcp-record.jsonl"), "utf8") : "").not.toContain("notes.txt");
+    const out: string[] = [];
+    const lines = (async function* () {
+      yield "parks";
+      yield "quit";
+    })();
+    expect(await runConsoleCli(["--control", side.consoleSocket], { lines, out: (text) => out.push(text), err: (text) => out.push(text) })).toBe(0);
+    expect(out[1]).toContain("40 park(s)");
+    expect(out[1]).toContain("gateway-gw-acc");
+    expect(out[1]).toContain("session-cc");
+  }, 60_000);
 
   // proves §5 test 1's ruling (D-280, S2-5): one of the five is reserved for the digest; once four other messages are
   // sent, every further item waits in the queue, visible at the console; and an item whose task reaches its TTL fails
