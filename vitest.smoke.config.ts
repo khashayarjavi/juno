@@ -4,6 +4,8 @@ import { defineConfig } from "vitest/config";
 // real provider. Never part of `make verify` or CI.
 export default defineConfig({
   test: {
+    // D-465 item 3: every test awaits or cancels every run it starts; no test ends with a run still writing.
+    setupFiles: ["test/support/runs-settled.ts"],
     include: ["test/smoke/**/*.smoke.ts"],
     testTimeout: 6 * 60 * 60 * 1000,
     hookTimeout: 300_000,

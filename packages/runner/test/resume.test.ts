@@ -9,6 +9,7 @@ import type { ProviderRequest } from "../src/provider.js";
 import { RUNNER_RECORD, type Runner, RunnerError } from "../src/runner.js";
 import { DAY_MS, type Harness, OPERATOR_CRITERION, PROFILE, SHELL_RUN_FILE, grant, harness, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
 import { TEST_ANCHOR } from "../../enforcement/test/test-keys.js";
+import { closesMidRun } from "../../../test/support/runs-settled.js";
 
 // Increment 6: resume (§6.3) and TTL (§6.4).
 
@@ -214,6 +215,8 @@ describe("resume across a restart (§6.3, §3.4.5, D-066)", () => {
       (error: unknown) => (error instanceof RunnerError ? error.message : String(error)),
     );
     await Promise.resolve();
+    // D-465 item 3: this test closes the runner mid-run on purpose (a runner that stopped), and awaits the run below.
+    closesMidRun(runner);
     runner.close();
     const { runner: next, requests } = restart([turn([])]);
     expect(await next.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "runner_interrupted" });

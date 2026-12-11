@@ -4,6 +4,8 @@ import { defineConfig } from "vitest/config";
 // unprivileged user against its rootless Docker daemon (scripts/rootless/run-verify.sh).
 export default defineConfig({
   test: {
+    // D-465 item 3: every test awaits or cancels every run it starts; no test ends with a run still writing.
+    setupFiles: ["test/support/runs-settled.ts"],
     include: ["test/rootless/**/*.test.ts"],
     testTimeout: 60_000,
     fileParallelism: false,

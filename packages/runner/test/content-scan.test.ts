@@ -3,6 +3,7 @@ import { type ScanTimer, Surfaces } from "../../enforcement/src/index.js";
 import { RUNNER_RECORD } from "../src/runner.js";
 import { SLOW_PATTERN, SLOW_TEXT, manualTimer } from "../../enforcement/test/scan-helpers.js";
 import { settlement } from "../../../test/support/events.js";
+import { closesMidRun } from "../../../test/support/runs-settled.js";
 import { type Harness, harness, request, shellRun, turn } from "./helpers.js";
 
 /**
@@ -111,6 +112,8 @@ describe("D-458: a runner closed while a scan is pending writes and decides noth
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
     await scanning(clock);
+    // D-465 item 3: this test closes the runner with the call in flight on purpose (D-458), and awaits the call below.
+    closesMidRun(runner);
     runner.close();
     expect(await drive(clock, pending)).toMatch(/this runner was closed and released the journal's lock/);
     expect(h.entries("task-1")).toEqual([]);
@@ -132,6 +135,8 @@ describe("D-458: a runner closed while a scan is pending writes and decides noth
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
     await scanning(clock);
+    // D-465 item 3: this test closes the runner with the call in flight on purpose (D-458), and awaits the call below.
+    closesMidRun(runner);
     runner.close();
     expect(await drive(clock, pending)).toMatch(/this runner was closed and released the journal's lock/);
     expect(h.entries("task-1")).toEqual(before);

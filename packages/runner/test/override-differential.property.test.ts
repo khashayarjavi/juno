@@ -225,12 +225,17 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), next_, turn([]), turn([])] : [next_, turn([]), turn([]), turn([])];
   // D-305: with another task running, its turn (held until the end) is the provider's second step; task-1's turns, once
   // an Override applies, follow it, as they would without the other task.
-  const otherAsked = new Happening();
-  const steps: unknown[] = state.other_running ? [first_, () => (otherAsked.mark(), held.then(() => turn([]))), ...after] : [first_, ...after];
+  const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([])), ...after] : [first_, ...after];
   if (state.kind === "awaiting_grant" && !atVerifier) steps.unshift(turn([call]));
   if (state.kind === "rejection_limit" && !atVerifier) steps.unshift(turn([call]), turn([call]));
   if (state.kind === "routing_unavailable" && !atVerifier) steps.unshift(() => Promise.reject(new Error("the provider is unavailable")));
-  let { runner, provider } = h.runner(steps, options);
+  // D-465: every request the provider answers is counted as it is asked, so a test waits for the next one by count.
+  const asked = new Happening();
+  const counted = steps.map((step) => (request: unknown, turnNumber: number) => {
+    asked.mark();
+    return typeof step === "function" ? (step as (request: unknown, turnNumber: number) => unknown)(request, turnNumber) : step;
+  });
+  let { runner, provider } = h.runner(counted, options);
   const turns = state.kind === "awaiting_grant" ? 2 : 1;
   const spendAll = state.budget_spent || (state.kind === "budget_exceeded" && !atVerifier);
   const ok = await runner.admit(request({ grants, constants, sources, ...shapeFields(state.shape), ...(spendAll ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
@@ -274,9 +279,10 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     if (!other.admitted) throw new Error("task-2 not admitted");
     // D-305: task-2 takes its own held turn (the provider's next step) before anything of task-1's runs again; waited for
     // until it has asked, never for a fixed time, so a slow machine cannot hand that turn to task-1 (D-446's class).
+    const before = asked.count;
     running = runner.run("task-2").catch(() => undefined);
-    // D-465: the held turn being asked for is the event, never a span of time.
-    await otherAsked.reached(1);
+    // D-465: task-2's request for its turn is the event (the provider's next request), never a span of time.
+    await asked.reached(before + 1);
   }
   if (state.pending_steer !== null && !state.tampered) {
     // D-359: a steer accepted while the task is parked lands when it resumes, and may park it again before any turn.
