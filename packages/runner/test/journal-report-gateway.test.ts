@@ -11,7 +11,7 @@ import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
 import { systemFilesystemIo } from "../../mediated/src/filesystem.js";
 import { MCP_REVISION, McpGateway } from "../../mediated/src/gateway.js";
 import { StdioUpstream } from "../../mediated/src/gateway-stdio.js";
-import { runGatewayCli } from "../../mediated/src/gateway-cli.js";
+import { runHookServeCli } from "../../mediated/src/hook-serve.js";
 import { relay } from "../../mediated/src/mcp-shim.js";
 import { executeOutbound } from "../../registry/src/index.js";
 import { runJournalCli } from "../src/journal-cli.js";
@@ -84,8 +84,9 @@ describe("juno journal report on a gateway journal (D-254, D-256)", () => {
     const stopped = new Promise<void>((resolve) => (stop = resolve));
     const said: string[] = [];
     let finished = false;
-    const args = ["serve", "--session", join(dir, "session.json"), "--socket", join(dir, "sock", "gateway.sock"), "--journal", join(dir, "journal"), "--anchor", join(dir, "anchor", "operator.pub"), "--workspace", work, "--journal-key", join(dir, "journal-key"), "--anchors", join(dir, "juno-anchors"), "--anchor-pin", join(dir, "root-owned", "anchors.json"), "--grant", join(dir, "grant.json")];
-    const running = runGatewayCli(args, { host: ordinaryHost(), readFile: (path) => readFileSync(path, "utf8"), filesystem: systemFilesystemIo(), anchoring: testAnchoring({ sink, journalKey }), stopped: () => stopped, out: (text) => said.push(text), err: (text) => said.push(text) }).finally(() => (finished = true));
+    // D-457 (restating `juno gateway serve`): the gateway mode of the one service, on its one journal.
+    const args = ["--socket", join(dir, "sock", "hook.sock"), "--control", join(dir, "sock", "admit.sock"), "--journal", join(dir, "journal"), "--anchor", join(dir, "anchor", "operator.pub"), "--workspace", work, "--checkpoints", join(dir, "checkpoints"), "--journal-key", join(dir, "journal-key"), "--anchors", join(dir, "juno-anchors"), "--anchor-pin", join(dir, "root-owned", "anchors.json"), "--gateway-session", join(dir, "session.json"), "--gateway-socket", join(dir, "sock", "gateway.sock"), "--gateway-grant", join(dir, "grant.json")];
+    const running = runHookServeCli(args, { host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }), anchoring: testAnchoring({ sink, journalKey }), stopped: () => stopped, out: (text) => said.push(text), err: (text) => said.push(text) }).finally(() => (finished = true));
     const socket = join(dir, "sock", "gateway.sock");
     for (let tries = 0; tries < 400 && !finished && !existsSync(socket); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
     expect(finished ? said.join("") : "serving").toBe("serving");
@@ -118,7 +119,7 @@ describe("juno journal report on a gateway journal (D-254, D-256)", () => {
     const work = join(dir, "work");
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(JSON.parse(readFileSync(join(dir, "grant.json"), "utf8")) as never);
-    const layer = await openTestLayer("gateway", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the gateway socket", path: join(dir, "sock", "gateway.sock"), kind: "socket" }], anchoring: testAnchoring({ sink, journalKey }) });
+    const layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the gateway socket", path: join(dir, "sock", "gateway.sock"), kind: "socket" }], anchoring: testAnchoring({ sink, journalKey }) });
     const gateway = new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => new Date(), upstream: (refused) => new StdioUpstream(process.execPath, [SERVER, work, join(dir, "record.jsonl")], { refused }) });
     const session = (JSON.parse(readFileSync(join(dir, "session.json"), "utf8")) as { session: unknown }).session;
     expect(await gateway.admit(session)).toMatchObject({ admitted: true, task_id: "gateway-weekly" });

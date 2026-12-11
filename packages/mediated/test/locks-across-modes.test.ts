@@ -104,7 +104,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
   // proves D-445: a service refuses a shared lock folder its start-up check did not judge as state (one inside a
   // workspace a workload could write would let it forge or drop locks)
   it("refuses a lock folder that is not judged state", async () => {
-    const layer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-2"), workspaces: [work] });
+    const layer = await openTestLayer("hook", { journal: join(h.dir, "gw-journal-2"), workspaces: [work] });
     const grants = new GrantStore(TEST_ANCHOR);
     expect(() => new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), upstream: () => { throw new Error("never started"); }, locks: new LockStore(lockDir, "gateway") })).toThrow(/the lock folder .* is not state the start-up check judged/);
   });
@@ -239,7 +239,7 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     const task = await holding();
     const runnerHolder = new LockStore(lockDir, "runner").holder("task-a");
     const record = join(h.dir, "server-record.jsonl");
-    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal"), workspaces: [work], state: [lockState()] });
+    const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "gw-journal"), workspaces: [work], state: [lockState()] });
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-gw", ["mcp.admin.wipe"]));
     const gateway = new McpGateway({
@@ -284,7 +284,7 @@ describe("D-445 (review rounds 2 and 3): a gateway call with no answer keeps its
   // is kept after the error, and closing the gateway (which asks the upstream to stop, but does not see it stop)
   // releases nothing; the lock ends with the gateway's process, judged gone by the shared table
   it("keeps the lock of a call the upstream never answered, past close, until the gateway's process is gone", async () => {
-    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-3"), workspaces: [work], state: [lockState()], lockJournal: true });
+    const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "gw-journal-3"), workspaces: [work], state: [lockState()], lockJournal: true });
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-gw", ["mcp.admin.wipe"]));
     const silent = {
@@ -334,7 +334,7 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
   // proves §6.4 ("releases all locks") for the gateway: an unanswered call's kept lock is released when the session's
   // time to live passes, though no call comes to notice it, and the release is journalled as the session's end
   it("releases a gateway session's kept lock at its TTL, with no call", async () => {
-    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-4"), workspaces: [work], state: [lockState()] });
+    const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "gw-journal-4"), workspaces: [work], state: [lockState()] });
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-gw", ["mcp.admin.wipe"]));
     const silent = { request: (method: string): Promise<unknown> => (method === "initialize" ? Promise.resolve({ protocolVersion: MCP_REVISION, capabilities: { tools: {} } }) : Promise.reject(new Error("no answer"))), notify: (): void => undefined, close: (): void => undefined };
@@ -377,7 +377,7 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
   // gateway while its service runs on, journal open; the session's time to live passing still releases the kept lock,
   // journalled, with no call to notice it
   it("releases a kept gateway lock at the TTL after the client disconnected, the service still running", async () => {
-    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-6"), workspaces: [work], state: [lockState()], lockJournal: true });
+    const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "gw-journal-6"), workspaces: [work], state: [lockState()], lockJournal: true });
     const grants = new GrantStore(TEST_ANCHOR);
     grants.add(ccGrant("grant-gw", ["mcp.admin.wipe"]));
     const silent = { request: (method: string): Promise<unknown> => (method === "initialize" ? Promise.resolve({ protocolVersion: MCP_REVISION, capabilities: { tools: {} } }) : Promise.reject(new Error("no answer"))), notify: (): void => undefined, close: (): void => undefined };
@@ -397,7 +397,7 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
   // proves D-445 (Increment 6 review round 7, N1): from the moment a service starts closing its journal, before the last
   // anchoring is awaited, the layer reads as not writable, so no sweep tick can append after the final anchor
   it("reads a closing layer as not writable before its last anchoring completes", async () => {
-    const layer: SessionLayer = await openTestLayer("gateway", { journal: join(h.dir, "gw-journal-7"), workspaces: [work], state: [lockState()], lockJournal: true });
+    const layer: SessionLayer = await openTestLayer("hook", { journal: join(h.dir, "gw-journal-7"), workspaces: [work], state: [lockState()], lockJournal: true });
     expect(layer.writable).toBe(true);
     const closing = layer.close();
     expect(layer.writable).toBe(false);

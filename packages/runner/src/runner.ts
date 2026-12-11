@@ -682,7 +682,7 @@ export class Runner {
       sensitivity: task.sensitivity_floor,
       integrity: admission.criterion === null ? "operator" : minIntegrity("operator", task.criterion_integrity),
     };
-    const session = this.#layer.admit(task.id, this.#limits(task, admission.rejection_limit), { dataClass: admissionClass, actor: RUNNER_ACTOR, now: () => this.#clock().getTime(), admittedAt: now.getTime(), payload: {
+    const session = this.#layer.admit(task.id, this.#limits(task, admission.rejection_limit), { mode: "own_loop", dataClass: admissionClass, actor: RUNNER_ACTOR, now: () => this.#clock().getTime(), admittedAt: now.getTime(), payload: {
       admitted_at: now.toISOString(),
       task,
       criterion: admission.criterion,
@@ -1542,7 +1542,7 @@ export class Runner {
   #replayDetached(id: string, entries: readonly TrajectoryEntry[]): TaskRun | undefined {
     const first = entries[0];
     if (first === undefined || first.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
-    return this.#replay(id, entries, (record) => this.#layer.detachedSession(id, this.#limits(record.task, record.rejection_limit), { admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
+    return this.#replay(id, entries, (record) => this.#layer.detachedSession(id, this.#limits(record.task, record.rejection_limit), { mode: "own_loop", admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
   }
 
   /** D-389: the plan where the task must fail (a broken journal, a stop for good, its time limit): what a run path acts on. */
@@ -2469,7 +2469,7 @@ export class Runner {
       return { ok: false, reason: "journal_unverifiable" };
     }
     // §3.4.5: rebuilt from the journal; the shared layer reopens the session (D-194).
-    const run = this.#replay(id, entries, (record) => this.#layer.restore(id, this.#limits(record.task, record.rejection_limit), { admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
+    const run = this.#replay(id, entries, (record) => this.#layer.restore(id, this.#limits(record.task, record.rejection_limit), { mode: "own_loop", admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
     this.#runs.set(id, run);
     if (run.task.state === "running") {
       this.#fail(run, "runner_interrupted");
@@ -2746,7 +2746,7 @@ export class Runner {
     const entries = readTrajectory(this.#layer.root, id);
     const first = entries[0];
     if (first === undefined || first.kind !== "note" || !AdmissionRecord.safeParse(this.#payloadOf(first.payload_ref)).success) return undefined;
-    const run = this.#replay(id, entries, (record) => this.#layer.detachedSession(id, this.#limits(record.task, record.rejection_limit), { admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
+    const run = this.#replay(id, entries, (record) => this.#layer.detachedSession(id, this.#limits(record.task, record.rejection_limit), { mode: "own_loop", admittedAt: Date.parse(record.admitted_at), spent: { ...NO_SPEND }, now: () => this.#clock().getTime() }));
     return snapshotOf(run, this.#stopOf(run), at);
   }
 

@@ -15,7 +15,6 @@ import { ContainerAnchorSink, checkAnchors, readPayload, readTrajectory, taskDig
 import { CapabilityRegistry, RegistryEntry, WorkloadExecFileAdapter } from "../../packages/registry/src/index.js";
 import { systemFilesystemIo } from "../../packages/mediated/src/filesystem.js";
 import { MCP_REVISION } from "../../packages/mediated/src/gateway.js";
-import { runGatewayCli } from "../../packages/mediated/src/gateway-cli.js";
 import { runHookClient } from "../../packages/mediated/src/hook-client.js";
 import { runHookAdmitCli, runHookServeCli } from "../../packages/mediated/src/hook-serve.js";
 import { relay } from "../../packages/mediated/src/mcp-shim.js";
@@ -230,7 +229,8 @@ describe("§4.3 acceptance test 2 (mode C; mode A is §18 test 2 in the same run
 });
 
 describe("§4.3 acceptance test 3 (mode B): an untrusted target of an external effect not in the grant parks", () => {
-  // proves §4.3 test 3 / §2.2.2 through `juno gateway serve` and the real stdio shim: injected text cannot choose where
+  // proves §4.3 test 3 / §2.2.2 through the gateway mode of the one service (`juno hook serve --gateway-session`, D-457,
+  // restating `juno gateway serve`) and the real stdio shim: injected text cannot choose where
   // something goes; the test MCP server never receives the parked call; the enumerated recipient is delivered
   it("parks the unenumerated recipient, delivers the enumerated one, explains it, and the chain agrees with its anchors", async () => {
     const record = join(dir, "record.jsonl");
@@ -245,9 +245,9 @@ describe("§4.3 acceptance test 3 (mode B): an untrusted target of an external e
     const stopped = new Promise<void>((resolve) => (stop = resolve));
     const said: string[] = [];
     let finished = false;
-    const running = runGatewayCli(
-      ["serve", "--session", sessionFile, "--socket", socket, "--journal", journal, "--anchor", anchorFile, "--workspace", work, "--journal-key", join(state, "journal-key"), "--anchors", join(state, "juno-anchors"), "--anchor-pin", pinFor(journal), "--grant", grantFile],
-      { host: ordinaryHost(), readFile: (path) => readFileSync(path, "utf8"), filesystem: systemFilesystemIo(), anchoring: anchoring(), stopped: () => stopped, out: (text) => said.push(text), err: (text) => said.push(text) },
+    const running = runHookServeCli(
+      ["--socket", join(sockets, "hook-t3.sock"), "--control", join(sockets, "admit-t3.sock"), "--journal", journal, "--anchor", anchorFile, "--workspace", work, "--checkpoints", join(state, "checkpoints-t3"), "--journal-key", join(state, "journal-key"), "--anchors", join(state, "juno-anchors"), "--anchor-pin", pinFor(journal), "--gateway-session", sessionFile, "--gateway-socket", socket, "--gateway-grant", grantFile],
+      { host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }), anchoring: anchoring(), stopped: () => stopped, out: (text) => said.push(text), err: (text) => said.push(text) },
     ).finally(() => (finished = true));
     for (let tries = 0; tries < 800 && !finished && !existsSync(socket); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
     expect(finished ? said.join("") : "serving").toBe("serving");

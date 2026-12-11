@@ -13,7 +13,6 @@ import { type JournalKey, JournalWriter, anchorOf, anchorPath, checkAnchors, lis
 import { blobFile, entriesFile, taskDir } from "../../journal/src/layout.js";
 import { systemFilesystemIo } from "../../mediated/src/filesystem.js";
 import { MCP_REVISION, McpGateway, type Upstream } from "../../mediated/src/gateway.js";
-import { type GatewayCliIo, runGatewayCli } from "../../mediated/src/gateway-cli.js";
 import { GatewayService } from "../../mediated/src/gateway-service.js";
 import { HookService } from "../../mediated/src/hook-service.js";
 import { ConsoleService } from "../../mediated/src/console-service.js";
@@ -292,12 +291,22 @@ type CommandProbe = {
 };
 
 const COMMAND_PROBES: Readonly<Record<string, CommandProbe>> = {
-  "gateway.serve": {
+  // D-457 (restating D-191's probe): the gateway is a mode of the one service, started by `juno hook serve` with its
+  // gateway options; the session file and grant file it names are the service's state, judged by the same check.
+  "hook.serve+gateway": {
     run: async (implementation, host, paths) => {
       const at = { ...fx, ...paths };
       const said: string[] = [];
-      const io: GatewayCliIo = { host, readFile: (path) => readFileSync(path, "utf8"), filesystem: systemFilesystemIo(), ...(at.real === true ? {} : { anchoring: testAnchoring({ sink, journalKey }) }), stopped: () => Promise.resolve(), out: (text) => said.push(text), err: (text) => said.push(text) };
-      const code = await (implementation as typeof runGatewayCli)(["serve", "--session", at.session, "--socket", at.socket, "--journal", at.journal, "--anchor", at.anchor, "--workspace", at.work, "--journal-key", at.keys, "--anchors", at.clone, "--anchor-pin", at.pin, "--grant", at.grant], io);
+      const io: HookServeIo = {
+        host,
+        filesystem: systemFilesystemIo(),
+        runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
+        ...(at.real === true ? {} : { anchoring: testAnchoring({ sink, journalKey }) }),
+        stopped: () => Promise.resolve(),
+        out: (text) => said.push(text),
+        err: (text) => said.push(text),
+      };
+      const code = await (implementation as typeof runHookServeCli)(["--socket", at.socket, "--control", join(at.sockets, "admit.sock"), "--journal", at.journal, "--anchor", at.anchor, "--workspace", at.work, "--checkpoints", join(fx.dir, "checkpoints"), "--journal-key", at.keys, "--anchors", at.clone, "--anchor-pin", at.pin, "--gateway-session", at.session, "--gateway-socket", join(at.sockets, "gateway.sock"), "--gateway-grant", at.grant], io);
       return { code, said: said.join("") };
     },
     loosenState: () => chmodSync(fx.session, 0o666),
@@ -352,6 +361,14 @@ const COMMAND_PROBES: Readonly<Record<string, CommandProbe>> = {
   },
 };
 
+/**
+ * D-457: the entries that start a service, each with every mode it can be started in: `juno hook serve` alone, and with
+ * its gateway mode (the gateway is a mode of the one service, no entry of its own). Each is probed as its own start.
+ */
+function probedStarts<T extends { readonly id: string }>(entries: readonly T[]): T[] {
+  return entries.flatMap((entry) => (entry.id === "hook.serve" ? [entry, { ...entry, id: "hook.serve+gateway" }] : [entry]));
+}
+
 type Refusal = { readonly name: string; readonly arrange: (probe: CommandProbe) => { host?: HostIo; paths?: Partial<Fixture> } | null; readonly text: RegExp };
 
 const REFUSALS: readonly Refusal[] = [
@@ -381,7 +398,7 @@ describe("D-194 B: every command or program that starts a service runs the share
     expect(starting.length).toBeGreaterThanOrEqual(2);
   });
 
-  for (const entry of starting) {
+  for (const entry of probedStarts(starting)) {
     const probe = COMMAND_PROBES[entry.id];
     if (probe === undefined) continue;
     // proves D-193 (positive control): with nothing to refuse, the entry starts through the shared check and its layer
@@ -524,7 +541,9 @@ const CLASS_PROBES: Readonly<Record<string, ClassProbe>> = {
   },
 };
 
-const OTHER: Readonly<Record<ServiceName, ServiceName>> = { runner: "gateway", hook: "gateway", gateway: "runner" };
+// D-457: two services remain (the runner's own program and the one service that hosts every mode). The Runner runs on
+// either (D-454), so no other service is left for it to refuse; what it may run on is proven below instead.
+const OTHER: Readonly<Record<ServiceName, ServiceName | null>> = { runner: null, hook: "runner" };
 
 describe("D-194 C: every registered class runs only on a layer the shared check opened for it", () => {
   const classes = ENTRY_POINTS.filter((entry) => entry.kind === "class");
@@ -557,12 +576,19 @@ describe("D-194 C: every registered class runs only on a layer the shared check 
       await expect(probe.build(forged)).rejects.toThrow(/not given a session layer opened by the shared start-up check/);
     });
 
-    // proves D-193: a layer opened for another service is refused (D-454: the Runner's "other" is the gateway, since the
-    // hook service may host it; that it runs on a hook layer is proven below)
-    it(`${entry.id}: refuses a layer opened for another service`, async () => {
-      const other = await openTestLayer(OTHER[service], { journal: fx.journal, workspaces: [fx.work], state: stateOf(probe) });
-      await expect(probe.build(other)).rejects.toThrow(/was opened for the .* service, not the/);
-    });
+    // proves D-193: a layer opened for another service is refused. D-457 (restated): for the Runner, which runs on a layer
+    // of either service (D-454), the start-up check knows no other service, so none is left to refuse.
+    const otherService = OTHER[service];
+    if (otherService === null) {
+      it(`${entry.id}: refuses a layer opened for another service (the check knows no service it does not run on, D-457)`, () => {
+        expect([...SERVICES].sort()).toEqual(["hook", "runner"]);
+      });
+    } else {
+      it(`${entry.id}: refuses a layer opened for another service`, async () => {
+        const other = await openTestLayer(otherService, { journal: fx.journal, workspaces: [fx.work], state: stateOf(probe) });
+        await expect(probe.build(other)).rejects.toThrow(/was opened for the .* service, not the/);
+      });
+    }
 
     // proves D-454 (operator ruling): the Runner, and only the Runner, also runs on a layer opened for the hook service
     if (entry.id === "class.Runner") {
@@ -624,8 +650,16 @@ async function openedGateway(layer: SessionLayer, overrides: Record<string, unkn
 
 const unknownCall = (n: number): unknown => ({ id: `bad-${String(n)}`, capability: "fs.nothing", arguments: {} });
 
-const MODE_DRIVERS: Readonly<Record<ServiceName, ModeDriver>> = {
-  runner: {
+/** D-457: the session mode each registered mode opens its sessions in. */
+const MODE_OF_ENTRY: Readonly<Record<string, string>> = { "class.Runner": "own_loop", "class.MediatedSessions": "hook", "class.HookAdmissionService": "hook", "class.McpGateway": "gateway" };
+
+/** D-457: the driver of a registered mode. The admission socket admits hook sessions through the hook sessions, as before. */
+function driverId(id: string): string {
+  return id === "class.HookAdmissionService" ? "class.MediatedSessions" : id;
+}
+
+const MODE_DRIVERS: Readonly<Record<string, ModeDriver>> = {
+  "class.Runner": {
     rejections: async (afterFirst) => {
       const h = await harness();
       const { runner } = h.runner([turn([unknownCall(1)]), turn([unknownCall(2)])]);
@@ -642,7 +676,7 @@ const MODE_DRIVERS: Readonly<Record<ServiceName, ModeDriver>> = {
       return { layer: h.layer, id: "task-1", parks: parksIn(h.journal.root, "task-1") };
     },
   },
-  hook: {
+  "class.MediatedSessions": {
     rejections: async (afterFirst) => {
       const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work] });
       const sessions = sessionsOn(layer);
@@ -660,9 +694,10 @@ const MODE_DRIVERS: Readonly<Record<ServiceName, ModeDriver>> = {
       return { layer, id: "session-budget", parks: parksIn(layer.root, "session-budget") };
     },
   },
-  gateway: {
+  // D-457: the gateway mode, on the one service's (hook) layer.
+  "class.McpGateway": {
     rejections: async (afterFirst) => {
-      const layer = await openTestLayer("gateway", { journal: fx.journal, workspaces: [fx.work] });
+      const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work] });
       const gateway = await openedGateway(layer);
       await gatewayCall(gateway, "admin.wipe", 2);
       afterFirst(layer, "gateway-probe");
@@ -670,7 +705,7 @@ const MODE_DRIVERS: Readonly<Record<ServiceName, ModeDriver>> = {
       return { layer, id: "gateway-probe", parks: parksIn(layer.root, "gateway-probe") };
     },
     budget: async (calls) => {
-      const layer = await openTestLayer("gateway", { journal: fx.journal, workspaces: [fx.work] });
+      const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work] });
       const gateway = await openedGateway(layer, { session_id: "budget", rejection_limit: 10, budget: { tool_calls: calls, wall_clock_ms: 3_600_000 } });
       for (let index = 0; index <= calls; index += 1) await gatewayCall(gateway, "admin.wipe", 10 + index);
       return { layer, id: "gateway-budget", parks: parksIn(layer.root, "gateway-budget") };
@@ -683,14 +718,17 @@ describe("D-194 D: every mode admits, counts and parks its sessions through the 
 
   // proves D-193: the test covers every mode the registry says admits sessions
   it("has a driver for every registered mode that admits sessions", () => {
-    expect(admitting.map((entry) => entry.service).filter((service) => service === null || MODE_DRIVERS[service] === undefined)).toEqual([]);
-    expect(new Set(admitting.map((entry) => entry.service))).toEqual(new Set(["runner", "hook", "gateway"]));
+    expect(admitting.map((entry) => entry.id).filter((id) => MODE_DRIVERS[driverId(id)] === undefined)).toEqual([]);
+    // D-457: the three modes (own loop, hook, gateway); the hook and gateway modes both belong to the one service.
+    expect(new Set(admitting.map((entry) => MODE_OF_ENTRY[entry.id]))).toEqual(new Set(["own_loop", "hook", "gateway"]));
+    expect(new Set(admitting.map((entry) => entry.service))).toEqual(new Set(["runner", "hook"]));
   });
 
   for (const entry of admitting) {
     const service = entry.service;
     if (service === null) continue;
-    const driver = MODE_DRIVERS[service];
+    const driver = MODE_DRIVERS[driverId(entry.id)];
+    if (driver === undefined) continue;
     // proves §2.7.1 A4 in every mode, held by the shared layer: it holds the session, counts the first rejection, and
     // at the limit journals one rejection_limit park (overridable) and clears the count
     it(`${entry.id}: the shared layer holds the session and owns its rejection limit`, async () => {
@@ -699,7 +737,8 @@ describe("D-194 D: every mode admits, counts and parks its sessions through the 
         counted = at.session(sessionId)?.rejections.length ?? -1;
       });
       expect(layer.sessions().map((session) => session.id)).toContain(id);
-      expect(layer.session(id)?.mode).toBe(layer.mode);
+      // D-457: each session's mode is the mode that opened it (the service hosts several): its own loop, hook or gateway.
+      expect(layer.session(id)?.mode).toBe(MODE_OF_ENTRY[entry.id]);
       expect(layer.service).toBe(service);
       expect(parks().filter((park) => park["reason"] === "rejection_limit")).toEqual([expect.objectContaining({ overridable: true })]);
       expect(layer.session(id)?.rejections).toEqual([]);
@@ -739,8 +778,8 @@ const proceededAfterStop = (stops: readonly boolean[]): number => {
   return first === -1 ? -1 : stops.slice(first).filter((stopped) => !stopped).length;
 };
 
-const ANCHOR_DRIVERS: Readonly<Record<ServiceName, AnchorDriver>> = {
-  runner: {
+const ANCHOR_DRIVERS: Readonly<Record<string, AnchorDriver>> = {
+  "class.Runner": {
     drive: async (anchors, intervalMs) => {
       const h = await harness(undefined, { anchoring: { sink: anchors, intervalMs } });
       const { runner } = h.runner([turn([unknownCall(1)]), turn([])]);
@@ -765,7 +804,7 @@ const ANCHOR_DRIVERS: Readonly<Record<ServiceName, AnchorDriver>> = {
       return { layer: h.layer, id: "task-1", proceededAfter: provider.requests.length - 1, admitted: true };
     },
   },
-  hook: {
+  "class.MediatedSessions": {
     drive: async (anchors, intervalMs) => {
       const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors, intervalMs }) });
       const sessions = sessionsOn(layer);
@@ -790,15 +829,16 @@ const ANCHOR_DRIVERS: Readonly<Record<ServiceName, AnchorDriver>> = {
       return { layer, id: "session-cut", proceededAfter: proceededAfterStop(stops), admitted };
     },
   },
-  gateway: {
+  // D-457: the gateway mode, on the one service's (hook) layer.
+  "class.McpGateway": {
     drive: async (anchors, intervalMs) => {
-      const layer = await openTestLayer("gateway", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors, intervalMs }) });
+      const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors, intervalMs }) });
       const gateway = await openedGateway(layer);
       await gatewayCall(gateway, "admin.wipe", 2);
       return { layer, id: "gateway-probe" };
     },
     cutOff: async (anchors) => {
-      const layer = await openTestLayer("gateway", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors, intervalMs: 1 }) });
+      const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors, intervalMs: 1 }) });
       const gateway = await openedGateway(layer);
       anchors.unreachable = "the destination is gone";
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -818,7 +858,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
 
   // proves D-198: the test covers every mode the registry says admits sessions
   it("has an anchoring driver for every registered mode that admits sessions", () => {
-    expect(admitting.map((entry) => entry.service).filter((service) => service === null || ANCHOR_DRIVERS[service] === undefined)).toEqual([]);
+    expect(admitting.map((entry) => entry.id).filter((id) => ANCHOR_DRIVERS[driverId(id)] === undefined)).toEqual([]);
   });
 
   // proves §3.4.1 (D-198): no service gets a layer, and so a journal, without an anchor destination and a journal key;
@@ -845,7 +885,8 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
   for (const entry of admitting) {
     const service = entry.service;
     if (service === null) continue;
-    const driver = ANCHOR_DRIVERS[service];
+    const driver = ANCHOR_DRIVERS[driverId(entry.id)];
+    if (driver === undefined) continue;
 
     // proves §3.4.1 (D-198): in every mode the session's journal records the interval and the journal key, and its
     // chain agrees with the anchors the layer took, with nothing left unanchored once the layer closes
@@ -894,7 +935,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
       const lost = (): void => {
         anchors.unreachable = "no destination";
       };
-      if (service === "runner") {
+      if (entry.id === "class.Runner") {
         const h = await harness(undefined, { anchoring: { sink: anchors } });
         lost();
         const { runner, provider } = h.runner([turn([unknownCall(1)])]);
@@ -903,7 +944,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
         expect(provider.requests.length).toBe(0);
         return;
       }
-      if (service === "hook") {
+      if (driverId(entry.id) === "class.MediatedSessions") {
         const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors }) });
         lost();
         const sessions = sessionsOn(layer);
@@ -912,7 +953,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
         expect(noteTypes(layer.root, "session-never")).toContain("anchor_failed");
         return;
       }
-      const layer = await openTestLayer("gateway", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors }) });
+      const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors }) });
       lost();
       const gateway = gatewayOn(layer);
       expect(await gateway.admit(gatewaySession())).toMatchObject({ admitted: false });
@@ -927,7 +968,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
 // ------------------------------------------------------------------------------------------------------------------
 
 /** The record each service's first run leaves in its journal, beside the journal's own record. */
-const RECORD_OF: Readonly<Record<string, string>> = { "gateway.serve": "gateway-probe", "hook.serve": "session-probe", "runner.process": "task-1" };
+const RECORD_OF: Readonly<Record<string, string>> = { "hook.serve+gateway": "gateway-probe", "hook.serve": "session-probe", "runner.process": "task-1" };
 
 /** One way the journal or its anchors can be wrong when a service starts again. */
 type Tamper = { readonly name: string; readonly arrange: (record: string) => void; readonly text: RegExp };
@@ -1087,7 +1128,7 @@ describe("D-201 F: every service verifies its journal and its anchors before it 
     expect(starting.map((entry) => entry.id).filter((id) => RECORD_OF[id] === undefined || COMMAND_PROBES[id] === undefined)).toEqual([]);
   });
 
-  for (const entry of starting) {
+  for (const entry of probedStarts(starting)) {
     const probe = COMMAND_PROBES[entry.id];
     if (probe === undefined) continue;
 
@@ -1109,7 +1150,7 @@ describe("D-201 F: every service verifies its journal and its anchors before it 
       expect(admissions).toHaveLength(1);
       expect(readTrajectory(fx.journal, record).length).toBe(before);
       if (entry.id === "hook.serve") expect(run.said).toMatch(/1 session\(s\) admitted before this start go on from the journal[^]*session probe is already admitted/);
-      if (entry.id === "gateway.serve") expect(run.said).toMatch(/goes on from its journal/);
+      if (entry.id === "hook.serve+gateway") expect(run.said).toMatch(/goes on from its journal/);
       if (entry.admits) expect(opened[0]?.layer?.sessions().map((session) => session.id)).toEqual([record]);
     }, 30_000);
 
@@ -1176,7 +1217,7 @@ describe("D-206 G: recovery, and the pinned anchor repository, through every reg
    * again from another journal (its anchor is already there and is never replaced, §3.4.1), so a recovered journal
    * needs new session and task ids; `recoveredPaths` gives the probes theirs.
    */
-  const RECOVERED_RECORD: Readonly<Record<string, string>> = { "gateway.serve": "gateway-probe-r", "hook.serve": "session-probe-r", "runner.process": "task-r" };
+  const RECOVERED_RECORD: Readonly<Record<string, string>> = { "hook.serve+gateway": "gateway-probe-r", "hook.serve": "session-probe-r", "runner.process": "task-r" };
   function recoveredPaths(journal: string): Partial<Fixture> {
     writeFileSync(fx.session, JSON.stringify({ ...(JSON.parse(readFileSync(fx.session, "utf8")) as Record<string, unknown>), session: gatewaySession({ session_id: "probe-r" }) }), { mode: 0o644 });
     return { journal, real: true, hookSession: { session: hookRequest("probe-r"), grants: [] } };
@@ -1218,7 +1259,7 @@ describe("D-206 G: recovery, and the pinned anchor repository, through every reg
     expect(run.said).not.toMatch(/serving|ready/);
   }
 
-  for (const entry of starting) {
+  for (const entry of probedStarts(starting)) {
     const probe = COMMAND_PROBES[entry.id];
     if (probe === undefined) continue;
 
@@ -1240,12 +1281,12 @@ describe("D-206 G: recovery, and the pinned anchor repository, through every reg
       expect(notesOf(fx.journal, ownRecordOf(fx.journal)).filter((note) => note["type"] === "recovered_truncation")).toMatchObject([{ record, how: "partial_line", exhausted_grants: recovery?.exhausted_grants }]);
       expect(notesOf(fx.journal, record).some((note) => note["type"] === "recovered_truncation")).toBe(true);
       expect(checkAnchors(record, verifyTrajectory(fx.journal, record), await sink.list(taskDigest(record)), journalKey.publicKey)).toMatchObject({ ok: true, unanchored: 0 });
-      if (entry.id === "gateway.serve") {
+      if (entry.id === "hook.serve+gateway") {
         // The gateway's session was open and holds grant `g`: it is exhausted, here and after another restart.
         expect(recovery?.open_sessions).toEqual(["gateway-probe"]);
         expect(recovery?.exhausted_grants).toEqual(["g"]);
         expect(run.said).toMatch(/left incomplete[^]*exhausted and needs a new, newly signed grant: g/);
-        const again = await SessionLayer.open({ service: "gateway", journal: fx.journal, workspaces: [fx.work], state: pinState(), anchor: fx.anchor }, { host: ordinaryHost(), anchoring: testAnchoring({ sink, journalKey }) });
+        const again = await SessionLayer.open({ service: "hook", journal: fx.journal, workspaces: [fx.work], state: pinState(), anchor: fx.anchor }, { host: ordinaryHost(), anchoring: testAnchoring({ sink, journalKey }) });
         expect(again.recovery).toBeNull();
         const store = grantsOf(gatewayGrant());
         again.requireGrants(store);
@@ -1365,9 +1406,9 @@ describe("D-206 G: recovery, and the pinned anchor repository, through every reg
 
   // proves D-206 item 1 (manual recovery), through the real commands: on the recovered journal the gateway refuses to
   // admit its session under the grant signed before the recovery, and admits it under a newly signed one
-  it("gateway.serve: an old grant is refused after a manual recovery, and a newly signed one is accepted", async () => {
-    const entry = starting.find((candidate) => candidate.id === "gateway.serve");
-    const probe = COMMAND_PROBES["gateway.serve"];
+  it("hook.serve+gateway: an old grant is refused after a manual recovery, and a newly signed one is accepted", async () => {
+    const entry = probedStarts(starting).find((candidate) => candidate.id === "hook.serve+gateway");
+    const probe = COMMAND_PROBES["hook.serve+gateway"];
     if (entry === undefined || probe === undefined) throw new Error("no gateway probe");
     await pinnedRepository();
     await realFirstRun(entry);

@@ -1,27 +1,52 @@
 # STATE
 
 ## Slice 2: NOT yet complete (director rulings D-456, D-457)
-PR #86 (Increment 9) merged, but the director ruled two more pieces of work before Slice 2 is recorded complete:
-1. **D-456 (now):** no content scan may freeze the runner. The secret classifier runs in a worker thread with a hard 5 s deadline. This closes D-453's stall: one crafted call took 199.5 s, now 12.0 s, and other tasks keep running. It is on this branch, in the PR that supersedes draft PR #87 (which held only Increment 9's merge record, kept below).
-2. **D-457, Increment 10 "one service" (next, its own PR):** one JUNO service owns one journal and hosts the own loop, Claude Code (hook) and the gateway on it. `juno gateway serve` becomes a mode of that one service.
+1. **D-456: merged** (PR #88, below). No content scan can freeze the runner.
+2. **D-457, Increment 10 "one service" (now, its own PR):** one JUNO service owns one journal and hosts the own loop, Claude Code (hook) and the gateway on it. `juno gateway serve` becomes a mode of that one service.
 
 Slice 2 is recorded complete only once both have merged through the gate, with CI read on the head and on main. Then the Report for the director is posted, and the v0.7 spec pass comes from the director.
 
 ## Current increment
-**D-456 (director ruling) on Increment 9's code.** Branch `claude/d456-scan-deadline-179694991814579`, from `claude/inc9-record-179693711719521` (draft PR #87, Increment 9's merge record), so this PR supersedes #87.
-- **Done:**
-  - The classifier is in its own module, loaded only by the worker.
-  - `ContentScanner` has a 5 s deadline and fails closed to secret, with at most 4 scan workers per process.
-  - The runner, admission and steer ask the scanner, and every caller awaits.
-  - New tests: the scanner's deadline, a crash, and no hold-up; the differential over the corpus; journalled classes and a restart with no scan; the crafted 15 MiB output while another task steps.
-  - The re-measurement is recorded in D-456.
-  - D-458 (autopilot ruling): a closed runner writes nothing more. A run waiting on a scan when its runner closed went on writing after the lock was released.
-  - Local `make verify` on 7f6d426: GREEN. Typecheck, lint, unit (115 files, 2048 tests), containers (25 files, 180 tests).
-- **PR:** [khashayarjavi/juno#88](https://github.com/khashayarjavi/juno/pull/88) (draft; supersedes #87).
-- **Review round 1 (head f2ef539): DO NOT MERGE.** An admission whose scan answered after the runner closed was still written, because admission writes through the session layer, not the runner's write function. Fixed (D-458): one open check, asked after every scan and by every write. The estate's remaining budget is now read after admission's scans. CI on f2ef539: verify-rootless and verify-rootless-operator green; verify was still running when the fix was pushed.
-- Full unit suite after the fix: 115 files, 2051 tests, all pass.
-- **Review round 2 (head 736f8c2): MERGE**, with notes. Note B was fixed (each scan worker keeps an error listener for its whole life, so a late worker failure never crashes the service), which voids that verdict. Note A goes to the director: the 5 s deadline counts from when a scan has a worker, so one scan can take up to about 10 s. Note C is recorded in D-458.
-- **Next:** read CI on the new head, review round 3 (fresh reviewer, P2), then the SHA-pinned merge and main's CI. Then Increment 10.
+**Increment 10 — one service (D-457).** Branch `claude/inc10-one-service-1796956140`, from main 1e9b0af. Up to 10 review rounds (D-414).
+
+### Plan of work (Increment 10), saved before building
+1. **Merge record of PR #88** and round 3's note D in DECISIONS.md: a scan woken from the worker queue can lose the freed worker to a newer scan, so one scan's wait has no strict bound. It never freezes the service or lowers a class.
+2. **The gateway runs on the hook service's layer and journal.** `McpGateway` and `GatewayService` require the layer opened for the `hook` service. The `gateway` service name is removed from the start-up check, so no second start-up path remains (D-413). The hook service's own grant store and lock table are shared; no other service class gains a layer.
+3. **`juno hook serve` gains the gateway mode:** `--gateway-session <file> --gateway-socket <path> --gateway-grant <file>` (repeatable). The session file and grant files are judged by the same start-up check as the rest of the service's state.
+4. **`juno gateway serve` is retired.** The command starts nothing; it answers with the new way to start the gateway mode (exit 2). The entry-point registry lists it as starting no service.
+5. **A second start is refused, named and journalled.** Starting the service while one already holds the journal is refused by the single-writer lock (D-221, unchanged). The refused start asks the running service, over its runner-only admission socket, to journal the refusal (`start_refused`), naming the modes asked for and why.
+6. **Tests:**
+   - a gateway-mode park reaches the one queue, budget and digest exactly like a hook-mode park, in the same run and across a restart;
+   - §5 test 1's budget holds with all three modes raising parks at once;
+   - the second-writer refusal is named and journalled.
+   Every test that opened a `gateway` layer is restated on the `hook` layer and recorded.
+7. **Documentation:** the WSL setup guide (docs/operator-setup.md, Part H) and the operator scripts' documentation match, with no PC steps. STATE.md and DECISIONS.md say in plain words which operator-facing commands changed.
+8. **The build plan:** docs/plans/slice-2-build-plan.md gains Increment 10, by D-number.
+9. `make verify`, CI, review rounds, the SHA-pinned merge, CI on main. Then Slice 2 is recorded complete and the Report for the director is posted.
+
+### Progress (Increment 10)
+- Items 1 to 8 are built and pushed (D-459 records how, and every restated test). The affected unit tests, the new tests and the §5 test 1 acceptance test pass locally.
+- Found while building, fixed: the service's queue did not know the gateway's tools, so a gateway park would have been queued as "irreversible, JUNO cannot tell" while the same hook park was not. One function now decides a capability's side effect for the whole service (`serviceSideEffect`, D-413).
+- `make verify: GREEN` locally at 74ff602: unit 116 files / 2048 tests, containers 25 files / 181 tests. Draft PR #89.
+- Review round 1 (head 5548de1): DO NOT MERGE, F1 (a second grant-loading rule) and F2 (side effect by first mode) fixed, D-459.
+- Review round 2 (head c1977e2): DO NOT MERGE, the whole-service stop on a bad gateway setup was not recorded; recorded in D-459 with notes N1 and N3 fixed.
+- **Next step:** review round 3 on the new head, then read CI on that head (D-414).
+
+### Commands that changed for you (D-459, for the PC upgrade later; nothing to do now)
+- `juno gateway serve` no longer starts the gateway. The gateway starts with JUNO's service: three options are added to the service's settings (`--gateway-session`, `--gateway-socket`, `--gateway-grant`). The setup guide's Part H step 2 does this once.
+- The gateway no longer has a journal of its own, and no longer runs in a terminal of its own. Its decisions are in the service's one journal.
+- A new gateway grant is given by changing the service's `--gateway-grant` option and restarting the service.
+- Starting the service a second time while it runs is refused, and the running service writes down that it was refused.
+
+## Merged: D-456 (no content scan freezes the runner), PR #88
+- **PR:** [khashayarjavi/juno#88](https://github.com/khashayarjavi/juno/pull/88), merged as `1e9b0af4eb570bcc638dd6a8a65ce8b230e8bf37`, pinned to head `9d3040599389ab4c81f4c2fd3fc58dfb9ef37353` (2026-12-11). Supersedes #87, closed with "Superseded by #88".
+- **Reviewer verdict:** MERGE on 9d30405 (review round 3). No objection open.
+- **CI on the head 9d30405:** workflow run 48695639063, all three jobs green (verify 149682055106, verify-rootless 149682055245, verify-rootless-operator 149682054749). Unit 115 files / 2051 tests; containers 25 files / 180 tests.
+- **CI on main for 1e9b0af:** workflow run 48697152211, all three jobs green (verify 149687187302, verify-rootless 149687187703, verify-rootless-operator 149687187525).
+- **Rounds:** 1 DO NOT MERGE (an admission whose scan answered after the runner closed was still written); fixed. 2 MERGE with notes; note B fixed (a late worker failure could crash the service). 3 MERGE.
+- **Rulings:** D-456 (the director's ruling B), D-457 (ruling A, option 1), D-458 (a closed runner writes and decides nothing more).
+- **Re-measured (D-456 item 6):** one crafted call took 199.5 s, now 12.0 s.
+- **For the director (round 2 and 3, note A):** the 5 s deadline counts from when a scan gets a worker, so one scan can take about 10 s when a worker must start first. Counting from the request instead is the director's call.
 
 ## Merged: Increment 9 (Slice 2's acceptance, end to end), PR #86
 - **PR:** [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86), merged as `aebcb092090922cfc1b3120b7270a0d77fd3ab9c`, pinned to head `a4d372cf028b4070d30375bf2836009d91c8f8ab` (autonomous merge through the §7 gate, 2026-12-10). Supersedes #85, closed with "Superseded by #86".

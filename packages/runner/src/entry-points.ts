@@ -1,6 +1,6 @@
 import { probeContainerRuntime, runtimeRefusal, type ServiceName, systemHostIo } from "../../enforcement/src/index.js";
 import { McpGateway } from "../../mediated/src/gateway.js";
-import { runGatewayCli, systemGatewayCliIo } from "../../mediated/src/gateway-cli.js";
+import { runGatewayCli } from "../../mediated/src/gateway-cli.js";
 import { GatewayService } from "../../mediated/src/gateway-service.js";
 import { HookService } from "../../mediated/src/hook-service.js";
 import { ConsoleService } from "../../mediated/src/console-service.js";
@@ -37,7 +37,7 @@ export type EntryPoint = {
   readonly module: string;
   /** For a program: the executable file itself, which only calls the implementation. */
   readonly program?: string;
-  /** For a command, its words (`["gateway", "serve"]`); for a program or class, its exported name. */
+  /** For a command, its words (`["hook", "serve"]`); for a program or class, its exported name. */
   readonly name: string | readonly string[];
   /** The service it starts or belongs to; null for one that starts none. */
   readonly service: ServiceName | null;
@@ -94,7 +94,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "hook.admit", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "admit"], service: null, admits: false, why: "asks the running hook service, over its runner-only socket, to admit a session file; the service reads the file and admits it through its shared session layer (D-196)", implementation: runHookAdmitCli, run: (args) => runHookAdmitCli(args.slice(1), { out, err }) },
   { id: "console", kind: "command", module: "packages/mediated/src/console-cli.ts", name: ["console"], service: null, admits: false, why: "the supervisory console: a terminal program that connects to the running service's console socket, proves the runner's uid and reads through the service's journal read interface; opens no journal, serves nothing, admits no session (D-276, D-300)", implementation: runConsoleCli, run: (args) => runConsoleCli(args, systemConsoleIo()) },
   { id: "telegram.relay", kind: "command", module: "packages/mediated/src/relay-link.ts", name: ["telegram", "relay"], service: null, admits: false, why: "the Telegram relay: run as its own user, it reads the bot token, links to the service's phone socket past its challenge, and carries messages out and updates in; it decides nothing, opens no journal and admits no session (D-286, D-435, D-436)", implementation: runTelegramRelayCli, run: (args) => runTelegramRelayCli(args.slice(1), { out, err }) },
-  { id: "gateway.serve", kind: "command", module: "packages/mediated/src/gateway-cli.ts", name: ["gateway"], service: "gateway", admits: true, implementation: runGatewayCli, run: (args) => runGatewayCli(args, systemGatewayCliIo()) },
+  { id: "gateway", kind: "command", module: "packages/mediated/src/gateway-cli.ts", name: ["gateway"], service: null, admits: false, why: "retired (D-457): the gateway is a mode of `juno hook serve`, the one service on the one journal; this command starts nothing, opens nothing and says how to start the gateway mode (exit 2)", implementation: runGatewayCli, run: (args) => runGatewayCli(args, { err }) },
   // Programs of their own.
   { id: "runner.process", kind: "program", module: "packages/runner/src/runner-main.ts", program: "packages/runner/src/main.ts", name: "runRunnerMain", service: "runner", admits: false, implementation: runRunnerMain },
   { id: "juno", kind: "program", module: "packages/runner/src/entry-points.ts", program: "packages/runner/src/juno.ts", name: "dispatch", service: null, admits: false, why: "the `juno` command: it runs only the commands in this registry", implementation: dispatch },
@@ -109,11 +109,12 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.HookService", kind: "class", module: "packages/mediated/src/hook-service.ts", name: "HookService", service: "hook", admits: false, implementation: HookService },
   { id: "class.PhoneService", kind: "class", module: "packages/mediated/src/phone-service.ts", name: "PhoneService", service: "hook", admits: false, implementation: PhoneService },
   { id: "class.ConsoleService", kind: "class", module: "packages/mediated/src/console-service.ts", name: "ConsoleService", service: "hook", admits: false, implementation: ConsoleService },
-  { id: "class.McpGateway", kind: "class", module: "packages/mediated/src/gateway.ts", name: "McpGateway", service: "gateway", admits: true, implementation: McpGateway },
-  { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "gateway", admits: false, implementation: GatewayService },
+  // D-457: the gateway mode, hosted by the one service on its layer and journal.
+  { id: "class.McpGateway", kind: "class", module: "packages/mediated/src/gateway.ts", name: "McpGateway", service: "hook", admits: true, implementation: McpGateway },
+  { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "hook", admits: false, implementation: GatewayService },
 ];
 
-const USAGE = "usage: juno grant sign|verify ... | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno gateway serve ... | juno console --control ... | juno runtime check\n";
+const USAGE = "usage: juno grant sign|verify ... | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check\n";
 
 /** The `juno` command: runs the registered command its first word names, or prints the usage (exit 2). */
 export async function dispatch(argv: readonly string[]): Promise<number> {

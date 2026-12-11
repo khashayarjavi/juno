@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type DataClass, type Sensitivity, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
+import { type DataClass, type Sensitivity, type SideEffect, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
 import { LockStore, type LockTable, MemoryLockTable, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { type CanonicalPaths, type EnforcementBoundary, type GovernedSession, type GrantStore, type PathResolver, REFUSED_ADMISSION_CLASS, SessionLayer, type SessionLimits, type TaskContext, type Verdict, type Workspace, stoppedCallText } from "../../enforcement/src/index.js";
 import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
@@ -127,6 +127,8 @@ export class McpGateway {
   #upstream: Upstream | null = null;
   #initialized = false;
   #session: GovernedSession | null = null;
+  /** The admitted session's own registry: the operator's tool definitions, each capability's side effect with it. */
+  #registry: CapabilityRegistry | null = null;
   #floor: Sensitivity = "public";
   readonly #layer: SessionLayer;
   readonly #locks: LockTable;
@@ -139,8 +141,9 @@ export class McpGateway {
 
   constructor(options: GatewayOptions) {
     // D-194: only through the shared session layer, whose start-up check judged JUNO's state against this workspace
-    // (D-148 for mode B, D-192), and whose verified anchor the grant store checks against.
-    this.#layer = SessionLayer.require(options.layer, "gateway");
+    // (D-148 for mode B, D-192), and whose verified anchor the grant store checks against. D-457: that layer is the one
+    // service's (the hook service's), on its one journal; the gateway gains no layer of its own.
+    this.#layer = SessionLayer.require(options.layer, "hook");
     this.#layer.requireWorkspace("the gateway's workspace", options.view.viewRoot);
     this.#layer.requireGrants(options.grants);
     this.#options = options;
@@ -232,11 +235,12 @@ export class McpGateway {
         const parked = z.object({ capability: z.string(), verdict: z.object({ reason: z.literal("adapter_quarantined"), adapter: z.string(), observation: z.unknown() }) }).safeParse(payload);
         if (entry.kind === "capability_call" && parked.success) registry.quarantine({ capability: parked.data.capability, adapter: parked.data.verdict.adapter, observation: parked.data.verdict.observation as never });
       }
-      const resumed = this.#layer.resume(id, gatewayLimits(request, task.budget), { now: () => this.#clock().getTime() });
+      const resumed = this.#layer.resume(id, gatewayLimits(request, task.budget), { now: () => this.#clock().getTime(), mode: "gateway" });
       if (resumed === null) return { admitted: false, failures: [`the journal holds no admission of ${id}`] };
       this.#request = request;
       this.#task = task;
       this.#tools = tools;
+      this.#registry = registry;
       this.#floor = floor;
       this.#boundary = this.#layer.boundary(registry, this.#options.grants, this.#clock);
       this.#session = resumed.session;
@@ -274,9 +278,10 @@ export class McpGateway {
     this.#request = request;
     this.#task = task;
     this.#tools = tools;
+    this.#registry = registry;
     this.#boundary = this.#layer.boundary(registry, this.#options.grants, this.#clock);
     // §2.7.1 A4, §4.3: the layer owns the session's rejection limit, its budget (every call, and wall clock from admission) and its journal.
-    this.#session = this.#layer.admit(id, gatewayLimits(request, task.budget), { dataClass: { sensitivity: "internal", integrity: "operator" }, now: () => this.#clock().getTime(), actor: GATEWAY_ACTOR, payload: { mode: "gateway", admitted_at: this.#clock().toISOString(), task, request, unmetered: ["tokens", "currency"] } });
+    this.#session = this.#layer.admit(id, gatewayLimits(request, task.budget), { mode: "gateway", dataClass: { sensitivity: "internal", integrity: "operator" }, now: () => this.#clock().getTime(), actor: GATEWAY_ACTOR, payload: { mode: "gateway", admitted_at: this.#clock().toISOString(), task, request, unmetered: ["tokens", "currency"] } });
     // §3.4.1 (D-198): the shared layer records the interval and anchors the admitted session's head before its first
     // call; a session whose head cannot be anchored is never run.
     if (!(await this.#session.anchor(this.#class(), { force: true }))) {
@@ -327,6 +332,14 @@ export class McpGateway {
       }
       return error(-32603, `JUNO's gateway could not complete ${message.method}: ${failure instanceof Error ? failure.message : String(failure)} (§4.3 fail-closed)`);
     }
+  }
+
+  /**
+   * D-457: the side effect of one of this session's capabilities, from its own registry (the operator's tool
+   * definitions), so the one service's queue judges a gateway park as the gateway's registry does; null for any other.
+   */
+  sideEffect(capability: string): SideEffect | null {
+    return this.#registry?.capability(capability)?.side_effect ?? null;
   }
 
   close(): void {

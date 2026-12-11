@@ -7,7 +7,7 @@ import { type TrustAnchor, trustAnchorFromPem } from "./signature.js";
 
 /**
  * THE start-up check (operator ruling D-193; DECISIONS.md D-194). Every command or entry point that starts a JUNO
- * service (the runner, the hook service, the gateway, and any future one) runs this one function before it opens
+ * service (the runner and the hook service, which hosts the hook, the gateway and the own loop, D-457) runs this one function before it opens
  * anything, through `SessionLayer.open` (session-layer.ts), which is the only way to obtain the journal and a session
  * layer. It answers with every refusal at once, or with the verified trust anchor. It replaces the per-entry copies that
  * D-116, D-148, D-173, D-191 and D-192 had each put in one entry point.
@@ -33,7 +33,9 @@ import { type TrustAnchor, trustAnchorFromPem } from "./signature.js";
  */
 
 /** Which service is starting. A new service adds its name here, and to the entry-point registry (D-194). */
-export const SERVICES = ["runner", "hook", "gateway"] as const;
+// D-457 (director ruling A, option 1; D-194 amended): one JUNO service owns one journal and hosts every mode on it: the
+// hook service hosts Claude Code, the gateway and the own loop. The runner's own program stays a service of its own.
+export const SERVICES = ["runner", "hook"] as const;
 export type ServiceName = (typeof SERVICES)[number];
 
 /** One piece of JUNO's state an entry point names, other than the journal and the anchor. */
@@ -339,11 +341,14 @@ function resolved(path: string, host: HostIo): string {
 export class StartupRefused extends Error {
   override readonly name = "StartupRefused";
   readonly refusals: readonly string[];
+  /** D-457: the start was refused because another process holds the journal's one-writer lock (D-221). */
+  readonly journalInUse: boolean;
 
-  constructor(service: string, refusals: readonly string[]) {
+  constructor(service: string, refusals: readonly string[], options: { readonly journalInUse?: boolean } = {}) {
     // D-247: no refusal names a descriptor path; each is named by the folder the descriptor holds.
     const named = refusals.map(operatorText);
     super(`the ${service} service will not start:\n${named.map((line) => `  - ${line}`).join("\n")}`);
     this.refusals = named;
+    this.journalInUse = options.journalInUse === true;
   }
 }

@@ -54,7 +54,7 @@ function writePin(journal: string, gitProgram = GIT): string {
   return pin;
 }
 
-function opener(service: "hook" | "gateway", journal: string, config: AnchoringConfig, between?: () => void): () => Promise<SessionLayer> {
+function opener(service: "hook" | "runner", journal: string, config: AnchoringConfig, between?: () => void): () => Promise<SessionLayer> {
   return () =>
     SessionLayer.open(
       { service, journal, workspaces: [work], state: anchoringState(config), anchor: null },
@@ -181,7 +181,7 @@ describe("D-211 item 1, round 7 F3: the journal is opened from a directory handl
   it("a symbolic-link swap timed between the check and the opening is refused", async () => {
     const { journal, config } = layout();
     let swap = false;
-    const open = opener("gateway", journal, config, () => {
+    const open = opener("hook", journal, config, () => {
       if (!swap) return;
       swap = false;
       renameSync(join(dir, "state"), join(dir, "state-kept-aside"));
@@ -200,7 +200,7 @@ describe("D-211 item 1, round 7 F3: the journal is opened from a directory handl
   it("a folder above the journal replaced by an empty one is refused", async () => {
     const { journal, config } = layout();
     let swap = false;
-    const open = opener("gateway", journal, config, () => {
+    const open = opener("hook", journal, config, () => {
       if (!swap) return;
       swap = false;
       renameSync(join(dir, "state"), join(dir, "state-kept-aside"));
@@ -216,7 +216,7 @@ describe("D-211 item 1, round 7 F3: the journal is opened from a directory handl
   // proves D-211 item 1: once open, the service keeps writing to the folder it opened, whatever is done to the path
   it("a running service keeps writing to the folder it opened when a folder above it is moved and linked", async () => {
     const { journal, config } = layout();
-    const layer = await opener("gateway", journal, config)();
+    const layer = await opener("hook", journal, config)();
     renameSync(join(dir, "state"), join(dir, "state-moved"));
     mkdirSync(join(dir, "elsewhere", "svc"), { recursive: true, mode: 0o700 });
     symlinkSync(join(dir, "elsewhere"), join(dir, "state"));
@@ -229,13 +229,13 @@ describe("D-211 item 1, round 7 F3: the journal is opened from a directory handl
   // proves D-211 item 1: a symbolic link anywhere inside the journal's own layout is refused at start
   it("a symbolic link inside the journal folder is refused", async () => {
     const { journal, config } = layout();
-    const first = await opener("gateway", journal, config)();
+    const first = await opener("hook", journal, config)();
     admit(first, "session-1");
     expect(await first.close()).toEqual([]);
     const tasks = join(journal, "tasks");
     renameSync(tasks, join(dir, "tasks-elsewhere"));
     symlinkSync(join(dir, "tasks-elsewhere"), tasks);
-    await expect(opener("gateway", journal, config)()).rejects.toThrow(/not a plain folder/);
+    await expect(opener("hook", journal, config)()).rejects.toThrow(/not a plain folder/);
     expect(readFileSync(join(dir, "tasks-elsewhere", readdirFirst(join(dir, "tasks-elsewhere")), "head.json"), "utf8")).toContain("seq");
   }, 60_000);
 });

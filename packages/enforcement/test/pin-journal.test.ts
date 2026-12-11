@@ -49,7 +49,7 @@ describe("D-206 item 2 (D-209): a journal reached through a symbolic link is not
         chmodSync(config.pin, 0o644);
         const opened: string[][] = [];
         const stop = SessionLayer.observe((event) => opened.push([...event.refusals]));
-        const open = (): Promise<SessionLayer> => SessionLayer.open({ service: "gateway", journal, workspaces: [work], state: anchoringState(config), anchor: null }, { host: ordinaryHost(), anchoring: (root, pin) => gitAnchoring(config, root, pin) });
+        const open = (): Promise<SessionLayer> => SessionLayer.open({ service: "hook", journal, workspaces: [work], state: anchoringState(config), anchor: null }, { host: ordinaryHost(), anchoring: (root, pin) => gitAnchoring(config, root, pin) });
         try {
           const first = await open();
           first.admit("session-1", LIMITS, { dataClass: CLASS, actor: "probe", payload: { admitted_at: new Date().toISOString(), task: { grants: ["g"] } } });
