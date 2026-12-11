@@ -3,9 +3,10 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { INTEGRITY_LEVELS, SENSITIVITY_LEVELS, compareSensitivity } from "../../contracts/src/index.js";
+import { type DataClass, INTEGRITY_LEVELS, SENSITIVITY_LEVELS, compareSensitivity } from "../../contracts/src/index.js";
 import { classifyContent, detectSecrets } from "../src/classify-content.js";
-import { ContentScanner } from "../src/content-scan.js";
+import { ContentScanner, SCAN_WORKERS } from "../src/content-scan.js";
+import { manualTimer } from "./scan-helpers.js";
 import { SECRET_PATTERNS_FILE, SecretPatternError, loadSecretPatterns } from "../src/secrets.js";
 
 /**
@@ -221,5 +222,25 @@ describe("D-413 (review round 2): one function decides the class of content afte
       expect(source.text, source.file).not.toMatch(/classified\.dataClass\.sensitivity !==|steer\.sensitivity !== declared|found\.dataClass\.sensitivity !==/);
       expect(source.text, source.file).toMatch(/\.raised\b/);
     }
+  });
+});
+
+describe("D-460 item 3: ordinary outputs class exactly as before, through the first-in, first-out queue", () => {
+  // proves D-460 item 3 (ordinary outputs class exactly as before): many ordinary scans asked at once, more than there
+  // are workers, so most wait in the queue, each answer exactly what classifyContent answers, by a finished scan
+  it("classes ordinary outputs exactly as before when they wait in the queue", async () => {
+    const clock = manualTimer();
+    const scanner = new ContentScanner(PATTERNS, { timer: clock.timer });
+    const values: unknown[] = Array.from({ length: 6 * SCAN_WORKERS }, (_, index) =>
+      index % 3 === 0 ? { stdout: `ok ${index}` } : index % 3 === 1 ? { stdout: "ok", stderr: `boom\n${Object.values(PLANTED)[index % Object.values(PLANTED).length]}` } : `line ${index}`,
+    );
+    const classes: DataClass[] = [{ sensitivity: "internal", integrity: "untrusted" }, { sensitivity: "public", integrity: "operator" }, { sensitivity: "secret", integrity: "derived" }];
+    const asked = values.map((value, index) => ({ value, declared: classes[index % classes.length]! }));
+    const answers = await Promise.all(asked.map(({ value, declared }) => scanner.scan(declared, value)));
+    answers.forEach((answer, index) => {
+      const { value, declared } = asked[index]!;
+      expect(answer).toEqual({ ...classifyContent(declared, value, PATTERNS), scan: "scanned" });
+    });
+    expect(clock.pending()).toBe(0);
   });
 });
