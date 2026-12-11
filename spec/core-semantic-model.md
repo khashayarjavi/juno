@@ -11,7 +11,7 @@
 
 ### 0.0 Changed in 0.7.0
 
-**A consolidation, not a redesign (2026-12-11).** Slice 2 shipped (Increments 1–10, plan `docs/plans/slice-2-build-plan.md`, acceptance §5 passed in CI). Building it required rulings the spec did not contain: the S2 operator rulings (D-276 to D-306, D-311), the director's rulings (D-413, D-456, D-457, D-460) and the autopilot rulings that settled what the spec left open. **This version writes into the spec what was built and ruled. It adds no behaviour that Slice 2 does not already have, except D-460, which is being built as this version lands.** Where the build read the spec restrictively, the restrictive reading is now the text. D-numbers refer to the build's `DECISIONS.md`.
+**A consolidation, not a redesign (2026-12-11).** Slice 2 shipped (Increments 1–10, plan `docs/plans/slice-2-build-plan.md`, acceptance §5 passed in CI). Building it required rulings the spec did not contain: the S2 operator rulings (D-276 to D-306, D-311), the director's rulings (D-413, D-456, D-457, D-460) and the autopilot rulings that settled what the spec left open. **This version writes into the spec what was built and ruled. It adds no behaviour that Slice 2 does not already have** (D-460, the last ruling it records, merged before it). Where the build read the spec restrictively, the restrictive reading is now the text. D-numbers refer to the build's `DECISIONS.md`.
 
 | ID | Change | Section | Source |
 |---|---|---|---|
@@ -33,7 +33,7 @@
 | S7-16 | The phone surface (Telegram) | §12.1 (new) | D-279, D-286 to D-288, D-294, D-296, D-311, D-435 to D-438, D-452 |
 | S7-17 | O10 resolved; deferrals moved to v0.8; residuals disclosed | §15, §16, §17 | D-353, D-285, D-453 |
 
-**Not changed:** the invariant chain (§0.3), the five contracts' fields except Surface's `kind`, the lattice, the injection boundary (§2), §6.2's reasons and their "Overridable?" column, and §7.8's delivery table.
+**Contract fields changed:** Surface `kind` gains `phone` (§3.6); Override `target` narrows to a parked task and `principal` is defined (§8.1); Steer `payload` gets its shape per intent (§7.1). **Not changed:** the invariant chain (§0.3), every other contract field, the lattice, the injection boundary (§2), §6.2's reasons and their "Overridable?" column, and §7.8's delivery table.
 
 **Deferred to v0.8 (was "deferred to v0.7" below):** standing tasks and per-period budgets; the GUI-action capability class; A2A peers as a Capability kind; grant fields compatible with payment mandates; the delegation provenance test (D-006); the admission Override of §5.3 (D-353); clean compose (D-285). §0.6's stopping rule applies: v0.8's design is informed by real use of Slice 2.
 
@@ -193,7 +193,7 @@ Slice 2's review rounds ended only when these were ruled. They are part of the m
 
 **Live state is replay (D-364, D-373).** A running task's state is only what replaying its own journal entries, plus every journal-wide entry that applies to it, derives. The running loop updates its state by applying each entry it writes through the same replay a restart uses, and keeps no state the replay does not derive. Consequence: a restart at any step changes nothing about how a run ends (D-365).
 
-**One service owns one journal (D-454, D-457).** A journal has a single writer. The one JUNO service that holds it hosts every ingress mode on it — the own loop (A), the gateway (B) and the hook (C) — so one decision queue, one interruption budget, one digest, one console and one phone link see every park. A second start on a journal already held is refused and journalled by the service that holds it (D-459).
+**One service owns one journal (D-454, D-457).** A journal has a single writer. The one JUNO service that holds it hosts every ingress mode on it — the own loop (A), the gateway (B) and the hook (C) — so one decision queue, one interruption budget, one digest, one console and one phone link see every park. *As built, the service hosts mode A only where it is configured with the own loop's provider, registry and sources; no command does that yet, so in real use it hosts B and C, and mode A is exercised by tests (D-455).* A second start on a journal already held is refused, naming the lock; the refused start asks the running service, over its control socket, to journal the refusal. If nothing answers there, the start is still refused and says it could not be journalled (D-459).
 
 **The trust boundary (D-211, D-429).** The runner account (`juno-runner`) is inside JUNO's enforcement boundary. An attack that needs control of that account, or of root, cannot forge a grant (§3.2) or rewrite anchored history (§3.4.1); it is a recorded residual, and the operator's independent check from another account detects it. A change that makes such an attack easier than before is a defect.
 
@@ -755,7 +755,7 @@ JUNO's enforcement governs *effects on the machine and the estate*; a governance
 
 **Sensitivity in B and C (v0.6.1, V6-7).** JUNO does not route the harness's model calls, so it cannot keep a sensitive value away from the provider after it is read. It gates the **read** instead: a call that would read a source classified above the session provider's declared clearance parks before it runs. Later calls are unaffected by an earlier permitted read.
 
-**One service, every mode (v0.7.0; D-454, D-457, D-459).** Modes A, B and C run in the one service that owns the journal (§0.7). Each admitted session records the mode that opened it, so it stays a gateway or hook session on every screen. One function decides a capability's side effect for the whole service (the own loop's registry, then the harness's, then the gateway's), so the queue and the console never disagree on it.
+**One service, every mode (v0.7.0; D-454, D-457, D-459).** Modes A, B and C run in the one service that owns the journal (§0.7). Each admitted session records the mode that opened it, so it stays a gateway or hook session on every screen. One function decides a capability's side effect for the whole service: it asks every mode that knows the capability id and takes **the most severe answer** (`read` < `write` < `external` < `irreversible`), because a gateway tool's id is the operator's free choice and can collide with another mode's; when no mode knows the id, the park is treated as irreversible (D-459, D-316). So the queue and the console never disagree on it, and a collision is never shown as less than any mode says.
 
 **Parks in B and C are information (D-306).** The call is already denied, so no decision is pending: the park becomes an **informational** queue item. Its remedy is a grant, **never an Override**, and no surface offers an override control for it. It is never presented individually and spends no interruption of its own; its only route to a message is a digest (§12). The phone's "decline" ends that session's admission (§12.1).
 
@@ -826,7 +826,7 @@ Admission-time exposure differs from mid-run exposure rather than exceeding it: 
 9. All capabilities in scope have registered, non-quarantined adapters passing the §2.4 conformance suite.
 10. `steer_capability` derived (§7.8). **If `requires_live_steer = true` and no permitted provider offers `steer_capability: full`, reject** — never admit a task whose steers will silently fail to land. `requires_live_steer` defaults from `attendance` and is an explicit admission input, so this check is mechanically evaluable from task fields alone.
 11. If `autonomous`: warn when zero grants are pre-issued.
-12. **Concurrency (v0.7.0, D-305).** At most a configured number of own-loop tasks run at once (default 4). Admission refuses beyond the limit and records the refusal; delegation between tasks remains out of scope.
+12. **Concurrency (v0.7.0, D-305, D-443).** At most a configured number of own-loop tasks **that have not ended** (default 4). Every admitted task whose plan (§6.5) has not ended counts, **parked tasks included**. An admission beyond the limit is refused with the check `concurrency`, journalled in the runner's own record rather than under the task's id, and the task can be admitted once one has ended. Delegation between tasks remains out of scope.
 
 ---
 
@@ -877,6 +877,7 @@ The operator may **trigger** or **repair** verification. The operator may never 
 - the park was made by **the verifier's own call** rather than the model's (D-347) — the remedy is a grant covering the verifier's call, or a corrected criterion; waiving it would weaken what makes a closure `verified`;
 - a `sensitivity_ceiling` park was caused by **a grant's own limit** (D-330) — the remedy is a grant with a higher bound;
 - the park was made by **a call already judged with a waiver** (D-350): one Override clears one check, once;
+- **a steer is pending for the task** (D-359): the screen decides from the steer that will land first;
 - **the task would park again before its next model turn** (D-354, D-356): grants, routing, budget, the verifier's pending baseline, or an estate that is still exhausted (D-448);
 - **the task can never run again** (§6.5).
 
@@ -962,7 +963,7 @@ Explicitly overridable per steer.
 | `narrow_authority` | any |
 
 4. Every steer enters the target's trajectory as a distinct attributed entry.
-5. **Who composes (v0.7.0, D-357, D-285).** Only the principal's console composes a steer; the phone composes nothing (§12.1). There is no clean compose in this version, so `amend_objective`, `redirect` and `abort` need a console surface with no prior untrusted reads.
+5. **Who composes (v0.7.0, D-357, D-285).** Only the principal's console composes a steer; the phone composes nothing (§12.1). There is no clean compose in this version, so `amend_objective`, `redirect` and `abort` need a console surface whose `integrity_floor` is still `operator`. **Any read that lowered it rules them out — including reading the model's own output, which is `derived` (§3.6, D-298)** — until a new surface is opened.
 6. **A steer reaches the task only as its applied context item (D-357, D-360, D-361).** A steer's entry, and every note a steer leaves, is never a value a call can bind, and is journalled at no more than `derived` integrity, so nothing in a steer can satisfy an `instruction` field. A refused steer's note quotes nothing of the request.
 7. **No steer to a task that cannot receive or run it (D-357, D-408).** A task whose `steer_capability` is not `full` is offered no steer control, and a steer sent to it is refused and journalled; so is a steer to a task that can never run again (§6.5).
 
@@ -1067,7 +1068,7 @@ Generalised from v0.3, where Override targeted only parked tasks while §5.3 alr
 - Overrides enter the trajectory as `override` entries.
 - **One decision (v0.7.0, D-334, D-335, D-342).** Whether an Override is offered and whether it is accepted are one function. A screen shows Override words if and only if the boundary would accept an Override naming what that screen shows; otherwise it says the park cannot be overridden, why, and the remedy.
 - **A waiver is exact and short-lived (D-326, D-329, D-330).** It clears only the check the park recorded — for a scope violation, only the paths the park recorded as resolved; for a ceiling, no higher an aggregate — only for the task's next call, only if that call is the parked call, and only under a grant whose own bounds the call meets. It ends when the Override's resume ends, however it ended.
-- **A risk statement is made of claims (D-351),** each saying one guaranteed thing (the task resumes; exactly what is waived, once; the model decides the next call; every other check still applies; the Override does not make the parked call). Nothing else may be written into it.
+- **A risk statement is made of claims (D-351),** each saying one guaranteed thing, from a fixed set: the Override resumes the task; it waives this check once, for the next call, only if that call is exactly the parked call; exactly what it waives; **no check is waived** (when none is); the model decides the next call and every other check still applies; the Override does not make the parked call; **the parked call's declared effect**. The statement is those claims' words joined; nothing outside the set may be written into it.
 
 ### 8.3 Non-overridable checks
 
@@ -1224,7 +1225,7 @@ The 5/day figure is operator preference. No literature supports any specific num
 - **Escalation (D-281).** "Nearing its task's `ttl`" is the last 10% of it.
 - **Informational items (D-306, D-308).** A hook or gateway park (§4.3) sits last in this order, after every item with a decision pending, and reaches a message only inside a digest piece. It never escalates.
 - **When an item leaves (D-311).** Only when it is decided at the console, when its task or session ends, or when its `ttl` expires — never because of a button, a digest or a token.
-- **Where the queue reads (D-316, D-322, D-323).** Every park in the journal enqueues once; nothing else can. Each step reads only what was appended since the last, so its cost does not grow with the journal, and it never sits on a hook or gateway call's path: a failed or stalled step is journalled and the service keeps answering.
+- **Where the queue reads (D-316, D-322, D-323).** Every park enqueues once, **except those the queue deliberately skips, journalled as skipped**: an estate park (§9: its task resumes on its own and is shown in the estate's status view) and a park of a record never admitted or admitted with no `ttl` (D-319). Nothing but a park can enqueue. Each step reads only what was appended since the last, so its cost does not grow with the journal, and it never sits on a hook or gateway call's path: a failed or stalled step is journalled and the service keeps answering.
 - **No model of task state (D-397, D-398).** The queue holds only its items and the interruption count. Everything it shows or sends about a task comes from `plan()` (§6.5), asked at the moment of showing; an item whose task has ended is dropped before an interruption is spent, and one whose plan cannot be read is shown as "status unknown, check the console".
 - **`queue.clear` (D-294).** Exercised only by the principal on the console's control socket (§3.6). No answer from the phone is a `queue.clear`.
 
@@ -1235,7 +1236,7 @@ The 5/day figure is operator preference. No literature supports any specific num
 - **Untrusted from creation (D-279, D-296).** A `phone` surface (§3.6) has floor `untrusted`, `sensitivity_max` `public` and no `journal_read`. It composes nothing: no steer, Override or queue clearance may name it as its origin.
 - **Only `public` content leaves (D-288).** Counts, park reasons and task ids — never a path, a value, a command or any model-written text.
 - **Exactly two answers (D-287, D-294, D-311).** "keep parked" records that the operator saw the item and changes nothing else. "decline" fails the one task its token names — or, for a hook or gateway item, ends that one session's admission — and nothing else. Neither approves, overrides, steers, widens or clears. The phone has no other action.
-- **Button tokens (D-287, D-311, D-435).** Random, bound to one item and one answer, single use, expiring one hour after they are sent and in no other way. Only a token's digest is journalled, before the message leaves; every use and every refusal is journalled under the task with the phone surface's id.
+- **Button tokens (D-287, D-311, D-435).** Random, bound to one item and one answer, single use, expiring one hour after they are sent and in no other way. Only a token's digest is journalled, before the message leaves. **Every use and every refusal is journalled in the phone's own record (D-435, D-439), never in the task's;** a refused update writes nothing to any task. A use that acts (decline) then changes its task as any decision does.
 - **The service decides; the relay only carries (D-286, D-435, D-436, D-437).** A separate relay process, as its own system user, is the only holder of the transport credential and the only component that reaches the transport's host; the runner account can never read the credential. It long-polls and listens on nothing. It reaches the service over a Unix socket guarded like the console's (§3.6): every connection must answer a fresh secret readable only by one group whose members are the relay's account and the service's, never the agent's. It receives only `public` content and passes every update back unread.
 - **Fail closed.** Any update that is not a well-formed, unexpired, unused token for an item still present is refused and journalled; free text from the phone is never an instruction.
 
