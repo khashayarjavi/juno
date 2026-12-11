@@ -8,14 +8,16 @@ PR #86 (Increment 9) merged, but the director ruled two more pieces of work befo
 Slice 2 is recorded complete only once both have merged through the gate, with CI read on the head and on main. Then the Report for the director is posted, and the v0.7 spec pass comes from the director.
 
 ## Current increment
-**D-456 (director ruling) on Increment 9's code.** Branch `claude/inc9-record-179693711719521`, from main aebcb09.
+**D-456 (director ruling) on Increment 9's code.** Branch `claude/d456-scan-deadline-179694991814579`, from `claude/inc9-record-179693711719521` (draft PR #87, Increment 9's merge record), so this PR supersedes #87.
 - **Done:**
   - The classifier is in its own module, loaded only by the worker.
-  - `ContentScanner` has a 5 s deadline and fails closed to secret.
+  - `ContentScanner` has a 5 s deadline and fails closed to secret, with at most 4 scan workers per process.
   - The runner, admission and steer ask the scanner, and every caller awaits.
   - New tests: the scanner's deadline, a crash, and no hold-up; the differential over the corpus; journalled classes and a restart with no scan; the crafted 15 MiB output while another task steps.
   - The re-measurement is recorded in D-456.
-- **Next:** the full unit suite, `make verify`, the PR (supersedes #87), review rounds (up to 10, D-414), the SHA-pinned merge and main's CI. Then Increment 10.
+  - D-458 (autopilot ruling): a closed runner writes nothing more. A run waiting on a scan when its runner closed went on writing after the lock was released.
+  - Local `make verify` on 7f6d426: GREEN. Typecheck, lint, unit (115 files, 2048 tests), containers (25 files, 180 tests).
+- **Next:** the PR (supersedes #87), review rounds (up to 10, D-414), the SHA-pinned merge and main's CI. Then Increment 10.
 
 ## Merged: Increment 9 (Slice 2's acceptance, end to end), PR #86
 - **PR:** [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86), merged as `aebcb092090922cfc1b3120b7270a0d77fd3ab9c`, pinned to head `a4d372cf028b4070d30375bf2836009d91c8f8ab` (autonomous merge through the §7 gate, 2026-12-10). Supersedes #85, closed with "Superseded by #86".
