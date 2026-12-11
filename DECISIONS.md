@@ -6522,3 +6522,15 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - A record JUNO never admitted is never named `own_loop`, even if a note in it says so: more restrictive than before for the park screen.
 - **Tests:** `packages/enforcement/test/own-loop-records.test.ts`, "gives one answer for a record's mode in every reader": every admission shape (admitted, refused, none) by every recorded mode (none, `own_loop`, `hook`, `gateway`, another word, null, a number), after a restart; the task view, the trajectory read's floor, the layer's own-loop answer and the plan all agree with an answer written from the rulings' words (fails with either old reader restored). `test/evidence/own-loop-records.test.ts`, "lets no code read a record's mode except through the one rule": any raw read of a `mode` field or a replay's mode, in any package, fails the build, except the reads the rules are built from and the console program printing what `tasks()` decided; every spelling round 1 found is planted and caught.
 - Reason: D-413, D-315, D-317, D-462.
+
+## D-465 — No test may depend on how fast the machine is (director ruling)
+- Date: 2026-12-11
+- Status: director ruling, relayed by the operator (2026-12-11, 19:40 UTC). Quoted verbatim:
+  > Director ruling D-465 (record it word for word): no test may depend on how fast the machine is.
+  >
+  > 1. On the operator's PC (7200 rpm HDD, make verify-rootless 925 s), test/acceptance/slice-2.test.ts "§5 test 5 ... blocks the second writer silently, completes it after the first, and parks a deadlock once" failed at line 844: vi.waitFor(() => expect(first.asked()).toBe(true)) gave up after its default 1-second wait, and the test then closed the runner while task A was still starting, so task A's later write was refused by D-458 (an unhandled rejection). The same commit, c2bcc23, is green in CI.
+  > 2. Fix the class, not the instance: a test waits for the event it needs (a promise the fake provider resolves when asked, a journal entry, a lock note), never for a wall-clock interval, and never with a limit raised. Find every vi.waitFor and fixed sleep in test/ and packages/*/test that waits on the system under test rather than a fake clock, and convert each one. Add a structural test that fails on a new vi.waitFor that is not given an event source.
+  > 3. Every test awaits or cancels every run it starts before it closes the runner, so no test ends with a run still writing. The structural test covers this too.
+  > 4. Prove it runs on slow hardware: run the converted suites under a CPU limit or with I/O artificially slowed in CI (for example, one job's containers limited to 0.5 CPU), and record the run. Do not lower any test's case count.
+  > 5. Its own PR from main; up to 10 review rounds (D-414); read CI on the head and on main; merge through the gate; post "Report for the director" with the new main commit. The operator's upgrade will move to that commit if its re-run fails.
+- Built in its own PR from main c2bcc23 (spec v0.7.0's merge, PR #93). D-464 is not used: the director numbered this ruling D-465.
