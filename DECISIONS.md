@@ -6479,3 +6479,18 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `secrets.test.ts` "classes ordinary outputs exactly as before when they wait in the queue": 24 ordinary and planted outputs asked at once, at three classes, so most wait in the queue; each answer is exactly `classifyContent`'s, reached by a finished scan. It passes on D-456's code too (ordinary outputs did class correctly there); it fails when the queue stops serving waiting scans (shown by removing the hand-out after a worker goes idle). D-456's differential over the corpus is unchanged.
   - The forced-slow pattern and the manual clock are the test harness's own (`scan-helpers.ts`, extended with `lengths`, `fireNewest`, `fireOldest`, `fireAll`). No time limit was raised; no shipped code path exists only for tests.
 - Reason: §1.4, §16; D-413, D-456, D-458.
+
+## D-462 — The own loop counts only its own records (director ruling; spec §5.4 check 12 stands as written in PR #93)
+- Date: 2026-12-11
+- Status: director ruling, relayed by the operator (2026-12-11, 13:50 UTC). Quoted verbatim:
+  > Director ruling D-462 (record it word for word): the own loop counts only its own records. Fix the code; spec §5.4 check 12 stands as written in PR #93.
+  >
+  > 1. The class, not the instance: the runner treats a record it does not own as an own-loop task. runner.ts:711 (the concurrency count), :903 (#estateParked) and :922 (#estateCommitted) all read the layer's admitted records unfiltered.
+  > 2. One function (D-413) answers "which records are the own loop's": every admitted record whose admission did not record mode hook or gateway (D-459). A record with no recorded mode counts as the own loop's (restrictive; older runner admissions name none, D-317). Every runner reader uses it; a structural test fails if any runner code reads admittedRecords() directly.
+  > 3. The estate ledger (packages/enforcement/src/estate.ts) keeps counting every admitted record: §9 defines the estate as everything the journal admitted. Record that in D-462; do not change it.
+  > 4. Tests, each failing when its fix is removed, in the same run and across a restart, on §5's acceptance setup: with a limit of 2 and two live hook sessions, an own-loop task is admitted; a hook or gateway session never counts toward the limit and never blocks admission; #estateParked and #estateCommitted are unchanged by hook and gateway sessions.
+  > 5. Its own PR from main, up to 10 review rounds (D-414), CI read on the head and on main, merge through the gate.
+  > 6. Then PR #93: no spec change is needed. Merge it through the gate on its current spec once CI on its head is green; a fresh-context reviewer first confirms only that §5.4 check 12 now matches the code. Read CI on main after the merge.
+  > 7. Post one "Report for the director" covering both.
+- Found by the round 4 review of spec v0.7.0 on PR #93. Items 1 to 5 are built in their own PR from main d817f39 (D-460's merge); items 6 and 7 belong to the spec v0.7.0 adoption's thread, which waits for this merge.
+- **Item 3, recorded as the ruling asks:** the estate ledger (`estateSpent`, packages/enforcement/src/estate.ts) keeps reading `admittedRecords()`, every record the journal admitted in any mode, and is not changed: §9 defines the estate as everything the journal admitted, so what a hook or gateway session spent counts against the estate's day. Only the runner's own-loop readers (the concurrency count, `#estateParked`, `#estateCommitted`) are narrowed to the own loop's records.
