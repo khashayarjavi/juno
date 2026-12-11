@@ -166,6 +166,9 @@ export class ContentScanner {
   #start(): Promise<Worker> {
     return new Promise<Worker>((resolve, reject) => {
       const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { classifier: CLASSIFIER } });
+      // D-456 (review round 2, note B): a worker's error while no scan listens (idle, or being stopped at its deadline)
+      // is never an uncaught exception in the service: the worker is stopped and freed; a scan in flight has its own.
+      worker.on("error", () => undefined);
       let cancel = (): void => undefined;
       const done = (): void => {
         cancel();

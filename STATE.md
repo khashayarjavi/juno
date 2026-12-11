@@ -20,7 +20,8 @@ Slice 2 is recorded complete only once both have merged through the gate, with C
 - **PR:** [khashayarjavi/juno#88](https://github.com/khashayarjavi/juno/pull/88) (draft; supersedes #87).
 - **Review round 1 (head f2ef539): DO NOT MERGE.** An admission whose scan answered after the runner closed was still written, because admission writes through the session layer, not the runner's write function. Fixed (D-458): one open check, asked after every scan and by every write. The estate's remaining budget is now read after admission's scans. CI on f2ef539: verify-rootless and verify-rootless-operator green; verify was still running when the fix was pushed.
 - Full unit suite after the fix: 115 files, 2051 tests, all pass.
-- **Next:** read CI on the new head, review round 2 (fresh reviewer, P2), then the SHA-pinned merge and main's CI. Then Increment 10.
+- **Review round 2 (head 736f8c2): MERGE**, with notes. Note B was fixed (each scan worker keeps an error listener for its whole life, so a late worker failure never crashes the service), which voids that verdict. Note A goes to the director: the 5 s deadline counts from when a scan has a worker, so one scan can take up to about 10 s. Note C is recorded in D-458.
+- **Next:** read CI on the new head, review round 3 (fresh reviewer, P2), then the SHA-pinned merge and main's CI. Then Increment 10.
 
 ## Merged: Increment 9 (Slice 2's acceptance, end to end), PR #86
 - **PR:** [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86), merged as `aebcb092090922cfc1b3120b7270a0d77fd3ab9c`, pinned to head `a4d372cf028b4070d30375bf2836009d91c8f8ab` (autonomous merge through the §7 gate, 2026-12-10). Supersedes #85, closed with "Superseded by #86".
