@@ -410,7 +410,7 @@ export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => 
         : reason === "owner_holds_pipe"
           ? "stop every JUNO process that uses this journal, in whichever WSL instance, container or process namespace it runs (a process list taken here shows only this one); once none holds the pipe, the next start takes the lock over by itself. Do not remove the lock while a process holds the pipe"
         : proven
-          ? `stop that JUNO process first (the hook service: ${commandText(serviceCommand("stop"))}, as ${owner ?? "the user that runs it"}; the gateway: Ctrl+C in its terminal; a checkpoint restore: let it finish)`
+          ? `stop that JUNO process first (the hook service: ${commandText(serviceCommand("stop"))}, as ${owner ?? "the user that runs it"}, which hosts the hook, the gateway and the own loop (D-457); a checkpoint restore: let it finish)`
           : reason === "takeover_in_progress"
             ? removeIfNoJunoRuns([shownTakeover, shown], owner)
             : removeIfNoJunoRuns([shown], owner);

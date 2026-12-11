@@ -289,7 +289,7 @@ describe("a lock left by a service killed without a stop is taken over; one JUNO
     expect(refused.reason).toBe("pid_namespace_differs");
     expect(refused.lockPath).toBe("/var/lib/juno-runner/journal/runner.lock");
     expect(refused.message).toContain("rm /var/lib/juno-runner/journal/runner.lock");
-    expect(refused.message).toContain("pgrep -af 'juno[.]js (hook serve|gateway serve|checkpoint restore)|runner/src/main[.]js'");
+    expect(refused.message).toContain("pgrep -af 'juno[.]js (hook serve|checkpoint restore)|runner/src/main[.]js'");
     expect(refused.message).not.toContain("/proc/self/fd");
     expect(refused.message).not.toMatch(/systemctl --user stop/);
   });
@@ -323,7 +323,7 @@ describe("a lock left by a service killed without a stop is taken over; one JUNO
     expect(refused.reason).toBe("takeover_in_progress");
     expect(refused.message).toContain("clearing this lock");
     expect(refused.message).toContain("rm /var/lib/juno-runner/journal/runner.lock.takeover /var/lib/juno-runner/journal/runner.lock");
-    expect(refused.message).toContain("pgrep -af 'juno[.]js (hook serve|gateway serve|checkpoint restore)|runner/src/main[.]js'");
+    expect(refused.message).toContain("pgrep -af 'juno[.]js (hook serve|checkpoint restore)|runner/src/main[.]js'");
     expect(refused.message).not.toContain("/proc/self/fd");
     expect(refused.message).not.toContain(root);
     // Nothing was changed.

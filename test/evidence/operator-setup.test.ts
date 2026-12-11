@@ -147,11 +147,14 @@ describe("D-214 item 5: the date for a new grant after a torn write", () => {
     expect(section).toContain(COMMAND);
     expect(section).toContain("`issued_at`, to the time you copied in step 1");
     expect(section).not.toContain("yesterday's");
-    // Both services, and where the message appears.
+    // The service, and where the message appears.
     expect(section).toContain("systemctl --user status juno-hook.service --no-pager");
     expect(section).toContain("journalctl --user -u juno-hook.service --no-pager");
-    expect(section).toContain("juno gateway: the journal's last entry was left incomplete");
+    // D-457 (restated, D-459): the gateway is a mode of the one service, so its repair is the service's line above;
+    // `juno gateway serve` and its own terminal are gone.
+    expect(section).not.toContain("juno gateway serve");
     expect(section).toContain("/var/lib/juno-runner/gateway-session.json");
+    expect(section).toContain("--gateway-grant /var/lib/juno-runner/grants/grant-operator-2.json");
   });
 
   // proves D-214 item 5 with §3.2: the value the command prints is a grant time the contract accepts, and a grant issued
@@ -385,7 +388,7 @@ describe("1.5-ops: the upgrade's order, the incomplete copy, the stale lock, and
   it("explains the lock take-over and removes the stand-in", () => {
     const wrong = guide.slice(guide.indexOf("## When something goes wrong"));
     expect(wrong).toContain("**The service was killed without a stop**");
-    expect(wrong).toContain("pgrep -af 'juno[.]js (hook serve|gateway serve|checkpoint restore)|runner/src/main[.]js'");
+    expect(wrong).toContain("pgrep -af 'juno[.]js (hook serve|checkpoint restore)|runner/src/main[.]js'");
     expect(wrong).toContain("rm /var/lib/juno-runner/journal/runner.lock");
     expect(wrong).not.toContain("/proc/self/fd");
     expect(upgrade).toContain("sudo grep -rlsI juno-clear-stale-lock /etc /usr/local /home/juno-runner/.config");
@@ -463,10 +466,11 @@ describe("1.5-field-2: the guide after the second field report (D-270 to D-273)"
     expect(guide).toContain("If a start says `owner_holds_pipe`, a JUNO process still uses the journal");
   });
 
-  // proves D-273 (round 11 of PR #71, note 2): the guide no longer says a gateway session is rebuilt when the gateway
-  // starts; it is rebuilt when its session file is admitted again
+  // proves D-273 (round 11 of PR #71, note 2), restated by D-457 (the gateway is a mode of the one service, D-459): the
+  // guide says a gateway session is rebuilt when its session file is admitted again, which the one service does at
+  // every start
   it("says when the gateway rebuilds its session", () => {
     expect(guide).not.toContain("exactly as the service rebuilds it when it starts");
-    expect(guide).toContain("the gateway rebuilds its session when that session's file is admitted again to a newly started gateway (Part H), not when the gateway starts");
+    expect(guide).toContain("its gateway's session included, which it admits again from that session's file at every start (Part H step 2, D-457)");
   });
 });
