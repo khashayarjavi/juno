@@ -6,7 +6,8 @@ All of Slice 2's increments (1 to 10) and the director's rulings D-456 and D-457
 ## Current work: D-460, a content scan's wait is bounded, end to end
 Branch `claude/project-thread-wm81u0`, from main 54ede1f, with draft PR #90's commit (Increment 10's merge record) folded in; #90 is closed "Superseded by" this PR after it merges. Up to 10 review rounds (D-414).
 - **Built (D-460):** the 5 s deadline starts at the request, so it covers the wait for a worker; scans take workers first-in, first-out. Three tests, each shown to fail with its fix removed.
-- **Next step:** `make verify`, open the PR, read CI on the head, review round 1.
+- `make verify: GREEN` locally (content at c3698bb plus the lint fix): unit 116 files / 2053 tests, containers 25 files / 181 tests.
+- **Next step:** read CI on the PR's head, then review round 1.
 - **After the merge:** the spec v0.7.0 adoption runs in its own thread (D-460 items 6 and 7).
 
 ## Merged: Increment 10 (one service, every mode on one journal), PR #89

@@ -235,12 +235,9 @@ describe("D-460 item 3: ordinary outputs class exactly as before, through the fi
       index % 3 === 0 ? { stdout: `ok ${index}` } : index % 3 === 1 ? { stdout: "ok", stderr: `boom\n${Object.values(PLANTED)[index % Object.values(PLANTED).length]}` } : `line ${index}`,
     );
     const classes: DataClass[] = [{ sensitivity: "internal", integrity: "untrusted" }, { sensitivity: "public", integrity: "operator" }, { sensitivity: "secret", integrity: "derived" }];
-    const asked = values.map((value, index) => ({ value, declared: classes[index % classes.length]! }));
-    const answers = await Promise.all(asked.map(({ value, declared }) => scanner.scan(declared, value)));
-    answers.forEach((answer, index) => {
-      const { value, declared } = asked[index]!;
-      expect(answer).toEqual({ ...classifyContent(declared, value, PATTERNS), scan: "scanned" });
-    });
+    const asked = values.map((value, index) => ({ value, declared: classes[index % classes.length] ?? classes[0] }) as { readonly value: unknown; readonly declared: DataClass });
+    const answers = await Promise.all(asked.map(async ({ value, declared }) => ({ value, declared, answer: await scanner.scan(declared, value) })));
+    for (const { value, declared, answer } of answers) expect(answer).toEqual({ ...classifyContent(declared, value, PATTERNS), scan: "scanned" });
     expect(clock.pending()).toBe(0);
   });
 });
