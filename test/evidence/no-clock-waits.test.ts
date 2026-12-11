@@ -53,10 +53,44 @@ function testSources(): Map<string, string> {
 type Finding = { readonly file: string; readonly line: number; readonly rule: string; readonly text: string };
 
 const WAIT_FOR = /^(vi|vitest)\.(waitFor|waitUntil)$/;
-const TIMER = /^(globalThis\.|timers\.)?(setTimeout|setInterval)$/;
-const TIMERS_MODULE = /^["'](node:)?timers(\/promises)?["']$/;
-const CLOCK = /\bDate\.now\(\)|\bperformance\.now\(\)/;
-const LOOP_TURN = /\bsetImmediate\b|\bturnOfLoop\(/;
+const TIMER_NAME = /^(setTimeout|setInterval)$/;
+const TIMERS_MODULE = /^["'`](node:)?timers(\/promises)?["'`]$/;
+const CLOCK = /^(Date\.now|performance\.now|process\.hrtime(\.bigint)?)$/;
+const LOOP_TURN = /^(setImmediate|turnOfLoop)$/;
+
+/** A function vitest registers as a test or a hook (`it(...)`, `describe(...)`, `beforeEach(...)`): its own code, not the loop's. */
+function registered(node: ts.Node, source: ts.SourceFile): boolean {
+  return ts.isCallExpression(node.parent) && /^(it|test|describe|beforeEach|afterEach|beforeAll|afterAll)(\.\w+)*$/.test(node.parent.expression.getText(source));
+}
+
+/** Whether `node` calls (or names) a function matching `callee` anywhere under it, a function the loop runs (a promise's
+ * executor, a callback) included, but not a test or hook it registers. */
+function calls(node: ts.Node, callee: RegExp, source: ts.SourceFile): boolean {
+  if (ts.isCallExpression(node) && callee.test(node.expression.getText(source))) return true;
+  if (ts.isIdentifier(node) && callee.test(node.text) && !ts.isCallExpression(node.parent) && !ts.isPropertyAccessExpression(node.parent)) return true;
+  return ts.forEachChild(node, (child) => (ts.isFunctionLike(child) && registered(child, source) ? undefined : calls(child, callee, source) || undefined)) ?? false;
+}
+
+/** The loop's own decisions to go on: its condition, and the condition of every `if` in its body (not in a test it registers). */
+function decisions(loop: ts.IterationStatement, source: ts.SourceFile): ts.Expression[] {
+  const out: ts.Expression[] = [];
+  if ((ts.isWhileStatement(loop) || ts.isDoStatement(loop)) && loop.expression !== undefined) out.push(loop.expression);
+  if (ts.isForStatement(loop) && loop.condition !== undefined) out.push(loop.condition);
+  const walk = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node) && registered(node, source)) return;
+    if (ts.isIfStatement(node) || ts.isConditionalExpression(node)) out.push(ts.isIfStatement(node) ? node.expression : node.condition);
+    ts.forEachChild(node, walk);
+  };
+  walk(loop.statement);
+  return out;
+}
+
+/** The name a property access or an element access with a literal key names (`x.setTimeout`, `x["setTimeout"]`). */
+function accessedName(node: ts.Node): string | undefined {
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
+  return undefined;
+}
 
 /** The rules above, over one source; code in strings and template literals is never parsed as code. */
 export function findClockWaits(file: string, text: string): Finding[] {
@@ -67,22 +101,22 @@ export function findClockWaits(file: string, text: string): Finding[] {
     found.push({ file, line, rule, text: node.getText(source) });
   };
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node)) {
-      const callee = node.expression.getText(source);
-      if (WAIT_FOR.test(callee)) add(node, "vi.waitFor");
-      if (TIMER.test(callee)) add(node, "timer");
-    }
-    // A timer passed along without being called (`const sleep = setTimeout`, `{ wait: setTimeout }`).
-    if (ts.isIdentifier(node) && /^(setTimeout|setInterval)$/.test(node.text) && !(ts.isCallExpression(node.parent) && node.parent.expression === node) && !ts.isPropertyAccessExpression(node.parent) && !ts.isImportSpecifier(node.parent)) add(node, "timer");
+    if (ts.isCallExpression(node) && WAIT_FOR.test(node.expression.getText(source))) add(node, "vi.waitFor");
+    // A timer, however it is reached: bare (called or passed along), or as a member of anything (`globalThis.setTimeout`,
+    // `timers.setInterval`, `globalThis["setTimeout"]`), called or not. Import specifiers are caught by the module rule.
+    const calledAs = (callee: ts.Node): ts.Node => (ts.isCallExpression(callee.parent) && callee.parent.expression === callee ? callee.parent : callee);
+    if (ts.isIdentifier(node) && TIMER_NAME.test(node.text) && !ts.isImportSpecifier(node.parent) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) && !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)) add(calledAs(node), "timer");
+    const member = accessedName(node);
+    if (member !== undefined && TIMER_NAME.test(member)) add(calledAs(node), "timer");
+    // The timers modules, by import, dynamic import or require.
     if (ts.isImportDeclaration(node) && TIMERS_MODULE.test(node.moduleSpecifier.getText(source))) add(node, "timers module");
-    if (ts.isCallExpression(node) && node.expression.getText(source) === "import" && node.arguments[0] !== undefined && TIMERS_MODULE.test(node.arguments[0].getText(source))) add(node, "timers module");
-    if (ts.isWhileStatement(node) || ts.isDoStatement(node)) {
-      if (CLOCK.test(node.expression.getText(source))) add(node, "clock loop");
-      if (LOOP_TURN.test(node.statement.getText(source)) || LOOP_TURN.test(node.expression.getText(source))) add(node, "turn loop");
-    }
-    if (ts.isForStatement(node)) {
-      if (node.condition !== undefined && CLOCK.test(node.condition.getText(source))) add(node, "clock loop");
-      if (LOOP_TURN.test(node.statement.getText(source))) add(node, "turn loop");
+    if (ts.isCallExpression(node) && /^(import|require)$/.test(node.expression.getText(source)) && node.arguments[0] !== undefined && TIMERS_MODULE.test(node.arguments[0].getText(source))) add(node, "timers module");
+    // A loop that decides whether to go on by the clock (its condition, or any `if` in its body: a deadline either way),
+    // or waits a turn of the event loop between tries (a poll). A test or hook the loop registers is its own code, read
+    // where it stands.
+    if (ts.isIterationStatement(node, false)) {
+      if (decisions(node, source).some((expression) => calls(expression, CLOCK, source))) add(node, "clock loop");
+      if (calls(node.statement, LOOP_TURN, source) || decisions(node, source).some((expression) => calls(expression, LOOP_TURN, source))) add(node, "turn loop");
     }
     ts.forEachChild(node, visit);
   };
@@ -103,7 +137,6 @@ const EXCEPTIONS: readonly { readonly file: string; readonly rule: string; reado
   { file: "packages/enforcement/test/host-restore.test.ts", rule: "clock loop", text: "while (Date.now() < until - 200)", why: "a race run for a fixed span by design (D-227's fuzz): it waits on nothing; a slower machine runs fewer rounds and never fails for it" },
   { file: "test/acceptance/slice-2.test.ts", rule: "turn loop", text: "hookParks.push(parkHook(", why: "interleaves ten parks with the other modes' work, a turn apart; it counts parks, it polls nothing" },
   { file: "test/containers/remedies-systemd.test.ts", rule: "turn loop", text: "while (!(await check())) await turnOfLoop();", why: "systemd's user manager gives this test no event for a unit's state: read again as each read returns, with no limit of its own (D-465)" },
-  { file: "test/support/events.ts", rule: "timer", text: "setTimeout", why: "never: listed only so a timer added to the event sources fails here" },
 ];
 
 describe("D-465: no test waits on a clock", () => {
@@ -112,9 +145,9 @@ describe("D-465: no test waits on a clock", () => {
     const found = [...testSources()].flatMap(([file, text]) => findClockWaits(file, text));
     const unexplained = found.filter((finding) => !EXCEPTIONS.some((exception) => exception.file === finding.file && exception.rule === finding.rule && finding.text.includes(exception.text)));
     expect(unexplained.map((finding) => `${finding.file}:${String(finding.line)} ${finding.rule}: ${finding.text.split("\n")[0] ?? ""}`)).toEqual([]);
-    // Every exception still names something real (the events module's entry is the one kept for a regression).
-    const used = EXCEPTIONS.filter((exception) => exception.file !== "test/support/events.ts" && found.some((finding) => exception.file === finding.file && exception.rule === finding.rule && finding.text.includes(exception.text)));
-    expect(used.length).toBe(EXCEPTIONS.filter((exception) => exception.file !== "test/support/events.ts").length);
+    // Every exception still names something real: an exception for code that is gone fails too.
+    const unused = EXCEPTIONS.filter((exception) => !found.some((finding) => exception.file === finding.file && exception.rule === finding.rule && finding.text.includes(exception.text)));
+    expect(unused).toEqual([]);
   });
 
   // proves the check itself: each kind of clock wait round 1 of D-465 found is planted and caught; code in a string is not
@@ -132,10 +165,23 @@ describe("D-465: no test waits on a clock", () => {
       "for (const until = Date.now() + ms; !settled && Date.now() < until; ) await tick();",
       "for (let tries = 0; !existsSync(socket); tries += 1) await turnOfLoop();",
       "while (!ready) await new Promise((resolve) => setImmediate(resolve));",
+      // Round 1 of PR #97's review: each of these got past the first version of this check.
+      'const t = require("node:timers"); await new Promise((r) => t.setTimeout(r, 50));',
+      'await new Promise((r) => globalThis["setTimeout"](r, 50));',
+      "for (;;) { if (Date.now() - start > 50) break; await next(); }",
+      "while (true) { if (performance.now() > deadline) break; await next(); }",
+      'const { setTimeout: later } = await import("timers/promises");',
+      "const wait = { sleep: setTimeout };",
     ];
     for (const line of planted) expect(findClockWaits("planted.ts", `async function f() { ${line} }`), line).not.toEqual([]);
     const inStrings = ["const program = `setInterval(() => { if (Date.now() > 1) process.exit(0); }, 5);`;", 'const code = "await new Promise((r) => setTimeout(r, 5));";'];
     for (const line of inStrings) expect(findClockWaits("planted.ts", line), line).toEqual([]);
+    // A sleep added to the event sources every converted test waits through is caught, with no exception for that file
+    // (round 1 of PR #97's review: an exception there once let it through).
+    const events = readFileSync(join(root, "test/support/events.ts"), "utf8");
+    expect(findClockWaits("test/support/events.ts", events)).toEqual([]);
+    expect(findClockWaits("test/support/events.ts", `${events}\nexport const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));\n`)).toHaveLength(1);
+    expect(EXCEPTIONS.some((exception) => exception.file === "test/support/events.ts")).toBe(false);
   });
 
   // proves D-465 item 3's guard is loaded by every vitest configuration (every suite `make verify` runs and every other)
