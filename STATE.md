@@ -3,15 +3,15 @@
 ## Slice 2: complete once D-460 merges (2026-12-11)
 All of Slice 2's increments (1 to 10) and the director's rulings D-456 and D-457 are merged through the §7 gate, with CI read green on each head and on main. Increment 9's acceptance (§5's tests with §18's and §4.3's as regression) and Increment 10's tests ran in one CI `make verify` run on main 54ede1f. The director's ruling D-460 (a content scan's wait bounded end to end) is built on this branch first; Slice 2 is recorded complete on main when it merges.
 
-## Current work: D-462, the own loop counts only its own records (director ruling)
-Branch `claude/project-thread-q9ewu6`, from main d817f39 (D-460's merge, PR #91). Found by the round 4 review of spec v0.7.0 on PR #93; that PR waits for this one to merge (D-462 items 6 and 7 are its thread's). Up to 10 review rounds (D-414).
-- **Built:** one function, `SessionLayer.ownLoopRecords`, answers "which records are the own loop's" by one rule, `admittedMode` (a recorded `hook` or `gateway` mode is not; anything else is). The runner's concurrency count, its estate-parked tasks and its estate commitments read it; the estate ledger still counts every admitted record (§9, D-462 item 3). The plan of a record reads the mode by the same rule.
-- **Tests:** `test/acceptance/slice-2.test.ts` "D-462" (4: the concurrency limit, and the estate's parked tasks and commitments, each in one run and across a restart; each shown to fail with its fix removed); `test/evidence/own-loop-records.test.ts` (structural: no runner code reads `admittedRecords`); `packages/enforcement/test/own-loop-records.test.ts`.
-- **PR:** [khashayarjavi/juno#94](https://github.com/khashayarjavi/juno/pull/94) (draft).
-- `make verify: GREEN` locally at 1148858: unit 118 files / 2058 tests, containers 25 files / 185 tests.
-- Review round 1 (head 4ba0e40): DO NOT MERGE: three readers still named a record's mode themselves and disagreed with the rule for real own-loop tasks. Fixed with one function for every reader (`recordMode`, D-463) and a structural test over every raw read of a mode.
-- `make verify: GREEN` locally at 695b998: unit 118 files / 2060 tests, containers 25 files / 185 tests.
-- **Next step:** review round 2 on the PR's head, then read CI on that head (D-414).
+## Merged: D-462 (the own loop counts only its own records, director ruling), PR #94
+- **PR:** [khashayarjavi/juno#94](https://github.com/khashayarjavi/juno/pull/94), merged as `77fc5c59ad5177d422b5ea876edd644973b8ec9d`, pinned to head `172428f2f298171a0eb9a759a0bd0b2f20baf8d6` (2026-12-11), from main d817f39.
+- **Reviewer:** round 1 DO NOT MERGE (three readers still named a record's mode themselves, disagreeing with the rule for every runner task; fixed, D-463); round 2 MERGE on 172428f. No objection open.
+- **CI on the head 172428f:** workflow run 48801814864, all three jobs green (verify 150041713558, verify-rootless 150041712929, verify-rootless-operator 150041713449).
+- **CI on main for 77fc5c5:** workflow run 48803894301, all three jobs green (verify 150048909163, verify-rootless 150048908436, verify-rootless-operator 150048909113).
+- **make verify:** GREEN locally at 695b998 (content of the merged head): unit 118 files / 2060 tests, containers 25 files / 185 tests.
+- **Rulings:** D-462 (director ruling, recorded word for word), D-463 (one rule, `recordMode`, names a record's mode for every reader).
+- **Round 2 note, recorded (no code change):** D-462 item 3 (the estate ledger counts every admitted record) is held by the structural test (`estate.ts` keeps reading `admittedRecords()`); the acceptance test's look-alike sessions spend nothing, so it does not show a hook session's spend counted.
+- **Next:** PR #93 (spec v0.7.0) merges through the gate in its own thread (D-462 items 6 and 7), and its Report for the director covers both.
 
 ## Done before: D-460, a content scan's wait is bounded, end to end (merged, PR #91, main d817f39; its merge record goes in the PR #93 thread's report)
 
