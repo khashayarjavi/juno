@@ -1367,6 +1367,14 @@ export class SessionLayer {
   }
 
   /**
+   * D-457, D-413 (review round 2 note N3 of PR #89): the mode of a session this layer opens, decided here alone: the mode
+   * that opens it (own loop, hook or gateway, all hosted by the one service), else the service's own.
+   */
+  #sessionMode(given: SessionMode | undefined): SessionMode {
+    return given ?? this.mode;
+  }
+
+  /**
    * D-457: a second start of the service, refused because this layer holds the journal's one-writer lock (D-221), is
    * recorded in the journal's own record by this layer, which alone may write it: the modes that start asked for, and
    * why it was refused. Bounded, so a refused start cannot fill the journal's own record with text.
@@ -1389,7 +1397,7 @@ export class SessionLayer {
     // D-370: a mode that records its admission time passes that very time, so the session's limits run from the time the
     // journal records, as they do for a session rebuilt from it.
     // D-457: the one service hosts every mode, so a session's mode is the mode that opens it; the service's own otherwise.
-    const session = new GovernedSession(this, taskId, admission.mode ?? this.mode, limits, admission.admittedAt ?? now(), { ...NO_SPEND }, now);
+    const session = new GovernedSession(this, taskId, this.#sessionMode(admission.mode), limits, admission.admittedAt ?? now(), { ...NO_SPEND }, now);
     this.append(taskId, "note", admission.dataClass, { type: "admission", outcome: "admitted", ...admission.payload }, { actor: admission.actor });
     this.#sessions.set(taskId, session);
     return session;
@@ -1400,7 +1408,7 @@ export class SessionLayer {
    * the layer holds, and the replay writes nothing through it.
    */
   detachedSession(taskId: string, limits: SessionLimits, state: { readonly admittedAt: number; readonly spent: Spend; readonly now?: () => number; readonly mode?: SessionMode }): GovernedSession {
-    return new GovernedSession(this, taskId, state.mode ?? this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
+    return new GovernedSession(this, taskId, this.#sessionMode(state.mode), limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
   }
 
   /**
@@ -1410,7 +1418,7 @@ export class SessionLayer {
    * keeps the running task's session, so a rebuilt session cannot hold state a replay of its journal does not.
    */
   restore(taskId: string, limits: SessionLimits, state: { readonly admittedAt: number; readonly spent: Spend; readonly now?: () => number; readonly mode?: SessionMode }): GovernedSession {
-    const session = new GovernedSession(this, taskId, state.mode ?? this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
+    const session = new GovernedSession(this, taskId, this.#sessionMode(state.mode), limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
     this.#sessions.set(taskId, session);
     return session;
   }
@@ -1443,7 +1451,7 @@ export class SessionLayer {
     // which `juno journal report` reads too.
     const { turns } = record.replay;
     const rejections: RejectionMark[] = [...record.replay.rejections];
-    const session = new GovernedSession(this, taskId, options.mode ?? this.mode, limits, admittedAt, { ...NO_SPEND, turns }, options.now ?? (() => this.now()));
+    const session = new GovernedSession(this, taskId, this.#sessionMode(options.mode), limits, admittedAt, { ...NO_SPEND, turns }, options.now ?? (() => this.now()));
     session.setRejections(rejections);
     if (this.#noted(taskId)) session.noteAnchoring();
     // D-419: the record's own stop, as THE replay folded it; the session's `stopped` combines it once (`stopFor`).

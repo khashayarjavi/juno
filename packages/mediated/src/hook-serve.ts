@@ -265,7 +265,10 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (gatewayMode !== null) {
     const built = await startGatewayMode(layer, gatewayMode, { grants, loadGrant: (path) => sessions.loadGrant(path), workspace, view, filesystem: io.filesystem, locks });
     if ("refusals" in built) {
-      layer.releaseLock();
+      // D-459 (review round 2 note N1): the service stops as any service stops, so what this start journalled (a lock
+      // taken over, a repaired write) is anchored now, not left for the next start.
+      sessions.close();
+      await layer.close().catch(() => []);
       return refused(io, "serve", built.refusals);
     }
     mcpGateway = built.gateway;

@@ -29,7 +29,8 @@ Slice 2 is recorded complete only once both have merged through the gate, with C
 - Found while building, fixed: the service's queue did not know the gateway's tools, so a gateway park would have been queued as "irreversible, JUNO cannot tell" while the same hook park was not. One function now decides a capability's side effect for the whole service (`serviceSideEffect`, D-413).
 - `make verify: GREEN` locally at 74ff602: unit 116 files / 2048 tests, containers 25 files / 181 tests. Draft PR #89.
 - Review round 1 (head 5548de1): DO NOT MERGE, F1 (a second grant-loading rule) and F2 (side effect by first mode) fixed, D-459.
-- **Next step:** review round 2 on the new head, then read CI on that head, up to 10 rounds (D-414).
+- Review round 2 (head c1977e2): DO NOT MERGE, the whole-service stop on a bad gateway setup was not recorded; recorded in D-459 with notes N1 and N3 fixed.
+- **Next step:** review round 3 on the new head, then read CI on that head (D-414).
 
 ### Commands that changed for you (D-459, for the PC upgrade later; nothing to do now)
 - `juno gateway serve` no longer starts the gateway. The gateway starts with JUNO's service: three options are added to the service's settings (`--gateway-session`, `--gateway-socket`, `--gateway-grant`). The setup guide's Part H step 2 does this once.
