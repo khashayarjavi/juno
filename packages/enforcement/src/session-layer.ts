@@ -255,7 +255,22 @@ export type Anchoring = {
   readonly intervalMs: number;
   /** How a start retries reading the anchors from `sink` (D-272); `START_ANCHOR_READ_RETRY` when absent. */
   readonly startRetry?: AnchorReadRetry;
+  /**
+   * The clock the anchoring interval runs on: calls `tick` every `ms` until cancelled; `tick` answers when its anchoring
+   * has finished. A real interval (never keeping the process alive) when absent; a test may tick it by hand and await each
+   * tick (D-465), as a scan's deadline clock is (D-456 item 7).
+   */
+  readonly every?: (tick: () => Promise<void>, ms: number) => () => void;
 };
+
+/** The real anchoring clock: an interval that never keeps the process alive. */
+function realInterval(tick: () => Promise<void>, ms: number): () => void {
+  const handle = setInterval(() => void tick(), ms);
+  handle.unref();
+  return () => {
+    clearInterval(handle);
+  };
+}
 
 /** The journal key's fingerprint, as the `anchoring` note records it. */
 export function journalKeyFingerprint(key: JournalKey): string {
@@ -377,7 +392,8 @@ export class SessionLayer {
   readonly #written = new Map<string, DataClass>();
   /** Anchoring runs one at a time, so two anchors of one record never race. */
   #anchorQueue: Promise<unknown> = Promise.resolve();
-  #timer: ReturnType<typeof setInterval> | null = null;
+  /** Cancels the anchoring interval while it runs (`startAnchoring`). */
+  #timer: (() => void) | null = null;
   /** This journal's own record (D-202). */
   readonly #indexId: string;
   /** D-409: the journal's own record as last verified: its file's size and time, and whether it verified. */
@@ -1364,15 +1380,19 @@ export class SessionLayer {
   /** Starts anchoring every pending record once per interval, in the background; `close` stops it (D-198). */
   startAnchoring(): void {
     if (this.#timer !== null) return;
-    this.#timer = setInterval(() => {
-      // Fail-closed (D-203): if the anchoring itself cannot run, no session goes on. D-425: if even that stop cannot be
-      // journalled while the journal's own record verifies (a write that fails), the rejection ends the service: no
-      // session goes on unjournalled. A journal's own record that does not verify never makes it fail (above).
-      this.anchorPending().catch(() => {
-        this.#stopEverySession("anchor_unavailable");
-      });
-    }, this.#anchoring.intervalMs);
-    this.#timer.unref();
+    this.#timer = (this.#anchoring.every ?? realInterval)(
+      () =>
+        // Fail-closed (D-203): if the anchoring itself cannot run, no session goes on. D-425: if even that stop cannot be
+        // journalled while the journal's own record verifies (a write that fails), the rejection ends the service: no
+        // session goes on unjournalled. A journal's own record that does not verify never makes it fail (above).
+        this.anchorPending().then(
+          () => undefined,
+          () => {
+            this.#stopEverySession("anchor_unavailable");
+          },
+        ),
+      this.#anchoring.intervalMs,
+    );
   }
 
   /** Stops the interval and anchors everything pending (a service's last act, §3.4.1). Answers the records that failed. */
@@ -1381,7 +1401,7 @@ export class SessionLayer {
     // timers see the layer as no longer writable, so nothing they write can follow the final anchor. The layer's own
     // closing writes (its anchoring) are not timers', and go on.
     this.#closing = true;
-    if (this.#timer !== null) clearInterval(this.#timer);
+    this.#timer?.();
     this.#timer = null;
     try {
       return await this.anchorPending();

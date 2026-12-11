@@ -813,18 +813,20 @@ const ANCHOR_DRIVERS: Readonly<Record<string, AnchorDriver>> = {
       return { layer, id: "session-anchored" };
     },
     cutOff: async (anchors) => {
-      const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors, intervalMs: 1 }) });
+      // D-465: the layer's clock is the test's; the anchoring interval passes on it, never by waiting.
+      const clock = { now: Date.now() };
+      const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors, intervalMs: 1 }), clock: () => new Date(clock.now) });
       const sessions = sessionsOn(layer);
       const admitted = (await sessions.admit(hookRequest("cut"))).admitted;
       anchors.unreachable = "the destination is gone";
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      clock.now += 5;
       // A call whose entries before it are all anchored may go on (nothing new needed copying); the first call that finds
       // its head cannot be anchored stops the session, and no call after it goes on.
       const stops: boolean[] = [];
       for (let index = 0; index < 3; index += 1) {
         const answer = (await sessions.preToolUse(hookCall("cut", "Read"))) as { decision: string; reason?: string };
         stops.push(answer.decision === "deny" && /off the host|is failed/.test(answer.reason ?? ""));
-        await new Promise((resolve) => setTimeout(resolve, 2));
+        clock.now += 2;
       }
       return { layer, id: "session-cut", proceededAfter: proceededAfterStop(stops), admitted };
     },
@@ -838,15 +840,17 @@ const ANCHOR_DRIVERS: Readonly<Record<string, AnchorDriver>> = {
       return { layer, id: "gateway-probe" };
     },
     cutOff: async (anchors) => {
-      const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors, intervalMs: 1 }) });
+      // D-465: the layer's clock is the test's; the anchoring interval passes on it, never by waiting.
+      const clock = { now: Date.now() };
+      const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors, intervalMs: 1 }), clock: () => new Date(clock.now) });
       const gateway = await openedGateway(layer);
       anchors.unreachable = "the destination is gone";
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      clock.now += 5;
       const stops: boolean[] = [];
       for (let index = 0; index < 3; index += 1) {
         const reply = (await gateway.handle({ jsonrpc: "2.0", id: 10 + index, method: "tools/call", params: { name: "message.send", arguments: { to: "ops@example.com", body: "hello" } } })) as { result?: { isError?: boolean; content?: { text?: string }[] } } | null;
         stops.push(reply?.result?.isError === true && /off the host|is failed/.test(reply.result.content?.[0]?.text ?? ""));
-        await new Promise((resolve) => setTimeout(resolve, 2));
+        clock.now += 2;
       }
       return { layer, id: "gateway-probe", proceededAfter: proceededAfterStop(stops), admitted: true };
     },

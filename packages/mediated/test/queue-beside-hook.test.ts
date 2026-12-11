@@ -7,6 +7,7 @@ import { openTestLayer } from "../../enforcement/test/layer.js";
 import { TEST_ANCHOR } from "../../enforcement/test/test-keys.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
+import { JournalWatch } from "../../../test/support/events.js";
 import { runHookClient } from "../src/hook-client.js";
 import { HookService } from "../src/hook-service.js";
 import { MediatedSessions, PathMap } from "../src/session.js";
@@ -115,10 +116,13 @@ describe("D-323: the queue beside the hook service", () => {
       sends += 1;
       return new Promise<void>(() => undefined);
     } }, sideEffect: () => null, utcOffsetMinutes: 0 });
+    const watch = new JournalWatch(layer);
     const runner = queue.run({ everyMs: 20, stallMs: 100, now: () => Date.now() });
     const baseline: number[] = [];
     for (let i = 0; i < 5; i += 1) baseline.push(await call());
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // D-465: the stall, journalled, is the event waited on (never a span of time); the step stays stalled from then on.
+    await watch.note(queueRecordId(layer), "queue_step_stalled");
+    watch.close();
     const during: number[] = [];
     for (let i = 0; i < 5; i += 1) during.push(await call());
     await runner.stop();
@@ -131,8 +135,11 @@ describe("D-323: the queue beside the hook service", () => {
   it("keeps answering when a step fails, and journals the failure", async () => {
     fill(2, 3);
     const queue = new DecisionQueue(layer, { notifier: { send: () => Promise.reject(new Error("the notifier is broken")) }, sideEffect: () => null, utcOffsetMinutes: 0 });
+    const watch = new JournalWatch(layer);
     const runner = queue.run({ everyMs: 20, stallMs: 1_000, now: () => Date.now() });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // D-465: a failed step, journalled, is the event waited on (never a span of time).
+    await watch.note(queueRecordId(layer), "queue_step_failed");
+    watch.close();
     for (let i = 0; i < 5; i += 1) expect(await call()).toBeLessThan(5_000);
     await runner.stop();
     expect(queueNotes()).toContainEqual({ type: "queue_step_failed", why: "the notifier is broken" });
