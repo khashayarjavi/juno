@@ -1,7 +1,7 @@
 # JUNO — Core Semantic Model
 
-**Version:** 0.6.1
-**Supersedes:** v0.5.1
+**Version:** 0.7.0
+**Supersedes:** v0.6.1
 **Status:** Implementation baseline. Written to be implementable by a coding agent working from this document alone.
 **Reading note:** This document is the memory of the project. Build sessions are irregular; assume no session remembers the previous one. Anything not written here does not exist.
 
@@ -9,7 +9,35 @@
 
 ## 0. Frame
 
-### 0.0 Changed in 0.6
+### 0.0 Changed in 0.7.0
+
+**A consolidation, not a redesign (2026-12-11).** Slice 2 shipped (Increments 1–10, plan `docs/plans/slice-2-build-plan.md`, acceptance §5 passed in CI). Building it required rulings the spec did not contain: the S2 operator rulings (D-276 to D-306, D-311), the director's rulings (D-413, D-456, D-457, D-460) and the autopilot rulings that settled what the spec left open. **This version writes into the spec what was built and ruled. It adds no behaviour that Slice 2 does not already have, except D-460, which is being built as this version lands.** Where the build read the spec restrictively, the restrictive reading is now the text. D-numbers refer to the build's `DECISIONS.md`.
+
+| ID | Change | Section | Source |
+|---|---|---|---|
+| S7-1 | Three build rules become part of the model: one fact, one function; live state is replay; one service owns one journal | §0.7 (new) | D-413, D-364, D-373, D-454, D-457 |
+| S7-2 | The runner account is inside the enforcement boundary; findings that need it are recorded residuals | §0.7 | D-211, D-429 |
+| S7-3 | Secret detection: the pattern list, where detection runs, and a bounded scan that only ever raises | §1.4 | D-291, D-450, D-451, D-456, D-460 |
+| S7-4 | Resource contention made exact: the contention function, task-level holding, journalled locks, every mode | §3.3 | D-289, D-292, D-442, D-444, D-445 |
+| S7-5 | `juno.` names are reserved | §3.4.1 | D-299 |
+| S7-6 | Damaged records, stop for good, closed writers | §3.4.6 (new) | D-382, D-418, D-425, D-426, D-428, D-447, D-458 |
+| S7-7 | Surface is a contract, no longer a stub: lifetime, kinds, its own record, what reading does, how the principal is proven | §3.6 | D-276 to D-279, D-296, D-298, D-300, D-301, D-315 |
+| S7-8 | Ingress modes on one service; hook and gateway parks as information; contended calls denied | §4.3 | D-289, D-306, D-454, D-457, D-459 |
+| S7-9 | No admission check is overridable; concurrency limit; check 6 read restrictively | §5.3, §5.4 | D-305, D-353, D-448 |
+| S7-10 | When an Override is offered: the rules beside §6.2's table | §6.2 | D-330, D-347, D-350, D-354, D-356, D-358, D-448 |
+| S7-11 | Resume is `plan()` then `execute()`; one answer to "can it run again" | §6.3, §6.5 (new) | D-382, D-389, D-445 |
+| S7-12 | Steer: payloads, the own loop's safe checkpoint, who composes, how content reaches the task | §7.1, §7.2, §7.4, §7.5 | D-284, D-285, D-357, D-358, D-360, D-361, D-362, D-408 |
+| S7-13 | Override: targets a park only; one decision for boundary and screen; exact waivers; statements of claims; §8.4's numbers | §8 | D-282, D-326, D-327, D-329 to D-331, D-334, D-335, D-342, D-351, D-353 |
+| S7-14 | Estate budgets as built: the ledger, unreadable records, exhaustion points, recovery | §9, §9.1 | D-448, D-449 |
+| S7-15 | The decision queue as built: digest, reserved slot, informational items, when an item leaves, no model of task state | §12 | D-280, D-281, D-294, D-295, D-302, D-306, D-308, D-311, D-316, D-317, D-322, D-323, D-397, D-398 |
+| S7-16 | The phone surface (Telegram) | §12.1 (new) | D-279, D-286 to D-288, D-294, D-296, D-311, D-435 to D-438, D-452 |
+| S7-17 | O10 resolved; deferrals moved to v0.8; residuals disclosed | §15, §16, §17 | D-353, D-285, D-453 |
+
+**Not changed:** the invariant chain (§0.3), the five contracts' fields except Surface's `kind`, the lattice, the injection boundary (§2), §6.2's reasons and their "Overridable?" column, and §7.8's delivery table.
+
+**Deferred to v0.8 (was "deferred to v0.7" below):** standing tasks and per-period budgets; the GUI-action capability class; A2A peers as a Capability kind; grant fields compatible with payment mandates; the delegation provenance test (D-006); the admission Override of §5.3 (D-353); clean compose (D-285). §0.6's stopping rule applies: v0.8's design is informed by real use of Slice 2.
+
+### 0.0.1 Changed in 0.6
 
 The first revision driven by evidence rather than review: Slice 1 shipped (§18), and Slices 1.1–1.3 ran it against a real model (`docs/evidence/slice-1.1.md` to `slice-1.3.md` in the build repository). The boundary held in every counted run. What the runs exposed is that injected content, blocked from instructions, moves to the *data* JUNO already permits — so v0.6's one new promise is:
 
@@ -157,6 +185,18 @@ Three review rounds have now run. Round 1 found three implementation blockers, a
 
 **Standing exception:** any finding that touches the invariant chain (§0.3), the five contracts, or the injection boundary (§2) reopens review immediately regardless of phase.
 
+### 0.7 Rules of construction (v0.7.0)
+
+Slice 2's review rounds ended only when these were ruled. They are part of the model: a design that breaks one is defective even if every test passes.
+
+**One fact, one function (D-413).** Every fact JUNO decides — whether a task can run, whether it is stopped, what a park offers, what a screen says, what a restart rebuilds, what a call locks, what a content scan classes — is decided by exactly one function, and every place that needs the fact asks it. A second computation of the same fact is a defect even when it agrees today. A disagreement between two computations is fixed by removing one, never by a test that pins both.
+
+**Live state is replay (D-364, D-373).** A running task's state is only what replaying its own journal entries, plus every journal-wide entry that applies to it, derives. The running loop updates its state by applying each entry it writes through the same replay a restart uses, and keeps no state the replay does not derive. Consequence: a restart at any step changes nothing about how a run ends (D-365).
+
+**One service owns one journal (D-454, D-457).** A journal has a single writer. The one JUNO service that holds it hosts every ingress mode on it — the own loop (A), the gateway (B) and the hook (C) — so one decision queue, one interruption budget, one digest, one console and one phone link see every park. A second start on a journal already held is refused and journalled by the service that holds it (D-459).
+
+**The trust boundary (D-211, D-429).** The runner account (`juno-runner`) is inside JUNO's enforcement boundary. An attack that needs control of that account, or of root, cannot forge a grant (§3.2) or rewrite anchored history (§3.4.1); it is a recorded residual, and the operator's independent check from another account detects it. A change that makes such an attack easier than before is a defect.
+
 ---
 
 ## 1. Data class — the join key
@@ -218,6 +258,11 @@ Contradictions are recorded as artifacts and enter the metric set (§13.2). Dete
 > **Inspection may only raise sensitivity. It never lowers sensitivity and never confers integrity.**
 
 This keeps invariant 7 (§2.6): content inspection never creates trust; it can only remove it. A detector miss is an accepted residual, stated in §16.
+
+**The detector, as built (v0.7.0).**
+- **Patterns are operator-authored data (D-291).** A fixed list, kept beside the capability registry, each pattern with its own test. A list that cannot be read, a pattern that does not compile, a repeated id or a pattern that matches empty text refuses the whole list, and JUNO does not start. Nothing edits the list but the operator.
+- **Where it runs (D-450).** Only where JUNO assembles the context: the own loop (§4.3 mode A). In modes B and C the harness assembles its own context, so the gate on reads (§4.3) is the control there. In mode A one function classes content where it first gets a class: a tool result before its `capability_result` entry; the model's turn before its `turn` entry; a steer as it is received, before its entry; and, at admission, the objective and every constant's value, before check 5. Everything that holds the content afterwards copies that class.
+- **The scan is bounded and only raises (D-456, D-460).** The classifier runs isolated from the service's main loop, so no content can freeze other tasks. Every scan has a hard deadline counted from the moment classification is requested — waiting included — and workers are taken first-in, first-out. A scan that reaches its deadline, or whose worker fails, classes the content `secret`. The class decided is journalled where it is decided; replay reads it and never scans again. *A bounded scan can therefore make harmless content `secret`; that only narrows where it may go (§10.3) and is the accepted cost of a bound.*
 
 ### 1.5 Unclassified
 
@@ -518,14 +563,18 @@ Two tasks holding overlapping `resource_scope` on a `write` or `irreversible` ca
 
 **Locks key on resolved concrete resources, never on declared scope selectors.** Grants scoped `/repo/src` and `/repo` do not share a selector, but they reach the same files. Keying on selectors would make this section's guarantee false for every pair of non-identical overlapping scopes — which is the common case.
 
-- At each invocation, the enforcement boundary **canonicalizes** the concrete resources the call will touch: absolute normalized paths with symlinks resolved, repository identifiers, `host:port` pairs, record identifiers.
-- The advisory lock is held on those canonical resources for `write` and `irreversible` side-effect classes. `read` does not lock.
-- **Contention is containment, not equality.** For hierarchical resources (paths, repo subtrees) two locks contend if either canonical prefix contains the other. For non-hierarchical resources (hosts, record IDs) contention is exact match.
-- Resources that cannot be resolved to a canonical form before invocation are treated as contending with everything in their capability class — fail-closed.
+- At each invocation, the enforcement boundary **canonicalizes** the concrete resources the call will touch: absolute normalized paths with symlinks resolved, repository identifiers, `host:port` pairs, record identifiers. **What a call locks is read from the call as the boundary judged it, on the same canonical paths scope was judged on (D-445)**, so every mode locks exactly what was judged.
+- The advisory lock is held on those canonical resources for `write` and `irreversible` side-effect classes. `read` and `external` do not lock.
+- **Contention is containment, not equality, decided by one function (D-442).** Paths contend when either contains the other by whole segments: `/repo` and `/repo/src/a` contend; `/repo/src` and `/repo/srcx` do not. Non-hierarchical resources (hosts, record IDs, repository ids) contend on exact match. A path never contends with an exact key.
+- Resources that cannot be resolved to a canonical form before invocation — and any target JUNO has no canonical form for, including a write that names no target — **contend with every lock**. The model defines no capability class narrower than that, so fail-closed means everything (D-442).
+- **All or none.** A call acquires all its resources or none; no holder holds part of a call's resources, and a holder never contends with itself.
+- **A task holds what it acquires until it completes, parks, is aborted, reaches its `ttl`, or is stopped for good (D-444).** A call's own end does not release its locks; they accumulate over the task's calls. In the own loop the lock is taken after the call is judged to proceed and its charge journalled, and before its effect, in the one path every effect passes (D-445).
+- **Locks are journalled, so replay derives them (D-444):** `locked` (the resources), `blocked` (the holders waited on), `unblocked`, and `locks_released` (everything held) at the task's end, park, abort, TTL or stop.
 - A task that cannot acquire enters **`runtime_substate: blocked`** — a sub-state of `running`, not a park. No queue item, no notification, no operator action.
-- Blocked tasks re-attempt acquisition automatically on lock release, with bounded exponential backoff and jitter.
-- Locks release on completion, park, abort, or TTL expiry.
-- **Park only on** deadlock detection (a cycle in the wait-for graph) → `resource_deadlock`, or when blocked time threatens the task's `ttl` → `resource_starved`. Both are genuine exceptions and both warrant an operator decision.
+- Blocked tasks re-attempt acquisition automatically, with bounded exponential backoff and jitter: each wait is between half and all of a ceiling that starts at 100 ms, doubles per try and is capped at 10 s (D-442).
+- **Park only on** deadlock detection → `resource_deadlock`, found at the moment a wait would close a cycle in the wait-for graph; or starvation → `resource_starved`, once the task has been blocked strictly longer than the `ttl` it has left (D-292). Both are genuine exceptions and both warrant an operator decision.
+- **Every mode shares one lock table (D-289).** Locks hold across the own loop, the hook and the gateway. A hook or gateway call that meets another holder's lock is not blocked — the harness cannot wait — but **denied at once with its reason**, and journalled; the model may retry.
+- **A steer reaches a blocked task (D-445).** A call waiting for its locks has not been made. A `next_turn` steer withdraws the wait (so it closes no cycle), the call is abandoned with the rest of its step (§7.2), and the steer lands.
 
 ### 3.4 Evidence
 
@@ -541,7 +590,7 @@ Structural, not procedural: journal storage lives outside the capability namespa
 
 > **The journal is exposed through a dedicated read interface that is not a Capability and cannot appear in any Grant.**
 
-The console reads through it. Task-held authority can never name it. Read authority over the journal is a property of the **principal and the Surface** (§3.6, `journal_read`), not of any running task — so a task can never read its siblings' trajectories, and the console can read everything.
+The console reads through it. Task-held authority can never name it. **Its name and every record JUNO keeps for itself begin `juno.` (v0.7.0, D-299); no capability id and no grant record selector may begin with `juno.`, and one that does is refused where it is parsed.** Read authority over the journal is a property of the **principal and the Surface** (§3.6, `journal_read`), not of any running task — so a task can never read its siblings' trajectories, and the console can read everything.
 
 **Anchored head (v0.6, C1).** The hash chain detects partial edits, not a wholesale rewrite by something that can write journal storage and recompute every hash — any process on a shared host with root or container-runtime access. The journal's head hash is therefore **copied off the host at intervals**, to an append-only destination the host cannot rewrite. A rewrite then contradicts an anchor the attacker cannot reach.
 
@@ -619,6 +668,16 @@ Retention indexed by `sensitivity`. Deletion obligations attach to sensitivity. 
 
 **Acceptance test:** *"Why did this happen?"* must be answerable from the journal alone.
 
+#### 3.4.6 Damaged records and stop for good (v0.7.0)
+
+The chain lets JUNO notice damage; these rules say what it then does. All of them fail closed.
+
+- **A record that does not verify is never written into (D-426).** No stop, note or decision is appended to a damaged record.
+- **A record found damaged while the service runs is stopped for good for the rest of the run (D-428)**, whatever happens to the file afterwards — restoring the file does not restart its task or session. A record that cannot be read, including one moved away, counts as damaged (D-432). The observation is written into the service's own intact record, so a restart keeps the stop. If the service's own record is itself damaged, the service stops serving.
+- **One rule decides whether a call may start (D-418).** In every mode the gate asks the one stop rule; no session's in-memory flag is read instead. The rule that decides which records a stop for good reaches is also one function (D-424).
+- **A writer that has begun closing writes nothing more (D-447, D-458).** No timer, late result or note from a closing or closed service reaches the journal.
+- **A sealed container is reported killed only when the container runtime confirms it is gone (D-383).** A kill that cannot be confirmed within a bounded wait is recorded as unconfirmed, and JUNO does not continue as if the container were gone.
+
 ### 3.5 Artifact
 
 | Field | Notes |
@@ -632,20 +691,28 @@ Retention indexed by `sensitivity`. Deletion obligations attach to sensitivity. 
 
 Artifacts are the **only** cross-task data channel (§2.6).
 
-### 3.6 Surface — stub contract
+### 3.6 Surface
 
-Referenced by §3.4.1 (journal read authority) and §7.5 (composing-surface integrity), so it is modelled here rather than left implicit. **This is a stub pending the supervisory-console design; only the fields other sections depend on are specified.**
+Referenced by §3.4.1 (journal read authority), §7.5 (composing-surface integrity) and §12.1 (the phone). *A contract since v0.7.0 (resolves O10); it was a stub through v0.6.1.*
 
 | Field | Notes |
 |---|---|
 | `id` | |
-| `principal` | Whose surface this is |
-| `kind` | `chat_session` \| `clean_compose` \| `console` \| `terminal` |
-| `integrity_floor` | Initialised `operator`. **Monotonic non-increasing** within the surface's life (§7.5) |
+| `principal` | Whose surface this is. **A surface is the principal's alone; it is never shared (D-278)** |
+| `kind` | `chat_session` \| `clean_compose` \| `console` \| `terminal` — composing surfaces; **`phone`** — a surface that composes nothing (§12.1) |
+| `integrity_floor` | Composing surfaces: initialised `operator`. `phone`: `untrusted` from creation. **Monotonic non-increasing** within the surface's life (§7.5) |
 | `sensitivity_max` | Initialised `public`. **Monotonic non-decreasing.** Highest sensitivity read into this surface |
-| `journal_read` | Whether this surface may read trajectories through the §3.4.1 interface |
+| `journal_read` | Whether this surface may read trajectories through the §3.4.1 interface. Always false for `phone` |
 
 A steer's `integrity` is the composing surface's `integrity_floor`; its `sensitivity` is the surface's `sensitivity_max` joined with its own payload. Both are surface properties, not task properties, and both reset only by starting a new surface.
+
+**Lifetime (D-278).** A surface lives until it is closed, until the service stops, or for 24 hours, whichever comes first. Its `journal_read` ends with it; there is no separate revocation.
+
+**Its own record (D-301).** Each surface is journalled in its own record (`juno.surface.<id>`), chained and anchored like every record: opened, each read (the range shown, the class read, and the floor and `sensitivity_max` left), and closed (closed, expired, service stopped). **Each entry is written before what it allows is shown.**
+
+**What reading does (D-298, D-315).** A trajectory read lowers the floor to the lowest integrity, and raises `sensitivity_max` to the highest sensitivity, among the entries it shows — §1.2's join, so a model's output lowers the floor to `derived`. Views that show only words JUNO writes from closed sets (record ids, modes, states, counts, park reasons) read no content and change nothing. Content of a hook or gateway record is shown as `untrusted`.
+
+**Proving the principal (D-276, D-277, D-300).** The console is a terminal program, never a listening port. It reaches the service over a Unix control socket owned by the runner account, mode 0600, in a folder only its owner can write. Every connection must answer a fresh secret written to a new 0600 file of the runner's within 10 seconds, before anything else; otherwise no surface opens and nothing is read. **A decision — an Override, a queue clearance, an `operator`-integrity steer — is the principal's only when it arrives on a connection that passed this check.** Grants remain signed by the operator key (§3.2).
 
 ---
 
@@ -687,6 +754,12 @@ JUNO's enforcement governs *effects on the machine and the estate*; a governance
 **A session is a Task (v0.6.1, V6-6).** Each harness session (Claude Code's `session_id`, or a gateway client connection) is admitted as a Task: principal, objective ("operator session via <harness>"), attendance, `ttl`, grants, and the session's provider and its sensitivity clearance, declared by the operator. It has no criterion, so it can close only as `accepted`. **Budgets JUNO cannot measure are not enforced and say so:** tool calls (counted as turns) and wall-clock are enforced; token and currency axes are recorded as `unmetered`, and admission requires the operator to accept that the harness's own limits govern them.
 
 **Sensitivity in B and C (v0.6.1, V6-7).** JUNO does not route the harness's model calls, so it cannot keep a sensitive value away from the provider after it is read. It gates the **read** instead: a call that would read a source classified above the session provider's declared clearance parks before it runs. Later calls are unaffected by an earlier permitted read.
+
+**One service, every mode (v0.7.0; D-454, D-457, D-459).** Modes A, B and C run in the one service that owns the journal (§0.7). Each admitted session records the mode that opened it, so it stays a gateway or hook session on every screen. One function decides a capability's side effect for the whole service (the own loop's registry, then the harness's, then the gateway's), so the queue and the console never disagree on it.
+
+**Parks in B and C are information (D-306).** The call is already denied, so no decision is pending: the park becomes an **informational** queue item. Its remedy is a grant, **never an Override**, and no surface offers an override control for it. It is never presented individually and spends no interruption of its own; its only route to a message is a digest (§12). The phone's "decline" ends that session's admission (§12.1).
+
+**Contention in B and C (D-289).** A call that meets another holder's lock is denied at once with its reason (§3.3).
 
 **Fail-closed ingress.** A hook or gateway that cannot reach the boundary, times out, or gets no explicit decision must **block** the call. A configuration in which a hook failure lets a call proceed is a misconfiguration and is refused at setup.
 
@@ -736,7 +809,7 @@ Admission-time exposure differs from mid-run exposure rather than exceeding it: 
 
 - `expires_at` mandatory, defaulting to the task's `ttl`.
 - `max_invocations` required for `write`, `external`, `irreversible`.
-- `resource_scope` narrower than the whole machine; a whole-filesystem scope requires an explicit Override (§8).
+- `resource_scope` narrower than the whole machine. **A whole-filesystem scope is refused, with the remedy "narrow the task's scope" (v0.7.0, D-353).** The Override that v0.6.1 allowed here is deferred to v0.8, not rejected: **no admission check is overridable**, and an admission Override sent through any surface is refused and journalled.
 - **Egress scopes enumerated.** No wildcard `resource_scope` on `external` capabilities, and no Override available for it (§3.2).
 - **Grant breadth is tracked** (§13.2).
 
@@ -747,12 +820,13 @@ Admission-time exposure differs from mid-run exposure rather than exceeding it: 
 3. `criterion_integrity` recorded.
 4. All referenced sources carry a declared data class. Any `unclassified` → reject.
 5. `model_policy` satisfiable against at least one registered provider given the task's sensitivity **and its `conversation_state` constraint** (§10.3). If not → reject.
-6. Budget declared on all four axes; within remaining estate budget (§9).
+6. Budget declared on all four axes; within remaining estate budget (§9). **Read restrictively (D-448): the task's whole budget must fit in what the estate has left today, on each estate axis.**
 7. `ttl` declared.
 8. `context_ownership` derived (§10.2). **If `native` and no permitted provider offers native context management, reject** — never silently degrade to `owned` with the cost profile of `native`.
 9. All capabilities in scope have registered, non-quarantined adapters passing the §2.4 conformance suite.
 10. `steer_capability` derived (§7.8). **If `requires_live_steer = true` and no permitted provider offers `steer_capability: full`, reject** — never admit a task whose steers will silently fail to land. `requires_live_steer` defaults from `attendance` and is an explicit admission input, so this check is mechanically evaluable from task fields alone.
 11. If `autonomous`: warn when zero grants are pre-issued.
+12. **Concurrency (v0.7.0, D-305).** At most a configured number of own-loop tasks run at once (default 4). Admission refuses beyond the limit and records the refusal; delegation between tasks remains out of scope.
 
 ---
 
@@ -798,6 +872,16 @@ The operator may **trigger** or **repair** verification. The operator may never 
 | `steer_routing_violation` | Steer would raise `sensitivity_floor` past the serving provider (§7.7) | **NO — §8.3** |
 | `steer_undeliverable` | A pending steer cannot reach the task under its context mode (§7.8) | Yes |
 
+**When an Override is offered (v0.7.0).** The column above says whether a reason can ever be overridden. Whether a given park offers one is decided by one function, used by the boundary to accept and by every screen to render (§8.2, D-334). Beyond the column, it offers none when:
+- the park is a hook or gateway park (§4.3, D-306) — the remedy is a grant;
+- the park was made by **the verifier's own call** rather than the model's (D-347) — the remedy is a grant covering the verifier's call, or a corrected criterion; waiving it would weaken what makes a closure `verified`;
+- a `sensitivity_ceiling` park was caused by **a grant's own limit** (D-330) — the remedy is a grant with a higher bound;
+- the park was made by **a call already judged with a waiver** (D-350): one Override clears one check, once;
+- **the task would park again before its next model turn** (D-354, D-356): grants, routing, budget, the verifier's pending baseline, or an estate that is still exhausted (D-448);
+- **the task can never run again** (§6.5).
+
+**`steer_conflict` (D-358)** is an `amend_objective` or `redirect` for a task whose criterion was admitted: the criterion fixed what done means, and the steer would change the objective under it. The steer is dropped before anything of it applies.
+
 ### 6.3 Resume
 
 1. Re-evaluate all grants; expired or revoked → re-park.
@@ -806,6 +890,8 @@ The operator may **trigger** or **repair** verification. The operator may never 
 4. Re-acquire resource locks; failure → `blocked`, not park.
 5. Append a `resume` entry recording what changed.
 
+*Order of steps 4 and 5 (v0.7.0, D-445):* `blocked` is a sub-state of `running`, so it can be recorded only once the task runs. The `resume` entry is written first; the task then re-acquires what its last `locks_released` entry named **before any turn or call**.
+
 *Agent resumed ≠ agent still authorized.*
 
 ### 6.4 TTL
@@ -813,6 +899,10 @@ The operator may **trigger** or **repair** verification. The operator may never 
 Absolute lifetime covering running, blocked, and parked time. On expiry → `failed` with `ttl_expired`; releases all locks; queue items removed. Parked tasks do not accumulate indefinitely against an operator who never clears the queue.
 
 **TTL expiry is a terminal transition, never a park (v0.6, D2).** `ttl_expired` is a failure reason, not a §6.2 park reason. TTL counts wall time, including host sleep and parked time; a `wall_clock` budget counts running time only. On resume, TTL is checked first.
+
+### 6.5 Can it run again — one plan (v0.7.0)
+
+**Resume is split into `plan()` and `execute(plan)` (D-389).** `plan()` is side-effect-free: it says what resuming would do now — fail and why, refuse and why, or run. Every screen, the console, the decision queue and the phone read `plan()`, and show its answer first; nothing keeps its own list of reasons a task cannot run. When a task can never run again — stopped for good (§3.4.6), `ttl` expired, a journal that does not verify, or any later reason — the screen says so first, ahead of anything the park itself says, with the only true remedy (D-382).
 
 ---
 
@@ -828,7 +918,7 @@ An instruction crossing from one execution context into a different, already-run
 | `target_task` | ref |
 | `principal` | ref |
 | `intent` | `amend_objective` \| `add_constraint` \| `narrow_authority` \| `redirect` \| `abort` |
-| `payload` | structured |
+| `payload` | structured. **v0.7.0 (D-357):** `amend_objective` and `redirect` carry an objective; `add_constraint` a constraint; `abort` a reason; `narrow_authority` carries **only grants to remove** — a steer can name nothing to add. Any other field makes it not a steer, and it is refused |
 | `integrity` | Inherited from the composing surface (§7.5) |
 | `sensitivity` | `max(composing surface's sensitivity_max, payload sensitivity)` — propagates to the target (§7.7) |
 | `timing` | `checkpoint` \| `next_turn` — default intent-dependent (§7.3) |
@@ -838,6 +928,8 @@ An instruction crossing from one execution context into a different, already-run
 ### 7.2 Safe checkpoint
 
 The boundary after a capability result has been journaled, the task's state is durable and internally consistent, and the current plan step (per the active Strategy) is complete. Strategy owns the definition; the runtime enforces it.
+
+**In JUNO's own loop (v0.7.0, D-284, D-358, D-362):** the safe checkpoint is the boundary after **every** journalled capability result. A `checkpoint` steer is due once a result has been journalled after the steer's own entry; due steers apply at the next turn boundary, in arrival order. **A task never closes over a steer it has not applied:** a claim of done is itself a safe checkpoint, recorded in the journal, so every pending steer lands and the model takes another turn — including after a restart.
 
 A `next_turn` steer landing mid-plan-step records the abandoned step as an `abandon` entry with partial work referenced, never discarded. In-flight capability calls are never interrupted; `abort` marks for rollback after return or timeout.
 
@@ -870,6 +962,9 @@ Explicitly overridable per steer.
 | `narrow_authority` | any |
 
 4. Every steer enters the target's trajectory as a distinct attributed entry.
+5. **Who composes (v0.7.0, D-357, D-285).** Only the principal's console composes a steer; the phone composes nothing (§12.1). There is no clean compose in this version, so `amend_objective`, `redirect` and `abort` need a console surface with no prior untrusted reads.
+6. **A steer reaches the task only as its applied context item (D-357, D-360, D-361).** A steer's entry, and every note a steer leaves, is never a value a call can bind, and is journalled at no more than `derived` integrity, so nothing in a steer can satisfy an `instruction` field. A refused steer's note quotes nothing of the request.
+7. **No steer to a task that cannot receive or run it (D-357, D-408).** A task whose `steer_capability` is not `full` is offered no steer control, and a steer sent to it is refused and journalled; so is a steer to a task that can never run again (§6.5).
 
 ### 7.5 Composing-surface integrity
 
@@ -954,14 +1049,14 @@ Delivery depends on whether JUNO controls the next turn boundary and whether it 
 | Field | Notes |
 |---|---|
 | `id` | |
-| `target` | A parked task, **or** an admission-time check |
-| `overridden_check` | The specific park reason **or** admission check being cleared |
-| `principal` | ref |
+| `target` | A parked task. *(v0.6.1 also allowed an admission-time check; deferred to v0.8 by D-353, §5.3)* |
+| `overridden_check` | The specific park reason being cleared |
+| `principal` | ref — **the principal of the surface the decision came from: who decided, not whose task it is (D-331)** |
 | `justification` | **Mandatory free text.** Not a checkbox |
 | `risk_disclosed` | The structured risk statement shown, stored verbatim |
 | `acknowledged_at` | ts |
 
-Generalised from v0.3, where Override targeted only parked tasks while §5.3 already required one at admission.
+Generalised from v0.3, where Override targeted only parked tasks while §5.3 already required one at admission. *v0.7.0: narrowed back to parked tasks (D-353).* **An Override names its task and the hash of the risk statement it was shown; one naming anything else is refused and journalled (D-326, D-329).**
 
 ### 8.2 Invariants
 
@@ -970,6 +1065,9 @@ Generalised from v0.3, where Override targeted only parked tasks while §5.3 alr
 - **Justification mandatory and free-form.** A one-click override is a disabled control.
 - **The risk statement shown is stored verbatim**, so it is possible to see afterward exactly what was disclosed at the moment of decision. Responsibility transfer is recorded, not assumed.
 - Overrides enter the trajectory as `override` entries.
+- **One decision (v0.7.0, D-334, D-335, D-342).** Whether an Override is offered and whether it is accepted are one function. A screen shows Override words if and only if the boundary would accept an Override naming what that screen shows; otherwise it says the park cannot be overridden, why, and the remedy.
+- **A waiver is exact and short-lived (D-326, D-329, D-330).** It clears only the check the park recorded — for a scope violation, only the paths the park recorded as resolved; for a ceiling, no higher an aggregate — only for the task's next call, only if that call is the parked call, and only under a grant whose own bounds the call meets. It ends when the Override's resume ends, however it ended.
+- **A risk statement is made of claims (D-351),** each saying one guaranteed thing (the task resumes; exactly what is waived, once; the model decides the next call; every other check still applies; the Override does not make the parked call). Nothing else may be written into it.
 
 ### 8.3 Non-overridable checks
 
@@ -1004,6 +1102,8 @@ Where neither applies and no operator is present, the task parks until one is. I
 
 A metric with no response is decorative. Sustained overriding means the policy is wrong, not that the runs were exceptional.
 
+**Numbers and placement (v0.7.0, D-282, D-327, D-330).** The threshold is **3 Overrides of one check within 7 days**, counted by each Override's `acknowledged_at`. The artifact is journalled by the decision queue, at most one per check while an earlier one is still within its window. An artifact unaddressed **14 days** after it was made is presented on its own, once, within the day's interruption budget (§12). Only the principal's console addresses a review.
+
 ---
 
 ## 9. Budgets
@@ -1018,6 +1118,12 @@ Two estate axes, not one: a currency-only ceiling is escaped by token runaway on
 
 Gated tasks are not parked by estate exhaustion but must surface the condition at their next approval.
 
+**As built (v0.7.0, D-448).**
+- **The estate** is every task the journal admitted. Its daily ceilings, its recovery fraction and its local day are configuration; without them no estate ceiling applies.
+- **One ledger.** Spend is the sum of each entry's cost (tokens in, out and cached; currency) over the local day, by each entry's journal time, so a restart and a replay find the same totals. **A record the ledger cannot read makes the estate read as exhausted on both axes (fail-closed)** until it is put right.
+- **Exhaustion** parks an autonomous task `estate_budget_exceeded` before its next model turn and before each call, so the turn that spent the last of the estate makes no call after it. While the estate stays exhausted the park offers no Override (§6.2): resuming would park it again, and it resumes on its own.
+- **A gated task's "next approval"** is the next presentation of its own park, which names the exhausted axes.
+
 ### 9.1 Estate recovery
 
 Estate exhaustion parks every autonomous task simultaneously. Naive recovery resumes them all at once — synchronised lock re-acquisition, a provider burst, and a fresh day's budget consumed instantly by whichever resumes first.
@@ -1028,7 +1134,8 @@ Estate exhaustion parks every autonomous task simultaneously. Naive recovery res
 2. Remaining estate budget is re-evaluated before each resumption.
 3. Resumption halts once a configured fraction of the daily budget is committed — default 50%. The remainder stay parked as `estate_deferred`.
 4. Resumption is automatic and does not consume a queue-clearance interruption.
-5. **`estate_deferred` tasks appear in a status view, not the decision queue.** They require no operator action and will resume on their own; placing them in the queue would inflate a batch with items that need nothing, which is exactly the habituation surface §12 exists to avoid.
+5. **One at a time, truly (D-448, D-449).** Each resumed task takes its first step — a model turn, a park or a change of state — before the next is resumed. Immediately before each, recovery re-checks that the task is still parked by the estate **and by nothing else**: recovery never lifts a pause only the operator may lift. A task that ended instead of resuming is never reported as resumed.
+6. **`estate_deferred` tasks appear in a status view, not the decision queue.** They require no operator action and will resume on their own; placing them in the queue would inflate a batch with items that need nothing, which is exactly the habituation surface §12 exists to avoid.
 
 ---
 
@@ -1110,6 +1217,27 @@ The approval surface must **not** summarize or persuade. A confident rationale r
 | **Authority** | `queue.clear` is an authority held by the principal; delegable at D4 |
 
 The 5/day figure is operator preference. No literature supports any specific number (§0.4). A configured constant, never a derived safety threshold.
+
+**As built (v0.7.0).**
+- **Every message is one interruption (D-280).** Once the day's budget is spent, nothing more is sent that day, escalations included; everything else waits in the queue, visible at the console. A day is any rolling 24 hours (D-297). A message resent after a provider's refusal or a network failure is the same message and counts once; it is retried at most 3 times within an hour, then left in the queue (D-302).
+- **The digest (D-280, D-295, D-302).** One of the day's interruptions is reserved for a daily digest, sent at a configured time (default 18:00 local) at most once in any 24 hours, and always sent when the queue is not empty. The digest is a batch: one piece holds at most the maximum batch size (default **10**), in this section's order, and says how many items still wait. A further piece goes only while the day's budget has room. **Irreversible items are never in a digest**; it gives only their count. An item JUNO cannot tell is reversible — no capability named, or one whose effect depends on its program — is treated as irreversible (D-316).
+- **Escalation (D-281).** "Nearing its task's `ttl`" is the last 10% of it.
+- **Informational items (D-306, D-308).** A hook or gateway park (§4.3) sits last in this order, after every item with a decision pending, and reaches a message only inside a digest piece. It never escalates.
+- **When an item leaves (D-311).** Only when it is decided at the console, when its task or session ends, or when its `ttl` expires — never because of a button, a digest or a token.
+- **Where the queue reads (D-316, D-322, D-323).** Every park in the journal enqueues once; nothing else can. Each step reads only what was appended since the last, so its cost does not grow with the journal, and it never sits on a hook or gateway call's path: a failed or stalled step is journalled and the service keeps answering.
+- **No model of task state (D-397, D-398).** The queue holds only its items and the interruption count. Everything it shows or sends about a task comes from `plan()` (§6.5), asked at the moment of showing; an item whose task has ended is dropped before an interruption is spent, and one whose plan cannot be read is shown as "status unknown, check the console".
+- **`queue.clear` (D-294).** Exercised only by the principal on the console's control socket (§3.6). No answer from the phone is a `queue.clear`.
+
+### 12.1 The phone surface (v0.7.0)
+
+*Slice 2's only remote surface. Telegram is the first transport; the rules are the surface's, not Telegram's.*
+
+- **Untrusted from creation (D-279, D-296).** A `phone` surface (§3.6) has floor `untrusted`, `sensitivity_max` `public` and no `journal_read`. It composes nothing: no steer, Override or queue clearance may name it as its origin.
+- **Only `public` content leaves (D-288).** Counts, park reasons and task ids — never a path, a value, a command or any model-written text.
+- **Exactly two answers (D-287, D-294, D-311).** "keep parked" records that the operator saw the item and changes nothing else. "decline" fails the one task its token names — or, for a hook or gateway item, ends that one session's admission — and nothing else. Neither approves, overrides, steers, widens or clears. The phone has no other action.
+- **Button tokens (D-287, D-311, D-435).** Random, bound to one item and one answer, single use, expiring one hour after they are sent and in no other way. Only a token's digest is journalled, before the message leaves; every use and every refusal is journalled under the task with the phone surface's id.
+- **The service decides; the relay only carries (D-286, D-435, D-436, D-437).** A separate relay process, as its own system user, is the only holder of the transport credential and the only component that reaches the transport's host; the runner account can never read the credential. It long-polls and listens on nothing. It reaches the service over a Unix socket guarded like the console's (§3.6): every connection must answer a fresh secret readable only by one group whose members are the relay's account and the service's, never the agent's. It receives only `public` content and passes every update back unread.
+- **Fail closed.** Any update that is not a well-formed, unexpired, unused token for an item still present is refused and journalled; free text from the phone is never an instruction.
 
 ---
 
@@ -1200,6 +1328,8 @@ Seven harness functions migrated into provider APIs with dated primary evidence.
 | Realtime stream sessions | v2.0 or on demand |
 | Sync / multi-device | v2.0 |
 | Voice, image, multi-modal I/O | Unscheduled |
+| Admission-time Override (§5.3, D-353); clean compose (§7.5, D-285) | v0.8 — with standing tasks and per-period budgets |
+| Composing steers from the phone (§12.1) | Not scheduled; would need a phone floor above `untrusted` |
 
 **Permanent retrofit-proofing (D4):** principal is an explicit object even with one user; no operator-machine assumptions anywhere; policy is data, never code.
 
@@ -1211,7 +1341,7 @@ Seven harness functions migrated into provider APIs with dated primary evidence.
 2. What is recorded: every action, its cost, its provenance, its outcome; that the record is the primary safeguard.
 3. What the operator is responsible for: grants issued, overrides taken, tasks closed under `accepted`, criteria accepted at `operator` integrity.
 4. What JUNO will not do: act when unsure, hold credentials in the model, or mark its own work complete.
-5. **The accepted residuals** (§0.5): retyped content defeats paste demotion; replay is comparable, not identical; registration and capability declarations are trusted because they are few and operator-authored. Added in v0.6: untrusted content can steer what JUNO does inside a grant (§2.2.2); a secret the detector misses is labelled by its source (§1.4); in hook and gateway modes, the limits listed in §4.3.
+5. **The accepted residuals** (§0.5): retyped content defeats paste demotion; replay is comparable, not identical; registration and capability declarations are trusted because they are few and operator-authored. Added in v0.6: untrusted content can steer what JUNO does inside a grant (§2.2.2); a secret the detector misses is labelled by its source (§1.4); in hook and gateway modes, the limits listed in §4.3. Added in v0.7.0: whoever controls the runner account is inside the boundary, and the operator's independent check is what detects it (§0.7); a content scan that runs out of time labels harmless content `secret` (§1.4); the phone shows counts and reasons only, and a message about a task can be out of date by the time it is read — the console is the authority (§12.1).
 
 Acceptance recorded with timestamp and disclosure version.
 
@@ -1228,11 +1358,10 @@ Acceptance recorded with timestamp and disclosure version.
 | O5 | Budget enforcement granularity below task level | Refinement |
 | O7 | Verification methods for non-coding workloads. RB-2 not run | Any second workload |
 | O8 | Failure attribution taxonomy. RB-3 not run; answerable from local trajectory data once any exists | Harness improvement loop |
-| O10 | **Surface contract beyond the §3.6 stub** — sharing, lifetime, revocation of `journal_read` | Slice 2 / supervisory console |
 
 **O9 resolved.** Syntax `${<seq>.<path>}` where `<seq>` is a trajectory sequence number within the same task and `<path>` is a JSONPath-style accessor into that entry's payload. Runtime rejects references that are unresolvable, ambiguous, or cross-task. Chosen for auditability over expressiveness: a reference is readable in the journal without tooling.
 
-*O1 resolved (§7.3). O2 resolved (D11, §4.2). O6 resolved (§10.2). O9 resolved above.*
+*O1 resolved (§7.3). O2 resolved (D11, §4.2). O6 resolved (§10.2). O9 resolved above. O10 resolved in v0.7.0 (§3.6: never shared; 24-hour lifetime; `journal_read` ends with the surface).*
 
 ---
 
