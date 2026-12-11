@@ -5,14 +5,16 @@ All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457, D
 - **Next:** the director's v0.8 pass (see below). No increment is in progress.
 
 ## Spec version: 0.7.0 (D-461)
-`spec/core-semantic-model.md` is v0.7.0, applied verbatim from the director's patch (SHA-256 checked) on main d817f39. It writes Slice 2's rulings into the spec and adds no behaviour beyond Slice 2 except D-460, which is built (PR #91).
+`spec/core-semantic-model.md` is v0.7.0: the director's patch and three corrections patches, each applied verbatim with `git am` after its SHA-256 was checked. It writes Slice 2's rulings into the spec and adds no behaviour beyond Slice 2 except D-460 (built, PR #91); D-462 (PR #94) fixed the code to match §5.4 check 12.
 - **v0.8 is the director's next pass:** standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, and clean compose. Nothing of it is to be built until the director's v0.8 text and plan land.
-- **Current work:** PR #93 "spec v0.7.0 (director)", carrying draft PR #92's record. Review round 1 (head 9449efd) found nine spec sentences that did not match what is built or ruled; the director accepted all nine as spec errors (the code stands) and supplied a corrections patch (SHA-256 1261d907…), applied with `git am`, unedited, as its own commit.
-- **Review round 2 (head cbc9299, whole spec):** six findings; the director accepted all six as spec errors (the code stands) and supplied corrections-2 (SHA-256 97d4865a…), applied with `git am`, unedited, as its own commit.
-- **Review round 3 (head 3ee045b, whole spec plus every D-number against its decision):** five findings and three minor notes; the director accepted all as spec errors (the code stands) and supplied corrections-3 (SHA-256 22946373…), applied with `git am`, unedited, as its own commit.
-- **CI note:** on 5aba922, verify failed once on a 5 s timeout of `journal-read.test.ts` "never raises its floor nor lowers its sensitivity_max (property)" (run 48769646222); identical code passed on 5118a0a. Director's rule: re-run a time-limit failure once; a second failure goes to the director with both run ids; never raise the limit.
-- **Review round 4 (head aa56b26, whole spec plus every D-number against its decision):** one finding, a code mismatch with §5.4 check 12. The director ruled D-462: the code is fixed, §5.4 stands as written. D-462 merged as PR #94 (below); main is merged into this branch.
-- **Next step:** read CI on this PR's head; a fresh-context reviewer confirms only that §5.4 check 12 now matches the code (D-462 item 6); then the §7 merge gate, CI on main, and one Report for the director (D-460, D-462 and the adoption). After the merge, close #92 and #95 with "Superseded by #93".
+- **Next:** the director's v0.8 pass. No increment is in progress.
+
+## Merged: spec v0.7.0 (director), PR #93
+- **PR:** [khashayarjavi/juno#93](https://github.com/khashayarjavi/juno/pull/93), merged as `c2bcc23dd89fdbc9fe58c7dd4d59466070bdc3ec`, pinned to head `4650cd40758fc706930651bd876b31611cbc36af` (2026-12-11). Supersedes #92 and #95, both closed "Superseded by #93".
+- **Reviews:** round 1 (9449efd) 9 findings, round 2 (cbc9299) 6, round 3 (3ee045b, with every D-number checked against its decision) 5 plus 3 minor; each accepted by the director as spec errors and corrected by a verbatim patch (corrections, -2, -3). Round 4 (aa56b26) 1 finding, a code mismatch: the director ruled D-462 (code fixed in PR #94, §5.4 stands). Final reviewer (4650cd4, D-462 item 6): §5.4 check 12 MATCHES the code. No objection open.
+- **CI on the head 4650cd4:** workflow run 48807284875, all three jobs green (verify 150060962321, verify-rootless 150060962981, verify-rootless-operator 150060962892): unit 118 files / 2060 tests, containers 25 files / 185 tests.
+- **CI on main for c2bcc23:** workflow run 48808812139, all three jobs green (verify 150066369512, verify-rootless 150066369945, verify-rootless-operator 150066369111).
+- **CI note:** on an earlier head (5aba922, run 48769646222) verify failed once when `journal-read.test.ts` "never raises its floor nor lowers its sensitivity_max (property)" ran past its 5 s limit; the same code passed before and after. Limit unchanged.
 
 ## Merged: D-462 (the own loop counts only its own records, director ruling), PR #94
 - **PR:** [khashayarjavi/juno#94](https://github.com/khashayarjavi/juno/pull/94), merged as `77fc5c59ad5177d422b5ea876edd644973b8ec9d`, pinned to head `172428f2f298171a0eb9a759a0bd0b2f20baf8d6` (2026-12-11), from main d817f39.
