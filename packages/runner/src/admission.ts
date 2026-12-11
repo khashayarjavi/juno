@@ -176,7 +176,7 @@ export type AdmissionEnvironment = {
    */
   readonly scan: (declared: DataClass, value: unknown) => Promise<ScannedClass>;
   /** §5.4 check 6 (D-290, D-448): what the estate has left today, when an estate budget is configured. */
-  readonly estateRemaining?: { readonly currency: number; readonly tokens: number };
+  readonly estateRemaining?: { readonly currency: number; readonly tokens: number } | undefined;
 };
 
 /** §7.8: what a task can receive, from its context mode and the provider's profile. */
@@ -319,14 +319,6 @@ export async function admit(input: unknown, env: AdmissionEnvironment): Promise<
   // Check 1.
   if (request.objective.trim() === "") fail("1", "the objective is missing");
 
-  // Check 6, "within remaining estate budget" (§5.4, D-290, D-448, restrictive): the task's whole budget must fit in what
-  // the estate has left today, on each of its two axes, so no admitted task can spend past the estate.
-  const estate = env.estateRemaining;
-  if (estate !== undefined) {
-    if (request.budget.currency > estate.currency) fail("6", `the task's currency budget ${String(request.budget.currency)} exceeds what the estate has left today, ${String(estate.currency)} (§5.4 check 6, §9)`);
-    if (request.budget.tokens > estate.tokens) fail("6", `the task's token budget ${String(request.budget.tokens)} exceeds what the estate has left today, ${String(estate.tokens)} (§5.4 check 6, §9)`);
-  }
-
   // Checks 2 and 3: the criterion's integrity is its author's; only an operator criterion with a method licenses `verified`.
   const criterion = request.criterion?.statement ?? null;
   const criterionIntegrity: Integrity = request.criterion === null ? "untrusted" : request.criterion.author === "operator" ? "operator" : "derived";
@@ -448,6 +440,15 @@ export async function admit(input: unknown, env: AdmissionEnvironment): Promise<
     ...Object.values(request.constants).map((constant) => env.scan({ sensitivity: constant.sensitivity ?? declaredFloor, integrity: "operator" }, constant.value)),
   ]);
   if (objectiveClass === undefined) throw new Error("the objective was not scanned (D-456)");
+
+  // Check 6, "within remaining estate budget" (§5.4, D-290, D-448, restrictive): the task's whole budget must fit in what
+  // the estate has left today, on each of its two axes, so no admitted task can spend past the estate. D-458 (review
+  // round 1): read once the scans have answered, so what the estate has left is what it has when the task is judged.
+  const estate = env.estateRemaining;
+  if (estate !== undefined) {
+    if (request.budget.currency > estate.currency) fail("6", `the task's currency budget ${String(request.budget.currency)} exceeds what the estate has left today, ${String(estate.currency)} (§5.4 check 6, §9)`);
+    if (request.budget.tokens > estate.tokens) fail("6", `the task's token budget ${String(request.budget.tokens)} exceeds what the estate has left today, ${String(estate.tokens)} (§5.4 check 6, §9)`);
+  }
   const constantClasses = new Map(Object.keys(request.constants).map((slot, index) => [slot, constantScans[index]] as const));
   const raisedBy = [objectiveClass, ...constantClasses.values()].filter((classified): classified is ScannedClass => classified?.raised === true);
   if (raisedBy.length > 0) {

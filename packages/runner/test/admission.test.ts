@@ -244,3 +244,32 @@ describe("tool call translation (§2.6, invariant 7, D-060)", () => {
     expect(toProposal({ capability: "shell.run", arguments: { program: null } }).arguments["program"]).toBeNull();
   });
 });
+
+describe("D-458: what admission judges by the estate it reads after its scans", () => {
+  // proves D-458 (review round 1): §5.4 check 6 reads what the estate has left once every scan admission waited for has
+  // answered, never before, so a scan's wait cannot leave the task judged against an estate that has since been spent
+  it("reads the estate's remaining budget only after every scan has answered", async () => {
+    const order: string[] = [];
+    let open = 0;
+    const result = await admit(request({ constants: { notes: { value: "/work/project/notes.txt" } } }), {
+      ...env(),
+      scan: async (declared, value) => {
+        open += 1;
+        order.push("scan asked");
+        const answer = await NO_PATTERNS(declared, value);
+        open -= 1;
+        order.push("scan answered");
+        return answer;
+      },
+      get estateRemaining() {
+        order.push(open === 0 ? "estate read, no scan pending" : "estate read while a scan was pending");
+        return { currency: 0, tokens: 0 };
+      },
+    });
+    expect(order.filter((step) => step.startsWith("estate"))).toEqual(["estate read, no scan pending"]);
+    expect(order.lastIndexOf("scan answered")).toBeLessThan(order.indexOf("estate read, no scan pending"));
+    // And what it read is what it judged: an estate with nothing left refuses the task (check 6).
+    expect(result.admitted).toBe(false);
+    if (!result.admitted) expect(result.failures.map((failure) => failure.check)).toContain("6");
+  });
+});

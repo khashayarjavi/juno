@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { ContentScanner, type ScanTimer, type SecretPattern, loadSecretPatterns } from "../../enforcement/src/index.js";
+import { ContentScanner, type ScanTimer, type ScannedClass, type SecretPattern, loadSecretPatterns } from "../../enforcement/src/index.js";
 import { ESTATE_AXES, type EstateAxis, type EstateConfig, type EstateSpend, automaticallyLiftable, estateExhausted, estateRemaining, estateSpent, parkFacts, queueOrder } from "../../enforcement/src/index.js";
 import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved, withdraw } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
@@ -583,6 +583,22 @@ export class Runner {
   }
 
   /** Releases the journal's runner lock. */
+  /**
+   * D-458 (D-221's class): THE check that this runner may still write: false once it has released the journal's lock,
+   * which another runner may hold now. Asked by the runner's one write function, and after every content scan, the wait
+   * D-456 added, before anything the scan's caller writes (through this runner or the session layer) or decides.
+   */
+  #requireOpen(): void {
+    if (this.#closed) throw new RunnerError("this runner was closed and released the journal's lock, so nothing more is written or decided by it (D-221, D-458)");
+  }
+
+  /** D-456, D-458: THE way this runner asks the content scanner: the worker's class, and then only while it is open. */
+  async #scan(declared: DataClass, value: unknown): Promise<ScannedClass> {
+    const classified = await this.#scanner.scan(declared, value);
+    this.#requireOpen();
+    return classified;
+  }
+
   close(): void {
     // D-458: once this runner has released the journal's lock it writes nothing more: a run still in flight (waiting on
     // a content scan, a provider or an adapter) ends at its next write, refused, as the session layer's own does (D-445).
@@ -609,10 +625,25 @@ export class Runner {
    */
   async admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly risk_hash: string; readonly justification: string }): Promise<AdmissionResult> {
     const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : null;
-    const now = this.#clock();
-    const estateNow = this.#estateNow();
-    const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now, scan: (declared: DataClass, value: unknown) => this.#scanner.scan(declared, value), ...(estateNow === null ? {} : { estateRemaining: estateNow.remaining }) };
+    // D-458 (review round 1): what admission judges by the time or the estate is read when it is judged, after the
+    // scans it waits for, never before them; and the task's admission time is read once admission has answered.
+    const clock = this.#clock;
+    const estateNow = (): { readonly currency: number; readonly tokens: number } | undefined => this.#estateNow()?.remaining;
+    const env = {
+      registry: this.#registry,
+      grants: this.#grants,
+      providers: this.#providers.map((p) => p.profile),
+      sources: this.#sources,
+      get now(): Date {
+        return clock();
+      },
+      get estateRemaining(): { readonly currency: number; readonly tokens: number } | undefined {
+        return estateNow();
+      },
+      scan: (declared: DataClass, value: unknown) => this.#scan(declared, value),
+    };
     const result = await admit(input, env);
+    const now = this.#clock();
     if (override !== undefined) {
       // D-353: the one decision for an admission Override in Slice 2 is a refusal, journalled.
       const decision = ADMISSION_OVERRIDE_REFUSED;
@@ -1212,7 +1243,7 @@ export class Runner {
     // §1.4 C2 (D-450, review round 1 F1; review round 2: computed once, D-413): the steer's class, decided as it is received,
     // by the worker within its deadline (D-456); a scan that did not finish answers secret.
     const declared = maxSensitivity(asked.surface.sensitivity_max, request.payload_sensitivity ?? "public");
-    const classified = await this.#scanner.scan({ sensitivity: declared, integrity }, request.payload);
+    const classified = await this.#scan({ sensitivity: declared, integrity }, request.payload);
     const { run, surface } = check();
     // D-456: a surface whose floor moved while its steer was scanned sent a steer of a class no longer its own: refused.
     if (surface.integrity_floor !== integrity || surface.sensitivity_max !== asked.surface.sensitivity_max) return refuse("the surface read something while its steer was being checked, so its class changed; send the steer again (D-456)");
@@ -2296,8 +2327,7 @@ export class Runner {
   }
 
   #write(taskId: string, kind: EntryDraft["kind"], dataClass: DataClass, payload: unknown, cost: EntryDraft["cost"] = NO_COST, actor: string = RUNNER_ACTOR, provider: string | null = null): number {
-    // D-458 (D-221's class): no write once this runner has released the journal's lock; another runner may hold it now.
-    if (this.#closed) throw new RunnerError(`this runner was closed and released the journal's lock, so nothing more is written to ${taskId} (D-221, D-458)`);
+    this.#requireOpen();
     // Every record goes through the shared session layer (D-194).
     return this.#layer.append(taskId, kind, dataClass, payload, { actor, provider, cost });
   }
@@ -2320,7 +2350,7 @@ export class Runner {
   async #classify(run: TaskRun, declared: DataClass, value: unknown, role: string): Promise<DataClass> {
     // D-456: asked of the worker, within its deadline; meanwhile every other task keeps running. A scan that reached its
     // deadline or failed answers secret (never lower), and that is journalled too, never "no secret".
-    const classified = await this.#scanner.scan(declared, value);
+    const classified = await this.#scan(declared, value);
     if (classified.raised) this.#recordContradiction(run, declared, classified.dataClass, classified.hits, role, classified.scan);
     else if (classified.scan !== "scanned") this.#append(run.task.id, "note", this.#runnerClass(run), { type: "content_scan", scan: classified.scan, role, declared, class: classified.dataClass });
     return classified.dataClass;
