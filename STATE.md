@@ -1,26 +1,35 @@
 # STATE
 
-## Slice 2: complete once D-460 merges (2026-12-11)
-All of Slice 2's increments (1 to 10) and the director's rulings D-456 and D-457 are merged through the §7 gate, with CI read green on each head and on main. Increment 9's acceptance (§5's tests with §18's and §4.3's as regression) and Increment 10's tests ran in one CI `make verify` run on main 54ede1f. The director's ruling D-460 (a content scan's wait bounded end to end) is built on this branch first; Slice 2 is recorded complete on main when it merges.
+## Slice 2: COMPLETE (2026-12-11)
+All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457, D-460 and D-462 are merged through the §7 gate, with CI read green on each head and on main.
+- **Next:** the director's v0.8 pass (see below). No increment is in progress.
 
-## Current work: D-462, the own loop counts only its own records (director ruling)
-Branch `claude/project-thread-q9ewu6`, from main d817f39 (D-460's merge, PR #91). Found by the round 4 review of spec v0.7.0 on PR #93; that PR waits for this one to merge (D-462 items 6 and 7 are its thread's). Up to 10 review rounds (D-414).
-- **Built:** one function, `SessionLayer.ownLoopRecords`, answers "which records are the own loop's" by one rule, `admittedMode` (a recorded `hook` or `gateway` mode is not; anything else is). The runner's concurrency count, its estate-parked tasks and its estate commitments read it; the estate ledger still counts every admitted record (§9, D-462 item 3). The plan of a record reads the mode by the same rule.
-- **Tests:** `test/acceptance/slice-2.test.ts` "D-462" (4: the concurrency limit, and the estate's parked tasks and commitments, each in one run and across a restart; each shown to fail with its fix removed); `test/evidence/own-loop-records.test.ts` (structural: no runner code reads `admittedRecords`); `packages/enforcement/test/own-loop-records.test.ts`.
-- **PR:** [khashayarjavi/juno#94](https://github.com/khashayarjavi/juno/pull/94) (draft).
-- `make verify: GREEN` locally at 1148858: unit 118 files / 2058 tests, containers 25 files / 185 tests.
-- Review round 1 (head 4ba0e40): DO NOT MERGE: three readers still named a record's mode themselves and disagreed with the rule for real own-loop tasks. Fixed with one function for every reader (`recordMode`, D-463) and a structural test over every raw read of a mode.
-- `make verify: GREEN` locally at 695b998: unit 118 files / 2060 tests, containers 25 files / 185 tests.
-- **Next step:** review round 2 on the PR's head, then read CI on that head (D-414).
+## Spec version: 0.7.0 (D-461)
+`spec/core-semantic-model.md` is v0.7.0, applied verbatim from the director's patch (SHA-256 checked) on main d817f39. It writes Slice 2's rulings into the spec and adds no behaviour beyond Slice 2 except D-460, which is built (PR #91).
+- **v0.8 is the director's next pass:** standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, and clean compose. Nothing of it is to be built until the director's v0.8 text and plan land.
+- **Current work:** PR #93 "spec v0.7.0 (director)", carrying draft PR #92's record. Review round 1 (head 9449efd) found nine spec sentences that did not match what is built or ruled; the director accepted all nine as spec errors (the code stands) and supplied a corrections patch (SHA-256 1261d907…), applied with `git am`, unedited, as its own commit.
+- **Review round 2 (head cbc9299, whole spec):** six findings; the director accepted all six as spec errors (the code stands) and supplied corrections-2 (SHA-256 97d4865a…), applied with `git am`, unedited, as its own commit.
+- **Review round 3 (head 3ee045b, whole spec plus every D-number against its decision):** five findings and three minor notes; the director accepted all as spec errors (the code stands) and supplied corrections-3 (SHA-256 22946373…), applied with `git am`, unedited, as its own commit.
+- **CI note:** on 5aba922, verify failed once on a 5 s timeout of `journal-read.test.ts` "never raises its floor nor lowers its sensitivity_max (property)" (run 48769646222); identical code passed on 5118a0a. Director's rule: re-run a time-limit failure once; a second failure goes to the director with both run ids; never raise the limit.
+- **Review round 4 (head aa56b26, whole spec plus every D-number against its decision):** one finding, a code mismatch with §5.4 check 12. The director ruled D-462: the code is fixed, §5.4 stands as written. D-462 merged as PR #94 (below); main is merged into this branch.
+- **Next step:** read CI on this PR's head; a fresh-context reviewer confirms only that §5.4 check 12 now matches the code (D-462 item 6); then the §7 merge gate, CI on main, and one Report for the director (D-460, D-462 and the adoption). After the merge, close #92 and #95 with "Superseded by #93".
 
-## Done before: D-460, a content scan's wait is bounded, end to end (merged, PR #91, main d817f39; its merge record goes in the PR #93 thread's report)
+## Merged: D-462 (the own loop counts only its own records, director ruling), PR #94
+- **PR:** [khashayarjavi/juno#94](https://github.com/khashayarjavi/juno/pull/94), merged as `77fc5c59ad5177d422b5ea876edd644973b8ec9d`, pinned to head `172428f2f298171a0eb9a759a0bd0b2f20baf8d6` (2026-12-11), from main d817f39.
+- **Reviewer:** round 1 DO NOT MERGE (three readers still named a record's mode themselves, disagreeing with the rule for every runner task; fixed, D-463); round 2 MERGE on 172428f. No objection open.
+- **CI on the head 172428f:** workflow run 48801814864, all three jobs green (verify 150041713558, verify-rootless 150041712929, verify-rootless-operator 150041713449).
+- **CI on main for 77fc5c5:** workflow run 48803894301, all three jobs green (verify 150048909163, verify-rootless 150048908436, verify-rootless-operator 150048909113).
+- **make verify:** GREEN locally at 695b998 (content of the merged head): unit 118 files / 2060 tests, containers 25 files / 185 tests.
+- **Rulings:** D-462 (director ruling, recorded word for word), D-463 (one rule, `recordMode`, names a record's mode for every reader).
+- **Round 2 note, recorded (no code change):** D-462 item 3 (the estate ledger counts every admitted record) is held by the structural test (`estate.ts` keeps reading `admittedRecords()`); the acceptance test's look-alike sessions spend nothing, so it does not show a hook session's spend counted.
+- Carried from draft PR #95 (its one commit, 89f26b4), which this PR supersedes.
 
-Branch `claude/project-thread-wm81u0`, from main 54ede1f, with draft PR #90's commit (Increment 10's merge record) folded in; #90 is closed "Superseded by" this PR after it merges. Up to 10 review rounds (D-414).
-- **Built (D-460):** the 5 s deadline starts at the request, so it covers the wait for a worker; scans take workers first-in, first-out. Three tests, each shown to fail with its fix removed.
-- `make verify: GREEN` locally (content at c3698bb plus the lint fix): unit 116 files / 2053 tests, containers 25 files / 181 tests.
-- **PR:** [khashayarjavi/juno#91](https://github.com/khashayarjavi/juno/pull/91) (draft; supersedes #90).
-- **Next step:** read CI on the PR's head, then review round 1.
-- **After the merge:** the spec v0.7.0 adoption runs in its own thread (D-460 items 6 and 7).
+## Merged: D-460 (a content scan's wait is bounded, end to end), PR #91
+- **PR:** [khashayarjavi/juno#91](https://github.com/khashayarjavi/juno/pull/91), merged as `d817f390c79676f0290ddc50c16abb6884cef530`, pinned to head `1868f86bbf0f0d66c134c1eb605333cb270e4518` (2026-12-11). Supersedes #90, closed with "Superseded by #91".
+- **Reviewer verdict:** MERGE on 1868f86 (review round 1). No objection open.
+- **CI on the head 1868f86:** workflow run 48762052274, all three jobs green (verify 149904337684, verify-rootless 149904337162, verify-rootless-operator 149904337422). make verify GREEN: unit 116 files / 2053 tests, containers 25 files / 181 tests.
+- **CI on main for d817f39:** workflow run 48764088195 (verify 149911239119, verify-rootless 149911239178, verify-rootless-operator 149911239300): all three jobs green.
+- **Ruling:** D-460 (quoted word for word, with its autopilot rulings). Round 1's notes are recorded in D-460 on this branch, so they did not void the verdict.
 
 ## Merged: Increment 10 (one service, every mode on one journal), PR #89
 - Merge commit 54ede1f819399dfa2f83d5a55b108aebdff750db, pinned to head d9833de1d41af4b85e44b823354c10d5b64a5281.

@@ -6479,6 +6479,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - `secrets.test.ts` "classes ordinary outputs exactly as before when they wait in the queue": 24 ordinary and planted outputs asked at once, at three classes, so most wait in the queue; each answer is exactly `classifyContent`'s, reached by a finished scan. It passes on D-456's code too (ordinary outputs did class correctly there); it fails when the queue stops serving waiting scans (shown by removing the hand-out after a worker goes idle). D-456's differential over the corpus is unchanged.
   - The forced-slow pattern and the manual clock are the test harness's own (`scan-helpers.ts`, extended with `lengths`, `fireNewest`, `fireOldest`, `fireAll`). No time limit was raised; no shipped code path exists only for tests.
 - Reason: §1.4, §16; D-413, D-456, D-458.
+- **Review round 1 (head 1868f86): MERGE.** PR #91 merged as d817f39. Round 1's two notes are recorded here, on the next branch, so they did not void the verdict:
+  - **N1 (D-413), carried:** which scan gets a worker is decided by one function, `pump`, and the first-in, first-out test proves its behaviour, but no structural test yet proves `pump` is the only place a worker is handed out. Carried as a residual for the next change to the scanner.
+  - **N2, recorded:** a worker that cannot start fails the oldest waiting scan, which may not be the scan whose request started that worker. Any scan so failed is classed secret, so it fails closed; no change.
+  - The reviewer also noted, unchanged from D-456 and not made worse: an idle worker that exits on its own stays in the idle list, and the next scan given it reaches its deadline and is classed secret (fail-closed).
+
+
+## D-461 — spec v0.7.0 adopted (director)
+- Date: 2026-12-11
+- Status: director ruling, relayed by the operator (2026-12-11, 09:18 UTC). Recorded as given: "spec v0.7.0 adopted (director): consolidates Slice 2's rulings; no behaviour beyond Slice 2 except D-460".
+- The patch `JUNO-spec-v0.7.0.patch` (SHA-256 cbba9b48e82c87afa417cecf1046ca74403e91c7ac803f490e18b4546d7e3efd, checked before use) was applied with `git am`, unedited, on main d817f39, after D-460 (PR #91) merged. It changes only `spec/core-semantic-model.md`.
+- Draft PR #92's commits (D-460's merge record and "Slice 2 complete") are carried into the same PR; #92 is closed "Superseded by" it after it merges.
+- v0.8 is the director's next pass: standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, and clean compose. None of it is built or started.
+- Corrected by the director after the adoption review's nine findings (corrections patch, SHA-256 1261d907ae6bb60e3f61b3cb68d838f88cdafbdc19b524bc17309b4c2d2da08b).
+- Corrected again after review round 2's six findings (corrections-2 patch, SHA-256 97d4865ac9508ff24c0f4e2515f8cdcae9db017a76f632ea8e627ee1209950f2).
+- Corrected a third time after review round 3 (corrections-3 patch, SHA-256 2294637382ce353aca114ff9b2ee6554f1fd248d851ac4b27c904eb514ca87a7).
+- Reason: rule 6 of CLAUDE.md §2 (spec/ changes only by the director's text, verbatim); D-460 items 6 and 7.
 
 ## D-462 — The own loop counts only its own records (director ruling; spec §5.4 check 12 stands as written in PR #93)
 - Date: 2026-12-11
