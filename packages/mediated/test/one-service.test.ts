@@ -94,11 +94,8 @@ const parksOf = (on: SessionLayer, record: string): Record<string, unknown>[] =>
   });
 
 /** What the queue holds of an item, beside its id and record: the two modes' items must agree on all of it. */
-const shape = (item: QueueItem | undefined): Omit<QueueItem, "id" | "record" | "park_seq"> | undefined => {
-  if (item === undefined) return undefined;
-  const { id: _id, record: _record, park_seq: _seq, ...rest } = item;
-  return rest;
-};
+const shape = (item: QueueItem | undefined): Partial<QueueItem> | undefined =>
+  item === undefined ? undefined : Object.fromEntries(Object.entries(item).filter(([key]) => !["id", "record", "park_seq"].includes(key)));
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-one-service-"));
