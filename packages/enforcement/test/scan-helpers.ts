@@ -2,13 +2,11 @@ import type { SecretPattern } from "../src/classify-content.js";
 import type { ScanTimer } from "../src/content-scan.js";
 import { Happening } from "../../../test/support/events.js";
 
-/** A deadline clock the test fires by hand (D-456 item 7): it remembers when each deadline was set. */
+/** A deadline clock the test fires by hand (D-456 item 7): it remembers each deadline set, in order, and never reads a clock (D-465). */
 export function manualTimer(): {
   readonly timer: ScanTimer;
   readonly pending: () => number;
   readonly set: () => number;
-  readonly fireOlderThan: (ms: number) => number;
-  readonly oldest: () => number;
   readonly lengths: () => readonly number[];
   readonly fireNewest: () => boolean;
   readonly fireOldest: () => boolean;
@@ -18,13 +16,13 @@ export function manualTimer(): {
   /** D-465: resolves when the next deadline is set. */
   readonly nextSet: () => Promise<void>;
 } {
-  const waiting = new Set<{ readonly fire: () => void; readonly at: number }>();
+  const waiting = new Set<{ readonly fire: () => void }>();
   const lengths: number[] = [];
   let set = 0;
   const sets = new Happening();
   const fire = (entry: { readonly fire: () => void } | undefined): boolean => {
     if (entry === undefined) return false;
-    waiting.delete(entry as { readonly fire: () => void; readonly at: number });
+    waiting.delete(entry as { readonly fire: () => void });
     entry.fire();
     return true;
   };
@@ -39,7 +37,7 @@ export function manualTimer(): {
     },
     timer: (fire, ms) => {
       lengths.push(ms);
-      const entry = { fire, at: Date.now() };
+      const entry = { fire };
       set += 1;
       waiting.add(entry);
       sets.mark();
@@ -51,15 +49,6 @@ export function manualTimer(): {
     nextSet: () => sets.next(),
     pending: () => waiting.size,
     set: () => set,
-    oldest: () => Math.max(0, ...[...waiting].map((entry) => Date.now() - entry.at)),
-    fireOlderThan: (ms) => {
-      const due = [...waiting].filter((entry) => Date.now() - entry.at >= ms);
-      for (const entry of due) {
-        waiting.delete(entry);
-        entry.fire();
-      }
-      return due.length;
-    },
   };
 }
 

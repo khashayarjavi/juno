@@ -286,12 +286,11 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
   // proves D-231: a sealed container that outlives its limit is killed, and the run is answered as one with no answer
   // (so a restore is journalled failed and a checkpoint refused); nothing is left running
   it("kills a sealed container that runs past its limit", async () => {
-    const started = Date.now();
+    // The program never ends by itself, so an answer at all is the limit firing, on any machine (D-465).
     const stuck = dockerSealedLauncher({ rootless, timeoutMs: 3000, program: "await new Promise(() => setInterval(() => undefined, 1000));" });
     const identity = statSync(work, { bigint: true });
     const result = await stuck({ op: "restore", workspace: work, root: "/work/project", dev: String(identity.dev), ino: String(identity.ino), input: "{}" });
     expect(result).toMatchObject({ exitCode: null, stdout: "", stderr: expect.stringContaining("was killed") });
-    expect(Date.now() - started).toBeLessThan(60_000);
     const running = await runProgram("docker", ["ps", "-q", "--filter", "name=juno-sealed-"], null, 30_000);
     expect(running.stdout.trim()).toBe("");
     expect(await new SealedWorkspace(work, stuck).restore("/work/project", await checkpoint(), (hash) => store.get(hash))).toMatchObject({ ok: false, changed: true });

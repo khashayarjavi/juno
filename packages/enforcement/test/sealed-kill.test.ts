@@ -77,9 +77,9 @@ describe("D-383, D-386: a sealed container is reported killed only when the runt
   // refuses to run until the runtime confirms it gone; then it runs again
   it("reports an unconfirmed kill as such, and refuses to go on, in any process, until the runtime confirms it", async () => {
     writeFileSync(join(dir, "sticky"), "");
-    const started = Date.now();
+    // The runtime never confirms (the container stays listed for good): an answer at all is the bounded wait ending, on
+    // any machine (D-465), and the container is still listed when it comes.
     const result = await launcher(600)(request);
-    expect(Date.now() - started).toBeLessThan(5_000);
     expect(result).toMatchObject({ exitCode: null, stdout: "" });
     expect(result.stderr).toContain("the kill is unconfirmed");
     expect(result.stderr).not.toContain("was killed");
@@ -98,9 +98,10 @@ describe("D-383, D-386: a sealed container is reported killed only when the runt
   // until the container ends by itself), reports the kill refused and unconfirmed (never "killed"), and runs nothing more
   it("waits a bounded time when the runtime refuses the kill, and never reports it killed", async () => {
     writeFileSync(join(dir, "killrefused"), "");
-    const started = Date.now();
+    // The container never ends by itself (the stand-in runs until killed, and the kill is refused): an answer at all is
+    // the bounded wait ending, not the container's end, on any machine (D-465).
     const result = await launcher(600)(request);
-    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(containers()).toHaveLength(1);
     expect(result).toMatchObject({ exitCode: null, stdout: "" });
     expect(result.stderr).toContain("the container runtime refused the kill");
     expect(result.stderr).toContain("the kill is unconfirmed");

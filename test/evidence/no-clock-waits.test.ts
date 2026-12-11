@@ -55,7 +55,8 @@ type Finding = { readonly file: string; readonly line: number; readonly rule: st
 const WAIT_FOR = /^(vi|vitest)\.(waitFor|waitUntil)$/;
 const TIMER_NAME = /^(setTimeout|setInterval)$/;
 const TIMERS_MODULE = /^["'`](node:)?timers(\/promises)?["'`]$/;
-const CLOCK = /^(Date\.now|performance\.now|process\.hrtime(\.bigint)?)$/;
+const CLOCK_SOURCE = String.raw`Date\.now|performance\.now|process\.hrtime(\.bigint)?|new Date\(\)\.(getTime|valueOf)`;
+const CLOCK = new RegExp(`^(${CLOCK_SOURCE})$`);
 const LOOP_TURN = /^(setImmediate|turnOfLoop)$/;
 
 /** A function vitest registers as a test or a hook (`it(...)`, `describe(...)`, `beforeEach(...)`): its own code, not the loop's. */
@@ -85,6 +86,30 @@ function decisions(loop: ts.IterationStatement, source: ts.SourceFile): ts.Expre
   return out;
 }
 
+/** The names of the file's functions (declared, or a const bound to an arrow or function) that read the clock, directly
+ * or through another such function, to a fixed point. */
+function clockReaders(source: ts.SourceFile): string[] {
+  const bodies = new Map<string, ts.Node>();
+  const collect = (node: ts.Node): void => {
+    if (ts.isFunctionDeclaration(node) && node.name !== undefined && node.body !== undefined) bodies.set(node.name.text, node.body);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer !== undefined && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) bodies.set(node.name.text, node.initializer.body);
+    ts.forEachChild(node, collect);
+  };
+  collect(source);
+  const readers = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    const pattern = new RegExp(`^(${[CLOCK_SOURCE, ...readers].join("|")})$`);
+    for (const [name, body] of bodies) {
+      if (!readers.has(name) && calls(body, pattern, source)) {
+        readers.add(name);
+        grew = true;
+      }
+    }
+  }
+  return [...readers];
+}
+
 /** The name a property access or an element access with a literal key names (`x.setTimeout`, `x["setTimeout"]`). */
 function accessedName(node: ts.Node): string | undefined {
   if (ts.isPropertyAccessExpression(node)) return node.name.text;
@@ -100,8 +125,18 @@ export function findClockWaits(file: string, text: string): Finding[] {
     const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
     found.push({ file, line, rule, text: node.getText(source) });
   };
+  // The file's own functions that read the clock, however deep (`const expired = () => Date.now() > d`): a call to one
+  // is a clock read too.
+  const readers = clockReaders(source);
+  const clock = readers.length === 0 ? CLOCK : new RegExp(`^(${CLOCK_SOURCE}|${readers.join("|")})$`);
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && WAIT_FOR.test(node.expression.getText(source))) add(node, "vi.waitFor");
+    // The clock passed along without being called (`const now = Date.now`): every later read hides behind the alias.
+    if ((ts.isPropertyAccessExpression(node) && /^(Date\.now|performance\.now)$/.test(node.getText(source))) && !(ts.isCallExpression(node.parent) && node.parent.expression === node)) add(node, "clock alias");
+    // Elapsed time: the clock now, less a time read earlier (`Date.now() - started`): a test that compares it with a
+    // limit passes or fails on how fast the machine is. A moment in the past made from it (`new Date(Date.now() - age)`,
+    // a grant's issue time) is a date, not a measurement.
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.MinusToken && calls(node.left, clock, source) && (ts.isIdentifier(node.right) || ts.isPropertyAccessExpression(node.right)) && !(ts.isNewExpression(node.parent) && node.parent.expression.getText(source) === "Date")) add(node, "elapsed time");
     // A timer, however it is reached: bare (called or passed along), or as a member of anything (`globalThis.setTimeout`,
     // `timers.setInterval`, `globalThis["setTimeout"]`), called or not. Import specifiers are caught by the module rule.
     const calledAs = (callee: ts.Node): ts.Node => (ts.isCallExpression(callee.parent) && callee.parent.expression === callee ? callee.parent : callee);
@@ -115,7 +150,7 @@ export function findClockWaits(file: string, text: string): Finding[] {
     // or waits a turn of the event loop between tries (a poll). A test or hook the loop registers is its own code, read
     // where it stands.
     if (ts.isIterationStatement(node, false)) {
-      if (decisions(node, source).some((expression) => calls(expression, CLOCK, source))) add(node, "clock loop");
+      if (decisions(node, source).some((expression) => calls(expression, clock, source))) add(node, "clock loop");
       if (calls(node.statement, LOOP_TURN, source) || decisions(node, source).some((expression) => calls(expression, LOOP_TURN, source))) add(node, "turn loop");
     }
     ts.forEachChild(node, visit);
@@ -134,6 +169,9 @@ const EXCEPTIONS: readonly { readonly file: string; readonly rule: string; reado
     { file, rule: "timers module", text: 'from "node:timers"', why: "imports the keep-alive interval above" },
   ]),
   { file: "test/acceptance/slice-2.test.ts", rule: "turn loop", text: "hookParks.push(parkHook(", why: "interleaves ten parks with the other modes' work, a turn apart; it counts parks, it polls nothing" },
+  { file: "packages/enforcement/test/host-restore.test.ts", rule: "elapsed time", text: "process.hrtime.bigint() - ", why: "D-235's cost bound (operator ruling): the undo check's median on 200,000 entries under 5 ms, printed as the ruling's measurement; recorded as a residual in D-466 (0.012 ms at half a CPU in CI)" },
+  { file: "packages/enforcement/test/queue.test.ts", rule: "elapsed time", text: "performance.now() - started", why: "measured and returned beside the step's counted work, never compared with a limit: D-322 is proven by the counts" },
+  { file: "packages/mediated/test/queue-beside-hook.test.ts", rule: "elapsed time", text: "performance.now() - started", why: "D-323's latency, compared as that ruling says only with the same calls on the same machine with no step running, never with a fixed time" },
   { file: "test/containers/remedies-systemd.test.ts", rule: "turn loop", text: "while (!(await check())) await turnOfLoop();", why: "systemd's user manager gives this test no event for a unit's state: read again as each read returns, with no limit of its own (D-465)" },
 ];
 
@@ -170,7 +208,17 @@ describe("D-465: no test waits on a clock", () => {
       "while (true) { if (performance.now() > deadline) break; await next(); }",
       'const { setTimeout: later } = await import("timers/promises");',
       "const wait = { sleep: setTimeout };",
+      // Round 3 of PR #97's review: clock deadlines and elapsed times the second version missed.
+      "while (new Date().getTime() < d) await next();",
+      "const now = Date.now; while (now() < d) await next();",
+      "const expired = () => Date.now() > d; while (!expired()) await next();",
+      "function late(): boolean { return performance.now() > d; } for (;;) { if (late()) break; await next(); }",
+      "const started = Date.now(); await work(); expect(Date.now() - started).toBeLessThan(5_000);",
+      "const t0 = process.hrtime.bigint(); await work(); expect(Number(process.hrtime.bigint() - t0)).toBeLessThan(1e9);",
+      "const at = { t: Date.now() }; expect(Date.now() - at.t).toBeLessThan(10);",
     ];
+    // A date made from the clock is not a measurement of time passing.
+    expect(findClockWaits("planted.ts", "const issued = new Date(Date.now() - ageMs).toISOString();")).toEqual([]);
     for (const line of planted) expect(findClockWaits("planted.ts", `async function f() { ${line} }`), line).not.toEqual([]);
     const inStrings = ["const program = `setInterval(() => { if (Date.now() > 1) process.exit(0); }, 5);`;", 'const code = "await new Promise((r) => setTimeout(r, 5));";'];
     for (const line of inStrings) expect(findClockWaits("planted.ts", line), line).toEqual([]);

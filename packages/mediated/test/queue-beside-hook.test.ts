@@ -136,12 +136,18 @@ describe("D-323: the queue beside the hook service", () => {
     fill(2, 3);
     const queue = new DecisionQueue(layer, { notifier: { send: () => Promise.reject(new Error("the notifier is broken")) }, sideEffect: () => null, utcOffsetMinutes: 0 });
     const watch = new JournalWatch(layer);
+    const baseline: number[] = [];
+    for (let i = 0; i < 5; i += 1) baseline.push(await call());
     const runner = queue.run({ everyMs: 20, stallMs: 1_000, now: () => Date.now() });
     // D-465: a failed step, journalled, is the event waited on (never a span of time).
     await watch.note(queueRecordId(layer), "queue_step_failed");
     watch.close();
-    for (let i = 0; i < 5; i += 1) expect(await call()).toBeLessThan(5_000);
+    // Answered in their normal time, measured as D-323 says against the same calls before the queue ran (on the same
+    // machine, so it holds on a slow one too; D-465), not against a fixed 5 s.
+    const during: number[] = [];
+    for (let i = 0; i < 5; i += 1) during.push(await call());
     await runner.stop();
+    expect(Math.max(...during)).toBeLessThanOrEqual(Math.max(...baseline) + 250);
     expect(queueNotes()).toContainEqual({ type: "queue_step_failed", why: "the notifier is broken" });
   });
 });

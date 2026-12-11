@@ -235,12 +235,10 @@ else {
   // and the real wrapper; what it pushed is in the repository
   it("fetches, pushes and lists anchors through the real wrapper and an SSH transport", async () => {
     const ssh = standInSsh("ssh-carry", "carry");
-    const started = Date.now();
     const sink = new GitAnchorSink({ clone: join(base, "clone"), pin: sshPin, ssh: { wrapper, program: ssh }, timeoutMs: 60_000 });
     expect(await sink.listMany([taskDigest("task-ssh")])).toEqual(new Map([[taskDigest("task-ssh"), []]]));
     await sink.append(anchorOf("task-ssh", { seq: 0, hash: `sha256:${"1".repeat(64)}` }, new Date(), key.privateKey));
     expect(((await new GitAnchorSink({ clone: join(base, "clone"), pin: sshPin, ssh: { wrapper, program: ssh } }).list(taskDigest("task-ssh"))) as { seq: number }[]).map((anchor) => anchor.seq)).toEqual([0]);
-    expect(Date.now() - started).toBeLessThan(30_000);
     const reader = join(base, "reader");
     await executeOutbound({ file: "/usr/bin/git", args: ["clone", "--quiet", remote, reader] });
     expect((readAnchorDirectory(reader, taskDigest("task-ssh")) as { seq: number }[]).map((anchor) => anchor.seq)).toEqual([0]);
@@ -253,11 +251,10 @@ else {
   // proves D-209 (fail-closed): a server that never answers refuses the start within the time limit, and leaves
   // nothing of its own behind; it does not hold the start for ever
   it("refuses, within its time limit, a server that never answers", async () => {
+    // The stand-in server never answers, so a refusal at all is the time limit firing, on any machine (D-465).
     const ssh = standInSsh("ssh-hang", "hang");
-    const started = Date.now();
     const sink = new GitAnchorSink({ clone: join(base, "clone-hang"), pin: sshPin, ssh: { wrapper, program: ssh }, timeoutMs: 3_000 });
     await expect(sink.listMany([])).rejects.toThrow(/did not finish within 3 s/);
-    expect(Date.now() - started).toBeLessThan(15_000);
   }, 30_000);
 
   // proves D-209: the wrapper itself carries what ssh writes back to git, and what git writes on to ssh
