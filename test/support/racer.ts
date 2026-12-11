@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -37,7 +37,7 @@ export function startRacer(dir: string, folder: string, secret: string): { reado
     '  let now = "";',
     "  try { now = readFileSync(turn, \"utf8\"); } catch {}",
     '  if (now === "free") { swap(); swap(); continue; }',
-    "  if (now === last) continue;",
+    '  if (now === "" || now === last) continue;',
     "  last = now;",
     "  swap();",
     "}",
@@ -47,11 +47,17 @@ export function startRacer(dir: string, folder: string, secret: string): { reado
     execFile(process.execPath, [program, folder, secret, stopFile, exitedFile, turnFile], () => resolve());
   });
   return {
+    // Each turn is written whole and then renamed into place, so the racer never reads a turn half written (an empty read
+    // would count as a turn of its own and swap twice).
     listed: () => {
       listings += 1;
-      writeFileSync(turnFile, String(listings));
+      writeFileSync(`${turnFile}.next`, String(listings));
+      renameSync(`${turnFile}.next`, turnFile);
     },
-    free: () => writeFileSync(turnFile, "free"),
+    free: () => {
+      writeFileSync(`${turnFile}.next`, "free");
+      renameSync(`${turnFile}.next`, turnFile);
+    },
     exited: () => existsSync(exitedFile),
     stop: async () => {
       writeFileSync(stopFile, "");

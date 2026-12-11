@@ -132,6 +132,8 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
     let free = 0;
     // Each way the race can fall, seen this many times: the copy held the user's own bytes, and the copy refused the link.
     const SEEN = 3;
+    // Free-running checkpoints: as many as D-227's 6 s race took on an ordinary machine (about 20 at about 0.3 s each).
+    const FREE = 20;
     const reasons: string[] = [];
     const checkpointOnce = async (): Promise<void> => {
       const outcome = await sealed().checkpoint("/work/project");
@@ -149,7 +151,7 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
         racer.listed();
       }
       racer.free();
-      for (; free < 2 * SEEN && !racer.exited(); free += 1) await checkpointOnce();
+      for (; free < FREE && !racer.exited(); free += 1) await checkpointOnce();
     } finally {
       // The racer ends however the loops do, so nothing is left writing (D-465 item 3).
       await racer.stop();
@@ -159,7 +161,7 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
     // The race was exercised both ways, then free-running, and the racer ran until it was told to stop.
     expect(taken).toBeGreaterThanOrEqual(SEEN);
     expect(refused).toBeGreaterThanOrEqual(SEEN);
-    expect(free).toBe(2 * SEEN);
+    expect(free).toBe(FREE);
   }, 60_000);
 
   // proves D-228 item 2 against round 1's trap (D-223): a set-user-ID copy of a program in the workspace refuses the

@@ -392,6 +392,8 @@ describe("restoring a host-folder checkpoint (§2.2.2, D-221, D-228)", () => {
     // Each way the race can fall, seen this many times: x listed as the Claude Code user's own file, and x a link (refused
     // or not listed as a file).
     const SEEN = 100;
+    // Free-running listings: as many as D-227's 3 s race ran on CI's machines (10,198 to 12,270 measured in review round 2).
+    const FREE = 12_000;
     const listOnce = (): void => {
       const opened = openRoot(work, "/work/project");
       if (!opened.ok) return;
@@ -412,7 +414,7 @@ describe("restoring a host-folder checkpoint (§2.2.2, D-221, D-228)", () => {
         racer.listed();
       }
       racer.free();
-      for (; freeListings < 2 * SEEN && !racer.exited(); freeListings += 1) listOnce();
+      for (; freeListings < FREE && !racer.exited(); freeListings += 1) listOnce();
     } finally {
       // The racer ends however the loops do, so nothing is left writing (D-465 item 3).
       await racer.stop();
@@ -421,7 +423,7 @@ describe("restoring a host-folder checkpoint (§2.2.2, D-221, D-228)", () => {
     // The race was exercised both ways, then free-running, and the racer ran until it was told to stop.
     expect(sawFile).toBeGreaterThanOrEqual(SEEN);
     expect(sawOther).toBeGreaterThanOrEqual(SEEN);
-    expect(freeListings).toBe(2 * SEEN);
+    expect(freeListings).toBe(FREE);
   }, 20_000);
 });
 
