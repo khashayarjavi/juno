@@ -1,13 +1,14 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BoundaryError, Closure, type TrajectoryEntry, closureSchemaFor } from "../../contracts/src/index.js";
 import { CapabilityRegistry, WORKLOAD_EXECFILE, type Adapter, loadRegistryEntry } from "../../registry/src/index.js";
 import { RunnerLockError } from "../src/lock.js";
 import type { ProviderRequest } from "../src/provider.js";
 import { explainTask } from "../src/explain.js";
 import { HIDDEN_VALUE, MAX_UNREAD_CHARS, REGISTRY_RECORD, RUNNER_ACTOR, Runner, VERIFIER_ACTOR, unreadText } from "../src/runner.js";
+import { heldStep } from "../../../test/support/events.js";
 import { CAT, DAY_MS, type Harness, OPERATOR_CRITERION, PRINCIPAL, PROFILE, SHELL_RUN_FILE, harness, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
 
 let h: Harness;
@@ -310,17 +311,16 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
   // proves D-305 (operator ruling; it replaces Slice 1's "one task at a time"): tasks of JUNO's own loop run at once: a
   // second task runs, and ends, while the first waits on its model; then the first ends too
   it("runs a second task while one is running", async () => {
-    let release: (value: unknown) => void = () => undefined;
-    let waiting = false;
-    const { runner } = h.runner([() => new Promise((resolve) => ((release = resolve), (waiting = true))), turn([])]);
+    const held = heldStep();
+    const { runner } = h.runner([held.step, turn([])]);
     await admitted(runner);
     await admitted(runner, { id: "task-2" });
     const first = runner.run("task-1");
     // The first task's turn waits on the model (its start anchors first, D-198); the second runs meanwhile.
-    await vi.waitFor(() => expect(waiting).toBe(true));
+    await held.asked;
     expect((await runner.run("task-2")).state).toBe("complete_unverified");
     expect(runner.task("task-1")?.state).toBe("running");
-    release(turn([]));
+    held.answer(turn([]));
     expect((await first).state).toBe("complete_unverified");
   });
 

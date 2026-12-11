@@ -8,6 +8,7 @@ import { openTestLayer } from "../../enforcement/test/layer.js";
 import { ConsoleService } from "../src/console-service.js";
 import { PhoneService } from "../src/phone-service.js";
 import { type RelayLink, linkRelay } from "../src/relay-link.js";
+import { Happening } from "../../../test/support/events.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
 import { FakeTelegram } from "./fake-telegram.js";
 
@@ -37,8 +38,10 @@ let relay: TelegramRelay;
 let link: RelayLink;
 let delivered: RelayMessage[];
 
+/** Every message the service has written so far has reached the relay over the link (D-465: counted, not timed). */
+let arrived: Happening;
 const settle = async (): Promise<void> => {
-  for (let index = 0; index < 10; index += 1) await new Promise((resolve) => setTimeout(resolve, 2));
+  await arrived.reached(service.written);
   await relay.flush();
 };
 
@@ -57,8 +60,10 @@ beforeEach(async () => {
   // The relay's own clock is the test's; its one-a-second gap passes on it too.
   relay = new TelegramRelay({ api, token: fake.token, chatId: CHAT, now: () => now, sleep: () => Promise.resolve(), pollSeconds: 0, requestMs: 5_000 });
   delivered = [];
+  arrived = new Happening();
   link = await linkRelay(socket, (message) => {
     delivered.push(message);
+    arrived.mark();
     relay.deliver(message);
   });
 });

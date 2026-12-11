@@ -1,9 +1,10 @@
 import { symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DecisionQueue, MemoryLockTable, type Presentation, Surfaces } from "../../enforcement/src/index.js";
 import { loadRegistryEntry } from "../../registry/src/index.js";
 import type { Runner } from "../src/runner.js";
+import { Happening, heldStep, turnOfLoop } from "../../../test/support/events.js";
 import { type Harness, SHELL_RUN_FILE, grant, harness, request, standInAdapter, turn, writeWork } from "./helpers.js";
 
 /**
@@ -29,8 +30,15 @@ afterEach(() => {
   h.cleanup();
 });
 
-/** A quick real wait between tries, so a blocked task retries while the test watches. */
-const wait = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1));
+/**
+ * D-465: a blocked task's wait between tries is one turn of the event loop, never a clock; each try is counted, so a
+ * test that needs tries to pass waits for them by count.
+ */
+const tries = new Happening();
+const wait = (): Promise<void> => {
+  tries.mark();
+  return turnOfLoop();
+};
 
 const CONSTANTS = {
   cat: { value: "/usr/bin/cat" },
@@ -61,20 +69,8 @@ const notes = (id: string, type: string): Record<string, unknown>[] => h.entries
 const results = (id: string): number => h.entries(id).filter((entry) => entry.kind === "capability_result").length;
 const parks = (id: string): Record<string, unknown>[] => h.entries(id).filter((entry) => entry.kind === "park").map(h.payload);
 
-/** A provider turn held until the test answers it. */
-function holder(): { readonly step: () => Promise<unknown>; readonly answer: (value: unknown) => void; readonly asked: () => boolean } {
-  let resolve: ((value: unknown) => void) | null = null;
-  let asked = false;
-  return {
-    step: () =>
-      new Promise((done) => {
-        asked = true;
-        resolve = done;
-      }),
-    answer: (value) => resolve?.(value),
-    asked: () => asked,
-  };
-}
+/** A provider turn held until the test answers it; `asked` resolves when the runner asks for it (D-465). */
+const holder = heldStep;
 
 describe("§3.3: locks key on canonical resources, by containment, for writes only", () => {
   // proves §3.3 ("Locks key on resolved concrete resources, never on declared scope selectors"; "Contention is
@@ -87,10 +83,11 @@ describe("§3.3: locks key on canonical resources, by containment, for writes on
     await admit(runner, "task-a", ["grant-src"]);
     await admit(runner, "task-b", ["grant-repo"]);
     const runA = runner.run("task-a");
-    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    await first.asked;
     expect(notes("task-a", "locked")).toEqual([{ type: "locked", call_seq: expect.any(Number), resources: [{ kind: "path", path: "/work/project/src" }, { kind: "path", path: "/work/project/src/a.txt" }] }]);
     const runB = runner.run("task-b");
-    await vi.waitFor(() => expect(runner.task("task-b")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-b", "blocked");
+    expect(runner.task("task-b")?.runtime_substate).toBe("blocked");
     // Blocked: still running, its write not made, waiting on task-a, and no park.
     expect(runner.task("task-b")?.state).toBe("running");
     expect(results("task-b")).toBe(0);
@@ -115,7 +112,7 @@ describe("§3.3: locks key on canonical resources, by containment, for writes on
     await admit(runner, "task-a", ["grant-src"]);
     await admit(runner, "task-c", ["grant-src"]);
     const runA = runner.run("task-a");
-    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    await first.asked;
     expect((await runner.run("task-c")).state).toBe("complete_unverified");
     expect(results("task-c")).toBe(1);
     for (const type of ["locked", "blocked", "locks_released"]) expect(notes("task-c", type), type).toEqual([]);
@@ -132,9 +129,10 @@ describe("§3.3: locks key on canonical resources, by containment, for writes on
     await admit(runner, "task-a", ["grant-src"]);
     await admit(runner, "task-l", ["grant-repo"]);
     const runA = runner.run("task-a");
-    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    await first.asked;
     const runL = runner.run("task-l");
-    await vi.waitFor(() => expect(runner.task("task-l")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-l", "blocked");
+    expect(runner.task("task-l")?.runtime_substate).toBe("blocked");
     expect(notes("task-l", "blocked")[0]?.["resources"]).toContainEqual({ kind: "path", path: "/work/project/src/a.txt" });
     first.answer(turn([]));
     await Promise.all([runA, runL]);
@@ -153,9 +151,10 @@ describe("§3.3: blocked is a sub-state of running: no queue item, no message", 
     await admit(runner, "task-a", ["grant-src"]);
     await admit(runner, "task-b", ["grant-src"]);
     const runA = runner.run("task-a");
-    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    await first.asked;
     const runB = runner.run("task-b");
-    await vi.waitFor(() => expect(runner.task("task-b")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-b", "blocked");
+    expect(runner.task("task-b")?.runtime_substate).toBe("blocked");
     await queue.step(() => h.now.value.getTime());
     queue.tick(h.now.value.getTime());
     expect(queue.items()).toEqual([]);
@@ -182,9 +181,10 @@ describe("§7.2, D-445: a steer reaches a blocked task", () => {
     await admit(runner, "task-a", ["grant-src"]);
     await admit(runner, "task-b", ["grant-src"]);
     const runA = runner.run("task-a");
-    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    await first.asked;
     const runB = runner.run("task-b");
-    await vi.waitFor(() => expect(runner.task("task-b")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-b", "blocked");
+    expect(runner.task("task-b")?.runtime_substate).toBe("blocked");
     await runner.steer(surfaces, consoleId, { target_task: "task-b", payload: { intent: "abort", reason: "not needed" } });
     expect(await runB).toMatchObject({ state: "aborted" });
     expect(results("task-b")).toBe(0);
@@ -210,9 +210,10 @@ describe("§7.2, §6.3 step 4, D-445: a steer reaches a task blocked on its resu
     await admit(runner, "task-b", ["grant-src"]);
     expect(await runner.run("task-a")).toMatchObject({ state: "parked", reason: "routing_unavailable" });
     const runB = runner.run("task-b");
-    await vi.waitFor(() => expect(second.asked()).toBe(true));
+    await second.asked;
     const resumed = runner.resume("task-a");
-    await vi.waitFor(() => expect(runner.task("task-a")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-a", "blocked");
+    expect(runner.task("task-a")?.runtime_substate).toBe("blocked");
     const lockedBefore = notes("task-a", "locked").length;
     await runner.steer(surfaces, consoleId, { target_task: "task-a", payload: { intent: "abort", reason: "not needed" } });
     expect(await resumed).toMatchObject({ state: "aborted" });
@@ -234,9 +235,10 @@ describe("§3.3, §6.2, D-292: only a deadlock or starvation parks", () => {
     await admit(runner, "task-a", ["grant-repo"]);
     await admit(runner, "task-b", ["grant-repo"]);
     const runA = runner.run("task-a");
-    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    await first.asked;
     const runB = runner.run("task-b");
-    await vi.waitFor(() => expect(runner.task("task-b")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-b", "blocked");
+    expect(runner.task("task-b")?.runtime_substate).toBe("blocked");
     first.answer(turn([call("shell.write", "two", "y")]));
     expect(await runA).toMatchObject({ state: "parked", reason: "resource_deadlock" });
     expect(parks("task-a")).toEqual([expect.objectContaining({ reason: "resource_deadlock", overridable: true, waits_on: [locks.holder("task-b")], tool_call: expect.any(String), not_acted_on: [] })]);
@@ -253,12 +255,13 @@ describe("§3.3, §6.2, D-292: only a deadlock or starvation parks", () => {
     await admit(runner, "task-a", ["grant-src"]);
     await admit(runner, "task-b", ["grant-src"], { ttl: 10 * 60 * 1000 });
     const runA = runner.run("task-a");
-    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    await first.asked;
     const runB = runner.run("task-b");
-    await vi.waitFor(() => expect(runner.task("task-b")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-b", "blocked");
+    expect(runner.task("task-b")?.runtime_substate).toBe("blocked");
     // Waited 4 minutes, with 6 left: not starved; it keeps trying (several more tries pass), still blocked.
     h.now.value = new Date(h.now.value.getTime() + 4 * 60 * 1000);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await tries.next(3);
     expect(runner.task("task-b")).toMatchObject({ state: "running", runtime_substate: "blocked" });
     expect(parks("task-b")).toEqual([]);
     // Waited 5 minutes and a second, with less than 5 left: starved.
@@ -278,7 +281,7 @@ describe("§6.4 and §6.3 step 4: TTL releases every lock; resume re-acquires", 
     const { runner } = h.runner([turn([call("shell.write", "one", "x"), call("shell.write", "two", "y")]), first.step], { locks, wait });
     await admit(runner, "task-a", ["grant-repo"], { ttl: 10 * 60 * 1000 });
     const runA = runner.run("task-a");
-    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    await first.asked;
     expect(locks.read().held.map((lock) => lock.resource)).toHaveLength(4);
     h.now.value = new Date(h.now.value.getTime() + 11 * 60 * 1000);
     first.answer(turn([]));
@@ -301,9 +304,10 @@ describe("§6.4 and §6.3 step 4: TTL releases every lock; resume re-acquires", 
     const released = notes("task-a", "locks_released");
     expect(released).toEqual([{ type: "locks_released", state: "parked", resources: [{ kind: "path", path: "/work/project/src" }, { kind: "path", path: "/work/project/src/a.txt" }] }]);
     const runB = runner.run("task-b");
-    await vi.waitFor(() => expect(second.asked()).toBe(true));
+    await second.asked;
     const resumed = runner.resume("task-a");
-    await vi.waitFor(() => expect(runner.task("task-a")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-a", "blocked");
+    expect(runner.task("task-a")?.runtime_substate).toBe("blocked");
     expect(runner.task("task-a")?.state).toBe("running");
     expect(parks("task-a")).toHaveLength(1);
     expect(notes("task-a", "blocked")).toEqual([expect.objectContaining({ call_seq: null, waits_on: [locks.holder("task-b")] })]);

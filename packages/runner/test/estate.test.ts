@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendFileSync } from "node:fs";
 import { DecisionQueue, type Presentation, Surfaces } from "../../enforcement/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import type { ProviderRequest } from "../src/provider.js";
 import type { Runner, RunOutcome } from "../src/runner.js";
 import { RUNNER_RECORD } from "../src/runner.js";
+import { heldStep } from "../../../test/support/events.js";
 import { DAY_MS, type Harness, PROFILE, T0, grant, harness, request, shellRun, turn } from "./helpers.js";
 
 /**
@@ -39,20 +40,8 @@ async function admit(runner: Runner, id: string, tokensBudget: number, overrides
 
 const parks = (id: string) => h.entries(id).filter((entry) => entry.kind === "park").map(h.payload);
 
-/** A provider turn held until the test answers it. */
-function holder(): { readonly step: () => Promise<unknown>; readonly answer: (value: unknown) => void; readonly asked: () => boolean } {
-  let resolve: ((value: unknown) => void) | null = null;
-  let asked = false;
-  return {
-    step: () =>
-      new Promise((done) => {
-        asked = true;
-        resolve = done;
-      }),
-    answer: (value) => resolve?.(value),
-    asked: () => asked,
-  };
-}
+/** A provider turn held until the test answers it; `asked` resolves when the runner asks for it (D-465). */
+const holder = heldStep;
 
 describe("§9: the estate's two axes, currency and tokens", () => {
   // proves §9 ("a currency-only ceiling is escaped by token runaway on a cheap provider"): on a provider that charges
@@ -119,7 +108,7 @@ describe("§9, D-305: exhaustion parks every running autonomous task; a gated ta
     const runs: Record<string, Promise<RunOutcome>> = {};
     for (const [id, held] of [["task-c", c], ["task-d", d], ["task-g", g]] as const) {
       runs[id] = runner.run(id);
-      await vi.waitFor(() => expect(held.asked()).toBe(true));
+      await held.asked;
     }
     expect(await runner.run("task-e")).toMatchObject({ state: "parked", reason: "estate_budget_exceeded" });
     c.answer(turn([call()]));
@@ -187,14 +176,14 @@ describe("§9.1: recovery is serial and metered", () => {
     const again = runner.recoverEstate();
     expect(again).toBe(recovering);
     // task-y first; task-1 is not resumed until task-y's first turn is answered.
-    await vi.waitFor(() => expect(y.asked()).toBe(true));
+    await y.asked;
     expect(resumes("task-1")).toBe(0);
     y.answer(turn([call()], tokens(100)));
-    await vi.waitFor(() => expect(one.asked()).toBe(true));
+    await one.asked;
     expect(resumes("task-2")).toBe(0);
     one.answer(turn([call()], tokens(100)));
     // Committed now: 200 spent today, plus 200 task-1 may still spend: 400, under half of 1000: task-2 resumes.
-    await vi.waitFor(() => expect(two.asked()).toBe(true));
+    await two.asked;
     two.answer(turn([call()], tokens(100)));
     // Committed: 300 spent, plus 200 each that task-1 and task-2 may still spend: 700: task-3 is deferred.
     const recovery = await recovering;
@@ -208,7 +197,7 @@ describe("§9.1: recovery is serial and metered", () => {
     queue.tick(h.now.value.getTime());
     expect(queue.items().filter((item) => item.reason === "estate_budget_exceeded" || item.record === "task-3")).toEqual([]);
     expect(sent.filter((presentation) => JSON.stringify(presentation).includes("task-3") || JSON.stringify(presentation).includes("estate"))).toEqual([]);
-    await vi.waitFor(() => expect(oneNext.asked() && twoNext.asked()).toBe(true));
+    await Promise.all([oneNext.asked, twoNext.asked]);
     oneNext.answer(turn([]));
     twoNext.answer(turn([]));
     await Promise.all(recovery.runs);
@@ -246,7 +235,7 @@ describe("§9.1: recovery is serial and metered", () => {
     expect(await tight.run("task-b")).toMatchObject({ reason: "estate_budget_exceeded" });
     h.now.value = new Date(h.now.value.getTime() + DAY_MS);
     const recovering = tight.recoverEstate();
-    await vi.waitFor(() => expect(a.asked()).toBe(true));
+    await a.asked;
     // The operator resumes task-b by hand; its model's turns cannot be read, and it parks rejection_limit.
     expect(await tight.resume("task-b")).toMatchObject({ state: "parked", reason: "rejection_limit" });
     const resumesOfB = h.entries("task-b").filter((entry) => entry.kind === "resume").length;

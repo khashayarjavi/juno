@@ -1,5 +1,6 @@
 import type { SecretPattern } from "../src/classify-content.js";
 import type { ScanTimer } from "../src/content-scan.js";
+import { Happening } from "../../../test/support/events.js";
 
 /** A deadline clock the test fires by hand (D-456 item 7): it remembers when each deadline was set. */
 export function manualTimer(): {
@@ -12,10 +13,15 @@ export function manualTimer(): {
   readonly fireNewest: () => boolean;
   readonly fireOldest: () => boolean;
   readonly fireAll: () => number;
+  /** D-465: resolves once `n` deadlines have been set in all: the event a test waits on, never a clock. */
+  readonly whenSet: (n: number) => Promise<void>;
+  /** D-465: resolves when the next deadline is set. */
+  readonly nextSet: () => Promise<void>;
 } {
   const waiting = new Set<{ readonly fire: () => void; readonly at: number }>();
   const lengths: number[] = [];
   let set = 0;
+  const sets = new Happening();
   const fire = (entry: { readonly fire: () => void } | undefined): boolean => {
     if (entry === undefined) return false;
     waiting.delete(entry as { readonly fire: () => void; readonly at: number });
@@ -36,10 +42,13 @@ export function manualTimer(): {
       const entry = { fire, at: Date.now() };
       set += 1;
       waiting.add(entry);
+      sets.mark();
       return () => {
         waiting.delete(entry);
       };
     },
+    whenSet: (n) => sets.reached(n),
+    nextSet: () => sets.next(),
     pending: () => waiting.size,
     set: () => set,
     oldest: () => Math.max(0, ...[...waiting].map((entry) => Date.now() - entry.at)),

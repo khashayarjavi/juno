@@ -57,6 +57,8 @@ export class PhoneService implements Notifier {
   #counter = 0;
   /** Messages made while no relay was linked: counted only. */
   #unlinked = 0;
+  /** Messages written to a linked relay (D-465: a count a test waits on, as it does `unlinked`). */
+  #written = 0;
 
   constructor(layer: unknown, options: PhoneServiceOptions) {
     // D-194: only on a hook layer the shared start-up check opened.
@@ -78,6 +80,11 @@ export class PhoneService implements Notifier {
 
   get unlinked(): number {
     return this.#unlinked;
+  }
+
+  /** How many messages this service has written to a linked relay (D-465). */
+  get written(): number {
+    return this.#written;
   }
 
   /** Listens at `path`: its folder must be the service's own and writable by no one else; the socket gets 0660 in the group. */
@@ -128,6 +135,7 @@ export class PhoneService implements Notifier {
       return;
     }
     relay.write(`${JSON.stringify({ send: message })}\n`);
+    this.#written += 1;
   }
 
   #connection(socket: Socket): void {
