@@ -18,8 +18,8 @@ export class GatewayService {
 
   /** `socketMode`: the socket's mode once it listens (default 0600; 0660 in real use, with the socket folder's group, as D-173). */
   constructor(gateway: McpGateway, options: { readonly socketMode?: number } = {}) {
-    // D-194: a service runs only on a session layer the shared start-up check opened for it.
-    SessionLayer.require(gateway.layer, "gateway");
+    // D-194: a service runs only on a session layer the shared start-up check opened for it; D-457: the one service's.
+    SessionLayer.require(gateway.layer, "hook");
     this.#gateway = gateway;
     this.#socketMode = options.socketMode ?? 0o600;
     this.#server = createServer((socket) => {

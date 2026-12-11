@@ -296,7 +296,7 @@ function gatewayWorld(dir: string, clock: { now: number }): World {
   return {
     layer: () => layer as SessionLayer,
     start: async () => {
-      layer = await openTestLayer("gateway", { journal: join(state, "journal"), workspaces: [work], clock: () => new Date(clock.now), journalOptions: { clock: () => new Date(clock.now) }, anchoring: { sink, journalKey, intervalMs: 3_600_000 } });
+      layer = await openTestLayer("hook", { journal: join(state, "journal"), workspaces: [work], clock: () => new Date(clock.now), journalOptions: { clock: () => new Date(clock.now) }, anchoring: { sink, journalKey, intervalMs: 3_600_000 } });
       const grants = new GrantStore(TEST_ANCHOR);
       grants.add(grant);
       gateway = new McpGateway({ layer, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), clock: () => new Date(clock.now), upstream });

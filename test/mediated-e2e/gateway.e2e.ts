@@ -86,7 +86,7 @@ const PROJECT_SOURCE = { id: "project", selector: { kind: "path", prefix: "/work
 async function startGateway(): Promise<string> {
   const id = `e2e-${randomUUID().slice(0, 8)}`;
   const gateway = new McpGateway({
-    layer: await openTestLayer("gateway", { journal: join(host, "journal"), workspaces: [workspace], state: [{ what: "the gateway socket", path: gatewaySocket, kind: "socket" }] }),
+    layer: await openTestLayer("hook", { journal: join(host, "journal"), workspaces: [workspace], state: [{ what: "the gateway socket", path: gatewaySocket, kind: "socket" }] }),
     grants,
     resolver: new HostPathResolver(workspace),
     view: new Workspace(execFileScript(process.execPath, []), "/work", workspace),

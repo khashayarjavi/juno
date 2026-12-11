@@ -10,14 +10,19 @@ import { MemoryAnchorSink, testAnchoring } from "../../enforcement/test/anchorin
 import { ordinaryHost } from "../../enforcement/test/layer.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
 import { MCP_REVISION } from "../src/gateway.js";
-import { type GatewayCliIo, runGatewayCli } from "../src/gateway-cli.js";
+import { runGatewayCli } from "../src/gateway-cli.js";
+import { type HookServeIo, runHookServeCli } from "../src/hook-serve.js";
 import { relay } from "../src/mcp-shim.js";
+import { unsealedLauncher } from "../../enforcement/test/sealed.js";
+import { dispatch } from "../../runner/src/entry-points.js";
 
-// D-191 (plan Increment 5 item 3): `juno gateway serve` loads the operator's session file, admits it, starts the
-// upstream with execFile, and serves the gateway on its socket as the runner; Claude Code reaches it through the shim.
-// Here the real command function, the real shared start-up check (D-194), the real shim, socket and test upstream; only
-// the host's uid (an ordinary user, never root) and the stop signal are given. The anchor is a real file the process
-// cannot write.
+// D-191 (plan Increment 5 item 3), restated by D-457 (director ruling A, option 1): the gateway is a mode of THE one
+// service, `juno hook serve --gateway-session <file> --gateway-socket <path> --gateway-grant <file>`. It loads the
+// operator's gateway session file, admits it on the service's own layer and journal, starts the upstream with execFile,
+// and serves the gateway on its socket as the runner; Claude Code reaches it through the shim. Here the real command
+// function, the real shared start-up check (D-194), the real shim, socket and test upstream; only the host's uid (an
+// ordinary user, never root), the container runtime's report and the stop signal are given. The anchor is a real file
+// the process cannot write. `juno gateway serve` itself is retired: it starts nothing.
 
 const SERVER = fileURLToPath(new URL("../../../test/mcp/test-server.mjs", import.meta.url));
 /** The in-memory anchor destination of each test (D-198). */
@@ -39,21 +44,26 @@ function sessionFile(grantId = "g"): Record<string, unknown> {
   };
 }
 
-function io(overrides: Partial<GatewayCliIo> & { stop?: Promise<void> } = {}): GatewayCliIo & { said: string[] } {
+type ServeIo = HookServeIo & { said: string[] };
+
+function io(overrides: Partial<HookServeIo> & { stop?: Promise<void> } = {}): ServeIo {
   const said: string[] = [];
   // The process's own uid, so files this test writes are its own; as root (a cloud session), an ordinary uid, since the
   // command refuses root, and root's files are accepted as the operator's (found by CI, which runs as an ordinary user).
+  const { stop, ...rest } = overrides;
   return {
     host: ordinaryHost(),
-    readFile: (path) => readFileSync(path, "utf8"),
     filesystem: systemFilesystemIo(),
+    runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
+    // D-228: the sealed program, run without its container here (the seal is proven by test/containers/sealed-copy.test.ts).
+    sealed: unsealedLauncher,
     // §3.4.1 (D-198): every service anchors; here to an in-memory destination (the flags below are still judged).
     anchoring: testAnchoring({ sink: anchors }),
-    stopped: () => overrides.stop ?? Promise.resolve(),
+    stopped: () => stop ?? Promise.resolve(),
     out: (text) => said.push(text),
     err: (text) => said.push(text),
     said,
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -65,9 +75,25 @@ function writePin(dir: string, journal: string): string {
   return path;
 }
 
+/** `juno hook serve`'s options with the gateway mode (D-457); `extra` replaces any of them. */
 function args(extra: Record<string, string> = {}): string[] {
-  const options: Record<string, string> = { "--session": join(dir, "session.json"), "--socket": join(dir, "sock", "gateway.sock"), "--journal": join(dir, "journal"), "--anchor": join(dir, "anchor", "operator.pub"), "--workspace": work, "--journal-key": join(dir, "journal-key"), "--anchors": join(dir, "juno-anchors"), "--anchor-pin": writePin(dir, extra["--journal"] ?? join(dir, "journal")), "--grant": join(dir, "grant.json"), ...extra };
-  return ["serve", ...Object.entries(options).flat()];
+  const journal = extra["--journal"] ?? join(dir, "journal");
+  const options: Record<string, string> = {
+    "--socket": join(dir, "sock", "hook.sock"),
+    "--control": join(dir, "sock", "admit.sock"),
+    "--journal": journal,
+    "--anchor": join(dir, "anchor", "operator.pub"),
+    "--workspace": work,
+    "--checkpoints": join(dir, "checkpoints"),
+    "--journal-key": join(dir, "journal-key"),
+    "--anchors": join(dir, "juno-anchors"),
+    "--anchor-pin": writePin(dir, journal),
+    "--gateway-session": join(dir, "session.json"),
+    "--gateway-socket": join(dir, "sock", "gateway.sock"),
+    "--gateway-grant": join(dir, "grant.json"),
+    ...extra,
+  };
+  return Object.entries(options).flat();
 }
 
 async function through(socket: string, messages: readonly unknown[]): Promise<Record<string, unknown>[]> {
@@ -112,7 +138,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("juno gateway serve (D-191)", () => {
+describe("the gateway mode of the one service (D-191, restated by D-457)", () => {
   // proves D-191 with §4.3 acceptance test 3 at protocol level: the command admits the session and serves it; an
   // unenumerated untrusted recipient parks and is never sent, the enumerated one is delivered
   it("admits the operator's session file and serves the gateway on its socket until stopped", async () => {
@@ -120,7 +146,7 @@ describe("juno gateway serve (D-191)", () => {
     const stopped = new Promise<void>((resolve) => (stop = resolve));
     const target = io({ stop: stopped });
     let finished = false;
-    const running = runGatewayCli(args(), target).finally(() => (finished = true));
+    const running = runHookServeCli(args(), target).finally(() => (finished = true));
     const socket = join(dir, "sock", "gateway.sock");
     for (let tries = 0; tries < 400 && !finished && !existsSync(socket); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
     // A command that refused says why here, rather than as a missing socket.
@@ -145,24 +171,28 @@ describe("juno gateway serve (D-191)", () => {
     });
     expect(parks).toEqual([expect.objectContaining({ reason: "integrity_floor" })]);
     // D-289, D-445 (review round 1 F2): with no --locks, the gateway locks in the shared folder beside its journal,
-    // made 0700: the one the hook service beside it uses too.
+    // made 0700: D-457, the one service's, which the hook mode uses too.
     expect((lstatSync(join(dir, "locks")).mode & 0o777).toString(8)).toBe("700");
+    // D-457: the gateway session is a record of the one service's journal, beside the hook's, never a journal of its own.
+    expect(target.said.join("")).toContain("gateway session gateway-cli admitted");
   }, 60_000);
 
-  // proves D-191: as root, with a session file or grant file others could change, or with bad input, it refuses and serves nothing
+  // proves D-191 (restated, D-457): as root, with a session file or grant file others could change, or with bad input,
+  // the one service refuses and serves nothing
   it.each([
-    ["it runs as root", (): Partial<GatewayCliIo> => ({ host: { ...ordinaryHost(), uid: 0 } })],
-    ["the session file is writable by others", (): Partial<GatewayCliIo> => { chmodSync(join(dir, "session.json"), 0o666); return {}; }],
-    ["the grant file is writable by its group", (): Partial<GatewayCliIo> => { chmodSync(join(dir, "grant.json"), 0o664); return {}; }],
-    ["the session file is owned by another user", (): Partial<GatewayCliIo> => ({ host: { ...ordinaryHost(), uid: 4242, lstat: (path) => { const stats = lstatSync(path); return Object.assign(Object.create(Object.getPrototypeOf(stats) as object) as Stats, stats, { uid: path.endsWith("session.json") ? 4243 : 4242 }); } } })],
-    ["the session file is not a gateway session", (): Partial<GatewayCliIo> => { writeFileSync(join(dir, "session.json"), JSON.stringify({ session: {} })); return {}; }],
-    ["the upstream program is not absolute", (): Partial<GatewayCliIo> => { writeFileSync(join(dir, "session.json"), JSON.stringify({ ...sessionFile(), upstream: { program: "node", argv: [] } })); return {}; }],
-    ["the anchor cannot be trusted", (): Partial<GatewayCliIo> => { chmodSync(join(dir, "anchor"), 0o755); chmodSync(join(dir, "anchor", "operator.pub"), 0o666); chmodSync(join(dir, "anchor"), 0o555); return {}; }],
-    ["the grant is forged", (): Partial<GatewayCliIo> => { writeFileSync(join(dir, "grant.json"), JSON.stringify({ ...grant("g"), max_invocations: 9999 })); return {}; }],
+    ["it runs as root", (): Partial<HookServeIo> => ({ host: { ...ordinaryHost(), uid: 0 } })],
+    ["the session file is writable by others", (): Partial<HookServeIo> => { chmodSync(join(dir, "session.json"), 0o666); return {}; }],
+    ["the grant file is writable by its group", (): Partial<HookServeIo> => { chmodSync(join(dir, "grant.json"), 0o664); return {}; }],
+    ["the session file is owned by another user", (): Partial<HookServeIo> => ({ host: { ...ordinaryHost(), uid: 4242, lstat: (path) => { const stats = lstatSync(path); return Object.assign(Object.create(Object.getPrototypeOf(stats) as object) as Stats, stats, { uid: path.endsWith("session.json") ? 4243 : 4242 }); } } })],
+    ["the session file is not a gateway session", (): Partial<HookServeIo> => { writeFileSync(join(dir, "session.json"), JSON.stringify({ session: {} })); return {}; }],
+    ["the upstream program is not absolute", (): Partial<HookServeIo> => { writeFileSync(join(dir, "session.json"), JSON.stringify({ ...sessionFile(), upstream: { program: "node", argv: [] } })); return {}; }],
+    ["the anchor cannot be trusted", (): Partial<HookServeIo> => { chmodSync(join(dir, "anchor"), 0o755); chmodSync(join(dir, "anchor", "operator.pub"), 0o666); chmodSync(join(dir, "anchor"), 0o555); return {}; }],
+    ["the grant is forged", (): Partial<HookServeIo> => { writeFileSync(join(dir, "grant.json"), JSON.stringify({ ...grant("g"), max_invocations: 9999 })); return {}; }],
   ])("refuses when %s", async (_what, arrange) => {
     const target = io(arrange());
-    expect(await runGatewayCli(args(), target)).toBe(1);
+    expect(await runHookServeCli(args(), target)).toBe(1);
     expect(existsSync(join(dir, "sock", "gateway.sock"))).toBe(false);
+    expect(existsSync(join(dir, "sock", "hook.sock"))).toBe(false);
     expect(existsSync(record)).toBe(false);
   });
 
@@ -170,35 +200,60 @@ describe("juno gateway serve (D-191)", () => {
   // refused before anything is opened, so no gateway tool call can reach JUNO's own state
   it.each([
     ["the journal", "--journal", (): string => join(work, "project", ".journal")],
-    ["the socket", "--socket", (): string => join(work, "sock", "gateway.sock")],
+    ["the gateway socket", "--gateway-socket", (): string => join(work, "sock", "gateway.sock")],
     ["the anchor", "--anchor", (): string => join(work, "operator.pub")],
     // D-445: the shared lock folder is JUNO's state too; one a tool call could reach is refused, and never made.
     ["the lock folder", "--locks", (): string => join(work, "project", ".locks")],
   ])("refuses when %s lies in the workspace", async (_what, option, path) => {
     const target = io();
-    expect(await runGatewayCli(args({ [option]: path() }), target)).toBe(1);
+    expect(await runHookServeCli(args({ [option]: path() }), target)).toBe(1);
     expect(target.said.join("")).toContain("D-148");
     expect(existsSync(join(work, "project", ".journal"))).toBe(false);
     expect(existsSync(join(work, "project", ".locks"))).toBe(false);
   });
 
-  // proves D-198: the anchoring options it advertises are accepted, and the anchoring options are required.
-  // proves D-211 item 1 (D-213): `--git` is no longer an option of the service; the git program is named only in the
-  // root-owned pin, so a service given `--git` is refused as bad usage and starts nothing.
+  // proves D-198 (restated, D-457): with the gateway mode, the anchoring options the service advertises are accepted, and
+  // the anchoring options are required. D-211 item 1 (D-213): `--git` is not an option of the service.
   it("accepts every anchoring option it advertises, refuses --git, and requires the journal key and the anchor clone", async () => {
-    expect(await runGatewayCli(args({ "--anchor-interval": "30" }), io())).toBe(0);
-    expect(await runGatewayCli([...args(), "--git", "/usr/bin/git"], io())).toBe(2);
+    expect(await runHookServeCli(args({ "--anchor-interval": "30" }), io())).toBe(0);
+    expect(await runHookServeCli([...args(), "--git", "/usr/bin/git"], io())).toBe(2);
     for (const option of ["--journal-key", "--anchors"]) {
       const without = args().filter((_value, index, all) => all[index] !== option && all[index - 1] !== option);
-      expect(await runGatewayCli(without, io()), option).toBe(2);
+      expect(await runHookServeCli(without, io()), option).toBe(2);
     }
-    expect(await runGatewayCli(args({ "--anchor-interval": "0" }), io())).toBe(2);
+    expect(await runHookServeCli(args({ "--anchor-interval": "0" }), io())).toBe(2);
   });
 
-  // proves D-191: without a grant, a socket or the serve verb it is bad usage
-  it("is bad usage without every required option", async () => {
-    const without = args().filter((_value, index, all) => all[index] !== "--grant" && all[index - 1] !== "--grant");
-    expect(await runGatewayCli(without, io())).toBe(2);
-    expect(await runGatewayCli(["run", ...args().slice(1)], io())).toBe(2);
+  // proves D-191 (restated, D-457): the gateway mode's options come together: without a grant file, a socket or a
+  // session file, or with its socket one of the service's other sockets, it is bad usage and nothing starts
+  it("is bad usage without every gateway option, or with a socket the service already uses", async () => {
+    for (const option of ["--gateway-grant", "--gateway-socket", "--gateway-session"]) {
+      const without = args().filter((_value, index, all) => all[index] !== option && all[index - 1] !== option);
+      expect(await runHookServeCli(without, io()), option).toBe(2);
+    }
+    expect(await runHookServeCli(args({ "--gateway-socket": join(dir, "sock", "hook.sock") }), io())).toBe(2);
+    expect(await runHookServeCli(args({ "--gateway-socket": "relative.sock" }), io())).toBe(2);
+    expect(existsSync(join(dir, "journal"))).toBe(false);
+  });
+
+  // proves D-457 (no second start-up path, D-413): `juno gateway serve` starts nothing, opens no journal, and says how
+  // to start the gateway mode of the one service
+  it("retires juno gateway serve: it starts nothing and names the one service's gateway mode", async () => {
+    const said: string[] = [];
+    const before = process.stderr.write.bind(process.stderr);
+    expect(await runGatewayCli(["serve", "--session", join(dir, "session.json"), "--socket", join(dir, "sock", "gateway.sock"), "--journal", join(dir, "journal")], { err: (text) => said.push(text) })).toBe(2);
+    expect(said.join("")).toMatch(/no longer starts anything \(D-457\)/);
+    expect(said.join("")).toContain("hook serve");
+    expect(said.join("")).toContain("--gateway-session");
+    expect(existsSync(join(dir, "journal"))).toBe(false);
+    expect(existsSync(join(dir, "sock", "gateway.sock"))).toBe(false);
+    // The `juno` command dispatches `gateway serve` to the same retired command (the registry's only path, D-194).
+    process.stderr.write = (() => true) as typeof process.stderr.write;
+    try {
+      expect(await dispatch(["gateway", "serve", "--session", join(dir, "session.json")])).toBe(2);
+    } finally {
+      process.stderr.write = before;
+    }
+    expect(existsSync(join(dir, "journal"))).toBe(false);
   });
 });

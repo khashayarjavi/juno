@@ -150,6 +150,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:recovery_epoch": { not_counted: "the journal's own record of its recovery epoch" },
   "note:journal_stopped": { not_counted: "the journal's own record of a stop for good of every session it held then (D-373); each such session's stop is counted from its own record, or from this note when its own was never written" },
   "note:stale_lock_reclaimed": { not_counted: "the journal's own record of a lock taken over at a start (D-243)" },
+  "note:start_refused": { not_counted: "the journal's own record of a second start refused while the service held the journal (D-457)" },
   "note:stale_lock_cleared": { not_counted: "the own loop's runner record of a lock taken over" },
   "note:grant_charge": { not_counted: "the own loop's runner record of a grant charged" },
   "note:task_failed": { not_counted: "the own loop's runner record of a task failed" },

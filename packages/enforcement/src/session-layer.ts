@@ -112,6 +112,8 @@ export function ownRecordEntry(entry: TrajectoryEntry, payload: unknown): { read
   if (own && type === "recovered_truncation" && Array.isArray(field(payload, "exhausted_grants"))) return { kind: "journal_note" };
   // D-243: a start that took over the lock of a service that was provably no longer running records it here.
   if (own && type === "stale_lock_reclaimed" && typeof field(payload, "reason") === "string") return { kind: "journal_note" };
+  // D-457: a second start refused while this service held the journal, recorded here by the service that holds it.
+  if (own && type === "start_refused" && Array.isArray(field(payload, "modes")) && typeof field(payload, "why") === "string") return { kind: "journal_note" };
   return null;
 }
 
@@ -269,7 +271,7 @@ export function anchoringRefusals(anchoring: Anchoring | undefined): string[] {
   return refusals;
 }
 
-const MODE_OF_SERVICE: Readonly<Record<ServiceName, SessionMode>> = { runner: "own_loop", hook: "hook", gateway: "gateway" };
+const MODE_OF_SERVICE: Readonly<Record<ServiceName, SessionMode>> = { runner: "own_loop", hook: "hook" };
 
 export type SessionLimits = {
   /** §2.7.1 A4: consecutive rejections that park `rejection_limit`. */
@@ -419,9 +421,9 @@ export class SessionLayer {
   static async open(spec: StartupSpec, options: { readonly anchoring: Anchoring | ((journalRoot: string, pin: VerifiedPin | null) => Anchoring); readonly host?: HostIo; readonly clock?: () => Date; readonly journal?: JournalWriterOptions; readonly lockJournal?: boolean; readonly anchorReadRetry?: AnchorReadRetry; readonly notice?: (line: string) => void }): Promise<SessionLayer> {
     const host = options.host ?? systemHostIo();
     const checked = startupCheck(spec, host);
-    const refuse = (refusals: readonly string[]): never => {
+    const refuse = (refusals: readonly string[], options: { readonly journalInUse?: boolean } = {}): never => {
       for (const listener of OBSERVERS) listener({ spec, refusals, layer: null });
-      throw new StartupRefused(spec.service, refusals);
+      throw new StartupRefused(spec.service, refusals, options);
     };
     if (!checked.ok) refuse(checked.refusals);
     // D-198: every mode's journal is anchored (§3.4.1), so a layer without an anchor destination and a journal key of its
@@ -461,7 +463,7 @@ export class SessionLayer {
         layer.#lock = acquireRunnerLock(layer.root as AbsolutePath, undefined, undefined, { shown: layer.path });
       } catch (error: unknown) {
         const running = error instanceof RunnerLockRefused && error.reason === "owner_running";
-      return refuse([`the journal ${spec.journal} ${running ? "is in use by another process (a service already running on it, or a checkpoint restore)" : "cannot be locked for this service"}: ${error instanceof Error ? error.message : String(error)} (D-221, D-243)`]);
+      return refuse([`the journal ${spec.journal} ${running ? "is in use by another process (a service already running on it, or a checkpoint restore)" : "cannot be locked for this service"}: ${error instanceof Error ? error.message : String(error)} (D-221, D-243)`], { journalInUse: running });
       }
     }
     // D-201: the journal and its anchors are verified before anything is rebuilt, admitted or served.
@@ -1364,19 +1366,30 @@ export class SessionLayer {
     this.#lock = null;
   }
 
+  /**
+   * D-457: a second start of the service, refused because this layer holds the journal's one-writer lock (D-221), is
+   * recorded in the journal's own record by this layer, which alone may write it: the modes that start asked for, and
+   * why it was refused. Bounded, so a refused start cannot fill the journal's own record with text.
+   */
+  noteRefusedStart(modes: readonly string[], why: string): number {
+    const known = modes.filter((mode): mode is "hook" | "gateway" | "own_loop" | "console" | "phone" => ["hook", "gateway", "own_loop", "console", "phone"].includes(mode));
+    return this.#write(this.#indexId, "note", INDEX_CLASS, { type: "start_refused", modes: [...new Set(known)], why: why.slice(0, 2_000) }, { actor: LAYER_ACTOR });
+  }
+
   /** A refused admission: never run, never referenced, so recorded at the most restrictive class. */
   refuse(taskId: string, payload: Record<string, unknown>, actor: string): number {
     return this.append(taskId, "note", REFUSED_ADMISSION_CLASS, { type: "admission", outcome: "rejected", ...payload }, { actor });
   }
 
   /** Admits a session: journals its admission and opens it. An id is admitted once, across restarts too (D-201). */
-  admit(taskId: string, limits: SessionLimits, admission: { readonly dataClass: DataClass; readonly payload: Record<string, unknown>; readonly actor: string; readonly now?: () => number; readonly admittedAt?: number }): GovernedSession {
+  admit(taskId: string, limits: SessionLimits, admission: { readonly dataClass: DataClass; readonly payload: Record<string, unknown>; readonly actor: string; readonly now?: () => number; readonly admittedAt?: number; readonly mode?: SessionMode }): GovernedSession {
     if (this.#sessions.has(taskId)) throw new SessionLayerError(`session ${taskId} is already open`);
     if (this.admitted(taskId)) throw new SessionLayerError(`the journal already holds an admission of ${taskId}; an id is admitted once (D-201)`);
     const now = admission.now ?? (() => this.now());
     // D-370: a mode that records its admission time passes that very time, so the session's limits run from the time the
     // journal records, as they do for a session rebuilt from it.
-    const session = new GovernedSession(this, taskId, this.mode, limits, admission.admittedAt ?? now(), { ...NO_SPEND }, now);
+    // D-457: the one service hosts every mode, so a session's mode is the mode that opens it; the service's own otherwise.
+    const session = new GovernedSession(this, taskId, admission.mode ?? this.mode, limits, admission.admittedAt ?? now(), { ...NO_SPEND }, now);
     this.append(taskId, "note", admission.dataClass, { type: "admission", outcome: "admitted", ...admission.payload }, { actor: admission.actor });
     this.#sessions.set(taskId, session);
     return session;
@@ -1386,8 +1399,8 @@ export class SessionLayer {
    * D-365: a session for a fresh replay of a record, held by nobody: it is not registered, so opening it changes nothing
    * the layer holds, and the replay writes nothing through it.
    */
-  detachedSession(taskId: string, limits: SessionLimits, state: { readonly admittedAt: number; readonly spent: Spend; readonly now?: () => number }): GovernedSession {
-    return new GovernedSession(this, taskId, this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
+  detachedSession(taskId: string, limits: SessionLimits, state: { readonly admittedAt: number; readonly spent: Spend; readonly now?: () => number; readonly mode?: SessionMode }): GovernedSession {
+    return new GovernedSession(this, taskId, state.mode ?? this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
   }
 
   /**
@@ -1396,8 +1409,8 @@ export class SessionLayer {
    * note and stop for good, D-201, D-203) is derived by the own loop's one replay of the task's journal, the same that
    * keeps the running task's session, so a rebuilt session cannot hold state a replay of its journal does not.
    */
-  restore(taskId: string, limits: SessionLimits, state: { readonly admittedAt: number; readonly spent: Spend; readonly now?: () => number }): GovernedSession {
-    const session = new GovernedSession(this, taskId, this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
+  restore(taskId: string, limits: SessionLimits, state: { readonly admittedAt: number; readonly spent: Spend; readonly now?: () => number; readonly mode?: SessionMode }): GovernedSession {
+    const session = new GovernedSession(this, taskId, state.mode ?? this.mode, limits, state.admittedAt, { ...state.spent }, state.now ?? (() => this.now()));
     this.#sessions.set(taskId, session);
     return session;
   }
@@ -1419,7 +1432,7 @@ export class SessionLayer {
    * Answers the session and its record, from which the mode rebuilds what only it knows (its floor, its pending calls).
    * Null when the journal holds no admission under this id.
    */
-  resume(taskId: string, limits: SessionLimits, options: { readonly now?: () => number } = {}): { readonly session: GovernedSession; readonly record: RecoveredRecord } | null {
+  resume(taskId: string, limits: SessionLimits, options: { readonly now?: () => number; readonly mode?: SessionMode } = {}): { readonly session: GovernedSession; readonly record: RecoveredRecord } | null {
     const record = this.#recovered.get(taskId);
     if (record === undefined || record.admission === null) return null;
     if (this.#sessions.has(taskId)) throw new SessionLayerError(`session ${taskId} is already open`);
@@ -1430,7 +1443,7 @@ export class SessionLayer {
     // which `juno journal report` reads too.
     const { turns } = record.replay;
     const rejections: RejectionMark[] = [...record.replay.rejections];
-    const session = new GovernedSession(this, taskId, this.mode, limits, admittedAt, { ...NO_SPEND, turns }, options.now ?? (() => this.now()));
+    const session = new GovernedSession(this, taskId, options.mode ?? this.mode, limits, admittedAt, { ...NO_SPEND, turns }, options.now ?? (() => this.now()));
     session.setRejections(rejections);
     if (this.#noted(taskId)) session.noteAnchoring();
     // D-419: the record's own stop, as THE replay folded it; the session's `stopped` combines it once (`stopFor`).

@@ -35,7 +35,7 @@ export const HOOK_SERVICE_UNIT = "juno-hook.service";
 const JUNO_ENTRY = new URL("../../runner/src/juno.js", import.meta.url);
 const RUNNER_ENTRY = new URL("../../runner/src/main.js", import.meta.url);
 /** The JUNO commands that hold a journal's lock (D-221, D-243): a test pins this list to the entry-point registry. */
-export const LOCK_HOLDING_COMMANDS: readonly (readonly string[])[] = [["hook", "serve"], ["gateway", "serve"], ["checkpoint", "restore"]];
+export const LOCK_HOLDING_COMMANDS: readonly (readonly string[])[] = [["hook", "serve"], ["checkpoint", "restore"]];
 
 const DESCRIPTOR = /(?:\/proc\/(?:self|thread-self|\d+)\/fd|\/dev\/fd)\/(\d+)/g;
 

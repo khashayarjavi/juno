@@ -105,7 +105,7 @@ beforeEach(async () => {
   writeFileSync(join(work, "project", "notes.txt"), "the notes\n");
   writeFileSync(join(work, "project", "secrets", "key.txt"), "the key\n");
   writeFileSync(join(work, "other", "x.txt"), "elsewhere\n");
-  layer = await openTestLayer("gateway", { journal: join(dir, "journal"), workspaces: [work] });
+  layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work] });
   journal = { root: layer.root };
   grants = new GrantStore(TEST_ANCHOR);
   grants.add(signed(grantRecord("grant-gw")));
@@ -351,7 +351,7 @@ describe("D-192: §2.7.1 A4 and §4.3 budgets in gateway mode, and JUNO's state 
   it("refuses to start when JUNO's state overlaps the workspace", async () => {
     const { symlinkSync } = await import("node:fs");
     const make = async (journalRoot: string, state: readonly string[] = []): Promise<McpGateway> =>
-      new McpGateway({ layer: await openTestLayer("gateway", { journal: journalRoot, workspaces: [work], state: state.map((path) => ({ what: "JUNO's state", path, kind: "path" as const })) }), grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), upstream: () => { throw new Error("unused"); } });
+      new McpGateway({ layer: await openTestLayer("hook", { journal: journalRoot, workspaces: [work], state: state.map((path) => ({ what: "JUNO's state", path, kind: "path" as const })) }), grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), upstream: () => { throw new Error("unused"); } });
     await expect(make(join(work, "project", ".journal"))).rejects.toThrow(StartupRefused);
     await expect(make(join(dir, "journal-ok"), [join(work, "project", "grant.json")])).rejects.toThrow(StartupRefused);
     // The workspace inside JUNO's state is refused too.
@@ -360,7 +360,7 @@ describe("D-192: §2.7.1 A4 and §4.3 budgets in gateway mode, and JUNO's state 
     symlinkSync(join(work, "project"), join(dir, "looks-outside"));
     await expect(make(join(dir, "looks-outside", "journal"))).rejects.toThrow(StartupRefused);
     // A gateway whose workspace the check did not judge is refused.
-    const elsewhere = await openTestLayer("gateway", { journal: join(dir, "journal-other"), workspaces: [join(dir, "elsewhere")] });
+    const elsewhere = await openTestLayer("hook", { journal: join(dir, "journal-other"), workspaces: [join(dir, "elsewhere")] });
     expect(() => new McpGateway({ layer: elsewhere, grants, resolver: new HostPathResolver(work), view: new Workspace(execFileScript(process.execPath, []), "/work", work), filesystem: systemFilesystemIo(), upstream: () => { throw new Error("unused"); } })).toThrow(/not a workspace the start-up check judged/);
     // Positive control: state beside the workspace is accepted.
     await expect(make(join(dir, "journal-ok"), [join(dir, "session.json")])).resolves.toBeInstanceOf(McpGateway);
@@ -441,7 +441,7 @@ describe("D-428: a record found damaged while the gateway runs stops its session
         if (restart) {
           g.close();
           expect(await layer.close()).toEqual([]);
-          layer = await openTestLayer("gateway", { journal: join(dir, "journal"), workspaces: [work] });
+          layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work] });
           grants = new GrantStore(TEST_ANCHOR);
           grants.add(signed(grantRecord("grant-gw")));
           g = gateway();
