@@ -35,7 +35,7 @@ describe("D-454: the hosted own loop", () => {
   // registry's
   it("holds the runner's own tasks only, with the registry's side effects", async () => {
     const { runner } = h.runner([turn([])]);
-    const admitted = runner.admit(request());
+    const admitted = await runner.admit(request());
     if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
     const host = hostOwnLoop(runner, h.registry, { utcOffsetMinutes: 0 });
     expect(host.console.holds("task-1")).toBe(true);

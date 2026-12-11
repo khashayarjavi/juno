@@ -9,7 +9,7 @@ import { renderAnswer } from "../../mediated/src/console-cli.js";
 import { CALL_POINTS, type CallPoint, RUNNER_RECORD, type Runner } from "../src/runner.js";
 import { admit as admitPure } from "../src/admission.js";
 import { INBOX_FILES, type Shape, allShapes, shapeFields, verifies } from "./override-generator.js";
-import { DAY_MS, type Harness, PROFILE, PROJECT_SOURCE, grant, harness, request, shellRun, turn, writeWork } from "./helpers.js";
+import { DAY_MS, type Harness, NO_PATTERNS, PROFILE, PROJECT_SOURCE, grant, harness, request, shellRun, turn, writeWork } from "./helpers.js";
 
 /**
  * Operator ruling D-342 (from D-340): the class "the screen and the apply path disagree" made mechanical. Random states
@@ -231,7 +231,7 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   let { runner, provider } = h.runner(steps, options);
   const turns = state.kind === "awaiting_grant" ? 2 : 1;
   const spendAll = state.budget_spent || (state.kind === "budget_exceeded" && !atVerifier);
-  const ok = runner.admit(request({ grants, constants, sources, ...shapeFields(state.shape), ...(spendAll ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
+  const ok = await runner.admit(request({ grants, constants, sources, ...shapeFields(state.shape), ...(spendAll ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
   if (!ok.admitted) {
     // A provider that holds the conversation may not serve a task reading confidential material: admission refuses
     // that task (§10.3), so it has no park. Any other refusal is the generator's fault.
@@ -268,7 +268,7 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   }
   let running: Promise<unknown> | null = null;
   if (state.other_running) {
-    const other = runner.admit(request({ id: "task-2", grants: ["grant-inbox"], constants: NOTES }));
+    const other = await runner.admit(request({ id: "task-2", grants: ["grant-inbox"], constants: NOTES }));
     if (!other.admitted) throw new Error("task-2 not admitted");
     // D-305: task-2 takes its own held turn (the provider's next step) before anything of task-1's runs again; waited for
     // until it has asked, never for a fixed time, so a slow machine cannot hand that turn to task-1 (D-446's class).
@@ -286,7 +286,7 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     if (state.pending_steer === "secret_constraint") steering.read(steerConsole, { sensitivity: "secret", integrity: "operator" }, { record: "task-elsewhere", read: "test" });
     const payload = state.pending_steer === "objective_change" ? { intent: "amend_objective", objective: "also list the inbox" } : state.pending_steer === "narrow" ? { intent: "narrow_authority", remove_grants: grants } : state.pending_steer === "abort" ? { intent: "abort", reason: "not needed" } : { intent: "add_constraint", constraint: "keep the plan in mind" };
     try {
-      runner.steer(steering, steerConsole, { target_task: "task-1", payload, timing: state.steer_timing });
+      await runner.steer(steering, steerConsole, { target_task: "task-1", payload, timing: state.steer_timing });
     } catch {
       // A steer this task cannot take (its park is never resumed, or it cannot receive one) is refused: no steer is pending.
     }
@@ -391,8 +391,10 @@ async function prepare(): Promise<void> {
   const h = await harness();
   try {
     writeWork(INBOX_FILES);
-    const env = { registry: h.registry, grants: h.grants, providers: [PROFILE], sources: [PROJECT_SOURCE], now: h.now.value };
-    ACCEPTED = allShapes().filter((shape, index) => admitPure(request({ id: `task-shape-${String(index)}`, ...shapeFields(shape) }), env).admitted);
+    const env = { registry: h.registry, grants: h.grants, providers: [PROFILE], sources: [PROJECT_SOURCE], now: h.now.value, scan: NO_PATTERNS };
+    const shapes = allShapes();
+    const admitted = await Promise.all(shapes.map(async (shape, index) => (await admitPure(request({ id: `task-shape-${String(index)}`, ...shapeFields(shape) }), env)).admitted));
+    ACCEPTED = shapes.filter((_, index) => admitted[index] === true);
     VERIFIED = ACCEPTED.filter(verifies);
   } finally {
     h.cleanup();
@@ -406,7 +408,7 @@ async function prepare(): Promise<void> {
       const { runner } = h.runner([turn([]), turn([]), turn([])]);
       const shape = VERIFIED[0];
       if (shape === undefined) throw new Error("admission accepts no shape the verifier closes");
-      const ok = runner.admit(request({ grants: ["grant-verify"], ...shapeFields(shape) }));
+      const ok = await runner.admit(request({ grants: ["grant-verify"], ...shapeFields(shape) }));
       if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
       if (limit === 0) h.grants.revoke("grant-verify", h.now.value);
       await runner.run("task-1");
@@ -651,11 +653,11 @@ describe("D-353: an admission Override cannot be reached, for random admissions 
           const sources = [PROJECT_SOURCE, work];
           const { runner } = h.runner([turn([])], { sources });
           const asked = request({ id: "task-a", grants, constants: NOTES, sources: wholeVolume ? ["work"] : ["project"] });
-          if (refusedBefore) runner.admit(asked);
-          const alone = admitPure(asked, { registry: h.registry, grants: h.grants, providers: [PROFILE], sources, now: h.now.value });
+          if (refusedBefore) await runner.admit(asked);
+          const alone = await admitPure(asked, { registry: h.registry, grants: h.grants, providers: [PROFILE], sources, now: h.now.value, scan: NO_PATTERNS });
           const label = JSON.stringify({ grants, wholeVolume, surfaceKind, refusedBefore });
           const before = h.entries(RUNNER_RECORD).map(h.payload).filter((p) => p["type"] === "override_refused").length;
-          const result = runner.admit(asked, { surfaces, surfaceId, risk_hash: "sha256:any", justification: "the operator's reason" });
+          const result = await runner.admit(asked, { surfaces, surfaceId, risk_hash: "sha256:any", justification: "the operator's reason" });
           const refusals = h.entries(RUNNER_RECORD).map(h.payload).filter((p) => p["type"] === "override_refused");
           expect(refusals, label).toHaveLength(before + 1);
           expect(refusals.at(-1), label).toMatchObject({ task: "task-a", surface: surfaceId, why: ADMISSION_OVERRIDE_REFUSED.why });

@@ -26,8 +26,8 @@ afterEach(() => {
   h.cleanup();
 });
 
-const admitted = (runner: Runner, overrides: Record<string, unknown> = {}): void => {
-  const result = runner.admit(request(overrides));
+const admitted = async (runner: Runner, overrides: Record<string, unknown> = {}): Promise<void> => {
+  const result = await runner.admit(request(overrides));
   if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
 };
 const notes = (type: string, task = "task-1"): Record<string, unknown>[] => h.entries(task).filter((entry) => entry.kind === "note").map(h.payload).filter((body) => body["type"] === type);
@@ -37,7 +37,7 @@ describe("§3.4.1 C1: the runner anchors journal heads", () => {
   // proves §3.4.1: the interval is recorded in the journal, and the task's head is anchored at start and at stop
   it("records the interval and anchors at start and at stop; the chain agrees with every anchor", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).state).toBe("complete_unverified");
     expect(notes("anchoring")).toEqual([{ type: "anchoring", interval_ms: h.anchoring.intervalMs, journal_key: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) }]);
     const anchors = (await anchorsOf("task-1")) as { seq: number }[];
@@ -58,7 +58,7 @@ describe("§3.4.1 C1: the runner anchors journal heads", () => {
       return turn(calls);
     };
     const { runner } = h.runner([step([shellRun(["notes.txt"])]), step([shellRun(["notes.txt"])]), step([])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     // At start, before turns 2 and 3 (each 1.5 s after the last anchor), and at stop.
     expect((await anchorsOf("task-1")).length).toBe(4);
@@ -68,7 +68,7 @@ describe("§3.4.1 C1: the runner anchors journal heads", () => {
   it("does not start a task whose head cannot be anchored", async () => {
     h.anchors.unreachable = "destination unreachable";
     const { runner } = h.runner([turn([])]);
-    admitted(runner);
+    await admitted(runner);
     expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "anchor_unavailable" });
     expect(h.entries().some((entry) => entry.kind === "turn")).toBe(false);
     expect(notes("anchor_failed")[0]).toMatchObject({ reason: "destination unreachable" });
@@ -86,7 +86,7 @@ describe("§3.4.1 C1: the runner anchors journal heads", () => {
       },
       turn([]),
     ]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("anchor_unavailable");
     expect(h.entries().filter((entry) => entry.kind === "turn").length).toBe(1);
   });
@@ -130,14 +130,14 @@ describe("§3.4.1 C1: the runner anchors journal heads", () => {
     h.cleanup();
     h = await harness(undefined, { anchoring: { sink: preStored(false) } });
     const { runner } = h.runner([turn([])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).state).toBe("complete_unverified");
     expect(notes("anchor_failed")).toEqual([]);
 
     h.cleanup();
     h = await harness(undefined, { anchoring: { sink: preStored(true) } });
     const second = h.runner([turn([])]);
-    admitted(second.runner);
+    await admitted(second.runner);
     expect(await second.runner.run("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "anchor_unavailable" });
     expect(notes("anchor_failed")[0]?.["reason"]).toMatch(/holds a different anchor/);
   });
@@ -191,7 +191,7 @@ describe("juno journal check (§3.4.1, D-122)", () => {
   // proves §3.4.1: the operator's check passes on an anchored chain and reports a rewrite against the copied anchors
   it("passes an anchored chain and fails a rewritten one", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     // The anchors as the operator's clone of `juno-anchors` holds them.
     const anchorsDir = join(h.dir, "anchors-clone");
@@ -238,7 +238,7 @@ describe("juno journal check (§3.4.1, D-122)", () => {
   // anchored chain and for a rewritten one alike; the copy can neither pass what the original fails nor the reverse
   it("gives the same result on a copied journal as on the original, passing and failing alike", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     const anchorsDir = join(h.dir, "anchors-clone");
     for (const anchor of (await anchorsOf("task-1")) as { task: string; seq: number }[]) {
@@ -372,7 +372,7 @@ describe("juno journal check (§3.4.1, D-122)", () => {
   // its commit are each refused by the operator's check
   it("refuses a renamed or changed anchor, a shallow clone, and a clone changed after cloning", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     const pem = h.anchoring.journalKey.publicKey.export({ type: "spki", format: "pem" }).toString();
     const keyFile = join(h.dir, "key.pub.pem");

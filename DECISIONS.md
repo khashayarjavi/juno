@@ -6319,3 +6319,97 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Restated test (rule 5, not weakened):** the entry-point test's "refuses a layer opened for another service" now uses the gateway as the Runner's other service. The Runner on a hook layer is proven to start (positive), and every other non-hook class is proven to still refuse a hook layer. The hook service's own classes are unchanged.
 - **§5 test 1 and D-295:** the reserved slot sends one digest piece (D-280). Further pieces, each at most 10, go out only while the day's budget has room. The test asserts exactly one reserved piece and at most 5 messages in all.
 - Reason: D-454; §12, §9.1, §7, §8; D-194, D-280, D-295, D-342, D-367, D-413, D-448.
+
+## D-456 — No content scan may freeze the runner or run without a limit: the classifier in a worker with a hard deadline (director ruling, closing D-453)
+- Date: 2026-12-11
+- Status: director ruling, relayed by the operator (2026-12-10, 23:41 UTC). Quoted verbatim:
+  > B. D-456, the JWT stall (D-453), is fixed in this PR before Slice 2 is declared complete. The class, not the instance: no content scan may freeze the runner or run without a limit.
+  > 1. classifyContent, the one classifier (D-413, D-451), runs in a worker thread. The main thread asks it and keeps no second copy, not even a fast path. Extend the structural test to prove there is one copy.
+  > 2. Each scan has a hard deadline of 5 seconds, a named constant recorded in DECISIONS.md. At the deadline, the worker is terminated and the content is classed secret. A timeout only ever raises the class (§1.4); it never lowers or skips one.
+  > 3. The class decided at context assembly, timeouts included, is journalled where the replay reads it. Replay never re-scans. A restart must change nothing (D-365). Test it, in the same run and across a restart.
+  > 4. The pattern list stays exactly as authored (D-291). Do not edit patterns.json.
+  > 5. Tests (each must fail when its fix is removed):
+  >    - D-453's crafted input (15 MiB per stream) is classed secret at the deadline, and another own-loop task keeps making steps while the scan runs;
+  >    - an ordinary output classes exactly as before (differential against the current result over the existing corpus);
+  >    - a worker crash is classed secret and journalled, never "no secret".
+  > 6. Re-measure D-453's worst case through the real path and record the new number.
+  > 7. Do not raise any test's time limit. A deadline test uses an injected clock or a forced-slow pattern supplied only by the test harness, never a code path that exists only for tests in the shipped service.
+- PR #86 had already merged (aebcb09) when the ruling arrived, so it is built on the PR that supersedes the draft record PR #87; Slice 2 is not recorded complete until it and Increment 10 (D-457) merge.
+- **As built:**
+  - **The constant:** `SCAN_DEADLINE_MS = 5_000` (`packages/enforcement/src/content-scan.ts`).
+  - **One copy:** `classifyContent`, `textsOf` and `detectSecrets` moved, unchanged, into `packages/enforcement/src/classify-content.ts`, a module that imports nothing at run time. Only the worker loads it, by URL. `ContentScanner.scan(declared, value)` is the one way the main thread asks for a class. The runner (each tool result, each turn, each context entry, each steer) and admission (the objective, each constant) call only that. The structural test in `packages/enforcement/test/secrets.test.ts` is extended. It requires that the classifier's one call outside its module is the worker's, that no module imports a value from the classifier's module, and that every scan's caller reads `.raised`.
+  - **The deadline (autopilot ruling, restrictive):**
+    - A worker that does not finish within the deadline is terminated, and the content is `secret`, with its integrity unchanged.
+    - A worker that crashes, exits, cannot be posted the content, or answers anything but a class at least as sensitive with the same integrity is a failed scan, and is `secret` too.
+    - A new worker's start is bounded by the same constant. A start that misses it is a failed scan.
+    - A process runs at most 4 scan workers at once. A finished worker is kept for the next scan, and one that timed out or failed is never reused. A scan that finds all 4 busy waits for one. Its own deadline starts once it is handed a worker, and every busy worker is bounded by its own deadline.
+  - **Journalled (item 3):**
+    - When a deadline or failure raised the class, the `classification_contradiction` names `scan: "deadline"` or `"failed"`.
+    - When the declared class was already secret, a `content_scan` note records the outcome, so a failed scan is never silent.
+    - The class itself is on the entry the replay reads: the tool result's entry and the context note's `data_class`. The replay copies these and never scans.
+  - **Async (autopilot ruling):**
+    - `Runner.admit`, `Runner.steer` and admission's `admit` now return promises. While a scan runs, every other task keeps running.
+    - A steer whose task ended or began its closure while its payload was scanned is refused, as before the scan.
+  - **A steer checked twice (autopilot ruling, restrictive):** every check a steer passes (its surface, its task's plan and state, its park, its steer capability, its intent's integrity) is made before its payload's scan and again after it, on the task and surface as they are then. A surface whose floor moved while its steer was scanned has the steer refused ("send the steer again"). The live-replay property test found the case: a task rebuilt by a restart while a steer's payload was scanned.
+  - **The injected clock (item 7):** `RunnerOptions.scanTimer` and `ContentScanner`'s `timer` option are the clock the deadline runs on. The service uses the real timer. No shipped code path exists only for tests.
+- **Item 6, re-measured (2026-12-11, same machine and path as D-453):**
+  - D-453's worst case is 15 MiB per stream through the real path: the adapter, the boundary, context assembly and the real deadline.
+  - One crafted call now takes **12.0 s** end to end, against D-453's 199.5 s.
+  - Two scans reach their 5 s deadline: the tool result's, and its context entry's. Both end `secret`, recorded `scan: "deadline"`, and the task completes.
+  - While the scans run, every other task in the runner keeps making steps. §5's acceptance test of D-456 proves this.
+  - A task still meets its own time limit only at step boundaries (D-453). So the one task that read the crafted output can pass its limit by at most about 10 s per crafted output, and no other task is delayed.
+- **Restated tests (rule 5, not weakened):**
+  - Every test that called `admit` or `steer` now awaits them.
+  - `expect(() => runner.steer(...)).toThrow(x)` became `await expect(runner.steer(...)).rejects.toThrow(x)`. The same refusal and words are expected.
+  - The structural test is extended as above.
+  - Tests that call admission directly pass a scanner with no patterns, as they passed no patterns before.
+  - `live-replay.property.test.ts`:
+    - Its steer sent during a call is now received before the call ends: the call's stand-in program waits for a gate the steer's arrival opens. So the steer lands during the call in every run alike.
+    - Its steers and second admission are awaited.
+    - The same states are compared at the same points.
+  - `concurrency.test.ts`: the four tasks now reach their model in whatever order their scans finish. So each held turn is kept by the task that asked for it, and task-1's turn is released by name, where the test used to take "the first one asked". The same limits and outcomes are asserted.
+- Reason: §1.4, §16; D-291, D-365, D-413, D-451, D-453.
+
+## D-457 — One JUNO service owns one journal and hosts every mode on it (director ruling A, option 1; D-194 amended)
+- Date: 2026-12-11
+- Status: director ruling, relayed by the operator. Quoted verbatim, first message (2026-12-10, 23:41 UTC):
+  > A. D-454 (shared service) is ratified by the director. Condition: prove that a gateway-mode park reaches the one shared queue and digest, the same as a hook-mode park, with a test, in the same run and across a restart. If the gateway runs on a journal the hook service's queue never reads, do not build a fix: post "For the director" with what it would take.
+- **Finding, sent to the director (2026-12-10):**
+  - `juno gateway serve` opens its own journal and takes that journal's single-writer lock (D-221), and `juno hook serve` takes the same lock. So the two never share a journal.
+  - The gateway process has no decision queue, so a gateway-mode park reaches no queue, digest or phone.
+  - Three options were offered: (1) the hook service hosts the gateway session; (2) the queue reads several journals; (3) the gateway forwards parks over a socket.
+- Second message, quoted verbatim (2026-12-10, 23:48 UTC):
+  > Director ruling on A (record as D-457, quoting this message): option 1.
+  >
+  > One JUNO service owns one journal and hosts every mode on it: the own loop, hook and gateway. Amend D-194 accordingly.
+  >
+  > 1. Finish B (D-456) first, on its new PR superseding #87, exactly as ruled. Merge it through the gate.
+  > 2. Then Increment 10, "one service", in its own PR, up to 10 review rounds (D-414):
+  >    - the gateway session runs under the hook service's layer and journal, through the entry-point registry; no other service class gains a new layer;
+  >    - `juno gateway serve` stops being a separate entry point: it becomes a mode of the one service. Keep the old command only as a thin alias, if at all, starting the same service with no second start-up path (D-413). Update the WSL setup guide and the operator scripts' documentation to match, but give the operator no PC steps;
+  >    - the single-writer lock (D-221) is unchanged;
+  >    - test: a gateway-mode park reaches the one queue, budget and digest exactly like a hook-mode park, in the same run and across a restart; §5 test 1's budget holds with all three modes raising parks at once;
+  >    - test: starting the gateway mode alongside an already-running service never opens a second writer; the refusal is named and journalled;
+  >    - record in STATE.md and DECISIONS.md which operator-facing commands changed, in plain words, for the PC upgrade later.
+  > 3. Slice 2 is recorded complete in STATE.md only after B and Increment 10 are both merged, with CI read on the head and on main. Amend docs/plans/slice-2-build-plan.md by D-number to add Increment 10. Do not edit spec/.
+  > 4. Then post "Report for the director" and stop: the v0.7 spec pass comes next.
+- D-194 is amended: one JUNO service owns one journal and hosts every mode on it (own loop, hook, gateway). Increment 10 builds it.
+
+## D-458 — A closed runner writes nothing more (autopilot ruling, D-221's class, found while building D-456)
+- Date: 2026-12-11
+- Status: autopilot ruling (CLAUDE.md §7 step 3, the more restrictive reading).
+- **Why:** D-456 made context assembly wait for the scan worker, so a run can now be waiting on a scan when its runner is closed. Before this ruling, such a run went on writing into the journal after `close()` had released the journal's lock, while a new runner might already hold it: two writers, which D-221 forbids. The session layer already refuses this for its own lock (D-445); the runner did not.
+- **Decision:** `Runner.close()` marks the runner closed. The runner's one write function (`#write`) then refuses every write with a `RunnerError` that says the runner was closed and released the journal's lock. A run still in flight ends at its next write, refused, and the new runner's record of the task is its last word.
+- **Test restated (resume.test.ts, "fails a task that was running when its runner stopped"):** the cut-off run is no longer left floating (`void`); the test keeps its promise and now also proves that the run ended on the refused write and that the task's last journal note is the new runner's `failed`. Nothing the test asserted before was removed.
+- **Residual (D-211, D-429):** found while debugging. If the journal's folder is deleted under a running process, Node's own recursive `mkdirSync` spins forever on the deleted folder's `/proc/self/fd` path. The precondition is control of the journal folder (juno-runner or root), so this is a recorded residual, not a STOP. This PR does not make it worse than main.
+- **Review round 1 (head f2ef539), DO NOT MERGE: a new mechanism in this class, fixed with the most restrictive option.** `Runner.admit` waits for its scans and then writes through the session layer (`layer.refuse`, `layer.admit`), not through `#write`. So an admission whose scan answered after `close()` was still journalled. The fix:
+  - One check, `#requireOpen()`, decides whether this runner may still write or decide (D-413).
+  - The runner's one write function asks it.
+  - So does `#scan`, the runner's one way to ask the content scanner. `#scan` asks right after every scan answers, before the caller writes anything (through the runner or the session layer) or decides anything.
+  - Admission, steer and context assembly all scan through `#scan`, so none of them goes on after a close.
+  - Tests (`packages/runner/test/content-scan.test.ts`, "D-458"): an admission and a steer whose scans answer after the close are refused, and nothing is written to the task's record or the runner's. Each test fails when its fix is removed: the admission test without the check in `#scan`, the steer test without either check.
+- **Review round 1's note, also fixed:** §5.4 check 6 (the estate's remaining budget) is now read after admission's scans have answered, not before. The runner gives admission the clock and the estate as values read when asked, and reads the task's admission time once admission has answered. A test in `admission.test.ts` proves that the estate is read only after every scan has answered.
+- **Review round 2 (head 736f8c2): MERGE, with three notes.**
+  - **Note A, carried to the director (not changed):** the 5 s deadline counts from when a scan has a worker. A scan that must start a new worker can take up to about 10 s (5 s to start, 5 s to scan), plus any wait for one of the 4 workers to come free. Every one of those waits is bounded. Counting 5 s from the request instead is the director's call.
+  - **Note B, fixed:** a worker that fails while no scan is listening (idle, or being stopped at its deadline) could throw in the service's main thread. Each worker now has an error listener for its whole life, so such a failure never crashes the service. A scan in flight still has its own listener.
+  - **Note C, recorded:** admission reads the clock for admission's own record after its scans, and the estate's budget after its scans. Grants are checked again at every call, so nothing earlier matters.

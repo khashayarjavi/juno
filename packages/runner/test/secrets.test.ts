@@ -36,8 +36,8 @@ afterEach(() => {
 });
 
 /** A task holding no secret itself: the key reaches it only through what a tool returns. */
-function admit(runner: Runner, id: string): void {
-  const result = runner.admit(request({ id, grants: ["grant-leak"] }));
+async function admit(runner: Runner, id: string): Promise<void> {
+  const result = await runner.admit(request({ id, grants: ["grant-leak"] }));
   if (!result.admitted) throw new Error(`${id}: ${JSON.stringify(result.failures)}`);
 }
 
@@ -53,7 +53,7 @@ describe("§1.4 C2: a secret in a tool result raises its entry, and the raise pr
   // value, the integrity is unchanged (no trust conferred), and the task's floor rises to secret (§1.2)
   it("raises a tool result holding a key to secret, records the contradiction, and raises the floor", async () => {
     const { runner } = h.runner([turn([leak()]), turn([])]);
-    admit(runner, "task-1");
+    await admit(runner, "task-1");
     expect((await runner.run("task-1")).state).toBe("complete_unverified");
     const contradictions = h.entries("task-1").filter((entry) => entry.kind === "classification_contradiction");
     expect(contradictions).toHaveLength(1);
@@ -70,7 +70,7 @@ describe("§1.4 C2: a secret in a tool result raises its entry, and the raise pr
   it("parks routing_unavailable mid-run when the raise reaches a provider that holds the conversation", async () => {
     const held = { ...PROFILE, conversation_state: "server_held" as const, turn_control: "client" as const };
     const { runner, provider } = h.runner([turn([leak()]), turn([])], { profile: held });
-    admit(runner, "task-1");
+    await admit(runner, "task-1");
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "routing_unavailable" });
     expect(provider.requests).toHaveLength(1);
     expect(runner.task("task-1")?.sensitivity_floor).toBe("secret");
@@ -80,7 +80,7 @@ describe("§1.4 C2: a secret in a tool result raises its entry, and the raise pr
   // class its source gave it, nothing is recorded, and the task runs on as before
   it("keeps a missed secret at its source's class, recording nothing", async () => {
     const { runner } = h.runner([turn([quiet()]), turn([])]);
-    admit(runner, "task-1");
+    await admit(runner, "task-1");
     expect((await runner.run("task-1")).state).toBe("complete_unverified");
     expect(h.entries("task-1").filter((entry) => entry.kind === "classification_contradiction")).toEqual([]);
     const toolEntry = contextNotes("task-1").map(h.payload).find((note) => (note["item"] as { role: string }).role === "tool");
@@ -102,7 +102,7 @@ describe("D-450 (review round 1): content's class is decided once, where it firs
   // context entry's class is exactly the class of the entry it records (one class, D-413)
   it("judges a bound reference to a result holding a key at secret, and the context copies the entry's class", async () => {
     const { runner } = h.runner([turn([leak()]), (sent: ProviderRequest) => turn([shellRun([{ ref: `\${${String(lastResultSeq(sent))}.stdout}` }])]), turn([])]);
-    admit(runner, "task-1");
+    await admit(runner, "task-1");
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "sensitivity_ceiling" });
     const result = h.entries("task-1").find((entry) => entry.kind === "capability_result");
     expect(result?.data_class).toEqual({ sensitivity: "secret", integrity: "untrusted" });
@@ -116,7 +116,7 @@ describe("D-450 (review round 1): content's class is decided once, where it firs
   // spell as \n) is caught, its turn entry is secret, and its context entry copies that class
   it("catches a key after a newline in the model's own text", async () => {
     const { runner } = h.runner([{ ...(turn([]) as Record<string, unknown>), text: ["notes:", "\n", PLANTED].join("") }]);
-    admit(runner, "task-1");
+    await admit(runner, "task-1");
     await runner.run("task-1");
     const turnEntry = h.entries("task-1").find((entry) => entry.kind === "turn");
     expect(turnEntry?.data_class.sensitivity).toBe("secret");
@@ -130,11 +130,11 @@ describe("D-450 (review round 1): content's class is decided once, where it firs
   // resume parks steer_routing_violation with the steer never applied ("never applied and then discovered")
   it("parks a steer carrying a key steer_routing_violation, unapplied, and the screen says so first", async () => {
     const { runner } = h.runner([() => Promise.reject(new Error("the provider is down")), turn([])], { profile: HELD });
-    admit(runner, "task-1");
+    await admit(runner, "task-1");
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "routing_unavailable" });
     const surfaces = new Surfaces(h.layer);
     const consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
-    const sent = runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: ["use the key ", PLANTED].join("") } });
+    const sent = await runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: ["use the key ", PLANTED].join("") } });
     expect(sent.steer.sensitivity).toBe("secret");
     expect(JSON.stringify(h.entries("task-1").filter((entry) => entry.kind === "classification_contradiction").map(h.payload))).not.toContain(PLANTED);
     const parkSeq = h.entries("task-1").filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
@@ -145,9 +145,9 @@ describe("D-450 (review round 1): content's class is decided once, where it firs
 
   // proves §10.3 with §1.4 (review round 1 F1): a key in the objective raises the floor at admission, so a provider that
   // holds the conversation is refused there (check 5), never admitted to park at its first turn
-  it("refuses at admission an objective holding a key on a provider that holds the conversation", () => {
+  it("refuses at admission an objective holding a key on a provider that holds the conversation", async () => {
     const { runner } = h.runner([], { profile: HELD });
-    const refused = runner.admit(request({ id: "task-1", objective: ["read the notes; the key is ", PLANTED].join("") }));
+    const refused = await runner.admit(request({ id: "task-1", objective: ["read the notes; the key is ", PLANTED].join("") }));
     expect(refused).toMatchObject({ admitted: false, failures: expect.arrayContaining([expect.objectContaining({ check: "5" })]) });
     expect(JSON.stringify(refused)).not.toContain(PLANTED);
   });
@@ -155,9 +155,9 @@ describe("D-450 (review round 1): content's class is decided once, where it firs
   // proves §1.4 with D-413 (Increment 9; Increment 8 review round 3, N1): a constant declared public whose value matches
   // a pattern is itself secret, not only the task's floor; one classification decides both, and a constant that matched
   // nothing keeps its declared class
-  it("raises a constant whose value holds a key to secret, as well as the floor", () => {
+  it("raises a constant whose value holds a key to secret, as well as the floor", async () => {
     const { runner } = h.runner([]);
-    const admitted = runner.admit(request({ id: "task-1", constants: { cat: { value: "/bin/cat" }, project: { value: "/work/project" }, key: { value: PLANTED, sensitivity: "public" }, plain: { value: "hello", sensitivity: "public" } } }));
+    const admitted = await runner.admit(request({ id: "task-1", constants: { cat: { value: "/bin/cat" }, project: { value: "/work/project" }, key: { value: PLANTED, sensitivity: "public" }, plain: { value: "hello", sensitivity: "public" } } }));
     if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
     expect(admitted.admission.task.sensitivity_floor).toBe("secret");
     expect(admitted.admission.constants["key"]?.data_class).toEqual({ sensitivity: "secret", integrity: "operator" });

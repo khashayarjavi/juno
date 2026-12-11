@@ -1,9 +1,39 @@
 # STATE
 
-## Slice 2: complete when PR #86 merges
-Increment 9 is Slice 2's last increment. When PR #86 merges through the CLAUDE.md §7 gate (a fresh reviewer's MERGE on the exact head, all three CI jobs green on it, the SHA-pinned merge, main's CI read), **Slice 2 is complete**: §5's six acceptance tests, §18's five and §4.3's four pass together in one CI `make verify` run, with the scripted fake provider and the local fake Telegram server only. No further increment starts; the v0.7 spec pass comes from the director next. Open for the director: D-453 (the `jwt` pattern's worst case).
+## Slice 2: NOT yet complete (director rulings D-456, D-457)
+PR #86 (Increment 9) merged, but the director ruled two more pieces of work before Slice 2 is recorded complete:
+1. **D-456 (now):** no content scan may freeze the runner. The secret classifier runs in a worker thread with a hard 5 s deadline. This closes D-453's stall: one crafted call took 199.5 s, now 12.0 s, and other tasks keep running. It is on this branch, in the PR that supersedes draft PR #87 (which held only Increment 9's merge record, kept below).
+2. **D-457, Increment 10 "one service" (next, its own PR):** one JUNO service owns one journal and hosts the own loop, Claude Code (hook) and the gateway on it. `juno gateway serve` becomes a mode of that one service.
+
+Slice 2 is recorded complete only once both have merged through the gate, with CI read on the head and on main. Then the Report for the director is posted, and the v0.7 spec pass comes from the director.
 
 ## Current increment
+**D-456 (director ruling) on Increment 9's code.** Branch `claude/d456-scan-deadline-179694991814579`, from `claude/inc9-record-179693711719521` (draft PR #87, Increment 9's merge record), so this PR supersedes #87.
+- **Done:**
+  - The classifier is in its own module, loaded only by the worker.
+  - `ContentScanner` has a 5 s deadline and fails closed to secret, with at most 4 scan workers per process.
+  - The runner, admission and steer ask the scanner, and every caller awaits.
+  - New tests: the scanner's deadline, a crash, and no hold-up; the differential over the corpus; journalled classes and a restart with no scan; the crafted 15 MiB output while another task steps.
+  - The re-measurement is recorded in D-456.
+  - D-458 (autopilot ruling): a closed runner writes nothing more. A run waiting on a scan when its runner closed went on writing after the lock was released.
+  - Local `make verify` on 7f6d426: GREEN. Typecheck, lint, unit (115 files, 2048 tests), containers (25 files, 180 tests).
+- **PR:** [khashayarjavi/juno#88](https://github.com/khashayarjavi/juno/pull/88) (draft; supersedes #87).
+- **Review round 1 (head f2ef539): DO NOT MERGE.** An admission whose scan answered after the runner closed was still written, because admission writes through the session layer, not the runner's write function. Fixed (D-458): one open check, asked after every scan and by every write. The estate's remaining budget is now read after admission's scans. CI on f2ef539: verify-rootless and verify-rootless-operator green; verify was still running when the fix was pushed.
+- Full unit suite after the fix: 115 files, 2051 tests, all pass.
+- **Review round 2 (head 736f8c2): MERGE**, with notes. Note B was fixed (each scan worker keeps an error listener for its whole life, so a late worker failure never crashes the service), which voids that verdict. Note A goes to the director: the 5 s deadline counts from when a scan has a worker, so one scan can take up to about 10 s. Note C is recorded in D-458.
+- **Next:** read CI on the new head, review round 3 (fresh reviewer, P2), then the SHA-pinned merge and main's CI. Then Increment 10.
+
+## Merged: Increment 9 (Slice 2's acceptance, end to end), PR #86
+- **PR:** [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86), merged as `aebcb092090922cfc1b3120b7270a0d77fd3ab9c`, pinned to head `a4d372cf028b4070d30375bf2836009d91c8f8ab` (autonomous merge through the §7 gate, 2026-12-10). Supersedes #85, closed with "Superseded by #86".
+- **Reviewer verdict:** MERGE on a4d372c (review round 3). No objection open.
+- **CI on the head a4d372c:** workflow run 48646204053, all three jobs green (verify 149508943694, verify-rootless 149508944468, verify-rootless-operator 149508944285).
+- **CI on main for aebcb09:** workflow run 48648562688, all three jobs green (verify 149517377021, verify-rootless 149517377639, verify-rootless-operator 149517377593).
+- **make verify on a4d372c:** GREEN in CI: unit 113 files / 2041 tests, containers 25 files / 179 tests (`slice-2.test.ts` 15, beside §18's and §4.3's files).
+- **Rounds:** 1 DO NOT MERGE (test 6's abort raced the task's end; CI red; also an unrelated `queue.test.ts` timeout, green on the next run with no limit raised); 2 DO NOT MERGE (test 2's "offers a grant" check could not fail); both fixed; 3 MERGE.
+- **Rulings:** D-452 (D-441 relay offset, N1, N4), D-453 (jwt residual, to the director), D-454 (operator ruling: the hook service hosts the own loop), D-455 (how it is built).
+- **Residuals carried:** D-453 awaits the director. `juno hook serve` has no flag to start an own loop in real use (D-455). Round 3 notes: the console decides "the runner holds this record" by asking the runner (`own-loop-host.ts`), while the journal read and queue decide a record's mode by replay; a disagreement fails closed (a refused Override or steer), but no D-413 structural test ties the two yet. §5 test 3's secret-read case marks the surface by a direct read call, not a read of a real secret entry.
+
+## Increment 9's record (merged above)
 **Slice 2, Increment 9 — Slice 2's acceptance, end to end.** Branch `claude/project-thread-s0crhe`, from main dc28d8c, with draft PR #85's commit (Increment 8's merge record) folded in; #85 is closed as superseded when this PR merges. Spec v0.6.1. No objection open. Up to 10 review rounds (D-414). In progress (`docs/plans/slice-2-build-plan.md`, Increment 9, §4, §5). **PR: [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86)** (draft; supersedes #85).
 
 ### Plan of work (Increment 9), saved before building

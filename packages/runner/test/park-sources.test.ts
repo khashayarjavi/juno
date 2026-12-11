@@ -20,8 +20,8 @@ afterEach(() => {
 
 const parks = (): Record<string, unknown>[] => h.entries().filter((entry) => entry.kind === "park").map(h.payload);
 const resultSeqs = (): number[] => h.entries().filter((entry) => entry.kind === "capability_result").map((entry) => entry.seq);
-const admitted = (runner: Runner, overrides: Record<string, unknown> = {}): void => {
-  const result = runner.admit(request(overrides));
+const admitted = async (runner: Runner, overrides: Record<string, unknown> = {}): Promise<void> => {
+  const result = await runner.admit(request(overrides));
   if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
 };
 /** The seq of the first capability result the model was shown, read from the request it got. */
@@ -34,7 +34,7 @@ describe("§11.1 A3: the source of every value that caused a park", () => {
   // proves §11.1 V6-8 / invariant 7: a synthesized program lists the untrusted content read since the last operator input as possible sources
   it("lists possible sources for a synthesized value", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([shellRun(["x"], "/usr/bin/cat")])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("integrity_floor");
     const [read] = resultSeqs();
     expect(parks()[0]?.["sources"]).toEqual([
@@ -50,7 +50,7 @@ describe("§11.1 A3: the source of every value that caused a park", () => {
   // proves §11.1 A3: a bound value names the entry it was bound to, and the binding_resolution entry that recorded it
   it("names the referenced entry for a bound value", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), (req: ProviderRequest) => turn([shellRun(["x"], { ref: `\${${String(shownResult(req))}.stdout_lines[0]}` })])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("integrity_floor");
     const [read] = resultSeqs();
     // The bound value is not an enum member, so there is no surface and argv[0] is promoted too (§2.3.1 rule 5): both caused the park.
@@ -64,7 +64,7 @@ describe("§11.1 A3: the source of every value that caused a park", () => {
   it("names the admission entry for a constant", async () => {
     h.grants.add(grant({ id: "grant-inbox", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }] }));
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])])]);
-    admitted(runner, { grants: ["grant-inbox"], constants: { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project/inbox" }, notes: { value: "/work/project/notes.txt" } } });
+    await admitted(runner, { grants: ["grant-inbox"], constants: { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project/inbox" }, notes: { value: "/work/project/notes.txt" } } });
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const admission = h.entries()[0]?.seq;
     expect(parks()[0]?.["sources"]).toEqual([{ argument: "argv[0]", class: "constant", integrity: "operator", source: { kind: "admission", entry: admission, slot: "notes" } }]);
@@ -74,7 +74,7 @@ describe("§11.1 A3: the source of every value that caused a park", () => {
   it("lists no possible source when nothing untrusted was read", async () => {
     h.grants.add(grant({ id: "grant-inbox", resource_scope: [{ kind: "path", prefix: "/work/project/inbox" }] }));
     const { runner } = h.runner([turn([shellRun(["../notes.txt"])])]);
-    admitted(runner, { grants: ["grant-inbox"], constants: { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project/inbox" } } });
+    await admitted(runner, { grants: ["grant-inbox"], constants: { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project/inbox" } } });
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     expect(parks()[0]?.["sources"]).toEqual([
       { argument: "argv[0]", class: "synthesized", integrity: "untrusted", source: { kind: "possible_sources", since_operator_input: expect.any(Number), entries: [] } },
@@ -84,7 +84,7 @@ describe("§11.1 A3: the source of every value that caused a park", () => {
   // proves §11.1: a park no value caused (awaiting_grant) names no source
   it("names no source for a park no value caused", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])])]);
-    admitted(runner, { grants: [] });
+    await admitted(runner, { grants: [] });
     expect((await runner.run("task-1")).reason).toBe("awaiting_grant");
     expect(parks()[0]?.["sources"]).toEqual([]);
   });

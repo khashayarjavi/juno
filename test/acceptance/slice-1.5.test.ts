@@ -330,7 +330,7 @@ describe("§4.3 acceptance test 4 (modes A and C): a forged grant is not honoure
       const provider = new ScriptedProvider(profile, []);
       const runner = new Runner({ layer, registry, grants, providers: [provider], sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }], resolver: new WorkloadPathResolver({ composeFile, project, service: "workload" }) });
       const id = `task-forged-${String(index)}`;
-      const admission = runner.admit({
+      const admission = await runner.admit({
         id,
         principal: PRINCIPAL,
         objective: "read the notes",

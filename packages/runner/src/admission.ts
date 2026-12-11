@@ -21,7 +21,7 @@ import {
   maxSensitivity,
   selectorWithin,
 } from "../../contracts/src/index.js";
-import { type GrantStore, type SecretPattern, classifyContent, operandPath, scopePaths } from "../../enforcement/src/index.js";
+import { type GrantStore, type ScannedClass, operandPath, scopePaths } from "../../enforcement/src/index.js";
 import { type CapabilityRegistry, type RegistryEntry, callSchemaFor, programShape } from "../../registry/src/index.js";
 import { PIN_HASH_FLAGS, PIN_HASH_PROGRAM, PIN_LISTING_FLAGS, pinRoots, within } from "./pins.js";
 import type { ProviderProfile } from "./profile.js";
@@ -170,10 +170,13 @@ export type AdmissionEnvironment = {
   readonly providers: readonly ProviderProfile[];
   readonly sources: readonly SourceRegistration[];
   readonly now: Date;
-  /** §1.4 C2 (D-450): the secret patterns the objective and constants are classified with, before routing (§10.3). */
-  readonly secretPatterns?: readonly SecretPattern[];
+  /**
+   * §1.4 C2 (D-450, D-456): THE class of what admission puts in front of the model, asked of the content scanner's worker
+   * (`ContentScanner.scan`), before routing (§10.3). Admission keeps no classifier of its own.
+   */
+  readonly scan: (declared: DataClass, value: unknown) => Promise<ScannedClass>;
   /** §5.4 check 6 (D-290, D-448): what the estate has left today, when an estate budget is configured. */
-  readonly estateRemaining?: { readonly currency: number; readonly tokens: number };
+  readonly estateRemaining?: { readonly currency: number; readonly tokens: number } | undefined;
 };
 
 /** §7.8: what a task can receive, from its context mode and the provider's profile. */
@@ -274,7 +277,7 @@ export function criterionSlots(statement: CriterionStatement): CriterionSlot[] {
   );
 }
 
-export function grantChecks(grant: Grant, principal: string, env: AdmissionEnvironment, sources: readonly SourceRegistration[]): AdmissionFailure[] {
+export function grantChecks(grant: Grant, principal: string, env: Omit<AdmissionEnvironment, "scan">, sources: readonly SourceRegistration[]): AdmissionFailure[] {
   const failures: AdmissionFailure[] = [];
   if (grant.principal !== principal) failures.push({ check: "3.2", message: `grant ${grant.id} belongs to ${grant.principal}, not the task's principal` });
   for (const id of grant.capability_selector.capabilities) {
@@ -298,7 +301,7 @@ export function grantChecks(grant: Grant, principal: string, env: AdmissionEnvir
 }
 
 /** Runs the §5.4 checks on an admission request. Nothing is recorded here; the runner journals the result. */
-export function admit(input: unknown, env: AdmissionEnvironment): AdmissionResult {
+export async function admit(input: unknown, env: AdmissionEnvironment): Promise<AdmissionResult> {
   const parsed = AdmissionRequest.safeParse(input);
   // Checks 6 and 7 (budget on all four axes, ttl) and the shapes of every field are the request schema.
   if (!parsed.success) return { admitted: false, failures: [{ check: "schema", message: parsed.error.message }] };
@@ -315,14 +318,6 @@ export function admit(input: unknown, env: AdmissionEnvironment): AdmissionResul
 
   // Check 1.
   if (request.objective.trim() === "") fail("1", "the objective is missing");
-
-  // Check 6, "within remaining estate budget" (§5.4, D-290, D-448, restrictive): the task's whole budget must fit in what
-  // the estate has left today, on each of its two axes, so no admitted task can spend past the estate.
-  const estate = env.estateRemaining;
-  if (estate !== undefined) {
-    if (request.budget.currency > estate.currency) fail("6", `the task's currency budget ${String(request.budget.currency)} exceeds what the estate has left today, ${String(estate.currency)} (§5.4 check 6, §9)`);
-    if (request.budget.tokens > estate.tokens) fail("6", `the task's token budget ${String(request.budget.tokens)} exceeds what the estate has left today, ${String(estate.tokens)} (§5.4 check 6, §9)`);
-  }
 
   // Checks 2 and 3: the criterion's integrity is its author's; only an operator criterion with a method licenses `verified`.
   const criterion = request.criterion?.statement ?? null;
@@ -438,13 +433,27 @@ export function admit(input: unknown, env: AdmissionEnvironment): AdmissionResul
   // that may not hold it, rather than parking the task at its first turn. The warning names the patterns, never the value.
   // Increment 9 (Increment 8 review round 3, N1; D-413): each constant is classified once, on its own, and that one
   // answer is both what raises the floor and the constant's own class, so a constant whose value matched is secret too.
-  const patterns = env.secretPatterns ?? [];
-  const objectiveClass = classifyContent({ sensitivity: floor, integrity: "operator" }, request.objective, patterns);
-  const constantClasses = new Map(Object.entries(request.constants).map(([slot, constant]) => [slot, classifyContent({ sensitivity: constant.sensitivity ?? floor, integrity: "operator" }, constant.value, patterns)] as const));
-  const raisedBy = [objectiveClass, ...constantClasses.values()].filter((classified) => classified.raised);
+  // D-456: each is scanned in the worker, all at once, each within its deadline; a scan that did not finish is secret.
+  const declaredFloor = floor;
+  const [objectiveClass, ...constantScans] = await Promise.all([
+    env.scan({ sensitivity: declaredFloor, integrity: "operator" }, request.objective),
+    ...Object.values(request.constants).map((constant) => env.scan({ sensitivity: constant.sensitivity ?? declaredFloor, integrity: "operator" }, constant.value)),
+  ]);
+  if (objectiveClass === undefined) throw new Error("the objective was not scanned (D-456)");
+
+  // Check 6, "within remaining estate budget" (§5.4, D-290, D-448, restrictive): the task's whole budget must fit in what
+  // the estate has left today, on each of its two axes, so no admitted task can spend past the estate. D-458 (review
+  // round 1): read once the scans have answered, so what the estate has left is what it has when the task is judged.
+  const estate = env.estateRemaining;
+  if (estate !== undefined) {
+    if (request.budget.currency > estate.currency) fail("6", `the task's currency budget ${String(request.budget.currency)} exceeds what the estate has left today, ${String(estate.currency)} (§5.4 check 6, §9)`);
+    if (request.budget.tokens > estate.tokens) fail("6", `the task's token budget ${String(request.budget.tokens)} exceeds what the estate has left today, ${String(estate.tokens)} (§5.4 check 6, §9)`);
+  }
+  const constantClasses = new Map(Object.keys(request.constants).map((slot, index) => [slot, constantScans[index]] as const));
+  const raisedBy = [objectiveClass, ...constantClasses.values()].filter((classified): classified is ScannedClass => classified?.raised === true);
   if (raisedBy.length > 0) {
     floor = "secret";
-    warnings.push(`the objective or a constant holds what the secret detector matched (${[...new Set(raisedBy.flatMap((classified) => classified.hits))].join(", ")}); the task's sensitivity floor is secret (§1.4)`);
+    warnings.push(`the objective or a constant holds what the secret detector matched (${[...new Set(raisedBy.flatMap((classified) => (classified.scan === "scanned" ? classified.hits : [`scan ${classified.scan}`])))].join(", ")}); the task's sensitivity floor is secret (§1.4)`);
   }
 
   // Checks 5, 8 and 10: route to a provider the policy permits at this floor, that offers native context

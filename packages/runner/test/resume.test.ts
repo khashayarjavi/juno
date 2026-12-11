@@ -28,8 +28,8 @@ const later = (ms: number): void => {
 const unavailable = (): never => {
   throw new Error("provider down");
 };
-const admitted = (runner: Runner, overrides: Record<string, unknown> = {}): void => {
-  const result = runner.admit(request(overrides));
+const admitted = async (runner: Runner, overrides: Record<string, unknown> = {}): Promise<void> => {
+  const result = await runner.admit(request(overrides));
   if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
 };
 const ofKind = (kind: TrajectoryEntry["kind"], taskId = "task-1"): Record<string, unknown>[] => h.entries(taskId).filter((entry) => entry.kind === kind).map(h.payload);
@@ -49,7 +49,7 @@ describe("build plan Increment 6 tests", () => {
   it("re-parks on resume when its grant expired while parked", async () => {
     h.grants.add(grant({ id: "grant-short", expires_at: new Date(h.now.value.getTime() + HOUR).toISOString() }));
     const { runner, provider } = h.runner([unavailable, turn([shellRun(["notes.txt"])]), turn([])]);
-    admitted(runner, { grants: ["grant-short"] });
+    await admitted(runner, { grants: ["grant-short"] });
     expect((await runner.run("task-1")).reason).toBe("routing_unavailable");
     later(2 * HOUR);
     expect(await runner.resume("task-1")).toEqual({ task_id: "task-1", state: "parked", reason: "awaiting_grant" });
@@ -63,13 +63,13 @@ describe("build plan Increment 6 tests", () => {
   // proves §6.3 step 1: a grant revoked while parked also re-parks; agent resumed is not agent still authorized
   it("re-parks on resume when its grant was revoked while parked", async () => {
     const { runner } = h.runner([unavailable, turn([])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     h.grants.revoke("grant-1", h.now.value);
     expect((await runner.resume("task-1")).reason).toBe("awaiting_grant");
     // A resume that re-parks leaves the runner free: the same task can be resumed again, and another task can run.
     expect((await runner.resume("task-1")).reason).toBe("awaiting_grant");
-    admitted(runner, { id: "task-2", grants: [] });
+    await admitted(runner, { id: "task-2", grants: [] });
     expect((await runner.run("task-2")).state).toBe("complete_unverified");
   });
 
@@ -77,7 +77,7 @@ describe("build plan Increment 6 tests", () => {
   it("resumes once a used-up grant is dropped and a fresh one added", async () => {
     h.grants.add(grant({ id: "grant-once", max_invocations: 1 }));
     const { runner } = h.runner([turn([shellRun(["a"])]), turn([shellRun(["b"])]), turn([shellRun(["b"])]), turn([])]);
-    admitted(runner, { grants: ["grant-once"] });
+    await admitted(runner, { grants: ["grant-once"] });
     expect((await runner.run("task-1")).reason).toBe("awaiting_grant");
     // Adding a grant alone is not enough while the used-up one stays on the task.
     expect((await runner.resume("task-1", { grants: ["grant-1"] })).reason).toBe("awaiting_grant");
@@ -90,7 +90,7 @@ describe("build plan Increment 6 tests", () => {
   // proves §6.3: with its grants still valid, the same task resumes and runs to the end (the control for the two tests above)
   it("resumes and proceeds when every grant is still valid", async () => {
     const { runner } = h.runner([unavailable, turn([shellRun(["notes.txt"])]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     later(2 * HOUR);
     expect((await runner.resume("task-1")).state).toBe("complete_unverified");
@@ -100,7 +100,7 @@ describe("build plan Increment 6 tests", () => {
   // proves build plan Inc 6 test 2 / §6.4 / D-025: TTL counts parked time; on expiry the task fails and holds nothing
   it("fails a task whose ttl ran out while parked, and releases it", async () => {
     const { runner, provider } = h.runner([unavailable, turn([]), turn([])]);
-    admitted(runner, { ttl: 3 * HOUR });
+    await admitted(runner, { ttl: 3 * HOUR });
     await runner.run("task-1");
     // Barely any running time was spent; the TTL runs out on parked time alone.
     expect(runner.spent("task-1")?.wall_clock_ms).toBe(0);
@@ -109,7 +109,7 @@ describe("build plan Increment 6 tests", () => {
     expect(provider.requests).toHaveLength(1);
     // Released: it can never resume, the runner is free for another task, and a restart sees it failed too.
     await expect(runner.resume("task-1")).rejects.toThrow(RunnerError);
-    admitted(runner, { id: "task-2" });
+    await admitted(runner, { id: "task-2" });
     expect((await runner.run("task-2")).state).toBe("complete_unverified");
     runner.close();
     const { runner: next } = restart([]);
@@ -127,7 +127,7 @@ describe("resume across a restart (§6.3, §3.4.5, D-066)", () => {
     store.add(capped);
     const usage = { tokens_in: 7, tokens_out: 3, tokens_cached: 0 };
     const first = h.runner([turn([shellRun(["notes.txt"])], usage), unavailable], { grants: store });
-    admitted(first.runner);
+    await admitted(first.runner);
     expect((await first.runner.run("task-1")).reason).toBe("routing_unavailable");
     const spentBefore = first.runner.spent("task-1");
     const contextBefore = first.provider.requests[0]?.context;
@@ -151,7 +151,7 @@ describe("resume across a restart (§6.3, §3.4.5, D-066)", () => {
   // proves §6.3 steps 2 and 3: on resume the model policy is re-evaluated against the providers available now
   it("re-parks routing_unavailable on resume when the task's provider is no longer served", async () => {
     const { runner } = h.runner([unavailable]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     runner.close();
     const registry = new CapabilityRegistry();
@@ -169,7 +169,7 @@ describe("resume across a restart (§6.3, §3.4.5, D-066)", () => {
   it("keeps a dropped grant dropped across a restart", async () => {
     h.grants.add(grant({ id: "grant-once", max_invocations: 1 }));
     const { runner } = h.runner([turn([shellRun(["a"])]), turn([shellRun(["b"])]), turn([shellRun(["b"])])]);
-    admitted(runner, { grants: ["grant-once"] });
+    await admitted(runner, { grants: ["grant-once"] });
     await runner.run("task-1");
     // Dropped, with nothing added: the task runs again and parks at its next call, holding no grant.
     expect((await runner.resume("task-1", { remove_grants: ["grant-once"] })).reason).toBe("awaiting_grant");
@@ -182,7 +182,7 @@ describe("resume across a restart (§6.3, §3.4.5, D-066)", () => {
   // proves D-056: a task whose journal fails verification after a crash is never resumed; it fails, with the reason recorded
   it("fails, and never resumes, a task whose journal does not verify", async () => {
     const { runner } = h.runner([unavailable]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     runner.close();
     // A crash between writing an entry and replacing the head (D-027).
@@ -207,13 +207,20 @@ describe("resume across a restart (§6.3, §3.4.5, D-066)", () => {
   // proves D-066: a task the journal shows still running was cut off mid-run; it fails rather than risk repeating an effect
   it("fails a task that was running when its runner stopped", async () => {
     const { runner } = h.runner([() => new Promise(() => undefined)]);
-    admitted(runner);
-    void runner.run("task-1");
+    await admitted(runner);
+    // D-458: the run, cut off by the close, ends at its next write, refused; it is never left writing after the close.
+    const cut = runner.run("task-1").then(
+      () => "ended",
+      (error: unknown) => (error instanceof RunnerError ? error.message : String(error)),
+    );
     await Promise.resolve();
     runner.close();
     const { runner: next, requests } = restart([turn([])]);
     expect(await next.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "runner_interrupted" });
     expect(requests).toEqual([]);
+    expect(await cut).toMatch(/this runner was closed and released the journal's lock/);
+    // The new runner's failure is the task's last word: the closed runner wrote nothing after it.
+    expect(ofKind("note").at(-1)).toMatchObject({ type: "state", to: "failed" });
   });
 
   // proves D-066: the runner's record is the only grant count, so it refuses a store that already holds charges
@@ -227,7 +234,7 @@ describe("resume across a restart (§6.3, §3.4.5, D-066)", () => {
   // proves §0.2 D8: a head that no longer matches its entries is caught the same way
   it("fails a task whose head was replaced", async () => {
     const { runner } = h.runner([unavailable]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     runner.close();
     writeFileSync(headFile(h.journal.root, "task-1"), "{}");
@@ -255,7 +262,7 @@ describe("what resume will not do (§6.3, §8.3)", () => {
       });
     }
     const { runner } = h.runner(steps === null ? [turn([shellRun(["notes.txt"])])] : steps());
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe(reason);
     await expect(runner.resume("task-1")).rejects.toThrow(/not overridable/);
     expect(ofKind("resume")).toEqual([]);
@@ -264,7 +271,7 @@ describe("what resume will not do (§6.3, §8.3)", () => {
   // proves §6.4 over §8.3: a task on a non-overridable park still fails once its ttl has run out
   it("fails a task parked integrity_floor once its ttl has run out", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"], "/usr/bin/cat")])]);
-    admitted(runner, { ttl: HOUR });
+    await admitted(runner, { ttl: HOUR });
     expect((await runner.run("task-1")).reason).toBe("integrity_floor");
     later(2 * HOUR);
     expect(await runner.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "ttl_expired" });
@@ -274,7 +281,7 @@ describe("what resume will not do (§6.3, §8.3)", () => {
   // proves §6.3 / §5.3: a grant the operator issues while the task is parked can be added on resume, under admission's grant rules
   it("adds a grant issued while parked, and refuses one admission would refuse", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([shellRun(["notes.txt"])]), turn([])]);
-    admitted(runner, { grants: [] });
+    await admitted(runner, { grants: [] });
     expect((await runner.run("task-1")).reason).toBe("awaiting_grant");
     h.grants.add(grant({ id: "grant-wide", resource_scope: [{ kind: "path", prefix: "/work" }] }));
     await expect(runner.resume("task-1", { grants: ["grant-wide"] })).rejects.toThrow(/grant rules/);
@@ -292,7 +299,7 @@ describe("what resume will not do (§6.3, §8.3)", () => {
   // proves D-067: when the first protected-path listing parked, it is taken on resume, and the task can still close verified
   it("takes the protected-path baseline on resume when the first listing parked", async () => {
     const { runner, provider } = h.runner([turn([]), turn([])]);
-    admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     h.grants.revoke("grant-1", h.now.value);
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "awaiting_grant" });
     expect(ofKind("park")[0]).toMatchObject({ phase: "protected_baseline" });
@@ -305,7 +312,7 @@ describe("what resume will not do (§6.3, §8.3)", () => {
   // proves §6.3: only a parked task resumes
   it("refuses to resume a task that is not parked", async () => {
     const { runner } = h.runner([turn([])]);
-    admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     await runner.run("task-1");
     await expect(runner.resume("task-1")).rejects.toThrow(/only a parked task resumes/);
   });
@@ -316,7 +323,7 @@ describe("§3.4.4 B2 across a restart (D-112)", () => {
   // the pins taken at admission, so a restart neither drops a pin nor lets a change through
   it("checks a rebuilt task against the pins taken before the restart", async () => {
     const { runner } = h.runner([unavailable]);
-    admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     expect((await runner.run("task-1")).reason).toBe("routing_unavailable");
     runner.close();
     const unchanged = restart([turn([])]);
@@ -331,7 +338,7 @@ describe("§3.4.4 B2 across a restart (D-112)", () => {
     h.cleanup();
     h = await harness();
     const second = h.runner([unavailable]);
-    admitted(second.runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admitted(second.runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     await second.runner.run("task-1");
     second.runner.close();
     writeWork({ "/work/project/done.txt": "OK\n" });

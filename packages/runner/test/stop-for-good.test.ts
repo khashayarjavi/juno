@@ -75,8 +75,8 @@ afterEach(() => {
 });
 
 const CONSTANTS = { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project" }, notes: { value: "/work/project/notes.txt" }, outside: { value: "/work/elsewhere/x.txt" } };
-const admit = (runner: Runner, id = "task-1", overrides: Record<string, unknown> = {}): void => {
-  const result = runner.admit(request({ id, constants: CONSTANTS, ...overrides }));
+const admit = async (runner: Runner, id = "task-1", overrides: Record<string, unknown> = {}): Promise<void> => {
+  const result = await runner.admit(request({ id, constants: CONSTANTS, ...overrides }));
   if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
 };
 const parkSeq = (id = "task-1"): number => h.entries(id).filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
@@ -95,7 +95,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   // no resume entry and asking the model for nothing
   it("shows no Override, refuses one, and fails the task on resume, with no model turn", async () => {
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
-    admit(runner);
+    await admit(runner);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     // Before the stop, an Override is offered: the stop alone is what changes the screen.
     expect(runner.presentPark("task-1", parkSeq()).override.offered).toBe(true);
@@ -118,9 +118,9 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   // reaches a parked task it holds; that task is then never resumed or overridden
   it("stops a parked task when another task's anchor cannot be read back, and never resumes it", async () => {
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([]), turn([])]);
-    admit(runner, "task-a");
+    await admit(runner, "task-a");
     expect((await runner.run("task-a")).reason).toBe("scope_violation");
-    admit(runner, "task-b");
+    await admit(runner, "task-b");
     sink.failing = true;
     expect(await runner.run("task-b")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     sink.failing = false;
@@ -138,7 +138,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   // stop; a task named after that stop is not reached by it, and runs
   it("applies a journal-wide stop for good to a task whose own record never got it, and not to a task named after it", async () => {
     const first = h.runner([turn([shellRun([{ slot: "outside" }])])]);
-    admit(first.runner);
+    await admit(first.runner);
     await first.runner.run("task-1");
     const own = h.layer.journalRecord;
     first.runner.close();
@@ -161,7 +161,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
       expect(await runner.resume("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
       expect(provider.requests).toEqual([]);
       // A task named after the journal-wide stop is not reached by it.
-      admit(runner, "task-2");
+      await admit(runner, "task-2");
       expect(runner.replayState("task-2")?.stopped).toBeNull();
       expect((await runner.run("task-2")).state).not.toBe("failed");
     } finally {
@@ -175,7 +175,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   // fails it in its own record (which still verifies), so the task is recorded failed, never left parked
   it("fails, in its own record, a task resumed after the journal's own record stops verifying", async () => {
     const first = h.runner([turn([shellRun([{ slot: "outside" }])])]);
-    admit(first.runner);
+    await admit(first.runner);
     expect((await first.runner.run("task-1")).reason).toBe("scope_violation");
     first.runner.close();
     // A runner that does not hold the task, on the same running service.
@@ -197,7 +197,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   // nothing
   it("fails a held task, as a restarted runner would, once the journal's own record stops verifying", async () => {
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
-    admit(runner);
+    await admit(runner);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     appendFileSync(entriesFile(h.journal.root, h.layer.journalRecord), '{"forged":true}\n');
     const at = h.now.value.getTime();
@@ -213,7 +213,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   // refused, and the refusal is recorded in the runner's own record, naming the task (its record cannot take it)
   it("records in the runner's own record an Override refused for a task whose record is broken", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "outside" }])])]);
-    admit(runner);
+    await admit(runner);
     await runner.run("task-1");
     const park = parkSeq();
     appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
@@ -227,7 +227,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   it("starts again after its own record's anchoring failed", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
     // A steer for a task the journal does not hold is refused in the runner's own record (D-409), not yet anchored.
-    expect(() => runner.steer(surfaces, consoleId, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "x" } })).toThrow(/refused/);
+    await expect(runner.steer(surfaces, consoleId, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "x" } })).rejects.toThrow(/refused/);
     sink.failing = true;
     await h.layer.anchorPending();
     sink.failing = false;
@@ -293,7 +293,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
       };
       const { runner } = h.runner([turn([])]);
       // Both records hold an entry, so a start reads both back (D-201).
-      expect(() => runner.steer(surfaces, consoleId, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "x" } })).toThrow(/refused/);
+      await expect(runner.steer(surfaces, consoleId, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "x" } })).rejects.toThrow(/refused/);
       quarantine(h.layer);
       runner.close();
       await h.layer.close();
@@ -302,7 +302,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
       // One more entry in the target record, then its anchoring alone fails.
       const reopened = new Surfaces(second);
       const consoleAgain = reopened.open("console", "operator", { journal_read: true }).id;
-      if (target === RUNNER_RECORD) expect(() => again.steer(reopened, consoleAgain, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "y" } })).toThrow(/refused/);
+      if (target === RUNNER_RECORD) await expect(again.steer(reopened, consoleAgain, { target_task: "task-none", payload: { intent: "add_constraint", constraint: "y" } })).rejects.toThrow(/refused/);
       else quarantine(second);
       sink.failFor = target;
       expect(await second.anchorPending()).toEqual([target]);
@@ -333,7 +333,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
     for (const restart of [false, true]) {
       it(`keeps the task stopped after its ${which === "task" ? "own" : "journal's own"} record is damaged and restored, ${restart ? "across a restart" : "in the same run"}`, async () => {
         const first = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
-        admit(first.runner);
+        await admit(first.runner);
         expect((await first.runner.run("task-1")).reason).toBe("scope_violation");
         const park = parkSeq();
         const target = entriesFile(h.journal.root, which === "task" ? "task-1" : h.layer.journalRecord);
@@ -376,7 +376,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   for (const restart of [false, true]) {
     it(`agrees with the console on a task the runner found broken and was then restored, ${restart ? "across a restart" : "in the same run"}`, async () => {
       const first = h.runner([turn([shellRun([{ slot: "outside" }])]), turn([])]);
-      admit(first.runner);
+      await admit(first.runner);
       expect((await first.runner.run("task-1")).reason).toBe("scope_violation");
       const park = parkSeq();
       const target = entriesFile(h.journal.root, "task-1");
@@ -416,7 +416,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   // from the journal on disk), the stop is found in the journal, and the task is still never resumed or overridden
   it("keeps the stop for good after a restart from the journal", async () => {
     const first = h.runner([turn([shellRun([{ slot: "outside" }])])]);
-    admit(first.runner);
+    await admit(first.runner);
     await first.runner.run("task-1");
     stopForGood();
     first.runner.close();
@@ -436,7 +436,7 @@ describe("D-372: a task stopped for good is never resumed and never overridden",
   // proves D-203, D-372 (restrictive): a task stopped for good is closed by nothing, the operator's acceptance included
   it("refuses to accept a task stopped for good", async () => {
     const { runner } = h.runner([turn([])]);
-    admit(runner);
+    await admit(runner);
     expect((await runner.run("task-1")).state).toBe("complete_unverified");
     stopForGood();
     await expect(runner.accept("task-1", "alireza")).rejects.toThrow(/stopped for good/);
@@ -449,7 +449,7 @@ describe("D-372: a task stopped for good takes no model turn and makes no call",
   // proves D-203, D-372: a task stopped before it starts never starts: no model turn
   it("never starts a task stopped for good", async () => {
     const { runner, provider } = h.runner([turn([])]);
-    admit(runner);
+    await admit(runner);
     stopForGood();
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(provider.requests).toEqual([]);
@@ -466,7 +466,7 @@ describe("D-372: a task stopped for good takes no model turn and makes no call",
       },
       turn([]),
     ]);
-    admit(runner);
+    await admit(runner);
     holder.stop = () => stopForGood();
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(provider.requests).toHaveLength(1);
@@ -478,7 +478,7 @@ describe("D-372: a task stopped for good takes no model turn and makes no call",
   // never interrupted) and stops the task before its next model turn; and no turn that was never taken is counted
   it("takes no model turn after a stop that arrives during a call's effect, and counts none it did not take", async () => {
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([])]);
-    admit(runner);
+    await admit(runner);
     stopDuringEffect = () => stopForGood();
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(provider.requests).toHaveLength(1);
@@ -492,7 +492,7 @@ describe("D-372: a task stopped for good takes no model turn and makes no call",
   // parking on a budget its stop makes moot
   it("fails a task stopped for good rather than parking it on its budget", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([])]);
-    admit(runner, "task-1", { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 3_600_000, turns: 1 } });
+    await admit(runner, "task-1", { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 3_600_000, turns: 1 } });
     stopDuringEffect = () => stopForGood();
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(h.entries().filter((entry) => entry.kind === "park")).toEqual([]);
@@ -508,7 +508,7 @@ describe("D-372: a task stopped for good takes no model turn and makes no call",
         return turn([]);
       },
     ]);
-    admit(runner, "task-1", { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admit(runner, "task-1", { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     holder.stop = () => stopForGood();
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(callsAfter(stoppedSeq())).toBe(0);
@@ -518,7 +518,7 @@ describe("D-372: a task stopped for good takes no model turn and makes no call",
   // proves D-203, D-372: a stop that arrives after a call was judged and before it runs stops the call: it is never made
   it("never makes a call judged before the stop arrived", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([])]);
-    admit(runner);
+    await admit(runner);
     // The stop arrives while the boundary judges the call (it plans the adapter's invocation then): the call is judged
     // to proceed, and is still never made.
     stopWhilePlanning = () => stopForGood();
@@ -536,7 +536,7 @@ describe("D-377: a task stopped for good reaches no outcome but failed, whenever
   // which no other call is made) never lets the task be closed verified: no closure is written, and the task fails
   it("writes no closure when the stop arrives during the verifier's last call", async () => {
     const { runner } = h.runner([turn([])]);
-    admit(runner, "task-1", { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admit(runner, "task-1", { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     let hashing = 0;
     stopDuringEffectOf = { pick: (call) => String(call["program"]).endsWith("sha256sum") && (hashing += 1) === 2, stop: () => stopForGood() };
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
@@ -555,7 +555,7 @@ describe("D-377: a task stopped for good reaches no outcome but failed, whenever
         return turn([]);
       },
     ]);
-    admit(runner);
+    await admit(runner);
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(lastState()).toMatchObject({ to: "failed", reason: "anchor_unavailable", instead_of: "complete_unverified" });
   });
@@ -569,7 +569,7 @@ describe("D-377: a task stopped for good reaches no outcome but failed, whenever
         throw new Error("the provider failed this turn");
       },
     ]);
-    admit(runner);
+    await admit(runner);
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(h.entries().filter((entry) => entry.kind === "park")).toEqual([]);
   });
@@ -583,7 +583,7 @@ describe("D-377: a task stopped for good reaches no outcome but failed, whenever
         return { not: "a turn" };
       },
     ]);
-    admit(runner, "task-1", { rejection_limit: 1 });
+    await admit(runner, "task-1", { rejection_limit: 1 });
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(h.entries().filter((entry) => entry.kind === "park")).toEqual([]);
   });
@@ -597,7 +597,7 @@ describe("D-377: a task stopped for good reaches no outcome but failed, whenever
         return turn([shellRun([{ slot: "notes" }])], { tokens_in: 2_000, tokens_out: 0, tokens_cached: 0 });
       },
     ]);
-    admit(runner, "task-1", { budget: { tokens: 1_000, currency: 100, wall_clock_ms: 3_600_000, turns: 50 } });
+    await admit(runner, "task-1", { budget: { tokens: 1_000, currency: 100, wall_clock_ms: 3_600_000, turns: 50 } });
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
     expect(h.entries().filter((entry) => entry.kind === "park")).toEqual([]);
   });
@@ -623,7 +623,7 @@ describe("D-380: nothing is written that takes a stopped task one step further, 
     };
     // A value the model read (untrusted) names a path outside the grant: the park's remedy is a grant (§8.2 A2).
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun(["/work/elsewhere/x.txt"])]), turn([])], { resolver, sources: [PROJECT_SOURCE, ELSEWHERE] });
-    admit(runner, "task-1", { sources: ["project", "elsewhere"] });
+    await admit(runner, "task-1", { sources: ["project", "elsewhere"] });
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "scope_violation" });
     const park = h.entries().filter((entry) => entry.kind === "park").map(h.payload).at(-1);
     expect(park).toMatchObject({ remedy: "grant" });
@@ -673,7 +673,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
       // with the only true remedy and no other; and resume fails it, as that remedy says
       it(`says a ${cause === "stopped" ? "stop for good" : "expired TTL"} first on a ${kind} park, on the runner's screen and the console's`, async () => {
         const { runner, provider } = h.runner([...scripts[kind]]);
-        admit(runner);
+        await admit(runner);
         const reason = await parks[kind](runner);
         // Before: the park's own refusal and remedy.
         const before = runner.presentPark("task-1", parkSeq()).override;
@@ -703,7 +703,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
       h.grants.add(grant({ id: "grant-elsewhere", resource_scope: [{ kind: "path", prefix: "/work/elsewhere" }] }));
       const criterion = ending === "verified" ? OPERATOR_CRITERION : ending === "failed" ? { ...OPERATOR_CRITERION, statement: { ...OPERATOR_CRITERION.statement, command: { ...OPERATOR_CRITERION.statement.command, arguments: { program: "/usr/bin/cat", argv: ["fail"], cwd: "/work/project" } } } } : null;
       const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun(["/work/elsewhere/x.txt"])]), turn([])], { sources: [PROJECT_SOURCE, ELSEWHERE] });
-      admit(runner, "task-1", { sources: ["project", "elsewhere"], ...(criterion === null ? {} : { criterion, verification: "command_exit" }) });
+      await admit(runner, "task-1", { sources: ["project", "elsewhere"], ...(criterion === null ? {} : { criterion, verification: "command_exit" }) });
       expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "scope_violation" });
       const old = parkSeq();
       const before = runner.presentPark("task-1", old).override;
@@ -732,7 +732,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
   // and not parked on that park, and offers no remedy either
   it("says a run cut short first, and resume fails it as the screen says", async () => {
     const first = h.runner([...scripts.untrusted_scope]);
-    admit(first.runner);
+    await admit(first.runner);
     await parks.untrusted_scope(first.runner);
     const old = parkSeq();
     // The task was resumed and was running when the runner stopped: its journal shows it running.
@@ -756,7 +756,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
   // remedy, on the runner's screen
   it("says a journal that does not verify first, with the only true remedy", async () => {
     const { runner } = h.runner([...scripts.integrity_floor]);
-    admit(runner);
+    await admit(runner);
     await parks.integrity_floor(runner);
     const seq = parkSeq();
     appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
@@ -772,7 +772,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
   // proves D-056, D-382: resume finds a broken journal itself, with no screen shown before it: the task fails, recorded
   it("fails, on resume alone, a task whose journal no longer verifies", async () => {
     const { runner, provider } = h.runner([...scripts.integrity_floor, turn([])]);
-    admit(runner);
+    await admit(runner);
     await parks.integrity_floor(runner);
     appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
     const asked = provider.requests.length;
@@ -786,7 +786,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
   // and across a restart; and each meeting still fails it, asking the model nothing
   it("notes a task failed for a broken journal once, however often it is met, in one run and across a restart", async () => {
     const first = h.runner([...scripts.integrity_floor, turn([])]);
-    admit(first.runner);
+    await admit(first.runner);
     await parks.integrity_floor(first.runner);
     const seq = parkSeq();
     appendFileSync(entriesFile(h.journal.root, "task-1"), '{"forged":true}\n');
@@ -829,7 +829,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
       },
       turn([]),
     ]);
-    admit(runner);
+    await admit(runner);
     expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "journal_unverifiable" });
     expect(provider.requests).toHaveLength(1);
     expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual(expect.objectContaining({ type: "task_failed", task: "task-1" }));
@@ -840,7 +840,7 @@ describe("D-382: a task that can never run again is said so first, on every scre
   it("fails, on resume, a completed task that can never be accepted", async () => {
     for (const [id, cause] of [["task-stopped", "stopped"], ["task-ttl", "ttl"]] as const) {
       const { runner } = h.runner([turn([])]);
-      admit(runner, id);
+      await admit(runner, id);
       expect((await runner.run(id)).state).toBe("complete_unverified");
       if (cause === "stopped") stopForGood(id);
       else h.now.value = new Date(h.now.value.getTime() + 2 * 24 * 60 * 60 * 1000);

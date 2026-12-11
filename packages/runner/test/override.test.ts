@@ -29,8 +29,8 @@ afterEach(() => {
 });
 
 const NOTES = { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project" }, notes: { value: "/work/project/notes.txt" } };
-const admitted = (runner: Runner): void => {
-  const result = runner.admit(request({ grants: ["grant-inbox"], constants: NOTES }));
+const admitted = async (runner: Runner): Promise<void> => {
+  const result = await runner.admit(request({ grants: ["grant-inbox"], constants: NOTES }));
   if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
 };
 const parkSeq = (): number => h.entries().filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
@@ -53,7 +53,7 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
   // byte for byte, and the justification
   it("lets the parked call run once, journalling the Override with its risk statement verbatim", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = presented();
     expect(shown.override).toMatchObject({ offered: true });
@@ -66,7 +66,7 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
   // proves §8.2: per invocation only: the same check again needs a new Override
   it("clears the check once: the same call again parks again", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     const outcome = await runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(presented()), justification: "once" });
     expect(outcome).toMatchObject({ state: "parked", reason: "scope_violation" });
@@ -76,7 +76,7 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
   // proves §8.2: an empty or blank justification is refused and journalled; the task stays parked
   it("refuses an empty or blank justification", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     for (const justification of ["", "   "]) await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: hashOf(presented()), justification })).rejects.toThrow(/justification is mandatory/);
     expect(runner.task("task-1")?.state).toBe("parked");
@@ -87,7 +87,7 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
   // proves §8.2: the risk statement an Override names must be the one shown now
   it("refuses an Override naming another risk statement", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     await expect(runner.override(surfaces, consoleId, { record: "task-1", park_seq: parkSeq(), risk_hash: "sha256:not-the-one-shown", justification: "x" })).rejects.toThrow(/risk statement/);
     expect(runner.task("task-1")?.state).toBe("parked");
@@ -97,7 +97,7 @@ describe("§8.1, §8.2, D-326: an Override in JUNO's own loop", () => {
   // and journalled; the task stays parked
   it("refuses an Override from any surface but an open console", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     const phone = surfaces.open("phone", "operator", { journal_read: false }).id;
     surfaces.close(consoleId, "closed");
@@ -115,7 +115,7 @@ describe("§11.2, D-326, D-332, D-354: the statement says what the Override does
   it("offers no Override for awaiting_grant while the task's grant is spent", async () => {
     h.grants.add(grant({ id: "grant-once", max_invocations: 1 }));
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])])]);
-    const ok = runner.admit(request({ grants: ["grant-once"], constants: NOTES }));
+    const ok = await runner.admit(request({ grants: ["grant-once"], constants: NOTES }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("awaiting_grant");
     expect(results()).toBe(1);
@@ -134,7 +134,7 @@ describe("§11.2, D-326, D-332, D-354: the statement says what the Override does
     // presented the grant is in force, so nothing stops the resumed task before its next model turn.
     h.grants.add(grant({ id: "grant-soon", issued_at: new Date(h.now.value.getTime() + 60_000).toISOString() }));
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([]), turn([])]);
-    const ok = runner.admit(request({ grants: ["grant-soon"], constants: NOTES }));
+    const ok = await runner.admit(request({ grants: ["grant-soon"], constants: NOTES }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("awaiting_grant");
     h.now.value = new Date(h.now.value.getTime() + 120_000);
@@ -164,7 +164,7 @@ describe("D-330: a waiver never outlives its resume, and never passes a grant's 
     // Turns: the call that parks; the same call again after a plain resume (it parks again); after the Override, another
     // call (judged in full: it parks); after a plain resume, the first call again (judged in full: it parks).
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "project" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
-    const result = runner.admit(request({ grants: ["grant-short"], constants: NOTES }));
+    const result = await runner.admit(request({ grants: ["grant-short"], constants: NOTES }));
     if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     h.now.value = new Date(h.now.value.getTime() + 120_000);
@@ -199,7 +199,7 @@ describe("D-330, D-345: a waiver ends with its resume when that resume parks bef
       turn([shellRun([{ slot: "notes" }])]),
       turn([]),
     ]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = runner.presentPark("task-1", parkSeq());
     expect(offered(shown).waives).not.toBeNull();
@@ -223,7 +223,7 @@ describe("§8.2, D-326, D-330: an Override of a sensitivity park", () => {
     const read = { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } };
     h.grants.add(grant({ id: "grant-wide", resource_scope: [{ kind: "path", prefix: "/work/project" }] }));
     const { runner } = h.runner([turn([shellRun([{ slot: "secretfile" }])]), turn([shellRun([{ slot: "secretfile" }])]), turn([]), turn([shellRun([{ slot: "notes" }])])], { sources });
-    const admitted = runner.admit(request({ grants: ["grant-wide"], constants: read, sources: ["project", "secret"] }));
+    const admitted = await runner.admit(request({ grants: ["grant-wide"], constants: read, sources: ["project", "secret"] }));
     if (!admitted.admitted) throw new Error(`not admitted: ${JSON.stringify(admitted.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("sensitivity_ceiling");
     const shown = presented();
@@ -233,7 +233,7 @@ describe("§8.2, D-326, D-330: an Override of a sensitivity park", () => {
 
     // A grant whose own bound is public: the park its limit causes offers no Override.
     h.grants.add(grant({ id: "grant-public", resource_scope: [{ kind: "path", prefix: "/work/project" }], data_class_bounds: { max_sensitivity: "public", min_integrity: "untrusted" } }));
-    const ok = runner.admit(request({ id: "task-2", grants: ["grant-public"], constants: NOTES }));
+    const ok = await runner.admit(request({ id: "task-2", grants: ["grant-public"], constants: NOTES }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-2")).reason).toBe("sensitivity_ceiling");
     const seq = h.entries("task-2").filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
@@ -250,7 +250,7 @@ describe("D-329: an Override reaches only the task it names", () => {
   it("applies to the task it names, never to another parked at the same entry", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
     for (const id of ["task-1", "task-2"]) {
-      const result = runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
+      const result = await runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
       if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
       expect((await runner.run(id)).reason).toBe("scope_violation");
     }
@@ -283,7 +283,7 @@ describe("§8.3, §8.2 A2: what is never overridden", () => {
     surfaces = new Surfaces(h.layer);
     consoleId = surfaces.open("console", "operator", { journal_read: true }).id;
     const { runner } = h.runner([turn([shellRun(["notes.txt"])])]);
-    const result = runner.admit(request({ grants: ["grant-1"] }));
+    const result = await runner.admit(request({ grants: ["grant-1"] }));
     if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("adapter_quarantined");
     const shown = presented();
@@ -296,7 +296,7 @@ describe("§8.3, §8.2 A2: what is never overridden", () => {
   // proves §8.3: an integrity_floor park offers no Override, and one sent anyway is refused and journalled
   it("refuses an Override of integrity_floor", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }], "/usr/bin/cat")])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("integrity_floor");
     const shown = presented();
     expect(shown.override).toMatchObject({ offered: false });
@@ -309,7 +309,7 @@ describe("§8.3, §8.2 A2: what is never overridden", () => {
   // proves §8.2 A2: an untrusted scope violation offers no Override and names the grant remedy
   it("refuses an Override of an untrusted scope violation, naming the grant", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = presented();
     expect(shown.override).toMatchObject({ offered: false, remedy: expect.stringContaining("grant") });
@@ -325,7 +325,7 @@ describe("§5.3, D-353: no admission Override in Slice 2; the whole-filesystem c
     h.grants.add(grant({ id: "grant-all", resource_scope: [{ kind: "path", prefix: "/work" }] }));
     // A source registered over the whole work volume, so §5.3 is the only check such a grant fails.
     const { runner } = h.runner([turn([])], { sources: [PROJECT_SOURCE, { id: "work", selector: { kind: "path", prefix: "/work" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }] });
-    expect(runner.admit(request({ id: "task-plain", grants: ["grant-all"], constants: NOTES, sources: ["work"] }))).toMatchObject({ admitted: false, failures: [expect.objectContaining({ check: "5.3", message: expect.stringContaining("narrow the task's scope") })] });
+    expect(await runner.admit(request({ id: "task-plain", grants: ["grant-all"], constants: NOTES, sources: ["work"] }))).toMatchObject({ admitted: false, failures: [expect.objectContaining({ check: "5.3", message: expect.stringContaining("narrow the task's scope") })] });
     expect(h.entries("task-plain").map(h.payload)).toContainEqual(expect.objectContaining({ type: "admission", outcome: "rejected" }));
   });
 
@@ -347,14 +347,14 @@ describe("§5.3, D-353: no admission Override in Slice 2; the whole-filesystem c
     ];
     for (const [id, grants, surfaceId] of cases) {
       const before = refusalsInRunner().length;
-      const result = runner.admit(request({ id, grants, constants: NOTES, sources: ["work"] }), { surfaces, surfaceId, risk_hash: "sha256:any", justification: "this task tidies the whole work volume" });
+      const result = await runner.admit(request({ id, grants, constants: NOTES, sources: ["work"] }), { surfaces, surfaceId, risk_hash: "sha256:any", justification: "this task tidies the whole work volume" });
       expect(result.admitted, id).toBe(false);
       expect(refusalsInRunner(), id).toHaveLength(before + 1);
       expect(refusalsInRunner().at(-1), id).toMatchObject({ task: id, surface: surfaceId, why: expect.stringContaining("D-353") });
       expect(h.entries(id).filter((entry) => entry.kind === "override"), id).toEqual([]);
     }
     // A task that fails nothing is admitted as it would be without the Override, and the Override is still refused.
-    const ok = runner.admit(request({ id: "task-fine", grants: ["grant-inbox"], constants: NOTES }), { surfaces, surfaceId: consoleId, risk_hash: "sha256:any", justification: "x" });
+    const ok = await runner.admit(request({ id: "task-fine", grants: ["grant-inbox"], constants: NOTES }), { surfaces, surfaceId: consoleId, risk_hash: "sha256:any", justification: "x" });
     expect(ok.admitted).toBe(true);
     expect(refusalsInRunner().at(-1)).toMatchObject({ task: "task-fine", why: expect.stringContaining("D-353") });
     expect(h.entries("task-fine").filter((entry) => entry.kind === "override")).toEqual([]);
@@ -375,7 +375,7 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
     symlinkSync("/nowhere/at/all", join(h.dir, "work", "project", "dangle"));
     const constants = { ...NOTES, dangle: { value: "/work/project/dangle" } };
     const { runner } = h.runner([turn([shellRun([{ slot: "dangle" }])]), turn([])]);
-    const ok = runner.admit(request({ grants: ["grant-inbox"], constants }));
+    const ok = await runner.admit(request({ grants: ["grant-inbox"], constants }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = runner.presentPark("task-1", parkSeq());
@@ -392,7 +392,7 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
     const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
     h.grants.add(grant({ id: "grant-internal", resource_scope: [{ kind: "path", prefix: "/work/project" }], data_class_bounds: { max_sensitivity: "internal", min_integrity: "untrusted" } }));
     const { runner } = h.runner([turn([shellRun([{ slot: "secretfile" }])]), turn([])], { sources: [PROJECT_SOURCE, SECRET] });
-    const ok = runner.admit(request({ grants: ["grant-internal"], constants: { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } }, sources: ["project", "secret"] }));
+    const ok = await runner.admit(request({ grants: ["grant-internal"], constants: { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } }, sources: ["project", "secret"] }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("sensitivity_ceiling");
     const shown = runner.presentPark("task-1", parkSeq());
@@ -405,7 +405,7 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
   // exactly the parked call, and the call shown does run once when it is
   it("says the next call runs once only if it is exactly the parked call, and it does", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = runner.presentPark("task-1", parkSeq());
     expect(offered(shown).risk_statement).toContain("It waives this one check, once, for the task's next call if that call is exactly the parked call");
@@ -426,7 +426,7 @@ describe("D-338: an offered Override's statement is what the boundary does", () 
     // task-1 takes the first turn and parks; task-2's turn waits until released, so task-2 is running meanwhile.
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "notes" }])]), () => held.then(() => turn([])), turn([])]);
     for (const id of ["task-1", "task-2"]) {
-      const ok = runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
+      const ok = await runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
       if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     }
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
@@ -457,7 +457,7 @@ describe("D-339: an Override waives exactly what its screen shows", () => {
     writeWork({ "/work/project/inbox/report.txt": "k" });
     const constants = { ...NOTES, report: { value: "/work/project/inbox/report.txt" } };
     const { runner } = h.runner([turn([shellRun([{ slot: "report" }])]), turn([shellRun([{ slot: "report" }])]), turn([])]);
-    const ok = runner.admit(request({ grants: ["grant-inbox"], constants }));
+    const ok = await runner.admit(request({ grants: ["grant-inbox"], constants }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const shown = runner.presentPark("task-1", parkSeq());
@@ -479,7 +479,7 @@ describe("D-339: an Override waives exactly what its screen shows", () => {
     const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
     h.grants.add(grant({ id: "grant-wide", resource_scope: [{ kind: "path", prefix: "/work/project" }] }));
     const { runner } = h.runner([turn([shellRun([{ slot: "secretfile" }])]), turn([])], { sources: [PROJECT_SOURCE, SECRET] });
-    const ok = runner.admit(request({ grants: ["grant-wide"], constants: { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } }, sources: ["project", "secret"] }));
+    const ok = await runner.admit(request({ grants: ["grant-wide"], constants: { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } }, sources: ["project", "secret"] }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("sensitivity_ceiling");
     const section = offered(runner.presentPark("task-1", parkSeq()));
@@ -512,7 +512,7 @@ describe("D-347: no Override waives a check for a park the verifier's own call m
     h.grants.add(grant({ id: "grant-project", resource_scope: [{ kind: "path", prefix: "/work/project" }] }));
     const { runner, provider } = h.runner([turn([]), turn([])]);
     const criterion = { ...OPERATOR_CRITERION, statement: { ...OPERATOR_CRITERION.statement, command: { ...OPERATOR_CRITERION.statement.command, arguments: { ...OPERATOR_CRITERION.statement.command.arguments, cwd: "/work/project/sub" } } } };
-    const ok = runner.admit(request({ grants: ["grant-project"], constants: NOTES, criterion, verification: "command_exit" }));
+    const ok = await runner.admit(request({ grants: ["grant-project"], constants: NOTES, criterion, verification: "command_exit" }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const park = h.entries().filter((entry) => entry.kind === "park").map(h.payload).at(-1);
@@ -535,7 +535,7 @@ describe("D-350: one Override clears one check, once, for a call that fails two"
     const SECRET = { id: "secret", selector: { kind: "path", prefix: "/work/project/secret" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } } as const;
     const call = () => shellRun([{ slot: "secretfile" }]);
     const { runner } = h.runner([turn([call()]), turn([call()]), turn([call()]), turn([])], { sources: [PROJECT_SOURCE, SECRET] });
-    const ok = runner.admit(request({ grants: ["grant-inbox"], constants: { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } }, sources: ["project", "secret"] }));
+    const ok = await runner.admit(request({ grants: ["grant-inbox"], constants: { ...NOTES, secretfile: { value: "/work/project/secret/s.txt", sensitivity: "confidential" } }, sources: ["project", "secret"] }));
     if (!ok.admitted) throw new Error(`not admitted: ${JSON.stringify(ok.failures)}`);
     expect((await runner.run("task-1")).reason).toBe("scope_violation");
     const first = runner.presentPark("task-1", parkSeq());

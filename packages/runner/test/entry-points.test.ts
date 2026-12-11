@@ -629,7 +629,7 @@ const MODE_DRIVERS: Readonly<Record<ServiceName, ModeDriver>> = {
     rejections: async (afterFirst) => {
       const h = await harness();
       const { runner } = h.runner([turn([unknownCall(1)]), turn([unknownCall(2)])]);
-      expect(runner.admit(runnerRequest({ rejection_limit: 2 }))).toMatchObject({ admitted: true });
+      expect(await runner.admit(runnerRequest({ rejection_limit: 2 }))).toMatchObject({ admitted: true });
       await runner.run("task-1");
       afterFirst(h.layer, "task-1");
       return { layer: h.layer, id: "task-1", parks: parksIn(h.journal.root, "task-1") };
@@ -637,7 +637,7 @@ const MODE_DRIVERS: Readonly<Record<ServiceName, ModeDriver>> = {
     budget: async (calls) => {
       const h = await harness();
       const { runner } = h.runner(Array.from({ length: calls + 1 }, (_, index) => turn([unknownCall(100 + index)])));
-      expect(runner.admit(runnerRequest({ rejection_limit: 10, budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 3_600_000, turns: calls } }))).toMatchObject({ admitted: true });
+      expect(await runner.admit(runnerRequest({ rejection_limit: 10, budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 3_600_000, turns: calls } }))).toMatchObject({ admitted: true });
       await runner.run("task-1");
       return { layer: h.layer, id: "task-1", parks: parksIn(h.journal.root, "task-1") };
     },
@@ -744,7 +744,7 @@ const ANCHOR_DRIVERS: Readonly<Record<ServiceName, AnchorDriver>> = {
     drive: async (anchors, intervalMs) => {
       const h = await harness(undefined, { anchoring: { sink: anchors, intervalMs } });
       const { runner } = h.runner([turn([unknownCall(1)]), turn([])]);
-      expect(runner.admit(runnerRequest())).toMatchObject({ admitted: true });
+      expect(await runner.admit(runnerRequest())).toMatchObject({ admitted: true });
       await runner.run("task-1");
       return { layer: h.layer, id: "task-1" };
     },
@@ -759,7 +759,7 @@ const ANCHOR_DRIVERS: Readonly<Record<ServiceName, AnchorDriver>> = {
         turn([unknownCall(2)]),
         turn([]),
       ]);
-      expect(runner.admit(runnerRequest())).toMatchObject({ admitted: true });
+      expect(await runner.admit(runnerRequest())).toMatchObject({ admitted: true });
       const outcome = await runner.run("task-1");
       expect(outcome).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
       return { layer: h.layer, id: "task-1", proceededAfter: provider.requests.length - 1, admitted: true };
@@ -898,7 +898,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
         const h = await harness(undefined, { anchoring: { sink: anchors } });
         lost();
         const { runner, provider } = h.runner([turn([unknownCall(1)])]);
-        expect(runner.admit(runnerRequest())).toMatchObject({ admitted: true });
+        expect(await runner.admit(runnerRequest())).toMatchObject({ admitted: true });
         expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "anchor_unavailable" });
         expect(provider.requests.length).toBe(0);
         return;
@@ -1037,7 +1037,7 @@ async function firstRun(entry: (typeof ENTRY_POINTS)[number]): Promise<string> {
     try {
       const runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [], sources: [], resolver: new HostPathResolver(fx.work) });
       // A refused admission is a record too: journalled under the task's id and anchored.
-      expect(runner.admit(runnerRequest())).toMatchObject({ admitted: false });
+      expect(await runner.admit(runnerRequest())).toMatchObject({ admitted: false });
       runner.close();
     } finally {
       h.cleanup();
@@ -1193,7 +1193,7 @@ describe("D-206 G: recovery, and the pinned anchor repository, through every reg
       const h = await harness();
       try {
         const runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [], sources: [], resolver: new HostPathResolver(fx.work) });
-        expect(runner.admit(runnerRequest({ id: record }))).toMatchObject({ admitted: false });
+        expect(await runner.admit(runnerRequest({ id: record }))).toMatchObject({ admitted: false });
         runner.close();
       } finally {
         h.cleanup();

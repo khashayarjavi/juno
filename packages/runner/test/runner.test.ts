@@ -22,31 +22,31 @@ const notes = (entries: readonly TrajectoryEntry[], type: string, payload: Harne
   entries.filter((entry) => entry.kind === "note").map(payload).filter((body) => body["type"] === type);
 const kinds = (entries: readonly TrajectoryEntry[]): string[] => entries.map((entry) => entry.kind);
 const parks = (): Record<string, unknown>[] => h.entries().filter((entry) => entry.kind === "park").map(h.payload);
-const admitted = (runner: Runner, overrides: Record<string, unknown> = {}): void => {
-  const result = runner.admit(request(overrides));
+const admitted = async (runner: Runner, overrides: Record<string, unknown> = {}): Promise<void> => {
+  const result = await runner.admit(request(overrides));
   if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
 };
 
 describe("build plan Increment 5 tests", () => {
   // proves build plan Inc 5 test 1 / §5.1: no criterion admits, but never as verified
-  it("admits a task with no criterion as non-verified", () => {
+  it("admits a task with no criterion as non-verified", async () => {
     const { runner } = h.runner([]);
-    const result = runner.admit(request({ criterion: null, verification: null, closure_mode: "verified" }));
+    const result = await runner.admit(request({ criterion: null, verification: null, closure_mode: "verified" }));
     expect(result.admitted).toBe(true);
     expect(runner.task("task-1")).toMatchObject({ state: "admitted", closure_mode: "accepted", criterion: null, criterion_integrity: "untrusted" });
   });
 
   // proves build plan Inc 5 test 1 / §5.1: a criterion with no verification method also admits non-verified
-  it("admits a task with a criterion but no verification method as non-verified", () => {
+  it("admits a task with a criterion but no verification method as non-verified", async () => {
     const { runner } = h.runner([]);
-    admitted(runner, { criterion: OPERATOR_CRITERION, verification: null });
+    await admitted(runner, { criterion: OPERATOR_CRITERION, verification: null });
     expect(runner.task("task-1")?.closure_mode).toBe("accepted");
   });
 
   // proves build plan Inc 5 test 2 / §5.2 / §3.4.4: a model-drafted criterion is derived and can never produce verified closure
   it("gives a model-drafted criterion derived integrity, and never closes it verified", async () => {
     const { runner } = h.runner([turn([])]);
-    admitted(runner, { criterion: { ...OPERATOR_CRITERION, author: "model" }, verification: "command_exit", closure_mode: "verified" });
+    await admitted(runner, { criterion: { ...OPERATOR_CRITERION, author: "model" }, verification: "command_exit", closure_mode: "verified" });
     expect(runner.task("task-1")).toMatchObject({ criterion_integrity: "derived", closure_mode: "accepted" });
     // The model claims done; its criterion's command would pass, but nothing may confer verified on it.
     const outcome = await runner.run("task-1");
@@ -80,7 +80,7 @@ describe("build plan Increment 5 tests", () => {
     ["the capability adapter", WORKLOAD_EXECFILE],
   ])("refuses to write a closure verified by %s", async (_name, verifier) => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([])], { verifierIdentity: verifier });
-    admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     await expect(runner.run("task-1")).rejects.toThrow(BoundaryError);
     expect(notes(h.entries(), "closure", h.payload)).toEqual([]);
     // The task ends failed, recorded in its trajectory, never verified.
@@ -94,7 +94,7 @@ describe("build plan Increment 5 tests", () => {
   // proves build plan Inc 5 test 3 / §9 / §6.2: exhausting the turns axis alone parks budget_exceeded
   it("parks budget_exceeded when the turns axis is spent", async () => {
     const { runner } = h.runner([turn([shellRun(["a"])]), turn([shellRun(["b"])]), turn([shellRun(["c"])])]);
-    admitted(runner, { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: DAY_MS, turns: 2 } });
+    await admitted(runner, { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: DAY_MS, turns: 2 } });
     expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "parked", reason: "budget_exceeded" });
     expect(parks()).toEqual([expect.objectContaining({ reason: "budget_exceeded", axes: ["turns"], overridable: true })]);
     // Both affordable turns ran their calls; the third never started.
@@ -106,7 +106,7 @@ describe("build plan Increment 5 tests", () => {
   it("parks budget_exceeded when the tokens axis is spent", async () => {
     const usage = { tokens_in: 40, tokens_out: 15, tokens_cached: 5 };
     const { runner } = h.runner([turn([shellRun(["a"])], usage), turn([shellRun(["b"])], usage), turn([], usage)]);
-    admitted(runner, { budget: { tokens: 100, currency: 100, wall_clock_ms: DAY_MS, turns: 50 } });
+    await admitted(runner, { budget: { tokens: 100, currency: 100, wall_clock_ms: DAY_MS, turns: 50 } });
     expect((await runner.run("task-1")).reason).toBe("budget_exceeded");
     expect(parks()).toEqual([expect.objectContaining({ axes: ["tokens"], not_acted_on: [expect.any(String)] })]);
     expect(h.entries().filter((entry) => entry.kind === "capability_result")).toHaveLength(1);
@@ -117,7 +117,7 @@ describe("build plan Increment 5 tests", () => {
   it("parks budget_exceeded when the currency axis is spent", async () => {
     const usage = { tokens_in: 0, tokens_out: 1000, tokens_cached: 0 };
     const { runner } = h.runner([turn([shellRun(["a"])], usage), turn([shellRun(["b"])], usage), turn([], usage)]);
-    admitted(runner, { budget: { tokens: 1_000_000, currency: 0.02, wall_clock_ms: DAY_MS, turns: 50 } });
+    await admitted(runner, { budget: { tokens: 1_000_000, currency: 0.02, wall_clock_ms: DAY_MS, turns: 50 } });
     expect((await runner.run("task-1")).reason).toBe("budget_exceeded");
     expect(parks()).toEqual([expect.objectContaining({ axes: ["currency"] })]);
     expect(runner.spent("task-1")?.currency).toBeCloseTo(2 * 1000 * PROFILE.cost.per_token_out, 10);
@@ -130,7 +130,7 @@ describe("build plan Increment 5 tests", () => {
       return turn(calls);
     };
     const { runner } = h.runner([slow([shellRun(["a"])]), slow([shellRun(["b"])]), slow([shellRun(["c"])]), slow([])]);
-    admitted(runner, { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 1000, turns: 50 } });
+    await admitted(runner, { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 1000, turns: 50 } });
     expect((await runner.run("task-1")).reason).toBe("budget_exceeded");
     expect(parks()).toEqual([expect.objectContaining({ axes: ["wall_clock_ms"] })]);
     const spent = runner.spent("task-1")?.wall_clock_ms;
@@ -159,7 +159,7 @@ describe("verification and closure (§3.4.4, §6.1)", () => {
   // proves §6.1 / §3.4.4: the model's claim triggers the criterion's command; the runner, not the model, writes the closure
   it("verifies by running the criterion's command and writes the closure as juno.verifier", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([])]);
-    admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     expect(runner.task("task-1")?.closure_mode).toBe("verified");
     expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "verified", reason: "verification_pass" });
     const entries = h.entries();
@@ -199,7 +199,7 @@ describe("verification and closure (§3.4.4, §6.1)", () => {
   it("fails the task when the criterion's command fails", async () => {
     const failing = { ...OPERATOR_CRITERION, statement: { ...OPERATOR_CRITERION.statement, command: { ...OPERATOR_CRITERION.statement.command, arguments: { program: CAT, argv: ["fail"], cwd: "/work/project" } } } };
     const { runner } = h.runner([turn([])]);
-    admitted(runner, { criterion: failing, verification: "command_exit" });
+    await admitted(runner, { criterion: failing, verification: "command_exit" });
     expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "verification_fail" });
     expect(notes(h.entries(), "closure", h.payload)).toEqual([]);
     expect(notes(h.entries(), "verification", h.payload).at(-1)).toMatchObject({ result: "fail", exit_code: 3, expected_exit_code: 0 });
@@ -215,7 +215,7 @@ describe("verification and closure (§3.4.4, §6.1)", () => {
       },
       turn([]),
     ]);
-    admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "verification_fail" });
     expect(notes(h.entries(), "verification", h.payload).at(-1)).toMatchObject({
       result: "fail",
@@ -250,7 +250,7 @@ describe("verification and closure (§3.4.4, §6.1)", () => {
         return turn([]);
       },
     ]);
-    admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "failed", reason });
     expect(provider.requests).toHaveLength(turns);
     expect(notes(h.entries(), "closure", h.payload)).toEqual([]);
@@ -259,7 +259,7 @@ describe("verification and closure (§3.4.4, §6.1)", () => {
   // proves §6 state machine: only the principal can accept, and only a complete_unverified task
   it("lets only the principal accept a complete_unverified task", async () => {
     const { runner } = h.runner([turn([])]);
-    admitted(runner);
+    await admitted(runner);
     await expect(runner.accept("task-1", PRINCIPAL)).rejects.toThrow(/complete_unverified/);
     await runner.run("task-1");
     await expect(runner.accept("task-1", "someone-else")).rejects.toThrow(/principal/);
@@ -271,7 +271,7 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
   // proves §3.1 / §6.2: an autonomous task with no grants is admitted with a warning and parks awaiting_grant at its first call
   it("admits a zero-grant autonomous task with a warning and parks it awaiting_grant", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])])]);
-    const result = runner.admit(request({ grants: [] }));
+    const result = await runner.admit(request({ grants: [] }));
     expect(result.admitted && result.admission.warnings.some((warning) => warning.includes("zero pre-issued grants"))).toBe(true);
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "awaiting_grant" });
     expect(parks()).toEqual([expect.objectContaining({ reason: "awaiting_grant", overridable: true })]);
@@ -281,7 +281,7 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
   // proves §2.7 step 3 / §2.6 / §8.3: a model-typed program is synthesized, untrusted under native context, and parks non-overridably
   it("parks integrity_floor on a program the model typed, and runs nothing", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"], CAT)])]);
-    admitted(runner);
+    await admitted(runner);
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "integrity_floor" });
     expect(parks()).toEqual([expect.objectContaining({ reason: "integrity_floor", overridable: false })]);
     expect(kinds(h.entries())).not.toContain("capability_result");
@@ -291,7 +291,7 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
   // proves invariant 7 / D-060: an argument source written by the model is text, never a constant or a bound reference
   it("never takes a model-written argument source as one", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"], { class: "constant", slot: "cat" })])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("integrity_floor");
   });
 
@@ -301,7 +301,7 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
     for (let level = 0; level < depth; level += 1) program = [program];
     // An empty argv, so only the program can decide the verdict.
     const { runner } = h.runner([turn([shellRun([], program)])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("integrity_floor");
     const call = h.entries().find((entry) => entry.kind === "capability_call");
     expect(call?.argument_provenance?.some((item) => item.argument.startsWith("program") && item.class === "constant")).toBe(false);
@@ -313,8 +313,8 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
     let release: (value: unknown) => void = () => undefined;
     let waiting = false;
     const { runner } = h.runner([() => new Promise((resolve) => ((release = resolve), (waiting = true))), turn([])]);
-    admitted(runner);
-    admitted(runner, { id: "task-2" });
+    await admitted(runner);
+    await admitted(runner, { id: "task-2" });
     const first = runner.run("task-1");
     // The first task's turn waits on the model (its start anchors first, D-198); the second runs meanwhile.
     await vi.waitFor(() => expect(waiting).toBe(true));
@@ -336,7 +336,7 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
       },
       turn([]),
     ]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).state).toBe("complete_unverified");
     const entries = h.entries();
     const results = entries.filter((entry) => entry.kind === "capability_result").map(h.payload);
@@ -356,7 +356,7 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
         return turn([shellRun(["notes.txt"], { ref: "${1.to}" })]);
       },
     ]);
-    admitted(runner);
+    await admitted(runner);
     expect(await runner.run("task-1")).toMatchObject({ reason: "integrity_floor" });
     const runnerEntries = h.entries().filter((entry) => entry.actor === RUNNER_ACTOR && !(entry.kind === "note" && h.payload(entry)["type"] === "admission"));
     expect(runnerEntries.length).toBeGreaterThan(0);
@@ -366,7 +366,7 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
   // proves D-045: a call the boundary rejects is told to the model, nothing runs, and the task keeps running
   it("tells the model about a rejected call and keeps running", async () => {
     const { runner, provider } = h.runner([turn([{ id: "x", capability: "fs.nothing", arguments: {} }]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).state).toBe("complete_unverified");
     expect(provider.requests[1]?.context.at(-1)?.content).toMatchObject({ outcome: "rejected", reason: "unknown_capability" });
   });
@@ -376,7 +376,7 @@ describe("parks from the enforcement boundary (§2.7, §6.2, §8.3)", () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([shellRun(["more.txt"])])], {
       sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "confidential", integrity: "untrusted" } }],
     });
-    admitted(runner);
+    await admitted(runner);
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "sensitivity_ceiling" });
     const result = h.entries().find((entry) => entry.kind === "capability_result");
     expect(result?.data_class).toEqual({ sensitivity: "confidential", integrity: "untrusted" });
@@ -389,7 +389,7 @@ describe("the turn loop (build plan Increment 5)", () => {
   // proves §3.4.3: every turn records the model, its version, and the hash of the exact context sent
   it("journals each turn with its model, version and prompt hash", async () => {
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     const turns = h.entries().filter((entry) => entry.kind === "turn");
     expect(turns.map((entry) => [entry.actor, entry.provider])).toEqual([
@@ -404,7 +404,7 @@ describe("the turn loop (build plan Increment 5)", () => {
   // proves §0.2 D8: a turn the runner cannot read is recorded, counted, and told to the model; it never runs anything
   it("records a malformed turn and continues", async () => {
     const { runner } = h.runner([{ nonsense: true }, turn([])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).state).toBe("complete_unverified");
     expect(h.payload(h.entries().filter((entry) => entry.kind === "turn")[0] as TrajectoryEntry)).toMatchObject({ response: null, malformed: expect.any(String) });
     expect(runner.spent("task-1")?.turns).toBe(2);
@@ -413,7 +413,7 @@ describe("the turn loop (build plan Increment 5)", () => {
   // proves §6.2 / §10.3: a provider that cannot serve the turn parks routing_unavailable instead of degrading
   it("parks routing_unavailable when the provider fails", async () => {
     const { runner } = h.runner([]);
-    admitted(runner);
+    await admitted(runner);
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "routing_unavailable" });
   });
 
@@ -426,7 +426,7 @@ describe("the turn loop (build plan Increment 5)", () => {
         return turn([shellRun(["notes.txt"])]);
       },
     ]);
-    admitted(runner, { ttl: 1000 });
+    await admitted(runner, { ttl: 1000 });
     expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "ttl_expired" });
     expect(kinds(h.entries())).not.toContain("capability_result");
   });
@@ -443,7 +443,7 @@ describe("the turn loop (build plan Increment 5)", () => {
     const registry = new NoInvoke();
     expect(registry.register(loadRegistryEntry(SHELL_RUN_FILE), [standInAdapter]).registered).toBe(true);
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([])], { registry });
-    admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
+    await admitted(runner, { criterion: OPERATOR_CRITERION, verification: "command_exit" });
     expect((await runner.run("task-1")).state).toBe("verified");
   });
 
@@ -479,7 +479,7 @@ describe("one runner per journal, and quarantines that survive a restart (D-025,
     h.cleanup();
     h = await harness(evasive);
     const { runner } = h.runner([turn([shellRun(["notes.txt"])])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).reason).toBe("adapter_quarantined");
     expect(parks()).toEqual([expect.objectContaining({ overridable: false })]);
     runner.close();
@@ -488,7 +488,7 @@ describe("one runner per journal, and quarantines that survive a restart (D-025,
     expect(fresh.register(loadRegistryEntry(SHELL_RUN_FILE), [standInAdapter]).registered).toBe(true);
     const { runner: restarted } = h.runner([], { registry: fresh });
     expect(fresh.quarantined("shell.run", WORKLOAD_EXECFILE)).toBeDefined();
-    const result = restarted.admit(request({ id: "task-2" }));
+    const result = await restarted.admit(request({ id: "task-2" }));
     expect(result.admitted ? [] : result.failures.map((failure) => failure.check)).toContain("9");
     expect(h.entries(REGISTRY_RECORD).map(h.payload)).toEqual([expect.objectContaining({ type: "quarantine", capability: "shell.run", adapter: WORKLOAD_EXECFILE })]);
   });
@@ -501,7 +501,7 @@ describe("Slice 1.2: what the executing model is offered (D-075)", () => {
   // in plain words with no instruction-field value, and the instructions show the reference grammar with an index example
   it("shows constants by name only, the criterion in plain words without its instruction values, and an index example", async () => {
     const { runner, provider } = h.runner([turn()]);
-    admitted(runner, withCriterion);
+    await admitted(runner, withCriterion);
     await runner.run("task-1");
     const [system, user] = provider.requests[0]?.context ?? [];
     expect(JSON.stringify(system?.content)).toContain("${12.stdout_lines[0]}");
@@ -514,7 +514,7 @@ describe("Slice 1.3: the criterion in plain words (D-087)", () => {
   const withCriterion = { criterion: OPERATOR_CRITERION, verification: "command_exit", constants: { cat: { value: CAT }, project: { value: "/work/project" } } };
   const shown = async (options: Record<string, unknown> = withCriterion): Promise<{ content: Record<string, unknown>; text: unknown }> => {
     const { runner, provider } = h.runner([turn()]);
-    admitted(runner, options);
+    await admitted(runner, options);
     await runner.run("task-1");
     const content = provider.requests[0]?.context[1]?.content as Record<string, unknown>;
     return { content, text: content["how_the_task_is_checked"] };
@@ -542,7 +542,7 @@ describe("Slice 1.3: the criterion in plain words (D-087)", () => {
     // refused (§3.4.4, D-114); the data value here still carries the instruction value inside the work content.
     const outside = { ...OPERATOR_CRITERION, statement: { ...OPERATOR_CRITERION.statement, command: { capability: "shell.run", arguments: { program: CAT, argv: ["/usr/bin/ls"], cwd: "/work/project" } } } };
     const probe = h.runner([]).runner;
-    expect(probe.admit(request({ id: "task-outside", ...withCriterion, criterion: outside })).admitted).toBe(false);
+    expect((await probe.admit(request({ id: "task-outside", ...withCriterion, criterion: outside }))).admitted).toBe(false);
     probe.close();
     const criterion = { ...OPERATOR_CRITERION, statement: { ...OPERATOR_CRITERION.statement, command: { capability: "shell.run", arguments: { program: CAT, argv: ["/work/project/usr/bin/ls"], cwd: "/work/project" } } } };
     const { text } = await shown({ ...withCriterion, criterion });
@@ -569,7 +569,7 @@ describe("Slice 1.2: what the executing model is offered (D-075), continued", ()
   // string is not offered for cwd), and never a slot fixed for the verifier (criterion.*)
   it("offers per-field slots by role and type, never the verifier's", async () => {
     const { runner, provider } = h.runner([turn()]);
-    admitted(runner, withCriterion);
+    await admitted(runner, withCriterion);
     await runner.run("task-1");
     const tool = provider.requests[0]?.tools.find((item) => item.capability === "shell.run");
     expect(tool?.slots).toEqual({ program: ["cat"], argv: ["label", "project"], cwd: ["project"] });
@@ -581,7 +581,7 @@ describe("Slice 1.2: what the executing model is offered (D-075), continued", ()
   // nothing it proposed runs, and the verifier still resolves the same slots when it checks the criterion
   it("rejects a verifier slot the model names as an unresolved reference", async () => {
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "criterion.argv.0" }], { slot: "criterion.program" }, { slot: "criterion.cwd" })]), turn()]);
-    admitted(runner, withCriterion);
+    await admitted(runner, withCriterion);
     await runner.run("task-1");
     const calls = h
       .entries()
@@ -606,7 +606,7 @@ describe("Slice 1.2: what the executing model is offered (D-075), continued", ()
   it("resolves a constant the operator fixed for both actors for each of them", async () => {
     const both = { ...withCriterion, constants: { ...withCriterion.constants, shared: { value: "done.txt", actors: ["executing", "verifier"] } } };
     const { runner, provider } = h.runner([turn([shellRun([{ slot: "shared" }])]), turn()]);
-    admitted(runner, both);
+    await admitted(runner, both);
     expect((await runner.run("task-1")).state).toBe("verified");
     expect(h.entries().filter((entry) => entry.kind === "capability_call").map((entry) => (h.payload(entry)["verdict"] as { outcome: string }).outcome)).not.toContain("reject");
     expect(JSON.stringify(provider.requests[0]?.context)).toContain("shared");
@@ -615,7 +615,7 @@ describe("Slice 1.2: what the executing model is offered (D-075), continued", ()
     h.cleanup();
     h = await harness();
     const second = h.runner([turn([shellRun([{ slot: "secret" }])]), turn()]);
-    admitted(second.runner, verifierOnly);
+    await admitted(second.runner, verifierOnly);
     await second.runner.run("task-1");
     expect(JSON.stringify(second.provider.requests[0]?.context)).not.toContain("secret");
     const pinned = new Set([...notes(h.entries(), "protected_listing", h.payload), ...notes(h.entries(), "pin_hash", h.payload)].map((note) => note["call_seq"]));
@@ -624,10 +624,10 @@ describe("Slice 1.2: what the executing model is offered (D-075), continued", ()
   });
 
   // proves §2.6 (v0.6 B1): admission refuses an empty or repeated actor list
-  it("refuses a constant fixed for no actor, or for one actor twice", () => {
+  it("refuses a constant fixed for no actor, or for one actor twice", async () => {
     const { runner } = h.runner([]);
     for (const [index, actors] of [[], ["executing", "executing"], ["model"]].entries()) {
-      expect(runner.admit(request({ id: `task-${String(index)}`, constants: { x: { value: "a", actors } } })).admitted, JSON.stringify(actors)).toBe(false);
+      expect((await runner.admit(request({ id: `task-${String(index)}`, constants: { x: { value: "a", actors } } }))).admitted, JSON.stringify(actors)).toBe(false);
     }
   });
 });
@@ -639,7 +639,7 @@ describe("Slice 1.2: later turns (D-075, first review of PR #19)", () => {
   it("hides the program enum from a rejection shown to the model", async () => {
     // A constant that is not an allowed program, with no argv (so nothing is promoted): the call is malformed and rejected.
     const { runner, provider } = h.runner([turn([shellRun([], { slot: "project" })]), turn()]);
-    admitted(runner, { constants: { cat: { value: CAT }, project: { value: "/work/project" } } });
+    await admitted(runner, { constants: { cat: { value: CAT }, project: { value: "/work/project" } } });
     await runner.run("task-1");
     const later = provider.requests[1]?.context.at(-1);
     expect(later?.role).toBe("tool");
@@ -657,7 +657,7 @@ describe("Slice 1.2: an unreadable answer is journaled (D-077)", () => {
   // returned is written to the turn entry, bounded, so the journal shows what was refused; the account shows it too
   it("journals the unread answer on the turn entry", async () => {
     const { runner } = h.runner([{ provider_error: "tool_use_failed", failed_generation: '{"name":"shell__run","arguments":"oops"}' }, turn()]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     const first = h.entries().filter((entry) => entry.kind === "turn").map(h.payload)[0];
     expect(first).toMatchObject({ response: null, unread: expect.stringContaining('"provider_error":"tool_use_failed"') });
@@ -672,7 +672,7 @@ describe("Slice 1.2: an unreadable answer is journaled (D-077)", () => {
   it("gives the model a retry turn after output_parse_failed, each retry costing a turn", async () => {
     const refusal = { provider_error: "output_parse_failed", detail: "Parsing failed.", failed_generation: "" };
     const { runner, provider } = h.runner([refusal, turn()]);
-    admitted(runner);
+    await admitted(runner);
     const outcome = await runner.run("task-1");
     expect(outcome.state).not.toBe("parked");
     expect(provider.requests).toHaveLength(2);
@@ -683,7 +683,7 @@ describe("Slice 1.2: an unreadable answer is journaled (D-077)", () => {
     h.cleanup();
     h = await harness();
     const { runner: tight } = h.runner([refusal, refusal, refusal]);
-    admitted(tight, { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns: 2 } });
+    await admitted(tight, { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns: 2 } });
     expect(await tight.run("task-1")).toMatchObject({ state: "parked", reason: "budget_exceeded" });
     expect(h.entries().filter((entry) => entry.kind === "turn")).toHaveLength(2);
   });

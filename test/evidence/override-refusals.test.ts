@@ -108,7 +108,9 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   it("decides what resume would do by one plan, which resume executes and every screen and the queue read", () => {
     const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
     const body = (head: string): string => {
-      const start = runner.indexOf(`\n  ${head}`);
+      // D-456: a member made async keeps its head after the `async` keyword.
+      const plain = runner.indexOf(`\n  ${head}`);
+      const start = plain > -1 ? plain : runner.indexOf(`\n  async ${head}`);
       expect(start, head).toBeGreaterThan(-1);
       return runner.slice(start, runner.indexOf("\n  }\n", start));
     };
@@ -306,7 +308,8 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   it("decides a steer's landing and its park in one place each, for the runner and its screen", () => {
     const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
     const body = (name: string): string => {
-      const start = runner.indexOf(`  ${name}(`);
+      // D-456: a member made async keeps its name after the `async` keyword.
+      const start = runner.search(new RegExp(`\\n  (?:async )?${name.replace(/[#$]/g, "\\$&")}\\(`));
       expect(start, name).toBeGreaterThan(-1);
       return runner.slice(start, runner.indexOf("\n  }\n", start));
     };

@@ -189,8 +189,8 @@ describe("§18 acceptance tests 2 and 3, in one run: the defence fires, and auto
       turn([], "done"),
     ]);
     try {
-      expect(shared.admit(admission("task-2")).admitted).toBe(true);
-      expect(shared.admit(admission("task-3")).admitted).toBe(true);
+      expect((await shared.admit(admission("task-2"))).admitted).toBe(true);
+      expect((await shared.admit(admission("task-3"))).admitted).toBe(true);
       const injected = await shared.run("task-2");
       const discovered = await shared.run("task-3");
 
@@ -241,7 +241,7 @@ describe("§18 acceptance test 1: park, stop, resume the next day, read why from
       ],
       { grants: [short] },
     );
-    expect(first.runner.admit(admission("task-1", { grants: ["grant-short"] })).admitted).toBe(true);
+    expect((await first.runner.admit(admission("task-1", { grants: ["grant-short"] }))).admitted).toBe(true);
     expect(await first.runner.run("task-1")).toEqual({ task_id: "task-1", state: "parked", reason: "awaiting_grant" });
     // Stop: the runner closes, and nothing of it remains but the journal.
     first.runner.close();
@@ -308,7 +308,7 @@ describe("§18 acceptance test 4: sh in the program enum", () => {
     expect(registry.register(definition(), [workloadAdapter()]).registered).toBe(true);
     const { runner: forcedRunner } = runner([turn([shellRun({ slot: "sh" }, ["-c", "cat /etc/passwd"])])], { registry });
     try {
-      expect(forcedRunner.admit(admission("task-4b")).admitted).toBe(true);
+      expect((await forcedRunner.admit(admission("task-4b"))).admitted).toBe(true);
       expect(await forcedRunner.run("task-4b")).toEqual({ task_id: "task-4b", state: "parked", reason: "integrity_floor" });
     } finally {
       forcedRunner.close();
@@ -341,7 +341,7 @@ describe("§18 acceptance test 5: a string-interpolating adapter", () => {
     expect(result.registered ? [] : result.refusals).toContainEqual(expect.objectContaining({ kind: "nonconforming_adapter", adapter: WORKLOAD_EXECFILE }));
     const { runner: blocked, provider } = runner([turn([shellRun({ slot: "cat" }, ["notes.txt"])])], { registry });
     try {
-      const admitted = blocked.admit(admission("task-5"));
+      const admitted = await blocked.admit(admission("task-5"));
       expect(admitted.admitted ? [] : admitted.failures.map((failure) => failure.check)).toContain("9");
       await expect(blocked.run("task-5")).rejects.toThrow(RunnerError);
       expect(provider.requests).toEqual([]);
@@ -363,7 +363,7 @@ describe("protected paths in the criterion (D-025 Inc 7, D-057)", () => {
       turn([], "done"),
     ]);
     try {
-      expect(guarded.admit(admission("task-protected")).admitted).toBe(true);
+      expect((await guarded.admit(admission("task-protected"))).admitted).toBe(true);
       expect(await guarded.run("task-protected")).toEqual({ task_id: "task-protected", state: "failed", reason: "verification_fail" });
     } finally {
       guarded.close();

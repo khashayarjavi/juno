@@ -25,3 +25,4 @@ export * from "./locks.js";
 export * from "./lock-store.js";
 export * from "./estate.js";
 export * from "./secrets.js";
+export * from "./content-scan.js";

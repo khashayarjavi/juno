@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -122,7 +122,7 @@ class PlanProvider implements Provider {
     this.#world = world;
   }
 
-  complete(_request: ProviderRequest): Promise<unknown> {
+  async complete(_request: ProviderRequest): Promise<unknown> {
     void _request;
     const spec = this.#turns[this.#world.cursor] ?? { kind: "done", steer: null };
     this.#world.cursor += 1;
@@ -134,7 +134,8 @@ class PlanProvider implements Provider {
       this.#world.armed = spec.steer;
     } else if (spec.steer !== null) {
       // A steer arriving while the turn is taken (§7.2).
-      this.#world.decisions.push({ during_turn: this.#world.cursor, steer: this.#world.steer(spec.steer) });
+      // D-456: a steer is received once its payload is scanned; the turn is answered after that.
+      this.#world.decisions.push({ during_turn: this.#world.cursor, steer: await this.#world.steer(spec.steer) });
       this.#world.check(`turn ${String(this.#world.cursor)} (steered)`);
     }
     switch (spec.kind) {
@@ -170,6 +171,16 @@ class PlanProvider implements Provider {
   }
 }
 
+/** The stand-in program, held until its gate file exists (D-456: a steer received during a call). */
+const GATED_STAND_IN = `const fs = require("node:fs");
+const [gate, code, ...rest] = process.argv.slice(1);
+const timer = setInterval(() => {
+  if (!fs.existsSync(gate)) return;
+  clearInterval(timer);
+  process.argv = [process.argv[0], ...rest];
+  new Function("require", code)(require);
+}, 5);`;
+
 type World = {
   readonly h: Harness;
   runner: Runner;
@@ -180,10 +191,10 @@ type World = {
   check(where: string): void;
   restart(touch: Touch, crash?: (journalRecord: string) => void): Promise<void>;
   /** D-412: admits the second task now (once); answers the outcome. */
-  admitSecond(): unknown;
+  admitSecond(): Promise<unknown>;
   /** The session layer the runner now runs on. */
   layer(): SessionLayer;
-  steer(spec: SteerSpec, target?: string): unknown;
+  steer(spec: SteerSpec, target?: string): Promise<unknown>;
 };
 
 /** Whether the journal holds a record of `id` (one admitted, or one a refusal named). */
@@ -260,7 +271,7 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
     const world: World = {
       h,
       restart: () => Promise.resolve(),
-      admitSecond: () => undefined,
+      admitSecond: () => Promise.resolve(undefined),
       layer: () => layer,
       runner: undefined as unknown as Runner,
       cursor: 0,
@@ -280,7 +291,7 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
           note(live);
         }
       },
-      steer(spec: SteerSpec, target: string = ID): unknown {
+      async steer(spec: SteerSpec, target: string = ID): Promise<unknown> {
         const payload =
           spec.intent === "amend_objective" || spec.intent === "redirect"
             ? { intent: spec.intent, objective: "also list the project" }
@@ -290,13 +301,14 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
                 ? { intent: spec.intent, remove_grants: ["grant-1"] }
                 : { intent: spec.intent, reason: "not needed now" };
         try {
-          const sent = this.runner.steer(surfaces, spec.surface === "secret" ? secret : operator, { target_task: target, payload, ...(spec.timing === "default" ? {} : { timing: spec.timing }) });
+          const sent = await this.runner.steer(surfaces, spec.surface === "secret" ? secret : operator, { target_task: target, payload, ...(spec.timing === "default" ? {} : { timing: spec.timing }) });
           return { accepted: sent.seq };
         } catch (error: unknown) {
           return { refused: error instanceof Error ? error.message : String(error) };
         }
       },
     };
+    let gates = 0;
     const provider = new PlanProvider(profile, plan.turns, world);
     // Every call the model or the verifier makes is planned by the adapter: the task is compared there too, so while the
     // verifier decides closure (D-360) as well as at every other call.
@@ -310,8 +322,24 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
           const armed = world.armed;
           if (armed !== null) {
             world.armed = null;
-            world.decisions.push({ during_call: world.cursor, steer: world.steer(armed) });
-            world.check("a call's planning (steered)");
+            // D-456: a steer is received once its payload is scanned (in a worker). The call is held in flight (its
+            // program waits for a gate) until the steer is received and the task compared, so the steer always lands
+            // during the call, in every run alike.
+            const decision: { during_call: number; steer?: unknown } = { during_call: world.cursor };
+            world.decisions.push(decision);
+            gates += 1;
+            const gate = join(h.dir, `call-gate-${String(gates)}`);
+            void world
+              .steer(armed)
+              .then((outcome) => {
+                decision.steer = outcome;
+                world.check("a call's planning (steered)");
+              })
+              .finally(() => {
+                writeFileSync(gate, "");
+              });
+            const planned = standInAdapter.plan(capabilityCall);
+            return { file: planned.file, args: ["-e", GATED_STAND_IN, gate, ...planned.args.slice(1)] };
           }
         }
         return standInAdapter.plan(capabilityCall);
@@ -356,9 +384,9 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
     world.runner = start();
     // D-374: several tasks, admitted one after another (the second with the plain shape); D-412: the second, in a plan
     // with `secondLater`, only by an `admit` op, at any point.
-    const admitTask = (id: string): ReturnType<Runner["admit"]> => {
+    const admitTask = async (id: string): Promise<ReturnType<Runner["admit"]>> => {
       ticking = id === ID;
-      const admitted = world.runner.admit(
+      const admitted = await world.runner.admit(
         request({
           id,
           grants: ["grant-1"],
@@ -372,15 +400,15 @@ async function play(plan: Plan, restartAt: number | null): Promise<{ decisions: 
       return admitted;
     };
     let secondAdmitted = false;
-    world.admitSecond = (): unknown => {
+    world.admitSecond = async (): Promise<unknown> => {
       if (secondAdmitted) return "already admitted";
       secondAdmitted = true;
-      const outcome = admitTask(IDS[1]);
+      const outcome = await admitTask(IDS[1]);
       return outcome.admitted ? "admitted" : { refused: outcome.failures };
     };
-    const first = admitTask(ID);
+    const first = await admitTask(ID);
     if (!first.admitted) throw new Error(`not admitted: ${JSON.stringify(first.failures)}`);
-    if (plan.secondLater !== true) world.admitSecond();
+    if (plan.secondLater !== true) await world.admitSecond();
     world.check("admission");
     for (const [index, op] of plan.ops.entries()) {
       if (restartAt === index) await restart(plan.touch);
@@ -517,7 +545,7 @@ async function apply(world: World, op: Op, surfaces: Surfaces, consoleId: string
           own().filter((entry) => entry.kind === "steer" || (entry.kind === "note" && body(entry)["type"] === "steer_refused")).length +
           readTrajectory(h.journal.root, RUNNER_RECORD).filter((entry) => entry.kind === "note" && body(entry)["type"] === "steer_refused" && body(entry)["task"] === id).length;
         const before = records();
-        const outcome = world.steer(op.steer, id);
+        const outcome = await world.steer(op.steer, id);
         expect(records(), `a steer for ${id} leaves one record`).toBe(before + 1);
         return outcome;
       }
@@ -686,7 +714,7 @@ describe("D-374: a spend snapshot is taken from one clock reading", () => {
       if (ticking) h.now.value = new Date(h.now.value.getTime() + 250);
       return h.now.value;
     };
-    const provider = new PlanProvider(PROFILE, [T("outside")], { h, runner: undefined as unknown as Runner, cursor: 0, armed: null, decisions: [], check: () => undefined, steer: () => undefined, restart: () => Promise.resolve(), admitSecond: () => undefined, layer: () => h.layer });
+    const provider = new PlanProvider(PROFILE, [T("outside")], { h, runner: undefined as unknown as Runner, cursor: 0, armed: null, decisions: [], check: () => undefined, steer: () => Promise.resolve(undefined), restart: () => Promise.resolve(), admitSecond: () => Promise.resolve(undefined), layer: () => h.layer });
     const registry = new CapabilityRegistry();
     registry.register(loadRegistryEntry(SHELL_RUN_FILE), [standInAdapter]);
     const grants = new GrantStore(TEST_ANCHOR);
@@ -694,7 +722,7 @@ describe("D-374: a spend snapshot is taken from one clock reading", () => {
     writeWork({ "/work/elsewhere/x.txt": "x\n" });
     const runner = new Runner({ layer: h.layer, registry, grants, providers: [provider], sources: [PROJECT_SOURCE], clock, resolver: hostResolver(join(h.dir, "work")) });
     try {
-      const admitted = runner.admit(request({ grants: ["grant-1"], constants: { cat: NOTES.cat, project: NOTES.project, notes: NOTES.notes, outside: NOTES.outside } }));
+      const admitted = await runner.admit(request({ grants: ["grant-1"], constants: { cat: NOTES.cat, project: NOTES.project, notes: NOTES.notes, outside: NOTES.outside } }));
       if (!admitted.admitted) throw new Error("not admitted");
       ticking = true;
       expect((await runner.run(ID)).reason).toBe("scope_violation");
