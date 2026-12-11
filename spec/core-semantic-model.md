@@ -11,7 +11,7 @@
 
 ### 0.0 Changed in 0.7.0
 
-**A consolidation, not a redesign (2026-12-11).** Slice 2 shipped (Increments 1–10, plan `docs/plans/slice-2-build-plan.md`, acceptance §5 passed in CI). Building it required rulings the spec did not contain: the S2 operator rulings (D-276 to D-306, D-311), the director's rulings (D-413, D-456, D-457, D-460) and the autopilot rulings that settled what the spec left open. **This version writes into the spec what was built and ruled. It adds no behaviour that Slice 2 does not already have** (D-460, the last ruling it records, merged before it). Where the build read the spec restrictively, the restrictive reading is now the text. D-numbers refer to the build's `DECISIONS.md`.
+**A consolidation, not a redesign (2026-12-11).** Slice 2 shipped (Increments 1–10, plan `docs/plans/slice-2-build-plan.md`, acceptance §5 passed in CI). Building it required rulings the spec did not contain: the S2 operator rulings (D-276 to D-306, D-311) and later operator rulings (D-413 among them), the director's rulings (D-456, D-457, D-460) and the autopilot rulings that settled what the spec left open. **This version writes into the spec what was built and ruled. It adds no behaviour that Slice 2 does not already have** (D-460, the last ruling it records, merged before it). Where the build read the spec restrictively, the restrictive reading is now the text. D-numbers refer to the build's `DECISIONS.md`.
 
 | ID | Change | Section | Source |
 |---|---|---|---|
@@ -260,7 +260,7 @@ Contradictions are recorded as artifacts and enter the metric set (§13.2). Dete
 This keeps invariant 7 (§2.6): content inspection never creates trust; it can only remove it. A detector miss is an accepted residual, stated in §16.
 
 **The detector, as built (v0.7.0).**
-- **Patterns are operator-authored data (D-291).** A fixed list, kept beside the capability registry, each pattern with its own test. A list that cannot be read, a pattern that does not compile, a repeated id or a pattern that matches empty text refuses the whole list, and JUNO does not start. Nothing edits the list but the operator.
+- **Patterns are operator-authored data (D-291).** A fixed list, kept beside the capability registry, each pattern with its own test. A list that cannot be read, a pattern that does not compile, a repeated id or a pattern that matches empty text refuses the whole list, and **the own loop does not start** (fail-closed). Modes B and C do not use the list (below). Nothing edits the list but the operator.
 - **Where it runs (D-450).** Only where JUNO assembles the context: the own loop (§4.3 mode A). In modes B and C the harness assembles its own context, so the gate on reads (§4.3) is the control there. In mode A one function classes content where it first gets a class: a tool result before its `capability_result` entry; the model's turn before its `turn` entry; a steer as it is received, before its entry; and, at admission, the objective and every constant's value, before check 5. Everything that holds the content afterwards copies that class.
 - **The scan is bounded and only raises (D-456, D-460).** The classifier runs isolated from the service's main loop, so no content can freeze other tasks. Every scan has a hard deadline counted from the moment classification is requested — waiting included — and workers are taken first-in, first-out. A scan that reaches its deadline, or whose worker fails, classes the content `secret`. The class decided is journalled where it is decided; replay reads it and never scans again. *A bounded scan can therefore make harmless content `secret`; that only narrows where it may go (§10.3) and is the accepted cost of a bound.*
 
@@ -590,7 +590,7 @@ Structural, not procedural: journal storage lives outside the capability namespa
 
 > **The journal is exposed through a dedicated read interface that is not a Capability and cannot appear in any Grant.**
 
-The console reads through it. Task-held authority can never name it. **Its name and every record JUNO keeps for itself begin `juno.` (v0.7.0, D-299); no capability id and no grant record selector may begin with `juno.`, and one that does is refused where it is parsed.** Read authority over the journal is a property of the **principal and the Surface** (§3.6, `journal_read`), not of any running task — so a task can never read its siblings' trajectories, and the console can read everything.
+The console reads through it. Task-held authority can never name it. **Its name and every record JUNO keeps for itself begin `juno.` (v0.7.0, D-299); no capability id whose first segment is `juno`, and no grant record selector equal to `juno` or beginning with `juno.`, is accepted; each is refused where it is parsed.** Read authority over the journal is a property of the **principal and the Surface** (§3.6, `journal_read`), not of any running task — so a task can never read its siblings' trajectories, and the console can read everything.
 
 **Anchored head (v0.6, C1).** The hash chain detects partial edits, not a wholesale rewrite by something that can write journal storage and recompute every hash — any process on a shared host with root or container-runtime access. The journal's head hash is therefore **copied off the host at intervals**, to an append-only destination the host cannot rewrite. A rewrite then contradicts an anchor the attacker cannot reach.
 
@@ -710,7 +710,7 @@ A steer's `integrity` is the composing surface's `integrity_floor`; its `sensiti
 
 **Its own record (D-301).** Each surface is journalled in its own record (`juno.surface.<id>`), chained and anchored like every record: opened, each read (the range shown, the class read, and the floor and `sensitivity_max` left), and closed (closed, expired, service stopped). **Each entry is written before what it allows is shown.**
 
-**What reading does (D-298, D-315).** A trajectory read lowers the floor to the lowest integrity, and raises `sensitivity_max` to the highest sensitivity, among the entries it shows — §1.2's join, so a model's output lowers the floor to `derived`. Views that show only words JUNO writes from closed sets (record ids, modes, states, counts, park reasons) read no content and change nothing. Content of a hook or gateway record is shown as `untrusted`.
+**What reading does (D-298, D-315).** A trajectory read lowers the floor to the lowest integrity, and raises `sensitivity_max` to the highest sensitivity, among the entries it shows — §1.2's join, so a model's output lowers the floor to `derived`. Views that show only words JUNO writes from closed sets (record ids, modes, states, counts, park reasons) read no content and change nothing. Content of a hook, gateway or never-admitted record is counted as `untrusted` when shown.
 
 **Proving the principal (D-276, D-277, D-300).** The console is a terminal program, never a listening port. It reaches the service over a Unix control socket owned by the runner account, mode 0600, in a folder only its owner can write. Every connection must answer a fresh secret written to a new 0600 file of the runner's within 10 seconds, before anything else; otherwise no surface opens and nothing is read. **A decision — an Override, a queue clearance, an `operator`-integrity steer — is the principal's only when it arrives on a connection that passed this check.** Grants remain signed by the operator key (§3.2).
 
@@ -874,10 +874,10 @@ The operator may **trigger** or **repair** verification. The operator may never 
 
 **When an Override is offered (v0.7.0).** The column above says whether a reason can ever be overridden. Whether a given park offers one is decided by one function, used by the boundary to accept and by every screen to render (§8.2, D-334). Beyond the column, it offers none when:
 - the park is a hook or gateway park (§4.3, D-306) — the remedy is a grant;
-- the park was made by **the verifier's own call** rather than the model's (D-347) — the remedy is a grant covering the verifier's call, or a corrected criterion; waiving it would weaken what makes a closure `verified`;
+- the park was made by **the verifier's own call** rather than the model's (D-347): no Override **that waives a check** — the remedy is a grant covering the verifier's call, or a corrected criterion; waiving it would weaken what makes a closure `verified`;
 - a `sensitivity_ceiling` park was caused by **a grant's own limit** (D-330) — the remedy is a grant with a higher bound;
 - the park was made by **a call already judged with a waiver** (D-350): one Override clears one check, once;
-- **a steer is pending for the task** (D-359): the screen decides from the steer that will land first;
+- **a steer is due at the next turn boundary** (D-359): no Override that waives a check, because the steer changes the task before its next call; and none at all when the due steer would park the task (next rule);
 - **the task would park again before its next model turn** (D-354, D-356): grants, routing, budget, the verifier's pending baseline, or an estate that is still exhausted (D-448);
 - **the task can never run again** (§6.5).
 
@@ -1009,7 +1009,7 @@ A steer composed in a session that read `secret` material carries that sensitivi
 **Before application, every steer is evaluated against the target's `model_policy`:**
 
 - If applying it would raise `sensitivity_floor` beyond the serving provider's permission → park `steer_routing_violation` rather than apply.
-- The operator may re-route the task to a permitted provider and resume, or withdraw the steer.
+- The operator may re-route the task to a permitted provider and resume, or withdraw the steer. *Neither remedy is built yet (v0.7.0, D-357; §15): until it is, such a task stays parked and ends at its `ttl`.*
 - Applying and then discovering the violation is prohibited: sensitivity is monotonic and cannot be undone.
 
 ---
@@ -1090,7 +1090,7 @@ Where neither applies and no operator is present, the task parks until one is. I
 
 **`adapter_quarantined`** — an adapter that forfeited registration under §2.4 is constructing parsed strings from `data` values. The operator cannot see which of its calls are safe, because the defect is in string construction the operator never observes. Remedy: repair the adapter, or route the capability to a conforming provider.
 
-**`steer_routing_violation`** — applying the steer would send material above the sensitivity ceiling to a provider that persists it server-side, under a retention policy JUNO cannot enumerate or reverse. The harm is entirely invisible: nothing observable happens at the moment of approval, and sensitivity is monotonic so it cannot be undone. Remedies, both already specified: re-route the task to a provider satisfying §10.3 and resume, or withdraw the steer.
+**`steer_routing_violation`** — applying the steer would send material above the sensitivity ceiling to a provider that persists it server-side, under a retention policy JUNO cannot enumerate or reverse. The harm is entirely invisible: nothing observable happens at the moment of approval, and sensitivity is monotonic so it cannot be undone. Remedies, both already specified: re-route the task to a provider satisfying §10.3 and resume, or withdraw the steer. *Neither is built yet (v0.7.0, D-357; §15); until then the task stays parked and ends at its `ttl`.*
 
 *Note the shape: none of these three is "too dangerous to allow." Each is "impossible to evaluate at the moment of decision." That is a different and stricter criterion, and it is the one that matters given §0.4.*
 
@@ -1236,9 +1236,9 @@ The 5/day figure is operator preference. No literature supports any specific num
 - **Untrusted from creation (D-279, D-296).** A `phone` surface (§3.6) has floor `untrusted`, `sensitivity_max` `public` and no `journal_read`. It composes nothing: no steer, Override or queue clearance may name it as its origin.
 - **Only `public` content leaves (D-288).** Counts, park reasons and task ids — never a path, a value, a command or any model-written text.
 - **Exactly two answers (D-287, D-294, D-311).** "keep parked" records that the operator saw the item and changes nothing else. "decline" fails the one task its token names — or, for a hook or gateway item, ends that one session's admission — and nothing else. Neither approves, overrides, steers, widens or clears. The phone has no other action.
-- **Button tokens (D-287, D-311, D-435).** Random, bound to one item and one answer, single use, expiring one hour after they are sent and in no other way. Only a token's digest is journalled, before the message leaves. **Every use and every refusal is journalled in the phone's own record (D-435, D-439), never in the task's;** a refused update writes nothing to any task. A use that acts (decline) then changes its task as any decision does.
-- **The service decides; the relay only carries (D-286, D-435, D-436, D-437).** A separate relay process, as its own system user, is the only holder of the transport credential and the only component that reaches the transport's host; the runner account can never read the credential. It long-polls and listens on nothing. It reaches the service over a Unix socket guarded like the console's (§3.6): every connection must answer a fresh secret readable only by one group whose members are the relay's account and the service's, never the agent's. It receives only `public` content and passes every update back unread.
-- **Fail closed.** Any update that is not a well-formed, unexpired, unused token for an item still present is refused and journalled; free text from the phone is never an instruction.
+- **Button tokens (D-287, D-311, D-435).** Random, bound to one item and one answer, single use, expiring one hour after they are sent and in no other way. Only a token's digest is journalled, before the message leaves. **Every use and every refusal is journalled in the phone's own record (D-435, D-439);** a refused update writes nothing to any task. A use then writes into its task what it does: "keep parked" a note that the operator saw the item, "decline" the stop.
+- **The service decides; the relay only carries (D-286, D-435, D-436, D-437).** A separate relay process, as its own system user, is the only holder of the transport credential and the only component that reaches the transport's host; the runner account can never read the credential. It long-polls and listens on nothing. It reaches the service over a Unix socket guarded like the console's (§3.6): every connection must answer a fresh secret readable only by one configured group. The service refuses a group that holds the agent's account; it cannot tell which other accounts belong, so the setup puts only the relay's and the service's accounts in it, and any other member could gain only the phone's `public` content and its two answers (D-437, D-439). It receives only `public` content and passes every update back unread.
+- **Fail closed.** Any update that is not a well-formed, unexpired, unused token is refused and journalled; free text from the phone is never an instruction. **A token ends only by its hour or its one use (D-311)** — not when its item leaves the queue: a "decline" whose task has already ended changes nothing, and one used after the console decided its item still fails the one task it names.
 
 ---
 
@@ -1331,6 +1331,7 @@ Seven harness functions migrated into provider APIs with dated primary evidence.
 | Voice, image, multi-modal I/O | Unscheduled |
 | Admission-time Override (§5.3, D-353); clean compose (§7.5, D-285) | v0.8 — with standing tasks and per-period budgets |
 | Composing steers from the phone (§12.1) | Not scheduled; would need a phone floor above `untrusted` |
+| Re-routing a parked task to another provider, and withdrawing a steer — the remedies for `steer_routing_violation` (§7.7, §8.3, D-357) | v0.8 |
 
 **Permanent retrofit-proofing (D4):** principal is an explicit object even with one user; no operator-machine assumptions anywhere; policy is data, never code.
 
