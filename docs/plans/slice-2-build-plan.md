@@ -41,7 +41,7 @@ CLAUDE.md rule 13: nothing below is taken from memory. Each increment that depen
 
 ## 3. Increments
 
-Nine increments, dependency-ordered. Each is its own pull request through the CLAUDE.md §7 gate. **Do not start an increment until the previous one is merged.** Every objection is ruled (D-276 to D-292); each increment names the rulings it applies. A test is listed in the increment that builds every mechanism it needs; where a property spans several increments, each increment asserts it for what it builds, and Increment 9 asserts it whole (D-297). Every test names the section it proves (CLAUDE.md rule 7). Estimates are in Pro-plan sessions and include the review rounds.
+Ten increments, dependency-ordered (Increment 10 added by the director's ruling D-457, built as D-459). Each is its own pull request through the CLAUDE.md §7 gate. **Do not start an increment until the previous one is merged.** Every objection is ruled (D-276 to D-292); each increment names the rulings it applies. A test is listed in the increment that builds every mechanism it needs; where a property spans several increments, each increment asserts it for what it builds, and Increment 9 asserts it whole (D-297). Every test names the section it proves (CLAUDE.md rule 7). Estimates are in Pro-plan sessions and include the review rounds.
 
 ---
 
@@ -246,10 +246,25 @@ Nine increments, dependency-ordered. Each is its own pull request through the CL
 
 **Implements:** §5 below, all together, with §18's five tests and §4.3's Slice 1.5 acceptance as regression. **Blocked by:** nothing.
 
-**Done when:** §5's tests and the regression pass in one CI `make verify` run, with the fake provider and the fake Telegram server; the PR states for each how it ran and that no paid model or real Telegram call was made; STATE.md records Slice 2 complete.
+**Done when:** §5's tests and the regression pass in one CI `make verify` run, with the fake provider and the fake Telegram server; the PR states for each how it ran and that no paid model or real Telegram call was made; STATE.md records Slice 2 complete once Increment 10 has merged too (D-457).
 **Depends on:** Increments 1–8. **Estimate:** 1–2 sessions.
 
-**Total estimate:** 18–22 sessions.
+---
+
+### Increment 10 — One service: every mode on one journal
+
+**Implements:** the director's ruling D-457 (one JUNO service owns one journal and hosts every mode on it: the own loop, the hook and the gateway; D-194 amended), built as D-459. **Blocked by:** nothing. Applies D-457 and D-221 (the single-writer lock, unchanged).
+
+**Builds:** the gateway session runs under the hook service's session layer and journal, through the entry-point registry; no other service class gains a layer. `juno gateway serve` stops being a separate entry point: the gateway is a mode of `juno hook serve`, started by its gateway options, with no second start-up path (D-413). The setup guide and the operator scripts' documentation match, with no step on the operator's computer.
+
+**Tests:**
+- D-457: a gateway-mode park reaches the one queue, budget and digest exactly as a hook-mode park does (D-280, D-295, D-288), in the same run and across a restart.
+- D-457: §5 test 1's budget holds with all three modes raising parks at once.
+- D-457, D-221: starting the gateway mode beside an already running service never opens a second writer; the refusal names the lock and is journalled.
+
+**Done when:** the tests above are green in one CI `make verify` run, and STATE.md and DECISIONS.md record, in plain words, which operator-facing commands changed. **Depends on:** Increment 9 and D-456. **Estimate:** 1–2 sessions.
+
+**Total estimate:** 19–24 sessions (with Increment 10, D-457).
 
 ---
 

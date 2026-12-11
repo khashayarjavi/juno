@@ -24,6 +24,17 @@ Slice 2 is recorded complete only once both have merged through the gate, with C
 8. **The build plan:** docs/plans/slice-2-build-plan.md gains Increment 10, by D-number.
 9. `make verify`, CI, review rounds, the SHA-pinned merge, CI on main. Then Slice 2 is recorded complete and the Report for the director is posted.
 
+### Progress (Increment 10)
+- Items 1 to 8 are built and pushed (D-459 records how, and every restated test). The affected unit tests, the new tests and the §5 test 1 acceptance test pass locally.
+- Found while building, fixed: the service's queue did not know the gateway's tools, so a gateway park would have been queued as "irreversible, JUNO cannot tell" while the same hook park was not. One function now decides a capability's side effect for the whole service (`serviceSideEffect`, D-413).
+- **Next step:** the full unit suite and `make verify`, then open the PR and run the review rounds (item 9).
+
+### Commands that changed for you (D-459, for the PC upgrade later; nothing to do now)
+- `juno gateway serve` no longer starts the gateway. The gateway starts with JUNO's service: three options are added to the service's settings (`--gateway-session`, `--gateway-socket`, `--gateway-grant`). The setup guide's Part H step 2 does this once.
+- The gateway no longer has a journal of its own, and no longer runs in a terminal of its own. Its decisions are in the service's one journal.
+- A new gateway grant is given by changing the service's `--gateway-grant` option and restarting the service.
+- Starting the service a second time while it runs is refused, and the running service writes down that it was refused.
+
 ## Merged: D-456 (no content scan freezes the runner), PR #88
 - **PR:** [khashayarjavi/juno#88](https://github.com/khashayarjavi/juno/pull/88), merged as `1e9b0af4eb570bcc638dd6a8a65ce8b230e8bf37`, pinned to head `9d3040599389ab4c81f4c2fd3fc58dfb9ef37353` (2026-12-11). Supersedes #87, closed with "Superseded by #88".
 - **Reviewer verdict:** MERGE on 9d30405 (review round 3). No objection open.

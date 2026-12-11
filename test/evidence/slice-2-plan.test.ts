@@ -60,7 +60,8 @@ describe("the Slice 2 plan says what the rulings decided", () => {
   // proves D-293: no increment is blocked
   it("blocks no increment", () => {
     const blocked = plan.split("\n").filter((line) => line.includes("**Blocked by:**"));
-    expect(blocked).toHaveLength(9);
+    // Ten increments since D-457 added Increment 10 (restated, D-459).
+    expect(blocked).toHaveLength(10);
     for (const line of blocked) expect(line).toMatch(/\*\*Blocked by:\*\* nothing\./);
   });
 
@@ -69,7 +70,8 @@ describe("the Slice 2 plan says what the rulings decided", () => {
   it("tests, in each increment, every ruling that increment applies", () => {
     const body = sections(3, 4);
     const increments = body.split("\n### Increment ").slice(1);
-    expect(increments).toHaveLength(9);
+    // Ten increments since D-457 added Increment 10 (restated, D-459).
+    expect(increments).toHaveLength(10);
     for (const text of increments) {
       const name = text.split("\n")[0] ?? "";
       const applies = new Set(/\*\*Blocked by:\*\*[^\n]*/.exec(text)?.[0].match(/D-\d{3}/g) ?? []);
