@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CheckpointStore, DIR_MODE, FILE_MODE, type ManifestEntry, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, probeContainerRuntime, removeEntry, runProgram, sealedDockerArgs } from "../../packages/enforcement/src/index.js";
+import { settlement } from "../support/events.js";
 
 // Operator ruling of 2026-11-20 on PR #60 (DECISIONS.md D-228), against the real container runtime (the root-run
 // daemon in `make verify`, the runner's rootless one in `make verify-rootless`): every checkpoint copy and every restore
@@ -124,27 +125,45 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
   // the link or holds the user's own bytes, and the key's path does not even exist where the copy runs
   it("round 5's swapped link never puts the runner's key into a checkpoint", async () => {
     const racer = join(dir, "racer.mjs");
+    // D-465: the race runs until the test has seen it both ways (counted), never for a span of time; the racer swaps until
+    // the test writes its stop file.
+    const stop = join(dir, "racer.stop");
     writeFileSync(racer, [
-      'import { renameSync, symlinkSync, writeFileSync } from "node:fs";',
-      "const [project, secret, until] = process.argv.slice(2);",
-      "while (Date.now() < Number(until)) {",
+      'import { existsSync, renameSync, symlinkSync, writeFileSync } from "node:fs";',
+      "const [project, secret, stop] = process.argv.slice(2);",
+      "while (!existsSync(stop)) {",
       '  symlinkSync(secret, project + "/.l"); renameSync(project + "/.l", project + "/x");',
       '  writeFileSync(project + "/.f", "agent"); renameSync(project + "/.f", project + "/x");',
       "}",
     ].join("\n"));
-    const until = Date.now() + 6000;
-    const done = new Promise((resolve) => execFile(process.execPath, [racer, join(work, "project"), key, String(until)], () => resolve(undefined)));
+    const racing = settlement(new Promise((resolve) => execFile(process.execPath, [racer, join(work, "project"), key, stop], () => resolve(undefined))));
     let leaked = 0;
-    let outcomes = 0;
-    while (Date.now() < until - 500) {
-      const taken = await sealed().checkpoint("/work/project");
-      outcomes += 1;
-      if (taken.ok && [...taken.snapshot.contents.values()].some((bytes) => bytes.toString().includes(SECRET))) leaked += 1;
-      if (!taken.ok) expect(taken.reason).toMatch(/symbolic link|changed while it was listed/);
+    let taken = 0;
+    let refused = 0;
+    // Each way the race can fall, seen this many times: the copy held the user's own bytes, and the copy refused the link.
+    const SEEN = 3;
+    const reasons: string[] = [];
+    try {
+      while ((taken < SEEN || refused < SEEN) && !racing.settled()) {
+        const outcome = await sealed().checkpoint("/work/project");
+        if (outcome.ok) {
+          taken += 1;
+          if ([...outcome.snapshot.contents.values()].some((bytes) => bytes.toString().includes(SECRET))) leaked += 1;
+        } else {
+          refused += 1;
+          reasons.push(outcome.reason);
+        }
+      }
+    } finally {
+      // The racer ends however the loop does, so nothing is left writing (D-465 item 3).
+      writeFileSync(stop, "");
+      await racing.done;
     }
-    await done;
+    for (const reason of reasons) expect(reason).toMatch(/symbolic link|changed while it was listed/);
     expect(leaked).toBe(0);
-    expect(outcomes).toBeGreaterThan(0);
+    // The race was exercised both ways, and the racer ran until it was told to stop.
+    expect(taken).toBeGreaterThanOrEqual(SEEN);
+    expect(refused).toBeGreaterThanOrEqual(SEEN);
   }, 60_000);
 
   // proves D-228 item 2 against round 1's trap (D-223): a set-user-ID copy of a program in the workspace refuses the

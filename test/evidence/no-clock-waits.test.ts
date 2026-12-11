@@ -133,8 +133,6 @@ const EXCEPTIONS: readonly { readonly file: string; readonly rule: string; reado
     { file, rule: "timer", text: "setInterval(() => undefined, 60_000)", why: "keeps a stand-in program alive until the test ends it; it waits for nothing" },
     { file, rule: "timers module", text: 'from "node:timers"', why: "imports the keep-alive interval above" },
   ]),
-  { file: "test/containers/sealed-copy.test.ts", rule: "clock loop", text: "while (Date.now() < until - 500)", why: "a race run for a fixed span by design (D-227's fuzz): it waits on nothing; a slower machine runs fewer rounds and never fails for it" },
-  { file: "packages/enforcement/test/host-restore.test.ts", rule: "clock loop", text: "while (Date.now() < until - 200)", why: "a race run for a fixed span by design (D-227's fuzz): it waits on nothing; a slower machine runs fewer rounds and never fails for it" },
   { file: "test/acceptance/slice-2.test.ts", rule: "turn loop", text: "hookParks.push(parkHook(", why: "interleaves ten parks with the other modes' work, a turn apart; it counts parks, it polls nothing" },
   { file: "test/containers/remedies-systemd.test.ts", rule: "turn loop", text: "while (!(await check())) await turnOfLoop();", why: "systemd's user manager gives this test no event for a unit's state: read again as each read returns, with no limit of its own (D-465)" },
 ];

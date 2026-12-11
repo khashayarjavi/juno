@@ -382,31 +382,51 @@ describe("restoring a host-folder checkpoint (§2.2.2, D-221, D-228)", () => {
   it("never reads a file of the runner's through a name swapped for a link while it is listed", async () => {
     writeFileSync(join(dir, "outside", "journal-key"), "RUNNER-SECRET-KEY");
     const racer = join(dir, "racer.mjs");
+    // D-465: the race runs until the test has seen it both ways (counted), never for a span of time; the racer swaps until
+    // the test writes its stop file, and writes its own exit file however it ends, so the test never waits on a racer
+    // that is gone.
+    const stop = join(dir, "racer.stop");
+    const exited = join(dir, "racer.exited");
     writeFileSync(racer, [
-      'import { renameSync, symlinkSync, writeFileSync } from "node:fs";',
-      "const [project, secret, until] = process.argv.slice(2);",
-      "while (Date.now() < Number(until)) {",
+      'import { existsSync, renameSync, symlinkSync, writeFileSync } from "node:fs";',
+      "const [project, secret, stop, exited] = process.argv.slice(2);",
+      'process.on("exit", () => writeFileSync(exited, ""));',
+      "while (!existsSync(stop)) {",
       '  symlinkSync(secret, project + "/.l"); renameSync(project + "/.l", project + "/x");',
       '  writeFileSync(project + "/.f", "agent"); renameSync(project + "/.f", project + "/x");',
       "}",
     ].join("\n"));
-    const until = Date.now() + 3000;
-    const done = new Promise((resolve) => execFile(process.execPath, [racer, join(work, "project"), join(dir, "outside", "journal-key"), String(until)], () => resolve(undefined)));
+    const done = new Promise((resolve) => execFile(process.execPath, [racer, join(work, "project"), join(dir, "outside", "journal-key"), stop, exited], () => resolve(undefined)));
     let leaked = 0;
     let sawFile = 0;
-    while (Date.now() < until - 200) {
-      const opened = openRoot(work, "/work/project");
-      if (!opened.ok) continue;
-      const listed = listTree(opened.fd, { content: true });
-      closeSync(opened.fd);
-      if (!listed.ok) continue;
-      if ([...listed.contents.values()].some((bytes) => bytes.toString() === "RUNNER-SECRET-KEY")) leaked += 1;
-      if (listed.manifest.some((entry) => entry.path === "x" && entry.type === "file")) sawFile += 1;
+    let sawOther = 0;
+    // Each way the race can fall, seen this many times: x listed as the Claude Code user's own file, and x a link (refused
+    // or not listed as a file).
+    const SEEN = 100;
+    try {
+      while ((sawFile < SEEN || sawOther < SEEN) && !existsSync(exited)) {
+        const opened = openRoot(work, "/work/project");
+        if (!opened.ok) continue;
+        const listed = listTree(opened.fd, { content: true });
+        closeSync(opened.fd);
+        if (!listed.ok) {
+          sawOther += 1;
+          continue;
+        }
+        if ([...listed.contents.values()].some((bytes) => bytes.toString() === "RUNNER-SECRET-KEY")) leaked += 1;
+        const x = listed.manifest.find((entry) => entry.path === "x");
+        if (x?.type === "file") sawFile += 1;
+        else if (x !== undefined) sawOther += 1;
+      }
+    } finally {
+      // The racer ends however the loop does, so nothing is left writing (D-465 item 3).
+      writeFileSync(stop, "");
+      await done;
     }
-    await done;
     expect(leaked).toBe(0);
-    // The race was exercised: some listings held x as the Claude Code user's own file.
-    expect(sawFile).toBeGreaterThan(0);
+    // The race was exercised both ways, and the racer ran until it was told to stop.
+    expect(sawFile).toBeGreaterThanOrEqual(SEEN);
+    expect(sawOther).toBeGreaterThanOrEqual(SEEN);
   }, 20_000);
 });
 

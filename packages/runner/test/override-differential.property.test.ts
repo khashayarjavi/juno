@@ -281,8 +281,10 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     // until it has asked, never for a fixed time, so a slow machine cannot hand that turn to task-1 (D-446's class).
     const before = asked.count;
     running = runner.run("task-2").catch(() => undefined);
-    // D-465: task-2's request for its turn is the event (the provider's next request), never a span of time.
-    await asked.reached(before + 1);
+    // D-465: task-2's request for its turn is the event (the provider's next request), never a span of time. A run that
+    // ends without asking would leave that event never coming: it fails here by name, as the old bounded wait did.
+    const ended = running.then(() => "ended" as const);
+    if ((await Promise.race([asked.reached(before + 1).then(() => "asked" as const), ended])) !== "asked" && asked.count <= before) throw new Error("task-2 never asked for its turn");
   }
   if (state.pending_steer !== null && !state.tampered) {
     // D-359: a steer accepted while the task is parked lands when it resumes, and may park it again before any turn.
