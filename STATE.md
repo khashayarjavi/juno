@@ -8,7 +8,14 @@ All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457 an
 `spec/core-semantic-model.md` is v0.7.0, applied verbatim from the director's patch (SHA-256 checked) on main d817f39. It writes Slice 2's rulings into the spec and adds no behaviour beyond Slice 2 except D-460, which is built (PR #91).
 - **v0.8 is the director's next pass:** standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, and clean compose. Nothing of it is to be built until the director's v0.8 text and plan land.
 - **Current work:** PR #93 "spec v0.7.0 (director)", carrying draft PR #92's record. Review round 1 (head 9449efd) found nine spec sentences that did not match what is built or ruled; the director accepted all nine as spec errors (the code stands) and supplied a corrections patch (SHA-256 1261d907…), applied with `git am`, unedited, as its own commit.
-- **Next step:** read CI on the new head, then review round 2 (fresh context, the whole spec against DECISIONS.md and the code). Any finding goes to the director with no edit to spec/; none, then the §7 merge gate, CI on main, and the Report for the director (D-460 and the adoption).
+- **Review round 2 (head cbc9299, whole spec): STOPPED for the director (2026-12-11).** Six findings, posted to the director with section and D-number; spec/ not edited:
+  1. §12.1: uses and refusals "never in the task's" record; a keep-parked answer writes a note into the task's record (D-435; phone.ts:262).
+  2. §12.1 "Fail closed": "a token for an item still present"; tokens end only by expiry, the item's presence is not checked (D-311).
+  3. §6.2: verifier-call parks (D-347) and a due steer (D-359) block only Overrides that waive a check, not every Override; D-359 says "due", not "pending".
+  4. §7.7 and §8.3: re-route and withdraw stated as available remedies; not built in Slice 2 (D-357) and not listed as deferred in §15.
+  5. §1.4: a bad pattern list stops "JUNO"; built, only the own-loop runner refuses to start (D-450); the hook service does not load the list.
+  6. §0.0 calls D-413 a director ruling (it is an operator ruling); §12.1 states the relay group holds only the relay's and the service's accounts, which the code cannot enforce (D-439 note).
+- **Next step:** wait for the director's ruling or a further corrections patch. Do not merge #93 and do not edit spec/ until then.
 
 ## Merged: D-460 (a content scan's wait is bounded, end to end), PR #91
 - **PR:** [khashayarjavi/juno#91](https://github.com/khashayarjavi/juno/pull/91), merged as `d817f390c79676f0290ddc50c16abb6884cef530`, pinned to head `1868f86bbf0f0d66c134c1eb605333cb270e4518` (2026-12-11). Supersedes #90, closed with "Superseded by #91".
