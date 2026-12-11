@@ -65,6 +65,8 @@ if [ "$login" = true ]; then
 fi
 
 cd "$RUNNER_HOME/juno"
+# Where the tests run, for the record: CI's verify-slow job holds the step's unit to half a CPU (D-465, D-466).
+echo "run-verify: the tests run in cgroup $(runuser -u "$RUNNER_USER" -- cat /proc/self/cgroup | tr '\n' ' ')"
 exec runuser -u "$RUNNER_USER" -- env -i HOME="$RUNNER_HOME" \
   PATH="$node_bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/juno-rootless/bin" \
   XDG_RUNTIME_DIR="/run/user/$RUNNER_UID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$RUNNER_UID/bus" \

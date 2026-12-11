@@ -120,11 +120,12 @@ jobs:
       - name: make verify-rootless (in the runner's login shell, umask 0002)
         run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh --login-shell
 
-  # Director ruling D-465 item 4: the suites run on a slow machine. Everything that runs a test (every step and the root
-  # Docker daemon under system.slice; the rootless daemon and its containers under user.slice) is pinned to one CPU, and
-  # each of the two slices is held to half of it, from before the first test to the last: the unit suite, the acceptance tests and the container suite under rootless Docker, as the
-  # operator's machine runs them. No test's case count or time limit differs from the other jobs; a test that waits on
-  # a clock instead of an event fails here first. The merge gate reads this job with the other three (D-466).
+  # Director ruling D-465 item 4: the suites run on a slow machine. Every test process (every step, the unit suite and
+  # the rootless run's vitest, all under system.slice) is pinned to one CPU and held to half of it, from before the first
+  # test to the last: the unit suite, the acceptance tests and the container suite under rootless Docker. The containers
+  # themselves (user.slice) keep the host's CPUs, which the workload CPU-limit test needs (D-466). No test's case count
+  # or time limit differs from the other jobs; a test that waits on a clock instead of an event fails here first. The
+  # merge gate reads this job with the other three (D-466).
   verify-slow:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -154,7 +155,7 @@ jobs:
       - name: Set up the rootless runtime and the runner's user (as root)
         run: sudo bash scripts/rootless/setup-root.sh
 
-      - name: Hold the machine to one CPU, each slice to half of it (D-465)
+      - name: Hold every test process to half of one CPU (D-465)
         run: sudo bash scripts/slow-machine.sh
 
       - name: Unit tests, half a CPU
@@ -164,4 +165,4 @@ jobs:
         run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh
 
       - name: The limit held to the end
-        run: bash scripts/slow-machine.sh --check
+        run: sudo bash scripts/slow-machine.sh --check

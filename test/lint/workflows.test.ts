@@ -80,7 +80,7 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-slow", "run: sudo bash scripts/slow-machine.sh\n"],
       ["verify-slow", "run: make test\n"],
       ["verify-slow", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
-      ["verify-slow", "run: bash scripts/slow-machine.sh --check"],
+      ["verify-slow", "run: sudo bash scripts/slow-machine.sh --check"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);
