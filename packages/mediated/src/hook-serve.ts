@@ -90,6 +90,11 @@ export type HookServeIo = {
   readonly ownLoop?: (layer: SessionLayer) => HostedOwnLoop;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
+  /**
+   * The clock the service's journal and sessions read (a session's time to live passes on it). The system clock when
+   * absent; a test may pass its own, so a session's end comes from the test moving it, never from waiting (D-465).
+   */
+  readonly clock?: () => Date;
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
 };
@@ -219,7 +224,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // THE shared start-up check, before anything is opened; the two checks above open nothing either (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
+    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     const refusals = error instanceof StartupRefused ? error.refusals : [error instanceof Error ? error.message : String(error)];
     // D-457: a start refused because the journal is held (a service already running on it) never opens a second writer
@@ -253,6 +258,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       checkpoints: { workspace: new SealedWorkspace(workspace, io.sealed ?? dockerSealedLauncher({ rootless })), store: new CheckpointStore(checkpoints) },
       ...(gateway === undefined ? {} : { gateway: { server: gateway } }),
       locks,
+      ...(io.clock === undefined ? {} : { clock: io.clock }),
     });
   } catch (error: unknown) {
     { layer.releaseLock(); return refused(io, "serve", [error instanceof Error ? error.message : String(error)]); }

@@ -180,3 +180,23 @@ export function turnOfLoop(): Promise<void> {
  * decide the outcome on a slow machine (D-465). A test of the limit itself fires a clock by hand instead.
  */
 export const NEVER: (fire: () => void, ms: number) => () => void = () => () => undefined;
+
+/** Resolves once `path` no longer exists: told by the kernel when its folder changes (inotify), never by a clock. */
+export function untilGone(path: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const watcher = watch(dirname(path), (_event, name) => {
+      if (name !== null && name !== basename(path)) return;
+      if (existsSync(path)) return;
+      watcher.close();
+      resolve();
+    });
+    watcher.on("error", (error) => {
+      watcher.close();
+      reject(error);
+    });
+    if (!existsSync(path)) {
+      watcher.close();
+      resolve();
+    }
+  });
+}

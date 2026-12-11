@@ -54,6 +54,9 @@ const journal = (): string => join(dir, "state", "journal");
 const quiet = { out: (): void => undefined, err: (): void => undefined };
 
 /** Runs the real hook service until `drive` finishes; the service stops, anchoring what is pending. */
+/** D-465: the service's clock; a test moves it (a session's time to live passing), never waits for it. */
+let serviceNow: number | null = null;
+
 async function serving(drive: (layer: SessionLayer) => Promise<void>, extra: readonly string[] = []): Promise<void> {
   let driving: Promise<void> = Promise.resolve();
   const args = ["--socket", join(sockets, "hook.sock"), "--control", join(sockets, "admit.sock"), "--journal", journal(), "--anchor", join(dir, "anchor", "operator.pub"), "--workspace", work, "--checkpoints", join(dir, "state", "checkpoints"), "--journal-key", join(dir, "state", "journal-key"), "--anchors", join(dir, "state", "juno-anchors"), "--anchor-pin", writePin(journal()), "--protect", join(dir, "claude-home"), ...extra];
@@ -67,6 +70,7 @@ async function serving(drive: (layer: SessionLayer) => Promise<void>, extra: rea
       driving = drive(layer);
     },
     stopped: () => driving,
+    ...(serviceNow === null ? {} : { clock: () => new Date(serviceNow ?? 0) }),
     ...quiet,
   });
   expect(code).toBe(0);
@@ -165,6 +169,7 @@ function resultsAgree(journalPath: string, id: string): number[] {
 }
 
 beforeEach(() => {
+  serviceNow = null;
   sink = new MemoryAnchorSink();
   dir = mkdtempSync(join(tmpdir(), "juno-report-"));
   work = join(dir, "work");
@@ -433,13 +438,15 @@ describe("juno journal report (D-251 queue item 2, D-254)", () => {
   // when and why; the call that found it expired is counted once, as denied; and the report says plainly that JUNO
   // denies every later call without journalling it, so those are not counted
   it("reports a session that ended, and says its later calls are not counted", async () => {
+    serviceNow = Date.now();
     await serving(async () => {
       const id = SESSIONS[0] ?? "";
       const file = sessionFile(id) as { session: Record<string, unknown> };
       writeFileSync(join(dir, "state", "session-short.json"), JSON.stringify({ ...file, session: { ...file.session, ttl: 2_000, budget: { tool_calls: 40, wall_clock_ms: 2_000 } } }), { mode: 0o600 });
       expect(await runHookAdmitCli(["--control", join(sockets, "admit.sock"), join(dir, "state", "session-short.json")], quiet)).toBe(0);
       expect(await call(id, "Read", { file_path: join(work, "project", "notes.txt") })).toBe("ran");
-      await new Promise((resolve) => setTimeout(resolve, 2_500));
+      // D-465: the session's two seconds pass on the service's clock, moved by the test, never waited for.
+      serviceNow = (serviceNow ?? 0) + 2_500;
       for (let attempt = 0; attempt < 3; attempt += 1) expect(await call(id, "Write", { file_path: "/etc/passwd", content: "x" })).toBe("denied");
       // D-151, D-152: a shell command JUNO cannot read is parked and journalled whatever the session's state (D-259).
       for (let attempt = 0; attempt < 2; attempt += 1) expect(await call(id, "Bash", { command: "cat notes.txt; id" })).toBe("denied");

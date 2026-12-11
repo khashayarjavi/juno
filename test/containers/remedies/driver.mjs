@@ -148,9 +148,12 @@ async function serve() {
   });
   child.stdout.on("data", (chunk) => { text += String(chunk); });
   child.stderr.on("data", (chunk) => { text += String(chunk); });
+  // D-465: the service's own "serving" line, read as it arrives, is the event (or its exit first), never a clock.
   const started = await new Promise((resolve) => {
-    const timer = setInterval(() => { if (text.includes("juno hook: serving")) { clearInterval(timer); resolve(true); } }, 50);
-    void exited.then(() => { clearInterval(timer); resolve(false); });
+    if (text.includes("juno hook: serving")) resolve(true);
+    child.stdout.on("data", () => { if (text.includes("juno hook: serving")) resolve(true); });
+    child.stderr.on("data", () => { if (text.includes("juno hook: serving")) resolve(true); });
+    void exited.then(() => resolve(text.includes("juno hook: serving")));
   });
   return { started, pid: child.pid, text: () => text, exited, stop: async () => { await asUser(RUNNER, "", ["/h/signal.mjs", String(child.pid)]); return exited; } };
 }

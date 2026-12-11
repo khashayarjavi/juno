@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { HOOK_SERVICE_UNIT, serviceCommand } from "../../packages/journal/src/index.js";
+import { turnOfLoop, untilFile, untilGone } from "../support/events.js";
 
 // Operator ruling D-247 item 1: every command a refusal gives runs, exactly as given. The `systemctl` commands the
 // restore gives (stop the service while it runs; after a kill: start it once, check its status, stop it) run here
@@ -36,13 +37,15 @@ function commands(text: string): string[][] {
   }
   return out;
 }
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * D-465: systemd's user manager offers this test no event for a unit's state, so its state is read again after each
+ * answer, as soon as the last read returns (a turn of the event loop between reads, never a clock), until it holds. No
+ * limit of its own: the test's limit ends a state that never comes, the same on every machine. Files the service makes or
+ * removes are waited on by the kernel's word instead (`untilFile`, `untilGone`).
+ */
 async function until(check: () => Promise<boolean>): Promise<boolean> {
-  for (let tries = 0; tries < 100; tries += 1) {
-    if (await check()) return true;
-    await sleep(100);
-  }
-  return false;
+  while (!(await check())) await turnOfLoop();
+  return true;
 }
 const state = async (): Promise<string> => (await exec(["systemctl", "--user", "is-active", HOOK_SERVICE_UNIT])).stdout.trim();
 
@@ -51,6 +54,8 @@ const journal = join(dir, "journal");
 const store = join(dir, "checkpoints");
 const work = join(dir, "work");
 const lock = join(journal, "runner.lock");
+/** The holder writes this once it holds the lock (D-465): removed before each start, waited on after it. */
+const held = `${journal}.held`;
 let linked = false;
 
 afterAll(async () => {
@@ -93,19 +98,22 @@ describe("the service commands a refusal gives run against a real systemd user m
     expect(await exec(["systemctl", "--user", "daemon-reload"])).toMatchObject({ code: 0 });
 
     // The service runs and holds the lock: the restore refuses and gives the stop command.
+    rmSync(held, { force: true });
     expect(await exec(serviceCommand("start"))).toMatchObject({ code: 0 });
-    expect(await until(() => Promise.resolve(existsSync(lock)))).toBe(true);
+    await untilFile(held);
     const running = await restore();
     expect(running.stderr).toContain("(owner_running)");
     expect(commands(running.stderr)).toEqual([[...serviceCommand("stop")]]);
     // Run exactly as given: the service stops cleanly and its lock is gone.
     for (const argv of commands(running.stderr)) expect(await exec(argv)).toMatchObject({ code: 0 });
-    expect(await until(async () => (await state()) !== "active" && !existsSync(lock))).toBe(true);
+    await untilGone(lock);
+    expect(await until(async () => (await state()) !== "active")).toBe(true);
     expect((await restore()).stderr).not.toContain("the journal's lock");
 
     // Killed without a stop, as WSL's teardown kills it: the lock is left, its owner dead.
+    rmSync(held, { force: true });
     expect(await exec(serviceCommand("start"))).toMatchObject({ code: 0 });
-    expect(await until(() => Promise.resolve(existsSync(lock)))).toBe(true);
+    await untilFile(held);
     expect(await exec(["systemctl", "--user", "kill", "--signal=SIGKILL", HOOK_SERVICE_UNIT])).toMatchObject({ code: 0 });
     expect(await until(async () => (await state()) !== "active")).toBe(true);
     expect(existsSync(lock)).toBe(true);
@@ -115,14 +123,17 @@ describe("the service commands a refusal gives run against a real systemd user m
     expect([start, status, stop, ...more]).toEqual([[...serviceCommand("start")], [...serviceCommand("status")], [...serviceCommand("stop")]]);
     // Run exactly as given, in order: started once it takes the dead owner's lock over; its status shows it running;
     // stopped, it releases the lock; and the restore then passes it.
+    rmSync(held, { force: true });
     expect(await exec(start ?? [])).toMatchObject({ code: 0 });
+    // The started service has taken the dead owner's lock over: the holder's word is the event, not a time.
+    await untilFile(held);
     expect(await until(async () => (await state()) === "active")).toBe(true);
-    await sleep(500);
     const shown = await exec(status ?? []);
     expect(shown.code).toBe(0);
     expect(shown.stdout).toContain("active (running)");
     expect(await exec(stop ?? [])).toMatchObject({ code: 0 });
-    expect(await until(async () => (await state()) !== "active" && !existsSync(lock))).toBe(true);
+    await untilGone(lock);
+    expect(await until(async () => (await state()) !== "active")).toBe(true);
     expect((await restore()).stderr).not.toContain("the journal's lock");
   }, 120_000);
 });

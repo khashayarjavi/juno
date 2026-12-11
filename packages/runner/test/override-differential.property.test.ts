@@ -10,6 +10,7 @@ import { CALL_POINTS, type CallPoint, RUNNER_RECORD, type Runner } from "../src/
 import { admit as admitPure } from "../src/admission.js";
 import { INBOX_FILES, type Shape, allShapes, shapeFields, verifies } from "./override-generator.js";
 import { DAY_MS, type Harness, NO_PATTERNS, PROFILE, PROJECT_SOURCE, grant, harness, request, shellRun, turn, writeWork } from "./helpers.js";
+import { Happening } from "../../../test/support/events.js";
 
 /**
  * Operator ruling D-342 (from D-340): the class "the screen and the apply path disagree" made mechanical. Random states
@@ -224,7 +225,8 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), next_, turn([]), turn([])] : [next_, turn([]), turn([]), turn([])];
   // D-305: with another task running, its turn (held until the end) is the provider's second step; task-1's turns, once
   // an Override applies, follow it, as they would without the other task.
-  const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([])), ...after] : [first_, ...after];
+  const otherAsked = new Happening();
+  const steps: unknown[] = state.other_running ? [first_, () => (otherAsked.mark(), held.then(() => turn([]))), ...after] : [first_, ...after];
   if (state.kind === "awaiting_grant" && !atVerifier) steps.unshift(turn([call]));
   if (state.kind === "rejection_limit" && !atVerifier) steps.unshift(turn([call]), turn([call]));
   if (state.kind === "routing_unavailable" && !atVerifier) steps.unshift(() => Promise.reject(new Error("the provider is unavailable")));
@@ -272,12 +274,9 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     if (!other.admitted) throw new Error("task-2 not admitted");
     // D-305: task-2 takes its own held turn (the provider's next step) before anything of task-1's runs again; waited for
     // until it has asked, never for a fixed time, so a slow machine cannot hand that turn to task-1 (D-446's class).
-    const asked = provider.requests.length;
     running = runner.run("task-2").catch(() => undefined);
-    for (let tries = 0; provider.requests.length <= asked; tries += 1) {
-      if (tries >= 4000) throw new Error("task-2 never asked for its turn");
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+    // D-465: the held turn being asked for is the event, never a span of time.
+    await otherAsked.reached(1);
   }
   if (state.pending_steer !== null && !state.tampered) {
     // D-359: a steer accepted while the task is parked lands when it resumes, and may park it again before any turn.

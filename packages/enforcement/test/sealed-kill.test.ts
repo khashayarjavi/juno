@@ -31,8 +31,8 @@ const [command] = args;
 if (command === "run") {
   const name = args[args.indexOf("--name") + 1];
   save([...load(), name]);
-  const started = Date.now();
-  const wait = () => { if (fs.existsSync(path.join(dir, "killed")) || Date.now() - started > 10000) process.exit(137); setTimeout(wait, 20); };
+  const parent = process.ppid;
+  const wait = () => { if (fs.existsSync(path.join(dir, "killed")) || process.ppid !== parent) process.exit(137); setTimeout(wait, 20); };
   wait();
 } else if (command === "rename") {
   if (fs.existsSync(path.join(dir, "norename"))) process.exit(1);
