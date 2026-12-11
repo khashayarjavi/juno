@@ -24,7 +24,7 @@ import { type Adapter, WORKLOAD_EXECFILE, loadRegistryEntry } from "../../packag
 import { hostOwnLoop } from "../../packages/runner/src/own-loop-host.js";
 import { type ProviderRequest, ScriptedProvider, type ScriptStep } from "../../packages/runner/src/provider.js";
 import { manualTimer } from "../../packages/enforcement/test/scan-helpers.js";
-import { Happening, heldStep, settlement, turnOfLoop } from "../support/events.js";
+import { Happening, NEVER, heldStep, settlement, turnOfLoop } from "../support/events.js";
 import { Runner } from "../../packages/runner/src/runner.js";
 import { type Harness, PRINCIPAL, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "../../packages/runner/test/helpers.js";
 
@@ -125,8 +125,8 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
     sideEffect,
     utcOffsetMinutes: 0,
   });
-  const consoleService = new ConsoleService(layer, { queue, sideEffect, challengeTimeoutMs: 2_000, ...(ownLoop === null ? {} : { ownLoop: ownLoop.console }) });
-  const phone = new PhoneService(layer, { console: consoleService, chatId: CHAT, userId: USER, principal: "operator", group: process.getgid?.() ?? 0, now: () => clock.now });
+  const consoleService = new ConsoleService(layer, { queue, sideEffect, challengeTimeoutMs: 2_000, challengeTimer: NEVER, ...(ownLoop === null ? {} : { ownLoop: ownLoop.console }) });
+  const phone = new PhoneService(layer, { console: consoleService, chatId: CHAT, userId: USER, principal: "operator", group: process.getgid?.() ?? 0, now: () => clock.now, challengeTimer: NEVER });
   holder.phone = phone;
   await consoleService.listen(consoleSocket);
   await phone.listen(phoneSocket);

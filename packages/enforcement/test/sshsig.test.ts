@@ -1,12 +1,13 @@
 import { type ChildProcess, execFile } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
 import { GRANT_NAMESPACE, SshAgentRefusal, grantSignatureValid, grantSigningBytes, publicKeyFromOpenSsh, sshAgentHolds, sshAgentSign, sshKeygenSign, sshPublicKeyBlob, sshsigSign, sshsigVerify, trustAnchorFromPem } from "../src/index.js";
 import { runGrantCli } from "../../runner/src/grant-cli.js";
+import { untilFile } from "../../../test/support/events.js";
 
 /**
  * §3.2 (v0.6 C1), D-093, D-124: grant signatures in OpenSSH's SSHSIG format, so the operator signs with `ssh-keygen
@@ -80,7 +81,8 @@ describe("SSHSIG grant signatures (§3.2 C1, D-124)", () => {
     const agent: ChildProcess = execFile("ssh-agent", ["-D", "-a", socket], () => undefined);
     const previous = process.env["SSH_AUTH_SOCK"];
     try {
-      for (let i = 0; i < 50 && !existsSync(socket); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+      // D-465: the agent's socket appearing (told by the kernel) is the event, never a span of time.
+      await untilFile(socket);
       process.env["SSH_AUTH_SOCK"] = socket;
       const agentKey = join(dir, "agent_key");
       expect((await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", agentKey])).code).toBe(0);
@@ -105,7 +107,8 @@ async function withAgent(body: (socket: string) => Promise<void>, point?: string
   const agent: ChildProcess = execFile("ssh-agent", ["-D", "-a", socket], () => undefined);
   const previous = process.env["SSH_AUTH_SOCK"];
   try {
-    for (let i = 0; i < 50 && !existsSync(socket); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    // D-465: the agent's socket appearing (told by the kernel) is the event, never a span of time.
+    await untilFile(socket);
     process.env["SSH_AUTH_SOCK"] = point ?? socket;
     await body(socket);
   } finally {

@@ -8,7 +8,7 @@ import { openTestLayer } from "../../enforcement/test/layer.js";
 import { ConsoleService } from "../src/console-service.js";
 import { PhoneService } from "../src/phone-service.js";
 import { type RelayLink, linkRelay } from "../src/relay-link.js";
-import { Happening } from "../../../test/support/events.js";
+import { Happening, NEVER } from "../../../test/support/events.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
 import { FakeTelegram } from "./fake-telegram.js";
 
@@ -52,7 +52,7 @@ beforeEach(async () => {
   const socket = join(dir, "sock", "phone.sock");
   now = T0;
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], state: [{ what: "the phone socket", path: socket, kind: "socket" }], clock: () => new Date(now) });
-  service = new PhoneService(layer, { console: new ConsoleService(layer), chatId: CHAT, userId: USER, principal: "operator", group: process.getgid?.() ?? 0, now: () => now });
+  service = new PhoneService(layer, { console: new ConsoleService(layer), chatId: CHAT, userId: USER, principal: "operator", group: process.getgid?.() ?? 0, now: () => now, challengeTimer: NEVER });
   await service.listen(socket);
   queue = new DecisionQueue(layer, { notifier: service, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0 });
   fake = new FakeTelegram(() => now);

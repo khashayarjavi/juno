@@ -38,6 +38,22 @@ const CONSOLE_HOLDER: OverrideHolder = { applies: false, why: "this service hold
 
 const MAX_LINE_BYTES = 64 * 1024;
 export const CHALLENGE_TIMEOUT_MS = 10_000;
+
+/**
+ * The clock a challenge's time limit runs on: calls `fire` once `ms` have passed, and returns a cancel. The service uses a
+ * real timer that never keeps the process alive; a test may inject its own and fire it by hand (D-465), as a scan's
+ * deadline clock is (D-456 item 7).
+ */
+export type ChallengeTimer = (fire: () => void, ms: number) => () => void;
+
+/** The real challenge clock. */
+export const realChallengeTimer: ChallengeTimer = (fire, ms) => {
+  const handle = setTimeout(fire, ms);
+  handle.unref();
+  return () => {
+    clearTimeout(handle);
+  };
+};
 const CHALLENGE_PREFIX = ".juno-console-challenge-";
 
 /** The principal of every console surface: whoever proves the runner's uid on the control socket is the principal (D-277). */
@@ -113,11 +129,12 @@ export class ConsoleService {
   #path: string | null = null;
   readonly #uid: number;
   readonly #challengeMs: number;
+  readonly #challengeTimer: ChallengeTimer;
   readonly #queue: DecisionQueue | null;
   readonly #sideEffect: (capability: string) => string | null;
   readonly #ownLoop: OwnLoopHost | null;
 
-  constructor(layer: unknown, options: { readonly uid?: number; readonly challengeTimeoutMs?: number; readonly queue?: DecisionQueue; readonly sideEffect?: (capability: string) => string | null; readonly ownLoop?: OwnLoopHost } = {}) {
+  constructor(layer: unknown, options: { readonly uid?: number; readonly challengeTimeoutMs?: number; readonly challengeTimer?: ChallengeTimer; readonly queue?: DecisionQueue; readonly sideEffect?: (capability: string) => string | null; readonly ownLoop?: OwnLoopHost } = {}) {
     // D-194: only on a hook layer the shared start-up check opened.
     this.#layer = SessionLayer.require(layer, "hook");
     this.#surfaces = new Surfaces(this.#layer);
@@ -127,6 +144,7 @@ export class ConsoleService {
     this.#sideEffect = options.sideEffect ?? (() => null);
     this.#ownLoop = options.ownLoop ?? null;
     this.#challengeMs = Math.min(options.challengeTimeoutMs ?? CHALLENGE_TIMEOUT_MS, CHALLENGE_TIMEOUT_MS);
+    this.#challengeTimer = options.challengeTimer ?? realChallengeTimer;
     // D-278: a surface that closes (expired, or the service stopping) ends its connection.
     this.#surfaces.onClose((surface) => {
       for (const [socket, id] of this.#connections) if (id === surface.id) socket.end(`${JSON.stringify({ closed: true, surface })}\n`);
@@ -191,12 +209,11 @@ export class ConsoleService {
       this.#connections.delete(socket);
       return;
     }
-    const timer = setTimeout(() => {
+    const cancelTimer = this.#challengeTimer(() => {
       removeQuietly(challengePath);
       secret = null;
       socket.end(`${JSON.stringify({ refused: "the challenge was not answered in time, so no surface is opened (D-300)" })}\n`);
     }, this.#challengeMs);
-    timer.unref();
     socket.write(`${JSON.stringify({ challenge: challengePath })}\n`);
 
     let buffered = "";
@@ -215,7 +232,7 @@ export class ConsoleService {
         const surfaceId = this.#connections.get(socket) ?? null;
         if (surfaceId === null) {
           // The first line must be the answer; nothing else is read before it.
-          clearTimeout(timer);
+          cancelTimer();
           removeQuietly(challengePath);
           const expected = secret;
           secret = null;
@@ -240,7 +257,7 @@ export class ConsoleService {
       }
     });
     const ended = (): void => {
-      clearTimeout(timer);
+      cancelTimer();
       removeQuietly(challengePath);
       const id = this.#connections.get(socket) ?? null;
       this.#connections.delete(socket);

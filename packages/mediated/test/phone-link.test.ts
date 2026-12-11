@@ -10,7 +10,7 @@ import { PHONE_CHALLENGE_PREFIX, PhoneService, agentInGroup } from "../src/phone
 import { type TokenFileIo, challengeSecret, linkRelay, relayMessageOf, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
 import { FakeTelegram } from "./fake-telegram.js";
-import { Happening } from "../../../test/support/events.js";
+import { Happening, NEVER } from "../../../test/support/events.js";
 
 /**
  * Slice 2 Increment 5 (D-286, D-435, D-436): the link between the service (which holds the phone desk) and the relay
@@ -41,7 +41,7 @@ beforeEach(async () => {
   now = Date.parse("2026-12-08T09:00:00.000Z");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], state: [{ what: "the phone socket", path: socket, kind: "socket" }], clock: () => new Date(now) });
   linkEnded = new Happening();
-  service = new PhoneService(layer, { console: new ConsoleService(layer), chatId: CHAT, userId: USER, principal: "alireza", group: process.getgid?.() ?? 0, now: () => now, challengeTimeoutMs: 2_000, said: (line) => {
+  service = new PhoneService(layer, { console: new ConsoleService(layer), chatId: CHAT, userId: USER, principal: "alireza", group: process.getgid?.() ?? 0, now: () => now, challengeTimeoutMs: 2_000, challengeTimer: NEVER, said: (line) => {
     if (line === "the Telegram relay's link ended") linkEnded.mark();
   } });
   await service.listen(socket);

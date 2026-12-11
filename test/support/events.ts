@@ -174,3 +174,9 @@ export function settlement(promise: Promise<unknown>): { readonly settled: () =>
 export function turnOfLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
+
+/**
+ * A time-limit clock that never fires: for a service whose client in the test always answers, so the limit can never
+ * decide the outcome on a slow machine (D-465). A test of the limit itself fires a clock by hand instead.
+ */
+export const NEVER: (fire: () => void, ms: number) => () => void = () => () => undefined;
