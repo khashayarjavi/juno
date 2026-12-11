@@ -7,7 +7,17 @@ All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457 an
 ## Spec version: 0.7.0 (D-461)
 `spec/core-semantic-model.md` is v0.7.0, applied verbatim from the director's patch (SHA-256 checked) on main d817f39. It writes Slice 2's rulings into the spec and adds no behaviour beyond Slice 2 except D-460, which is built (PR #91).
 - **v0.8 is the director's next pass:** standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, and clean compose. Nothing of it is to be built until the director's v0.8 text and plan land.
-- **Current work:** the adoption PR ("spec v0.7.0 (director)"), carrying draft PR #92's record. Next step: read CI on the head, then one fresh-context review of the new spec against DECISIONS.md and the code. Any finding goes to the director, with no edit to spec/; no findings, then the §7 merge gate.
+- **Current work:** PR #93 "spec v0.7.0 (director)", carrying draft PR #92's record. **STOPPED for the director (2026-12-11):** the fresh-context review of the new spec against DECISIONS.md and the code (head 9449efd) found 9 sentences that contradict what is built or ruled, or state as built what is not. They are posted to the director, section by section with D-numbers; spec/ is not edited.
+  1. §7.4 rule 5: "no prior untrusted reads"; built is "no read that lowered the floor below operator", derived reads included (D-298).
+  2. §12: "Every park in the journal enqueues once"; estate parks and parks with no admitted TTL are skipped (D-448, D-319).
+  3. §4.3: side effect decided in order own loop, harness, gateway; built is the most severe of the three (D-459 F2).
+  4. §12.1: token uses and refusals journalled under the task; built is in the phone's own record (D-435, D-439).
+  5. §5.4 check 12: "run at once"; built counts every admitted task not ended, parked included (D-443).
+  6. §6.2: the list of when no Override is offered omits a pending steer (D-359).
+  7. §8.2: "Nothing else may be written" into a risk statement; built also has the nothing-waived and effect claims (D-351).
+  8. §0.7 and §4.3: mode A runs in the one service; in real use no command starts the own loop (D-455, D-448).
+  9. §0.7: a second start is always journalled (D-459: not when the holder does not answer); §0.0: "five contracts' fields unchanged except Surface's kind" (D-353, D-357, D-331 changed others).
+- **Next step:** wait for the director's ruling or a corrected patch. Do not merge #93 and do not edit spec/ until then.
 
 ## Merged: D-460 (a content scan's wait is bounded, end to end), PR #91
 - **PR:** [khashayarjavi/juno#91](https://github.com/khashayarjavi/juno/pull/91), merged as `d817f390c79676f0290ddc50c16abb6884cef530`, pinned to head `1868f86bbf0f0d66c134c1eb605333cb270e4518` (2026-12-11). Supersedes #90, closed with "Superseded by #91".
