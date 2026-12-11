@@ -4,6 +4,11 @@
 All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457, D-460 and D-462 are merged through the §7 gate, with CI read green on each head and on main.
 - **Next:** the director's v0.8 pass (see below). No increment is in progress.
 
+## Current work: D-465 (no test may depend on how fast the machine is, director ruling)
+- **Branch:** `claude/project-thread-ansd1b`, from main c2bcc23. Its own PR; up to 10 review rounds (D-414).
+- **Built:** D-465 recorded word for word; every clock wait in the test sources converted to an event (D-466); a run guard every vitest configuration loads (item 3); a structural test (`test/evidence/no-clock-waits.test.ts`); a fourth CI job, `verify-slow`, at half a CPU (item 4).
+- **Next step:** read CI on the PR's head (verify, verify-rootless, verify-rootless-operator, verify-slow), record verify-slow's run here, review rounds, the §7 gate, CI on main, then "Report for the director" with the new main commit.
+
 ## Spec version: 0.7.0 (D-461)
 `spec/core-semantic-model.md` is v0.7.0, applied verbatim from the director's patch (SHA-256 checked) on main d817f39. It writes Slice 2's rulings into the spec and adds no behaviour beyond Slice 2 except D-460, which is built (PR #91).
 - **v0.8 is the director's next pass:** standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, and clean compose. Nothing of it is to be built until the director's v0.8 text and plan land.
