@@ -7,7 +7,9 @@ All of Slice 2's increments (1 to 10) and the director's rulings D-456 and D-457
 Branch `claude/project-thread-q9ewu6`, from main d817f39 (D-460's merge, PR #91). Found by the round 4 review of spec v0.7.0 on PR #93; that PR waits for this one to merge (D-462 items 6 and 7 are its thread's). Up to 10 review rounds (D-414).
 - **Built:** one function, `SessionLayer.ownLoopRecords`, answers "which records are the own loop's" by one rule, `admittedMode` (a recorded `hook` or `gateway` mode is not; anything else is). The runner's concurrency count, its estate-parked tasks and its estate commitments read it; the estate ledger still counts every admitted record (§9, D-462 item 3). The plan of a record reads the mode by the same rule.
 - **Tests:** `test/acceptance/slice-2.test.ts` "D-462" (4: the concurrency limit, and the estate's parked tasks and commitments, each in one run and across a restart; each shown to fail with its fix removed); `test/evidence/own-loop-records.test.ts` (structural: no runner code reads `admittedRecords`); `packages/enforcement/test/own-loop-records.test.ts`.
-- **Next step:** `make verify`, then open the PR, read CI on its head, review round 1.
+- **PR:** [khashayarjavi/juno#94](https://github.com/khashayarjavi/juno/pull/94) (draft).
+- `make verify: GREEN` locally at 1148858: unit 118 files / 2058 tests, containers 25 files / 185 tests.
+- **Next step:** review round 1 on the PR's head, then read CI on that head (D-414).
 
 ## Done before: D-460, a content scan's wait is bounded, end to end (merged, PR #91, main d817f39; its merge record goes in the PR #93 thread's report)
 
