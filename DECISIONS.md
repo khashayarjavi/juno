@@ -6483,3 +6483,12 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **N1 (D-413), carried:** which scan gets a worker is decided by one function, `pump`, and the first-in, first-out test proves its behaviour, but no structural test yet proves `pump` is the only place a worker is handed out. Carried as a residual for the next change to the scanner.
   - **N2, recorded:** a worker that cannot start fails the oldest waiting scan, which may not be the scan whose request started that worker. Any scan so failed is classed secret, so it fails closed; no change.
   - The reviewer also noted, unchanged from D-456 and not made worse: an idle worker that exits on its own stays in the idle list, and the next scan given it reaches its deadline and is classed secret (fail-closed).
+
+
+## D-461 — spec v0.7.0 adopted (director)
+- Date: 2026-12-11
+- Status: director ruling, relayed by the operator (2026-12-11, 09:18 UTC). Recorded as given: "spec v0.7.0 adopted (director): consolidates Slice 2's rulings; no behaviour beyond Slice 2 except D-460".
+- The patch `JUNO-spec-v0.7.0.patch` (SHA-256 cbba9b48e82c87afa417cecf1046ca74403e91c7ac803f490e18b4546d7e3efd, checked before use) was applied with `git am`, unedited, on main d817f39, after D-460 (PR #91) merged. It changes only `spec/core-semantic-model.md`.
+- Draft PR #92's commits (D-460's merge record and "Slice 2 complete") are carried into the same PR; #92 is closed "Superseded by" it after it merges.
+- v0.8 is the director's next pass: standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, and clean compose. None of it is built or started.
+- Reason: rule 6 of CLAUDE.md §2 (spec/ changes only by the director's text, verbatim); D-460 items 6 and 7.

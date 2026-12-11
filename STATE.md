@@ -2,7 +2,12 @@
 
 ## Slice 2: COMPLETE (2026-12-11)
 All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457 and D-460 are merged through the §7 gate, with CI read green on each head and on main.
-- **Next:** the spec v0.7.0 adoption (D-460 items 6 and 7), in its own thread. No increment is in progress.
+- **Next:** the director's v0.8 pass (see below). No increment is in progress.
+
+## Spec version: 0.7.0 (D-461)
+`spec/core-semantic-model.md` is v0.7.0, applied verbatim from the director's patch (SHA-256 checked) on main d817f39. It writes Slice 2's rulings into the spec and adds no behaviour beyond Slice 2 except D-460, which is built (PR #91).
+- **v0.8 is the director's next pass:** standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, and clean compose. Nothing of it is to be built until the director's v0.8 text and plan land.
+- **Current work:** the adoption PR ("spec v0.7.0 (director)"), carrying draft PR #92's record. Next step: read CI on the head, then one fresh-context review of the new spec against DECISIONS.md and the code. Any finding goes to the director, with no edit to spec/; no findings, then the §7 merge gate.
 
 ## Merged: D-460 (a content scan's wait is bounded, end to end), PR #91
 - **PR:** [khashayarjavi/juno#91](https://github.com/khashayarjavi/juno/pull/91), merged as `d817f390c79676f0290ddc50c16abb6884cef530`, pinned to head `1868f86bbf0f0d66c134c1eb605333cb270e4518` (2026-12-11). Supersedes #90, closed with "Superseded by #91".
