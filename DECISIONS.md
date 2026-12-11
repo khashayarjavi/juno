@@ -6448,3 +6448,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Note N1, fixed:** a start refused for the gateway now closes the service as any stop does, so what that start journalled (a lock taken over, a repaired write) is anchored at once, not at the next start.
   - **Note N2, recorded (residual, D-211):** a refused start sends its `start_refused` note to the `--control` socket it was given. If that socket belonged to another JUNO service on another journal, the note would land in that journal. The socket is 0600, the runner's alone, so only the runner (the operator's own account) can cause this.
   - **Note N3, fixed (D-413):** the mode of a session the layer opens is decided by one function (`#sessionMode`), not by four copies of the same expression.
+- **Review round 3 (head d9833de): MERGE.** PR #89 merged as 54ede1f. Round 3's two notes are recorded here, on the next branch, so they did not void the verdict:
+  - **(a)** When the operator gives the service a gateway session file with a new `session_id`, the old gateway session stays in the one journal and is never reopened. Its parks (informational: the call was already denied) stay in the one queue and on the console until their TTL, then leave it (D-311). Before D-457 they stayed in the gateway's own journal instead.
+  - **(b)** The gateway mode can start without the hook's `--gateway <name>` option. Then the hook denies every MCP call Claude Code makes, so nothing reaches the gateway: fail-closed. The guide's Part H step 2 sets both.
+

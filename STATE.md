@@ -1,14 +1,16 @@
 # STATE
 
-## Slice 2: NOT yet complete (director rulings D-456, D-457)
-1. **D-456: merged** (PR #88, below). No content scan can freeze the runner.
-2. **D-457, Increment 10 "one service" (now, its own PR):** one JUNO service owns one journal and hosts the own loop, Claude Code (hook) and the gateway on it. `juno gateway serve` becomes a mode of that one service.
+## Slice 2: COMPLETE (2026-12-11)
+All of Slice 2's increments (1 to 10) and the director's rulings D-456 and D-457 are merged through the §7 gate, with CI read green on each head and on main. Increment 9's acceptance (§5's tests with §18's and §4.3's as regression) and Increment 10's tests ran in one CI `make verify` run on main 54ede1f.
+- **Next:** the v0.7 spec pass, from the director. No increment is in progress; nothing is to be built until the director's next ruling.
 
-Slice 2 is recorded complete only once both have merged through the gate, with CI read on the head and on main. Then the Report for the director is posted, and the v0.7 spec pass comes from the director.
+## Merged: Increment 10 (one service, every mode on one journal), PR #89
+- Merge commit 54ede1f819399dfa2f83d5a55b108aebdff750db, pinned to head d9833de1d41af4b85e44b823354c10d5b64a5281.
+- CI on the head: run 48705854391 (verify 149716843089, verify-rootless 149716843593, verify-rootless-operator 149716844023), all green; unit 116 files / 2050 tests, containers 25 files / 181 tests.
+- CI on main for the merge commit: run 48707336381 (verify 149721730981, verify-rootless 149721730647, verify-rootless-operator 149721731066), all green.
+- Reviewer: round 1 DO NOT MERGE (F1 a second grant-loading rule, F2 side effect by first mode; both fixed), round 2 DO NOT MERGE (a bad gateway setup stops the whole service, not recorded; recorded, notes N1 and N3 fixed), round 3 MERGE on d9833de. Round 3's notes (a) and (b) are recorded in D-459 on this branch.
 
-## Current increment
-**Increment 10 — one service (D-457).** Branch `claude/inc10-one-service-1796956140`, from main 1e9b0af. Up to 10 review rounds (D-414).
-
+## Increment 10's record (merged above)
 ### Plan of work (Increment 10), saved before building
 1. **Merge record of PR #88** and round 3's note D in DECISIONS.md: a scan woken from the worker queue can lose the freed worker to a newer scan, so one scan's wait has no strict bound. It never freezes the service or lowers a class.
 2. **The gateway runs on the hook service's layer and journal.** `McpGateway` and `GatewayService` require the layer opened for the `hook` service. The `gateway` service name is removed from the start-up check, so no second start-up path remains (D-413). The hook service's own grant store and lock table are shared; no other service class gains a layer.
