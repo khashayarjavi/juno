@@ -3,7 +3,14 @@
 ## Slice 2: complete once D-460 merges (2026-12-11)
 All of Slice 2's increments (1 to 10) and the director's rulings D-456 and D-457 are merged through the §7 gate, with CI read green on each head and on main. Increment 9's acceptance (§5's tests with §18's and §4.3's as regression) and Increment 10's tests ran in one CI `make verify` run on main 54ede1f. The director's ruling D-460 (a content scan's wait bounded end to end) is built on this branch first; Slice 2 is recorded complete on main when it merges.
 
-## Current work: D-460, a content scan's wait is bounded, end to end
+## Current work: D-462, the own loop counts only its own records (director ruling)
+Branch `claude/project-thread-q9ewu6`, from main d817f39 (D-460's merge, PR #91). Found by the round 4 review of spec v0.7.0 on PR #93; that PR waits for this one to merge (D-462 items 6 and 7 are its thread's). Up to 10 review rounds (D-414).
+- **Built:** one function, `SessionLayer.ownLoopRecords`, answers "which records are the own loop's" by one rule, `admittedMode` (a recorded `hook` or `gateway` mode is not; anything else is). The runner's concurrency count, its estate-parked tasks and its estate commitments read it; the estate ledger still counts every admitted record (§9, D-462 item 3). The plan of a record reads the mode by the same rule.
+- **Tests:** `test/acceptance/slice-2.test.ts` "D-462" (4: the concurrency limit, and the estate's parked tasks and commitments, each in one run and across a restart; each shown to fail with its fix removed); `test/evidence/own-loop-records.test.ts` (structural: no runner code reads `admittedRecords`); `packages/enforcement/test/own-loop-records.test.ts`.
+- **Next step:** `make verify`, then open the PR, read CI on its head, review round 1.
+
+## Done before: D-460, a content scan's wait is bounded, end to end (merged, PR #91, main d817f39; its merge record goes in the PR #93 thread's report)
+
 Branch `claude/project-thread-wm81u0`, from main 54ede1f, with draft PR #90's commit (Increment 10's merge record) folded in; #90 is closed "Superseded by" this PR after it merges. Up to 10 review rounds (D-414).
 - **Built (D-460):** the 5 s deadline starts at the request, so it covers the wait for a worker; scans take workers first-in, first-out. Three tests, each shown to fail with its fix removed.
 - `make verify: GREEN` locally (content at c3698bb plus the lint fix): unit 116 files / 2053 tests, containers 25 files / 181 tests.

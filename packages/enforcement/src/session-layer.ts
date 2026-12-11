@@ -273,6 +273,17 @@ export function anchoringRefusals(anchoring: Anchoring | undefined): string[] {
 
 const MODE_OF_SERVICE: Readonly<Record<ServiceName, SessionMode>> = { runner: "own_loop", hook: "hook" };
 
+/**
+ * D-462 (director ruling), D-459, D-317: THE mode an admission records. `hook` or `gateway` where it names one; anything
+ * else (no mode named, as older runner admissions name none, or any other value) is JUNO's own loop (restrictive). Every
+ * reader that asks whether an admitted record is the own loop's asks this, through `SessionLayer.ownLoopRecords` or the
+ * plan of a record (`resumeFactsOf`).
+ */
+export function admittedMode(admission: unknown): SessionMode {
+  const declared = field(admission, "mode");
+  return declared === "hook" || declared === "gateway" ? declared : "own_loop";
+}
+
 export type SessionLimits = {
   /** §2.7.1 A4: consecutive rejections that park `rejection_limit`. */
   readonly rejection_limit: number;
@@ -376,6 +387,8 @@ export class SessionLayer {
   #lastJournalStop = -1;
   /** The records as they stood, verified against their anchors, when the layer opened (D-201). */
   readonly #recovered = new Map<string, RecoveredRecord>();
+  /** D-462: the admission payload of every session this layer admitted in this run, as its admission note records it. */
+  readonly #admissions = new Map<string, Readonly<Record<string, unknown>>>();
   /** The grant stores whose use counts were set from the journal (D-201). */
   readonly #adopted = new WeakSet<GrantStore>();
   /** The store last given its counts. */
@@ -936,6 +949,21 @@ export class SessionLayer {
     return [...this.#known].filter((id) => this.admitted(id)).sort();
   }
 
+  /**
+   * D-462 (director ruling): THE answer to "which records are JUNO's own loop's" (D-413): every record this journal
+   * admitted (`admittedRecords`) whose admission did not record mode `hook` or `gateway` (`admittedMode`). A record whose
+   * admission names no mode is the own loop's. The runner reads its tasks from this alone; the estate's ledger reads
+   * every admitted record (§9), so it keeps `admittedRecords`.
+   */
+  ownLoopRecords(): string[] {
+    return this.admittedRecords().filter((id) => admittedMode(this.#admissionOf(id)) === "own_loop");
+  }
+
+  /** D-462: the payload of the note that admitted a record: this run's admission, else the one the journal held at start. */
+  #admissionOf(id: string): Readonly<Record<string, unknown>> | null {
+    return this.#admissions.get(id) ?? this.#recovered.get(id)?.admission ?? null;
+  }
+
   /** Whether the journal already holds an admission under this id: an id is admitted once, across restarts (D-201). */
   admitted(taskId: string): boolean {
     const record = this.#recovered.get(taskId);
@@ -1398,7 +1426,9 @@ export class SessionLayer {
     // journal records, as they do for a session rebuilt from it.
     // D-457: the one service hosts every mode, so a session's mode is the mode that opens it; the service's own otherwise.
     const session = new GovernedSession(this, taskId, this.#sessionMode(admission.mode), limits, admission.admittedAt ?? now(), { ...NO_SPEND }, now);
-    this.append(taskId, "note", admission.dataClass, { type: "admission", outcome: "admitted", ...admission.payload }, { actor: admission.actor });
+    const recorded = { type: "admission", outcome: "admitted", ...admission.payload };
+    this.append(taskId, "note", admission.dataClass, recorded, { actor: admission.actor });
+    this.#admissions.set(taskId, recorded);
     this.#sessions.set(taskId, session);
     return session;
   }
