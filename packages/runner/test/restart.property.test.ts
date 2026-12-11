@@ -364,7 +364,7 @@ function loopWorld(dir: string, clock: { now: number }): World {
     tasks += 1;
     const id = `task-${String(tasks)}`;
     script = [...steps];
-    const admitted = (runner as Runner).admit(taskRequest({ id, ...overrides }));
+    const admitted = await (runner as Runner).admit(taskRequest({ id, ...overrides }));
     if (!admitted.admitted) return admitted;
     const outcome = await (runner as Runner).run(id);
     if (outcome.state === "parked") parked.push(id);

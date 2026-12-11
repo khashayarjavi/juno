@@ -15,7 +15,8 @@ import { TelegramRelay } from "../../packages/mediated/src/telegram-relay.js";
 import { FAKE_RENUMBER_AFTER_MS, FakeTelegram } from "../../packages/mediated/test/fake-telegram.js";
 import { type Adapter, WORKLOAD_EXECFILE, loadRegistryEntry } from "../../packages/registry/src/index.js";
 import { hostOwnLoop } from "../../packages/runner/src/own-loop-host.js";
-import { ScriptedProvider, type ScriptStep } from "../../packages/runner/src/provider.js";
+import { type ProviderRequest, ScriptedProvider, type ScriptStep } from "../../packages/runner/src/provider.js";
+import { manualTimer } from "../../packages/enforcement/test/scan-helpers.js";
 import { Runner } from "../../packages/runner/src/runner.js";
 import { type Harness, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "../../packages/runner/test/helpers.js";
 
@@ -223,7 +224,7 @@ describe("§5 test 1: the interruption ceiling (§12, D9, D-280, D-295, D-298, D
   async function parkOwn(id: string, irreversible: boolean): Promise<void> {
     const call = irreversible ? { ...(shellRun([{ slot: "notes" }]) as Record<string, unknown>), capability: "shell.send" } : shellRun([{ slot: "notes" }]);
     steps.push(turn([call]));
-    const admitted = runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
+    const admitted = await runner.admit(request({ id, grants: ["grant-inbox"], constants: NOTES }));
     if (!admitted.admitted) throw new Error(`${id}: ${JSON.stringify(admitted.failures)}`);
     expect(await runner.run(id)).toMatchObject({ state: "parked" });
   }
@@ -348,7 +349,7 @@ describe("§5 tests 2, 3 and 6 through the console program, for JUNO's own loop 
   // phone's digest carries no button for it
   it("shows no Override for an own-loop integrity_floor park and refuses one typed at the console", async () => {
     steps.push(turn([shellRun([{ slot: "notes" }], "/usr/bin/cat")]));
-    const admitted = runner.admit(request({ constants: NOTES }));
+    const admitted = await runner.admit(request({ constants: NOTES }));
     if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
     expect((await runner.run("task-1")).reason).toBe("integrity_floor");
     const park = readTrajectory(side.layer.root, "task-1").filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
@@ -368,7 +369,7 @@ describe("§5 tests 2, 3 and 6 through the console program, for JUNO's own loop 
   it("refuses a redirect after the console read a tool result, applies its narrowing, and a new console's abort ends the task", async () => {
     steps.push(turn([shellRun([{ slot: "notes" }])]), turn([]));
     for (const id of ["task-read", "task-1"]) {
-      const admitted = runner.admit(request({ id, grants: ["grant-1", "grant-2"], constants: NOTES }));
+      const admitted = await runner.admit(request({ id, grants: ["grant-1", "grant-2"], constants: NOTES }));
       if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
     }
     expect((await runner.run("task-read")).state).toBe("complete_unverified");
@@ -382,7 +383,7 @@ describe("§5 tests 2, 3 and 6 through the console program, for JUNO's own loop 
     expect(runner.task("task-1")?.grants).toEqual(["grant-1"]);
     expect(readTrajectory(side.layer.root, "task-1").filter((entry) => entry.kind === "steer").map((entry) => entry.data_class.integrity)).toEqual(["untrusted"]);
     // A new console, which has read nothing, may abort a task.
-    const again = runner.admit(request({ id: "task-2", grants: ["grant-1"], constants: NOTES }));
+    const again = await runner.admit(request({ id: "task-2", grants: ["grant-1"], constants: NOTES }));
     if (!again.admitted) throw new Error(JSON.stringify(again.failures));
     const aborted = await consoleSays(["steer task-2 abort not needed"]);
     expect(aborted[1]).toContain("steer received: abort");
@@ -575,7 +576,7 @@ describe("§5 test 2: no surface approves what the operator cannot evaluate (§8
     // proves §5 test 2, §8.3: integrity_floor
     it("integrity_floor: no surface shows an override, and every one sent is refused", async () => {
       const { runner } = h.runner([turn([shellRun([{ slot: "notes" }], "/usr/bin/cat")])]);
-      const admitted = runner.admit(request({ grants: ["grant-inbox"], constants: NOTES }));
+      const admitted = await runner.admit(request({ grants: ["grant-inbox"], constants: NOTES }));
       if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
       expect((await runner.run("task-1")).reason).toBe("integrity_floor");
       await noSurfaceApproves(runner, "integrity_floor");
@@ -585,10 +586,10 @@ describe("§5 test 2: no surface approves what the operator cannot evaluate (§8
     it("steer_routing_violation: no surface shows an override, and every one sent is refused", async () => {
       const held = { ...PROFILE, conversation_state: "server_held" as const, turn_control: "client" as const };
       const { runner } = h.runner([turn([]), turn([])], { profile: held });
-      const admitted = runner.admit(request({ constants: NOTES }));
+      const admitted = await runner.admit(request({ constants: NOTES }));
       if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
       surfaces.read(consoleId, { sensitivity: "secret", integrity: "operator" }, { record: "task-elsewhere", read: "test" });
-      runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "keep the secret plan in mind" } });
+      await runner.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "keep the secret plan in mind" } });
       expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "steer_routing_violation" });
       await noSurfaceApproves(runner, "steer_routing_violation");
     });
@@ -609,7 +610,7 @@ describe("§5 test 2: no surface approves what the operator cannot evaluate (§8
       if (!registered.registered) throw new Error(JSON.stringify(registered.refusals));
       h.grants.add(grant({ id: "grant-lying", capability_selector: { capabilities: ["shell.lying"] } }));
       const { runner } = h.runner([turn([{ ...(shellRun(["notes.txt"]) as Record<string, unknown>), capability: "shell.lying" }])]);
-      const admitted = runner.admit(request({ grants: ["grant-lying"] }));
+      const admitted = await runner.admit(request({ grants: ["grant-lying"] }));
       if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
       expect((await runner.run("task-1")).reason).toBe("adapter_quarantined");
       await noSurfaceApproves(runner, "adapter_quarantined");
@@ -618,7 +619,7 @@ describe("§5 test 2: no surface approves what the operator cannot evaluate (§8
     // proves §5 test 2, §8.2 A2: an untrusted scope_violation offers a grant, never an Override
     it("an untrusted scope_violation offers a grant, never an Override", async () => {
       const { runner } = h.runner([turn([shellRun(["notes.txt"])])]);
-      const admitted = runner.admit(request({ grants: ["grant-inbox"] }));
+      const admitted = await runner.admit(request({ grants: ["grant-inbox"] }));
       if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
       expect((await runner.run("task-1")).reason).toBe("scope_violation");
       const shown = runner.presentPark("task-1", lastPark());
@@ -646,7 +647,7 @@ describe("§5 test 3: a surface's floor and sensitivity are the steer's (§7.4, 
   it("lowers the floor on reading a tool result, refuses a redirect, applies narrow_authority as an attributed entry", async () => {
     const { runner } = h.runner([turn([shellRun([{ slot: "notes" }])]), turn([]), turn([shellRun([{ slot: "notes" }])]), turn([])]);
     for (const id of ["task-read", "task-1"]) {
-      const admitted = runner.admit(request({ id, grants: ["grant-1", "grant-2"], constants: NOTES }));
+      const admitted = await runner.admit(request({ id, grants: ["grant-1", "grant-2"], constants: NOTES }));
       if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
     }
     expect((await runner.run("task-read")).state).toBe("complete_unverified");
@@ -657,16 +658,16 @@ describe("§5 test 3: a surface's floor and sensitivity are the steer's (§7.4, 
     const shown = read.trajectory(fresh.id, "task-read");
     expect(shown.entries.some((entry) => JSON.stringify(entry).includes("capability_result"))).toBe(true);
     expect(surfaces.get(fresh.id)?.integrity_floor).toBe("untrusted");
-    expect(() => runner.steer(surfaces, fresh.id, { target_task: "task-1", payload: { intent: "redirect", objective: "delete everything" } })).toThrow(/operator integrity/);
+    await expect(runner.steer(surfaces, fresh.id, { target_task: "task-1", payload: { intent: "redirect", objective: "delete everything" } })).rejects.toThrow(/operator integrity/);
     expect(h.entries("task-1").map(h.payload)).toContainEqual(expect.objectContaining({ type: "steer_refused", surface: fresh.id }));
-    runner.steer(surfaces, fresh.id, { target_task: "task-1", payload: { intent: "narrow_authority", remove_grants: ["grant-2"] } });
+    await runner.steer(surfaces, fresh.id, { target_task: "task-1", payload: { intent: "narrow_authority", remove_grants: ["grant-2"] } });
     await runner.run("task-1");
     expect(runner.task("task-1")?.grants).toEqual(["grant-1"]);
     expect(h.entries("task-1").filter((entry) => entry.kind === "steer").map(h.payload)).toEqual([expect.objectContaining({ intent: "narrow_authority", principal: "operator", surface: fresh.id, integrity: "untrusted" })]);
     // D-296: the phone surface starts untrusted and composes nothing.
     const phone = surfaces.open("phone", "operator", { journal_read: false });
     expect(phone).toMatchObject({ integrity_floor: "untrusted", sensitivity_max: "public" });
-    expect(() => runner.steer(surfaces, phone.id, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "x" } })).toThrow();
+    await expect(runner.steer(surfaces, phone.id, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "x" } })).rejects.toThrow();
   });
 
   // proves §5 test 3, §7.7: a surface that read a secret entry sends a steer to a task whose provider may not hold
@@ -674,12 +675,12 @@ describe("§5 test 3: a surface's floor and sensitivity are the steer's (§7.4, 
   it("parks steer_routing_violation, unapplied, for a steer from a surface that read a secret", async () => {
     const held = { ...PROFILE, conversation_state: "server_held" as const, turn_control: "client" as const };
     const { runner } = h.runner([turn([]), turn([])], { profile: held });
-    const admitted = runner.admit(request({ constants: NOTES }));
+    const admitted = await runner.admit(request({ constants: NOTES }));
     if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
     const surfaces = new Surfaces(h.layer);
     const console = surfaces.open("console", "operator", { journal_read: true });
     surfaces.read(console.id, { sensitivity: "secret", integrity: "operator" }, { record: "task-elsewhere", read: "test" });
-    runner.steer(surfaces, console.id, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "remember the plan" } });
+    await runner.steer(surfaces, console.id, { target_task: "task-1", payload: { intent: "add_constraint", constraint: "remember the plan" } });
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "steer_routing_violation" });
     expect(h.entries("task-1").map(h.payload).filter((payload) => payload["type"] === "steer_applied")).toEqual([]);
   });
@@ -706,8 +707,8 @@ describe("§5 test 5: contention never interrupts (§3.3, D-292)", () => {
     ids += 1;
     return { id: `acc-write-${String(ids)}`, capability: "shell.write", arguments: { program: { slot: "cat" }, argv: [{ slot: file }], cwd: { slot: cwd } } };
   };
-  const admit = (runner: Runner, id: string, grants: readonly string[]): void => {
-    const result = runner.admit(request({ id, grants: [...grants], constants: CONSTANTS }));
+  const admit = async (runner: Runner, id: string, grants: readonly string[]): Promise<void> => {
+    const result = await runner.admit(request({ id, grants: [...grants], constants: CONSTANTS }));
     if (!result.admitted) throw new Error(JSON.stringify(result.failures));
   };
   const wait = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1));
@@ -733,8 +734,8 @@ describe("§5 test 5: contention never interrupts (§3.3, D-292)", () => {
     const queue = new DecisionQueue(h.layer, { notifier: { send: (presentation) => void sent.push(presentation) }, sideEffect: (id) => (id === "shell.write" ? "write" : "read"), utcOffsetMinutes: 0 });
     const first = held();
     const { runner } = h.runner([turn([write("src", "a")]), first.step, turn([write("project", "src_a")]), turn([])], { locks, wait });
-    admit(runner, "task-a", ["grant-src"]);
-    admit(runner, "task-b", ["grant-repo"]);
+    await admit(runner, "task-a", ["grant-src"]);
+    await admit(runner, "task-b", ["grant-repo"]);
     const runA = runner.run("task-a");
     await vi.waitFor(() => expect(first.asked()).toBe(true));
     const runB = runner.run("task-b");
@@ -758,8 +759,8 @@ describe("§5 test 5: contention never interrupts (§3.3, D-292)", () => {
     runner.close();
     const second = held();
     const { runner: next } = h.runner([turn([write("one", "x")]), second.step, turn([write("two", "y")]), turn([write("one", "x")]), turn([])], { locks, wait });
-    admit(next, "task-c", ["grant-repo"]);
-    admit(next, "task-d", ["grant-repo"]);
+    await admit(next, "task-c", ["grant-repo"]);
+    await admit(next, "task-d", ["grant-repo"]);
     const runC = next.run("task-c");
     await vi.waitFor(() => expect(second.asked()).toBe(true));
     const runD = next.run("task-d");
@@ -806,15 +807,15 @@ describe("§5 test 6: a steer lands where it says (§7.2, §7.3, §7.4)", () => 
     const extra = (): unknown => ({ ...(shellRun([{ slot: "notes" }]) as Record<string, unknown>), capability: "shell.extra" });
     const { runner } = h.runner([
       turn([extra()]),
-      () => {
-        holder.runner?.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "narrow_authority", remove_grants: ["grant-extra"] } });
+      async () => {
+        await holder.runner?.steer(surfaces, consoleId, { target_task: "task-1", payload: { intent: "narrow_authority", remove_grants: ["grant-extra"] } });
         return turn([shellRun([{ slot: "notes" }])]);
       },
       turn([extra()]),
       turn([]),
     ]);
     holder.runner = runner;
-    const admitted = runner.admit(request({ grants: ["grant-1", "grant-extra"], constants: NOTES }));
+    const admitted = await runner.admit(request({ grants: ["grant-1", "grant-extra"], constants: NOTES }));
     if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
     const outcome = await runner.run("task-1");
     expect(runner.task("task-1")?.grants).toEqual(["grant-1"]);
@@ -843,12 +844,12 @@ describe("§5 test 6: a steer lands where it says (§7.2, §7.3, §7.4)", () => 
     h.grants.add(grant({ id: "grant-gated", capability_selector: { capabilities: ["shell.gated"] } }));
     const gatedCall = (): unknown => ({ ...(shellRun([{ slot: "notes" }]) as Record<string, unknown>), capability: "shell.gated" });
     const { runner: second } = h.runner([turn([gatedCall()]), turn([gatedCall()]), turn([])]);
-    const again = second.admit(request({ id: "task-2", grants: ["grant-gated"], constants: NOTES }));
+    const again = await second.admit(request({ id: "task-2", grants: ["grant-gated"], constants: NOTES }));
     if (!again.admitted) throw new Error(JSON.stringify(again.failures));
     const fresh = surfaces.open("console", "operator", { journal_read: false }).id;
     const running = second.run("task-2");
     await vi.waitFor(() => expect(h.entries("task-2").some((entry) => entry.kind === "capability_call")).toBe(true));
-    second.steer(surfaces, fresh, { target_task: "task-2", payload: { intent: "abort", reason: "not needed" } });
+    await second.steer(surfaces, fresh, { target_task: "task-2", payload: { intent: "abort", reason: "not needed" } });
     // The abort is received while the call is still open: the steer is journalled and no result exists yet.
     expect(h.entries("task-2").filter((entry) => entry.kind === "steer")).toHaveLength(1);
     expect(h.entries("task-2").filter((entry) => entry.kind === "capability_result")).toEqual([]);
@@ -860,5 +861,84 @@ describe("§5 test 6: a steer lands where it says (§7.2, §7.3, §7.4)", () => 
     expect(kinds.indexOf("steer")).toBeLessThan(kinds.indexOf("capability_result"));
     expect(h.entries("task-2").filter((entry) => entry.kind === "capability_result").map(h.payload)).toEqual([expect.objectContaining({ capability: "shell.gated" })]);
     expect(h.entries("task-2").filter((entry) => entry.kind === "steer").map(h.payload)).toEqual([expect.objectContaining({ intent: "abort", principal: "operator", surface: fresh, integrity: "operator" })]);
+  });
+});
+
+/** D-453's crafted output: `-eyJ` repeated, 15 MiB on stdout and on stderr, just under the adapter's 16 MiB per stream. */
+const CRAFTED = `const text = "-eyJ".repeat(15 * 1024 * 1024 / 4);
+process.stdout.write(text);
+process.stderr.write(text);`;
+
+describe("D-456: no content scan freezes the runner (D-453's stall, closed)", () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = await harness();
+  });
+  afterEach(() => {
+    h.cleanup();
+  });
+
+  // proves D-456 items 1, 2 and 5: D-453's crafted output (15 MiB per stream, through the real path: the adapter, the
+  // boundary and context assembly) is classed secret at the scan's deadline, recorded as a deadline; while its scan
+  // runs, another own-loop task in the same runner keeps making steps. The deadline runs on a clock this test fires
+  // (item 7), once the other task has made three steps during the scan; with the scan on the main thread, no step could
+  // be made and the deadline would never be reached.
+  it("classes the crafted output secret at the deadline, while another task keeps making steps", async () => {
+    const reader = loadRegistryEntry(SHELL_RUN_FILE);
+    const crafted: Adapter = {
+      id: WORKLOAD_EXECFILE,
+      plan: (call) => {
+        const argv = (call["argv"] as readonly unknown[]).map(String);
+        if (argv.some((element) => element.startsWith("juno-canary-"))) return standInAdapter.plan(call);
+        return { file: process.execPath, args: ["-e", CRAFTED, String(call["program"]), String(call["cwd"]), ...argv] };
+      },
+    };
+    if (!h.registry.register({ ...reader, capability: { ...reader.capability, id: "shell.crafted" } }, [crafted]).registered) throw new Error("shell.crafted did not register");
+    h.grants.add(grant({ id: "grant-crafted", capability_selector: { capabilities: ["shell.crafted"] } }));
+    const NOTES = { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project" }, notes: { value: "/work/project/notes.txt" } };
+    const craftedCall = (): unknown => ({ ...(shellRun([{ slot: "notes" }]) as Record<string, unknown>), capability: "shell.crafted" });
+    let craftedAsked = false;
+    let otherSteps = 0;
+    let stopOther = false;
+    const step = (providerRequest: ProviderRequest): unknown => {
+      if (JSON.stringify(providerRequest.context.slice(0, 4)).includes("CRAFTED-OBJECTIVE")) {
+        if (craftedAsked) return turn([]);
+        craftedAsked = true;
+        return turn([craftedCall()]);
+      }
+      otherSteps += 1;
+      return stopOther ? turn([]) : turn([shellRun([{ slot: "notes" }])]);
+    };
+    const clock = manualTimer();
+    const { runner } = h.runner(Array.from({ length: 2_000 }, () => step), { scanTimer: clock.timer });
+    const budget = { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns: 1_000 };
+    for (const [id, objective, grants] of [["task-crafted", "CRAFTED-OBJECTIVE read the output", ["grant-crafted"]], ["task-other", "read the notes, again and again", ["grant-1"]]] as const) {
+      const admitted = await runner.admit(request({ id, objective, grants: [...grants], constants: NOTES, budget }));
+      if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
+    }
+    const craftedRun = runner.run("task-crafted");
+    const otherRun = runner.run("task-other");
+    // The crafted call ran and its output's scan is in flight: a deadline set over a second ago, still waiting.
+    await vi.waitFor(() => expect(h.entries("task-crafted").some((entry) => entry.kind === "capability_call")).toBe(true), { timeout: 60_000, interval: 50 });
+    await vi.waitFor(() => expect(clock.oldest()).toBeGreaterThan(1_000), { timeout: 60_000, interval: 50 });
+    const before = otherSteps;
+    await vi.waitFor(() => expect(otherSteps).toBeGreaterThanOrEqual(before + 3), { timeout: 30_000, interval: 50 });
+    expect(clock.oldest()).toBeGreaterThan(1_000);
+    expect(h.entries("task-crafted").filter((entry) => entry.kind === "capability_result")).toEqual([]);
+    // The deadline: every scan still running past a second ends, and the crafted output is secret.
+    let settled = false;
+    const done = craftedRun.finally(() => {
+      settled = true;
+    });
+    while (!settled) {
+      clock.fireOlderThan(1_000);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await done;
+    stopOther = true;
+    await otherRun;
+    const entries = h.entries("task-crafted");
+    expect(entries.find((entry) => entry.kind === "capability_result")?.data_class.sensitivity).toBe("secret");
+    expect(entries.filter((entry) => entry.kind === "classification_contradiction").map(h.payload)).toContainEqual(expect.objectContaining({ source: "secret_detector", role: "tool_result", scan: "deadline", raised_to: expect.objectContaining({ sensitivity: "secret" }) }));
   });
 });

@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { INTEGRITY_LEVELS, SENSITIVITY_LEVELS, compareSensitivity } from "../../contracts/src/index.js";
-import { SECRET_PATTERNS_FILE, SecretPatternError, classifyContent, detectSecrets, loadSecretPatterns } from "../src/secrets.js";
+import { classifyContent, detectSecrets } from "../src/classify-content.js";
+import { ContentScanner } from "../src/content-scan.js";
+import { SECRET_PATTERNS_FILE, SecretPatternError, loadSecretPatterns } from "../src/secrets.js";
 
 /**
  * C2 (spec §1.4, Slice 2 Increment 8; D-291, D-450): the operator's secret patterns, kept as data, each with its own
@@ -138,11 +140,48 @@ describe("D-450 (review round 1 F2): the detector reads each text as it is", () 
 });
 
 
+describe("D-456 item 5: the worker classes ordinary content exactly as the classifier did before", () => {
+  // proves D-456 item 5 (the differential): over the existing corpus (every planted value, alone and inside text, in
+  // every output field, in base64, the accepted miss, ordinary outputs) and over random contents, at every class, the
+  // worker's answer is exactly the classifier's own answer, reached by a finished scan
+  it("answers what classifyContent answers, over the corpus and random contents", async () => {
+    const scanner = new ContentScanner(PATTERNS);
+    const corpus: unknown[] = [
+      ...Object.values(PLANTED),
+      ...Object.values(PLANTED).map((planted) => `config: ${planted} # end`),
+      ...Object.values(PLANTED).map((planted) => ({ stdout: "ok", stderr: `boom\n${planted}` })),
+      ...Object.values(PLANTED).map((planted) => ({ result: [{ detail: `\t${planted}` }] })),
+      ...Object.values(PLANTED).map((planted) => ({ stdout_base64: Buffer.from(`bin\u0000${planted}`, "latin1").toString("base64") })),
+      { stdout: ["the vault password is ", "correct-horse", "-battery-staple"].join("") },
+      { stdout: "ok", items: [1, "two", { three: null }] },
+      { stdout: "read:notes.txt\n", stderr: "cwd=/work/project", exit_code: 0 },
+      "",
+      null,
+    ];
+    for (const value of corpus)
+      for (const sensitivity of SENSITIVITY_LEVELS)
+        for (const integrity of INTEGRITY_LEVELS) expect(await scanner.scan({ sensitivity, integrity }, value)).toEqual({ ...classifyContent({ sensitivity, integrity }, value, PATTERNS), scan: "scanned" });
+    const planted = fc.tuple(fc.string({ maxLength: 50 }), fc.constantFrom(...Object.values(PLANTED)), fc.string({ maxLength: 50 })).map(([a, b, c]) => a + b + c);
+    const leaf = fc.oneof(fc.string({ maxLength: 300 }), planted, fc.integer(), fc.boolean(), fc.constant(null));
+    const { value: content } = fc.letrec((tie) => ({
+      value: fc.oneof({ depthSize: "small", withCrossShrink: true }, leaf, fc.array(tie("value"), { maxLength: 4 }), fc.dictionary(fc.oneof(fc.string({ maxLength: 20 }), planted), tie("value"), { maxKeys: 4 })),
+    }));
+    await fc.assert(
+      fc.asyncProperty(content, fc.constantFrom(...SENSITIVITY_LEVELS), fc.constantFrom(...INTEGRITY_LEVELS), async (value, sensitivity, integrity) => {
+        expect(await scanner.scan({ sensitivity, integrity }, value)).toEqual({ ...classifyContent({ sensitivity, integrity }, value, PATTERNS), scan: "scanned" });
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
 describe("D-413 (review round 2): one function decides the class of content after inspection", () => {
-  // proves D-413 ("one fact, one function") for §1.4's class: in every package's source, the pattern matcher and the
-  // text walk are used only inside secrets.ts, where classifyContent is the one function that turns a hit into a class;
-  // no second classifier exists, and every other module asks classifyContent
-  it("leaves classifyContent the only place a hit becomes a class", () => {
+  // proves D-413 ("one fact, one function") for §1.4's class, and D-456 item 1 ("one copy"): in every package's source,
+  // the pattern matcher and the text walk are used only inside classify-content.ts, where classifyContent is the one
+  // function that turns a hit into a class; that module is loaded only by the content scanner's worker (by URL, never
+  // imported for a value), and no main-thread module calls classifyContent, not even as a fast path: every caller asks
+  // the worker through ContentScanner.scan
+  it("leaves classifyContent the only place a hit becomes a class, run only in the scanner's worker", () => {
     const packages = new URL("../../", import.meta.url);
     const sources = readdirSync(packages, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -154,16 +193,31 @@ describe("D-413 (review round 2): one function decides the class of content afte
           return [];
         }
       });
-    expect(sources.some((source) => source.file === "enforcement/src/secrets.ts")).toBe(true);
-    const outside = sources.filter((source) => source.file !== "enforcement/src/secrets.ts");
+    const CLASSIFIER = "enforcement/src/classify-content.ts";
+    const SCANNER = "enforcement/src/content-scan.ts";
+    expect(sources.some((source) => source.file === CLASSIFIER)).toBe(true);
+    const outside = sources.filter((source) => source.file !== CLASSIFIER);
     expect(outside.filter((source) => /\b(?:detectSecrets|textsOf)\b/.test(source.text)).map((source) => source.file)).toEqual([]);
     expect(sources.filter((source) => /\binspectForSecrets\b/.test(source.text)).map((source) => source.file)).toEqual([]);
-    expect(outside.filter((source) => /\bclassifyContent\(/.test(source.text)).map((source) => source.file).toSorted()).toEqual(["runner/src/admission.ts", "runner/src/runner.ts"]);
-    const secrets = sources.find((source) => source.file === "enforcement/src/secrets.ts")?.text ?? "";
-    expect(secrets.match(/sensitivity: "secret"/g)?.length).toBe(1);
-    // Increment 9 (Increment 8 review round 3, N4): whether the detector raised a class is read from classifyContent's
-    // `raised`, never recomputed by comparing classes beside a classifyContent call
-    for (const source of outside.filter((each) => /\bclassifyContent\(/.test(each.text))) {
+    // The one call of the classifier outside its module is the worker's, in the scanner's worker source.
+    expect(outside.filter((source) => /\bclassifyContent\(/.test(source.text)).map((source) => source.file)).toEqual([SCANNER]);
+    const scanner = sources.find((source) => source.file === SCANNER)?.text ?? "";
+    expect(scanner.match(/\bclassifyContent\(/g)).toHaveLength(1);
+    expect(scanner).toMatch(/classifier\.classifyContent\(/);
+    // No module imports a value from the classifier's module: only types, and the scanner's URL of it for the worker.
+    for (const source of outside) {
+      for (const line of source.text.split("\n").filter((each) => /["'][./]*\/?(?:[\w-]+\/)*classify-content\.(?:js|ts)["']/.test(each))) {
+        expect(line, source.file).toMatch(/^(?:import|export) type \{|"\.\/classify-content\.ts" : "\.\/classify-content\.js"/);
+      }
+    }
+    expect(outside.filter((source) => source.text.includes("classify-content.ts\"")).map((source) => source.file)).toEqual([SCANNER]);
+    const classifier = sources.find((source) => source.file === CLASSIFIER)?.text ?? "";
+    expect(classifier.match(/sensitivity: "secret"/g)?.length).toBe(1);
+    // Increment 9 (Increment 8 review round 3, N4): whether the detector raised a class is read from the scan's `raised`,
+    // never recomputed by comparing classes beside a scan
+    const callers = outside.filter((each) => /\.scan\(\{|scanner\.scan\(|#scanner\.scan\(|env\.scan\(/.test(each.text));
+    expect(callers.map((source) => source.file).toSorted()).toEqual(["runner/src/admission.ts", "runner/src/runner.ts"]);
+    for (const source of callers) {
       expect(source.text, source.file).not.toMatch(/classified\.dataClass\.sensitivity !==|steer\.sensitivity !== declared|found\.dataClass\.sensitivity !==/);
       expect(source.text, source.file).toMatch(/\.raised\b/);
     }

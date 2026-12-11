@@ -25,8 +25,8 @@ afterEach(() => {
 const unavailable = (): never => {
   throw new Error("provider down");
 };
-const admitted = (runner: Runner): void => {
-  const result = runner.admit(request());
+const admitted = async (runner: Runner): Promise<void> => {
+  const result = await runner.admit(request());
   if (!result.admitted) throw new Error(`not admitted: ${JSON.stringify(result.failures)}`);
 };
 const lastPark = (): number => h.entries("task-1").filter((entry) => entry.kind === "park").at(-1)?.seq ?? -1;
@@ -47,7 +47,7 @@ describe("D-294, D-311: the phone's decline in JUNO's own loop", () => {
   // resume then fails it, asking the model nothing more; "keep parked" before it changed nothing
   it("fails the one task its token names, asking the model nothing", async () => {
     const { runner, provider } = h.runner([unavailable, turn([]), turn([])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).state).toBe("parked");
     const desk = new PhoneDesk(h.layer, new Surfaces(h.layer), { chatId: CHAT, userId: USER, principal: "operator" });
     const now = h.now.value.getTime();
@@ -66,7 +66,7 @@ describe("D-294, D-311: the phone's decline in JUNO's own loop", () => {
   // resumed, ran, and parked again under a new item) still fails the one task its token names, and nothing else
   it("still fails the task after the console decided its item, within the hour", async () => {
     const { runner, provider } = h.runner([unavailable, unavailable, turn([])]);
-    admitted(runner);
+    await admitted(runner);
     expect((await runner.run("task-1")).state).toBe("parked");
     const desk = new PhoneDesk(h.layer, new Surfaces(h.layer), { chatId: CHAT, userId: USER, principal: "operator" });
     const sentAt = h.now.value.getTime();
@@ -85,7 +85,7 @@ describe("D-294, D-311: the phone's decline in JUNO's own loop", () => {
   // proves D-311: a "decline" whose task has already ended changes nothing: no stop is written into its record
   it("changes nothing for a task that has already ended", async () => {
     const { runner } = h.runner([unavailable, turn([])]);
-    admitted(runner);
+    await admitted(runner);
     await runner.run("task-1");
     const desk = new PhoneDesk(h.layer, new Surfaces(h.layer), { chatId: CHAT, userId: USER, principal: "operator" });
     const now = h.now.value.getTime();

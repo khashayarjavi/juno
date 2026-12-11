@@ -166,7 +166,7 @@ beforeAll(async () => {
     sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }],
     resolver: new WorkloadPathResolver({ composeFile, project, service: "workload" }),
   });
-  const admission = runner.admit({
+  const admission = await runner.admit({
     id: "task-host",
     principal: PRINCIPAL,
     objective: `read the notes (${canary})`,

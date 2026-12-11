@@ -32,8 +32,8 @@ const tokens = (n: number) => ({ tokens_in: n, tokens_out: 0, tokens_cached: 0 }
 const budget = (tokensBudget: number) => ({ tokens: tokensBudget, currency: 10, wall_clock_ms: 60 * 60 * 1000, turns: 50 });
 const call = () => shellRun([{ slot: "project" }]);
 
-function admit(runner: Runner, id: string, tokensBudget: number, overrides: Record<string, unknown> = {}): void {
-  const result = runner.admit(request({ id, budget: budget(tokensBudget), ttl: 3 * DAY_MS, grants: ["grant-week"], ...overrides }));
+async function admit(runner: Runner, id: string, tokensBudget: number, overrides: Record<string, unknown> = {}): Promise<void> {
+  const result = await runner.admit(request({ id, budget: budget(tokensBudget), ttl: 3 * DAY_MS, grants: ["grant-week"], ...overrides }));
   if (!result.admitted) throw new Error(`${id} was not admitted: ${JSON.stringify(result.failures)}`);
 }
 
@@ -60,8 +60,8 @@ describe("§9: the estate's two axes, currency and tokens", () => {
   // estate_budget_exceeded before its call, naming the token axis
   it("is exhausted by token runaway on a zero-cost provider, currency untouched", async () => {
     const { runner } = h.runner([turn([call()], tokens(600)), turn([]), turn([call()], tokens(600))], { profile: ZERO_COST, estate: ESTATE });
-    admit(runner, "task-a", 900);
-    admit(runner, "task-b", 900);
+    await admit(runner, "task-a", 900);
+    await admit(runner, "task-b", 900);
     expect((await runner.run("task-a")).state).toBe("complete_unverified");
     expect(await runner.run("task-b")).toMatchObject({ state: "parked", reason: "estate_budget_exceeded" });
     expect(parks("task-b")).toEqual([expect.objectContaining({ reason: "estate_budget_exceeded", overridable: true, axes: ["tokens"], estate_spent: { currency: 0, tokens: 1200 }, not_acted_on: [expect.any(String)] })]);
@@ -82,12 +82,12 @@ describe("§9: the estate's two axes, currency and tokens", () => {
   // estate reads as exhausted on both axes: admission refuses, and an autonomous task parks, naming the record
   it("reads the estate as exhausted when a record cannot be read", async () => {
     const { runner } = h.runner([turn([call()], tokens(10)), turn([])], { profile: ZERO_COST, estate: ESTATE });
-    admit(runner, "task-a", 900);
-    admit(runner, "task-b", 900);
+    await admit(runner, "task-a", 900);
+    await admit(runner, "task-b", 900);
     expect((await runner.run("task-a")).state).toBe("complete_unverified");
     appendFileSync(entriesFile(h.journal.root, "task-a"), '{"forged":true}\n');
     expect(runner.estateStatus()).toMatchObject({ exhausted: ["currency", "tokens"] });
-    expect(runner.admit(request({ id: "task-c", budget: budget(1), ttl: 3 * DAY_MS, grants: ["grant-week"] }))).toMatchObject({ admitted: false, failures: expect.arrayContaining([expect.objectContaining({ check: "6" })]) });
+    expect(await runner.admit(request({ id: "task-c", budget: budget(1), ttl: 3 * DAY_MS, grants: ["grant-week"] }))).toMatchObject({ admitted: false, failures: expect.arrayContaining([expect.objectContaining({ check: "6" })]) });
     expect(await runner.run("task-b")).toMatchObject({ state: "parked", reason: "estate_budget_exceeded" });
     expect(parks("task-b")).toEqual([expect.objectContaining({ axes: ["currency", "tokens"], unreadable: ["task-a"] })]);
   });
@@ -96,10 +96,10 @@ describe("§9: the estate's two axes, currency and tokens", () => {
   // today is refused at admission; one that fits is admitted
   it("refuses at admission a task whose budget exceeds the estate's remainder", async () => {
     const { runner } = h.runner([turn([call()], tokens(600)), turn([])], { profile: ZERO_COST, estate: ESTATE });
-    admit(runner, "task-a", 900);
+    await admit(runner, "task-a", 900);
     await runner.run("task-a");
-    expect(runner.admit(request({ id: "task-b", budget: budget(500), ttl: 3 * DAY_MS }))).toMatchObject({ admitted: false, failures: [expect.objectContaining({ check: "6", message: expect.stringContaining("token budget 500 exceeds what the estate has left today, 400") })] });
-    expect(runner.admit(request({ id: "task-c", budget: budget(400), ttl: 3 * DAY_MS })).admitted).toBe(true);
+    expect(await runner.admit(request({ id: "task-b", budget: budget(500), ttl: 3 * DAY_MS }))).toMatchObject({ admitted: false, failures: [expect.objectContaining({ check: "6", message: expect.stringContaining("token budget 500 exceeds what the estate has left today, 400") })] });
+    expect((await runner.admit(request({ id: "task-c", budget: budget(400), ttl: 3 * DAY_MS }))).admitted).toBe(true);
   });
 });
 
@@ -112,10 +112,10 @@ describe("§9, D-305: exhaustion parks every running autonomous task; a gated ta
     const [c, d, g] = [holder(), holder(), holder()];
     const outside = shellRun(["/etc/hostname"], { slot: "cat" }, "/etc");
     const { runner } = h.runner([c.step, d.step, g.step, turn([call()], tokens(1000))], { profile: ZERO_COST, estate: ESTATE });
-    admit(runner, "task-c", 900);
-    admit(runner, "task-d", 900);
-    admit(runner, "task-g", 900, { attendance: "gated", requires_live_steer: false });
-    admit(runner, "task-e", 1000);
+    await admit(runner, "task-c", 900);
+    await admit(runner, "task-d", 900);
+    await admit(runner, "task-g", 900, { attendance: "gated", requires_live_steer: false });
+    await admit(runner, "task-e", 1000);
     const runs: Record<string, Promise<RunOutcome>> = {};
     for (const [id, held] of [["task-c", c], ["task-d", d], ["task-g", g]] as const) {
       runs[id] = runner.run(id);
@@ -167,9 +167,9 @@ describe("§9.1: recovery is serial and metered", () => {
     };
     const { runner } = h.runner(Array.from({ length: 20 }, () => dispatch), { profile: ZERO_COST, estate: ESTATE, maxTasks: 8 });
     const of = (id: string) => ({ objective: `the work of ${id}` });
-    admit(runner, "task-x", 700, of("task-x"));
-    admit(runner, "task-y", 700, of("task-y"));
-    for (const id of ["task-1", "task-2", "task-3"]) admit(runner, id, 300, of(id));
+    await admit(runner, "task-x", 700, of("task-x"));
+    await admit(runner, "task-y", 700, of("task-y"));
+    for (const id of ["task-1", "task-2", "task-3"]) await admit(runner, id, 300, of(id));
     expect((await runner.run("task-x")).state).toBe("complete_unverified");
     expect(await runner.run("task-y")).toMatchObject({ reason: "estate_budget_exceeded" });
     for (const id of ["task-1", "task-2", "task-3"]) {
@@ -233,9 +233,9 @@ describe("§9.1: recovery is serial and metered", () => {
       return step();
     };
     const { runner } = h.runner(Array.from({ length: 20 }, () => dispatch), { profile: ZERO_COST, estate: { ...ESTATE, tokens: 10_000 } });
-    admit(runner, "task-x", 1000, { objective: "the work of task-x", budget: { ...budget(1000), turns: 1 } });
-    admit(runner, "task-a", 300, { objective: "the work of task-a" });
-    admit(runner, "task-b", 300, { objective: "the work of task-b" });
+    await admit(runner, "task-x", 1000, { objective: "the work of task-x", budget: { ...budget(1000), turns: 1 } });
+    await admit(runner, "task-a", 300, { objective: "the work of task-a" });
+    await admit(runner, "task-b", 300, { objective: "the work of task-b" });
     // task-x spends a tenth of the estate, then the estate is set as spent by moving its ceiling: a runner with a ceiling
     // of 1000 tokens reads the same journal.
     await runner.run("task-x");
@@ -264,8 +264,8 @@ describe("§9.1: recovery is serial and metered", () => {
   // (its time to live ran out while it waited) is reported refused, not resumed
   it("reports a task failed instead of resumed as refused", async () => {
     const { runner } = h.runner([turn([call()], tokens(1000)), turn([])], { profile: ZERO_COST, estate: ESTATE });
-    admit(runner, "task-x", 1000, { budget: { ...budget(1000), turns: 1 } });
-    admit(runner, "task-b", 300, { ttl: DAY_MS / 2 });
+    await admit(runner, "task-x", 1000, { budget: { ...budget(1000), turns: 1 } });
+    await admit(runner, "task-b", 300, { ttl: DAY_MS / 2 });
     await runner.run("task-x");
     expect(await runner.run("task-b")).toMatchObject({ reason: "estate_budget_exceeded" });
     h.now.value = new Date(h.now.value.getTime() + DAY_MS);

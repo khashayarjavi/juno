@@ -91,7 +91,7 @@ export type OwnLoopHost = {
   readonly holds: (record: string) => boolean;
   readonly present: (record: string, parkSeq: number) => ParkPresentation;
   readonly override: (surfaces: Surfaces, surfaceId: string, request: { readonly record: string; readonly park_seq: number; readonly risk_hash: string; readonly justification: string }) => Promise<unknown>;
-  readonly steer: (surfaces: Surfaces, surfaceId: string, request: unknown) => { readonly steer: { readonly id: string; readonly intent: string }; readonly seq: number };
+  readonly steer: (surfaces: Surfaces, surfaceId: string, request: unknown) => Promise<{ readonly steer: { readonly id: string; readonly intent: string }; readonly seq: number }>;
 };
 
 /** D-454: what the hook service holds of the own loop it hosts: the console's side, its side effects, its daily tick. */
@@ -313,12 +313,11 @@ export class ConsoleService {
         // journals both itself.
         const ownLoop = this.#ownLoopFor(record);
         if (ownLoop !== null) {
-          try {
-            const received = ownLoop.steer(this.#surfaces, surfaceId, request.steer);
-            return { surface: this.#surfaces.get(surfaceId), steer: { id: received.steer.id, intent: received.steer.intent, seq: received.seq } };
-          } catch (error: unknown) {
-            return { surface: this.#surfaces.get(surfaceId), error: `the steer is refused: ${error instanceof Error ? error.message : String(error)}` };
-          }
+          // D-456: the runner's steer waits for its payload's scan (in a worker, within its deadline).
+          return ownLoop.steer(this.#surfaces, surfaceId, request.steer).then(
+            (received) => ({ surface: this.#surfaces.get(surfaceId), steer: { id: received.steer.id, intent: received.steer.intent, seq: received.seq } }),
+            (error: unknown) => ({ surface: this.#surfaces.get(surfaceId), error: `the steer is refused: ${error instanceof Error ? error.message : String(error)}` }),
+          );
         }
         const why = "this service's records are Claude Code and gateway sessions, whose steer_capability is none: no steer reaches them (§7.8)";
         let held = false;

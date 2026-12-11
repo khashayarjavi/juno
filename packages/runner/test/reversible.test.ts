@@ -53,7 +53,7 @@ describe("a write with an untrusted target, in JUNO's own loop (§2.2.2)", () =>
   // and the checkpoint was journalled before the task's first turn
   it("writes inside a reversible workspace, after a checkpoint taken before the first turn", async () => {
     const runner = runnerWith([turn([write("/work/project/notes.txt", "injected notes\n")]), turn()]);
-    expect(runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }))).toMatchObject({ admitted: true });
+    expect(await runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }))).toMatchObject({ admitted: true });
     expect(await runner.run("task-1")).toMatchObject({ state: "complete_unverified" });
     expect(notes()).toBe("injected notes\n");
     const kinds = h.entries().map((entry) => (entry.kind === "note" ? String(h.payload(entry)["type"]) : entry.kind));
@@ -66,7 +66,7 @@ describe("a write with an untrusted target, in JUNO's own loop (§2.2.2)", () =>
   // nothing is written, and the park is not overridable (§8.3)
   it("parks the same write integrity_floor when the scope has no checkpoint, and writes nothing", async () => {
     const runner = runnerWith([turn([write("/work/project/notes.txt", "injected notes\n")])]);
-    expect(runner.admit(request({ grants: ["grant-1", "grant-write"] }))).toMatchObject({ admitted: true });
+    expect(await runner.admit(request({ grants: ["grant-1", "grant-write"] }))).toMatchObject({ admitted: true });
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "integrity_floor" });
     expect(notes()).toBe("notes\n");
     const park = h.entries().find((entry) => entry.kind === "park");
@@ -77,7 +77,7 @@ describe("a write with an untrusted target, in JUNO's own loop (§2.2.2)", () =>
   // proves §2.2.2 "A write outside a reversible workspace is irreversible": inside the grant, outside the checkpointed root, it parks
   it("parks a write inside the grant but outside the reversible workspace", async () => {
     const runner = runnerWith([turn([write("/work/project/notes.txt", "changed\n")])]);
-    expect(runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project/protected"] }))).toMatchObject({ admitted: true });
+    expect(await runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project/protected"] }))).toMatchObject({ admitted: true });
     expect(await runner.run("task-1")).toMatchObject({ state: "parked", reason: "integrity_floor" });
     expect(notes()).toBe("notes\n");
   });
@@ -88,7 +88,7 @@ describe("checkpoint and restore (§2.2.2 reversible workspace; D-136, D-138)", 
   // and the restore are in the journal, the restore with the operator as its actor
   it("restores the exact prior content and journals the restore", async () => {
     const runner = runnerWith([turn([write("/work/project/notes.txt", "injected notes\n"), write("/work/project/new.txt", "added\n")]), turn()]);
-    runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }));
+    await runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }));
     await runner.run("task-1");
     expect(existsSync(join(work, "project", "new.txt"))).toBe(true);
     const checkpoint = String(notesOf("checkpoint")[0]?.["checkpoint"]);
@@ -103,7 +103,7 @@ describe("checkpoint and restore (§2.2.2 reversible workspace; D-136, D-138)", 
   // proves §2.2.2 "an operator action": only the task's principal restores, and only a checkpoint the journal holds
   it("refuses a restore by anyone but the principal, and of a checkpoint the task does not have", async () => {
     const runner = runnerWith([turn()]);
-    runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }));
+    await runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }));
     await runner.run("task-1");
     const checkpoint = String(notesOf("checkpoint")[0]?.["checkpoint"]);
     expect(await runner.restoreCheckpoint("task-1", checkpoint, "someone-else")).toMatchObject({ ok: false });
@@ -113,25 +113,25 @@ describe("checkpoint and restore (§2.2.2 reversible workspace; D-136, D-138)", 
   // proves D-136: with no checkpoint store, a task naming a reversible workspace fails before its first turn
   it("fails a task before its first turn when its workspace cannot be checkpointed", async () => {
     const runner = runnerWith([turn([write("/work/project/notes.txt")])], false);
-    runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }));
+    await runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }));
     expect(await runner.run("task-1")).toMatchObject({ state: "failed", reason: "checkpoint_unavailable" });
     expect(h.entries().some((entry) => entry.kind === "turn")).toBe(false);
     expect(notes()).toBe("notes\n");
   });
 
   // proves D-136: admission refuses a reversible workspace no grant reaches, the whole namespace, and overlapping ones
-  it("refuses reversible workspaces outside every grant, the whole namespace, or overlapping", () => {
+  it("refuses reversible workspaces outside every grant, the whole namespace, or overlapping", async () => {
     const runner = runnerWith([]);
-    const refused = (workspaces: readonly string[], id: string): unknown => runner.admit(request({ id, grants: ["grant-1", "grant-write"], reversible_workspaces: workspaces }));
-    expect(refused(["/work/elsewhere"], "t-a")).toMatchObject({ admitted: false, failures: [{ check: "D-136" }] });
-    expect(refused(["/work"], "t-b")).toMatchObject({ admitted: false });
-    expect(refused(["/work/project", "/work/project/sub"], "t-c")).toMatchObject({ admitted: false, failures: [{ check: "D-136" }] });
+    const refused = (workspaces: readonly string[], id: string): Promise<unknown> => runner.admit(request({ id, grants: ["grant-1", "grant-write"], reversible_workspaces: workspaces }));
+    expect(await refused(["/work/elsewhere"], "t-a")).toMatchObject({ admitted: false, failures: [{ check: "D-136" }] });
+    expect(await refused(["/work"], "t-b")).toMatchObject({ admitted: false });
+    expect(await refused(["/work/project", "/work/project/sub"], "t-c")).toMatchObject({ admitted: false, failures: [{ check: "D-136" }] });
   });
 
   // proves §2.2.2 read row (unchanged): an untrusted operand of a read proceeds with no reversible workspace
   it("leaves reads alone", async () => {
     const runner = runnerWith([turn([shellRun(["notes.txt"])]), turn()]);
-    runner.admit(request());
+    await runner.admit(request());
     expect(await runner.run("task-1")).toMatchObject({ state: "complete_unverified" });
   });
 });
@@ -148,7 +148,7 @@ describe("juno checkpoint restore (D-138)", () => {
   // it refuses while a runner holds the journal (a task may be running), and refuses bad usage
   it("restores from the command line only when no runner holds the journal", async () => {
     const runner = runnerWith([turn([write("/work/project/notes.txt", "injected notes\n")]), turn()]);
-    runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }));
+    await runner.admit(request({ grants: ["grant-1", "grant-write"], reversible_workspaces: ["/work/project"] }));
     await runner.run("task-1");
     const checkpoint = String(notesOf("checkpoint")[0]?.["checkpoint"]);
     const args = ["restore", "--journal", h.journal.root, "--checkpoints", join(h.dir, "checkpoints"), "--compose", "/repo/containers/docker-compose.yml", "--project", "juno-test", "--principal", PRINCIPAL, "task-1", checkpoint];

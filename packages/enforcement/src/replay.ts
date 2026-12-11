@@ -171,6 +171,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:closure": { not_counted: "the own loop's task closure" },
   "note:sensitivity_floor": { not_counted: "the own loop's sensitivity floor raised" },
   "note:context": { not_counted: "the own loop's context item" },
+  "note:content_scan": { not_counted: "a content scan that reached its deadline or failed, on content already secret: the class stays secret (§1.4, D-456)" },
   "note:lock_denied": { counted: "a call JUNO judged allowed, then denied at once because another task holds a lock on what it would change (D-289, D-445): counted as denied, not allowed" },
   "note:locked": { not_counted: "resources locked before a write or irreversible call: by an own-loop task until it ends or parks, or on its resume (D-444); by a hook or gateway call until its result (D-445)" },
   "note:blocked": { not_counted: "an own-loop task waiting for a lock another task holds: a sub-state of running, never a park (§3.3, D-444)" },

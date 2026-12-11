@@ -105,7 +105,7 @@ beforeAll(async () => {
   for (const [name, argv] of Object.entries(CASES)) {
     const id = ["task", name].join("-");
     runner = runnerFor(argv);
-    const admission = runner.admit({
+    const admission = await runner.admit({
       id,
       principal: PRINCIPAL,
       objective: "read a file",

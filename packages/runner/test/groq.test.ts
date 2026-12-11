@@ -397,7 +397,7 @@ describe("the key never leaves the runner (D-072)", () => {
         chat({ content: `using ${authorization(sent)}`, tool_calls: [{ id: "fc_a", function: { name: "shell__run", arguments: JSON.stringify({ program: { slot: "cat" }, argv: ["notes.txt", authorization(sent)], cwd: { slot: "project" } }) } }] }, "tool_calls");
       const { groq, sent } = provider([call, (item) => chat({ content: `done ${authorization(item)}` })]);
       const { runner } = h.runner([], { providers: [groq] });
-      const admitted = runner.admit(
+      const admitted = await runner.admit(
         request({ criterion: OPERATOR_CRITERION, verification: "command_exit", model_policy: { permitted_providers: ["groq"], posture: "cloud", conversation_state: "any" } }),
       );
       expect(admitted.admitted ? [] : admitted.failures).toEqual([]);
@@ -428,7 +428,7 @@ describe("Slice 1.2: what the model is shown, and what a literal still does (D-0
   it("sends no instruction-field value and no verifier slot to the model", async () => {
     const { groq, sent } = provider([chat({ content: "done" })]);
     const { runner } = h.runner([], { providers: [groq] });
-    expect(runner.admit(groqTask()).admitted).toBe(true);
+    expect((await runner.admit(groqTask())).admitted).toBe(true);
     await runner.run("task-1");
     const wire = JSON.stringify(sent[0]?.body);
     expect(wire).not.toContain("/usr/bin/");
@@ -449,7 +449,7 @@ describe("Slice 1.2: what the model is shown, and what a literal still does (D-0
     const wrong = chat({ content: null, tool_calls: [{ id: "fc_w", function: { name: "shell__run", arguments: JSON.stringify({ program: { slot: "project" }, argv: [], cwd: { slot: "project" } }) } }] }, "tool_calls");
     const { groq, sent } = provider([wrong, chat({ content: "done" })]);
     const { runner } = h.runner([], { providers: [groq] });
-    expect(runner.admit(groqTask()).admitted).toBe(true);
+    expect((await runner.admit(groqTask())).admitted).toBe(true);
     await runner.run("task-1");
     expect(sent).toHaveLength(2);
     const wire = JSON.stringify(sent[1]?.body);
@@ -466,7 +466,7 @@ describe("Slice 1.2: what the model is shown, and what a literal still does (D-0
     });
     const { groq, sent } = provider([refused, chat({ content: "done" })]);
     const { runner } = h.runner([], { providers: [groq] });
-    expect(runner.admit(groqTask()).admitted).toBe(true);
+    expect((await runner.admit(groqTask())).admitted).toBe(true);
     await runner.run("task-1");
     const tools = sent[0]?.body["tools"] as ReturnType<typeof toolSchema>[];
     expect(JSON.stringify((tools[0]?.function.parameters as { properties: Record<string, unknown> }).properties["argv"])).not.toContain('"cat"');
@@ -486,7 +486,7 @@ describe("Slice 1.2: what the model is shown, and what a literal still does (D-0
     });
     const { groq, sent } = provider([refused, chat({ content: "done" })]);
     const { runner } = h.runner([], { providers: [groq] });
-    expect(runner.admit(groqTask()).admitted).toBe(true);
+    expect((await runner.admit(groqTask())).admitted).toBe(true);
     const outcome = await runner.run("task-1");
     expect(outcome.reason).not.toBe("routing_unavailable");
     expect(sent).toHaveLength(2);
@@ -504,7 +504,7 @@ describe("Slice 1.2: what the model is shown, and what a literal still does (D-0
     const literal = chat({ content: null, tool_calls: [{ id: "fc_lit", function: { name: "shell__run", arguments: JSON.stringify({ program: "/usr/bin/cat", argv: ["notes.txt"], cwd: { slot: "project" } }) } }] }, "tool_calls");
     const { groq } = provider([literal]);
     const { runner } = h.runner([], { providers: [groq] });
-    expect(runner.admit(groqTask()).admitted).toBe(true);
+    expect((await runner.admit(groqTask())).admitted).toBe(true);
     expect(await runner.run("task-1")).toEqual({ task_id: "task-1", state: "parked", reason: "integrity_floor" });
     const call = h.entries().filter((entry) => entry.kind === "capability_call").at(-1);
     expect(call?.argument_provenance).toContainEqual({ argument: "program", class: "synthesized", integrity: "untrusted" });

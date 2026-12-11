@@ -65,7 +65,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { type SecretPattern, classifyContent, loadSecretPatterns } from "../../enforcement/src/index.js";
+import { ContentScanner, type ScanTimer, type SecretPattern, loadSecretPatterns } from "../../enforcement/src/index.js";
 import { ESTATE_AXES, type EstateAxis, type EstateConfig, type EstateSpend, automaticallyLiftable, estateExhausted, estateRemaining, estateSpent, parkFacts, queueOrder } from "../../enforcement/src/index.js";
 import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved, withdraw } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
@@ -166,6 +166,11 @@ export type RunnerOptions = {
    * (`packages/registry/secrets/patterns.json`), read when the runner starts; a list that cannot be read stops it.
    */
   readonly secretPatterns?: readonly SecretPattern[];
+  /**
+   * D-456 item 7: the clock each content scan's deadline (`SCAN_DEADLINE_MS`) runs on. The real timer when absent; a test
+   * may inject its own, so a deadline is reached without a slow pattern in the shipped list.
+   */
+  readonly scanTimer?: ScanTimer;
   /** Resolves the paths a call names to their canonical forms where the effect will run (§2.7.1 C4, D-113). */
   readonly resolver: PathResolver;
   /**
@@ -507,7 +512,8 @@ export class Runner {
   readonly #wait: (ms: number) => Promise<void>;
   readonly #random: () => number;
   readonly #estate: EstateConfig | undefined;
-  readonly #secretPatterns: readonly SecretPattern[];
+  /** D-456: THE classifier, asked in its worker thread with a hard deadline; the runner holds no copy of it. */
+  readonly #scanner: ContentScanner;
   /** §9.1 (D-448, review round 2 F4): the recovery running now, if any: one at a time. */
   #recovering: Promise<EstateRecovery> | null = null;
   /** §9.1 (D-448): who waits for a task's first model turn after recovery resumed it. */
@@ -541,7 +547,7 @@ export class Runner {
     this.#wait = options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.#random = options.random ?? Math.random;
     this.#estate = options.estate;
-    this.#secretPatterns = options.secretPatterns ?? loadSecretPatterns();
+    this.#scanner = new ContentScanner(options.secretPatterns ?? loadSecretPatterns(), options.scanTimer === undefined ? {} : { timer: options.scanTimer });
     if (this.#estate !== undefined) {
       const { currency, tokens, recoveryFraction } = this.#estate;
       if (!(currency >= 0 && tokens >= 0 && Number.isFinite(currency) && Number.isFinite(tokens))) throw new RunnerError("the estate's daily budget must be finite and not negative (§9)");
@@ -596,12 +602,12 @@ export class Runner {
    * (D-353, amending D-283; §5.3's Override is deferred, not rejected): whatever surface sent it, it is refused and the
    * refusal journalled in the runner's own record, and the task is admitted or refused exactly as without it.
    */
-  admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly risk_hash: string; readonly justification: string }): AdmissionResult {
+  async admit(input: unknown, override?: { readonly surfaces: Surfaces; readonly surfaceId: string; readonly risk_hash: string; readonly justification: string }): Promise<AdmissionResult> {
     const id = typeof input === "object" && input !== null && "id" in input && typeof input.id === "string" ? input.id : null;
     const now = this.#clock();
     const estateNow = this.#estateNow();
-    const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now, secretPatterns: this.#secretPatterns, ...(estateNow === null ? {} : { estateRemaining: estateNow.remaining }) };
-    const result = admit(input, env);
+    const env = { registry: this.#registry, grants: this.#grants, providers: this.#providers.map((p) => p.profile), sources: this.#sources, now, scan: (declared: DataClass, value: unknown) => this.#scanner.scan(declared, value), ...(estateNow === null ? {} : { estateRemaining: estateNow.remaining }) };
+    const result = await admit(input, env);
     if (override !== undefined) {
       // D-353: the one decision for an admission Override in Slice 2 is a refusal, journalled.
       const decision = ADMISSION_OVERRIDE_REFUSED;
@@ -712,11 +718,11 @@ export class Runner {
     // D-377: `#setState` records a task stopped for good as failed; then it does not start.
     if (started !== "start") return this.#outcome(run, started);
     this.#active.add(id);
-    this.#pushContext(run, { role: "system", content: PREAMBLE }, { sensitivity: run.task.sensitivity_floor, integrity: "operator" });
+    await this.#pushContext(run, { role: "system", content: PREAMBLE }, { sensitivity: run.task.sensitivity_floor, integrity: "operator" });
     // The model is shown the constants by name only, and the criterion in plain words with its instruction-field values
     // hidden: a value it can read is a value it can copy as a literal, which parks (Slice 1.2, D-075), and a criterion
     // shown as a call invites the model to send it as one (Slice 1.3, D-087).
-    this.#pushContext(
+    await this.#pushContext(
       run,
       {
         role: "user",
@@ -1089,7 +1095,7 @@ export class Runner {
       return this.#park(run, "routing_unavailable", this.#runnerClass(run), { phase: "resume", provider: run.admission.provider.id, sensitivity_floor: run.task.sensitivity_floor });
     }
     if (park !== null && park.tool_call !== null) {
-      this.#pushContext(run, { role: "tool", content: { tool_call: park.tool_call, outcome: "parked", reason: park.reason, park_seq: park.seq, resumed: true } }, this.#runnerClass(run));
+      await this.#pushContext(run, { role: "tool", content: { tool_call: park.tool_call, outcome: "parked", reason: park.reason, park_seq: park.seq, resumed: true } }, this.#runnerClass(run));
     }
     return this.#continue(run);
   }
@@ -1153,7 +1159,7 @@ export class Runner {
    * (§7.8). Accepted, it enters the task's trajectory as its own attributed entry (§7.4 rule 4) and waits for its timing
    * (§7.3). Anything else is refused, and the refusal journalled.
    */
-  steer(surfaces: Surfaces, surfaceId: string, input: unknown): { readonly steer: Steer; readonly seq: number } {
+  async steer(surfaces: Surfaces, surfaceId: string, input: unknown): Promise<{ readonly steer: Steer; readonly seq: number }> {
     // D-361: the target is taken from the request only when it is a well-formed task id; nothing else of the request is
     // ever written in a refusal.
     const named = typeof input === "object" && input !== null ? (input as Record<string, unknown>)["target_task"] : undefined;
@@ -1166,34 +1172,46 @@ export class Runner {
     // D-361: the refusal never quotes the request: its fields are named by JUNO's own words only.
     if (!parsed.success) return refuse("it is not a steer JUNO reads: its fields do not match a steer request (a target task, one of the five intents with its payload, and optionally a timing and the payload's sensitivity) (§7.1, D-357)");
     const request = parsed.data;
-    const surface = surfaces.get(surfaceId);
-    if (surface === null) return refuse("no open surface composed it");
-    // D-277, D-296: the phone composes nothing; only the principal's console composes a steer.
-    if (surface.kind !== "console") return refuse(`a ${surface.kind} surface composes no steer; only the principal's console does (D-277, D-296)`);
-    // D-389, D-408 (round 9 of PR #79): whether the task can ever run again first, by the one plan: a steer for a task
-    // whose plan is to fail (a stop for good, its time limit, a run cut short, a broken journal) or that has ended is
-    // refused with the plan's words, and the refusal journalled (§7.4 rule 4, D-357), never lost to the write gate.
-    const plan = this.#plan(request.target_task);
-    if (plan.kind === "fail" || plan.kind === "ended") return refuse(plan.why);
-    const run = this.#held(request.target_task);
-    if (run === undefined) return refuse("this runner holds no task of that id");
-    if (ENDED_STATES.has(run.task.state)) return refuse(`task ${run.task.id} is ${run.task.state}; no steer reaches it`);
-    if (run.closing) return refuse(`task ${run.task.id} claimed done and the verifier is deciding its closure; no steer lands on it now (D-360)`);
-    // D-359: a task parked on a park it is never resumed from (§8.3) would never receive a steer: none is accepted.
-    const parkedOn = run.task.state === "parked" ? this.#lastPark(run) : null;
-    if (parkedOn !== null && !parkedOn.overridable && parkedOn.remedy !== "grant") return refuse(`task ${run.task.id} is parked ${parkedOn.reason}, which it is never resumed from (§8.3); no steer reaches it`);
-    // §7.8: a task that cannot receive a steer is offered no steer control, and a steer sent anyway is refused.
-    if (run.task.steer_capability !== "full") return refuse(`task ${run.task.id} has steer_capability ${String(run.task.steer_capability)}; no steer reaches it (§7.8)`);
+    // D-456: every check below is made before the payload's scan and again after it, on the task and surface as they are
+    // then: while the scan ran (in its worker), the task may have ended, parked, closed or been rebuilt, and the surface
+    // may have read something.
+    const check = (): { readonly run: TaskRun; readonly surface: NonNullable<ReturnType<Surfaces["get"]>> } => {
+      const surface = surfaces.get(surfaceId);
+      if (surface === null) return refuse("no open surface composed it");
+      // D-277, D-296: the phone composes nothing; only the principal's console composes a steer.
+      if (surface.kind !== "console") return refuse(`a ${surface.kind} surface composes no steer; only the principal's console does (D-277, D-296)`);
+      // D-389, D-408 (round 9 of PR #79): whether the task can ever run again first, by the one plan: a steer for a task
+      // whose plan is to fail (a stop for good, its time limit, a run cut short, a broken journal) or that has ended is
+      // refused with the plan's words, and the refusal journalled (§7.4 rule 4, D-357), never lost to the write gate.
+      const plan = this.#plan(request.target_task);
+      if (plan.kind === "fail" || plan.kind === "ended") return refuse(plan.why);
+      const run = this.#held(request.target_task);
+      if (run === undefined) return refuse("this runner holds no task of that id");
+      if (ENDED_STATES.has(run.task.state)) return refuse(`task ${run.task.id} is ${run.task.state}; no steer reaches it`);
+      if (run.closing) return refuse(`task ${run.task.id} claimed done and the verifier is deciding its closure; no steer lands on it now (D-360)`);
+      // D-359: a task parked on a park it is never resumed from (§8.3) would never receive a steer: none is accepted.
+      const parkedOn = run.task.state === "parked" ? this.#lastPark(run) : null;
+      if (parkedOn !== null && !parkedOn.overridable && parkedOn.remedy !== "grant") return refuse(`task ${run.task.id} is parked ${parkedOn.reason}, which it is never resumed from (§8.3); no steer reaches it`);
+      // §7.8: a task that cannot receive a steer is offered no steer control, and a steer sent anyway is refused.
+      if (run.task.steer_capability !== "full") return refuse(`task ${run.task.id} has steer_capability ${String(run.task.steer_capability)}; no steer reaches it (§7.8)`);
+      const intent = request.payload.intent;
+      // §7.4 rule 3, §7.5, §7.6: the steer carries the surface's floor; there is no clean compose in Slice 2 (D-285).
+      if (!steerIntegrityAllows(intent, surface.integrity_floor)) {
+        return refuse(`a ${intent} steer needs ${STEER_MIN_INTEGRITY[intent]} integrity, and this surface's floor is ${surface.integrity_floor}, lowered by what it read (§7.4, §7.5); there is no clean compose in Slice 2 (D-285): open a new surface that has read nothing`);
+      }
+      return { run, surface };
+    };
+    const asked = check();
     const intent = request.payload.intent;
-    const integrity = surface.integrity_floor;
-    // §7.4 rule 3, §7.5, §7.6: the steer carries the surface's floor; there is no clean compose in Slice 2 (D-285).
-    if (!steerIntegrityAllows(intent, integrity)) {
-      return refuse(`a ${intent} steer needs ${STEER_MIN_INTEGRITY[intent]} integrity, and this surface's floor is ${integrity}, lowered by what it read (§7.4, §7.5); there is no clean compose in Slice 2 (D-285): open a new surface that has read nothing`);
-    }
+    const integrity = asked.surface.integrity_floor;
+    // §1.4 C2 (D-450, review round 1 F1; review round 2: computed once, D-413): the steer's class, decided as it is received,
+    // by the worker within its deadline (D-456); a scan that did not finish answers secret.
+    const declared = maxSensitivity(asked.surface.sensitivity_max, request.payload_sensitivity ?? "public");
+    const classified = await this.#scanner.scan({ sensitivity: declared, integrity }, request.payload);
+    const { run, surface } = check();
+    // D-456: a surface whose floor moved while its steer was scanned sent a steer of a class no longer its own: refused.
+    if (surface.integrity_floor !== integrity || surface.sensitivity_max !== asked.surface.sensitivity_max) return refuse("the surface read something while its steer was being checked, so its class changed; send the steer again (D-456)");
     const now = this.#clock().toISOString();
-    // §1.4 C2 (D-450, review round 1 F1; review round 2: computed once, D-413): the steer's class, decided as it is received.
-    const declared = maxSensitivity(surface.sensitivity_max, request.payload_sensitivity ?? "public");
-    const classified = classifyContent({ sensitivity: declared, integrity }, request.payload, this.#secretPatterns);
     const steer = SteerSchema.parse({
       id: `steer-${contentAddress(new TextEncoder().encode(`${run.task.id}#${surfaceId}#${now}#${String(readTrajectory(this.#layer.root, run.task.id).length)}`)).slice(7, 39)}`,
       target_task: run.task.id,
@@ -1216,7 +1234,7 @@ export class Runner {
     let seq: number;
     try {
       seq = this.#append(run.task.id, "steer", { sensitivity: steer.sensitivity, integrity: minIntegrity(integrity, "derived") }, { ...steer, status: "received" });
-      if (classified.raised) this.#recordContradiction(run, { sensitivity: declared, integrity }, classified.dataClass, classified.hits, "steer");
+      if (classified.raised) this.#recordContradiction(run, { sensitivity: declared, integrity }, classified.dataClass, classified.hits, "steer", classified.scan);
     } catch (error: unknown) {
       if (!(error instanceof NeverRunsAgain)) throw error;
       const now = this.#plan(run.task.id);
@@ -1226,14 +1244,14 @@ export class Runner {
   }
 
   /** Applies, in the order they arrived, the steers due at this boundary (§7.2, §7.3, D-284); answers the outcome when one ended or parked the task. */
-  #applySteers(run: TaskRun): RunOutcome | null {
+  async #applySteers(run: TaskRun): Promise<RunOutcome | null> {
     // D-362: when the task's provider cannot serve it at its own floor already, no steer is the cause: none is applied
     // now, and the turn's routing check parks the task routing_unavailable (§6.2), its steers still pending.
     if (!this.#routable(run)) return null;
     for (;;) {
       const due = run.steers.find((candidate) => this.#steerDue(run, candidate));
       if (due === undefined) return null;
-      const outcome = this.#applySteer(run, due.steer, due.seq);
+      const outcome = await this.#applySteer(run, due.steer, due.seq);
       if (outcome !== null) return outcome;
       // D-364: the steer's `steer_applied` note, replayed, is what made it no longer pending.
       if (run.steers.some((pending) => pending.steer.id === due.steer.id)) throw new RunnerError(`steer ${due.steer.id} was applied and is still pending`);
@@ -1270,7 +1288,7 @@ export class Runner {
     return null;
   }
 
-  #applySteer(run: TaskRun, steer: Steer, steerSeq: number): RunOutcome | null {
+  async #applySteer(run: TaskRun, steer: Steer, steerSeq: number): Promise<RunOutcome | null> {
     const verdict = this.#steerVerdict(run, steer, run.task.sensitivity_floor);
     if (verdict !== null) {
       // D-359: the steer is dropped, and that is journalled, so a restart does not make it pending again.
@@ -1299,17 +1317,17 @@ export class Runner {
       return this.#outcome(run, "steer_abort");
     }
     const appliedSeq = this.#append(run.task.id, "note", this.#runnerClass(run), { type: "steer_applied", steer: steer.id, steer_seq: steerSeq, intent: steer.intent, ...applied });
-    this.#pushContext(run, { role: "user", content: { steer: { id: steer.id, entry: steerSeq, applied_at_seq: appliedSeq, intent: steer.intent, payload } } }, dataClass);
+    await this.#pushContext(run, { role: "user", content: { steer: { id: steer.id, entry: steerSeq, applied_at_seq: appliedSeq, intent: steer.intent, payload } } }, dataClass);
     return null;
   }
 
   /** §7.2: the calls of a step a next_turn steer interrupted, recorded as abandoned with the work already done referenced. */
-  #abandon(run: TaskRun, turnSeq: number, done: readonly string[], abandoned: readonly string[]): void {
+  async #abandon(run: TaskRun, turnSeq: number, done: readonly string[], abandoned: readonly string[]): Promise<void> {
     // D-360: a steer interrupted the step; an Override's waiver does not outlive it (the replay of the `abandon` entry
     // ends it): the park the task reaches next is decided again.
     const steers = run.steers.filter((pending) => pending.steer.timing === "next_turn").map((pending) => pending.steer.id);
     const seq = this.#append(run.task.id, "abandon", this.#runnerClass(run), { turn_seq: turnSeq, done, abandoned, steers });
-    for (const id of abandoned) this.#pushContext(run, { role: "tool", content: { tool_call: id, outcome: "abandoned", abandon_seq: seq, reason: "a steer arrived; this call was not made" } }, this.#runnerClass(run));
+    for (const id of abandoned) await this.#pushContext(run, { role: "tool", content: { tool_call: id, outcome: "abandoned", abandon_seq: seq, reason: "a steer arrived; this call was not made" } }, this.#runnerClass(run));
   }
 
   async #continue(run: TaskRun): Promise<RunOutcome> {
@@ -1633,7 +1651,7 @@ export class Runner {
       // resume order it, before any park this turn could make.
       this.#requireCanRun(run);
       // §7.2, §7.3, D-284: the steers due at this turn boundary are applied before the next turn is assembled.
-      const steered = this.#applySteers(run);
+      const steered = await this.#applySteers(run);
       if (steered !== null) return steered;
       // §3.4.1 (D-122): at most one interval passes between anchors; a running task whose head cannot be anchored stops.
       if (this.#anchorDue(run.task.id) && !(await this.#anchorRecords(run.task.id))) return this.#fail(run, "anchor_unavailable");
@@ -1669,7 +1687,7 @@ export class Runner {
       const parsed = ProviderResponse.safeParse(raw);
       const usage = parsed.success ? parsed.data.usage : { tokens_in: 0, tokens_out: 0, tokens_cached: 0 };
       // §1.4 C2 (D-450, review round 1 F1): what the model wrote is classified once, before its turn entry is written.
-      const responseClass = this.#classify(run, turnClass, parsed.success ? parsed.data : unreadText(raw), "turn");
+      const responseClass = await this.#classify(run, turnClass, parsed.success ? parsed.data : unreadText(raw), "turn");
       const { cost } = provider.profile;
       const currency = usage.tokens_in * cost.per_token_in + usage.tokens_out * cost.per_token_out + usage.tokens_cached * cost.per_token_cached;
       // D-364: the replay of the turn entry counts the turn, charges its cost, adds its model to the executing actors,
@@ -1697,7 +1715,7 @@ export class Runner {
         provider.profile.id,
       );
       if (!parsed.success) {
-        this.#pushContext(run, { role: "user", content: { turn_seq: turnSeq, error: "the runner could not read that turn", detail: parsed.error.message } }, responseClass);
+        await this.#pushContext(run, { role: "user", content: { turn_seq: turnSeq, error: "the runner could not read that turn", detail: parsed.error.message } }, responseClass);
         // A turn the runner cannot read counts as one rejection and never resets the count (§2.7.1, D-102); the turn
         // entry's replay counted it.
         const counted = run.session.atRejectionLimit((marks) => this.#rejectionPark(run, marks, responseClass, { turn_seq: turnSeq, not_acted_on: [] }));
@@ -1705,7 +1723,7 @@ export class Runner {
         continue;
       }
       const response = parsed.data;
-      this.#pushContext(run, { role: "assistant", content: { turn_seq: turnSeq, text: response.text, tool_calls: response.tool_calls } }, responseClass);
+      await this.#pushContext(run, { role: "assistant", content: { turn_seq: turnSeq, text: response.text, tool_calls: response.tool_calls } }, responseClass);
       // §1.2: a turn that held a secret raises the floor, as reading one does.
       if (responseClass.sensitivity !== turnClass.sensitivity) this.#raiseFloor(run, responseClass.sensitivity, turnSeq);
 
@@ -1726,7 +1744,7 @@ export class Runner {
         // §7.2: a next_turn steer that arrived during this step lands on the next turn; the calls of this step not yet
         // made are abandoned and recorded, never discarded; a call in flight is never interrupted.
         if (run.steers.some((pending) => pending.steer.timing === "next_turn")) {
-          this.#abandon(run, turnSeq, response.tool_calls.slice(0, index).map((done) => done.id), [call.id, ...rest]);
+          await this.#abandon(run, turnSeq, response.tool_calls.slice(0, index).map((done) => done.id), [call.id, ...rest]);
           break;
         }
         const clock = run.session.exhausted(["wall_clock_ms"]);
@@ -1741,7 +1759,7 @@ export class Runner {
           // The rejection's text can name an instruction field's allowed values (for example a registry message listing
           // the program enum); the model is shown it with those values hidden (D-075). The journal keeps the full detail.
           const shown = hideValues(rejection(call.id, verdict.call_seq, verdict.detail), this.#instructionValues(run));
-          this.#pushContext(run, { role: "tool", content: shown }, this.#entryClass(run.task.id, verdict.call_seq));
+          await this.#pushContext(run, { role: "tool", content: shown }, this.#entryClass(run.task.id, verdict.call_seq));
           // §2.7.1: the call entry's replay counted the rejection.
           const counted = run.session.atRejectionLimit((marks) => this.#rejectionPark(run, marks, this.#entryClass(run.task.id, verdict.call_seq), { call_seq: verdict.call_seq, tool_call: call.id, not_acted_on: rest }));
           if (counted.parked) return counted.result;
@@ -1755,11 +1773,11 @@ export class Runner {
           // §7.2 (D-445): a next_turn steer arrived while the call waited for its locks: it was not made, so it is
           // abandoned with the rest of the step, and the steer lands at the next turn.
           if (!(error instanceof StepInterrupted)) throw error;
-          this.#abandon(run, turnSeq, response.tool_calls.slice(0, index).map((done) => done.id), [call.id, ...rest]);
+          await this.#abandon(run, turnSeq, response.tool_calls.slice(0, index).map((done) => done.id), [call.id, ...rest]);
           break;
         }
         const { seq, dataClass, payload } = performed;
-        this.#pushContext(run, { role: "tool", content: { tool_call: call.id, call_seq: verdict.call_seq, result_seq: seq, ...payload } }, dataClass);
+        await this.#pushContext(run, { role: "tool", content: { tool_call: call.id, call_seq: verdict.call_seq, result_seq: seq, ...payload } }, dataClass);
       }
     }
   }
@@ -2034,7 +2052,7 @@ export class Runner {
           };
     // §1.4 C2 (D-450, review round 1 F1): the result's class is decided once, here, before it is journalled: what a bound
     // reference to it, the console and the model's context all read is this class.
-    const dataClass = this.#classify(run, declared, payload, "tool_result");
+    const dataClass = await this.#classify(run, declared, payload, "tool_result");
     const seq = this.#append(
       run.task.id,
       "capability_result",
@@ -2278,11 +2296,11 @@ export class Runner {
   }
 
   /** Adds an item to the task's context and journals it, so a rebuilt task sends exactly the same context (D-066). */
-  #pushContext(run: TaskRun, item: ContextItem, dataClass: DataClass): void {
+  async #pushContext(run: TaskRun, item: ContextItem, dataClass: DataClass): Promise<void> {
     // §1.4 C2 (D-450): content entering the context was classified where it first got its class (a tool result, a turn,
     // a steer), and its entry here copies that class. The same one function runs here once more as a backstop, for the
     // runner's own messages; for content classified at its source it changes nothing (it only ever raises).
-    const classed = this.#classify(run, dataClass, item.content, item.role);
+    const classed = await this.#classify(run, dataClass, item.content, item.role);
     // D-364: the replay of the note adds it to the context.
     const seq = this.#append(run.task.id, "note", join([classed, this.#runnerClass(run)]), { type: "context", item, data_class: classed });
     if (classed.sensitivity !== dataClass.sensitivity) this.#raiseFloor(run, classed.sensitivity, seq);
@@ -2292,14 +2310,17 @@ export class Runner {
    * §1.4 C2 (D-413, D-450): THE class of content `value` declared at `declared`: raised to secret on a pattern's hit,
    * recorded as a classification_contradiction that names the patterns, never the value. Never lower, never more trusted.
    */
-  #classify(run: TaskRun, declared: DataClass, value: unknown, role: string): DataClass {
-    const classified = classifyContent(declared, value, this.#secretPatterns);
-    if (classified.raised) this.#recordContradiction(run, declared, classified.dataClass, classified.hits, role);
+  async #classify(run: TaskRun, declared: DataClass, value: unknown, role: string): Promise<DataClass> {
+    // D-456: asked of the worker, within its deadline; meanwhile every other task keeps running. A scan that reached its
+    // deadline or failed answers secret (never lower), and that is journalled too, never "no secret".
+    const classified = await this.#scanner.scan(declared, value);
+    if (classified.raised) this.#recordContradiction(run, declared, classified.dataClass, classified.hits, role, classified.scan);
+    else if (classified.scan !== "scanned") this.#append(run.task.id, "note", this.#runnerClass(run), { type: "content_scan", scan: classified.scan, role, declared, class: classified.dataClass });
     return classified.dataClass;
   }
 
-  #recordContradiction(run: TaskRun, declared: DataClass, raised: DataClass, patterns: readonly string[], role: string): void {
-    this.#append(run.task.id, "classification_contradiction", this.#runnerClass(run), { source: "secret_detector", declared, raised_to: raised, patterns, role });
+  #recordContradiction(run: TaskRun, declared: DataClass, raised: DataClass, patterns: readonly string[], role: string, scan: string): void {
+    this.#append(run.task.id, "classification_contradiction", this.#runnerClass(run), { source: "secret_detector", declared, raised_to: raised, patterns, role, ...(scan === "scanned" ? {} : { scan }) });
   }
 
   /** The park entry the task is parked on, with the call it stopped at (D-364: as the replay derived it). */

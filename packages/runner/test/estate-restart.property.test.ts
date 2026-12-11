@@ -48,7 +48,7 @@ describe("D-449: an automatic restart lifts the estate's pause only, for every p
         const ids = PARK_REASONS.map((_, index) => `task-${String(index)}`);
         for (const [index, earlier] of PARK_REASONS.entries()) {
           const id = ids[index] as string;
-          const admitted = runner.admit(request({ id, grants: ["grant-week"], ttl: 3 * DAY_MS, budget: { tokens: 1000, currency: 1, wall_clock_ms: 60 * 60 * 1000, turns: 50 } }));
+          const admitted = await runner.admit(request({ id, grants: ["grant-week"], ttl: 3 * DAY_MS, budget: { tokens: 1000, currency: 1, wall_clock_ms: 60 * 60 * 1000, turns: 50 } }));
           if (!admitted.admitted) throw new Error(`${id}: ${JSON.stringify(admitted.failures)}`);
           pause(id, earlier);
           // The operator lifted the earlier pause; the task then paused for the current reason.

@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { TrajectoryEntry } from "../../contracts/src/index.js";
-import { type CanonicalPaths, GrantStore, type PathResolver, readResolverOutput, resolverArgs } from "../../enforcement/src/index.js";
+import type { DataClass, TrajectoryEntry } from "../../contracts/src/index.js";
+import { type CanonicalPaths, ContentScanner, GrantStore, type ScannedClass, type PathResolver, readResolverOutput, resolverArgs } from "../../enforcement/src/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
@@ -236,3 +236,7 @@ export async function harness(adapter: Adapter = standInAdapter, options: { read
     },
   };
 }
+
+/** D-456: admission's scan, for a test that calls admission directly: the worker's classifier with no patterns. */
+const NO_PATTERN_SCANNER = new ContentScanner([]);
+export const NO_PATTERNS = (declared: DataClass, value: unknown): Promise<ScannedClass> => NO_PATTERN_SCANNER.scan(declared, value);

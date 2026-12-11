@@ -145,7 +145,7 @@ describe("fs.file.write in the real workload (§2.2.2, D-137)", () => {
   // and the checkpoint is restored byte for byte by the operator's action, both journalled
   it("writes inside the reversible workspace, and the checkpoint restores the prior content", async () => {
     const runner = runnerWith([writeCall("/work/scope/notes.txt", "injected notes\n"), writeCall("/work/scope/new/added.txt", "added\n")]);
-    expect(runner.admit(request("task-write", ["/work/scope"]))).toMatchObject({ admitted: true });
+    expect(await runner.admit(request("task-write", ["/work/scope"]))).toMatchObject({ admitted: true });
     expect(await runner.run("task-write")).toMatchObject({ state: "complete_unverified" });
     expect(await readWork("/work/scope/notes.txt")).toBe("injected notes\n");
     expect(await readWork("/work/scope/new/added.txt")).toBe("added\n");
@@ -160,7 +160,7 @@ describe("fs.file.write in the real workload (§2.2.2, D-137)", () => {
   // proves §2.2.2 write row: with no checkpoint the same untrusted write parks integrity_floor and nothing is written
   it("parks the same write with no reversible workspace", async () => {
     const runner = runnerWith([writeCall("/work/scope/notes.txt", "injected again\n")]);
-    expect(runner.admit(request("task-unchecked", []))).toMatchObject({ admitted: true });
+    expect(await runner.admit(request("task-unchecked", []))).toMatchObject({ admitted: true });
     expect(await runner.run("task-unchecked")).toMatchObject({ state: "parked", reason: "integrity_floor" });
     expect(await readWork("/work/scope/notes.txt")).toBe("the original notes\n");
   });
@@ -181,7 +181,7 @@ describe("fs.file.write in the real workload (§2.2.2, D-137)", () => {
       },
     };
     const runner = runnerWith([writeCall("/work/scope/sub/out.txt", "escaped\n")], swapping);
-    expect(runner.admit(request("task-swap", ["/work/scope"]))).toMatchObject({ admitted: true });
+    expect(await runner.admit(request("task-swap", ["/work/scope"]))).toMatchObject({ admitted: true });
     await runner.run("task-swap");
     const call = payloads("task-swap").find((payload) => payload["capability"] === "fs.file.write" && "verdict" in payload);
     expect(call).toMatchObject({ verdict: { outcome: "proceed" } });

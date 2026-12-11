@@ -5,7 +5,7 @@ import { RECORD_MODES } from "../../enforcement/src/index.js";
 import { AdmissionRequest, STRATEGIES, VERIFICATION_METHODS, admit } from "../src/admission.js";
 import { CALL_POINTS } from "../src/runner.js";
 import { GENERATOR_DOMAINS, INBOX_FILES, allShapes, shapeFields } from "./override-generator.js";
-import { type Harness, PROFILE, PROJECT_SOURCE, harness, request, writeWork } from "./helpers.js";
+import { type Harness, NO_PATTERNS, PROFILE, PROJECT_SOURCE, harness, request, writeWork } from "./helpers.js";
 
 /**
  * Operator ruling D-348 (from D-346): the Override differential test's generator ranges over every task shape admission
@@ -61,10 +61,10 @@ describe("D-348: the generator covers every task shape admission accepts", () =>
 
   // proves D-348: every combination admission accepts (judged by admission itself, over admission's own domains) is a
   // shape the generator produces; and the generator produces each one as a real, admitted task
-  it("produces every combination admission accepts", () => {
+  it("produces every combination admission accepts", async () => {
     const d = admissionDomains();
     const produced = new Set(allShapes().map((shape) => JSON.stringify(shape)));
-    const env = { registry: h.registry, grants: h.grants, providers: [PROFILE], sources: [PROJECT_SOURCE], now: h.now.value };
+    const env = { registry: h.registry, grants: h.grants, providers: [PROFILE], sources: [PROJECT_SOURCE], now: h.now.value, scan: NO_PATTERNS };
     let accepted = 0;
     for (const criterion of d.criterion)
       for (const verification of d.verification)
@@ -72,7 +72,7 @@ describe("D-348: the generator covers every task shape admission accepts", () =>
           for (const attendance of d.attendance)
             for (const strategy of d.strategy) {
               const shape = { criterion, verification, closure_mode, attendance, strategy };
-              const result = admit(request({ id: `task-${String(accepted)}-${String(Math.random()).slice(2, 8)}`, ...shapeFields(shape as never) }), env);
+              const result = await admit(request({ id: `task-${String(accepted)}-${String(Math.random()).slice(2, 8)}`, ...shapeFields(shape as never) }), env);
               if (!result.admitted) continue;
               accepted += 1;
               expect(produced.has(JSON.stringify(shape)), `admission accepts ${JSON.stringify(shape)}, which the generator does not produce`).toBe(true);

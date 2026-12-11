@@ -68,7 +68,7 @@ async function holding(): Promise<{ readonly runner: Runner; readonly release: (
   const held = (): Promise<unknown> => new Promise((resolve) => (answer = resolve));
   const write = { id: "w-1", capability: "shell.write", arguments: { program: { slot: "cat" }, argv: [{ slot: "a" }], cwd: { slot: "src" } } };
   const { runner } = h.runner([turn([write]), held], { locks: new LockStore(lockDir, "runner"), wait: () => new Promise((resolve) => setTimeout(resolve, 1)) });
-  const admitted = runner.admit(request({ id: "task-a", grants: ["grant-src"], constants: { cat: { value: "/usr/bin/cat" }, src: { value: "/work/project/src" }, a: { value: "a.txt" } } }));
+  const admitted = await runner.admit(request({ id: "task-a", grants: ["grant-src"], constants: { cat: { value: "/usr/bin/cat" }, src: { value: "/work/project/src" }, a: { value: "a.txt" } } }));
   if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
   const run = runner.run("task-a");
   await vi.waitFor(() => expect(answer).not.toBeNull());
