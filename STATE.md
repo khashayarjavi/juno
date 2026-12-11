@@ -8,7 +8,7 @@ All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457 an
 - **PR:** [khashayarjavi/juno#91](https://github.com/khashayarjavi/juno/pull/91), merged as `d817f390c79676f0290ddc50c16abb6884cef530`, pinned to head `1868f86bbf0f0d66c134c1eb605333cb270e4518` (2026-12-11). Supersedes #90, closed with "Superseded by #91".
 - **Reviewer verdict:** MERGE on 1868f86 (review round 1). No objection open.
 - **CI on the head 1868f86:** workflow run 48762052274, all three jobs green (verify 149904337684, verify-rootless 149904337162, verify-rootless-operator 149904337422). make verify GREEN: unit 116 files / 2053 tests, containers 25 files / 181 tests.
-- **CI on main for d817f39:** workflow run 48764088195 (verify 149911239119, verify-rootless 149911239178, verify-rootless-operator 149911239300): running; to be read.
+- **CI on main for d817f39:** workflow run 48764088195 (verify 149911239119, verify-rootless 149911239178, verify-rootless-operator 149911239300): all three jobs green.
 - **Ruling:** D-460 (quoted word for word, with its autopilot rulings). Round 1's notes are recorded in D-460 on this branch, so they did not void the verdict.
 
 ## Merged: Increment 10 (one service, every mode on one journal), PR #89
