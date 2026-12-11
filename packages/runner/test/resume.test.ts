@@ -208,12 +208,19 @@ describe("resume across a restart (§6.3, §3.4.5, D-066)", () => {
   it("fails a task that was running when its runner stopped", async () => {
     const { runner } = h.runner([() => new Promise(() => undefined)]);
     await admitted(runner);
-    void runner.run("task-1");
+    // D-458: the run, cut off by the close, ends at its next write, refused; it is never left writing after the close.
+    const cut = runner.run("task-1").then(
+      () => "ended",
+      (error: unknown) => (error instanceof RunnerError ? error.message : String(error)),
+    );
     await Promise.resolve();
     runner.close();
     const { runner: next, requests } = restart([turn([])]);
     expect(await next.resume("task-1")).toEqual({ task_id: "task-1", state: "failed", reason: "runner_interrupted" });
     expect(requests).toEqual([]);
+    expect(await cut).toMatch(/this runner was closed and released the journal's lock/);
+    // The new runner's failure is the task's last word: the closed runner wrote nothing after it.
+    expect(ofKind("note").at(-1)).toMatchObject({ type: "state", to: "failed" });
   });
 
   // proves D-066: the runner's record is the only grant count, so it refuses a store that already holds charges

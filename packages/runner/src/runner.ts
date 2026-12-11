@@ -495,6 +495,8 @@ export class Runner {
   readonly #resolver: PathResolver;
   readonly #checkpoints: RunnerOptions["checkpoints"];
   readonly #lock: RunnerLock;
+  /** D-458: set by `close`: the journal's lock is released, so nothing more is written. */
+  #closed = false;
   readonly #runs = new Map<string, TaskRun>();
   readonly #recordedQuarantines = new Set<string>();
   /** Tasks failed because their journal does not verify; never resumed (D-056). */
@@ -582,6 +584,9 @@ export class Runner {
 
   /** Releases the journal's runner lock. */
   close(): void {
+    // D-458: once this runner has released the journal's lock it writes nothing more: a run still in flight (waiting on
+    // a content scan, a provider or an adapter) ends at its next write, refused, as the session layer's own does (D-445).
+    this.#closed = true;
     this.#unobserve();
     this.#lock.release();
   }
@@ -2291,6 +2296,8 @@ export class Runner {
   }
 
   #write(taskId: string, kind: EntryDraft["kind"], dataClass: DataClass, payload: unknown, cost: EntryDraft["cost"] = NO_COST, actor: string = RUNNER_ACTOR, provider: string | null = null): number {
+    // D-458 (D-221's class): no write once this runner has released the journal's lock; another runner may hold it now.
+    if (this.#closed) throw new RunnerError(`this runner was closed and released the journal's lock, so nothing more is written to ${taskId} (D-221, D-458)`);
     // Every record goes through the shared session layer (D-194).
     return this.#layer.append(taskId, kind, dataClass, payload, { actor, provider, cost });
   }

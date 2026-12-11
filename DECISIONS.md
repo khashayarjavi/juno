@@ -6394,3 +6394,11 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   > 3. Slice 2 is recorded complete in STATE.md only after B and Increment 10 are both merged, with CI read on the head and on main. Amend docs/plans/slice-2-build-plan.md by D-number to add Increment 10. Do not edit spec/.
   > 4. Then post "Report for the director" and stop: the v0.7 spec pass comes next.
 - D-194 is amended: one JUNO service owns one journal and hosts every mode on it (own loop, hook, gateway). Increment 10 builds it.
+
+## D-458 — A closed runner writes nothing more (autopilot ruling, D-221's class, found while building D-456)
+- Date: 2026-12-11
+- Status: autopilot ruling (CLAUDE.md §7 step 3, the more restrictive reading).
+- **Why:** D-456 made context assembly wait for the scan worker, so a run can now be waiting on a scan when its runner is closed. Before this ruling, such a run went on writing into the journal after `close()` had released the journal's lock, while a new runner might already hold it: two writers, which D-221 forbids. The session layer already refuses this for its own lock (D-445); the runner did not.
+- **Decision:** `Runner.close()` marks the runner closed. The runner's one write function (`#write`) then refuses every write with a `RunnerError` that says the runner was closed and released the journal's lock. A run still in flight ends at its next write, refused, and the new runner's record of the task is its last word.
+- **Test restated (resume.test.ts, "fails a task that was running when its runner stopped"):** the cut-off run is no longer left floating (`void`); the test keeps its promise and now also proves that the run ended on the refused write and that the task's last journal note is the new runner's `failed`. Nothing the test asserted before was removed.
+- **Residual (D-211, D-429):** found while debugging. If the journal's folder is deleted under a running process, Node's own recursive `mkdirSync` spins forever on the deleted folder's `/proc/self/fd` path. The precondition is control of the journal folder (juno-runner or root), so this is a recorded residual, not a STOP. This PR does not make it worse than main.
