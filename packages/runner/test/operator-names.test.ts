@@ -113,10 +113,11 @@ describe("the names refusals and remedies give (D-247)", () => {
   it("lists every lock-holding JUNO process, and never pgrep itself", async () => {
     const [program, flags, pattern] = noJunoProcessCommand();
     expect([program, flags]).toEqual(["pgrep", "-af"]);
-    expect(pattern).toBe("juno[.]js (hook serve|gateway serve|checkpoint restore)|runner/src/main[.]js");
+    // D-457 (restated): `juno gateway serve` is retired and holds no lock; the gateway runs inside `juno hook serve`.
+    expect(pattern).toBe("juno[.]js (hook serve|checkpoint restore)|runner/src/main[.]js");
     const matches = new RegExp(pattern ?? "");
-    for (const line of ["/opt/node22/bin/node /opt/juno/dist/runner/src/juno.js hook serve --socket x", "node /app/dist/runner/src/juno.js gateway serve --session y", "node juno.js checkpoint restore --journal j", "node /app/dist/runner/src/main.js"]) expect(matches.test(line), line).toBe(true);
-    for (const line of ["node juno.js hook admit --control c", "node juno.js checkpoint list --journal j", "node juno.js journal check", `pgrep -af ${pattern ?? ""}`]) expect(matches.test(line), line).toBe(false);
+    for (const line of ["/opt/node22/bin/node /opt/juno/dist/runner/src/juno.js hook serve --socket x", "node /app/dist/runner/src/juno.js hook serve --gateway-session y", "node juno.js checkpoint restore --journal j", "node /app/dist/runner/src/main.js"]) expect(matches.test(line), line).toBe(true);
+    for (const line of ["node juno.js hook admit --control c", "node juno.js checkpoint list --journal j", "node juno.js journal check", "node /app/dist/runner/src/juno.js gateway serve --session y", `pgrep -af ${pattern ?? ""}`]) expect(matches.test(line), line).toBe(false);
     // The registry's lock holders: the commands that start a service, the command that writes the journal as the operator
     // (its restore), and the Slice 1 runner's program.
     const holders = ENTRY_POINTS.filter((entry) => entry.kind === "command" && (entry.service !== null || entry.operatorJournalWrite !== undefined)).map((entry) => (Array.isArray(entry.name) ? entry.name[0] : entry.name));

@@ -651,7 +651,12 @@ async function openedGateway(layer: SessionLayer, overrides: Record<string, unkn
 const unknownCall = (n: number): unknown => ({ id: `bad-${String(n)}`, capability: "fs.nothing", arguments: {} });
 
 /** D-457: the session mode each registered mode opens its sessions in. */
-const MODE_OF_ENTRY: Readonly<Record<string, string>> = { "class.Runner": "own_loop", "class.MediatedSessions": "hook", "class.McpGateway": "gateway" };
+const MODE_OF_ENTRY: Readonly<Record<string, string>> = { "class.Runner": "own_loop", "class.MediatedSessions": "hook", "class.HookAdmissionService": "hook", "class.McpGateway": "gateway" };
+
+/** D-457: the driver of a registered mode. The admission socket admits hook sessions through the hook sessions, as before. */
+function driverId(id: string): string {
+  return id === "class.HookAdmissionService" ? "class.MediatedSessions" : id;
+}
 
 const MODE_DRIVERS: Readonly<Record<string, ModeDriver>> = {
   "class.Runner": {
@@ -713,16 +718,16 @@ describe("D-194 D: every mode admits, counts and parks its sessions through the 
 
   // proves D-193: the test covers every mode the registry says admits sessions
   it("has a driver for every registered mode that admits sessions", () => {
-    expect(admitting.map((entry) => entry.id).filter((id) => MODE_DRIVERS[id] === undefined)).toEqual([]);
+    expect(admitting.map((entry) => entry.id).filter((id) => MODE_DRIVERS[driverId(id)] === undefined)).toEqual([]);
     // D-457: the three modes (own loop, hook, gateway); the hook and gateway modes both belong to the one service.
-    expect(new Set(admitting.map((entry) => entry.id))).toEqual(new Set(["class.Runner", "class.MediatedSessions", "class.McpGateway"]));
+    expect(new Set(admitting.map((entry) => MODE_OF_ENTRY[entry.id]))).toEqual(new Set(["own_loop", "hook", "gateway"]));
     expect(new Set(admitting.map((entry) => entry.service))).toEqual(new Set(["runner", "hook"]));
   });
 
   for (const entry of admitting) {
     const service = entry.service;
     if (service === null) continue;
-    const driver = MODE_DRIVERS[entry.id];
+    const driver = MODE_DRIVERS[driverId(entry.id)];
     if (driver === undefined) continue;
     // proves §2.7.1 A4 in every mode, held by the shared layer: it holds the session, counts the first rejection, and
     // at the limit journals one rejection_limit park (overridable) and clears the count
@@ -853,7 +858,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
 
   // proves D-198: the test covers every mode the registry says admits sessions
   it("has an anchoring driver for every registered mode that admits sessions", () => {
-    expect(admitting.map((entry) => entry.id).filter((id) => ANCHOR_DRIVERS[id] === undefined)).toEqual([]);
+    expect(admitting.map((entry) => entry.id).filter((id) => ANCHOR_DRIVERS[driverId(id)] === undefined)).toEqual([]);
   });
 
   // proves §3.4.1 (D-198): no service gets a layer, and so a journal, without an anchor destination and a journal key;
@@ -880,7 +885,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
   for (const entry of admitting) {
     const service = entry.service;
     if (service === null) continue;
-    const driver = ANCHOR_DRIVERS[entry.id];
+    const driver = ANCHOR_DRIVERS[driverId(entry.id)];
     if (driver === undefined) continue;
 
     // proves §3.4.1 (D-198): in every mode the session's journal records the interval and the journal key, and its
@@ -939,7 +944,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
         expect(provider.requests.length).toBe(0);
         return;
       }
-      if (entry.id === "class.MediatedSessions") {
+      if (driverId(entry.id) === "class.MediatedSessions") {
         const layer = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], anchoring: testAnchoring({ sink: anchors }) });
         lost();
         const sessions = sessionsOn(layer);
