@@ -284,6 +284,17 @@ export function admittedMode(admission: unknown): SessionMode {
   return declared === "hook" || declared === "gateway" ? declared : "own_loop";
 }
 
+/**
+ * D-463 (review round 1 of PR #94, D-413): THE mode of a record as its replay shows it, for every reader that names a
+ * record's mode or asks whether it is the own loop's. An admitted record's mode is its admission's (`admittedMode`, so a
+ * runner task, whose admission names none, is the own loop's). A record JUNO never admitted is never the own loop's
+ * (D-315, restrictive): its mode is `hook` or `gateway` where a refused admission named one, else null.
+ */
+export function recordMode(replay: Pick<SessionReplay, "admission" | "mode">): SessionMode | null {
+  if (replay.admission.kind === "admitted") return admittedMode(replay.admission.payload);
+  return replay.mode === "hook" || replay.mode === "gateway" ? replay.mode : null;
+}
+
 export type SessionLimits = {
   /** §2.7.1 A4: consecutive rejections that park `rejection_limit`. */
   readonly rejection_limit: number;

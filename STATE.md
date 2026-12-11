@@ -9,7 +9,8 @@ Branch `claude/project-thread-q9ewu6`, from main d817f39 (D-460's merge, PR #91)
 - **Tests:** `test/acceptance/slice-2.test.ts` "D-462" (4: the concurrency limit, and the estate's parked tasks and commitments, each in one run and across a restart; each shown to fail with its fix removed); `test/evidence/own-loop-records.test.ts` (structural: no runner code reads `admittedRecords`); `packages/enforcement/test/own-loop-records.test.ts`.
 - **PR:** [khashayarjavi/juno#94](https://github.com/khashayarjavi/juno/pull/94) (draft).
 - `make verify: GREEN` locally at 1148858: unit 118 files / 2058 tests, containers 25 files / 185 tests.
-- **Next step:** review round 1 on the PR's head, then read CI on that head (D-414).
+- Review round 1 (head 4ba0e40): DO NOT MERGE: three readers still named a record's mode themselves and disagreed with the rule for real own-loop tasks. Fixed with one function for every reader (`recordMode`, D-463) and a structural test over every raw read of a mode.
+- **Next step:** `make verify`, then review round 2 on the new head, then read CI on that head (D-414).
 
 ## Done before: D-460, a content scan's wait is bounded, end to end (merged, PR #91, main d817f39; its merge record goes in the PR #93 thread's report)
 
