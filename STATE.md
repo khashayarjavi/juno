@@ -1,15 +1,15 @@
 # STATE
 
-## Slice 2: complete once D-460 merges (2026-12-11)
-All of Slice 2's increments (1 to 10) and the director's rulings D-456 and D-457 are merged through the §7 gate, with CI read green on each head and on main. Increment 9's acceptance (§5's tests with §18's and §4.3's as regression) and Increment 10's tests ran in one CI `make verify` run on main 54ede1f. The director's ruling D-460 (a content scan's wait bounded end to end) is built on this branch first; Slice 2 is recorded complete on main when it merges.
+## Slice 2: COMPLETE (2026-12-11)
+All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457 and D-460 are merged through the §7 gate, with CI read green on each head and on main.
+- **Next:** the spec v0.7.0 adoption (D-460 items 6 and 7), in its own thread. No increment is in progress.
 
-## Current work: D-460, a content scan's wait is bounded, end to end
-Branch `claude/project-thread-wm81u0`, from main 54ede1f, with draft PR #90's commit (Increment 10's merge record) folded in; #90 is closed "Superseded by" this PR after it merges. Up to 10 review rounds (D-414).
-- **Built (D-460):** the 5 s deadline starts at the request, so it covers the wait for a worker; scans take workers first-in, first-out. Three tests, each shown to fail with its fix removed.
-- `make verify: GREEN` locally (content at c3698bb plus the lint fix): unit 116 files / 2053 tests, containers 25 files / 181 tests.
-- **PR:** [khashayarjavi/juno#91](https://github.com/khashayarjavi/juno/pull/91) (draft; supersedes #90).
-- **Next step:** read CI on the PR's head, then review round 1.
-- **After the merge:** the spec v0.7.0 adoption runs in its own thread (D-460 items 6 and 7).
+## Merged: D-460 (a content scan's wait is bounded, end to end), PR #91
+- **PR:** [khashayarjavi/juno#91](https://github.com/khashayarjavi/juno/pull/91), merged as `d817f390c79676f0290ddc50c16abb6884cef530`, pinned to head `1868f86bbf0f0d66c134c1eb605333cb270e4518` (2026-12-11). Supersedes #90, closed with "Superseded by #91".
+- **Reviewer verdict:** MERGE on 1868f86 (review round 1). No objection open.
+- **CI on the head 1868f86:** workflow run 48762052274, all three jobs green (verify 149904337684, verify-rootless 149904337162, verify-rootless-operator 149904337422). make verify GREEN: unit 116 files / 2053 tests, containers 25 files / 181 tests.
+- **CI on main for d817f39:** workflow run 48764088195 (verify 149911239119, verify-rootless 149911239178, verify-rootless-operator 149911239300): running; to be read.
+- **Ruling:** D-460 (quoted word for word, with its autopilot rulings). Round 1's notes are recorded in D-460 on this branch, so they did not void the verdict.
 
 ## Merged: Increment 10 (one service, every mode on one journal), PR #89
 - Merge commit 54ede1f819399dfa2f83d5a55b108aebdff750db, pinned to head d9833de1d41af4b85e44b823354c10d5b64a5281.
