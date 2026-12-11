@@ -27,7 +27,8 @@ Slice 2 is recorded complete only once both have merged through the gate, with C
 ### Progress (Increment 10)
 - Items 1 to 8 are built and pushed (D-459 records how, and every restated test). The affected unit tests, the new tests and the §5 test 1 acceptance test pass locally.
 - Found while building, fixed: the service's queue did not know the gateway's tools, so a gateway park would have been queued as "irreversible, JUNO cannot tell" while the same hook park was not. One function now decides a capability's side effect for the whole service (`serviceSideEffect`, D-413).
-- **Next step:** the full unit suite and `make verify`, then open the PR and run the review rounds (item 9).
+- `make verify: GREEN` locally at 74ff602: unit 116 files / 2048 tests, containers 25 files / 181 tests. Draft PR #89.
+- **Next step:** read CI on PR #89's head, then review round 1 (fresh reviewer, P2 with N = 10), up to 10 rounds (D-414).
 
 ### Commands that changed for you (D-459, for the PC upgrade later; nothing to do now)
 - `juno gateway serve` no longer starts the gateway. The gateway starts with JUNO's service: three options are added to the service's settings (`--gateway-session`, `--gateway-socket`, `--gateway-grant`). The setup guide's Part H step 2 does this once.
