@@ -382,7 +382,7 @@ describe("restoring a host-folder checkpoint (§2.2.2, D-221, D-228)", () => {
   // is listed is never read: the listing fails or holds the Claude Code user's own bytes, never the runner's
   it("never reads a file of the runner's through a name swapped for a link while it is listed", async () => {
     writeFileSync(join(dir, "outside", "journal-key"), "RUNNER-SECRET-KEY");
-    // D-465: the race is paced by the listings and runs until it has been seen each way a counted number of times, then
+    // D-465: the race is paced by the listings (each swap awaited) and runs until it has been seen each way a counted number of times, then
     // as many listings again with the racer free-running (test/support/racer.ts); never for a span of time.
     const racer = startRacer(dir, join(work, "project"), join(dir, "outside", "journal-key"));
     let leaked = 0;
@@ -411,7 +411,7 @@ describe("restoring a host-folder checkpoint (§2.2.2, D-221, D-228)", () => {
     try {
       while ((sawFile < SEEN || sawOther < SEEN) && !racer.exited()) {
         listOnce();
-        racer.listed();
+        await racer.listed();
       }
       racer.free();
       for (; freeListings < FREE && !racer.exited(); freeListings += 1) listOnce();

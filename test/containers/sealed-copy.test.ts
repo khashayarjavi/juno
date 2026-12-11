@@ -123,7 +123,7 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
   // the runner's journal key while the sealed context copies it never puts the key into a checkpoint: the copy refuses
   // the link or holds the user's own bytes, and the key's path does not even exist where the copy runs
   it("round 5's swapped link never puts the runner's key into a checkpoint", async () => {
-    // D-465: the race is paced by the checkpoints and runs until it has been seen each way a counted number of times,
+    // D-465: the race is paced by the checkpoints (each swap awaited) and runs until it has been seen each way a counted number of times,
     // then as many checkpoints again with the racer free-running (test/support/racer.ts); never for a span of time.
     const racer = startRacer(dir, join(work, "project"), key);
     let leaked = 0;
@@ -148,7 +148,7 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
     try {
       while ((taken < SEEN || refused < SEEN) && !racer.exited()) {
         await checkpointOnce();
-        racer.listed();
+        await racer.listed();
       }
       racer.free();
       for (; free < FREE && !racer.exited(); free += 1) await checkpointOnce();
