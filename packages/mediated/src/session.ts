@@ -35,7 +35,7 @@ import {
   readCommandString,
   stoppedCallText,
 } from "../../enforcement/src/index.js";
-import { LockStore, type LockTable, MemoryLockTable, type Resource, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
+import { LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { JournalIntegrityError } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
@@ -388,7 +388,8 @@ export class MediatedSessions {
     for (const record of this.#layer.recovered()) {
       if (!record.id.startsWith("session-")) continue;
       if (record.admission === null) this.#restoreRefused(record);
-      else if (record.admission["mode"] === "hook") {
+      // D-463: the record's mode by THE rule (`admittedMode`).
+      else if (admittedMode(record.admission) === "hook") {
         try {
           this.#restore(record);
           this.#retakeLocks(record);

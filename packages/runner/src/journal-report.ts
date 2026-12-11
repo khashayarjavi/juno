@@ -1,6 +1,6 @@
 import type { KeyObject } from "node:crypto";
 import type { TrajectoryEntry } from "../../contracts/src/index.js";
-import { type CallCounts, ENTRY_PLACEMENT, JOURNAL_RECORD_PREFIX, type SessionReplay, ownRecordEntry, recoveredRecord } from "../../enforcement/src/index.js";
+import { type CallCounts, ENTRY_PLACEMENT, JOURNAL_RECORD_PREFIX, type SessionReplay, ownRecordEntry, recordMode, recoveredRecord } from "../../enforcement/src/index.js";
 import { checkAnchors, listRecords, readPayload, shownName, taskDigest } from "../../journal/src/index.js";
 
 /**
@@ -302,7 +302,8 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
       admission: replay.admission.kind === "admitted" ? "admitted" : replay.admission.kind === "refused" ? "refused" : "not recorded",
       refused_attempts: replay.admission.kind === "admitted" ? replay.admission.refused_before : replay.admission.kind === "refused" ? replay.admission.attempts : 0,
       refused_after_admission: replay.admission.kind === "admitted" ? replay.admission.refused_after : 0,
-      mode: text(admission?.["mode"]),
+      // D-463: the session's mode by THE rule (`recordMode`), as the console and the runner name it.
+      mode: recordMode(replay),
       principal: text(field(admission?.["request"], "principal")),
       // D-264: the session's first end, whoever journalled it, at the time it was journalled.
       ended: replay.end === null ? null : { reason: replay.end.reason, at: replay.end.at },
@@ -313,7 +314,8 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
       recorded_missing: replay.missing.map((item) => ({ ...item })),
       // D-266 (review round 9's note): the hook service's start refuses to rebuild such a session (`#restore`).
       // D-268: and every mediated mode's start (`resume`) refuses an admission with no admission time it can read.
-      not_rebuilt: replay.mode === "hook" && replay.malformed[0] !== undefined ? replay.malformed[0] : (replay.mode === "hook" || replay.mode === "gateway") && replay.admission.kind === "admitted" && replay.admitted_at === null ? "the admission records no admission time" : null,
+      // D-463: the record's mode by THE rule (`recordMode`).
+      not_rebuilt: recordMode(replay) === "hook" && replay.malformed[0] !== undefined ? replay.malformed[0] : (recordMode(replay) === "hook" || recordMode(replay) === "gateway") && replay.admission.kind === "admitted" && replay.admitted_at === null ? "the admission records no admission time" : null,
     });
   }
   sessions.sort((a, b) => (a.first_entry ?? "").localeCompare(b.first_entry ?? "") || a.id.localeCompare(b.id));

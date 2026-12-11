@@ -1,7 +1,7 @@
 # STATE
 
 ## Slice 2: COMPLETE (2026-12-11)
-All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457 and D-460 are merged through the §7 gate, with CI read green on each head and on main.
+All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457, D-460 and D-462 are merged through the §7 gate, with CI read green on each head and on main.
 - **Next:** the director's v0.8 pass (see below). No increment is in progress.
 
 ## Spec version: 0.7.0 (D-461)
@@ -11,9 +11,18 @@ All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457 an
 - **Review round 2 (head cbc9299, whole spec):** six findings; the director accepted all six as spec errors (the code stands) and supplied corrections-2 (SHA-256 97d4865a…), applied with `git am`, unedited, as its own commit.
 - **Review round 3 (head 3ee045b, whole spec plus every D-number against its decision):** five findings and three minor notes; the director accepted all as spec errors (the code stands) and supplied corrections-3 (SHA-256 22946373…), applied with `git am`, unedited, as its own commit.
 - **CI note:** on 5aba922, verify failed once on a 5 s timeout of `journal-read.test.ts` "never raises its floor nor lowers its sensitivity_max (property)" (run 48769646222); identical code passed on 5118a0a. Director's rule: re-run a time-limit failure once; a second failure goes to the director with both run ids; never raise the limit.
-- **Review round 4 (head aa56b26, whole spec plus every D-number against its decision): STOPPED for the director (2026-12-11).** One finding; spec/ not edited, code not changed:
-  1. §5.4 check 12 says the limit counts "own-loop tasks that have not ended" and a task "can be admitted once one has ended" (D-305, D-443). On the one service's journal (D-454, D-455), the runner's `#liveTasks` (runner.ts:711) counts every admitted record, so hook and gateway sessions count too; they fail the runner's admission parse, so `planResume` gets `mode: own_loop, state: null` and answers `refuse`, never `ended`, so they count for ever. Reproduced by the reviewer on §5's acceptance setup: two hook sessions with `maxTasks: 2` refuse an own-loop task. Not recorded in DECISIONS.md. Reached only from tests today (D-455). It refuses more, never less (fail-closed), so not a §7 safety STOP; the fix (spec or code) is the director's to rule.
-- **Next step:** wait for the director's ruling. Do not merge #93 and do not edit spec/ until then.
+- **Review round 4 (head aa56b26, whole spec plus every D-number against its decision):** one finding, a code mismatch with §5.4 check 12. The director ruled D-462: the code is fixed, §5.4 stands as written. D-462 merged as PR #94 (below); main is merged into this branch.
+- **Next step:** read CI on this PR's head; a fresh-context reviewer confirms only that §5.4 check 12 now matches the code (D-462 item 6); then the §7 merge gate, CI on main, and one Report for the director (D-460, D-462 and the adoption). After the merge, close #92 and #95 with "Superseded by #93".
+
+## Merged: D-462 (the own loop counts only its own records, director ruling), PR #94
+- **PR:** [khashayarjavi/juno#94](https://github.com/khashayarjavi/juno/pull/94), merged as `77fc5c59ad5177d422b5ea876edd644973b8ec9d`, pinned to head `172428f2f298171a0eb9a759a0bd0b2f20baf8d6` (2026-12-11), from main d817f39.
+- **Reviewer:** round 1 DO NOT MERGE (three readers still named a record's mode themselves, disagreeing with the rule for every runner task; fixed, D-463); round 2 MERGE on 172428f. No objection open.
+- **CI on the head 172428f:** workflow run 48801814864, all three jobs green (verify 150041713558, verify-rootless 150041712929, verify-rootless-operator 150041713449).
+- **CI on main for 77fc5c5:** workflow run 48803894301, all three jobs green (verify 150048909163, verify-rootless 150048908436, verify-rootless-operator 150048909113).
+- **make verify:** GREEN locally at 695b998 (content of the merged head): unit 118 files / 2060 tests, containers 25 files / 185 tests.
+- **Rulings:** D-462 (director ruling, recorded word for word), D-463 (one rule, `recordMode`, names a record's mode for every reader).
+- **Round 2 note, recorded (no code change):** D-462 item 3 (the estate ledger counts every admitted record) is held by the structural test (`estate.ts` keeps reading `admittedRecords()`); the acceptance test's look-alike sessions spend nothing, so it does not show a hook session's spend counted.
+- Carried from draft PR #95 (its one commit, 89f26b4), which this PR supersedes.
 
 ## Merged: D-460 (a content scan's wait is bounded, end to end), PR #91
 - **PR:** [khashayarjavi/juno#91](https://github.com/khashayarjavi/juno/pull/91), merged as `d817f390c79676f0290ddc50c16abb6884cef530`, pinned to head `1868f86bbf0f0d66c134c1eb605333cb270e4518` (2026-12-11). Supersedes #90, closed with "Superseded by #91".
