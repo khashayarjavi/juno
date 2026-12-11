@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type DataClass, type Sensitivity, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
+import { type DataClass, type Sensitivity, type SideEffect, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
 import { LockStore, type LockTable, MemoryLockTable, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { type CanonicalPaths, type EnforcementBoundary, type GovernedSession, type GrantStore, type PathResolver, REFUSED_ADMISSION_CLASS, SessionLayer, type SessionLimits, type TaskContext, type Verdict, type Workspace, stoppedCallText } from "../../enforcement/src/index.js";
 import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
@@ -127,6 +127,8 @@ export class McpGateway {
   #upstream: Upstream | null = null;
   #initialized = false;
   #session: GovernedSession | null = null;
+  /** The admitted session's own registry: the operator's tool definitions, each capability's side effect with it. */
+  #registry: CapabilityRegistry | null = null;
   #floor: Sensitivity = "public";
   readonly #layer: SessionLayer;
   readonly #locks: LockTable;
@@ -238,6 +240,7 @@ export class McpGateway {
       this.#request = request;
       this.#task = task;
       this.#tools = tools;
+      this.#registry = registry;
       this.#floor = floor;
       this.#boundary = this.#layer.boundary(registry, this.#options.grants, this.#clock);
       this.#session = resumed.session;
@@ -275,6 +278,7 @@ export class McpGateway {
     this.#request = request;
     this.#task = task;
     this.#tools = tools;
+    this.#registry = registry;
     this.#boundary = this.#layer.boundary(registry, this.#options.grants, this.#clock);
     // §2.7.1 A4, §4.3: the layer owns the session's rejection limit, its budget (every call, and wall clock from admission) and its journal.
     this.#session = this.#layer.admit(id, gatewayLimits(request, task.budget), { mode: "gateway", dataClass: { sensitivity: "internal", integrity: "operator" }, now: () => this.#clock().getTime(), actor: GATEWAY_ACTOR, payload: { mode: "gateway", admitted_at: this.#clock().toISOString(), task, request, unmetered: ["tokens", "currency"] } });
@@ -328,6 +332,14 @@ export class McpGateway {
       }
       return error(-32603, `JUNO's gateway could not complete ${message.method}: ${failure instanceof Error ? failure.message : String(failure)} (§4.3 fail-closed)`);
     }
+  }
+
+  /**
+   * D-457: the side effect of one of this session's capabilities, from its own registry (the operator's tool
+   * definitions), so the one service's queue judges a gateway park as the gateway's registry does; null for any other.
+   */
+  sideEffect(capability: string): SideEffect | null {
+    return this.#registry?.capability(capability)?.side_effect ?? null;
   }
 
   close(): void {

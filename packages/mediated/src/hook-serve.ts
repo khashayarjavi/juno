@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SideEffect } from "../../contracts/src/index.js";
 import {
   type AnchorReadRetry,
   type Anchoring,
@@ -285,11 +286,11 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   let phoneService: PhoneService | null = null;
   // D-457: the gateway's socket, 0660 with the socket folder's group, as `juno gateway serve` served it (D-173, D-188).
   const gatewayService = mcpGateway === null ? null : new GatewayService(mcpGateway, { socketMode: 0o660 });
-  // D-454: the hosted own loop, on this journal: its parks reach this one queue, its decisions this one console; a
-  // capability's side effect is the own loop's registry's when it has one, else Claude Code's.
+  // D-454: the hosted own loop, on this journal: its parks reach this one queue, its decisions this one console.
   const ownLoop = io.ownLoop?.(layer) ?? null;
-  const queue = new DecisionQueue(layer, { notifier: { send: (presentation) => phoneService?.send(presentation) }, sideEffect: (capability) => ownLoop?.sideEffect(capability) ?? sideEffects.get(capability) ?? null, ...(interruptionBudget === undefined ? {} : { budget: interruptionBudget }) });
-  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue, sideEffect: (capability) => ownLoop?.sideEffect(capability) ?? sideEffects.get(capability) ?? null, ...(ownLoop === null ? {} : { ownLoop: ownLoop.console }) });
+  const sideEffect = serviceSideEffect({ ownLoop, claudeCode: sideEffects, gateway: mcpGateway });
+  const queue = new DecisionQueue(layer, { notifier: { send: (presentation) => phoneService?.send(presentation) }, sideEffect, ...(interruptionBudget === undefined ? {} : { budget: interruptionBudget }) });
+  const consoleService = consoleSocket === undefined ? null : new ConsoleService(layer, { queue, sideEffect, ...(ownLoop === null ? {} : { ownLoop: ownLoop.console }) });
   if (phone !== null && consoleService !== null) phoneService = new PhoneService(layer, { console: consoleService, chatId: phone.chat, userId: phone.user, principal: CONSOLE_PRINCIPAL, group: phone.group, now: () => layer.now(), said: (line) => io.err(`juno hook: ${line}\n`) });
   try {
     await hook.listen(socket);
@@ -339,6 +340,15 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   }
   io.out("juno hook: stopped.\n");
   return 0;
+}
+
+/**
+ * D-457, D-413: a capability's side effect, decided once for the one service, for its queue and its console alike: the
+ * hosted own loop's registry's, else Claude Code's, else the gateway session's own registry's; null when no mode knows it
+ * (the queue then treats its park as irreversible, D-316).
+ */
+export function serviceSideEffect(modes: { readonly ownLoop: { readonly sideEffect: (capability: string) => SideEffect | null } | null; readonly claudeCode: ReadonlyMap<string, SideEffect>; readonly gateway: { readonly sideEffect: (capability: string) => SideEffect | null } | null }): (capability: string) => SideEffect | null {
+  return (capability) => modes.ownLoop?.sideEffect(capability) ?? modes.claudeCode.get(capability) ?? modes.gateway?.sideEffect(capability) ?? null;
 }
 
 /**

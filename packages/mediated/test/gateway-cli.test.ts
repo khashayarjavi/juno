@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { listRecords, readPayload, readTrajectory } from "../../journal/src/index.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
-import { MemoryAnchorSink, testAnchoring } from "../../enforcement/test/anchoring.js";
+import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
 import { ordinaryHost } from "../../enforcement/test/layer.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
 import { MCP_REVISION } from "../src/gateway.js";
@@ -27,6 +27,8 @@ import { dispatch } from "../../runner/src/entry-points.js";
 const SERVER = fileURLToPath(new URL("../../../test/mcp/test-server.mjs", import.meta.url));
 /** The in-memory anchor destination of each test (D-198). */
 let anchors = new MemoryAnchorSink();
+/** The installation's one journal key, the same at every start of a test (D-198). */
+let journalKey = testJournalKey();
 let dir: string;
 let work: string;
 let record: string;
@@ -58,7 +60,7 @@ function io(overrides: Partial<HookServeIo> & { stop?: Promise<void> } = {}): Se
     // D-228: the sealed program, run without its container here (the seal is proven by test/containers/sealed-copy.test.ts).
     sealed: unsealedLauncher,
     // §3.4.1 (D-198): every service anchors; here to an in-memory destination (the flags below are still judged).
-    anchoring: testAnchoring({ sink: anchors }),
+    anchoring: testAnchoring({ sink: anchors, journalKey }),
     stopped: () => stop ?? Promise.resolve(),
     out: (text) => said.push(text),
     err: (text) => said.push(text),
@@ -120,6 +122,7 @@ async function through(socket: string, messages: readonly unknown[]): Promise<Re
 
 beforeEach(() => {
   anchors = new MemoryAnchorSink();
+  journalKey = testJournalKey();
   dir = mkdtempSync(join(tmpdir(), "juno-gw-cli-"));
   work = join(dir, "work");
   record = join(dir, "record.jsonl");
@@ -175,6 +178,47 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     expect((lstatSync(join(dir, "locks")).mode & 0o777).toString(8)).toBe("700");
     // D-457: the gateway session is a record of the one service's journal, beside the hook's, never a journal of its own.
     expect(target.said.join("")).toContain("gateway session gateway-cli admitted");
+  }, 60_000);
+
+  // proves D-457 item 2 with D-221 unchanged: starting the gateway mode while the one service already runs on the journal
+  // never opens a second writer: it is refused, the refusal names the journal's lock, nothing of the gateway is served,
+  // and the running service journals the refused start in the journal's own record; that record still verifies at the
+  // next start
+  it("refuses a gateway-mode start beside a running service, naming the lock, and the running service journals it", async () => {
+    let stop: () => void = () => undefined;
+    const stopped = new Promise<void>((resolve) => (stop = resolve));
+    const first = io({ stop: stopped });
+    let finished = false;
+    // The service already running, in hook mode only, on the journal.
+    const plain = args().filter((_value, index, all) => !["--gateway-session", "--gateway-socket", "--gateway-grant"].includes(all[index] ?? "") && !["--gateway-session", "--gateway-socket", "--gateway-grant"].includes(all[index - 1] ?? ""));
+    const running = runHookServeCli(plain, first).finally(() => (finished = true));
+    for (let tries = 0; tries < 400 && !finished && !existsSync(join(dir, "sock", "admit.sock")); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(finished ? first.said.join("") : "serving").toBe("serving");
+    // The same command with the gateway mode added, as the operator would type it, on the same journal.
+    const second = io();
+    expect(await runHookServeCli(args(), second)).toBe(1);
+    expect(second.said.join("")).toMatch(/is in use by another process.*\(D-221, D-243\)/);
+    expect(second.said.join("")).toContain("the running service journalled this refused start (start_refused, D-457)");
+    // Nothing of the gateway is served or started, and the running service's own sockets are untouched.
+    expect(existsSync(join(dir, "sock", "gateway.sock"))).toBe(false);
+    expect(existsSync(record)).toBe(false);
+    for (const socket of ["hook.sock", "admit.sock"]) expect(existsSync(join(dir, "sock", socket))).toBe(true);
+    // Named on another control socket, nothing answers there: the start is still refused, and says it was not journalled.
+    mkdirSync(join(dir, "sock2"), { mode: 0o750 });
+    const elsewhere = io();
+    expect(await runHookServeCli(args({ "--socket": join(dir, "sock2", "hook.sock"), "--control": join(dir, "sock2", "admit.sock"), "--gateway-socket": join(dir, "sock2", "gateway.sock") }), elsewhere)).toBe(1);
+    expect(elsewhere.said.join("")).toMatch(/is in use by another process[\s\S]*the running service could not journal this refused start/);
+    for (const socket of ["hook.sock", "admit.sock", "gateway.sock"]) expect(existsSync(join(dir, "sock2", socket))).toBe(false);
+    stop();
+    expect(await running).toBe(0);
+    const notes = listRecords(join(dir, "journal")).flatMap((stored) => (stored.taskId === null ? [] : readTrajectory(join(dir, "journal"), stored.taskId))).map((entry) => {
+      const blob = readPayload(join(dir, "journal"), entry.payload_ref);
+      return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
+    }).filter((payload) => payload["type"] === "start_refused");
+    expect(notes).toEqual([{ type: "start_refused", modes: ["hook", "gateway"], why: expect.stringContaining("D-221") }]);
+    // The next start verifies the journal, the refused start's note included, and serves.
+    const next = io();
+    expect(await runHookServeCli(args(), next), next.said.join("")).toBe(0);
   }, 60_000);
 
   // proves D-191 (restated, D-457): as root, with a session file or grant file others could change, or with bad input,
