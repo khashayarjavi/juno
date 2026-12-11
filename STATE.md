@@ -17,7 +17,10 @@ Slice 2 is recorded complete only once both have merged through the gate, with C
   - The re-measurement is recorded in D-456.
   - D-458 (autopilot ruling): a closed runner writes nothing more. A run waiting on a scan when its runner closed went on writing after the lock was released.
   - Local `make verify` on 7f6d426: GREEN. Typecheck, lint, unit (115 files, 2048 tests), containers (25 files, 180 tests).
-- **Next:** the PR (supersedes #87), review rounds (up to 10, D-414), the SHA-pinned merge and main's CI. Then Increment 10.
+- **PR:** [khashayarjavi/juno#88](https://github.com/khashayarjavi/juno/pull/88) (draft; supersedes #87).
+- **Review round 1 (head f2ef539): DO NOT MERGE.** An admission whose scan answered after the runner closed was still written, because admission writes through the session layer, not the runner's write function. Fixed (D-458): one open check, asked after every scan and by every write. The estate's remaining budget is now read after admission's scans. CI on f2ef539: verify-rootless and verify-rootless-operator green; verify was still running when the fix was pushed.
+- Full unit suite after the fix: 115 files, 2051 tests, all pass.
+- **Next:** read CI on the new head, review round 2 (fresh reviewer, P2), then the SHA-pinned merge and main's CI. Then Increment 10.
 
 ## Merged: Increment 9 (Slice 2's acceptance, end to end), PR #86
 - **PR:** [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86), merged as `aebcb092090922cfc1b3120b7270a0d77fd3ab9c`, pinned to head `a4d372cf028b4070d30375bf2836009d91c8f8ab` (autonomous merge through the §7 gate, 2026-12-10). Supersedes #85, closed with "Superseded by #86".
