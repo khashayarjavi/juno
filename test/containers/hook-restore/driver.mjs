@@ -8,7 +8,6 @@
 // and the real `juno checkpoint restore` and `juno checkpoint list`, as root, as the Claude Code user and as the
 // runner; then the service started again on the same journal. Prints one JSON object. No shell anywhere.
 import { execFile } from "node:child_process";
-import { setInterval, clearInterval } from "node:timers";
 import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
 import { appendFileSync, chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";

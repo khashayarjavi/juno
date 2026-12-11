@@ -13,7 +13,6 @@ import { generateKeyPairSync } from "node:crypto";
 import { appendFileSync, chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Buffer } from "node:buffer";
 import { createInterface } from "node:readline";
-import { clearInterval, setInterval } from "node:timers";
 import { promisify } from "node:util";
 import process from "node:process";
 

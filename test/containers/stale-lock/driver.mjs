@@ -10,7 +10,7 @@
 //     stopped cleanly, then started and stopped again; and what the journal's own record holds.
 // Prints one JSON object per phase. No shell anywhere.
 import { execFile } from "node:child_process";
-import { setInterval, clearInterval } from "node:timers";
+import { setInterval } from "node:timers";
 import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
 import { appendFileSync, chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";

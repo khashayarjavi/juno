@@ -92,7 +92,10 @@ afterEach(() => {
   if (found.length > 0) throw new Error(found.join("; "));
 });
 
-/** For the structural test's self-check: what this guard has found and not yet reported. */
-export function pendingViolations(): readonly string[] {
-  return [...violations];
+/**
+ * For the structural test's self-check only: takes what this guard has found and not yet reported, so the self-check can
+ * see its own planted close mid-run caught without failing itself.
+ */
+export function takeViolations(): string[] {
+  return violations.splice(0);
 }
