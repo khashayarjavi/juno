@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProviderRequest } from "../src/provider.js";
 import type { Runner } from "../src/runner.js";
 import { RUNNER_MAX_TASKS, RUNNER_RECORD } from "../src/runner.js";
 import { type Harness, harness, request, turn } from "./helpers.js";
@@ -24,8 +25,15 @@ describe("D-305: concurrent tasks in JUNO's own loop, at most 4 at once by defau
   // next admission is refused, journalled in the runner's own record (never under its id), and admitted once one ended
   it("runs up to the limit at once, refuses the next, and admits it once one has ended", async () => {
     expect(RUNNER_MAX_TASKS).toBe(4);
+    // D-456: the tasks reach their model in whatever order their scans finish, so each held turn is kept by its task.
     const releases: ((value: unknown) => void)[] = [];
-    const held = (): Promise<unknown> => new Promise((resolve) => releases.push(resolve));
+    const byTask = new Map<string, (value: unknown) => void>();
+    const held = (asked: ProviderRequest): Promise<unknown> =>
+      new Promise((resolve) => {
+        releases.push(resolve);
+        const id = ["task-1", "task-2", "task-3", "task-4"].find((task) => JSON.stringify(asked.context).includes(`"${task}"`));
+        if (id !== undefined) byTask.set(id, resolve);
+      });
     const { runner } = h.runner([held, held, held, held, turn([])]);
     for (const id of ["task-1", "task-2", "task-3", "task-4"]) expect((await admit(runner, id)).admitted, id).toBe(true);
     const runs = ["task-1", "task-2", "task-3", "task-4"].map((id) => runner.run(id));
@@ -35,10 +43,11 @@ describe("D-305: concurrent tasks in JUNO's own loop, at most 4 at once by defau
     expect(refused).toMatchObject({ admitted: false, failures: [expect.objectContaining({ check: "concurrency" })] });
     expect(h.entries(RUNNER_RECORD).map(h.payload)).toContainEqual({ type: "admission_deferred", task: "task-5", live: 4, limit: 4 });
     expect(h.entries("task-5")).toEqual([]);
-    releases[0]?.(turn([]));
+    expect([...byTask.keys()].toSorted()).toEqual(["task-1", "task-2", "task-3", "task-4"]);
+    byTask.get("task-1")?.(turn([]));
     expect((await runs[0])?.state).toBe("complete_unverified");
     expect((await admit(runner, "task-5")).admitted).toBe(true);
-    for (const release of releases.slice(1)) release(turn([]));
+    for (const id of ["task-2", "task-3", "task-4"]) byTask.get(id)?.(turn([]));
     await Promise.all(runs);
   });
 

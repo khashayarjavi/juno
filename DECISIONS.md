@@ -6342,7 +6342,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
     - A worker that does not finish within the deadline is terminated, and the content is `secret`, with its integrity unchanged.
     - A worker that crashes, exits, cannot be posted the content, or answers anything but a class at least as sensitive with the same integrity is a failed scan, and is `secret` too.
     - A new worker's start is bounded by the same constant. A start that misses it is a failed scan.
-    - A finished worker is reused (at most 4 idle per process). One that timed out or failed is never reused.
+    - A process runs at most 4 scan workers at once. A finished worker is kept for the next scan, and one that timed out or failed is never reused. A scan that finds all 4 busy waits for one. Its own deadline starts once it is handed a worker, and every busy worker is bounded by its own deadline.
   - **Journalled (item 3):**
     - When a deadline or failure raised the class, the `classification_contradiction` names `scan: "deadline"` or `"failed"`.
     - When the declared class was already secret, a `content_scan` note records the outcome, so a failed scan is never silent.
@@ -6367,6 +6367,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
     - Its steer sent during a call is now received before the call ends: the call's stand-in program waits for a gate the steer's arrival opens. So the steer lands during the call in every run alike.
     - Its steers and second admission are awaited.
     - The same states are compared at the same points.
+  - `concurrency.test.ts`: the four tasks now reach their model in whatever order their scans finish. So each held turn is kept by the task that asked for it, and task-1's turn is released by name, where the test used to take "the first one asked". The same limits and outcomes are asserted.
 - Reason: §1.4, §16; D-291, D-365, D-413, D-451, D-453.
 
 ## D-457 — One JUNO service owns one journal and hosts every mode on it (director ruling A, option 1; D-194 amended)

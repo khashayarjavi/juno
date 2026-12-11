@@ -1,10 +1,21 @@
 # STATE
 
-## Slice 2: COMPLETE
-Increment 9, Slice 2's last increment, merged through the CLAUDE.md §7 gate as PR #86 (record below). §5's six acceptance tests, §18's five and §4.3's four pass together in one CI `make verify` run, with the scripted fake provider and the local fake Telegram server only; no paid model and no real Telegram call. **No further increment starts:** the v0.7 spec pass comes from the director next. Open for the director: D-453 (the `jwt` pattern's worst case, 199.5 s for one call; a task can pass its time limit during that scan).
+## Slice 2: NOT yet complete (director rulings D-456, D-457)
+PR #86 (Increment 9) merged, but the director ruled two more pieces of work before Slice 2 is recorded complete:
+1. **D-456 (now):** no content scan may freeze the runner. The secret classifier runs in a worker thread with a hard 5 s deadline. This closes D-453's stall: one crafted call took 199.5 s, now 12.0 s, and other tasks keep running. It is on this branch, in the PR that supersedes draft PR #87 (which held only Increment 9's merge record, kept below).
+2. **D-457, Increment 10 "one service" (next, its own PR):** one JUNO service owns one journal and hosts the own loop, Claude Code (hook) and the gateway on it. `juno gateway serve` becomes a mode of that one service.
+
+Slice 2 is recorded complete only once both have merged through the gate, with CI read on the head and on main. Then the Report for the director is posted, and the v0.7 spec pass comes from the director.
 
 ## Current increment
-None. Slice 2 is complete; waiting for the director's v0.7 spec pass.
+**D-456 (director ruling) on Increment 9's code.** Branch `claude/inc9-record-179693711719521`, from main aebcb09.
+- **Done:**
+  - The classifier is in its own module, loaded only by the worker.
+  - `ContentScanner` has a 5 s deadline and fails closed to secret.
+  - The runner, admission and steer ask the scanner, and every caller awaits.
+  - New tests: the scanner's deadline, a crash, and no hold-up; the differential over the corpus; journalled classes and a restart with no scan; the crafted 15 MiB output while another task steps.
+  - The re-measurement is recorded in D-456.
+- **Next:** the full unit suite, `make verify`, the PR (supersedes #87), review rounds (up to 10, D-414), the SHA-pinned merge and main's CI. Then Increment 10.
 
 ## Merged: Increment 9 (Slice 2's acceptance, end to end), PR #86
 - **PR:** [khashayarjavi/juno#86](https://github.com/khashayarjavi/juno/pull/86), merged as `aebcb092090922cfc1b3120b7270a0d77fd3ab9c`, pinned to head `a4d372cf028b4070d30375bf2836009d91c8f8ab` (autonomous merge through the §7 gate, 2026-12-10). Supersedes #85, closed with "Superseded by #86".

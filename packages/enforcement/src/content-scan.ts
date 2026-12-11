@@ -54,9 +54,20 @@ import(workerData.classifier).then((classifier) => {
 });
 `;
 
-/** Idle workers, shared by every scanner in this process; a worker that timed out or failed is never put back. */
+/**
+ * The workers, shared by every scanner in this process: at most `MAX_WORKERS` at once (each a thread with its own heap),
+ * idle ones kept for the next scan; a worker that timed out or failed is never put back. A scan that finds every worker
+ * busy waits for one; its deadline starts once it is given to one, and every busy worker is itself bounded by a deadline.
+ */
+const MAX_WORKERS = 4;
 const idle: Worker[] = [];
-const MAX_IDLE = 4;
+let live = 0;
+const waiting: (() => void)[] = [];
+
+/** A worker's place is free again (it went idle, or it ended): the next waiting scan goes on. */
+function freed(): void {
+  waiting.shift()?.();
+}
 
 const Answer = z.object({ answer: z.strictObject({ dataClass: DataClass, hits: z.array(z.string()), raised: z.boolean() }) });
 
@@ -101,10 +112,14 @@ export class ContentScanner {
         worker.off("message", onMessage);
         worker.off("error", onFailure);
         worker.off("exit", onFailure);
-        if (reusable && idle.length < MAX_IDLE) {
+        if (reusable) {
           worker.unref();
           idle.push(worker);
-        } else void worker.terminate();
+        } else {
+          live -= 1;
+          void worker.terminate();
+        }
+        freed();
         resolve(result);
       };
       const onMessage = (message: unknown): void => {
@@ -129,10 +144,26 @@ export class ContentScanner {
     });
   }
 
-  /** An idle worker, or a new one once it has loaded the classifier, within the same deadline. */
-  #acquire(): Promise<Worker> {
-    const ready = idle.pop();
-    if (ready !== undefined) return Promise.resolve(ready);
+  /** An idle worker, or a new one once it has loaded the classifier, within the same deadline; or the next one free. */
+  async #acquire(): Promise<Worker> {
+    for (;;) {
+      const ready = idle.pop();
+      if (ready !== undefined) return ready;
+      if (live < MAX_WORKERS) {
+        live += 1;
+        try {
+          return await this.#start();
+        } catch (error: unknown) {
+          live -= 1;
+          freed();
+          throw error;
+        }
+      }
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    }
+  }
+
+  #start(): Promise<Worker> {
     return new Promise<Worker>((resolve, reject) => {
       const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { classifier: CLASSIFIER } });
       let cancel = (): void => undefined;

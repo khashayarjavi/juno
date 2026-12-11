@@ -16,7 +16,9 @@ const MUTATION =
 
 /** The body of the class member whose declaration starts with `head`, up to its closing brace at member indentation. */
 function member(head: string): { readonly start: number; readonly end: number; readonly text: string } {
-  const start = runner.indexOf(`\n  ${head}`);
+  // D-456: a member made async keeps its head after the `async` keyword.
+  const plain = runner.indexOf(`\n  ${head}`);
+  const start = plain > -1 ? plain : runner.indexOf(`\n  async ${head}`);
   expect(start, head).toBeGreaterThan(-1);
   const end = runner.indexOf("\n  }\n", start);
   expect(end, head).toBeGreaterThan(start);
