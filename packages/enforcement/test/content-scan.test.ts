@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DataClass } from "../../contracts/src/index.js";
-import { ContentScanner, SCAN_DEADLINE_MS } from "../src/content-scan.js";
+import { ContentScanner, SCAN_DEADLINE_MS, SCAN_WORKERS } from "../src/content-scan.js";
 import { SLOW_PATTERN, SLOW_TEXT, manualTimer } from "./scan-helpers.js";
 
 /**
@@ -58,5 +58,70 @@ describe("D-456: the content scan has a hard deadline, and only ever raises a cl
     expect(Date.now() - started).toBeLessThan(3_000);
     await vi.waitFor(() => expect(clock.fireOlderThan(300)).toBeGreaterThan(0), { timeout: 4_000, interval: 50 });
     expect(await slow).toMatchObject({ scan: "deadline" });
+  });
+});
+
+describe("D-460: a content scan's wait is bounded, end to end", () => {
+  /** Waits (bounded) until `promise` settles; answers whether it did. */
+  async function settles(promise: Promise<unknown>, ms: number): Promise<boolean> {
+    let settled = false;
+    void promise.finally(() => {
+      settled = true;
+    });
+    for (const until = Date.now() + ms; !settled && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 20));
+    return settled;
+  }
+
+  // proves D-460 item 1: a scan queued behind slow scans that hold every worker has its 5 s deadline set at its request,
+  // not when a worker comes free; at that deadline it is classed secret while every worker is still busy
+  it("classes a scan queued behind slow scans secret at 5 s from its request, not later", async () => {
+    const clock = manualTimer();
+    const scanner = new ContentScanner([SLOW_PATTERN], { timer: clock.timer });
+    const slow = Array.from({ length: SCAN_WORKERS }, () => scanner.scan(DECLARED, SLOW_TEXT));
+    // Let the slow scans reach their workers: they then hold every worker for good (until their own deadlines).
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const before = clock.set();
+    const queued = scanner.scan(DECLARED, { stdout: "plain" });
+    // Its deadline is set at the request itself, for exactly SCAN_DEADLINE_MS.
+    expect(clock.set()).toBe(before + 1);
+    expect(clock.lengths().at(-1)).toBe(SCAN_DEADLINE_MS);
+    // That deadline passes (the clock fires it alone): the queued scan is secret now, every slow scan still running.
+    expect(clock.fireNewest()).toBe(true);
+    expect(await settles(queued, 2_000)).toBe(true);
+    expect(await queued).toEqual({ dataClass: { sensitivity: "secret", integrity: "untrusted" }, hits: [], raised: true, scan: "deadline" });
+    expect(clock.pending()).toBe(SCAN_WORKERS);
+    clock.fireAll();
+    for (const result of await Promise.all(slow)) expect(result).toMatchObject({ scan: "deadline" });
+  });
+
+  // proves D-460 item 2 (closes D-456 residual note D): scans take workers first-in, first-out; under a continuous flood of
+  // crafted (slow) outputs from another task, each new one asked the moment a worker comes free, an earlier scan is never
+  // overtaken: it takes the first worker freed and answers, with its own deadline never reached
+  it("never lets a flood of newer scans overtake an earlier one", async () => {
+    const floodClock = manualTimer();
+    const flood = new ContentScanner([SLOW_PATTERN], { timer: floodClock.timer });
+    const earlierClock = manualTimer();
+    const earlier = new ContentScanner([SLOW_PATTERN], { timer: earlierClock.timer });
+    const flooding: Promise<unknown>[] = Array.from({ length: SCAN_WORKERS }, () => flood.scan(DECLARED, SLOW_TEXT));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const waiting = earlier.scan(DECLARED, { stdout: "plain" });
+    let answered = false;
+    void waiting.finally(() => {
+      answered = true;
+    });
+    // The flood: again and again, one crafted scan reaches its deadline (freeing a worker) and, in the same moment, a new
+    // crafted scan is asked for. The earlier scan must still be the one given a worker.
+    for (let round = 0; round < 100 && !answered; round += 1) {
+      floodClock.fireOldest();
+      flooding.push(flood.scan(DECLARED, SLOW_TEXT));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    expect(answered).toBe(true);
+    expect(earlierClock.pending()).toBe(0);
+    expect(await waiting).toEqual({ dataClass: DECLARED, hits: [], raised: false, scan: "scanned" });
+    floodClock.fireAll();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    floodClock.fireAll();
+    for (const result of await Promise.all(flooding)) expect(result).toMatchObject({ scan: "deadline" });
   });
 });

@@ -2,11 +2,37 @@ import type { SecretPattern } from "../src/classify-content.js";
 import type { ScanTimer } from "../src/content-scan.js";
 
 /** A deadline clock the test fires by hand (D-456 item 7): it remembers when each deadline was set. */
-export function manualTimer(): { readonly timer: ScanTimer; readonly pending: () => number; readonly set: () => number; readonly fireOlderThan: (ms: number) => number; readonly oldest: () => number } {
+export function manualTimer(): {
+  readonly timer: ScanTimer;
+  readonly pending: () => number;
+  readonly set: () => number;
+  readonly fireOlderThan: (ms: number) => number;
+  readonly oldest: () => number;
+  readonly lengths: () => readonly number[];
+  readonly fireNewest: () => boolean;
+  readonly fireOldest: () => boolean;
+  readonly fireAll: () => number;
+} {
   const waiting = new Set<{ readonly fire: () => void; readonly at: number }>();
+  const lengths: number[] = [];
   let set = 0;
+  const fire = (entry: { readonly fire: () => void } | undefined): boolean => {
+    if (entry === undefined) return false;
+    waiting.delete(entry as { readonly fire: () => void; readonly at: number });
+    entry.fire();
+    return true;
+  };
   return {
-    timer: (fire) => {
+    lengths: () => [...lengths],
+    fireNewest: () => fire([...waiting].at(-1)),
+    fireOldest: () => fire([...waiting][0]),
+    fireAll: () => {
+      const due = [...waiting];
+      for (const entry of due) fire(entry);
+      return due.length;
+    },
+    timer: (fire, ms) => {
+      lengths.push(ms);
       const entry = { fire, at: Date.now() };
       set += 1;
       waiting.add(entry);

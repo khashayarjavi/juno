@@ -99,7 +99,7 @@ describe("D-458: a runner closed while a scan is pending writes and decides noth
     h.cleanup();
   });
 
-  /** Waits until `clock` has a deadline pending: the scan has been handed to a worker. */
+  /** Waits until `clock` has a deadline pending: the scan has been asked for (D-460: its deadline starts at the request). */
   async function scanning(clock: ReturnType<typeof manualTimer>): Promise<void> {
     for (let tries = 0; clock.pending() === 0; tries += 1) {
       if (tries >= 2000) throw new Error("no scan ever started");

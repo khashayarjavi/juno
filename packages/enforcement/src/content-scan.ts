@@ -55,18 +55,144 @@ import(workerData.classifier).then((classifier) => {
 `;
 
 /**
- * The workers, shared by every scanner in this process: at most `MAX_WORKERS` at once (each a thread with its own heap),
- * idle ones kept for the next scan; a worker that timed out or failed is never put back. A scan that finds every worker
- * busy waits for one; its deadline starts once it is given to one, and every busy worker is itself bounded by a deadline.
+ * The workers, shared by every scanner in this process: at most `SCAN_WORKERS` at once (each a thread with its own heap),
+ * idle ones kept for the next scan; a worker that timed out or failed is never put back.
+ *
+ * D-460 (director ruling): a scan's wait is bounded end to end. Its deadline starts when the scan is requested, so it
+ * covers the wait for a worker, a worker's start and the scan itself. Scans take workers first-in, first-out: a free
+ * worker always goes to the oldest scan still waiting, so no newer scan can take a worker ahead of an older one.
  */
-const MAX_WORKERS = 4;
-const idle: Worker[] = [];
-let live = 0;
-const waiting: (() => void)[] = [];
+export const SCAN_WORKERS = 4;
 
-/** A worker's place is free again (it went idle, or it ended): the next waiting scan goes on. */
-function freed(): void {
-  waiting.shift()?.();
+/** A scan asked for and not yet answered: waiting in `queue`, or running on a worker (`stop` then ends it). */
+type Pending = {
+  readonly declared: DataClass;
+  readonly value: unknown;
+  readonly patterns: readonly WirePattern[];
+  settled: boolean;
+  stop: ((result: ScannedClass) => void) | null;
+  readonly end: (result: ScannedClass) => void;
+};
+
+type WirePattern = { readonly id: string; readonly description: string; readonly source: string; readonly flags: string };
+
+const idle: Worker[] = [];
+/** Workers alive or starting. */
+let live = 0;
+/** Workers starting, not yet ready. */
+let starting = 0;
+/** THE order scans take workers in (D-460): first-in, first-out. */
+const queue: Pending[] = [];
+
+/** Gives each free worker to the oldest waiting scan, and starts workers for scans still waiting, up to the limit. */
+function pump(): void {
+  for (;;) {
+    while (queue[0]?.settled === true) queue.shift();
+    const oldest = queue[0];
+    if (oldest === undefined) return;
+    const worker = idle.pop();
+    if (worker === undefined) break;
+    queue.shift();
+    run(oldest, worker);
+  }
+  const waiting = queue.filter((pending) => !pending.settled).length;
+  while (live < SCAN_WORKERS && starting < waiting) {
+    live += 1;
+    starting += 1;
+    start().then(
+      (worker) => {
+        starting -= 1;
+        worker.unref();
+        idle.push(worker);
+        pump();
+      },
+      () => {
+        starting -= 1;
+        live -= 1;
+        // A worker that cannot start fails the oldest waiting scan: it is classed secret, never left without a class.
+        const oldest = queue.find((pending) => !pending.settled);
+        oldest?.end(unscanned(oldest.declared, "failed"));
+        pump();
+      },
+    );
+  }
+}
+
+/** Runs `pending` on `worker` until it answers, fails, or its deadline (`stop`) ends it. */
+function run(pending: Pending, worker: Worker): void {
+  let done = false;
+  const finish = (result: ScannedClass, reusable: boolean): void => {
+    if (done) return;
+    done = true;
+    pending.stop = null;
+    worker.off("message", onMessage);
+    worker.off("error", onFailure);
+    worker.off("exit", onFailure);
+    if (reusable) {
+      worker.unref();
+      idle.push(worker);
+    } else {
+      live -= 1;
+      void worker.terminate();
+    }
+    pending.end(result);
+    pump();
+  };
+  const onMessage = (message: unknown): void => {
+    const answer = answerOf(pending.declared, message);
+    finish(answer === null ? unscanned(pending.declared, "failed") : { ...answer, scan: "scanned" }, answer !== null);
+  };
+  const onFailure = (): void => {
+    finish(unscanned(pending.declared, "failed"), false);
+  };
+  worker.on("message", onMessage);
+  worker.on("error", onFailure);
+  worker.on("exit", onFailure);
+  worker.ref();
+  pending.stop = (result) => {
+    finish(result, false);
+  };
+  try {
+    worker.postMessage({ dataClass: pending.declared, value: pending.value, patterns: pending.patterns });
+  } catch {
+    finish(unscanned(pending.declared, "failed"), false);
+  }
+}
+
+/**
+ * A new worker, once it has loaded the classifier. Its start is bounded by `SCAN_DEADLINE_MS` on the real timer (D-460,
+ * autopilot ruling): the bound keeps a hung start from holding one of the shared places; it is not any scan's deadline,
+ * which runs on that scan's own clock from its request.
+ */
+function start(): Promise<Worker> {
+  return new Promise<Worker>((resolve, reject) => {
+    const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { classifier: CLASSIFIER } });
+    // D-456 (review round 2, note B): a worker's error while no scan listens (idle, or being stopped at its deadline)
+    // is never an uncaught exception in the service: the worker is stopped and freed; a scan in flight has its own.
+    worker.on("error", () => undefined);
+    const done = (): void => {
+      clearTimeout(bound);
+      worker.off("message", onMessage);
+      worker.off("error", onFailure);
+      worker.off("exit", onFailure);
+    };
+    const onMessage = (message: unknown): void => {
+      if (typeof message !== "object" || message === null || (message as Record<string, unknown>)["ready"] !== true) return;
+      done();
+      resolve(worker);
+    };
+    const onFailure = (error?: unknown): void => {
+      done();
+      void worker.terminate();
+      reject(error instanceof Error ? error : new Error("the content scan worker stopped before it was ready (D-456)"));
+    };
+    worker.on("message", onMessage);
+    worker.on("error", onFailure);
+    worker.on("exit", onFailure);
+    const bound = setTimeout(() => {
+      onFailure(new Error("the content scan worker did not start within the deadline (D-456)"));
+    }, SCAN_DEADLINE_MS);
+  });
 }
 
 const Answer = z.object({ answer: z.strictObject({ dataClass: DataClass, hits: z.array(z.string()), raised: z.boolean() }) });
@@ -86,7 +212,7 @@ function unscanned(declared: DataClass, scan: "deadline" | "failed"): ScannedCla
 }
 
 export class ContentScanner {
-  readonly #patterns: readonly { readonly id: string; readonly description: string; readonly source: string; readonly flags: string }[];
+  readonly #patterns: readonly WirePattern[];
   readonly #timer: ScanTimer;
 
   constructor(patterns: readonly SecretPattern[], options: { readonly timer?: ScanTimer } = {}) {
@@ -94,104 +220,33 @@ export class ContentScanner {
     this.#timer = options.timer ?? realTimer;
   }
 
-  /** THE class of `value` declared at `declared` (§1.4): the worker's answer within the deadline, else `secret`. */
-  async scan(declared: DataClass, value: unknown): Promise<ScannedClass> {
-    let worker: Worker;
-    try {
-      worker = await this.#acquire();
-    } catch {
-      return unscanned(declared, "failed");
-    }
+  /**
+   * THE class of `value` declared at `declared` (§1.4): the worker's answer within the deadline, else `secret`. The
+   * deadline starts now, at the request (D-460): expiry while waiting for a worker or while running classes it secret.
+   */
+  scan(declared: DataClass, value: unknown): Promise<ScannedClass> {
     return new Promise<ScannedClass>((resolve) => {
-      let settled = false;
       let cancel = (): void => undefined;
-      const finish = (result: ScannedClass, reusable: boolean): void => {
-        if (settled) return;
-        settled = true;
-        cancel();
-        worker.off("message", onMessage);
-        worker.off("error", onFailure);
-        worker.off("exit", onFailure);
-        if (reusable) {
-          worker.unref();
-          idle.push(worker);
-        } else {
-          live -= 1;
-          void worker.terminate();
-        }
-        freed();
-        resolve(result);
+      const pending: Pending = {
+        declared,
+        value,
+        patterns: this.#patterns,
+        settled: false,
+        stop: null,
+        end: (result) => {
+          if (pending.settled) return;
+          pending.settled = true;
+          cancel();
+          resolve(result);
+        },
       };
-      const onMessage = (message: unknown): void => {
-        const answer = answerOf(declared, message);
-        finish(answer === null ? unscanned(declared, "failed") : { ...answer, scan: "scanned" }, answer !== null);
-      };
-      const onFailure = (): void => {
-        finish(unscanned(declared, "failed"), false);
-      };
-      worker.on("message", onMessage);
-      worker.on("error", onFailure);
-      worker.on("exit", onFailure);
-      worker.ref();
       cancel = this.#timer(() => {
-        finish(unscanned(declared, "deadline"), false);
+        const result = unscanned(declared, "deadline");
+        if (pending.stop === null) pending.end(result);
+        else pending.stop(result);
       }, SCAN_DEADLINE_MS);
-      try {
-        worker.postMessage({ dataClass: declared, value, patterns: this.#patterns });
-      } catch {
-        finish(unscanned(declared, "failed"), false);
-      }
-    });
-  }
-
-  /** An idle worker, or a new one once it has loaded the classifier, within the same deadline; or the next one free. */
-  async #acquire(): Promise<Worker> {
-    for (;;) {
-      const ready = idle.pop();
-      if (ready !== undefined) return ready;
-      if (live < MAX_WORKERS) {
-        live += 1;
-        try {
-          return await this.#start();
-        } catch (error: unknown) {
-          live -= 1;
-          freed();
-          throw error;
-        }
-      }
-      await new Promise<void>((resolve) => waiting.push(resolve));
-    }
-  }
-
-  #start(): Promise<Worker> {
-    return new Promise<Worker>((resolve, reject) => {
-      const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { classifier: CLASSIFIER } });
-      // D-456 (review round 2, note B): a worker's error while no scan listens (idle, or being stopped at its deadline)
-      // is never an uncaught exception in the service: the worker is stopped and freed; a scan in flight has its own.
-      worker.on("error", () => undefined);
-      let cancel = (): void => undefined;
-      const done = (): void => {
-        cancel();
-        worker.off("message", onMessage);
-        worker.off("error", onFailure);
-        worker.off("exit", onFailure);
-      };
-      const onMessage = (message: unknown): void => {
-        if (typeof message !== "object" || message === null || (message as Record<string, unknown>)["ready"] !== true) return;
-        done();
-        resolve(worker);
-      };
-      const onFailure = (error?: unknown): void => {
-        done();
-        void worker.terminate();
-        reject(error instanceof Error ? error : new Error("the content scan worker stopped before it was ready (D-456)"));
-      };
-      worker.on("message", onMessage);
-      worker.on("error", onFailure);
-      worker.on("exit", onFailure);
-      cancel = this.#timer(() => {
-        onFailure(new Error("the content scan worker did not start within the deadline (D-456)"));
-      }, SCAN_DEADLINE_MS);
+      queue.push(pending);
+      pump();
     });
   }
 }
