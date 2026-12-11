@@ -11,7 +11,7 @@ import { ordinaryHost } from "../../enforcement/test/layer.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
 import { MCP_REVISION } from "../src/gateway.js";
 import { runGatewayCli } from "../src/gateway-cli.js";
-import { type HookServeIo, runHookServeCli } from "../src/hook-serve.js";
+import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../src/hook-serve.js";
 import { relay } from "../src/mcp-shim.js";
 import { unsealedLauncher } from "../../enforcement/test/sealed.js";
 import { dispatch } from "../../runner/src/entry-points.js";
@@ -219,6 +219,30 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     // The next start verifies the journal, the refused start's note included, and serves.
     const next = io();
     expect(await runHookServeCli(args(), next), next.said.join("")).toBe(0);
+  }, 60_000);
+
+  // proves D-413 (review round 1 F1 of PR #89): a grant file the gateway and a Claude Code session both name joins the
+  // service's one grant store by the one rule (`loadGrant`): verified first, never added twice. So the service that
+  // admitted both starts again, rebuilding the session's grants and then the gateway's, and serves
+  it("starts again when the gateway and a Claude Code session share one grant file", async () => {
+    const shared = signed({ id: "g", principal: "alireza", capability_selector: { capabilities: ["mcp.message.send", "cc.read"] }, resource_scope: [{ kind: "path", prefix: "/work/project" }], data_class_bounds: { max_sensitivity: "secret", min_integrity: "untrusted" }, issuance: "preissued", issued_by: "alireza", issued_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 86_400_000).toISOString(), max_invocations: 10, attenuation_parent: null, revoked_at: null, enumerated_targets: [{ field: "to", value: "ops@example.com" }] });
+    writeFileSync(join(dir, "grant.json"), JSON.stringify(shared), { mode: 0o644 });
+    writeFileSync(join(dir, "hook-session.json"), JSON.stringify({ session: { session_id: "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab", principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["g"], budget: { tool_calls: 20, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }], name_map: [] }, grants: [join(dir, "grant.json")] }), { mode: 0o644 });
+    let stop: () => void = () => undefined;
+    const stopped = new Promise<void>((resolve) => (stop = resolve));
+    const first = io({ stop: stopped });
+    let finished = false;
+    const running = runHookServeCli(args(), first).finally(() => (finished = true));
+    for (let tries = 0; tries < 400 && !finished && !existsSync(join(dir, "sock", "admit.sock")); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(finished ? first.said.join("") : "serving").toBe("serving");
+    const admitted: string[] = [];
+    expect(await runHookAdmitCli(["--control", join(dir, "sock", "admit.sock"), join(dir, "hook-session.json")], { out: (text) => admitted.push(text), err: (text) => admitted.push(text) }), admitted.join("")).toBe(0);
+    stop();
+    expect(await running).toBe(0);
+    // The next start rebuilds the Claude Code session (its grant file loaded again), then admits the gateway's.
+    const next = io();
+    expect(await runHookServeCli(args(), next), next.said.join("")).toBe(0);
+    expect(next.said.join("")).toContain("gateway session gateway-cli was admitted before this start");
   }, 60_000);
 
   // proves D-191 (restated, D-457): as root, with a session file or grant file others could change, or with bad input,

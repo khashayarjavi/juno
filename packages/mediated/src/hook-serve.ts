@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SideEffect } from "../../contracts/src/index.js";
+import { SIDE_EFFECTS, type SideEffect } from "../../contracts/src/index.js";
 import {
   type AnchorReadRetry,
   type Anchoring,
@@ -263,7 +263,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   let mcpGateway: McpGateway | null = null;
   let gatewayAdmitted: { readonly task_id: string; readonly resumed?: true } | null = null;
   if (gatewayMode !== null) {
-    const built = await startGatewayMode(layer, gatewayMode, { grants, workspace, view, filesystem: io.filesystem, locks });
+    const built = await startGatewayMode(layer, gatewayMode, { grants, loadGrant: (path) => sessions.loadGrant(path), workspace, view, filesystem: io.filesystem, locks });
     if ("refusals" in built) {
       layer.releaseLock();
       return refused(io, "serve", built.refusals);
@@ -343,12 +343,17 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
 }
 
 /**
- * D-457, D-413: a capability's side effect, decided once for the one service, for its queue and its console alike: the
- * hosted own loop's registry's, else Claude Code's, else the gateway session's own registry's; null when no mode knows it
- * (the queue then treats its park as irreversible, D-316).
+ * D-457, D-413: a capability's side effect, decided once for the one service, for its queue and its console alike. Every
+ * mode is asked (the hosted own loop's registry, Claude Code's, the gateway session's own registry), and the most severe
+ * answer wins (D-459, review round 1 F2): a capability id two modes both define (a gateway tool's id is the operator's
+ * free choice) is never shown or queued as less than either says. Null when no mode knows it (the queue then treats its
+ * park as irreversible, D-316).
  */
 export function serviceSideEffect(modes: { readonly ownLoop: { readonly sideEffect: (capability: string) => SideEffect | null } | null; readonly claudeCode: ReadonlyMap<string, SideEffect>; readonly gateway: { readonly sideEffect: (capability: string) => SideEffect | null } | null }): (capability: string) => SideEffect | null {
-  return (capability) => modes.ownLoop?.sideEffect(capability) ?? modes.claudeCode.get(capability) ?? modes.gateway?.sideEffect(capability) ?? null;
+  return (capability) => {
+    const answers = [modes.ownLoop?.sideEffect(capability) ?? null, modes.claudeCode.get(capability) ?? null, modes.gateway?.sideEffect(capability) ?? null].filter((answer): answer is SideEffect => answer !== null);
+    return answers.length === 0 ? null : answers.reduce((worst, answer) => (SIDE_EFFECTS.indexOf(answer) > SIDE_EFFECTS.indexOf(worst) ? answer : worst));
+  };
 }
 
 /**
@@ -360,7 +365,7 @@ export function serviceSideEffect(modes: { readonly ownLoop: { readonly sideEffe
 async function startGatewayMode(
   layer: SessionLayer,
   mode: GatewayMode,
-  shared: { readonly grants: GrantStore; readonly workspace: string; readonly view: HostReadView; readonly filesystem: FilesystemIo; readonly locks: LockStore },
+  shared: { readonly grants: GrantStore; readonly loadGrant: MediatedSessions["loadGrant"]; readonly workspace: string; readonly view: HostReadView; readonly filesystem: FilesystemIo; readonly locks: LockStore },
 ): Promise<{ readonly gateway: McpGateway; readonly admitted: { readonly task_id: string; readonly resumed?: true } } | { readonly refusals: readonly string[] }> {
   const refusals = [...layer.fileRefusals("the gateway session file", mode.session), ...mode.grants.flatMap((path) => layer.fileRefusals("the gateway grant file", path))];
   if (refusals.length > 0) return { refusals };
@@ -372,12 +377,11 @@ async function startGatewayMode(
   } catch (error: unknown) {
     return { refusals: [`the gateway session file ${mode.session} cannot be read as JSON: ${error instanceof Error ? error.message : String(error)}`] };
   }
+  // D-413 (review round 1 F1): the one way a grant file joins the service's grant store, the hook mode's own: its
+  // signature verified on a store of its own first, and a grant already held (a hook session's, say) not added twice.
   for (const path of mode.grants) {
-    try {
-      shared.grants.add(JSON.parse(layer.readFile(path)));
-    } catch (error: unknown) {
-      return { refusals: [`the gateway grant file ${path} holds no valid grant: ${error instanceof Error ? error.message : String(error)}`] };
-    }
+    const loaded = shared.loadGrant(path);
+    if (!loaded.ok) return { refusals: loaded.failures.map((failure) => `the gateway grant file: ${failure}`) };
   }
   const upstream = file.upstream;
   let gateway: McpGateway;

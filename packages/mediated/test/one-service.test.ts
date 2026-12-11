@@ -2,7 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SIDE_EFFECTS, type SideEffect } from "../../contracts/src/index.js";
 import { DecisionQueue, GrantStore, HostPathResolver, HostReadView, type Presentation, type QueueItem, type SessionLayer, Workspace, execFileScript } from "../../enforcement/src/index.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
 import { openTestLayer } from "../../enforcement/test/layer.js";
@@ -160,4 +162,23 @@ describe("D-457: one service, one journal, one queue for every mode", () => {
     for (const stop = now + 12 * 60 * MIN; now <= stop; now += 10 * MIN) second.tick(now);
     expect(sent).toHaveLength(1);
   }, 30_000);
+});
+
+describe("D-459 (review round 1 F2 of PR #89): one side effect per capability for the whole service", () => {
+  const answer = fc.constantFrom<SideEffect | null>(null, ...SIDE_EFFECTS);
+  // proves D-413, D-316: whatever each mode says of a capability id, the service's one answer is the most severe of
+  // them, and null only when no mode knows it; a gateway tool reusing another mode's id is never shown or queued as less
+  // than either says
+  it("answers the most severe side effect any mode gives, for every combination", () => {
+    fc.assert(
+      fc.property(answer, answer, answer, (own, claude, gateway) => {
+        const decide = serviceSideEffect({ ownLoop: { sideEffect: () => own }, claudeCode: new Map(claude === null ? [] : [["x.cap", claude]]), gateway: { sideEffect: () => gateway } });
+        const given = [own, claude, gateway].filter((value): value is SideEffect => value !== null);
+        const worst = given.length === 0 ? null : (SIDE_EFFECTS[Math.max(...given.map((value) => SIDE_EFFECTS.indexOf(value)))] ?? null);
+        expect(decide("x.cap")).toBe(worst);
+      }),
+    );
+    // The case the review named: a gateway tool declaring Claude Code's `cc.write` as irreversible.
+    expect(serviceSideEffect({ ownLoop: null, claudeCode: claudeCodeSideEffects(), gateway: { sideEffect: (id) => (id === "cc.write" ? "irreversible" : null) } })("cc.write")).toBe("irreversible");
+  });
 });
