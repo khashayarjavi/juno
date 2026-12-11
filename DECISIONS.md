@@ -6492,4 +6492,5 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Draft PR #92's commits (D-460's merge record and "Slice 2 complete") are carried into the same PR; #92 is closed "Superseded by" it after it merges.
 - v0.8 is the director's next pass: standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, and clean compose. None of it is built or started.
 - Corrected by the director after the adoption review's nine findings (corrections patch, SHA-256 1261d907ae6bb60e3f61b3cb68d838f88cdafbdc19b524bc17309b4c2d2da08b).
+- Corrected again after review round 2's six findings (corrections-2 patch, SHA-256 97d4865ac9508ff24c0f4e2515f8cdcae9db017a76f632ea8e627ee1209950f2).
 - Reason: rule 6 of CLAUDE.md §2 (spec/ changes only by the director's text, verbatim); D-460 items 6 and 7.
