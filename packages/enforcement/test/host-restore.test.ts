@@ -9,6 +9,7 @@ import { CheckpointStore, DIR_MODE, FILE_MODE, HostPathResolver, HostReadView, N
 import type { ManifestEntry, SealedLauncher } from "../src/index.js";
 import { unsealedLauncher } from "./sealed.js";
 import { GUIDE_SECTIONS, OPERATOR_GUIDE, guidePointer } from "../../journal/src/index.js";
+import { startRacer } from "../../../test/support/racer.js";
 
 /** The fixed command the guide's section on special bits gives (D-251), as an argument vector. */
 function guideCommand(): string[] {
@@ -381,52 +382,46 @@ describe("restoring a host-folder checkpoint (§2.2.2, D-221, D-228)", () => {
   // is listed is never read: the listing fails or holds the Claude Code user's own bytes, never the runner's
   it("never reads a file of the runner's through a name swapped for a link while it is listed", async () => {
     writeFileSync(join(dir, "outside", "journal-key"), "RUNNER-SECRET-KEY");
-    const racer = join(dir, "racer.mjs");
-    // D-465: the race runs until the test has seen it both ways (counted), never for a span of time; the racer swaps until
-    // the test writes its stop file, and writes its own exit file however it ends, so the test never waits on a racer
-    // that is gone.
-    const stop = join(dir, "racer.stop");
-    const exited = join(dir, "racer.exited");
-    writeFileSync(racer, [
-      'import { existsSync, renameSync, symlinkSync, writeFileSync } from "node:fs";',
-      "const [project, secret, stop, exited] = process.argv.slice(2);",
-      'process.on("exit", () => writeFileSync(exited, ""));',
-      "while (!existsSync(stop)) {",
-      '  symlinkSync(secret, project + "/.l"); renameSync(project + "/.l", project + "/x");',
-      '  writeFileSync(project + "/.f", "agent"); renameSync(project + "/.f", project + "/x");',
-      "}",
-    ].join("\n"));
-    const done = new Promise((resolve) => execFile(process.execPath, [racer, join(work, "project"), join(dir, "outside", "journal-key"), stop, exited], () => resolve(undefined)));
+    // D-465: the race is paced by the listings and runs until it has been seen each way a counted number of times, then
+    // as many listings again with the racer free-running (test/support/racer.ts); never for a span of time.
+    const racer = startRacer(dir, join(work, "project"), join(dir, "outside", "journal-key"));
     let leaked = 0;
     let sawFile = 0;
     let sawOther = 0;
+    let freeListings = 0;
     // Each way the race can fall, seen this many times: x listed as the Claude Code user's own file, and x a link (refused
     // or not listed as a file).
     const SEEN = 100;
-    try {
-      while ((sawFile < SEEN || sawOther < SEEN) && !existsSync(exited)) {
-        const opened = openRoot(work, "/work/project");
-        if (!opened.ok) continue;
-        const listed = listTree(opened.fd, { content: true });
-        closeSync(opened.fd);
-        if (!listed.ok) {
-          sawOther += 1;
-          continue;
-        }
-        if ([...listed.contents.values()].some((bytes) => bytes.toString() === "RUNNER-SECRET-KEY")) leaked += 1;
-        const x = listed.manifest.find((entry) => entry.path === "x");
-        if (x?.type === "file") sawFile += 1;
-        else if (x !== undefined) sawOther += 1;
+    const listOnce = (): void => {
+      const opened = openRoot(work, "/work/project");
+      if (!opened.ok) return;
+      const listed = listTree(opened.fd, { content: true });
+      closeSync(opened.fd);
+      if (!listed.ok) {
+        sawOther += 1;
+        return;
       }
+      if ([...listed.contents.values()].some((bytes) => bytes.toString() === "RUNNER-SECRET-KEY")) leaked += 1;
+      const x = listed.manifest.find((entry) => entry.path === "x");
+      if (x?.type === "file") sawFile += 1;
+      else if (x !== undefined) sawOther += 1;
+    };
+    try {
+      while ((sawFile < SEEN || sawOther < SEEN) && !racer.exited()) {
+        listOnce();
+        racer.listed();
+      }
+      racer.free();
+      for (; freeListings < 2 * SEEN && !racer.exited(); freeListings += 1) listOnce();
     } finally {
-      // The racer ends however the loop does, so nothing is left writing (D-465 item 3).
-      writeFileSync(stop, "");
-      await done;
+      // The racer ends however the loops do, so nothing is left writing (D-465 item 3).
+      await racer.stop();
     }
     expect(leaked).toBe(0);
-    // The race was exercised both ways, and the racer ran until it was told to stop.
+    // The race was exercised both ways, then free-running, and the racer ran until it was told to stop.
     expect(sawFile).toBeGreaterThanOrEqual(SEEN);
     expect(sawOther).toBeGreaterThanOrEqual(SEEN);
+    expect(freeListings).toBe(2 * SEEN);
   }, 20_000);
 });
 
