@@ -109,7 +109,7 @@ const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock>
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
 
 /** What `juno hook serve` asks the shared start-up check to judge (D-194, D-196). */
-export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly phone?: string; readonly gateway?: GatewayMode; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string }): StartupSpec {
+export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly phone?: string; readonly gateway?: GatewayMode; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string; readonly config?: string }): StartupSpec {
   return {
     service: "hook",
     journal: options.journal,
@@ -129,6 +129,9 @@ export function hookStartupSpec(options: { readonly socket: string; readonly con
             ...options.gateway.grants.map((path) => ({ what: "the gateway grant file", path, kind: "file" as const })),
             { what: "the gateway socket", path: options.gateway.socket, kind: "socket" as const },
           ]),
+      // D-484: the operator's configuration file sets operator-layer parameters, so it is judged like every file of
+      // JUNO's state: outside every workspace, changeable by no one but root and the runner.
+      ...(options.config === undefined ? [] : [{ what: "the operator's configuration file", path: options.config, kind: "file" as const }]),
       { what: "the checkpoint store", path: options.checkpoints, kind: "dir" },
       // Slice 2 Increment 6 (D-289, D-445): the lock table every mode shares, judged like the rest of JUNO's state.
       { what: "the lock folder", path: options.locks, kind: "dir" as const },
@@ -251,7 +254,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // THE shared start-up check, before anything is opened; the two checks above open nothing either (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
+    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder, ...(configFile === undefined ? {} : { config: configFile }) }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     const refusals = error instanceof StartupRefused ? error.refusals : [error instanceof Error ? error.message : String(error)];
     // D-457: a start refused because the journal is held (a service already running on it) never opens a second writer
