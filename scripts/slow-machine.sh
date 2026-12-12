@@ -18,9 +18,10 @@
 #   sudo bash scripts/slow-machine.sh --check  fail unless the limits are still in place
 set -euo pipefail
 
-# D-468, D-469: about a 7200 rpm hard disk, read and write each: 150 MB/s, 150 operations a second.
+# D-468, D-469: the operator's PC on its 7200 rpm hard disk, read and write each: 150 MB/s, 300 operations a second
+# (the operator's choice, calibrated in CI: the sealed-copy file takes about as long as on that PC).
 IO_BPS=157286400
-IO_IOPS="${JUNO_CALIBRATE_IOPS:-150}"
+IO_IOPS=300
 RUNNER_USER=juno-runner
 
 # The unit the calling step runs in: the last service or scope on its cgroup path (cgroup v2, `0::/…`).
@@ -98,7 +99,6 @@ check() {
   max="$(cat "$dir/cpu.max")"
   cpus="$(cat "$dir/cpuset.cpus")"
   echo "slow-machine: $unit cpu.max=$max cpuset.cpus=$cpus"
-  if [ -n "${JUNO_CALIBRATE_FULL_CPU:-}" ]; then io_check; return; fi
   [ "$max" = "50000 100000" ] || { echo "slow-machine: $unit is not held to half a CPU" >&2; exit 1; }
   [ "$cpus" = 0 ] || { echo "slow-machine: $unit is not pinned to CPU 0" >&2; exit 1; }
   echo "slow-machine: this shell sees $(nproc) CPU(s)"
@@ -121,7 +121,7 @@ esac
 
 [ "$(id -u)" = 0 ] || { echo "slow-machine: run as root" >&2; exit 1; }
 [ "$(cat /proc/1/comm)" = systemd ] || { echo "slow-machine: needs systemd to hold the machine" >&2; exit 1; }
-[ -n "${JUNO_CALIBRATE_FULL_CPU:-}" ] || systemctl set-property --runtime "$unit" AllowedCPUs=0 CPUQuota=50%
+systemctl set-property --runtime "$unit" AllowedCPUs=0 CPUQuota=50%
 io=()
 for majmin in $(disks); do
   device="/dev/block/$majmin"
