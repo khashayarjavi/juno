@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JUNO configuration file",
+  "description": "One layer of JUNO's configuration (operator, project, agent, session or request). JSON with comments.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The path or address of this schema, for an editor."
+    },
+    "schema": {
+      "const": 1,
+      "description": "The file format's version."
+    },
+    "profile": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "description": "A profile to apply at this file's layer, below this file's own values."
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kernel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "content_scan": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "deadline_ms": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 600000,
+                  "description": "How long one secret scan may run before its content is treated as secret. Governance: kernel. Layers: kernel. Unit: milliseconds.",
+                  "default": 5000
+                }
+              }
+            },
+            "estate": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "recovery_fraction": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1,
+                  "description": "After a budget pause, tasks resume each day only until this share of the day's estate budget is committed. Governance: kernel. Layers: kernel. Unit: share of the daily estate budget.",
+                  "default": 0.5
+                }
+              }
+            }
+          }
+        },
+        "kernel.content_scan.deadline_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "description": "How long one secret scan may run before its content is treated as secret. Governance: kernel. Layers: kernel. Unit: milliseconds.",
+          "default": 5000
+        },
+        "kernel.estate.recovery_fraction": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "After a budget pause, tasks resume each day only until this share of the day's estate budget is committed. Governance: kernel. Layers: kernel. Unit: share of the daily estate budget.",
+          "default": 0.5
+        },
+        "orchestration": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "own_loop": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_tasks": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 256,
+                  "description": "How many tasks JUNO's own loop runs at once; one more waits until one ends. Governance: operator. Layers: operator. Unit: tasks.",
+                  "default": 4
+                }
+              }
+            }
+          }
+        },
+        "orchestration.own_loop.max_tasks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "description": "How many tasks JUNO's own loop runs at once; one more waits until one ends. Governance: operator. Layers: operator. Unit: tasks.",
+          "default": 4
+        },
+        "supervision": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_batch": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "The most waiting items one digest message lists. Governance: operator. Layers: operator. Unit: items per message.",
+                  "default": 10
+                },
+                "minute_of_day": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1439,
+                  "description": "When the daily digest is sent, as minutes after local midnight (1080 is 18:00). Governance: operator. Layers: operator. Unit: minutes after local midnight.",
+                  "default": 1080
+                }
+              }
+            },
+            "escalation": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ttl_share": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1,
+                  "description": "A waiting decision is sent to the operator on its own once only this share of its task's time to live is left. Governance: operator. Layers: operator. Unit: share of the task's time to live.",
+                  "default": 0.1
+                }
+              }
+            },
+            "interruption_budget": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 99,
+              "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
+              "default": 5
+            }
+          }
+        },
+        "supervision.digest.max_batch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "The most waiting items one digest message lists. Governance: operator. Layers: operator. Unit: items per message.",
+          "default": 10
+        },
+        "supervision.digest.minute_of_day": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1439,
+          "description": "When the daily digest is sent, as minutes after local midnight (1080 is 18:00). Governance: operator. Layers: operator. Unit: minutes after local midnight.",
+          "default": 1080
+        },
+        "supervision.escalation.ttl_share": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "A waiting decision is sent to the operator on its own once only this share of its task's time to live is left. Governance: operator. Layers: operator. Unit: share of the task's time to live.",
+          "default": 0.1
+        },
+        "supervision.interruption_budget": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99,
+          "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
+          "default": 5
+        }
+      },
+      "description": "Parameter values, by their dotted ids."
+    },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "description": "Operator layer only: bounds on bounded parameters."
+    },
+    "profiles": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kernel": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "content_scan": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "deadline_ms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600000,
+                    "description": "How long one secret scan may run before its content is treated as secret. Governance: kernel. Layers: kernel. Unit: milliseconds.",
+                    "default": 5000
+                  }
+                }
+              },
+              "estate": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "recovery_fraction": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "description": "After a budget pause, tasks resume each day only until this share of the day's estate budget is committed. Governance: kernel. Layers: kernel. Unit: share of the daily estate budget.",
+                    "default": 0.5
+                  }
+                }
+              }
+            }
+          },
+          "kernel.content_scan.deadline_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600000,
+            "description": "How long one secret scan may run before its content is treated as secret. Governance: kernel. Layers: kernel. Unit: milliseconds.",
+            "default": 5000
+          },
+          "kernel.estate.recovery_fraction": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "description": "After a budget pause, tasks resume each day only until this share of the day's estate budget is committed. Governance: kernel. Layers: kernel. Unit: share of the daily estate budget.",
+            "default": 0.5
+          },
+          "orchestration": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "own_loop": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "max_tasks": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 256,
+                    "description": "How many tasks JUNO's own loop runs at once; one more waits until one ends. Governance: operator. Layers: operator. Unit: tasks.",
+                    "default": 4
+                  }
+                }
+              }
+            }
+          },
+          "orchestration.own_loop.max_tasks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256,
+            "description": "How many tasks JUNO's own loop runs at once; one more waits until one ends. Governance: operator. Layers: operator. Unit: tasks.",
+            "default": 4
+          },
+          "supervision": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "digest": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "max_batch": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "The most waiting items one digest message lists. Governance: operator. Layers: operator. Unit: items per message.",
+                    "default": 10
+                  },
+                  "minute_of_day": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1439,
+                    "description": "When the daily digest is sent, as minutes after local midnight (1080 is 18:00). Governance: operator. Layers: operator. Unit: minutes after local midnight.",
+                    "default": 1080
+                  }
+                }
+              },
+              "escalation": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ttl_share": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "description": "A waiting decision is sent to the operator on its own once only this share of its task's time to live is left. Governance: operator. Layers: operator. Unit: share of the task's time to live.",
+                    "default": 0.1
+                  }
+                }
+              },
+              "interruption_budget": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99,
+                "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
+                "default": 5
+              }
+            }
+          },
+          "supervision.digest.max_batch": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "The most waiting items one digest message lists. Governance: operator. Layers: operator. Unit: items per message.",
+            "default": 10
+          },
+          "supervision.digest.minute_of_day": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1439,
+            "description": "When the daily digest is sent, as minutes after local midnight (1080 is 18:00). Governance: operator. Layers: operator. Unit: minutes after local midnight.",
+            "default": 1080
+          },
+          "supervision.escalation.ttl_share": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "description": "A waiting decision is sent to the operator on its own once only this share of its task's time to live is left. Governance: operator. Layers: operator. Unit: share of the task's time to live.",
+            "default": 0.1
+          },
+          "supervision.interruption_budget": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99,
+            "description": "The most messages JUNO may send the operator in any rolling 24 hours; everything else waits for the daily digest. Governance: operator. Layers: operator. Unit: messages in any rolling 24 hours.",
+            "default": 5
+          }
+        }
+      },
+      "description": "Profiles: named bundles of parameter values."
+    }
+  }
+}

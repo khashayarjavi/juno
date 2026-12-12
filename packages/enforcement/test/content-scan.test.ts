@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { DataClass } from "../../contracts/src/index.js";
-import { ContentScanner, SCAN_DEADLINE_MS, SCAN_WORKERS } from "../src/content-scan.js";
+import { ContentScanner, SCAN_WORKERS } from "../src/content-scan.js";
+import { SCAN_DEADLINE, enforcementDefaults } from "../src/parameters.js";
+
+/** D-485: the scan deadline, read where the scanner reads it (5 s by default, D-456). */
+const SCAN_DEADLINE_MS = enforcementDefaults().read(SCAN_DEADLINE);
 import { SLOW_PATTERN, SLOW_TEXT, manualTimer } from "./scan-helpers.js";
 import { Happening, settlement } from "../../../test/support/events.js";
 

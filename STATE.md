@@ -1,22 +1,27 @@
 # STATE
 
 **Current phase:** Phase 0, Reset (`docs/plans/phase-0-reset.md`). Time box 1.5 weeks, started 2026-12-12. Layers L0, L2, L3.
-**Current increment:** 0.1, Adoption (layer L0, process). Branch `claude/project-thread-wydw3i`.
+**Current increment:** 0.2, Configuration and the Parameter Registry (layer L0). Branch `claude/project-thread-qno2aw`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
-## Increment 0.1: Adoption
+## Done in Phase 0
+
+- **Increment 0.1, Adoption:** merged as PR #103 (`54f2015`); its record is under "Merge records" below.
+
+## Increment 0.2: Configuration and the Parameter Registry
 
 **Done:**
-- The director's patch `JUNO-north-star-adoption.patch` (SHA-256 b260039ed07fb4bd9c83351e7a3e574992b8e25a1555073c41d7e436cc0ef2cb, checked) applied on main 08d17d0 with `git am`, unedited, as commit 7994daa: `spec/north-star.md`, `spec/architecture.md`, `spec/roadmap.md`, `docs/plans/phase-0-reset.md`, the rewritten `CLAUDE.md`, `spec/README.md`, and `spec/roadmap-after-slice-1.md` marked superseded.
-- Item 1: D-476 (North Star, NS-1 to NS-6), D-477 (architecture v1.0), D-478 (roadmap), D-479 (CLAUDE.md), each quoting its file.
-- Item 2: the pull request North Star check (`tools/check-north-star.mjs`, workflow `north-star.yml`), with an 18-case self-test in the job and in `make lint` (D-480).
-- Item 3: `BACKLOG.md`, 19 entries moved by reference from the old STATE and DECISIONS (D-482).
-- Item 4: `README.md` rewritten from North Star §1 and architecture §2, saying what works today.
-- Item 5: this file, in its new shape (D-482).
-- Item 6: the module boundary lint `juno/module-boundary` with its probe in `make lint`; its 133 findings fixed by adding entry points (`mediated/src/index.ts`, `runner/src/index.ts`, `enforcement/test/index.ts`, `runner/test/index.ts`, journal exports), no code moved (D-481).
+- 0.1's merge record carried in below; the reviewer's four notes added to `BACKLOG.md` (B-20 to B-23).
+- Item 1: the configuration format is JSON with comments (`.jsonc`), no new dependency; the published schema `packages/config/schema/juno-config.schema.json` is generated from the registry (D-483).
+- Items 2 and 3: the new package `packages/config` (L0): the Parameter Registry with every field of architecture §5.2 and the four governance classes; layered configuration (defaults, operator, project, agent, session, request, and the kernel's own source); refusal with source, field and reason; the store keeps the last valid configuration. `juno hook serve --config <operator.jsonc>` reads the operator layer; the file is judged by the start-up check like JUNO's state (D-484).
+- Item 4: seven tunables registered with their old values as defaults: the interruption budget, the digest time and batch size, the escalation share, the own loop's task limit, and (kernel) the estate recovery fraction and the scan deadline (D-485).
+- Item 5: the effective parameters are journalled (`parameters` note, the journal's own record) at the service's start and at every accepted change (D-486).
+- Item 6: the structural tests (one definition, read only through the registry, no unread parameter, a kernel parameter refused from every configuration layer), each shown failing on a planted break (D-487).
+- Item 7: profiles in configuration; the example `docs/examples/operator-config.example.jsonc` ships the profile `quiet-day` (D-488).
+- Locally: typecheck and lint green; unit suite 2,121 of 2,122 passed on the first run; the one failure (the journal report's type pins did not know the parameters' `type` words) fixed and that file re-run green.
 
-**Remaining:** `make verify` green locally and in CI (all five verify jobs and the North Star check, on this pull request itself); fresh-context review; the §7 merge gate; CI on main; record the merge here.
+**Remaining:** the container suite locally; CI on the pull request; fresh-context review; the merge gate; record the merge.
 
 **CI:** not yet run on this branch.
 
@@ -24,7 +29,7 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 | | |
 |---|---|
-| Layers moved | L0 (process: the charter binding in the repo, the North Star check, the module boundary rule) |
+| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule) |
 | Days used | 1 of 10.5 (1.5 weeks), started 2026-12-12 |
 | Operator use | Not yet: Phase 0's exit gate is the operator reading the director's one-page spike summary. |
 
@@ -32,10 +37,18 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 - Read `spec/north-star.md` first; it outranks everything. JUNO is the mothership harness; the old "governance layer" framing is void (NS-1).
 - Review policy is NS-5: only safety, regression and North Star findings block; everything else goes to `BACKLOG.md`.
-- After 0.1 merges, Increment 0.2 (configuration and the Parameter Registry) starts in a new thread; the coordinator runs one increment per thread.
+- The coordinator runs one increment per thread; 0.3 (the Engine contract) follows 0.2's merge.
 - The merge gate now reads the `north-star` workflow's job beside the five verify jobs.
 
 ## Merge records
+
+### Phase 0, Increment 0.1: Adoption, PR #103
+- **PR:** [khashayarjavi/juno#103](https://github.com/khashayarjavi/juno/pull/103), merged 2026-12-12 as `54f201515fe21d71516e046765eeba5c00673d62`, pinned to head `a9a4074070a87155993b78444ba50445654ec483`, from main 08d17d0.
+- **Reviewer:** round 1 MERGE on a9a4074 (fresh context, NS-5 policy). No blocking finding; six non-blocking notes, moved to BACKLOG.md (B-20 to B-23; two were already covered or are process notes).
+- **CI on the head a9a4074:** run 49029851699 (verify 150810983082, verify-rootless 150810983047, verify-rootless-operator 150810983020, verify-slow 150810983128, verify-slow-disk 150810982829), all green; north-star run 49029851804 green, and its re-run after the description edit, run 49032014735, green.
+- **CI on main for 54f2015:** run 49032110724, all five jobs green (verify 150818298232, verify-rootless 150818297887, verify-rootless-operator 150818298266, verify-slow 150818298185, verify-slow-disk 150818298198).
+- **make verify:** GREEN locally on a9a4074 (unit 123 files / 2,093 tests, containers 25 files / 185 tests).
+- **Rulings:** D-476 to D-482.
 
 ### Before Phase 0: PR #102 (main's verify red after PR #101, D-474, D-475)
 - **PR:** [khashayarjavi/juno#102](https://github.com/khashayarjavi/juno/pull/102), merged 2026-12-12 18:10 UTC as `08d17d0f660563deb3eb031ccc8a420e4593e5ec`, pinned to head `c91683173a26391983748aae38c26cc0815bb030`, branch `claude/main-phone-linear-179709348322969`.

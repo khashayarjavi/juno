@@ -1,0 +1,28 @@
+// JUNO's operator configuration (the operator layer): an example.
+//
+// Give it to the service with `juno hook serve ... --config <this file>`. JUNO checks it when the service starts: a
+// value it refuses stops the start and says which field and why, and nothing of the file takes effect.
+//
+// Every value here is optional: a parameter left out keeps its default. The comments say what each one does; the
+// schema named on the "$schema" line lets an editor check the file as you type.
+{
+  "$schema": "../../packages/config/schema/juno-config.schema.json",
+  "schema": 1,
+
+  // A profile is a named bundle of values. Name one here to use it; values written under "parameters" still win.
+  "profile": "quiet-day",
+
+  "parameters": {
+    // A waiting decision is sent on its own once only this share of its task's time to live is left (default 0.1).
+    "supervision.escalation.ttl_share": 0.1
+  },
+
+  "profiles": {
+    // Fewer interruptions: three messages a day at most, and the digest at 19:00 with up to 20 items.
+    "quiet-day": {
+      "supervision.interruption_budget": 3,
+      "supervision.digest.minute_of_day": 1140,
+      "supervision.digest.max_batch": 20
+    }
+  }
+}

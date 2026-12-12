@@ -15,6 +15,10 @@ import { type Anchoring, Runner, type RunnerOptions } from "../src/runner.js";
 import { MemoryAnchorSink, testAnchoring } from "./anchor-sink.js";
 import { JournalWatch } from "../../../test/support/events.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
+import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
+import type { EffectiveParameters } from "../../config/src/index.js";
+import { parametersWith } from "../../config/test/index.js";
+import { RUNNER_PARAMETERS } from "../src/parameters.js";
 
 export const SHELL_RUN_FILE = fileURLToPath(new URL("../../registry/definitions/shell.run.json", import.meta.url));
 export const CAT = "/usr/bin/cat";
@@ -246,3 +250,13 @@ export async function harness(adapter: Adapter = standInAdapter, options: { read
 /** D-456: admission's scan, for a test that calls admission directly: the worker's classifier with no patterns. */
 const NO_PATTERN_SCANNER = new ContentScanner([]);
 export const NO_PATTERNS = (declared: DataClass, value: unknown): Promise<ScannedClass> => NO_PATTERN_SCANNER.scan(declared, value);
+
+/** D-485: the runner's effective parameters with `operator` values set at the operator layer, resolved as a service does. */
+export function runnerParameters(operator: Readonly<Record<string, unknown>>, kernel?: Readonly<Record<string, unknown>>): EffectiveParameters {
+  return parametersWith([...ENFORCEMENT_PARAMETERS, ...RUNNER_PARAMETERS], { operator, ...(kernel === undefined ? {} : { kernel }) });
+}
+
+/** D-485: the runner's task limit, as the operator configures it. */
+export function withMaxTasks(limit: number): EffectiveParameters {
+  return runnerParameters({ "orchestration.own_loop.max_tasks": limit });
+}

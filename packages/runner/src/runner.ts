@@ -65,7 +65,9 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { ContentScanner, type ScanTimer, type ScannedClass, type SecretPattern, loadSecretPatterns } from "../../enforcement/src/index.js";
+import { ContentScanner, ESTATE_RECOVERY_FRACTION, type ScanTimer, type ScannedClass, type SecretPattern, loadSecretPatterns } from "../../enforcement/src/index.js";
+import type { EffectiveParameters } from "../../config/src/index.js";
+import { OWN_LOOP_MAX_TASKS, runnerDefaults } from "./parameters.js";
 import { ESTATE_AXES, type EstateAxis, type EstateConfig, type EstateSpend, automaticallyLiftable, estateExhausted, estateRemaining, estateSpent, parkFacts, queueOrder } from "../../enforcement/src/index.js";
 import { type Acquired, LockStore, type LockTable, LockStoreError, MemoryLockTable, type Resource, acquire as acquireLocks, backoffMs, release as releaseLocks, starved, withdraw } from "../../enforcement/src/index.js";
 import { layerNote, RUNNER_RECORD_ID, BUDGET_AXES, type ResumePlan, planResume, type ParkPresentation, type Surfaces, ADMISSION_OVERRIDE_REFUSED, acceptOverride, callDigest, presentPark, runnerHolder, scopeKey, unverifiedPresentation, type CheckpointStore, type ContainerRuntime, type GovernedSession, ManifestEntry, SessionLayer, type SessionLimits, type Workspace, checkpointId, runtimeRefusal } from "../../enforcement/src/index.js";
@@ -127,9 +129,6 @@ export type RunOutcome = {
   readonly reason: string | null;
 };
 
-/** D-305: at most this many tasks of JUNO's own loop at once, by default; a configured constant, never derived. */
-export const RUNNER_MAX_TASKS = 4;
-
 export type RunnerOptions = {
   /**
    * The shared session layer (D-193, D-194), opened by the shared start-up check for the runner service: it holds the
@@ -142,8 +141,11 @@ export type RunnerOptions = {
   readonly providers: readonly Provider[];
   readonly sources: readonly SourceRegistration[];
   readonly clock?: () => Date;
-  /** D-305: at most this many tasks that have not ended at once (default 4); admission refuses one beyond it, journalled. */
-  readonly maxTasks?: number;
+  /**
+   * D-485: the effective parameters this runner reads: its task limit (`orchestration.own_loop.max_tasks`, D-305), the
+   * estate's recovery fraction (§9.1) and the content scan's deadline (D-456). Their declared defaults when absent.
+   */
+  readonly parameters?: EffectiveParameters;
   /** Who verifies. Defaults to `juno.verifier`; a closure naming an executing actor is refused (§3.4.4). */
   readonly verifierIdentity?: string;
   /**
@@ -167,7 +169,7 @@ export type RunnerOptions = {
    */
   readonly secretPatterns?: readonly SecretPattern[];
   /**
-   * D-456 item 7: the clock each content scan's deadline (`SCAN_DEADLINE_MS`) runs on. The real timer when absent; a test
+   * D-456 item 7: the clock each content scan's deadline (`kernel.content_scan.deadline_ms`) runs on. The real timer when absent; a test
    * may inject its own, so a deadline is reached without a slow pattern in the shipped list.
    */
   readonly scanTimer?: ScanTimer;
@@ -509,6 +511,8 @@ export class Runner {
   /** D-305: the tasks running now (several at once, at most `#maxTasks` not ended). */
   readonly #active = new Set<string>();
   readonly #maxTasks: number;
+  /** §9.1 step 3 (D-485): recovery halts once this share of the daily budget is committed. */
+  readonly #recoveryFraction: number;
   /** §3.3 (D-442, D-444): where the tasks' locks are taken, and how a blocked task waits. */
   readonly #locks: LockTable;
   readonly #wait: (ms: number) => Promise<void>;
@@ -530,8 +534,10 @@ export class Runner {
     // D-194: only through the shared session layer, opened by the shared start-up check for the runner, or (D-454,
     // operator ruling) for the hook service, which hosts the own loop on its own journal. Never the gateway's.
     this.#layer = SessionLayer.genuine(options.layer) && options.layer.service === "hook" ? SessionLayer.require(options.layer, "hook") : SessionLayer.require(options.layer, "runner");
-    this.#maxTasks = options.maxTasks ?? RUNNER_MAX_TASKS;
-    if (!Number.isSafeInteger(this.#maxTasks) || this.#maxTasks < 1) throw new RunnerError("the runner's task limit must be a whole number of at least 1 (D-305)");
+    // D-485: each read once, through the registry; their ranges were checked when they resolved.
+    const parameters = options.parameters ?? runnerDefaults();
+    this.#maxTasks = parameters.read(OWN_LOOP_MAX_TASKS);
+    this.#recoveryFraction = parameters.read(ESTATE_RECOVERY_FRACTION);
     this.#layer.requireGrants(options.grants);
     if (typeof options.resolver.hostRoot === "string") this.#layer.requireWorkspace("the resolver's host root", options.resolver.hostRoot);
     if (options.checkpoints !== undefined) {
@@ -549,11 +555,10 @@ export class Runner {
     this.#wait = options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.#random = options.random ?? Math.random;
     this.#estate = options.estate;
-    this.#scanner = new ContentScanner(options.secretPatterns ?? loadSecretPatterns(), options.scanTimer === undefined ? {} : { timer: options.scanTimer });
+    this.#scanner = new ContentScanner(options.secretPatterns ?? loadSecretPatterns(), { parameters, ...(options.scanTimer === undefined ? {} : { timer: options.scanTimer }) });
     if (this.#estate !== undefined) {
-      const { currency, tokens, recoveryFraction } = this.#estate;
+      const { currency, tokens } = this.#estate;
       if (!(currency >= 0 && tokens >= 0 && Number.isFinite(currency) && Number.isFinite(tokens))) throw new RunnerError("the estate's daily budget must be finite and not negative (§9)");
-      if (recoveryFraction !== undefined && !(recoveryFraction > 0 && recoveryFraction <= 1)) throw new RunnerError("the estate's recovery fraction must be above 0 and at most 1 (§9.1)");
     }
     this.#verifier = options.verifierIdentity ?? VERIFIER_ACTOR;
     if (options.containerRuntime !== undefined) {
@@ -802,7 +807,7 @@ export class Runner {
    * (the queue's own comparator: irreversibility, then budget at risk, then age). Each waits until the one before it has
    * taken its first step (its first model turn is journalled, or it parked or ended; review round 1 F2), so no two
    * start together; the estate is then read again from the journal before the next. Recovery halts while the estate is
-   * exhausted, or once the share `recoveryFraction` (default 50%) of the day's budget is committed on either axis; the
+   * exhausted, or once the share `kernel.estate.recovery_fraction` (default 50%) of the day's budget is committed on either axis; the
    * rest stay parked as `estate_deferred`, journalled in the runner's own record when that set changes, shown in
    * `estateStatus`, never in the queue, sending nothing. It needs no operator action (§9.1 step 4).
    *
@@ -824,7 +829,7 @@ export class Runner {
   async #recover(): Promise<EstateRecovery> {
     const estate = this.#estate;
     if (estate === undefined) return { resumed: [], deferred: [], refused: [], runs: [] };
-    const fraction = estate.recoveryFraction ?? 0.5;
+    const fraction = this.#recoveryFraction;
     const resumed: string[] = [];
     const refused: string[] = [];
     const runs: Promise<RunOutcome>[] = [];

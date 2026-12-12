@@ -6,3 +6,4 @@ export { dispatch } from "./entry-points.js";
 export { runGrantCli } from "./grant-cli.js";
 export { runCheckpointCli } from "./restore.js";
 export { Runner } from "./runner.js";
+export { OWN_LOOP_MAX_TASKS, RUNNER_PARAMETERS, runnerDefaults } from "./parameters.js";

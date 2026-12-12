@@ -26,7 +26,7 @@ import { type ProviderRequest, ScriptedProvider, type ScriptStep } from "../../p
 import { manualTimer } from "../../packages/enforcement/test/scan-helpers.js";
 import { Happening, NEVER, heldStep, settlement, turnOfLoop } from "../support/events.js";
 import { Runner } from "../../packages/runner/src/runner.js";
-import { type Harness, PRINCIPAL, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "../../packages/runner/test/helpers.js";
+import { type Harness, PRINCIPAL, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, withMaxTasks, writeWork } from "../../packages/runner/test/helpers.js";
 
 /**
  * Slice 2 Increment 9: Slice 2's acceptance (docs/plans/slice-2-build-plan.md §5), in the same `make verify` run as
@@ -247,7 +247,7 @@ describe("§5 test 1: the interruption ceiling (§12, D9, D-280, D-295, D-298, D
       workspaces: [join(h.dir, "work")],
       // As `juno hook serve` hosts it (D-454): the runner on the service's own journal, all tasks at once allowed here.
       ownLoop: (layer, clock) => {
-        runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, steps)], sources: [PROJECT_SOURCE], clock: () => new Date(clock.now), resolver: hostResolver(join(h.dir, "work")), maxTasks: 64 });
+        runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [new ScriptedProvider(PROFILE, steps)], sources: [PROJECT_SOURCE], clock: () => new Date(clock.now), resolver: hostResolver(join(h.dir, "work")), parameters: withMaxTasks(64) });
         return hostOwnLoop(runner, h.registry, { utcOffsetMinutes: 0 });
       },
       // D-457: the gateway mode of the same service, on the same layer and grant store; its upstream is JUNO's test MCP
@@ -1112,7 +1112,7 @@ describe("D-462: JUNO's own loop counts only its own records (§5.4 check 12, D-
         // Each start has its own grant store, its use counts rebuilt from the journal (D-202), as a service's has.
         const grants = new GrantStore(TEST_ANCHOR);
         grants.add(grant({ id: "grant-week", expires_at: new Date(START + 7 * DAY).toISOString() }));
-        runner = new Runner({ layer, registry: h.registry, grants, providers: [new ScriptedProvider(ZERO_COST, steps)], sources: [PROJECT_SOURCE], clock: () => new Date(clock.now), resolver: hostResolver(join(h.dir, "work")), maxTasks: 2, estate: ESTATE });
+        runner = new Runner({ layer, registry: h.registry, grants, providers: [new ScriptedProvider(ZERO_COST, steps)], sources: [PROJECT_SOURCE], clock: () => new Date(clock.now), resolver: hostResolver(join(h.dir, "work")), parameters: withMaxTasks(2), estate: ESTATE });
         return hostOwnLoop(runner, h.registry, { utcOffsetMinutes: 0 });
       },
     });

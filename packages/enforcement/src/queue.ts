@@ -4,6 +4,8 @@ import { type FeedEntry, type FeedStats, QueueFeed, type Surfaces, SurfaceError,
 import { type ShownStatus, planReadsEntry, shownStatus } from "./plan.js";
 import { automaticallyLiftable } from "./estate.js";
 import { SessionLayer } from "./session-layer.js";
+import { DIGEST_MAX_BATCH, DIGEST_MINUTE_OF_DAY, ESCALATION_TTL_SHARE, INTERRUPTION_BUDGET, enforcementDefaults } from "./parameters.js";
+import type { EffectiveParameters } from "../../config/src/index.js";
 
 /**
  * The decision queue and the interruption budget (spec §12; Slice 2 Increment 2; D-280, D-281, D-295, D-297, D-302,
@@ -49,9 +51,6 @@ export function queueRecordId(layer: SessionLayer): string {
 const QUEUE_ACTOR = "juno.queue";
 const QUEUE_CLASS: DataClass = { sensitivity: "internal", integrity: "derived" };
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** §12 and the rulings' defaults: configurable constants, never derived. */
-export const QUEUE_DEFAULTS = Object.freeze({ budget: 5, maxBatch: 10, digestMinuteOfDay: 18 * 60, escalateShare: 0.1 });
 
 /** §8.4 (D-282): a policy review at 3 overrides of one check within 7 days; left unaddressed two windows, it is presented. */
 export const POLICY_REVIEW = Object.freeze({ threshold: 3, windowMs: 7 * 24 * 60 * 60 * 1000 });
@@ -121,17 +120,18 @@ export type DecisionQueueOptions = {
   readonly notifier: Notifier;
   /** The side effect of a capability id, from the registries the service holds; null when unknown (D-316). */
   readonly sideEffect: (capability: string) => SideEffect | null;
-  readonly budget?: number;
-  readonly maxBatch?: number;
-  /** Minutes after local midnight (default 18:00). */
-  readonly digestMinuteOfDay?: number;
+  /**
+   * The effective parameters the queue reads its budget, digest and escalation from (D-485): the interruption budget,
+   * the digest's time and batch size, and the escalation share. Their declared defaults when absent.
+   */
+  readonly parameters?: EffectiveParameters;
   /** The local time zone's offset from UTC in minutes east (default: the host's). */
   readonly utcOffsetMinutes?: number;
 };
 
 export class DecisionQueue {
   readonly #layer: SessionLayer;
-  readonly #options: Required<Omit<DecisionQueueOptions, "utcOffsetMinutes">> & { readonly utcOffsetMinutes: number | null };
+  readonly #options: { readonly notifier: Notifier; readonly sideEffect: (capability: string) => SideEffect | null; readonly budget: number; readonly maxBatch: number; readonly digestMinuteOfDay: number; readonly escalateShare: number; readonly utcOffsetMinutes: number | null };
   readonly #items = new Map<string, QueueItem>();
   /** Every park the queue has seen, enqueued or not, so none is enqueued twice. */
   readonly #seen = new Set<string>();
@@ -165,11 +165,17 @@ export class DecisionQueue {
     if (!SessionLayer.genuine(layer)) throw new QueueError("the decision queue runs only on a session layer the shared start-up check opened (D-194)");
     this.#layer = layer;
     this.#record = queueRecordId(layer);
-    const budget = options.budget ?? QUEUE_DEFAULTS.budget;
-    const maxBatch = options.maxBatch ?? QUEUE_DEFAULTS.maxBatch;
-    if (!Number.isSafeInteger(budget) || budget < 1) throw new QueueError("the interruption budget must be a whole number of at least 1 (§12)");
-    if (!Number.isSafeInteger(maxBatch) || maxBatch < 1) throw new QueueError("the maximum batch size must be a whole number of at least 1 (§12)");
-    this.#options = { notifier: options.notifier, sideEffect: options.sideEffect, budget, maxBatch, digestMinuteOfDay: options.digestMinuteOfDay ?? QUEUE_DEFAULTS.digestMinuteOfDay, utcOffsetMinutes: options.utcOffsetMinutes ?? null };
+    // D-485: each read once, through the registry, at the queue's start; their ranges were checked when they resolved.
+    const parameters = options.parameters ?? enforcementDefaults();
+    this.#options = {
+      notifier: options.notifier,
+      sideEffect: options.sideEffect,
+      budget: parameters.read(INTERRUPTION_BUDGET),
+      maxBatch: parameters.read(DIGEST_MAX_BATCH),
+      digestMinuteOfDay: parameters.read(DIGEST_MINUTE_OF_DAY),
+      escalateShare: parameters.read(ESCALATION_TTL_SHARE),
+      utcOffsetMinutes: options.utcOffsetMinutes ?? null,
+    };
     this.#feed = new QueueFeed(layer);
     this.#rebuild();
   }
@@ -506,7 +512,7 @@ export class DecisionQueue {
   #decisions(now: number, due: Presentation[]): void {
     for (const item of this.items()) {
       if (item.informational) continue;
-      const escalate = item.ttl_end !== null && item.ttl_ms !== null && now >= item.ttl_end - QUEUE_DEFAULTS.escalateShare * item.ttl_ms && !this.#escalated.has(item.id);
+      const escalate = item.ttl_end !== null && item.ttl_ms !== null && now >= item.ttl_end - this.#options.escalateShare * item.ttl_ms && !this.#escalated.has(item.id);
       const irreversibleUnseen = item.irreversible && !this.#presented.has(item.id);
       if (!escalate && !irreversibleUnseen) continue;
       // D-403: no interruption can be spent, so none is weighed: nothing is asked.

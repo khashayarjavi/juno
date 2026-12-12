@@ -292,6 +292,42 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     expect(HookSessionFile.safeParse(example).success).toBe(true);
   });
 
+  // proves Phase 0 Increment 0.2 items 2 and 5 (D-484, D-486): the service reads the operator's configuration file (judged
+  // as JUNO's state, outside every workspace) at the operator layer, and journals its effective parameters in the journal's own record at its start, each with the
+  // layer and source it came from; a file it refuses stops the start before anything is opened, naming the field and why
+  it("starts with the operator's configuration, journals its effective parameters, and refuses a file it rejects", async () => {
+    const write = (path: string, value: unknown): string => {
+      writeFileSync(path, `// The operator's configuration.\n${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+      return path;
+    };
+    const config = write(join(dir, "state", "operator.jsonc"), { schema: 1, parameters: { supervision: { interruption_budget: 3 } } });
+    let notes: Record<string, unknown>[] = [];
+    const code = await serving(async (layer) => {
+      notes = readTrajectory(layer.root, layer.journalRecord).map((entry) => {
+        const blob = readPayload(layer.root, entry.payload_ref);
+        return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
+      });
+      await Promise.resolve();
+    }, {}, ["--config", config]);
+    expect(code, said.join("")).toBe(0);
+    const start = notes.filter((note) => note["type"] === "parameters");
+    expect(start).toHaveLength(1);
+    expect(start[0]).toMatchObject({ reason: "service_start", changed: [], values: { "supervision.interruption_budget": { value: 3, layer: "operator", source: config }, "kernel.content_scan.deadline_ms": { value: 5000, layer: "defaults" } } });
+
+    said = [];
+    const kernel = write(join(dir, "state", "kernel.jsonc"), { schema: 1, parameters: { "kernel.content_scan.deadline_ms": 60_000 } });
+    expect(await runHookServeCli([...args(), "--config", kernel], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() })).toBe(1);
+    expect(said.join("")).toContain(`the configuration is refused: ${kernel} (operator layer), parameters.kernel.content_scan.deadline_ms: a kernel parameter is set only by the kernel's own configuration`);
+    said = [];
+    expect(await runHookServeCli([...args(), "--config", config, "--interruption-budget", "4"], { ...quiet, host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.reject(new Error("unused")), stopped: () => Promise.resolve() })).toBe(1);
+    expect(said.join("")).toContain("parameters.supervision.interruption_budget: it is also set at the operator layer by");
+    // A configuration file an agent could change (here, inside the workspace) is refused by the shared start-up check.
+    said = [];
+    const inside = write(join(work, "project", "operator.jsonc"), { schema: 1 });
+    expect(await serving(() => Promise.resolve(), {}, ["--config", inside])).toBe(1);
+    expect(said.join("")).toMatch(/the operator's configuration file/);
+  });
+
   // proves docs/operator-setup.md Parts C and G (D-199): the example grant the operator signs, with the example session
   // file, admits a Claude Code session that JUNO then governs: an in-grant read and a Bash `cat` proceed (with the
   // example's name map), and a write outside the grant is denied with scope_violation. Only the dates and the session's

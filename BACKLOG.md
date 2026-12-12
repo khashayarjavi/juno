@@ -38,3 +38,13 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | # | Date | Source | Layer | Finding |
 |---|---|---|---|---|
 | B-19 | 2026-12-12 | D-481 (Phase 0, Increment 0.1) | L0 | The module boundary rule judges only files under `packages/`; the repository's own tests under `test/` still import package modules directly. |
+| B-20 | 2026-12-12 | PR #103 review round 1, note 1 | L0 | The module boundary rule does not judge a template literal without placeholders in `import()` (`import(\`../../journal/src/lock.js\`)` passes), an absolute-path import, or `createRequire`. |
+| B-21 | 2026-12-12 | PR #103 review round 1, note 3 | L0 | The North Star check runs from the pull request's own code, so a pull request could edit the checker to pass itself; the token is read-only and the reviewer is the backstop. |
+| B-22 | 2026-12-12 | PR #103 review round 1, note 4 | L0 | `packages/runner/src/entry-points.ts` has twelve separate imports from `mediated/src/index.js` that could be one. |
+| B-23 | 2026-12-12 | PR #103 review round 1, note 6 | L0 | Commits 0bec413 and a5962b0 share one message; a5962b0 only adds two lines to the checker. |
+| B-24 | 2026-12-12 | D-485 (Phase 0, Increment 0.2) | L0, L1 | Constants a user might tune that no plan item names yet stay constants: the scan worker pool size (`SCAN_WORKERS`), the policy-review threshold and window (`POLICY_REVIEW`), the start's anchor-read retry (`START_ANCHOR_READ_RETRY`). |
+| B-25 | 2026-12-12 | D-484 (Phase 0, Increment 0.2) | L0 | The service reads the operator layer only; no kernel configuration file or grant sets a kernel parameter yet, and a running service's configuration cannot be changed except by a restart (the store's `apply` is ready for the Service API). |
+| B-26 | 2026-12-12 | Phase 0, Increment 0.2 | L2 | The own loop's preamble to the model (`PREAMBLE` in `packages/runner/src/runner.ts`) is a prompt in a code string (North Star §4 rule 6); it moves to data when the native engine is wrapped. |
+| B-27 | 2026-12-12 | PR #104 review round 1, notes 4 and 5 | L0 | `--interruption-budget 05` is now accepted as 5 (it was refused), and the usage text still writes "default 5" by hand rather than from the parameter's declaration. |
+| B-28 | 2026-12-12 | PR #104 review round 1, note 7 | L0 | Architecture §5.2 says every session journals its effective parameters; D-486 journals once per service start and change, which is the same set while every parameter is service-wide; the director should know of the narrowing. |
+| B-29 | 2026-12-12 | PR #104 review round 1, note 8 | L0 | Rule 2 of D-487 reads source text with regular expressions and would miss a handle reached through a namespace import (`import * as p`, then `p.LIMIT.default`). |
