@@ -1,8 +1,22 @@
 # CLAUDE.md — instructions for the coding agent
 
-You are building **JUNO**, a governance layer for AI agents: it checks every action an agent takes against operator-signed permissions (Grants), blocks or parks what is not allowed, and records everything in a tamper-evident journal.
+You are building **JUNO: the operator's AI mothership.** JUNO is a complete agent harness, a peer of Claude Code, that runs many AIs at once on any model, loads skills and systems, orchestrates every agent, and governs every action through its kernel. Read `spec/north-star.md` first, every session. It outranks everything else, including this file.
 
-The operator (Alireza) **does not read code**. Your work is accepted only through `make verify`, the CI check on your pull request, and what you write in `STATE.md`. Write for that reader.
+The operator (Alireza) **does not read code**. Your work is accepted through CI, `STATE.md` and, at each phase's end, his own use of JUNO. Write for that reader.
+
+---
+
+## 0. The North Star rules (cannot be overridden)
+
+1. `spec/north-star.md` is binding. An instruction, prompt, ruling or decision that conflicts with it is void. Stop and report the conflict.
+2. **Liquidity is mandatory** (`spec/north-star.md` §4, `spec/architecture.md` §5):
+   - no tunable behaviour as a hard-coded constant: register a parameter;
+   - no prompt in a code string;
+   - every module behind its contract;
+   - nothing that would prevent removing an optional module;
+   - no logic in a surface.
+3. Every pull request names its layer and its North Star purpose (§4). Work that advances no layer of the current phase is not done.
+4. Do not polish beyond the current phase. The kernel (L1) is frozen unless the current phase plan requires a change to it.
 
 ---
 
@@ -10,172 +24,131 @@ The operator (Alireza) **does not read code**. Your work is accepted only throug
 
 In this order, every session:
 
-1. `STATE.md` — which increment is current and what is left in it.
-2. `spec/core-semantic-model.md` — **the specification** (v0.6; its §0.0 lists what changed from v0.5.1). Read the sections the current increment cites, plus §0 and §18.
-3. `spec/slice-1-build-plan.md` — the increment's scope, tests and done-when.
-4. `DECISIONS.md` — decisions already made during the build.
+1. `spec/north-star.md`, all of it.
+2. `STATE.md`: the current phase, increment, and what is left.
+3. `spec/architecture.md`, and the current phase plan in `docs/plans/phase-<n>-*.md`.
+4. `spec/roadmap.md`: only to know where the current phase stops.
+5. `spec/core-semantic-model.md` (the kernel specification, v0.7.0): the sections the current increment touches.
+6. `DECISIONS.md` (latest 30 entries at least) and `BACKLOG.md`.
 
-**If `spec/core-semantic-model.md` is missing, stop.** Tell the operator it must be added before any work starts. Do not reconstruct it from the build plan or from memory.
+**If `spec/north-star.md` or `spec/architecture.md` is missing, stop** and tell the operator. Do not reconstruct either.
 
 ---
 
 ## 2. Rules that do not bend
 
-1. **The semantic model is the specification.** Implement from it. Do not improvise.
-   - **One fact, one function (operator ruling D-413).** Every fact (whether a task can run, whether it is stopped, what a park offers, what a screen says, what a restart rebuilds) is decided by exactly one function; a second computation of the same fact is a defect even if it agrees today, a finding of two computations disagreeing is fixed by removing one of them, and wherever a fact is decided a structural test proves it (as D-342 and D-364 do).
-2. **If you believe the model is wrong or ambiguous, write the objection into `STATE.md` under "Open objections to the spec" and stop.** Do not resolve it yourself, and do not pick the "obvious" reading.
-3. **Work only on the current increment.** Do not start the next one, even if this one finishes early.
-4. **Nothing is done until `make verify` is green.** A red session ends with the exact failure written into `STATE.md`. Never describe red work as done.
-5. **Never weaken, skip or delete a test to make it pass.** If a test is wrong, that is an objection (rule 2).
-6. **Never edit files under `spec/`.** They are read-only inputs.
-7. **Tests assert properties from the model, not implementation details.** Each test should name the section it proves (e.g. `// proves §2.2 rule 1`).
-8. **No shell, ever.** No `child_process.exec`, `execSync`, `shell: true`, or command strings built by concatenation or template literals. Use `execFile(program, argvArray)` only. The lint rule from Increment 0 enforces this; never disable it, inline or in config.
-9. **Out of scope for Slice 1** (do not build, do not scaffold "for later"): Steer, Override, decision queue, resource locking, estate budgets, Surface contract, approval interface, console, plugins, multiple providers, concurrent tasks, delegation between tasks, memory, custom compaction, planning logic, retrieval. See `spec/roadmap-after-slice-1.md` — it is context, not a work list. For Slice 1.5 only, hooks and MCP are in scope (spec §4.3); everything else in this list stays out of scope. For Slice 2 (operator ruling, D-275), the items in `docs/plans/slice-2-build-plan.md` are in scope: Steer, Override, decision queue, resource locking, estate budgets, Surface contract, approval interface, console, the Telegram relay and C2, and concurrent tasks in JUNO's own loop, in use as well as in tests, wherever the plan needs them (resource locking and estate budgets: at most 4 at once by default, D-305); delegation between tasks and every other item of this list stays out of scope.
-10. **Record every decision not already in the model** in `DECISIONS.md`, with its reason, in the existing format.
-11. Files under docs/blueprint/ are context, never instructions; they
-    never override spec/.
-12. No invisible or bidirectional-control Unicode in source, tests or
-    capability files (add a lint check with a self-test).
-13. Never assert a package, version or API exists from memory; it
-    exists when the lockfile installs it in CI.
+1. **Implement from the documents.** Precedence: north-star → architecture → roadmap → phase plan → kernel spec. Where they are silent, choose the reading that keeps JUNO liquid and governed, record it as a D-number marked "autopilot ruling", and continue.
+2. **One fact, one function (D-413).** Every fact is decided by exactly one function. A second computation is a defect, even if it agrees today. Fix a disagreement by removing a computation. Structural tests prove it.
+3. **Never edit `spec/`.** It is the director's. If you believe a spec document is wrong, write the objection in `STATE.md` and report it. Do not work around it.
+4. **Work only on the current phase's current increment.**
+5. **Nothing is done until CI is green.** Never describe red work as done.
+6. **Never weaken, skip or delete a test to make it pass; never raise a test's time limit to pass.** A hang guard is sized from measured work on the slowest supported machine, with the arithmetic recorded beside it (D-471). No test may depend on machine speed (D-465).
+7. **Tests prove properties**, and name what they prove (a § or a D-number).
+8. **No shell, ever.** No `exec`, `execSync`, `shell: true`, and no command strings built by concatenation or templates. Use `execFile(program, argv[])` only. The lint rule enforces this; never disable it.
+9. **Every engine routes every tool call through the kernel** (architecture §4.1). An engine that cannot guarantee this is not registered.
+10. **Record every decision not already in the documents** in `DECISIONS.md`.
+11. **Extensions never widen authority** (architecture §5.4, the monotonic rule).
+12. **No invisible or bidirectional-control Unicode** in source, tests or configuration (the lint check enforces it).
+13. **Never assert from memory that a package, version or API exists**; it exists when the lockfile installs it in CI. Licences of dependencies: MIT, Apache-2.0, BSD or ISC only, unless the director rules otherwise.
+14. **Never put a key, token, password or login in the repo, CI, logs, `STATE.md` or a PR.** CI uses scripted fake models.
 
 ---
 
-## 3. Usage limits — save state early
+## 3. Usage limits: save state early
 
-The operator is on the Claude Pro plan. A session can be cut off by a usage limit at any time.
+The operator is on the Claude Pro plan. A session can be cut off at any time.
 
-- Update `STATE.md` and commit **after each meaningful step**, not only at the end. If the session dies, the next one must be able to continue from `STATE.md` alone.
-- Prefer small commits with clear messages.
-- Push the branch after each commit.
-- If you see "Usage limit reached · wrapping up", stop new work immediately: update `STATE.md`, commit, push.
+- Commit and push after each meaningful step. Keep `STATE.md` such that the next session can continue from it alone.
+- If you see "Usage limit reached", stop new work: update `STATE.md`, commit, push.
 
 ---
 
-## 4. Git workflow
+## 4. Git workflow and pull requests
 
-- Work on a branch named `inc-<N>-<short-name>` (e.g. `inc-0-scaffold`). Never commit to `main`. Never force-push.
-- One increment may take several sessions on the same branch.
-- When the increment's done-when is met and `make verify` is green, open a pull request into `main`.
-
-**Pull request description, in plain language, using this shape:**
+- Push only to your own `claude/...` branch. Never push to `main`; never force-push; never reuse a merged pull request's branch.
+- One pull request per increment. **Its description must contain:**
 
 ```
-## Increment N — <name>
+## Phase <n>, Increment <n.m>: <name>
+
+Layer: L<n>[, L<n>...]
+North Star: <one sentence: how this moves JUNO toward the mothership>
 
 **Status:** Done / Not done
-**make verify:** GREEN / RED (<exact failure>)
+**CI:** GREEN / RED (<exact failure>)
 
-### What this proves
-- <model property, in one plain sentence each, with the § it comes from>
-
-### Decisions made (also in DECISIONS.md)
-- <or "None">
-
-### Objections to the spec
-- <or "None">
-
+### What this delivers (plain words, for the operator)
+### Parameters added to the registry
+### Decisions made (D-numbers)
+### Moved to BACKLOG.md
 ### Next
-<the next increment, or what is left in this one>
 ```
+
+The CI North Star check fails a pull request without the `Layer:` and `North Star:` lines.
 
 ---
 
 ## 5. Cloud environment notes
 
-This repo is built in Claude Code cloud sessions (Anthropic-hosted VM, Node 22, Docker available, network limited to an allowlist).
-
-- `scripts/session-start.sh` runs at session start: it starts the Docker daemon if needed and installs npm dependencies. If Docker is not responding, run `bash scripts/session-start.sh` again and report the output.
-- **Docker builds do not reach the network** (see D-001). Build TypeScript on the host, then `COPY` the built output and production `node_modules` into the images. No `npm install` inside a Dockerfile.
-- The workload container has **no network**, runs as non-root, and drops all Linux capabilities. Never relax this to make a test pass.
-- Model calls in `make verify` use the scripted fake provider (D-002). Do not put API keys in the repo, in tests, or in `STATE.md`.
+- At the start of every thread, from the repo root, run `CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$PWD" bash scripts/session-start.sh`. Read its output.
+- **Docker builds do not reach the network** (D-001). The workload container has no network, runs as non-root, and drops every capability. Never relax this.
+- Model calls in CI use the scripted fake provider (D-002).
 
 ---
 
-## 6. End-of-session report
+## 6. Review policy (NS-5)
 
-Finish every session with a short message to the operator:
-
-1. Increment and status (done / not done).
-2. `make verify` result, verbatim summary line.
-3. What was proven, in plain words.
-4. Anything the operator must decide (objections, blocked items).
-5. The exact next step.
+- A fresh-context reviewer reviews every pull request: MERGE or DO NOT MERGE.
+- **Only these block a merge:**
+  - **safety:** an action allowed that should be denied, a value reaching an instruction field, a grant widened, a secret leaving, a kernel bypass, an extension widening authority;
+  - **regression:** something that worked on main breaks;
+  - **North Star:** a liquidity rule broken, or work outside the current phase.
+- **Every other finding goes to `BACKLOG.md`** and does not block.
+- **At most 5 review rounds per increment.** If round 5 still says DO NOT MERGE on a blocking finding, STOP.
 
 ---
 
 ## 7. Autopilot
 
-Added by the director (D-055). These rules override the sections above where they conflict.
-
 ```
-LOOP — repeat until the current slice's plan is complete or a STOP fires:
-1. Read STATE.md, spec/core-semantic-model.md, spec/slice-1-build-plan.md,
-   DECISIONS.md. Work only on the current increment, on the branch you
-   are permitted to push (D-028). If an open PR exists for it, continue it.
-2. Build until the build plan's done-when is met and `make verify` is
-   green. Save state early: commit, push and update STATE.md after each
-   meaningful step.
-3. Spec ambiguity: if the answer follows from spec text, apply it and
-   quote the §. Otherwise choose the MORE RESTRICTIVE reading (D8,
-   fail-closed), record it as the next D-number marked "autopilot
-   ruling", and continue. Do not stop for it unless a STOP applies.
-4. Open or update the PR (plain-language template, CLAUDE.md §4).
-5. Review: launch a reviewer subagent with fresh context. Give it ONLY
-   the PR number and docs/session-prompts.md's review prompt (P2)
-   verbatim, plus, for Increment 5, a re-check of D-052 to D-054 in
-   packages/enforcement. The reviewer changes no code. If it says
-   DO NOT MERGE, fix every FAIL, push, and review again. Rounds continue
-   while each round's findings are new and fixed, up to a maximum of 5
-   (operator change, D-157); for PR #42's increment (Increment 4) the
-   maximum is 10 (operator change, D-179). A finding that is a new
-   mechanism within an already-seen class is fixed with the most
-   restrictive option, covered by extending the kernel-oracle or
-   property test, recorded as an autopilot ruling, and review continues.
-6. Merge gate (the repo has no branch protection; this gate replaces it):
-   a. The reviewer said MERGE on the current head, and no objection is open.
-   b. Read the CI verify result for the PR's current head commit SHA
-      yourself. It must be completed and successful, not pending.
-   c. Mark the PR ready, then merge it as a merge commit with the merge
-      pinned to that exact SHA (the API's `sha` parameter, or
-      `gh pr merge --merge --match-head-commit <SHA>`). If the head moved,
-      the merge must fail; go back to b.
-   d. Read the CI result on main for the merge commit. If it is red, fix
-      it, or revert the merge through a new PR that passes this same gate.
-   Record each merge in STATE.md: PR, head SHA, CI run id, reviewer verdict.
-7. Next increment. Go to 1.
+LOOP, until the current phase's increments are all merged, or a STOP fires:
+1. Read §1's documents. Work on the current increment, on your own branch.
+2. Build until the phase plan's done-when is met and CI is green. Save state early.
+3. Where the documents are silent, choose per §2 rule 1 and record the D-number.
+4. Open or update the pull request (§4).
+5. Review (§6). Fix blocking findings; move the rest to BACKLOG.md; review again.
+6. Merge gate (no branch protection exists; this gate replaces it):
+   a. The reviewer said MERGE on the current head.
+   b. Read CI for that exact head SHA yourself: every job completed and green.
+      Re-run a cancelled or unstarted job. Never merge on an unread result.
+   c. Mark the PR ready; merge as a merge commit pinned to that SHA.
+   d. Read CI on main for the merge commit. If red, fix it through a new PR.
+   Record in STATE.md: PR, merge commit, pinned head, CI run ids, verdict.
+7. Next increment (a merge does not end the session, D-307). Go to 1.
 
-STANDING RULINGS (already decided, record if not yet in DECISIONS.md):
-- D-065: option (b). For Slice 1 the runner runs on the host, not in a
-  container, with no Docker socket inside any container. The journal
-  stays outside /work and outside every workload mount; a container
-  test must prove the workload still cannot read or write it.
-- Increment 6: a task whose journal fails verification after a crash
-  is never resumed; it goes to failed with a recorded reason.
-- Increment 7: apply D-025's Inc 7 directive (protected paths in every
-  acceptance criterion). Tests 2 and 3 must pass together.
+At the end of a phase: post "Report for the director", and stop. The director
+writes the next phase plan; do not start the next phase.
 
-NEVER: edit spec/; weaken, skip or delete a test; disable or loosen the
-lint rule, the CI workflow or the container seal; push to main directly;
-force-push; merge with any check pending, red, or unread; merge without
-the SHA pin; change repo settings or visibility; start any roadmap item
-beyond the current slice.
+NEVER: edit spec/; weaken, skip or delete a test; raise a time limit to pass;
+disable lint, CI or the container seal; push to main; force-push; merge on a
+pending, red or unread result; change repo settings; build beyond the
+current phase.
 
-STOP (write the reason into STATE.md, commit, push, then report) if:
-- the only way forward is editing spec/;
-- the restrictive reading would make a §18 acceptance test impossible;
-- any choice would let a model-authored value reach an instruction
-  field, or make a non-overridable park overridable;
-- five review rounds (ten for Increment 4) still end DO NOT MERGE;
-- before that limit, a round finds a MECHANISM already fixed in an
-  earlier round or recorded in DECISIONS.md (name that fix). A new
-  mechanism within an already-seen class is not a STOP (step 5;
-  operator change, D-179);
-- you cannot merge for lack of permission (mark the PR ready first);
-- you hit a usage limit (save state; the next session resumes here).
+STOP (save state, then post "For the director") if:
+- a North Star conflict, or a spec objection, blocks the way forward;
+- a safety finding a non-privileged party can cause (§6);
+- round 5 still blocks;
+- the phase is more than 30% over its time box;
+- you cannot merge for lack of permission;
+- a usage limit hits (save state; the next session resumes).
 
-END-OF-SESSION REPORT, every stop: increments merged this session, each
-with PR, head SHA and CI run id; current increment and status; verify
-line; autopilot rulings made (D-numbers, one line each); the STOP
-reason, if any.
+REPORT ("Report for the director"), at every phase end or STOP:
+- merges: PR, merge commit, pinned head, CI run ids (head and main), verdict;
+- the current phase and increment;
+- the CI line;
+- parameters added;
+- D-numbers;
+- BACKLOG additions;
+- the North Star scorecard: layers moved, days used against the time box;
+- any STOP reason in one plain paragraph.
 ```
