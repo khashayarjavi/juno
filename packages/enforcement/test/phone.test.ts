@@ -1,9 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { TrajectoryEntry } from "../../contracts/src/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { entriesFile } from "../../journal/src/layout.js";
 import { PHONE_TOKEN_LIFE_MS, PhoneDesk, type PhoneMessage, type Presentation, type SessionLayer, type SessionLimits, Surfaces, planOfRecord, shownStatus } from "../src/index.js";
 import { openTestLayer } from "./layer.js";
 
@@ -272,17 +274,30 @@ describe("Invariant 4, D-277, D-287: every update from Telegram is untrusted inp
       fc.string({ maxLength: 200 }).map((data) => ({ update: query({ data }), why: (sent: string) => (/^[A-Za-z0-9_-]{32}$/.test(sent) ? "unknown_token" : "not_a_token") })),
       forged.filter((data) => data !== live).map((data) => ({ update: query({ data }), why: "unknown_token" })),
     );
-    // What the desk's record gained since the last case, read entry by entry (the whole record is not re-read per case,
-    // so the property's cost stays linear in its runs; what it asserts is unchanged).
-    let seen = readTrajectory(layer.root, desk.record).length;
+    // What the desk's record gained since the last case: only the bytes appended to its entries file since then, so each
+    // case reads what it added and the property's cost stays linear in its runs (D-474; re-reading and re-verifying the
+    // whole record per case made it quadratic). The whole chain is verified once after the property, and every entry
+    // read here must be the verified chain's own (below), so what each case asserts is unchanged.
+    const file = entriesFile(layer.root, desk.record);
+    const start = readTrajectory(layer.root, desk.record).length;
+    let offset = statSync(file).size;
+    const read: TrajectoryEntry[] = [];
     const fresh = (): Record<string, unknown>[] => {
-      const entries = readTrajectory(layer.root, desk.record);
-      const added = entries.slice(seen).map((entry) => {
+      const size = statSync(file).size;
+      const bytes = Buffer.alloc(size - offset);
+      const fd = openSync(file, "r");
+      try {
+        readSync(fd, bytes, 0, bytes.length, offset);
+      } finally {
+        closeSync(fd);
+      }
+      offset = size;
+      const entries = bytes.toString("utf8").split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as TrajectoryEntry);
+      read.push(...entries);
+      return entries.map((entry) => {
         const blob = readPayload(layer.root, entry.payload_ref);
         return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
       });
-      seen = entries.length;
-      return added;
     };
     fc.assert(
       fc.property(labelled, ({ update, why }) => {
@@ -301,6 +316,8 @@ describe("Invariant 4, D-277, D-287: every update from Telegram is untrusted inp
       }),
       { numRuns: 300 },
     );
+    // Every entry the cases read is the verified chain's own, in order, and the chain holds nothing else since (D-474).
+    expect(read).toEqual(readTrajectory(layer.root, desk.record).slice(start));
     // An update with no readable id is refused and journalled too, with no id.
     expect(desk.answer({ callback_query: { id: "q", from: { id: USER }, message: { chat: { id: CHAT } }, data: live } }, now).outcome).toBe("refused:unreadable");
     expect(payloads(desk.record).filter((payload) => payload["type"] === "phone_refused").at(-1)).toEqual({ type: "phone_refused", why: "unreadable" });
