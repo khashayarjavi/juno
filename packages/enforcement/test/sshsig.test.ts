@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
 import { GRANT_NAMESPACE, SshAgentRefusal, grantSignatureValid, grantSigningBytes, publicKeyFromOpenSsh, sshAgentHolds, sshAgentSign, sshKeygenSign, sshPublicKeyBlob, sshsigSign, sshsigVerify, trustAnchorFromPem } from "../src/index.js";
 import { runGrantCli } from "../../runner/src/grant-cli.js";
-import { untilFile } from "../../../test/support/events.js";
 
 /**
  * §3.2 (v0.6 C1), D-093, D-124: grant signatures in OpenSSH's SSHSIG format, so the operator signs with `ssh-keygen
@@ -81,8 +80,8 @@ describe("SSHSIG grant signatures (§3.2 C1, D-124)", () => {
     const agent: ChildProcess = execFile("ssh-agent", ["-D", "-a", socket], () => undefined);
     const previous = process.env["SSH_AUTH_SOCK"];
     try {
-      // D-465: the agent's socket appearing (told by the kernel) is the event, never a span of time.
-      await untilFile(socket);
+      // D-465: the agent saying it listens is the event, never a span of time nor its socket's file appearing.
+      await agentAnswering(agent);
       process.env["SSH_AUTH_SOCK"] = socket;
       const agentKey = join(dir, "agent_key");
       expect((await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", agentKey])).code).toBe(0);
@@ -101,14 +100,31 @@ describe("SSHSIG grant signatures (§3.2 C1, D-124)", () => {
   });
 });
 
+/**
+ * The agent is answering: ssh-agent prints its `SSH_AUTH_SOCK=` line only once its socket is listening (it binds and
+ * listens, then prints and flushes). D-465: that line is the event. The socket's file appearing is not: it exists from
+ * the bind, a moment before the listen, and a slow machine connects in that moment and is refused (main 8e53cce's
+ * verify-slow, job 150420201088). An agent that ends first is reported here, not waited on.
+ */
+function agentAnswering(agent: ChildProcess): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let out = "";
+    agent.stdout?.on("data", (chunk: Buffer | string) => {
+      out += String(chunk);
+      if (out.includes("SSH_AUTH_SOCK=")) resolve();
+    });
+    agent.on("exit", (code) => reject(new Error(`ssh-agent ended before it answered (exit ${String(code)}): ${out}`)));
+  });
+}
+
 /** A real ssh-agent on its own socket for `body`, with SSH_AUTH_SOCK pointing at it; `socket` overrides where it points. */
 async function withAgent(body: (socket: string) => Promise<void>, point?: string): Promise<void> {
   const socket = join(dir, `agent-${String(Math.random()).slice(2)}.sock`);
   const agent: ChildProcess = execFile("ssh-agent", ["-D", "-a", socket], () => undefined);
   const previous = process.env["SSH_AUTH_SOCK"];
   try {
-    // D-465: the agent's socket appearing (told by the kernel) is the event, never a span of time.
-    await untilFile(socket);
+    // D-465: the agent saying it listens is the event, never a span of time nor its socket's file appearing.
+    await agentAnswering(agent);
     process.env["SSH_AUTH_SOCK"] = point ?? socket;
     await body(socket);
   } finally {
