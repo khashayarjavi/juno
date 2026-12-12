@@ -13,28 +13,34 @@ import ts from "typescript";
 export const ROOT = new URL("../../", import.meta.url).pathname;
 
 let tree: Map<string, string> | undefined;
+let repository: Map<string, string> | undefined;
 
-/** Every test source (everything under `test/` and every package's `test/` folder), path to text, read once. */
-export function testSources(): ReadonlyMap<string, string> {
-  if (tree !== undefined) return tree;
+/**
+ * Every source file under `packages/` and `test/` (`.ts`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`; never `node_modules`),
+ * repository-relative path to text, in the order a depth-first `readdirSync` walk finds them. Read once for the run by
+ * `test/support/structural-setup.ts`; a structural test reads it through `test/support/shared-sources.ts`.
+ */
+export function repositorySources(): ReadonlyMap<string, string> {
+  if (repository !== undefined) return repository;
   const out = new Map<string, string>();
   const walk = (folder: string): void => {
-    let entries;
-    try {
-      entries = readdirSync(join(ROOT, folder), { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
+    for (const entry of readdirSync(join(ROOT, folder), { withFileTypes: true })) {
       const path = `${folder}/${entry.name}`;
-      if (entry.isDirectory()) walk(path);
-      else if (/\.(ts|mts|cts|js|mjs|cjs)$/.test(entry.name)) out.set(path, readFileSync(join(ROOT, path), "utf8"));
+      if (entry.isDirectory()) {
+        if (entry.name !== "node_modules") walk(path);
+      } else if (/\.(ts|mts|cts|js|mjs|cjs)$/.test(entry.name)) out.set(path, readFileSync(join(ROOT, path), "utf8"));
     }
   };
+  walk("packages");
   walk("test");
-  for (const pkg of readdirSync(join(ROOT, "packages"), { withFileTypes: true }).filter((entry) => entry.isDirectory())) walk(`packages/${pkg.name}/test`);
-  tree = out;
+  repository = out;
   return out;
+}
+
+/** Every test source (everything under `test/` and every package's `test/` folder), path to text, from the one read. */
+export function testSources(): ReadonlyMap<string, string> {
+  tree ??= new Map([...repositorySources()].filter(([path]) => path.startsWith("test/") || /^packages\/[^/]+\/test\//.test(path)));
+  return tree;
 }
 
 const texts = new Map<string, string>();

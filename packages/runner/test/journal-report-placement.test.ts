@@ -1,7 +1,5 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { packageSources } from "../../../test/support/shared-sources.js";
 import { ENTRY_KINDS, type TrajectoryEntry } from "../../contracts/src/index.js";
 import { ENTRY_PLACEMENT, replaySession } from "../../enforcement/src/index.js";
 
@@ -10,8 +8,6 @@ import { ENTRY_PLACEMENT, replaySession } from "../../enforcement/src/index.js";
 // list (`ENTRY_PLACEMENT`). The note types are read from JUNO's own source, so a type added later fails this test until
 // it is placed; and each place is checked against what the replay does with such an entry, so "counted" and "not
 // counted" are true of the code, not only of the table.
-
-const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 /**
  * `type: "<x>"` literals in JUNO's source that are not journal payload types, each pinned to the files it appears in:
@@ -36,31 +32,15 @@ const NOT_JOURNAL: Readonly<Record<string, { readonly files: readonly string[]; 
   recovery_pending: { files: ["packages/journal/src/repair.ts"], why: "the unfinished-repair file beside the journal, not a journal entry (D-213)" },
 };
 
-function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return sources(path);
-    return name.endsWith(".ts") ? [path] : [];
-  });
-}
-
-/** Every `type: "<x>"` literal in every package's source, with the files it appears in. */
+/** Every `type: "<x>"` literal in every package's source, with the files it appears in (the run's one read, D-468 item 5). */
 function typeLiterals(): Map<string, Set<string>> {
   const found = new Map<string, Set<string>>();
-  for (const pkg of readdirSync(join(ROOT, "packages"))) {
-    let files: string[];
-    try {
-      files = sources(join(ROOT, "packages", pkg, "src"));
-    } catch {
-      continue;
-    }
-    for (const file of files) {
-      for (const match of readFileSync(file, "utf8").matchAll(/\btype: "([A-Za-z0-9_]+)"/g)) {
-        const name = match[1] ?? "";
-        const set = found.get(name) ?? new Set<string>();
-        set.add(relative(ROOT, file));
-        found.set(name, set);
-      }
+  for (const [file, text] of packageSources()) {
+    for (const match of text.matchAll(/\btype: "([A-Za-z0-9_]+)"/g)) {
+      const name = match[1] ?? "";
+      const set = found.get(name) ?? new Set<string>();
+      set.add(file);
+      found.set(name, set);
     }
   }
   return found;

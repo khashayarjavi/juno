@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import { type DataClass, INTEGRITY_LEVELS, SENSITIVITY_LEVELS, compareSensitivit
 import { classifyContent, detectSecrets } from "../src/classify-content.js";
 import { ContentScanner, SCAN_WORKERS } from "../src/content-scan.js";
 import { manualTimer } from "./scan-helpers.js";
+import { packageSources } from "../../../test/support/shared-sources.js";
 import { SECRET_PATTERNS_FILE, SecretPatternError, loadSecretPatterns } from "../src/secrets.js";
 
 /**
@@ -183,17 +184,8 @@ describe("D-413 (review round 2): one function decides the class of content afte
   // imported for a value), and no main-thread module calls classifyContent, not even as a fast path: every caller asks
   // the worker through ContentScanner.scan
   it("leaves classifyContent the only place a hit becomes a class, run only in the scanner's worker", () => {
-    const packages = new URL("../../", import.meta.url);
-    const sources = readdirSync(packages, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .flatMap((pkg) => {
-        const src = new URL(`${pkg.name}/src/`, packages);
-        try {
-          return readdirSync(src, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts")).map((name) => ({ file: `${pkg.name}/src/${name}`, text: readFileSync(new URL(name, src), "utf8") }));
-        } catch {
-          return [];
-        }
-      });
+    // D-468 item 5: the run's one read of the source tree.
+    const sources = packageSources().map(([path, text]) => ({ file: path.slice("packages/".length), text }));
     const CLASSIFIER = "enforcement/src/classify-content.ts";
     const SCANNER = "enforcement/src/content-scan.ts";
     expect(sources.some((source) => source.file === CLASSIFIER)).toBe(true);

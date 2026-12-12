@@ -1,11 +1,13 @@
 import type { TestProject } from "vitest/node";
 import { type Finding, findClockWaits } from "./clock-waits.js";
-import { testSources } from "./source-tree.js";
+import { repositorySources, testSources } from "./source-tree.js";
 
 declare module "vitest" {
   export interface ProvidedContext {
     /** D-465's clock-wait findings over every test source, from the run's one parse of the tree (D-468 item 5). */
     clockWaits: Finding[];
+    /** Every source under `packages/` and `test/`, read once for the run (D-468 item 5): `[path, text]`. */
+    sources: [string, string][];
   }
 }
 
@@ -19,5 +21,7 @@ export default function setup(project: TestProject): void {
   const sources = testSources();
   const clockWaits = [...sources].flatMap(([file, text]) => findClockWaits(file, text));
   project.provide("clockWaits", clockWaits);
-  console.log(`structural-setup: ${String(sources.size)} test sources read and parsed once in ${(performance.now() - started).toFixed(0)} ms (D-468 item 5)`);
+  const repository = repositorySources();
+  project.provide("sources", [...repository]);
+  console.log(`structural-setup: ${String(repository.size)} source files read once, ${String(sources.size)} test sources parsed once, in ${(performance.now() - started).toFixed(0)} ms (D-468 item 5)`);
 }

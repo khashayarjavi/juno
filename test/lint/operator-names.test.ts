@@ -1,7 +1,5 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { inFolder, sharedSources, sourcesWhere } from "../support/shared-sources.js";
 
 // Operator ruling D-247 item 1: every refusal or remedy that names a file, folder or command builds that name through
 // one shared helper (packages/journal/src/operator-names.ts), never from a literal or a descriptor path. This test reads
@@ -10,7 +8,6 @@ import { describe, expect, it } from "vitest";
 // key's public file, a descriptor path, or a `juno <command> <subcommand> --…` command line. The few places that hold
 // such a literal for another reason are listed below, each with that reason; every other one fails this test.
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const HELPER = "packages/journal/src/operator-names.ts";
 
 const FORBIDDEN: readonly { readonly what: string; readonly pattern: RegExp }[] = [
@@ -43,12 +40,12 @@ const ALLOWED: readonly { readonly file: string; readonly holds: string; readonl
   { file: "packages/enforcement/src/workspace-copy.mjs", holds: "const self = (fd) => `/proc/self/fd/${String(fd)}`;", why: "the sealed program reads a held folder (D-228); never a message" },
 ];
 
-function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === "node_modules" || name === "test" ? [] : sources(path);
-    return /\.(?:ts|mjs|js)$/.test(name) && path.includes(`${"/"}src${"/"}`) ? [path] : [];
-  });
+/** Every package source file (`.ts`, `.mjs`, `.js` under a `src` folder; never `node_modules` or `test`), repository-relative
+ * path to text, from the run's one read (D-468 item 5). */
+function sources(): [string, string][] {
+  return sourcesWhere(
+    (path) => path.startsWith("packages/") && /\.(?:ts|mjs|js)$/.test(path) && path.includes("/src/") && !inFolder(path, ["node_modules", "test"]),
+  );
 }
 
 /** Each line of `text` with its comments blanked: a `//` comment, and every line inside a block comment. */
@@ -77,10 +74,9 @@ describe("every name a message gives is built by the one shared helper (D-247)",
   it("finds no such literal outside the helper", () => {
     const found: string[] = [];
     const used = new Set<number>();
-    for (const path of sources(join(ROOT, "packages"))) {
-      const file = relative(ROOT, path);
+    for (const [file, text] of sources()) {
       if (file === HELPER) continue;
-      code(readFileSync(path, "utf8")).forEach((line, index) => {
+      code(text).forEach((line, index) => {
         for (const { what, pattern } of FORBIDDEN) {
           if (!pattern.test(line)) continue;
           const allowed = ALLOWED.findIndex((entry) => entry.file === file && line.includes(entry.holds));
@@ -154,10 +150,9 @@ describe("no command a message gives holds a value from a workspace (operator ru
   it("finds every command built for the operator at a listed place", () => {
     const found: string[] = [];
     const used = new Set<number>();
-    for (const path of sources(join(ROOT, "packages"))) {
-      const file = relative(ROOT, path);
+    for (const [file, text] of sources()) {
       if (file === HELPER) continue;
-      code(readFileSync(path, "utf8")).forEach((line, index) => {
+      code(text).forEach((line, index) => {
         if (!BUILDS_A_COMMAND.test(line) && !WRITES_A_COMMAND.test(line)) return;
         let rest = line;
         for (const [at, site] of COMMAND_SITES.entries()) {
@@ -175,7 +170,8 @@ describe("no command a message gives holds a value from a workspace (operator ru
 
   // proves D-251's structure: the helper exports no builder that turns a path or an owner into a command run as that owner
   it("keeps no builder of a command from a workspace entry in the helper", () => {
-    const helper = readFileSync(join(ROOT, HELPER), "utf8");
+    const helper = sharedSources().get(HELPER);
+    if (helper === undefined) throw new Error(`${HELPER} is not among the run's sources`);
     for (const gone of ["asUserCommand", "removeBitsCommand", "knownUserName", '"-u"']) expect(helper, gone).not.toContain(gone);
   });
 

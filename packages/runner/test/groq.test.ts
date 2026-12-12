@@ -22,6 +22,7 @@ import {
 import { GROQ_PROFILE_FILE, type ProviderProfile, loadProviderProfile } from "../src/profile.js";
 import { type ProviderRequest, ProviderResponse } from "../src/provider.js";
 import { type Harness, OPERATOR_CRITERION, harness, request } from "./helpers.js";
+import { packageSources, sharedSources } from "../../../test/support/shared-sources.js";
 
 // Slice 1.1 Part 3: the Groq adapter (DECISIONS.md D-072, D-073). Every test
 // uses a fake `fetch`; nothing here reaches the network, and no real key is
@@ -114,18 +115,14 @@ describe("the one host (D-072, D-073)", () => {
   it("leaves the Groq adapter as the only network code in the packages", () => {
     const network = /\bfetch\(|node:https?\b|node:net\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket/;
     const offenders: string[] = [];
-    for (const pkg of readdirSync(join(repoRoot, "packages"))) {
-      const src = join(repoRoot, "packages", pkg, "src");
-      for (const file of readdirSync(src, { recursive: true }).map(String)) {
-        if (!file.endsWith(".ts")) continue;
-        const source = readFileSync(join(src, file), "utf8");
-        const name = `${pkg}/${file}`;
-        // D-144: the mode-C hook's two files use node:net for a Unix-domain socket only (local IPC, build plan Slice 1.5
-        // Increment 4); they are held to that below. Anything else that matches is network code and fails.
-        const unixSocketOnly = UNIX_SOCKET_FILES.has(name) && !/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket/.test(source);
-        // Slice 2 Increment 5 (plan §2, D-286): the guard gains exactly one more network file, the Telegram relay's.
-        if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly) offenders.push(name);
-      }
+    // D-468 item 5: the run's one read of the source tree.
+    for (const [path, source] of packageSources()) {
+      const name = path.slice("packages/".length).replace("/src/", "/");
+      // D-144: the mode-C hook's two files use node:net for a Unix-domain socket only (local IPC, build plan Slice 1.5
+      // Increment 4); they are held to that below. Anything else that matches is network code and fails.
+      const unixSocketOnly = UNIX_SOCKET_FILES.has(name) && !/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket/.test(source);
+      // Slice 2 Increment 5 (plan §2, D-286): the guard gains exactly one more network file, the Telegram relay's.
+      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly) offenders.push(name);
     }
     expect(offenders).toEqual([]);
   });
@@ -134,7 +131,8 @@ describe("the one host (D-072, D-073)", () => {
   // and listen only on a socket path
   it("lets the hook's files use node:net for a Unix-domain socket only", () => {
     for (const name of UNIX_SOCKET_FILES) {
-      const source = readFileSync(join(repoRoot, "packages", name.replace("/", "/src/")), "utf8");
+      const source = sharedSources().get(`packages/${name.replace("/", "/src/")}`);
+      if (source === undefined) throw new Error(`${name} is not among the run's sources`);
       expect(source, name).not.toMatch(/\b(port|host|hostname)\s*:|https?:\/\/|createConnection|\.listen\(\s*\d|connect\(\s*[\d{]/);
       for (const call of source.match(/\b(connect|listen)\([^)]*\)/g) ?? []) expect(call, name).toMatch(/^(connect\(socketPath\)|listen\(path, |listen\(path: string\))/);
     }
