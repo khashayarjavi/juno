@@ -6643,7 +6643,21 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The ruling:** half the draws now carry `--hook` or `run` at a random place among random tokens, so the floor holds on any seed. The case count (500), the floor (50) and every assertion are unchanged; the draws that reach the checked case only grow.
 - Reason: D-465 (no test passes or fails by chance of the machine or the draw); rule 5 (nothing weakened).
 
-## D-471 — What each slow shape runs; round 5's racer made cheaper; the run's one parse of the test tree (autopilot ruling, D-468)
+## D-471 — A hang guard is sized from the test's measured work on the slowest supported machine, never raised to pass (director ruling)
+- Date: 2026-12-12
+- Status: director ruling, relayed by the operator, recorded word for word:
+
+> Director ruling D-471 (record it word for word): a hang guard is sized from the test's measured work on the slowest supported machine, never raised to pass.
+>
+> 1. The slowest supported machine is the operator's PC (WSL2 on a 7200 rpm HDD). A test's own time limit is a hang guard. It may be set from (units of the test's work) × (measured cost per unit on that machine) × about 3, with the measurement, its source and the arithmetic written in a comment beside the limit and in DECISIONS.md. It is never raised to make a failing assertion pass, never set without a measurement, and never used to hide a cost that belongs to JUNO's own code; that is still a defect to fix (D-465, D-468).
+> 2. Round 5 ("round 5's swapped link never puts the runner's key into a checkpoint"): its guard is 180 s. Basis: 26 rounds, each one sealed-container start; at least 2.3 s a round on the operator's PC (60,007 ms cut after at least 26 rounds; file 168,557 ms), about 0.85 s on CI's full-CPU 300/150 disk shape; Docker's own ~370 writes per start, the test's own files three tiny ones. Its 26 rounds stay.
+> 3. Round 5 exceeding 180 s on the operator's PC later is a finding for the director, not a new number.
+> 4. Apply the same rule to any other test the two slow jobs flag where the cost is shown to be Docker's or the OS's, not JUNO's: measure, record, size. Where the cost is JUNO's, fix the code.
+> 5. Finish D-468 in PR #101 as ruled: both slow jobs green twice on the head, all jobs green on the head and on main, up to 10 review rounds, merge through the gate, then "Report for the director" with the new main commit.
+
+- **Applied:** round 5's guard is 180 s (`test/containers/sealed-copy.test.ts`), with the basis beside it: 26 rounds × at least 2.3 s a round on the operator's PC = at least 60 s, × about 3 = 180 s. Its 26 rounds are unchanged. No other test the two slow jobs flagged needed a guard sized: the one other (the sealed-kill test, D-472) depended on disk speed through its 3 s product limit, and is fixed by an event, not a guard.
+
+## D-472 — What each slow shape runs; round 5's racer made cheaper; the run's one parse of the test tree (autopilot ruling, D-468)
 - Date: 2026-12-12
 - Status: autopilot ruling (CLAUDE.md §7 step 3), building the director's follow-up to D-468 (items 3 to 5).
 - **The two shapes (item 3):** `scripts/slow-machine.sh cpu` (the `verify-slow` job, kept: half of one CPU, the fast disk) and `scripts/slow-machine.sh disk` (the new `verify-slow-disk` job: every CPU, io.max at 300/150 as D-469). Each shape's check, before and after, also fails if the other shape's limit is present, so each job is the shape it names. `verify-slow` runs the unit suite and `make verify-rootless`, as D-466 built it; `verify-slow-disk` runs `make verify-rootless`, the suite D-468 items 2 and 3 name (the rootless and container tests, as the operator runs it). The unit suite under the disk limit was measured, not run in the job: at 150 ops/s with half a CPU it did not finish in the job's 3 hours (run 48952230962), and locally at 300 its property tests that journal every case (each append is several flushes) exceed vitest's 5 s default; on the operator's PC the unit suite is not part of `make verify-rootless`. Both slow jobs print each unit test's time (`make test VITEST_ARGS=--reporter=verbose` in `verify-slow`), and every job the merge gate reads is now five: verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk.

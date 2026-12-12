@@ -182,7 +182,11 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
     expect(taken).toBeGreaterThanOrEqual(SEEN);
     expect(refused).toBeGreaterThanOrEqual(SEEN);
     expect(free).toBe(FREE);
-  }, 60_000);
+    // Hang guard, sized by D-471: 26 rounds (each one sealed-container start, Docker's own ~370 disk writes; the test's own
+    // files are three tiny ones) × at least 2.3 s a round on the operator's PC (WSL2 on a 7200 rpm HDD: 60,007 ms cut after
+    // at least 26 rounds, file 168,557 ms, at 818f61f) = at least 60 s, × about 3 = 180 s. CI's full-CPU 300/150 disk
+    // shape measured about 0.85 s a round (run 48970167693). Past 180 s on that PC is a finding for the director (D-471).
+  }, 180_000);
 
   // proves D-228 item 2 against round 1's trap (D-223): a set-user-ID copy of a program in the workspace refuses the
   // checkpoint, and a manifest carrying the bit is refused by the sealed restore with nothing changed or created
