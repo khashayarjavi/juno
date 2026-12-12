@@ -200,33 +200,10 @@ jobs:
       - name: Every CPU, and the disk held to the operator's PC, 300 operations a second and 150 MB/s, for the tests and the containers (D-468, D-469)
         run: sudo bash scripts/slow-machine.sh disk
 
-      - name: Unit tests, the operator's disk
-        # Each test's time in the log, so a slow test is named even when the job runs out of time (D-468).
-        run: make test VITEST_ARGS=--reporter=verbose
-
+      # D-468 items 2 and 3 name this job's suite: the full make verify-rootless (rootless and container tests), as the
+      # operator runs it; the unit suite runs in the other four jobs (D-471).
       - name: make verify-rootless (as the runner's user), the operator's disk
         run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh
 
       - name: The limit held to the end
         run: sudo bash scripts/slow-machine.sh disk --check
-
-  round5-compare:
-    # TEMPORARY (D-468 follow-up item 4), removed before the PR.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shape: [cpu, disk]
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "22"
-      - run: npm ci
-      - run: sudo bash scripts/rootless/setup-root.sh
-      - run: sudo bash scripts/slow-machine.sh ${{ matrix.shape }}
-      - run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/tmp/round5-compare.sh
-      - run: sudo bash scripts/slow-machine.sh ${{ matrix.shape }} --check
