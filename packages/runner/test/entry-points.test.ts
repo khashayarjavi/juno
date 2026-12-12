@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parseSource } from "../../../test/support/source-tree.js";
 import { GrantStore, type HostIo, HostPathResolver, type LayerOpened, SERVICES, type ServiceName, SessionLayer, StartupRefused, Workspace, anchoringState, execFileScript, gitAnchoring } from "../../enforcement/src/index.js";
 import { executeOutbound } from "../../registry/src/index.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
@@ -83,8 +84,8 @@ type Facts = {
 };
 
 function factsOf(file: string): Facts {
-  const text = readFileSync(join(ROOT, file), "utf8");
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  // D-468 item 5: read and parsed through the structural tests' one cache.
+  const source = parseSource(file);
   const journalNames = new Set<string>();
   const imports: string[] = [];
   const exports: string[] = [];

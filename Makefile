@@ -30,7 +30,7 @@ lint:
 	node tools/check-unicode.js
 
 test:
-	npx vitest run
+	npx vitest run $(VITEST_ARGS)
 
 test-watch:
 	npx vitest

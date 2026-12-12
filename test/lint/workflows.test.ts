@@ -77,10 +77,15 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify", "run: make verify"],
       ["verify-rootless", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
       ["verify-rootless-operator", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh --login-shell'],
-      ["verify-slow", "run: sudo bash scripts/slow-machine.sh\n"],
-      ["verify-slow", "run: make test\n"],
+      ["verify-slow", "run: sudo bash scripts/slow-machine.sh cpu\n"],
+      ["verify-slow", "run: make test VITEST_ARGS=--reporter=verbose\n"],
       ["verify-slow", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
-      ["verify-slow", "run: sudo bash scripts/slow-machine.sh --check"],
+      ["verify-slow", "run: sudo bash scripts/slow-machine.sh cpu --check"],
+      // D-468 item 3: the operator's PC, every CPU and a slow disk, beside the half-CPU job.
+      ["verify-slow-disk", "run: sudo bash scripts/slow-machine.sh disk\n"],
+      ["verify-slow-disk", "run: make test VITEST_ARGS=--reporter=verbose\n"],
+      ["verify-slow-disk", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
+      ["verify-slow-disk", "run: sudo bash scripts/slow-machine.sh disk --check"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);

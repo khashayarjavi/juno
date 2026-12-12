@@ -155,14 +155,57 @@ jobs:
       - name: Set up the rootless runtime and the runner's user (as root)
         run: sudo bash scripts/rootless/setup-root.sh
 
-      - name: Hold every test process to half of one CPU (D-465) and the disk to a 7200 rpm hard disk (D-468)
-        run: sudo bash scripts/slow-machine.sh
+      - name: Hold every test process to half of one CPU (D-465), on the fast disk (D-468 item 3)
+        run: sudo bash scripts/slow-machine.sh cpu
 
-      - name: Unit tests, half a CPU, a hard disk's speed
-        run: make test
+      - name: Unit tests, half a CPU
+        # Each test's time in the log, so a slow test is named even when the job runs out of time (D-468).
+        run: make test VITEST_ARGS=--reporter=verbose
 
-      - name: make verify-rootless (as the runner's user), half a CPU, a hard disk's speed
+      - name: make verify-rootless (as the runner's user), half a CPU
         run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh
 
-      - name: The limits held to the end
-        run: sudo bash scripts/slow-machine.sh --check
+      - name: The limit held to the end
+        run: sudo bash scripts/slow-machine.sh cpu --check
+
+  verify-slow-disk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: A case-folding folder for the kernel oracle (D-178)
+        run: |
+          truncate -s 64M "$RUNNER_TEMP/casefold.img"
+          sudo mkfs.ext4 -q -F -O casefold "$RUNNER_TEMP/casefold.img"
+          sudo mkdir -p /mnt/juno-casefold
+          sudo mount -o loop "$RUNNER_TEMP/casefold.img" /mnt/juno-casefold
+          sudo chown "$(id -u):$(id -g)" /mnt/juno-casefold
+          echo "JUNO_CASEFOLD_ROOT=/mnt/juno-casefold" >> "$GITHUB_ENV"
+          echo "JUNO_CASEFOLD_REQUIRED=1" >> "$GITHUB_ENV"
+
+      - name: Set up the rootless runtime and the runner's user (as root)
+        run: sudo bash scripts/rootless/setup-root.sh
+
+      - name: Every CPU, and the disk held to the operator's PC, 300 operations a second and 150 MB/s, for the tests and the containers (D-468, D-469)
+        run: sudo bash scripts/slow-machine.sh disk
+
+      - name: Unit tests, the operator's disk
+        # Each test's time in the log, so a slow test is named even when the job runs out of time (D-468).
+        run: make test VITEST_ARGS=--reporter=verbose
+
+      - name: make verify-rootless (as the runner's user), the operator's disk
+        run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh
+
+      - name: The limit held to the end
+        run: sudo bash scripts/slow-machine.sh disk --check

@@ -6544,6 +6544,17 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **Residual, recorded:** D-465's whole-tree check still costs a few seconds at half a CPU, inside vitest's 5 s limit with less room than the other tests have, and its cost grows with the test tree. The limit is not raised. If it reaches the limit again, whether a check that reads the whole tree keeps vitest's default limit is the director's to rule.
   - **The watch job is removed** from the pull request after these runs (it was never one of the four jobs the merge gate reads).
 - **Item 3, recorded as the ruling asks:** D-235's undo-check cost limit (the median on 200,000 entries under 5 ms) stays measured in real time, by the operator's ruling; measured 0.012 ms at half a CPU in CI (D-466). It remains the named exception in `test/evidence/no-clock-waits.test.ts`. No change.
+- **Director ruling of 2026-12-12 (recorded word for word through PR for D-468; item 1 is this decision's):**
+
+> Director rulings on D-464 and D-468 (record them word for word in the decisions they belong to):
+>
+> 1. D-464's change to the Override property test is ratified: a seed that hangs every time is a defect whatever the 20-run watch showed.
+> 2. D-468, the disk figure: 300 operations a second and 150 MB/s (operator's choice).
+> 3. D-468, two slow shapes: the operator's PC has full CPU and a slow disk; the current slow job has half a CPU and a fast disk. Keep the half-CPU job, and add a second slow job: full CPU, disk held to 300/150, running the full make verify-rootless. Both must be green before the operator gets a new commit.
+> 4. D-468 is done only when round 5 ("round 5's swapped link never puts the runner's key into a checkpoint") is shown failing under one of the slow shapes before its fix and passing after it, on the same runner. Record both run ids. If neither shape reproduces it after the racer is made cheaper, post "For the director" with the per-round costs on each shape and on the operator's PC (168557 ms file, 60007 ms round 5).
+> 5. The clock-wait check's cost grows with the codebase under vitest's 5 s default: close that class now. All structural tests share one parse of the source tree (read once, cached for the run), so each check's cost per file is bounded. Do not raise any limit. Show its time on both slow jobs.
+> 6. Unchanged: no round or case counts lowered; no time limit raised; up to 10 review rounds; all jobs green on the head and on main; merge through the gate; then "Report for the director" with the new main commit.
+
 - Reason: D-413, D-460 (note N1), D-466, D-235.
 
 ## D-465 — No test may depend on how fast the machine is (director ruling)
@@ -6605,6 +6616,17 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 > 3. Fix the class, not the instance: no test's total work may scale with machine speed past its hang guard. For each test the throttled job shows slow, make each round or case cheaper (smaller trees, fewer bytes per copy, setup shared across rounds where the property is unchanged), without lowering the number of rounds or cases and without raising any time limit. If a test cannot meet its guard under the throttle without one of those, post "For the director" with its name, its measured cost per round, and why.
 > 4. Done when the throttled slow job is green on the head, run at least twice, and all four jobs are green on the head and on main. Its own PR; up to 10 review rounds (D-414); merge through the gate.
 > 5. Then post "Report for the director" with the new main commit and the throttled job's run ids. The operator's upgrade moves to that commit only after this.
+
+- **Director rulings of 2026-12-12, word for word (items 2 to 6 are this decision's; item 1 is recorded under D-464):**
+
+> Director rulings on D-464 and D-468 (record them word for word in the decisions they belong to):
+>
+> 1. D-464's change to the Override property test is ratified: a seed that hangs every time is a defect whatever the 20-run watch showed.
+> 2. D-468, the disk figure: 300 operations a second and 150 MB/s (operator's choice).
+> 3. D-468, two slow shapes: the operator's PC has full CPU and a slow disk; the current slow job has half a CPU and a fast disk. Keep the half-CPU job, and add a second slow job: full CPU, disk held to 300/150, running the full make verify-rootless. Both must be green before the operator gets a new commit.
+> 4. D-468 is done only when round 5 ("round 5's swapped link never puts the runner's key into a checkpoint") is shown failing under one of the slow shapes before its fix and passing after it, on the same runner. Record both run ids. If neither shape reproduces it after the racer is made cheaper, post "For the director" with the per-round costs on each shape and on the operator's PC (168557 ms file, 60007 ms round 5).
+> 5. The clock-wait check's cost grows with the codebase under vitest's 5 s default: close that class now. All structural tests share one parse of the source tree (read once, cached for the run), so each check's cost per file is bounded. Do not raise any limit. Show its time on both slow jobs.
+> 6. Unchanged: no round or case counts lowered; no time limit raised; up to 10 review rounds; all jobs green on the head and on main; merge through the gate; then "Report for the director" with the new main commit.
 
 ## D-469 — How D-468 item 2 is built: the disk limit, its figure and its check (autopilot ruling; the figure is the operator's choice)
 - Date: 2026-12-12

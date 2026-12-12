@@ -136,9 +136,7 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
     const FREE = 20;
     const reasons: string[] = [];
     const checkpointOnce = async (): Promise<void> => {
-      const t0 = Date.now();
       const outcome = await sealed().checkpoint("/work/project");
-      console.log("CP", free, outcome.ok, Date.now() - t0);
       if (outcome.ok) {
         taken += 1;
         if ([...outcome.snapshot.contents.values()].some((bytes) => bytes.toString().includes(SECRET))) leaked += 1;

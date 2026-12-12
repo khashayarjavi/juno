@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { parseSource } from "../support/source-tree.js";
 
 /**
  * Director ruling D-464 item 1 (D-460's note N1; D-413): which scan gets a content-scan worker is decided by one
@@ -70,7 +71,7 @@ function exportedNames(file: ts.SourceFile): Set<string> {
 
 /** Every way the scanner's source hands a scan a worker other than through `pump`, by the rules above. */
 function handOutFindings(text: string): Finding[] {
-  const file = ts.createSourceFile(SCANNER, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const file = parseSource(SCANNER, text, ts.ScriptKind.TS);
   const findings: Finding[] = [];
   const at = (rule: string, node: ts.Node): void => {
     findings.push({ rule, line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: node.getText(file).slice(0, 120) });
