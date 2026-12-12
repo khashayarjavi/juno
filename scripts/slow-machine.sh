@@ -98,6 +98,7 @@ check() {
   max="$(cat "$dir/cpu.max")"
   cpus="$(cat "$dir/cpuset.cpus")"
   echo "slow-machine: $unit cpu.max=$max cpuset.cpus=$cpus"
+  if [ -n "${JUNO_CALIBRATE_FULL_CPU:-}" ]; then io_check; return; fi
   [ "$max" = "50000 100000" ] || { echo "slow-machine: $unit is not held to half a CPU" >&2; exit 1; }
   [ "$cpus" = 0 ] || { echo "slow-machine: $unit is not pinned to CPU 0" >&2; exit 1; }
   echo "slow-machine: this shell sees $(nproc) CPU(s)"
@@ -120,7 +121,7 @@ esac
 
 [ "$(id -u)" = 0 ] || { echo "slow-machine: run as root" >&2; exit 1; }
 [ "$(cat /proc/1/comm)" = systemd ] || { echo "slow-machine: needs systemd to hold the machine" >&2; exit 1; }
-systemctl set-property --runtime "$unit" AllowedCPUs=0 CPUQuota=50%
+[ -n "${JUNO_CALIBRATE_FULL_CPU:-}" ] || systemctl set-property --runtime "$unit" AllowedCPUs=0 CPUQuota=50%
 io=()
 for majmin in $(disks); do
   device="/dev/block/$majmin"

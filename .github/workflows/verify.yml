@@ -172,7 +172,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        iops: [150, 300, 600, 1200, 2400]
+        cpu: ["", "1"]
+        empty: ["", "1"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -182,6 +183,6 @@ jobs:
           node-version: "22"
       - run: npm ci
       - run: sudo bash scripts/rootless/setup-root.sh
-      - run: sudo env JUNO_CALIBRATE_IOPS=${{ matrix.iops }} bash scripts/slow-machine.sh
-      - run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/calibrate-disk.sh
-      - run: sudo env JUNO_CALIBRATE_IOPS=${{ matrix.iops }} bash scripts/slow-machine.sh --check
+      - run: sudo env JUNO_CALIBRATE_IOPS=300 JUNO_CALIBRATE_FULL_CPU=${{ matrix.cpu }} bash scripts/slow-machine.sh
+      - run: sudo env JUNO_RACER_EMPTY=${{ matrix.empty }} JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/calibrate-disk.sh
+      - run: sudo env JUNO_CALIBRATE_IOPS=300 JUNO_CALIBRATE_FULL_CPU=${{ matrix.cpu }} bash scripts/slow-machine.sh --check
