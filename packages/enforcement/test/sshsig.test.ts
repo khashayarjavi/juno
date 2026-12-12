@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
 import { GRANT_NAMESPACE, SshAgentRefusal, grantSignatureValid, grantSigningBytes, publicKeyFromOpenSsh, sshAgentHolds, sshAgentSign, sshKeygenSign, sshPublicKeyBlob, sshsigSign, sshsigVerify, trustAnchorFromPem } from "../src/index.js";
 import { runGrantCli } from "../../runner/src/grant-cli.js";
+import { untilFile } from "../../../test/support/events.js";
 
 /**
  * §3.2 (v0.6 C1), D-093, D-124: grant signatures in OpenSSH's SSHSIG format, so the operator signs with `ssh-keygen
@@ -80,7 +81,8 @@ describe("SSHSIG grant signatures (§3.2 C1, D-124)", () => {
     const agent: ChildProcess = execFile("ssh-agent", ["-D", "-a", socket], () => undefined);
     const previous = process.env["SSH_AUTH_SOCK"];
     try {
-      for (let i = 0; i < 50 && !existsSync(socket); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+      // D-465: the agent's socket appearing (told by the kernel) is the event, never a span of time.
+      await untilFile(socket);
       process.env["SSH_AUTH_SOCK"] = socket;
       const agentKey = join(dir, "agent_key");
       expect((await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", agentKey])).code).toBe(0);
@@ -105,7 +107,8 @@ async function withAgent(body: (socket: string) => Promise<void>, point?: string
   const agent: ChildProcess = execFile("ssh-agent", ["-D", "-a", socket], () => undefined);
   const previous = process.env["SSH_AUTH_SOCK"];
   try {
-    for (let i = 0; i < 50 && !existsSync(socket); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    // D-465: the agent's socket appearing (told by the kernel) is the event, never a span of time.
+    await untilFile(socket);
     process.env["SSH_AUTH_SOCK"] = point ?? socket;
     await body(socket);
   } finally {
@@ -121,17 +124,21 @@ const FULL_GRANT = { id: "grant-1", principal: "alireza", capability_selector: {
 describe("D-271 (finding 21 of the field report): juno grant sign never waits on a passphrase", () => {
   // proves D-271: with the key not in the agent and a passphrase-protected private key file beside the .pub (what made
   // ssh-keygen ask for the passphrase and wait), signing refuses at once, in plain words, and ssh-keygen is never started
-  // (the stand-in keygen named here does not exist, so starting it would fail otherwise)
+  // (the stand-in keygen named here marks that it started and then waits for ever, as a passphrase prompt does; D-465:
+  // "at once" is proven by the stand-in never having started and nothing having waited on it, never by a time)
   it("refuses at once when the agent does not hold the key, without starting ssh-keygen", async () => {
     const key = join(dir, "locked_key");
     expect((await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "a passphrase nobody types", "-f", key])).code).toBe(0);
+    const prompting = join(dir, "prompting-ssh-keygen");
+    const startedMark = join(dir, "prompting-ssh-keygen.started");
+    writeFileSync(prompting, `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(startedMark)}, "");\nprocess.stdin.resume();\n`);
+    chmodSync(prompting, 0o755);
     await withAgent(async () => {
-      const started = Date.now();
-      const refusal = await sshAgentSign(message, `${key}.pub`, { keygen: join(dir, "no-such-ssh-keygen") }).then(() => null, (error: unknown) => error);
+      const refusal = await sshAgentSign(message, `${key}.pub`, { keygen: prompting }).then(() => null, (error: unknown) => error);
       expect(refusal).toBeInstanceOf(SshAgentRefusal);
       expect((refusal as Error).message).toContain(`your signing key (the private half of ${key}.pub) is not loaded in the OpenSSH agent, so nothing was signed and ssh-keygen was not started`);
       expect((refusal as Error).message).toContain("Part B step 6");
-      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(existsSync(startedMark)).toBe(false);
       // Another key in the agent is not this key.
       const other = join(dir, "other_key");
       expect((await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", other])).code).toBe(0);
@@ -179,7 +186,8 @@ describe("D-271 (finding 21 of the field report): juno grant sign never waits on
   });
 
   // proves D-271's backstop: once the agent holds the key, a signing run that does not finish is stopped at the bound
-  // and nothing is signed (a stand-in ssh-keygen that never ends, run by execFile, no shell)
+  // and nothing is signed (a stand-in ssh-keygen that never ends by itself, run by execFile, no shell: so an answer at all
+  // is the bound firing, on any machine; D-465)
   it("stops a signing run that does not finish within its bound", async () => {
     const hanging = join(dir, "hanging-ssh-keygen");
     writeFileSync(hanging, `#!${process.execPath}\nsetInterval(() => undefined, 1000);\n`);
@@ -188,9 +196,7 @@ describe("D-271 (finding 21 of the field report): juno grant sign never waits on
       const key = join(dir, "bounded_key");
       expect((await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key])).code).toBe(0);
       expect((await run("ssh-add", ["-q", key])).code).toBe(0);
-      const started = Date.now();
       await expect(sshAgentSign(message, `${key}.pub`, { keygen: hanging, timeoutMs: 500 })).rejects.toThrow(/ssh-keygen did not finish signing within 0.5 s, so JUNO stopped it and nothing was signed/);
-      expect(Date.now() - started).toBeLessThan(5_000);
     });
   });
 });

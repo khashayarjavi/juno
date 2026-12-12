@@ -12,6 +12,7 @@ import { renderAnswer } from "../src/console-cli.js";
 import { ConsoleService, connectConsole } from "../src/console-service.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
 import { MediatedSessions, PathMap, type SessionRequest } from "../src/session.js";
+import { NEVER } from "../../../test/support/events.js";
 
 /**
  * Operator ruling D-348 (from D-346): the Override differential test (D-342) over Claude Code (hook) and MCP gateway
@@ -63,7 +64,7 @@ beforeAll(async () => {
   const grants = new GrantStore(TEST_ANCHOR);
   grants.add(grant());
   sessions = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0 });
-  service = new ConsoleService(layer, { challengeTimeoutMs: 1_000 });
+  service = new ConsoleService(layer, { challengeTimeoutMs: 1_000, challengeTimer: NEVER });
   await service.listen(socketPath);
 });
 

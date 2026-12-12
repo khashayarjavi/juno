@@ -3,7 +3,7 @@ import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fst
 import { type Server, type Socket, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { type Notifier, PhoneDesk, type Presentation, SessionLayer } from "../../enforcement/src/index.js";
-import type { ConsoleService } from "./console-service.js";
+import { type ChallengeTimer, type ConsoleService, realChallengeTimer } from "./console-service.js";
 import { listenError, nothingAnswers } from "./hook-service.js";
 
 /**
@@ -43,6 +43,8 @@ export type PhoneServiceOptions = {
   readonly group: number;
   readonly now: () => number;
   readonly challengeTimeoutMs?: number;
+  /** The clock the challenge's time limit runs on (D-465); a real timer when absent. */
+  readonly challengeTimer?: ChallengeTimer;
   /** What the service reports (counts and fixed words only). */
   readonly said?: (line: string) => void;
 };
@@ -57,6 +59,8 @@ export class PhoneService implements Notifier {
   #counter = 0;
   /** Messages made while no relay was linked: counted only. */
   #unlinked = 0;
+  /** Messages written to a linked relay (D-465: a count a test waits on, as it does `unlinked`). */
+  #written = 0;
 
   constructor(layer: unknown, options: PhoneServiceOptions) {
     // D-194: only on a hook layer the shared start-up check opened.
@@ -78,6 +82,11 @@ export class PhoneService implements Notifier {
 
   get unlinked(): number {
     return this.#unlinked;
+  }
+
+  /** How many messages this service has written to a linked relay (D-465). */
+  get written(): number {
+    return this.#written;
   }
 
   /** Listens at `path`: its folder must be the service's own and writable by no one else; the socket gets 0660 in the group. */
@@ -128,6 +137,7 @@ export class PhoneService implements Notifier {
       return;
     }
     relay.write(`${JSON.stringify({ send: message })}\n`);
+    this.#written += 1;
   }
 
   #connection(socket: Socket): void {
@@ -151,11 +161,10 @@ export class PhoneService implements Notifier {
         // Already gone.
       }
     };
-    const timer = setTimeout(() => {
+    const cancelTimer = (this.#options.challengeTimer ?? realChallengeTimer)(() => {
       forget();
       socket.destroy();
     }, this.#options.challengeTimeoutMs ?? PHONE_CHALLENGE_TIMEOUT_MS);
-    timer.unref();
     let buffered = "";
     let linked = false;
     socket.setEncoding("utf8");
@@ -173,7 +182,7 @@ export class PhoneService implements Notifier {
           const answer = readLine(line)?.["answer"];
           const expected = secret;
           forget();
-          clearTimeout(timer);
+          cancelTimer();
           const given = typeof answer === "string" && /^[0-9a-f]{64}$/.test(answer) ? Buffer.from(answer, "hex") : null;
           if (expected === null || given === null || !timingSafeEqual(given, expected) || this.#linked !== null) {
             socket.destroy();
@@ -198,7 +207,7 @@ export class PhoneService implements Notifier {
     });
     const ended = (): void => {
       forget();
-      clearTimeout(timer);
+      cancelTimer();
       if (this.#linked === socket) {
         this.#linked = null;
         this.#options.said?.("the Telegram relay's link ended");

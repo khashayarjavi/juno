@@ -15,6 +15,7 @@ import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../src/hook-
 import { relay } from "../src/mcp-shim.js";
 import { unsealedLauncher } from "../../enforcement/test/sealed.js";
 import { dispatch } from "../../runner/src/entry-points.js";
+import { Happening, untilFile } from "../../../test/support/events.js";
 
 // D-191 (plan Increment 5 item 3), restated by D-457 (director ruling A, option 1): the gateway is a mode of THE one
 // service, `juno hook serve --gateway-session <file> --gateway-socket <path> --gateway-grant <file>`. It loads the
@@ -102,19 +103,21 @@ async function through(socket: string, messages: readonly unknown[]): Promise<Re
   const input = new PassThrough();
   const output = new PassThrough();
   const answers: Record<string, unknown>[] = [];
+  const answered = new Happening();
   let text = "";
   output.on("data", (chunk: Buffer) => {
     text += chunk.toString("utf8");
     for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n")) {
       answers.push(JSON.parse(text.slice(0, at)) as Record<string, unknown>);
+      answered.mark();
       text = text.slice(at + 1);
     }
   });
   const done = relay(socket, input, output);
   for (const message of messages) input.write(`${JSON.stringify(message)}\n`);
   const expected = messages.filter((message) => (message as { id?: unknown }).id !== undefined).length;
-  const deadline = Date.now() + 20_000;
-  while (answers.length < expected && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  // D-465: every answer expected, counted as it arrives (or the relay ending first), never a span of time.
+  await Promise.race([answered.reached(expected), done]);
   input.end();
   await done;
   return answers;
@@ -151,7 +154,8 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     let finished = false;
     const running = runHookServeCli(args(), target).finally(() => (finished = true));
     const socket = join(dir, "sock", "gateway.sock");
-    for (let tries = 0; tries < 400 && !finished && !existsSync(socket); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    // D-465: the socket appearing (told by the kernel) or the command ending, never a span of time.
+    await Promise.race([untilFile(socket), running]);
     // A command that refused says why here, rather than as a missing socket.
     expect(finished ? target.said.join("") : "serving").toBe("serving");
     expect((lstatSync(socket).mode & 0o777).toString(8)).toBe("660");
@@ -192,7 +196,8 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     // The service already running, in hook mode only, on the journal.
     const plain = args().filter((_value, index, all) => !["--gateway-session", "--gateway-socket", "--gateway-grant"].includes(all[index] ?? "") && !["--gateway-session", "--gateway-socket", "--gateway-grant"].includes(all[index - 1] ?? ""));
     const running = runHookServeCli(plain, first).finally(() => (finished = true));
-    for (let tries = 0; tries < 400 && !finished && !existsSync(join(dir, "sock", "admit.sock")); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    // D-465: the socket appearing (told by the kernel) or the command ending, never a span of time.
+    await Promise.race([untilFile(join(dir, "sock", "admit.sock")), running]);
     expect(finished ? first.said.join("") : "serving").toBe("serving");
     // The same command with the gateway mode added, as the operator would type it, on the same journal.
     const second = io();
@@ -233,7 +238,8 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     const first = io({ stop: stopped });
     let finished = false;
     const running = runHookServeCli(args(), first).finally(() => (finished = true));
-    for (let tries = 0; tries < 400 && !finished && !existsSync(join(dir, "sock", "admit.sock")); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    // D-465: the socket appearing (told by the kernel) or the command ending, never a span of time.
+    await Promise.race([untilFile(join(dir, "sock", "admit.sock")), running]);
     expect(finished ? first.said.join("") : "serving").toBe("serving");
     const admitted: string[] = [];
     expect(await runHookAdmitCli(["--control", join(dir, "sock", "admit.sock"), join(dir, "hook-session.json")], { out: (text) => admitted.push(text), err: (text) => admitted.push(text) }), admitted.join("")).toBe(0);

@@ -13,6 +13,7 @@ import { type ProviderProfile, SCRIPTED_PROFILE_FILE, loadProviderProfile } from
 import { type ScriptStep, ScriptedProvider } from "../src/provider.js";
 import { type Anchoring, Runner, type RunnerOptions } from "../src/runner.js";
 import { MemoryAnchorSink, testAnchoring } from "./anchor-sink.js";
+import { JournalWatch } from "../../../test/support/events.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
 
 export const SHELL_RUN_FILE = fileURLToPath(new URL("../../registry/definitions/shell.run.json", import.meta.url));
@@ -189,6 +190,8 @@ export type Harness = {
   runner: (steps: readonly ScriptStep[], options?: Partial<RunnerOptions> & { profile?: ProviderProfile }) => { runner: Runner; provider: ScriptedProvider };
   entries: (taskId?: string) => readonly TrajectoryEntry[];
   payload: (entry: TrajectoryEntry) => Record<string, unknown>;
+  /** D-465: every entry the layer journals, as it is written: the events a test waits on (never a clock). */
+  watch: JournalWatch;
   cleanup: () => void;
 };
 
@@ -209,8 +212,10 @@ export async function harness(adapter: Adapter = standInAdapter, options: { read
   const grants = new GrantStore(TEST_ANCHOR);
   grants.add(grant());
   const runners: Runner[] = [];
+  const watch = new JournalWatch(layer);
   return {
     dir,
+    watch,
     journal,
     layer,
     registry,
@@ -231,6 +236,7 @@ export async function harness(adapter: Adapter = standInAdapter, options: { read
       return JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>;
     },
     cleanup: () => {
+      watch.close();
       for (const runner of runners) runner.close();
       rmSync(dir, { recursive: true, force: true });
     },

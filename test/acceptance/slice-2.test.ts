@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
 import type { SideEffect } from "../../packages/contracts/src/index.js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Anchoring, DecisionQueue, GrantStore, JournalRead, Workspace, execFileScript, MemoryLockTable, PHONE_TOKEN_LIFE_MS, PhoneDesk, type Presentation, type SessionLayer, Surfaces, planOfRecord, shownStatus } from "../../packages/enforcement/src/index.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Anchoring, DecisionQueue, GrantStore, JournalRead, type ScanTimer, Workspace, execFileScript, MemoryLockTable, PHONE_TOKEN_LIFE_MS, PhoneDesk, type Presentation, type SessionLayer, Surfaces, planOfRecord, shownStatus } from "../../packages/enforcement/src/index.js";
 import { openTestLayer } from "../../packages/enforcement/test/layer.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../packages/enforcement/test/anchoring.js";
 import { TEST_ANCHOR } from "../../packages/enforcement/test/test-keys.js";
@@ -24,6 +24,7 @@ import { type Adapter, WORKLOAD_EXECFILE, loadRegistryEntry } from "../../packag
 import { hostOwnLoop } from "../../packages/runner/src/own-loop-host.js";
 import { type ProviderRequest, ScriptedProvider, type ScriptStep } from "../../packages/runner/src/provider.js";
 import { manualTimer } from "../../packages/enforcement/test/scan-helpers.js";
+import { Happening, NEVER, heldStep, settlement, turnOfLoop } from "../support/events.js";
 import { Runner } from "../../packages/runner/src/runner.js";
 import { type Harness, PRINCIPAL, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, shellRun, standInAdapter, turn, writeWork } from "../../packages/runner/test/helpers.js";
 
@@ -67,6 +68,8 @@ type HookSide = {
   readonly fake: FakeTelegram;
   readonly relay: TelegramRelay;
   readonly link: RelayLink;
+  /** D-465: each message the link has carried from the service to the relay. */
+  readonly arrived: Happening;
   readonly consoleSocket: string;
   readonly presented: Presentation[];
   readonly clock: { now: number };
@@ -122,15 +125,19 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
     sideEffect,
     utcOffsetMinutes: 0,
   });
-  const consoleService = new ConsoleService(layer, { queue, sideEffect, challengeTimeoutMs: 2_000, ...(ownLoop === null ? {} : { ownLoop: ownLoop.console }) });
-  const phone = new PhoneService(layer, { console: consoleService, chatId: CHAT, userId: USER, principal: "operator", group: process.getgid?.() ?? 0, now: () => clock.now });
+  const consoleService = new ConsoleService(layer, { queue, sideEffect, challengeTimeoutMs: 2_000, challengeTimer: NEVER, ...(ownLoop === null ? {} : { ownLoop: ownLoop.console }) });
+  const phone = new PhoneService(layer, { console: consoleService, chatId: CHAT, userId: USER, principal: "operator", group: process.getgid?.() ?? 0, now: () => clock.now, challengeTimer: NEVER });
   holder.phone = phone;
   await consoleService.listen(consoleSocket);
   await phone.listen(phoneSocket);
   const fake = new FakeTelegram(() => clock.now, firstUpdateId);
   const api = await fake.start();
   const relay = new TelegramRelay({ api, token: fake.token, chatId: CHAT, now: () => clock.now, sleep: () => Promise.resolve(), pollSeconds: 0, requestMs: 5_000 });
-  const link = await linkRelay(phoneSocket, (message) => relay.deliver(message));
+  const arrived = new Happening();
+  const link = await linkRelay(phoneSocket, (message) => {
+    arrived.mark();
+    relay.deliver(message);
+  });
   return {
     dir,
     anchoring,
@@ -141,6 +148,7 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
     fake,
     relay,
     link,
+    arrived,
     consoleSocket,
     presented,
     clock,
@@ -159,9 +167,12 @@ async function hookSide(firstUpdateId = 1, options: { readonly start?: number; r
   };
 }
 
-/** Lets the link carry what the service sent, then the relay send it (one a second, on the test's clock). */
+/**
+ * Lets the link carry everything the service has written so far (D-465: counted, never timed), then the relay send it
+ * (one a second, on the test's clock).
+ */
 async function settle(side: HookSide): Promise<void> {
-  for (let index = 0; index < 10; index += 1) await new Promise((resolve) => setTimeout(resolve, 2));
+  await side.arrived.reached(side.phone.written);
   await side.relay.flush();
 }
 
@@ -815,20 +826,10 @@ describe("§5 test 5: contention never interrupts (§3.3, D-292)", () => {
     const result = await runner.admit(request({ id, grants: [...grants], constants: CONSTANTS }));
     if (!result.admitted) throw new Error(JSON.stringify(result.failures));
   };
-  const wait = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1));
-  function held(): { readonly step: () => Promise<unknown>; readonly answer: (value: unknown) => void; readonly asked: () => boolean } {
-    let resolve: ((value: unknown) => void) | null = null;
-    let asked = false;
-    return {
-      step: () =>
-        new Promise((done) => {
-          asked = true;
-          resolve = done;
-        }),
-      answer: (value) => resolve?.(value),
-      asked: () => asked,
-    };
-  }
+  // D-465: a blocked task's wait between tries is one turn of the event loop, never a clock.
+  const wait = turnOfLoop;
+  // A provider turn held until the test answers it; `asked` resolves when the runner asks for it (D-465).
+  const held = heldStep;
 
   // proves §5 test 5, §3.3: two own-loop tasks write the same canonical file through overlapping but different grants;
   // they never write at once; the second is blocked with no queue item and no message (the queue stepped over the whole
@@ -841,9 +842,10 @@ describe("§5 test 5: contention never interrupts (§3.3, D-292)", () => {
     await admit(runner, "task-a", ["grant-src"]);
     await admit(runner, "task-b", ["grant-repo"]);
     const runA = runner.run("task-a");
-    await vi.waitFor(() => expect(first.asked()).toBe(true));
+    await first.asked;
     const runB = runner.run("task-b");
-    await vi.waitFor(() => expect(runner.task("task-b")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-b", "blocked");
+    expect(runner.task("task-b")?.runtime_substate).toBe("blocked");
     expect(h.entries("task-b").filter((entry) => entry.kind === "capability_result")).toEqual([]);
     for (let tick = 0; tick < 3; tick += 1) {
       await queue.step(() => h.now.value.getTime());
@@ -866,9 +868,10 @@ describe("§5 test 5: contention never interrupts (§3.3, D-292)", () => {
     await admit(next, "task-c", ["grant-repo"]);
     await admit(next, "task-d", ["grant-repo"]);
     const runC = next.run("task-c");
-    await vi.waitFor(() => expect(second.asked()).toBe(true));
+    await second.asked;
     const runD = next.run("task-d");
-    await vi.waitFor(() => expect(next.task("task-d")?.runtime_substate).toBe("blocked"));
+    await h.watch.note("task-d", "blocked");
+    expect(next.task("task-d")?.runtime_substate).toBe("blocked");
     second.answer(turn([write("two", "y")]));
     expect(await runC).toMatchObject({ state: "parked", reason: "resource_deadlock" });
     expect((await runD).state).toBe("complete_unverified");
@@ -877,12 +880,16 @@ describe("§5 test 5: contention never interrupts (§3.3, D-292)", () => {
   });
 });
 
-/** A call's program that stays in flight until its gate file exists (or 20 s pass), then reads as the stand-in does. */
+/**
+ * A call's program that stays in flight until its gate file exists, then reads as the stand-in does. D-465: no clock
+ * ends it early; it ends without reading if the test process that started it is gone (its parent changes).
+ */
 const GATED = `const fs = require("fs");
 const [gate, , , ...args] = process.argv.slice(1);
-const started = Date.now();
+const parent = process.ppid;
 const timer = setInterval(() => {
-  if (!fs.existsSync(gate) && Date.now() - started < 20000) return;
+  if (process.ppid !== parent) process.exit(1);
+  if (!fs.existsSync(gate)) return;
   clearInterval(timer);
   process.stdout.write(args.map((arg) => "read:" + arg + "\\n").join(""));
 }, 5);`;
@@ -952,7 +959,7 @@ describe("§5 test 6: a steer lands where it says (§7.2, §7.3, §7.4)", () => 
     if (!again.admitted) throw new Error(JSON.stringify(again.failures));
     const fresh = surfaces.open("console", "operator", { journal_read: false }).id;
     const running = second.run("task-2");
-    await vi.waitFor(() => expect(h.entries("task-2").some((entry) => entry.kind === "capability_call")).toBe(true));
+    await h.watch.entry("task-2", "capability_call");
     await second.steer(surfaces, fresh, { target_task: "task-2", payload: { intent: "abort", reason: "not needed" } });
     // The abort is received while the call is still open: the steer is journalled and no result exists yet.
     expect(h.entries("task-2").filter((entry) => entry.kind === "steer")).toHaveLength(1);
@@ -1002,7 +1009,8 @@ describe("D-456: no content scan freezes the runner (D-453's stall, closed)", ()
     const NOTES = { cat: { value: "/usr/bin/cat" }, project: { value: "/work/project" }, notes: { value: "/work/project/notes.txt" } };
     const craftedCall = (): unknown => ({ ...(shellRun([{ slot: "notes" }]) as Record<string, unknown>), capability: "shell.crafted" });
     let craftedAsked = false;
-    let otherSteps = 0;
+    // D-465: the other task's steps are counted as they happen; the test waits on them, never on a clock.
+    const otherSteps = new Happening();
     let stopOther = false;
     const step = (providerRequest: ProviderRequest): unknown => {
       if (JSON.stringify(providerRequest.context.slice(0, 4)).includes("CRAFTED-OBJECTIVE")) {
@@ -1010,11 +1018,25 @@ describe("D-456: no content scan freezes the runner (D-453's stall, closed)", ()
         craftedAsked = true;
         return turn([craftedCall()]);
       }
-      otherSteps += 1;
+      otherSteps.mark();
       return stopOther ? turn([]) : turn([shellRun([{ slot: "notes" }])]);
     };
     const clock = manualTimer();
-    const { runner } = h.runner(Array.from({ length: 2_000 }, () => step), { scanTimer: clock.timer });
+    // Each deadline still pending, with how many of the other task's steps had been made when it was set.
+    const pending = new Set<{ readonly setAt: number }>();
+    const scanTimer: ScanTimer = (fire, ms) => {
+      const entry = { setAt: otherSteps.count };
+      pending.add(entry);
+      const cancel = clock.timer(() => {
+        pending.delete(entry);
+        fire();
+      }, ms);
+      return () => {
+        pending.delete(entry);
+        cancel();
+      };
+    };
+    const { runner } = h.runner(Array.from({ length: 2_000 }, () => step), { scanTimer });
     const budget = { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns: 1_000 };
     for (const [id, objective, grants] of [["task-crafted", "CRAFTED-OBJECTIVE read the output", ["grant-crafted"]], ["task-other", "read the notes, again and again", ["grant-1"]]] as const) {
       const admitted = await runner.admit(request({ id, objective, grants: [...grants], constants: NOTES, budget }));
@@ -1022,24 +1044,23 @@ describe("D-456: no content scan freezes the runner (D-453's stall, closed)", ()
     }
     const craftedRun = runner.run("task-crafted");
     const otherRun = runner.run("task-other");
-    // The crafted call ran and its output's scan is in flight: a deadline set over a second ago, still waiting.
-    await vi.waitFor(() => expect(h.entries("task-crafted").some((entry) => entry.kind === "capability_call")).toBe(true), { timeout: 60_000, interval: 50 });
-    await vi.waitFor(() => expect(clock.oldest()).toBeGreaterThan(1_000), { timeout: 60_000, interval: 50 });
-    const before = otherSteps;
-    await vi.waitFor(() => expect(otherSteps).toBeGreaterThanOrEqual(before + 3), { timeout: 30_000, interval: 50 });
-    expect(clock.oldest()).toBeGreaterThan(1_000);
+    // The crafted call ran and its output's scan is in flight: a deadline set after the call is still pending while the
+    // other task makes three whole steps after it was set (each of those steps' own scans set and answered meanwhile).
+    await h.watch.entry("task-crafted", "capability_call");
+    const callAt = otherSteps.count;
+    const scanInFlight = (): boolean => [...pending].some((entry) => entry.setAt >= callAt && otherSteps.count - entry.setAt >= 3);
+    while (!scanInFlight()) await otherSteps.next();
     expect(h.entries("task-crafted").filter((entry) => entry.kind === "capability_result")).toEqual([]);
-    // The deadline: every scan still running past a second ends, and the crafted output is secret.
-    let settled = false;
-    const done = craftedRun.finally(() => {
-      settled = true;
-    });
-    while (!settled) {
-      clock.fireOlderThan(1_000);
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    await done;
+    // The deadline: every scan still running ends (the clock fires every deadline, and each one set after, until the
+    // crafted task has ended), and the crafted output is secret. The other task is told to finish meanwhile.
     stopOther = true;
+    const craftedEnd = settlement(craftedRun);
+    for (;;) {
+      clock.fireAll();
+      if (craftedEnd.settled()) break;
+      await Promise.race([craftedEnd.done, clock.nextSet()]);
+    }
+    await craftedRun;
     await otherRun;
     const entries = h.entries("task-crafted");
     expect(entries.find((entry) => entry.kind === "capability_result")?.data_class.sensitivity).toBe("secret");

@@ -44,6 +44,24 @@ export function testJournalKey(): JournalKey {
  * retries reading the anchors by the very policy a service uses (D-272), every attempt made, without waiting between
  * them, so a test of an unreachable destination still sees each attempt and then the same refusal.
  */
-export function testAnchoring(options: { readonly sink?: AnchorSink; readonly journalKey?: JournalKey; readonly intervalMs?: number } = {}): Anchoring {
-  return { sink: options.sink ?? new MemoryAnchorSink(), journalKey: options.journalKey ?? testJournalKey(), intervalMs: options.intervalMs ?? 3_600_000, startRetry: { ...START_ANCHOR_READ_RETRY, sleep: () => Promise.resolve() } };
+export function testAnchoring(options: { readonly sink?: AnchorSink; readonly journalKey?: JournalKey; readonly intervalMs?: number; readonly every?: Anchoring["every"] } = {}): Anchoring {
+  return { sink: options.sink ?? new MemoryAnchorSink(), journalKey: options.journalKey ?? testJournalKey(), intervalMs: options.intervalMs ?? 3_600_000, startRetry: { ...START_ANCHOR_READ_RETRY, sleep: () => Promise.resolve() }, ...(options.every === undefined ? {} : { every: options.every }) };
+}
+
+/**
+ * D-465: an anchoring interval the test ticks by hand. `tick` runs one interval's anchoring and resolves when it has
+ * finished, so a test waits on that event, never on a clock; `running` says whether the interval is scheduled.
+ */
+export function manualInterval(): { readonly every: NonNullable<Anchoring["every"]>; readonly tick: () => Promise<void>; readonly running: () => boolean } {
+  let current: (() => Promise<void>) | null = null;
+  return {
+    every: (tick) => {
+      current = tick;
+      return () => {
+        if (current === tick) current = null;
+      };
+    },
+    tick: () => (current === null ? Promise.reject(new Error("D-465: the anchoring interval is not running")) : current()),
+    running: () => current !== null,
+  };
 }

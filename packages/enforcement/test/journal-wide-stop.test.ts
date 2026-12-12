@@ -6,7 +6,7 @@ import { type TrajectoryEntry } from "../../contracts/src/index.js";
 import { type Anchor, AnchorReadBackError, readPayload, readTrajectory, taskDigest } from "../../journal/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
 import { LAYER_ACTOR, type SessionLayer, type SessionLimits, journalWideOf, journalWideStop, ownRecordEntry, recoveredRecord, stopOf } from "../src/index.js";
-import { MemoryAnchorSink, testAnchoring } from "./anchoring.js";
+import { MemoryAnchorSink, manualInterval, testAnchoring } from "./anchoring.js";
 import { openTestLayer } from "./layer.js";
 
 /**
@@ -155,7 +155,8 @@ describe("D-425: a journal's own record that does not verify never stops the ser
     };
     process.on("unhandledRejection", onRejection);
     try {
-      const layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], anchoring: { ...testAnchoring({ sink, intervalMs: 20 }), journalKey: key } });
+      const interval = manualInterval();
+      const layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], anchoring: { ...testAnchoring({ sink, intervalMs: 20, every: interval.every }), journalKey: key } });
       admit(layer, "session-a");
       expect(await layer.anchorPending()).toEqual([]);
       const own = entriesFile(layer.root, layer.journalRecord);
@@ -164,7 +165,8 @@ describe("D-425: a journal's own record that does not verify never stops the ser
       // What one interval does, awaited: the damaged record is reported, and nothing raises.
       expect(await layer.anchorPending()).toEqual([layer.journalRecord]);
       layer.startAnchoring();
-      await new Promise((done) => setTimeout(done, 200));
+      // D-465: ten intervals, each one's anchoring awaited (the event), never a span of time.
+      for (let tick = 0; tick < 10; tick += 1) await interval.tick();
       await new Promise((done) => setImmediate(done));
       expect(rejections).toEqual([]);
       expect(readFileSync(own, "utf8")).toBe(damaged);
@@ -193,7 +195,8 @@ describe("D-426: no stop is ever written into a record that does not verify", ()
         rejections.push(reason);
       };
       process.on("unhandledRejection", onRejection);
-      const openFast = (): Promise<SessionLayer> => openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], anchoring: { ...testAnchoring({ sink, intervalMs: 20 }), journalKey: key } });
+      const interval = manualInterval();
+      const openFast = (): Promise<SessionLayer> => openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], anchoring: { ...testAnchoring({ sink, intervalMs: 20, every: interval.every }), journalKey: key } });
       try {
         let layer = await openFast();
         admit(layer, "session-a");
@@ -208,7 +211,8 @@ describe("D-426: no stop is ever written into a record that does not verify", ()
         const damaged = readFileSync(record, "utf8");
         expect(await layer.anchorPending()).toEqual(["session-a"]);
         layer.startAnchoring();
-        await new Promise((done) => setTimeout(done, 200));
+        // D-465: ten intervals, each one's anchoring awaited (the event), never a span of time.
+        for (let tick = 0; tick < 10; tick += 1) await interval.tick();
         await new Promise((done) => setImmediate(done));
         expect(rejections).toEqual([]);
         expect(readFileSync(record, "utf8")).toBe(damaged);

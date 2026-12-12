@@ -10,7 +10,7 @@
 //     stopped cleanly, then started and stopped again; and what the journal's own record holds.
 // Prints one JSON object per phase. No shell anywhere.
 import { execFile } from "node:child_process";
-import { setInterval, clearInterval } from "node:timers";
+import { setInterval } from "node:timers";
 import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
 import { appendFileSync, chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
@@ -77,9 +77,11 @@ async function serve() {
   });
   child.stdout.on("data", (chunk) => { out += String(chunk); });
   child.stderr.on("data", (chunk) => { err += String(chunk); });
+  // D-465: the service's own "serving" line, read as it arrives, is the event (or its exit first), never a clock.
   const started = await new Promise((resolve) => {
-    const timer = setInterval(() => { if (out.includes("juno hook: serving")) { clearInterval(timer); resolve(true); } }, 50);
-    void exited.then(() => { clearInterval(timer); resolve(false); });
+    if (out.includes("juno hook: serving")) resolve(true);
+    child.stdout.on("data", () => { if (out.includes("juno hook: serving")) resolve(true); });
+    void exited.then(() => resolve(out.includes("juno hook: serving")));
   });
   return { started, pid: child.pid, text: () => `${out}${err}`, exited, stop: async () => { await asUser(RUNNER, "", ["/h/signal.mjs", String(child.pid)]); return exited; } };
 }

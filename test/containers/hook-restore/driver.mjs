@@ -8,7 +8,6 @@
 // and the real `juno checkpoint restore` and `juno checkpoint list`, as root, as the Claude Code user and as the
 // runner; then the service started again on the same journal. Prints one JSON object. No shell anywhere.
 import { execFile } from "node:child_process";
-import { setInterval, clearInterval } from "node:timers";
 import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
 import { appendFileSync, chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -116,9 +115,11 @@ async function serve() {
     child = execFile(NODE, ["/h/as-user.mjs", String(RUNNER), String(RUNNER), "", ...serveArgs], { timeout: 120_000, env: runnerEnv }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : -1, stdout, stderr }));
   });
   child.stdout.on("data", (chunk) => { out += String(chunk); });
+  // D-465: the service's own "serving" line, read as it arrives, is the event (or its exit first), never a clock.
   const started = await new Promise((resolve) => {
-    const timer = setInterval(() => { if (out.includes("serving")) { clearInterval(timer); resolve(true); } }, 50);
-    void exited.then(() => { clearInterval(timer); resolve(false); });
+    if (out.includes("serving")) resolve(true);
+    child.stdout.on("data", () => { if (out.includes("serving")) resolve(true); });
+    void exited.then(() => resolve(out.includes("serving")));
   });
   return { started, text: () => out, exited, stop: async () => { await asUser(RUNNER, "", ["/h/signal.mjs", String(child.pid)]); return exited; } };
 }

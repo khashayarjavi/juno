@@ -110,7 +110,21 @@ export type GatewayOptions = {
   readonly locks?: LockTable;
   /** D-445 (review round 4 F2): how often, while a call keeps a lock, the session's end is checked for. Default 1000 ms. */
   readonly lockSweepMs?: number;
+  /**
+   * The clock the sweep runs on: calls `tick` every `ms` until cancelled. The service uses a real timer that never keeps
+   * the process alive; a test may inject its own and tick it by hand (D-465), as a scan's deadline clock is (D-456).
+   */
+  readonly sweepTimer?: (tick: () => void, ms: number) => () => void;
 };
+
+/** The real sweep clock: an interval that never keeps the process alive. */
+function realSweepTimer(tick: () => void, ms: number): () => void {
+  const handle = setInterval(tick, ms);
+  handle.unref();
+  return () => {
+    clearInterval(handle);
+  };
+}
 
 export class GatewayError extends Error {
   override readonly name = "GatewayError";
@@ -137,7 +151,7 @@ export class McpGateway {
    * session ends (§6.4: TTL expiry or a stop for good releases all locks) or this process does.
    */
   readonly #kept: { readonly call_seq: number; readonly resources: readonly unknown[]; readonly holder: string }[] = [];
-  #sweep: ReturnType<typeof setInterval> | null = null;
+  #sweep: (() => void) | null = null;
 
   constructor(options: GatewayOptions) {
     // D-194: only through the shared session layer, whose start-up check judged JUNO's state against this workspace
@@ -505,10 +519,10 @@ export class McpGateway {
   #sweepWhileKept(): void {
     // Only for the shared table: a gateway holds one session, so only other processes can wait on its kept locks.
     if (this.#kept.length > 0 && this.#sweep === null && this.#layer.writable && this.#locks instanceof LockStore) {
-      this.#sweep = setInterval(() => {
+      this.#sweep = (this.#options.sweepTimer ?? realSweepTimer)(() => {
         // The service closed its journal: nothing more is written; kept locks end with this process.
         if (!this.#layer.writable) {
-          if (this.#sweep !== null) clearInterval(this.#sweep);
+          this.#sweep?.();
           this.#sweep = null;
           return;
         }
@@ -517,9 +531,8 @@ export class McpGateway {
         if (task === null || session === null) return;
         if (task.state !== "running" || session.expired() || session.stopped !== null) this.#releaseKept(task.id);
       }, this.#options.lockSweepMs ?? 1000);
-      this.#sweep.unref();
     } else if (this.#kept.length === 0 && this.#sweep !== null) {
-      clearInterval(this.#sweep);
+      this.#sweep();
       this.#sweep = null;
     }
   }

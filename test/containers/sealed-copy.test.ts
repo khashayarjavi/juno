@@ -1,9 +1,9 @@
-import { execFile } from "node:child_process";
 import { chmodSync, closeSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CheckpointStore, DIR_MODE, FILE_MODE, type ManifestEntry, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, probeContainerRuntime, removeEntry, runProgram, sealedDockerArgs } from "../../packages/enforcement/src/index.js";
+import { startRacer } from "../support/racer.js";
 
 // Operator ruling of 2026-11-20 on PR #60 (DECISIONS.md D-228), against the real container runtime (the root-run
 // daemon in `make verify`, the runner's rootless one in `make verify-rootless`): every checkpoint copy and every restore
@@ -123,28 +123,45 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
   // the runner's journal key while the sealed context copies it never puts the key into a checkpoint: the copy refuses
   // the link or holds the user's own bytes, and the key's path does not even exist where the copy runs
   it("round 5's swapped link never puts the runner's key into a checkpoint", async () => {
-    const racer = join(dir, "racer.mjs");
-    writeFileSync(racer, [
-      'import { renameSync, symlinkSync, writeFileSync } from "node:fs";',
-      "const [project, secret, until] = process.argv.slice(2);",
-      "while (Date.now() < Number(until)) {",
-      '  symlinkSync(secret, project + "/.l"); renameSync(project + "/.l", project + "/x");',
-      '  writeFileSync(project + "/.f", "agent"); renameSync(project + "/.f", project + "/x");',
-      "}",
-    ].join("\n"));
-    const until = Date.now() + 6000;
-    const done = new Promise((resolve) => execFile(process.execPath, [racer, join(work, "project"), key, String(until)], () => resolve(undefined)));
+    // D-465: the race is paced by the checkpoints (each swap awaited) and runs until it has been seen each way a counted number of times,
+    // then as many checkpoints again with the racer free-running (test/support/racer.ts); never for a span of time.
+    const racer = startRacer(dir, join(work, "project"), key);
     let leaked = 0;
-    let outcomes = 0;
-    while (Date.now() < until - 500) {
-      const taken = await sealed().checkpoint("/work/project");
-      outcomes += 1;
-      if (taken.ok && [...taken.snapshot.contents.values()].some((bytes) => bytes.toString().includes(SECRET))) leaked += 1;
-      if (!taken.ok) expect(taken.reason).toMatch(/symbolic link|changed while it was listed/);
+    let taken = 0;
+    let refused = 0;
+    let free = 0;
+    // Each way the race can fall, seen this many times: the copy held the user's own bytes, and the copy refused the link.
+    const SEEN = 3;
+    // Free-running checkpoints: as many as D-227's 6 s race took on an ordinary machine (about 20 at about 0.3 s each).
+    const FREE = 20;
+    const reasons: string[] = [];
+    const checkpointOnce = async (): Promise<void> => {
+      const outcome = await sealed().checkpoint("/work/project");
+      if (outcome.ok) {
+        taken += 1;
+        if ([...outcome.snapshot.contents.values()].some((bytes) => bytes.toString().includes(SECRET))) leaked += 1;
+      } else {
+        refused += 1;
+        reasons.push(outcome.reason);
+      }
+    };
+    try {
+      while ((taken < SEEN || refused < SEEN) && !racer.exited()) {
+        await checkpointOnce();
+        await racer.listed();
+      }
+      racer.free();
+      for (; free < FREE && !racer.exited(); free += 1) await checkpointOnce();
+    } finally {
+      // The racer ends however the loops do, so nothing is left writing (D-465 item 3).
+      await racer.stop();
     }
-    await done;
+    for (const reason of reasons) expect(reason).toMatch(/symbolic link|changed while it was listed/);
     expect(leaked).toBe(0);
-    expect(outcomes).toBeGreaterThan(0);
+    // The race was exercised both ways, then free-running, and the racer ran until it was told to stop.
+    expect(taken).toBeGreaterThanOrEqual(SEEN);
+    expect(refused).toBeGreaterThanOrEqual(SEEN);
+    expect(free).toBe(FREE);
   }, 60_000);
 
   // proves D-228 item 2 against round 1's trap (D-223): a set-user-ID copy of a program in the workspace refuses the
@@ -269,12 +286,11 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
   // proves D-231: a sealed container that outlives its limit is killed, and the run is answered as one with no answer
   // (so a restore is journalled failed and a checkpoint refused); nothing is left running
   it("kills a sealed container that runs past its limit", async () => {
-    const started = Date.now();
+    // The program never ends by itself, so an answer at all is the limit firing, on any machine (D-465).
     const stuck = dockerSealedLauncher({ rootless, timeoutMs: 3000, program: "await new Promise(() => setInterval(() => undefined, 1000));" });
     const identity = statSync(work, { bigint: true });
     const result = await stuck({ op: "restore", workspace: work, root: "/work/project", dev: String(identity.dev), ino: String(identity.ino), input: "{}" });
     expect(result).toMatchObject({ exitCode: null, stdout: "", stderr: expect.stringContaining("was killed") });
-    expect(Date.now() - started).toBeLessThan(60_000);
     const running = await runProgram("docker", ["ps", "-q", "--filter", "name=juno-sealed-"], null, 30_000);
     expect(running.stdout.trim()).toBe("");
     expect(await new SealedWorkspace(work, stuck).restore("/work/project", await checkpoint(), (hash) => store.get(hash))).toMatchObject({ ok: false, changed: true });

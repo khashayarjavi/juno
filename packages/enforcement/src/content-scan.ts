@@ -71,6 +71,8 @@ type Pending = {
   readonly patterns: readonly WirePattern[];
   settled: boolean;
   stop: ((result: ScannedClass) => void) | null;
+  /** Told once the scan is handed to a worker (D-465: an event a test waits on; never decides anything). */
+  readonly running: () => void;
   readonly end: (result: ScannedClass) => void;
 };
 
@@ -156,7 +158,9 @@ function run(pending: Pending, worker: Worker): void {
     worker.postMessage({ dataClass: pending.declared, value: pending.value, patterns: pending.patterns });
   } catch {
     finish(unscanned(pending.declared, "failed"), false);
+    return;
   }
+  pending.running();
 }
 
 /**
@@ -214,10 +218,16 @@ function unscanned(declared: DataClass, scan: "deadline" | "failed"): ScannedCla
 export class ContentScanner {
   readonly #patterns: readonly WirePattern[];
   readonly #timer: ScanTimer;
+  readonly #running: () => void;
 
-  constructor(patterns: readonly SecretPattern[], options: { readonly timer?: ScanTimer } = {}) {
+  /**
+   * `timer`: the clock the deadline runs on (D-456 item 7). `running`: told each time one of this scanner's scans is
+   * handed to a worker, so a test waits for that event instead of a wall-clock interval (D-465); it decides nothing.
+   */
+  constructor(patterns: readonly SecretPattern[], options: { readonly timer?: ScanTimer; readonly running?: () => void } = {}) {
     this.#patterns = patterns.map((pattern) => ({ id: pattern.id, description: pattern.description, source: pattern.regex.source, flags: pattern.regex.flags }));
     this.#timer = options.timer ?? realTimer;
+    this.#running = options.running ?? (() => undefined);
   }
 
   /**
@@ -233,6 +243,7 @@ export class ContentScanner {
         patterns: this.#patterns,
         settled: false,
         stop: null,
+        running: this.#running,
         end: (result) => {
           if (pending.settled) return;
           pending.settled = true;

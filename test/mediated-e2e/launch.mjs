@@ -1,15 +1,26 @@
 // Inside the e2e container (D-145): start the scripted server on loopback, then run the real Claude Code binary in -p
 // mode against it, with a throwaway key and nonessential traffic off. execFile with an argv array; no shell.
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
 import process from "node:process";
-import { setTimeout as sleep } from "node:timers/promises";
 
 // Any further arguments are passed to Claude Code as they are (the gateway test allows its MCP tool with them).
 const [sessionId, prompt, ...extra] = process.argv.slice(2);
 const port = "18765";
 const server = execFile("/usr/local/bin/node", ["/e2e/messages-server.mjs", "/run-e2e/script.json", "/run-e2e/requests.log", port], () => {});
-for (let tries = 0; tries < 100 && !(existsSync("/run-e2e/requests.log") && readFileSync("/run-e2e/requests.log", "utf8").includes("listening")); tries += 1) await sleep(100);
+// D-465: the server's own "listening" line, read each time its log changes (told by the kernel), never a clock.
+await new Promise((resolve) => {
+  const listening = () => existsSync("/run-e2e/requests.log") && readFileSync("/run-e2e/requests.log", "utf8").includes("listening");
+  const watcher = watch("/run-e2e", () => {
+    if (!listening()) return;
+    watcher.close();
+    resolve(undefined);
+  });
+  if (listening()) {
+    watcher.close();
+    resolve(undefined);
+  }
+});
 const child = execFile(
   "/opt/claude-code/bin/claude",
   // acceptEdits: Claude Code's own rules approve file edits, so JUNO's hook is the only thing that can stop one (D-145).

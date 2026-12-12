@@ -5,6 +5,8 @@ import { defineConfig } from "vitest/config";
 // (test/acceptance) run here too, against the real containers.
 export default defineConfig({
   test: {
+    // D-465 item 3: every test awaits or cancels every run it starts; no test ends with a run still writing.
+    setupFiles: ["test/support/runs-settled.ts"],
     include: ["test/containers/**/*.test.ts", "test/acceptance/**/*.test.ts"],
     testTimeout: 180_000,
     hookTimeout: 300_000,

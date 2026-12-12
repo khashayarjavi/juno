@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type ScanTimer, Surfaces } from "../../enforcement/src/index.js";
 import { RUNNER_RECORD } from "../src/runner.js";
 import { SLOW_PATTERN, SLOW_TEXT, manualTimer } from "../../enforcement/test/scan-helpers.js";
+import { settlement } from "../../../test/support/events.js";
+import { closesMidRun } from "../../../test/support/runs-settled.js";
 import { type Harness, harness, request, shellRun, turn } from "./helpers.js";
 
 /**
@@ -9,17 +11,17 @@ import { type Harness, harness, request, shellRun, turn } from "./helpers.js";
  * included, is journalled where the replay reads it; the replay never scans again, and a restart changes nothing (D-365).
  */
 
-/** Settles `running`, firing every deadline that has waited past any ordinary scan's time meanwhile. */
+/**
+ * Settles `running`, every scan it waits on reaching its deadline: each deadline is fired as soon as it is set (D-465:
+ * the event is the deadline being set; no clock is read), until `running` has settled.
+ */
 async function drive<T>(clock: ReturnType<typeof manualTimer>, running: Promise<T>): Promise<T> {
-  let settled = false;
-  const done = running.finally(() => {
-    settled = true;
-  });
-  while (!settled) {
-    clock.fireOlderThan(250);
-    await new Promise((resolve) => setTimeout(resolve, 25));
+  const end = settlement(running);
+  for (;;) {
+    clock.fireAll();
+    if (end.settled()) return running;
+    await Promise.race([end.done, clock.nextSet()]);
   }
-  return done;
 }
 
 describe("D-456 item 3: the class a scan decided is journalled, and a restart never scans again", () => {
@@ -70,12 +72,8 @@ describe("D-456 item 3: the class a scan decided is journalled, and a restart ne
         return "(";
       }
     }
-    const timer: ScanTimer = (fire, ms) => {
-      const handle = setTimeout(fire, ms);
-      return () => {
-        clearTimeout(handle);
-      };
-    };
+    // D-465: a deadline that never fires on its own; the worker's failure answers first, whatever the machine's speed.
+    const timer: ScanTimer = manualTimer().timer;
     const { runner } = h.runner([turn([shellRun(["notes.txt"])]), turn([])], { secretPatterns: [{ id: "broken", description: "test only", regex: new Uncompilable("x", "u") }], scanTimer: timer });
     const admitted = await runner.admit(request());
     if (!admitted.admitted) throw new Error(JSON.stringify(admitted.failures));
@@ -99,12 +97,9 @@ describe("D-458: a runner closed while a scan is pending writes and decides noth
     h.cleanup();
   });
 
-  /** Waits until `clock` has a deadline pending: the scan has been asked for (D-460: its deadline starts at the request). */
+  /** Resolves once `clock` has a deadline pending: the scan has been asked for (D-460: its deadline starts at the request). */
   async function scanning(clock: ReturnType<typeof manualTimer>): Promise<void> {
-    for (let tries = 0; clock.pending() === 0; tries += 1) {
-      if (tries >= 2000) throw new Error("no scan ever started");
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+    if (clock.pending() === 0) await clock.nextSet();
   }
 
   // proves D-458 (review round 1): an admission whose scan was pending when its runner closed writes nothing (neither its
@@ -117,6 +112,8 @@ describe("D-458: a runner closed while a scan is pending writes and decides noth
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
     await scanning(clock);
+    // D-465 item 3: this test closes the runner with the call in flight on purpose (D-458), and awaits the call below.
+    closesMidRun(runner);
     runner.close();
     expect(await drive(clock, pending)).toMatch(/this runner was closed and released the journal's lock/);
     expect(h.entries("task-1")).toEqual([]);
@@ -138,6 +135,8 @@ describe("D-458: a runner closed while a scan is pending writes and decides noth
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
     await scanning(clock);
+    // D-465 item 3: this test closes the runner with the call in flight on purpose (D-458), and awaits the call below.
+    closesMidRun(runner);
     runner.close();
     expect(await drive(clock, pending)).toMatch(/this runner was closed and released the journal's lock/);
     expect(h.entries("task-1")).toEqual(before);

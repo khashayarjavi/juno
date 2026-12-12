@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -15,6 +15,7 @@ import { runHookServeCli } from "../../mediated/src/hook-serve.js";
 import { relay } from "../../mediated/src/mcp-shim.js";
 import { executeOutbound } from "../../registry/src/index.js";
 import { runJournalCli } from "../src/journal-cli.js";
+import { Happening, untilFile } from "../../../test/support/events.js";
 
 // D-254 and D-256 (review round 2 of PR #68): `juno journal report` on a journal JUNO's gateway wrote (`juno gateway
 // serve`, the real shim, socket and test upstream, as packages/mediated/test/gateway-cli.test.ts runs them). The gateway
@@ -58,19 +59,21 @@ async function through(socket: string, messages: readonly unknown[]): Promise<Re
   const input = new PassThrough();
   const output = new PassThrough();
   const answers: Record<string, unknown>[] = [];
+  const answered = new Happening();
   let text = "";
   output.on("data", (chunk: Buffer) => {
     text += chunk.toString("utf8");
     for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n")) {
       answers.push(JSON.parse(text.slice(0, at)) as Record<string, unknown>);
+      answered.mark();
       text = text.slice(at + 1);
     }
   });
   const done = relay(socket, input, output);
   for (const message of messages) input.write(`${JSON.stringify(message)}\n`);
   const expected = messages.filter((message) => (message as { id?: unknown }).id !== undefined).length;
-  const deadline = Date.now() + 20_000;
-  while (answers.length < expected && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  // D-465: every answer expected, counted as it arrives (or the relay ending first), never a span of time.
+  await Promise.race([answered.reached(expected), done]);
   input.end();
   await done;
   return answers;
@@ -88,7 +91,8 @@ describe("juno journal report on a gateway journal (D-254, D-256)", () => {
     const args = ["--socket", join(dir, "sock", "hook.sock"), "--control", join(dir, "sock", "admit.sock"), "--journal", join(dir, "journal"), "--anchor", join(dir, "anchor", "operator.pub"), "--workspace", work, "--checkpoints", join(dir, "checkpoints"), "--journal-key", join(dir, "journal-key"), "--anchors", join(dir, "juno-anchors"), "--anchor-pin", join(dir, "root-owned", "anchors.json"), "--gateway-session", join(dir, "session.json"), "--gateway-socket", join(dir, "sock", "gateway.sock"), "--gateway-grant", join(dir, "grant.json")];
     const running = runHookServeCli(args, { host: ordinaryHost(), filesystem: systemFilesystemIo(), runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }), anchoring: testAnchoring({ sink, journalKey }), stopped: () => stopped, out: (text) => said.push(text), err: (text) => said.push(text) }).finally(() => (finished = true));
     const socket = join(dir, "sock", "gateway.sock");
-    for (let tries = 0; tries < 400 && !finished && !existsSync(socket); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    // D-465: the socket appearing (told by the kernel) or the command ending, never a span of time.
+    await Promise.race([untilFile(socket), running]);
     expect(finished ? said.join("") : "serving").toBe("serving");
     const answers = await through(socket, [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } } },

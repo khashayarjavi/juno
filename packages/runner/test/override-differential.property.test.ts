@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFailed } from "vitest";
 import { PARK_REASONS, type ParkReason } from "../../contracts/src/index.js";
 import { ADMISSION_OVERRIDE_REFUSED, type Claim, type ClaimId, NEVER_RUNS_AGAIN_REMEDY, type OverrideSection, Surfaces, callDigest, overrideLines, refusalOf } from "../../enforcement/src/index.js";
 import { entriesFile } from "../../journal/src/layout.js";
@@ -10,6 +10,7 @@ import { CALL_POINTS, type CallPoint, RUNNER_RECORD, type Runner } from "../src/
 import { admit as admitPure } from "../src/admission.js";
 import { INBOX_FILES, type Shape, allShapes, shapeFields, verifies } from "./override-generator.js";
 import { DAY_MS, type Harness, NO_PATTERNS, PROFILE, PROJECT_SOURCE, grant, harness, request, shellRun, turn, writeWork } from "./helpers.js";
+import { Happening } from "../../../test/support/events.js";
 
 /**
  * Operator ruling D-342 (from D-340): the class "the screen and the apply path disagree" made mechanical. Random states
@@ -143,7 +144,11 @@ function verifierGrant(h: Harness, limit: number, expiry: Record<string, unknown
 }
 
 /** Builds the state for real, presents the park, attempts the Override; answers what was shown and what happened, or null when the task did not park. */
+/** The state being attempted, named if the test fails or runs out of time (D-465: a stall names its cause). */
+let attempting: string | null = null;
+
 async function attempt(h: Harness, state: State): Promise<Attempt | null> {
+  attempting = JSON.stringify(state);
   writeWork(INBOX_FILES);
   // A real park at a verifier point (its grant refuses the call there); a waiving park at a verifier point is written
   // over a real park of the model's call instead, so the task's grants still stand and only D-347 can refuse it.
@@ -228,7 +233,13 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   if (state.kind === "awaiting_grant" && !atVerifier) steps.unshift(turn([call]));
   if (state.kind === "rejection_limit" && !atVerifier) steps.unshift(turn([call]), turn([call]));
   if (state.kind === "routing_unavailable" && !atVerifier) steps.unshift(() => Promise.reject(new Error("the provider is unavailable")));
-  let { runner, provider } = h.runner(steps, options);
+  // D-465: every request the provider answers is counted as it is asked, so a test waits for the next one by count.
+  const asked = new Happening();
+  const counted = steps.map((step) => (request: unknown, turnNumber: number) => {
+    asked.mark();
+    return typeof step === "function" ? (step as (request: unknown, turnNumber: number) => unknown)(request, turnNumber) : step;
+  });
+  let { runner, provider } = h.runner(counted, options);
   const turns = state.kind === "awaiting_grant" ? 2 : 1;
   const spendAll = state.budget_spent || (state.kind === "budget_exceeded" && !atVerifier);
   const ok = await runner.admit(request({ grants, constants, sources, ...shapeFields(state.shape), ...(spendAll ? { budget: { tokens: 1_000_000, currency: 100, wall_clock_ms: 60 * 60 * 1000, turns } } : {}) }));
@@ -272,12 +283,12 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     if (!other.admitted) throw new Error("task-2 not admitted");
     // D-305: task-2 takes its own held turn (the provider's next step) before anything of task-1's runs again; waited for
     // until it has asked, never for a fixed time, so a slow machine cannot hand that turn to task-1 (D-446's class).
-    const asked = provider.requests.length;
+    const before = asked.count;
     running = runner.run("task-2").catch(() => undefined);
-    for (let tries = 0; provider.requests.length <= asked; tries += 1) {
-      if (tries >= 4000) throw new Error("task-2 never asked for its turn");
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+    // D-465: task-2's request for its turn is the event (the provider's next request), never a span of time. A run that
+    // ends without asking would leave that event never coming: it fails here by name, as the old bounded wait did.
+    const ended = running.then(() => "ended" as const);
+    if ((await Promise.race([asked.reached(before + 1).then(() => "asked" as const), ended])) !== "asked" && asked.count <= before) throw new Error("task-2 never asked for its turn");
   }
   if (state.pending_steer !== null && !state.tampered) {
     // D-359: a steer accepted while the task is parked lands when it resumes, and may park it again before any turn.
@@ -462,6 +473,12 @@ describe("D-342: the screen and the apply path agree, for random states, through
   // words are on the screen if and only if `Runner.override` applies it; where they are not, the screen's reason is the
   // refusal's reason, word for word; where they are, the statement journalled is the one shown
   it("shows Override words exactly when the Override applies, and the refusal's own reason otherwise", async () => {
+    // D-465: the random states are drawn from a seed this run names, and a failure (a time limit included) names the seed
+    // and the state it was attempting, so a stall on a slow machine can be run again exactly.
+    const seed = fc.sample(fc.integer({ min: 1, max: 2 ** 31 - 1 }), 1)[0] ?? 1;
+    onTestFailed(() => {
+      process.stderr.write(`override-differential: seed ${String(seed)}; the state being attempted: ${attempting ?? "none"}\n`);
+    });
     await prepare();
     expect(Object.keys(VERIFIER_BUDGET).sort(), "every verifier point is reached").toEqual([...VERIFIER_POINTS].sort());
     const seen = { applied: 0, refused: 0, points: new Set<unknown>(), shapes: new Set<string>(), reasons: new Set<string | null>(), never: new Set<string>() };
@@ -569,6 +586,7 @@ describe("D-342: the screen and the apply path agree, for random states, through
       {
         // fast-check counts the fixed examples within `numRuns`: every one of them runs, then 60 random states.
         numRuns: examples.length + 60,
+        seed,
         // Every kind of park with nothing blocking, and the waiving kinds with their first turn failing, always run
         // first, so both outcomes always occur, whatever the random states are.
         // D-348: every accepted shape, and every verifier point with and without a waiving park, also always run.

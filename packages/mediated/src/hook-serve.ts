@@ -90,6 +90,11 @@ export type HookServeIo = {
   readonly ownLoop?: (layer: SessionLayer) => HostedOwnLoop;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
+  /**
+   * The clock the service's journal and sessions read (a session's time to live passes on it). The system clock when
+   * absent; a test may pass its own, so a session's end comes from the test moving it, never from waiting (D-465).
+   */
+  readonly clock?: () => Date;
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
 };
@@ -219,7 +224,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // THE shared start-up check, before anything is opened; the two checks above open nothing either (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder }), { host: io.host, lockJournal: true, anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
+    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     const refusals = error instanceof StartupRefused ? error.refusals : [error instanceof Error ? error.message : String(error)];
     // D-457: a start refused because the journal is held (a service already running on it) never opens a second writer
@@ -253,6 +258,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       checkpoints: { workspace: new SealedWorkspace(workspace, io.sealed ?? dockerSealedLauncher({ rootless })), store: new CheckpointStore(checkpoints) },
       ...(gateway === undefined ? {} : { gateway: { server: gateway } }),
       locks,
+      ...(io.clock === undefined ? {} : { clock: io.clock }),
     });
   } catch (error: unknown) {
     { layer.releaseLock(); return refused(io, "serve", [error instanceof Error ? error.message : String(error)]); }
@@ -263,7 +269,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   let mcpGateway: McpGateway | null = null;
   let gatewayAdmitted: { readonly task_id: string; readonly resumed?: true } | null = null;
   if (gatewayMode !== null) {
-    const built = await startGatewayMode(layer, gatewayMode, { grants, loadGrant: (path) => sessions.loadGrant(path), workspace, view, filesystem: io.filesystem, locks });
+    const built = await startGatewayMode(layer, gatewayMode, { grants, loadGrant: (path) => sessions.loadGrant(path), workspace, view, filesystem: io.filesystem, locks, ...(io.clock === undefined ? {} : { clock: io.clock }) });
     if ("refusals" in built) {
       // D-459 (review round 2 note N1): the service stops as any service stops, so what this start journalled (a lock
       // taken over, a repaired write) is anchored now, not left for the next start.
@@ -368,7 +374,7 @@ export function serviceSideEffect(modes: { readonly ownLoop: { readonly sideEffe
 async function startGatewayMode(
   layer: SessionLayer,
   mode: GatewayMode,
-  shared: { readonly grants: GrantStore; readonly loadGrant: MediatedSessions["loadGrant"]; readonly workspace: string; readonly view: HostReadView; readonly filesystem: FilesystemIo; readonly locks: LockStore },
+  shared: { readonly grants: GrantStore; readonly loadGrant: MediatedSessions["loadGrant"]; readonly workspace: string; readonly view: HostReadView; readonly filesystem: FilesystemIo; readonly locks: LockStore; readonly clock?: () => Date },
 ): Promise<{ readonly gateway: McpGateway; readonly admitted: { readonly task_id: string; readonly resumed?: true } } | { readonly refusals: readonly string[] }> {
   const refusals = [...layer.fileRefusals("the gateway session file", mode.session), ...mode.grants.flatMap((path) => layer.fileRefusals("the gateway grant file", path))];
   if (refusals.length > 0) return { refusals };
@@ -391,6 +397,8 @@ async function startGatewayMode(
   try {
     gateway = new McpGateway({
       layer,
+      // One clock for the whole service: the gateway reads the clock its journal and sessions read (D-413, D-466).
+      ...(shared.clock === undefined ? {} : { clock: shared.clock }),
       grants: shared.grants,
       resolver: new HostPathResolver(shared.workspace),
       // D-228: names and kinds only; the read view never opens a file in the workspace.

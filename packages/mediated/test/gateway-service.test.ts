@@ -12,6 +12,7 @@ import { MCP_REVISION, McpGateway } from "../src/gateway.js";
 import { GatewayService } from "../src/gateway-service.js";
 import { StdioUpstream } from "../src/gateway-stdio.js";
 import { relay } from "../src/mcp-shim.js";
+import { Happening } from "../../../test/support/events.js";
 
 // D-188: the gateway runs as the runner, on a socket it owns; Claude Code starts the stdio shim, which relays lines and
 // holds nothing. Here the real shim, the real socket service and the real test upstream; the client is scripted.
@@ -35,19 +36,21 @@ async function through(socket: string, messages: readonly unknown[]): Promise<Re
   const input = new PassThrough();
   const output = new PassThrough();
   const answers: Record<string, unknown>[] = [];
+  const answered = new Happening();
   let text = "";
   output.on("data", (chunk: Buffer) => {
     text += chunk.toString("utf8");
     for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n")) {
       answers.push(JSON.parse(text.slice(0, at)) as Record<string, unknown>);
+      answered.mark();
       text = text.slice(at + 1);
     }
   });
   const done = relay(socket, input, output);
   for (const message of messages) input.write(`${JSON.stringify(message)}\n`);
   const expected = messages.filter((message) => (message as { id?: unknown }).id !== undefined).length;
-  const deadline = Date.now() + 20_000;
-  while (answers.length < expected && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  // D-465: every answer expected, counted as it arrives (or the relay ending first), never a span of time.
+  await Promise.race([answered.reached(expected), done]);
   input.end();
   await done;
   return answers;

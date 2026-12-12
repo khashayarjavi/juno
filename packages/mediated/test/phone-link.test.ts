@@ -10,6 +10,7 @@ import { PHONE_CHALLENGE_PREFIX, PhoneService, agentInGroup } from "../src/phone
 import { type TokenFileIo, challengeSecret, linkRelay, relayMessageOf, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
 import { FakeTelegram } from "./fake-telegram.js";
+import { Happening, NEVER } from "../../../test/support/events.js";
 
 /**
  * Slice 2 Increment 5 (D-286, D-435, D-436): the link between the service (which holds the phone desk) and the relay
@@ -29,10 +30,8 @@ let service: PhoneService;
 let fake: FakeTelegram;
 let api: string;
 
-const waitFor = async (done: () => boolean): Promise<void> => {
-  for (let index = 0; index < 200 && !done(); index += 1) await new Promise((resolve) => setTimeout(resolve, 5));
-  if (!done()) throw new Error("timed out");
-};
+/** D-465: each time the service says the relay's link ended (its own report), the event a test waits on. */
+let linkEnded: Happening;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-phone-link-"));
@@ -41,7 +40,10 @@ beforeEach(async () => {
   socket = join(dir, "sock", "phone.sock");
   now = Date.parse("2026-12-08T09:00:00.000Z");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [], state: [{ what: "the phone socket", path: socket, kind: "socket" }], clock: () => new Date(now) });
-  service = new PhoneService(layer, { console: new ConsoleService(layer), chatId: CHAT, userId: USER, principal: "alireza", group: process.getgid?.() ?? 0, now: () => now, challengeTimeoutMs: 2_000 });
+  linkEnded = new Happening();
+  service = new PhoneService(layer, { console: new ConsoleService(layer), chatId: CHAT, userId: USER, principal: "alireza", group: process.getgid?.() ?? 0, now: () => now, challengeTimeoutMs: 2_000, challengeTimer: NEVER, said: (line) => {
+    if (line === "the Telegram relay's link ended") linkEnded.mark();
+  } });
   await service.listen(socket);
   fake = new FakeTelegram(() => now);
   api = await fake.start();
@@ -66,10 +68,15 @@ describe("D-435, D-436: the service decides, the relay carries, over the phone l
   it("carries a message out and a press back, end to end", async () => {
     const relay = new TelegramRelay({ api, token: fake.token, chatId: CHAT, now: () => now, sleep: (ms) => { now += ms; return Promise.resolve(); }, pollSeconds: 0, requestMs: 5_000 });
     const received: RelayMessage[] = [];
-    const link = await linkRelay(socket, (message) => received.push(message));
-    await waitFor(() => service.linked);
+    const carried = new Happening();
+    const link = await linkRelay(socket, (message) => {
+      received.push(message);
+      carried.mark();
+    });
+    // The link resolves only once the service has said it is linked (D-436), so it is linked now.
+    expect(service.linked).toBe(true);
     service.send(parkedPresentation("session-a"));
-    await waitFor(() => received.length === 1);
+    await carried.reached(1);
     for (const message of received) relay.deliver(message);
     await relay.flush();
     const keyboard = (fake.sent()[0]?.params["reply_markup"] as { inline_keyboard: { callback_data: string }[][] }).inline_keyboard;
@@ -79,7 +86,8 @@ describe("D-435, D-436: the service decides, the relay carries, over the phone l
     expect(fake.requests.filter((request) => request.method === "answerCallbackQuery").map((request) => request.params["text"])).toEqual(["Declined."]);
     link.close();
     await link.closed;
-    await waitFor(() => !service.linked);
+    await linkEnded.reached(1);
+    expect(service.linked).toBe(false);
   });
 
   // proves D-436 (D-300's challenge): a peer that cannot read the challenge, and answers anything else, links nothing,
@@ -99,7 +107,7 @@ describe("D-435, D-436: the service decides, the relay carries, over the phone l
     expect(JSON.parse(lines[0] ?? "{}")).toHaveProperty("challenge");
     expect(service.linked).toBe(false);
     const link = await linkRelay(socket, () => undefined);
-    await waitFor(() => service.linked);
+    expect(service.linked).toBe(true);
     await expect(linkRelay(socket, () => undefined)).rejects.toThrow(/refused or ended/);
     link.close();
   });
@@ -108,7 +116,7 @@ describe("D-435, D-436: the service decides, the relay carries, over the phone l
   // handed over and answered as before
   it("drops an oversized update and keeps the link", async () => {
     const link = await linkRelay(socket, () => undefined);
-    await waitFor(() => service.linked);
+    expect(service.linked).toBe(true);
     expect(await link.ask({ update_id: 1, message: { text: "x".repeat(70 * 1024) } })).toBeNull();
     expect(service.linked).toBe(true);
     expect(await link.ask({ update_id: 2, message: { text: "hello" } })).toBeNull();
@@ -123,8 +131,10 @@ describe("D-435, D-436: the service decides, the relay carries, over the phone l
     expect(service.unlinked).toBe(1);
     const received: RelayMessage[] = [];
     const link = await linkRelay(socket, (message) => received.push(message));
-    await waitFor(() => service.linked);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(service.linked).toBe(true);
+    // D-465: a round trip on the same link is the barrier: anything the service had to send would have come before its
+    // answer, since the link carries lines in order.
+    expect(await link.ask({ update_id: 1, message: { text: "hello" } })).toBeNull();
     expect(received).toEqual([]);
     link.close();
   });
@@ -198,15 +208,18 @@ describe("D-286, D-437: the relay hands no file but a challenge to the service",
     expect(challengeSecret(fakeSocket, beside(`${PHONE_CHALLENGE_PREFIX}good`))).toBe("a".repeat(64));
     // A stand-in service (as juno-runner could run one at the socket) names the token file: the relay answers nothing.
     const heard: string[] = [];
+    const peerClosed = new Happening();
     const standin = createServer((peer) => {
       peer.setEncoding("utf8");
       peer.on("data", (chunk: string) => heard.push(chunk));
+      peer.on("close", () => peerClosed.mark());
       peer.write(`${JSON.stringify({ challenge: tokenFile })}\n`);
     });
     await new Promise<void>((resolve) => standin.listen(fakeSocket, resolve));
     try {
       await expect(linkRelay(fakeSocket, () => undefined)).rejects.toThrow(/answered nothing/);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      // D-465: the stand-in sees the relay's end of the connection close: everything the relay wrote came before it.
+      await peerClosed.reached(1);
       expect(heard.join("")).not.toContain(token);
       expect(heard).toEqual([]);
     } finally {
