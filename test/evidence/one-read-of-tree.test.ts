@@ -9,7 +9,8 @@ import { sourcesWhere } from "../support/shared-sources.js";
  *
  * A walk of the tree, as every structural test wrote one before this ruling: a file that lists folders (`readdirSync`)
  * and either names the tree's root (`join(<root>, "packages")`, a URL ending in `packages/`, a URL of the folder above
- * the packages from inside one, `../../`) or lists a folder whose name it gives as `packages` or `src` in the call.
+ * the packages from inside one, `../../`), names a `src` or `packages` folder by a relative path (`../src/`; review round
+ * 3), or lists a folder whose name it gives as `packages` or `src` in the call.
  */
 
 const READER = "test/support/source-tree.ts";
@@ -24,6 +25,8 @@ export function walksTree(text: string): string | undefined {
     [/join\(\s*\w+\s*,\s*["']packages["']\s*\)/, "names the packages root"],
     [/new URL\(\s*["'`](?:\.\.\/)+packages\/["'`]/, "names the packages root"],
     [/new URL\(\s*["'`]\.\.\/\.\.\/["'`]\s*,\s*import\.meta\.url\)/, "names the packages root from inside a package"],
+    // Review round 3 of PR #101: a package's own source folder, named by a relative path (`new URL("../src/", …)`).
+    [/["'`](?:\.\.\/)+(?:[\w-]+\/)*(?:src|packages)\/?["'`]/, "names a src or packages folder"],
   ];
   return reasons.find(([pattern]) => pattern.test(text))?.[1];
 }
@@ -52,9 +55,13 @@ describe("D-468 item 5: one read of the source tree for the run", () => {
       'const packages = new URL("../../", import.meta.url);\nconst sources = readdirSync(packages, { withFileTypes: true });',
       // one-fact-stopped
       'const root = new URL("../../packages/", import.meta.url);\nreaddirSync(root);',
+      // runner's capability guard and anchoring's operator-key guard (review round 3)
+      'const dir = fileURLToPath(new URL("../src/", import.meta.url));\nfor (const file of readdirSync(dir)) {}',
     ]) expect(walksTree(planted), planted).not.toBeUndefined();
     expect(walksTree(sourcesWhere((path) => path === READER)[0]?.[1] ?? "")).not.toBeUndefined();
     // A test that lists its own scratch folder is not a walk of the tree.
     expect(walksTree("for (const name of readdirSync(work)) removeEntry(base, name);")).toBeUndefined();
+    // Nor is reading one named source file, or importing one.
+    expect(walksTree('import { x } from "../src/x.js";\nconst source = readFileSync(new URL("../src/x.ts", import.meta.url), "utf8");\nreaddirSync(work);')).toBeUndefined();
   });
 });

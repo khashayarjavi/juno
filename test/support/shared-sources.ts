@@ -8,7 +8,12 @@ import { inject } from "vitest";
 let shared: ReadonlyMap<string, string> | undefined;
 
 export function sharedSources(): ReadonlyMap<string, string> {
-  shared ??= new Map(inject("sources"));
+  if (shared === undefined) {
+    const sources = inject("sources") as [string, string][] | undefined;
+    // Never an empty tree: a check over no sources would pass vacuously (review round 3).
+    if (sources === undefined || sources.length === 0) throw new Error("the run's one read of the source tree is missing (test/support/structural-setup.ts)");
+    shared = new Map(sources);
+  }
   return shared;
 }
 
