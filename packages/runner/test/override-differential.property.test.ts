@@ -227,16 +227,29 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
   // D-351: what the model does on its first turn after an applied Override.
   const next_ = atVerifier || state.next_turn === "same" ? first_ : state.next_turn === "other_call" ? turn([shellRun([{ slot: "project" }])]) : turn([]);
   const after = state.first_turn_fails ? [() => Promise.reject(new Error("the provider is unavailable")), next_, turn([]), turn([])] : [next_, turn([]), turn([]), turn([])];
-  // D-305: with another task running, its turn (held until the end) is the provider's second step; task-1's turns, once
-  // an Override applies, follow it, as they would without the other task.
-  const steps: unknown[] = state.other_running ? [first_, () => held.then(() => turn([])), ...after] : [first_, ...after];
+  // Task-1's own turns, in order: those up to its park, then those after it (an Override's resume takes them).
+  const steps: unknown[] = [first_, ...after];
   if (state.kind === "awaiting_grant" && !atVerifier) steps.unshift(turn([call]));
   if (state.kind === "rejection_limit" && !atVerifier) steps.unshift(turn([call]), turn([call]));
   if (state.kind === "routing_unavailable" && !atVerifier) steps.unshift(() => Promise.reject(new Error("the provider is unavailable")));
+  // D-305, D-464: with another task running, its first turn is held until the end, and task-1's turns follow in their
+  // own order, as they would without the other task. Which turn is the other task's is decided by the event, never by
+  // a position in one shared script: the request the provider receives once task-2 is started (task-1 is parked then, so
+  // it is task-2's) is answered with the held turn; every other request takes task-1's next turn. A position cannot
+  // know how many turns task-1 took to park (a provider failure parks it on its first request), and a held turn handed to
+  // task-1 would hold the Override's resume until the end it waits for (D-464 item 2: the stall at half a CPU).
+  let otherAsks = false;
+  let own = 0;
   // D-465: every request the provider answers is counted as it is asked, so a test waits for the next one by count.
   const asked = new Happening();
-  const counted = steps.map((step) => (request: unknown, turnNumber: number) => {
+  const counted = [...steps, ...(state.other_running ? [null] : [])].map(() => (request: unknown, turnNumber: number) => {
     asked.mark();
+    if (otherAsks) {
+      otherAsks = false;
+      return held.then(() => turn([]));
+    }
+    const step = steps[own];
+    own += 1;
     return typeof step === "function" ? (step as (request: unknown, turnNumber: number) => unknown)(request, turnNumber) : step;
   });
   let { runner, provider } = h.runner(counted, options);
@@ -284,6 +297,7 @@ async function attempt(h: Harness, state: State): Promise<Attempt | null> {
     // D-305: task-2 takes its own held turn (the provider's next step) before anything of task-1's runs again; waited for
     // until it has asked, never for a fixed time, so a slow machine cannot hand that turn to task-1 (D-446's class).
     const before = asked.count;
+    otherAsks = true;
     running = runner.run("task-2").catch(() => undefined);
     // D-465: task-2's request for its turn is the event (the provider's next request), never a span of time. A run that
     // ends without asking would leave that event never coming: it fails here by name, as the old bounded wait did.
