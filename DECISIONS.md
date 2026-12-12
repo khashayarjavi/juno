@@ -6593,3 +6593,30 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Round 5 of PR #97's review, two notes recorded (no code change):** (1) two stand-in programs that used to end themselves after a fixed time now end when the test process that started them is gone (`GATED` in `test/acceptance/slice-2.test.ts`, and the stand-in container in `packages/enforcement/test/sealed-kill.test.ts`): a clock in a stand-in would be a clock in the test, and the parent's end is the event that ends them; a failing test can leave one running until its vitest worker ends, never past it. (2) `gateway.ts` and `session-layer.ts` each keep their own unref'd real interval: each is the default of one seam and decides no fact, so D-413 does not join them.
 - Reason: D-465 items 2 and 4; CLAUDE.md §7 step 6d.
 
+
+## D-468 — The slow job also runs at a hard disk's speed (director ruling)
+- Date: 2026-12-12
+- Status: director ruling, relayed by the operator, recorded word for word:
+
+> Director ruling D-468 (record it word for word): D-465's class is not closed for slow disks. CI must fail the way the operator's machine does before the operator is sent another commit.
+>
+> 1. On the operator's PC (7200 rpm HDD) at 818f61f, make verify-rootless failed: test/containers/sealed-copy.test.ts "round 5's swapped link never puts the runner's key into a checkpoint" hit its 60 s per-test guard (60007 ms; the file took 168557 ms). D-466 replaced its timed race with a fixed number of rounds equal to what the timed version reached, so its total cost now scales with disk speed. The half-CPU slow job did not catch it: it limits CPU, and CI's disks are fast.
+> 2. The slow job also throttles disk I/O for the test processes and the containers to about a 7200 rpm HDD (read and write bandwidth and IOPS, for example through cgroup io.max on the device under the workspace and Docker's storage; record the exact limits and that the job verifies them before and after, as for the CPU limit). It runs the full make verify-rootless, container tests included, under both limits at once.
+> 3. Fix the class, not the instance: no test's total work may scale with machine speed past its hang guard. For each test the throttled job shows slow, make each round or case cheaper (smaller trees, fewer bytes per copy, setup shared across rounds where the property is unchanged), without lowering the number of rounds or cases and without raising any time limit. If a test cannot meet its guard under the throttle without one of those, post "For the director" with its name, its measured cost per round, and why.
+> 4. Done when the throttled slow job is green on the head, run at least twice, and all four jobs are green on the head and on main. Its own PR; up to 10 review rounds (D-414); merge through the gate.
+> 5. Then post "Report for the director" with the new main commit and the throttled job's run ids. The operator's upgrade moves to that commit only after this.
+
+## D-469 — How D-468 item 2 is built: the disk limit, its figure and its check (autopilot ruling; the figure is the operator's choice)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §7 step 3), building D-468; the figure chosen by the operator on 2026-12-12.
+- **Where:** `scripts/slow-machine.sh` sets cgroup v2 `io.max` (systemd `IOReadBandwidthMax`, `IOWriteBandwidthMax`, `IOReadIOPSMax`, `IOWriteIOPSMax`, runtime only) on every whole disk under /tmp, the checkout, the runner user's home (where the rootless run copies the repository) and the rootless daemon's `DockerRootDir`, in two cgroups: the calling step's unit (every test process, as D-466's CPU limit) and `user-UID.slice` of the runner's user (the rootless dockerd, its containerd and every container). Its check, run before the suites and again after them (`--check`), reads `io.max` in both cgroups for each of those disks and fails unless it is exactly the figure below, and fails unless the runner's dockerd and containerd, and (once the image exists, after the run) a container it starts, run inside that slice. The containers' CPUs stay as D-466 left them.
+- **The figure: 150 MB/s and 300 operations a second, read and write each.** Measured in CI on the sealed-copy file alone under both limits (run 48961894172), against the operator's PC at 818f61f (file 168.6 s): 150 ops/s, a datasheet 7200 rpm figure, 345 s (and the unit suite alone ran past two hours); 300, 164 s; 600, 121 s; 1,200, 53 s. A datasheet figure is about twice as slow as the operator's PC, whose virtual disk absorbs most flushes; 300 matches it. Put to the operator as a decision; the operator chose 300.
+- **Found while calibrating:** round 5's cost per round is one sealed container run (about 370 disk writes by Docker itself, measured locally): 0.7 to 2 s in CI at 300, about 2.3 s on the operator's PC (60 s over its 26 or more rounds). Lifting the CPU limit changes nothing (run 48965477945). CI runners also differ in their own disks (seen: 8:0, 252:0, 259:0), so the same limit measures differently by runner.
+- Reason: D-468 items 1 and 2; D8 (fail closed: the check fails the job unless both limits hold before and after).
+
+## D-470 — A property test's coverage floor holds on any random draw (autopilot ruling, D-465)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §7 step 3).
+- **Found:** `packages/contracts/test/promotion.test.ts` "never leaves a declared code flag as data, and fails closed on any uncovered flag (property)" failed the plain `verify` job on run 48961894172: its own check that the property was not vacuous (more than 50 of 500 draws reached the declared-code-flag case) saw 48. A random draw, not speed: the expected count was close to the floor.
+- **The ruling:** half the draws now carry `--hook` or `run` at a random place among random tokens, so the floor holds on any seed. The case count (500), the floor (50) and every assertion are unchanged; the draws that reach the checked case only grow.
+- Reason: D-465 (no test passes or fails by chance of the machine or the draw); rule 5 (nothing weakened).
