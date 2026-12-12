@@ -156,6 +156,7 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
       // The racer ends however the loops do, so nothing is left writing (D-465 item 3).
       await racer.stop();
     }
+    console.log(`ROUNDS taken=${String(taken)} refused=${String(refused)} free=${String(free)}`); // TEMPORARY (D-468 round 5 costs)
     for (const reason of reasons) expect(reason).toMatch(/symbolic link|changed while it was listed/);
     expect(leaked).toBe(0);
     // The race was exercised both ways, then free-running, and the racer ran until it was told to stop.

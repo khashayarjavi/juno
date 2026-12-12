@@ -209,3 +209,24 @@ jobs:
 
       - name: The limit held to the end
         run: sudo bash scripts/slow-machine.sh disk --check
+
+  round5-compare:
+    # TEMPORARY (D-468 follow-up item 4), removed before the PR.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: [cpu, disk]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: sudo bash scripts/rootless/setup-root.sh
+      - run: sudo bash scripts/slow-machine.sh ${{ matrix.shape }}
+      - run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/tmp/round5-compare.sh
+      - run: sudo bash scripts/slow-machine.sh ${{ matrix.shape }} --check
