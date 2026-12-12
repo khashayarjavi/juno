@@ -13,8 +13,15 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 **Done:**
 - 0.1's merge record carried in below; the reviewer's four notes added to `BACKLOG.md` (B-20 to B-23).
+- Item 1: the configuration format is JSON with comments (`.jsonc`), no new dependency; the published schema `packages/config/schema/juno-config.schema.json` is generated from the registry (D-483).
+- Items 2 and 3: the new package `packages/config` (L0): the Parameter Registry with every field of architecture §5.2 and the four governance classes; layered configuration (defaults, operator, project, agent, session, request, and the kernel's own source); refusal with source, field and reason; the store keeps the last valid configuration. `juno hook serve --config <operator.jsonc>` reads the operator layer; the file is judged by the start-up check like JUNO's state (D-484).
+- Item 4: seven tunables registered with their old values as defaults: the interruption budget, the digest time and batch size, the escalation share, the own loop's task limit, and (kernel) the estate recovery fraction and the scan deadline (D-485).
+- Item 5: the effective parameters are journalled (`parameters` note, the journal's own record) at the service's start and at every accepted change (D-486).
+- Item 6: the structural tests (one definition, read only through the registry, no unread parameter, a kernel parameter refused from every configuration layer), each shown failing on a planted break (D-487).
+- Item 7: profiles in configuration; the example `docs/examples/operator-config.example.jsonc` ships the profile `quiet-day` (D-488).
+- Locally: typecheck and lint green; unit suite 2,121 of 2,122 passed on the first run; the one failure (the journal report's type pins did not know the parameters' `type` words) fixed and that file re-run green.
 
-**Remaining:** items 1 to 7 of `docs/plans/phase-0-reset.md` Increment 0.2; `make verify` green locally and in CI; review; the merge gate; record the merge.
+**Remaining:** the container suite locally; CI on the pull request; fresh-context review; the merge gate; record the merge.
 
 **CI:** not yet run on this branch.
 
