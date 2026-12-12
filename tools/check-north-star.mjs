@@ -17,6 +17,8 @@
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import console from "node:console";
+import process from "node:process";
 
 const LAYER_LINE = /^Layer:[ \t]+(L[0-8](?:,[ \t]*L[0-8])*)[ \t]*$/;
 const NORTH_STAR_LINE = /^North Star:[ \t]+(.+?)[ \t]*$/;
