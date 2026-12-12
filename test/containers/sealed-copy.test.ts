@@ -1,4 +1,5 @@
 import { chmodSync, closeSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -33,6 +34,25 @@ function removeKept(): void {
   const base = openSync(work, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   for (const name of readdirSync(work)) if (name.includes(".juno-undone-")) removeEntry(base, name);
   closeSync(base);
+}
+
+/**
+ * A sealed run's limit that fires once the container runtime reports the run's container started (D-468), never after an
+ * interval: the runtime's own start events, read for that container's name, from a second before the run, so a start made
+ * before the listener is ready is still seen. The listener ends with the run (the launcher cancels its limit however the run ends).
+ */
+function onceStarted(fire: () => void, container: string): () => void {
+  const since = new Date(Date.now() - 1000).toISOString();
+  const events = execFile("docker", ["events", "--since", since, "--filter", "type=container", "--filter", "event=start", "--format", "{{.Actor.Attributes.name}}"], () => undefined);
+  let fired = false;
+  let read = "";
+  events.stdout?.on("data", (chunk: Buffer) => {
+    read += chunk.toString();
+    if (fired || !read.split("\n").includes(container)) return;
+    fired = true;
+    fire();
+  });
+  return () => events.kill();
 }
 
 beforeAll(async () => {
@@ -286,8 +306,10 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
   // proves D-231: a sealed container that outlives its limit is killed, and the run is answered as one with no answer
   // (so a restore is journalled failed and a checkpoint refused); nothing is left running
   it("kills a sealed container that runs past its limit", async () => {
-    // The program never ends by itself, so an answer at all is the limit firing, on any machine (D-465).
-    const stuck = dockerSealedLauncher({ rootless, timeoutMs: 3000, program: "await new Promise(() => setInterval(() => undefined, 1000));" });
+    // The program never ends by itself, so an answer at all is the limit firing, on any machine (D-465). Each run's limit
+    // fires once the container runtime says that run's container started (D-468): on a slow disk a container can still
+    // be starting after 3 s, and a container that never ran is no container run past its limit.
+    const stuck = dockerSealedLauncher({ rootless, timeoutMs: 3000, program: "await new Promise(() => setInterval(() => undefined, 1000));", limit: onceStarted });
     const identity = statSync(work, { bigint: true });
     const result = await stuck({ op: "restore", workspace: work, root: "/work/project", dev: String(identity.dev), ino: String(identity.ino), input: "{}" });
     expect(result).toMatchObject({ exitCode: null, stdout: "", stderr: expect.stringContaining("was killed") });
