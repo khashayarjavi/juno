@@ -5,7 +5,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readTrajectory } from "../../journal/src/index.js";
-import { renderAnswer } from "../../mediated/src/console-cli.js";
+import { renderAnswer } from "../../mediated/src/index.js";
 import { DecisionQueue, JournalRead, type Presentation, STATUS_UNKNOWN, type SessionLayer, type ShownStatus, Surfaces, statusWords } from "../src/index.js";
 import { openTestLayer } from "./layer.js";
 

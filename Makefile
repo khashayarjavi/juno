@@ -17,6 +17,8 @@ typecheck:
 
 # The second step proves the no-shell rule is live through the real ESLint CLI:
 # a deliberately non-conforming file must be rejected (DECISIONS.md D-012).
+# The third proves the module-boundary rule the same way (spec/architecture.md §5.3, D-481), and the fourth proves the
+# pull request North Star check rejects a description without its Layer and North Star lines (D-480).
 # Then rule 12: the hidden-character scan proves it rejects planted characters,
 # and then scans the repository (DECISIONS.md D-058).
 lint:
@@ -26,6 +28,12 @@ lint:
 	else \
 		echo "lint self-test: exec() probe rejected, as required"; \
 	fi
+	@if npx eslint --stdin --stdin-filename packages/runner/src/boundary-probe.ts < test/lint/fixtures/boundary-probe.ts.txt > /dev/null; then \
+		echo "lint self-test FAILED: the module-boundary probe passed lint"; exit 1; \
+	else \
+		echo "lint self-test: module-boundary probe rejected, as required"; \
+	fi
+	node tools/check-north-star.mjs --self-test
 	node tools/check-unicode.js --self-test
 	node tools/check-unicode.js
 

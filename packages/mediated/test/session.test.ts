@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, Workspace, execFileScript, planOfRecord, stoppedCallText } from "../../enforcement/src/index.js";
-import { entriesFile } from "../../journal/src/layout.js";
-import { unsealedLauncher } from "../../enforcement/test/sealed.js";
+import { entriesFile } from "../../journal/src/index.js";
+import { unsealedLauncher } from "../../enforcement/test/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
-import { openTestLayer } from "../../enforcement/test/layer.js";
+import { openTestLayer } from "../../enforcement/test/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
-import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
+import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
 import { type HookDecision, MediatedSessions, PathMap, type SessionRequest } from "../src/session.js";
 import { type FilesystemIo, systemFilesystemIo } from "../src/filesystem.js";
 

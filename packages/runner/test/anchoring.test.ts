@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { TEST_ANCHOR, TEST_OPERATOR_KEY } from "../../enforcement/test/test-keys.js";
+import { TEST_ANCHOR, TEST_OPERATOR_KEY } from "../../enforcement/test/index.js";
 import { AnchorExistsError, JournalKeyError, anchorPath, checkAnchors, loadOrCreateJournalKey, taskDigest, verifyTrajectory } from "../../journal/src/index.js";
 import type { CliIo } from "../src/grant-cli.js";
 import { executeOutbound } from "../../registry/src/index.js";

@@ -6686,3 +6686,61 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Finding:** in the disk job's structural step, "catches a runner closed while its run is in flight" (`no-clock-waits.test.ts`) took 216,758 ms against its 5 s limit; on the same head's other disk job it took 223 ms (job 150710716053). For 3 min 44 s (16:42:16 to 16:46:00) none of the step's eight test files printed anything: every test process stood still at once, not this test alone. The step began 3 s after the limit was applied, which followed a minute and a half of unthrottled writes (npm ci, the rootless runtime's packages and images). Pages those steps left unwritten are written back under the limit and charged to the step's unit, and a synchronous journal write then waits behind that backlog. On the operator's PC those writes were made at its disk's speed when they happened; the backlog is the runner's, not the operator's.
 - **Ruling:** `scripts/slow-machine.sh disk` writes everything back (`sync`) before it applies the limit, and prints the unwritten figures (Dirty, Writeback from /proc/meminfo) before and after, so each run records the state it started from. The limit (300/150), the tests and every time limit are unchanged. Whether the backlog was the cause is shown by the next runs' figures; if a stall recurs from a written-back start, it is a finding for the director.
 - Reason: D-468 item 1 (CI fails the way the operator's PC does, and only that way); D8.
+
+## D-476 — The North Star is adopted: JUNO is the mothership harness (operator decisions NS-1 to NS-6)
+- Date: 2026-12-12 (the documents are dated 2026-12-13)
+- Status: Accepted (operator decisions, applied by the director's patch, SHA-256 b260039ed07fb4bd9c83351e7a3e574992b8e25a1555073c41d7e436cc0ef2cb, with `git am`, unedited; Phase 0 Increment 0.1 item 1)
+- Applies to: everything; `spec/north-star.md`
+- Decision: `spec/north-star.md` is binding and outranks every other document, prompt and decision. It quotes: "JUNO is the operator's AI mothership: one application in which he works with many AIs at once, on any model, with any skills and systems loaded into it. JUNO orchestrates every agent and governs every action. It is itself a complete agent harness, a peer of Claude Code, not an add-on to one." Its decision log adopts NS-1 ("the 'governance layer over other harnesses' framing (October 2026) is void"), NS-2 (JUNO owns the mothership; agent loops are swappable engines), NS-3 (Claude sessions share the operator's Pro limits; free models are the default for bulk work and Bots), NS-4 (terminal first, then the desktop app), NS-5 ("only safety, regression and North Star findings block a merge. Every other finding goes to `BACKLOG.md`") and NS-6 (the liquidity mandate, §4, is vital).
+- Consequence for this file: every earlier entry that calls JUNO "a governance layer" (D-001 to D-475) describes the kernel (layer L1) and the guest modes; the framing itself is void (North Star §2). The entries are kept as history.
+- Reason: the operator's decisions of 2026-12-13, delivered by the director.
+
+## D-477 — Architecture v1.0 is adopted
+- Date: 2026-12-12
+- Status: Accepted (director, same patch as D-476)
+- Applies to: everything; `spec/architecture.md`
+- Decision: `spec/architecture.md` ("JUNO Architecture v1.0 ... binding, under `spec/north-star.md`") sets the nine layers L0 to L8 (§2), the Service and its API (§3), the Engine contract with engines `claude-sdk`, `open`, `native` and `guest` (§4), and the liquidity mechanisms (§5): layered configuration, the Parameter Registry, modules behind versioned contracts with enforced boundaries, and the extension reach table where nothing widens authority. Every pull request names the layers it advances.
+- Reason: the director's architecture for the North Star.
+
+## D-478 — The roadmap is adopted; Slice plans are superseded
+- Date: 2026-12-12
+- Status: Accepted (director, same patch as D-476)
+- Applies to: planning; `spec/roadmap.md`, `docs/plans/phase-0-reset.md`
+- Decision: `spec/roadmap.md` ("binding, under `spec/north-star.md` and `spec/architecture.md` ... Supersedes `spec/roadmap-after-slice-1.md`") orders the work in phases, each with a goal the operator can feel, a time box and an exit gate he passes by using it. Slices 1, 1.5 and 2 and spec v0.7.0 are kept as layer L1 and the guest engines, "not reopened unless a phase needs it". The current phase is Phase 0, Reset (time box 1.5 weeks, layers L0, L2, L3), planned in `docs/plans/phase-0-reset.md`. `spec/roadmap-after-slice-1.md` is marked superseded and kept as history.
+- Reason: the director's roadmap for the North Star.
+
+## D-479 — CLAUDE.md is rewritten as the North Star rulebook
+- Date: 2026-12-12
+- Status: Accepted (director, same patch as D-476)
+- Applies to: the build process; `CLAUDE.md`
+- Decision: `CLAUDE.md` now opens "You are building **JUNO: the operator's AI mothership.**" Its §0 North Star rules cannot be overridden (liquidity mandatory; every pull request names its layer and North Star purpose; the kernel is frozen unless the current phase needs it). Review follows NS-5 (§6: only safety, regression and North Star findings block; at most 5 rounds). The autopilot (§7) and its merge gate are kept; a phase's end stops for "Report for the director". The rule and step numbers that code comments cite were kept. The old Slice-era rules (rule 9's scope list, the D-055 autopilot text) are replaced, not deleted from history (git keeps them).
+- Reason: the director's rulebook for the North Star.
+
+## D-480 — The pull request North Star check (autopilot ruling)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 0 Increment 0.1 item 2
+- Applies to: `tools/check-north-star.mjs`, `.github/workflows/north-star.yml`, `Makefile` (`lint`), `test/lint/north-star.test.ts`, `test/lint/workflows.test.ts`
+- Decision:
+  - The check passes a description only with exactly one line `Layer: L<n>[, L<n>...]` naming layers L0 to L8 (none twice, nothing after them) and exactly one line `North Star: <sentence>` (at least four words, ending with `.`, `!` or `?`, not the template's `<...>` placeholder).
+  - Restrictive readings: a line inside a fenced code block or an HTML comment does not count (a pasted template, or text GitHub does not show); a line must start at the left margin; a missing or empty description fails.
+  - It runs in a workflow of its own (`north-star.yml`) on `pull_request` with the types `opened`, `edited`, `reopened` and `synchronize`, so editing a description re-checks it without re-running the five verify jobs. The merge gate reads it with the verify jobs. The description is read by the script from GitHub's event file and never put into a command (D-260); the workflow keeps D-260's rules (read-only token, pinned actions, no kept token, per-PR concurrency), which `workflows.test.ts` checks for every workflow.
+  - Its self-test (18 cases) runs in the job before the check and in `make lint`.
+- Reason: the phase plan's item 2 ("fails unless it contains a line `Layer: ...`, plus a line `North Star: ...`. The job has a self-test proving it rejects a description without them"); D8 (fail closed on anything not plainly the description's own statement).
+
+## D-481 — The module boundary lint: packages meet only at their entry points (autopilot ruling)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 0 Increment 0.1 item 6 (`spec/architecture.md` §5.3)
+- Applies to: `tools/eslint-plugin-juno/index.js` (`juno/module-boundary`), `eslint.config.js`, `Makefile` (`lint` probe), `test/lint/module-boundary.test.ts`, `test/lint/fixtures/boundary-probe.ts.txt`; new entry points `packages/mediated/src/index.ts`, `packages/runner/src/index.ts`, `packages/enforcement/test/index.ts`, `packages/runner/test/index.ts`; exports added to `packages/journal/src/index.ts` (layout paths, the whole lock module); `packages/runner/src/lock.ts` re-exports through the journal's entry point
+- Decision:
+  - A file under `packages/<A>/` may import, re-export, `import()` or type-`import()` from `packages/<B>/` (B not A) only `packages/<B>/src/index.js`. A test file of A may also import `packages/<B>/test/index.js`, B's public test-support entry point; product code never may.
+  - The repository's own `test/`, `tools/` and `scripts/` are not packages and are not judged (BACKLOG B-19). File paths built with `new URL(...)` (data and programs, not imports) are not imports and are not judged.
+  - The rule found 133 imports past an entry point. Each was fixed by adding the names to an entry point and pointing the import at it; no code moved. Entry points list names explicitly, except where a module was already wholly re-exported.
+  - A probe (`test/lint/fixtures/boundary-probe.ts.txt`) must fail lint in `make lint`, as the no-shell probe does (D-012).
+- Reason: architecture §5.3 ("a package imports another only through that package's public contract entry point (a lint rule, added in Phase 0)") and the plan's "fix what it finds by adding entry points, not by moving code"; North Star §4 rule 3 (any module replaceable behind its contract).
+
+## D-482 — STATE.md reset; history archived; residuals moved to BACKLOG.md (autopilot ruling)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 0 Increment 0.1 items 3 and 5
+- Applies to: `STATE.md`, `docs/history/STATE-slices-1-to-2.md`, `BACKLOG.md`
+- Decision: the old `STATE.md` (2,474 lines, Slices 1 to 2) is moved word for word to `docs/history/STATE-slices-1-to-2.md` (only its heading renamed, with a note), so "without deleting history" holds and the live `STATE.md` can take the plan's new shape: current phase and increment, done, remaining, the CI line, the North Star scorecard, notes for the next session, and the merge record of each increment. PR #102's merge record (the last merge before adoption) is carried into it. `BACKLOG.md` gets one entry per open residual, note or "for later" item found in the old `STATE.md` and in `DECISIONS.md`, by reference to its source; items found already closed (PR #71's round 11 notes, closed by D-273; D-441's relay offset, closed by D-452; D-453, closed by D-456; D-460's N1, closed by D-464) are not moved.
+- Reason: the phase plan's items 3 and 5.

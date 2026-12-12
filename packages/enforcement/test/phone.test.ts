@@ -5,7 +5,7 @@ import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { TrajectoryEntry } from "../../contracts/src/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
-import { entriesFile } from "../../journal/src/layout.js";
+import { entriesFile } from "../../journal/src/index.js";
 import { PHONE_TOKEN_LIFE_MS, PhoneDesk, type PhoneMessage, type Presentation, type SessionLayer, type SessionLimits, Surfaces, planOfRecord, shownStatus } from "../src/index.js";
 import { openTestLayer } from "./layer.js";
 

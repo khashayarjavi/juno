@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { knownHostsRefusals, parseAnchorPin, pinnedTransport, sshFingerprint } from "../../enforcement/src/anchor-pin.js";
+import { knownHostsRefusals, parseAnchorPin, pinnedTransport, sshFingerprint } from "../../enforcement/src/index.js";
 import { executeOutbound } from "../../registry/src/index.js";
 import { GitAnchorSink, SSH_ENVIRONMENT, anchorOf, readAnchorDirectory, sshInvocation, taskDigest } from "../src/index.js";
 import { main } from "../src/anchor-ssh.js";

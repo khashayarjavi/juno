@@ -5,16 +5,16 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listRecords, readPayload, readTrajectory } from "../../journal/src/index.js";
-import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
-import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
-import { ordinaryHost } from "../../enforcement/test/layer.js";
+import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
+import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/index.js";
+import { ordinaryHost } from "../../enforcement/test/index.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
 import { MCP_REVISION } from "../src/gateway.js";
 import { runGatewayCli } from "../src/gateway-cli.js";
 import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../src/hook-serve.js";
 import { relay } from "../src/mcp-shim.js";
-import { unsealedLauncher } from "../../enforcement/test/sealed.js";
-import { dispatch } from "../../runner/src/entry-points.js";
+import { unsealedLauncher } from "../../enforcement/test/index.js";
+import { dispatch } from "../../runner/src/index.js";
 import { Happening, untilFile } from "../../../test/support/events.js";
 
 // D-191 (plan Increment 5 item 3), restated by D-457 (director ruling A, option 1): the gateway is a mode of THE one

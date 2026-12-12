@@ -13,7 +13,7 @@ export {
   verifyChain,
 } from "./chain.js";
 export { type BlobRead } from "./blobs.js";
-export { JournalLocationError, journalRoot } from "./layout.js";
+export { JournalLocationError, blobFile, entriesFile, headFile, journalRoot, taskDir } from "./layout.js";
 export { type JournalHandle, JournalHandleError, journalLayoutRefusals, openJournalFolder } from "./handle.js";
 export { type EntryDraft, JournalIntegrityError, JournalWriter, type JournalWriterOptions } from "./writer.js";
 export { PendingRepair, type TornTail, clearPendingRepairs, dropTornTail, readPendingRepairs, tornTail, writePendingRepairs } from "./repair.js";
@@ -52,7 +52,27 @@ export {
 } from "./sinks.js";
 export { SSH_ENVIRONMENT, sshInvocation } from "./anchor-ssh.js";
 export { HISTORY_GIT, type HistoryVerdict, anchorHistoryVerdict } from "./history.js";
-export { type HostProbe, LOCK_FILE, RunnerLockError, RunnerLockRefused, type RunnerLock, acquireRunnerLock, ensureLivenessPipe, judgeLock, systemProbe } from "./lock.js";
+export {
+  type ClearedLock,
+  type HostProbe,
+  type Judgement,
+  LOCK_FILE,
+  type LockOptions,
+  type LockRecord,
+  MKFIFO,
+  type PipeIdentity,
+  type PipeProbe,
+  RunnerLockError,
+  RunnerLockRefused,
+  type RunnerLock,
+  type StaleReason,
+  acquireRunnerLock,
+  ensureLivenessPipe,
+  judgeLock,
+  pipeHasReader,
+  startTimeOfStat,
+  systemProbe,
+} from "./lock.js";
 export {
   GUIDE_SECTIONS,
   HOOK_SERVICE_UNIT,

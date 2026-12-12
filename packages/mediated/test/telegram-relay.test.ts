@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PhoneDesk, type Presentation, type SessionLayer, type SessionLimits, Surfaces, planOfRecord, shownStatus } from "../../enforcement/src/index.js";
-import { openTestLayer } from "../../enforcement/test/layer.js";
+import { openTestLayer } from "../../enforcement/test/index.js";
 import { RELAY_RETRIES, TELEGRAM_API, TELEGRAM_UPDATE_KEEP_MS, TelegramRelay, relayOrigin } from "../src/telegram-relay.js";
 import { FAKE_RENUMBER_AFTER_MS, FakeTelegram } from "./fake-telegram.js";
 

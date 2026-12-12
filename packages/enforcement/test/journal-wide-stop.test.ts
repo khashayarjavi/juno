@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type TrajectoryEntry } from "../../contracts/src/index.js";
 import { type Anchor, AnchorReadBackError, readPayload, readTrajectory, taskDigest } from "../../journal/src/index.js";
-import { entriesFile } from "../../journal/src/layout.js";
+import { entriesFile } from "../../journal/src/index.js";
 import { LAYER_ACTOR, type SessionLayer, type SessionLimits, journalWideOf, journalWideStop, ownRecordEntry, recoveredRecord, stopOf } from "../src/index.js";
 import { MemoryAnchorSink, manualInterval, testAnchoring } from "./anchoring.js";
 import { openTestLayer } from "./layer.js";

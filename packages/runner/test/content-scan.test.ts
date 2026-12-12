@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type ScanTimer, Surfaces } from "../../enforcement/src/index.js";
 import { RUNNER_RECORD } from "../src/runner.js";
-import { SLOW_PATTERN, SLOW_TEXT, manualTimer } from "../../enforcement/test/scan-helpers.js";
+import { SLOW_PATTERN, SLOW_TEXT, manualTimer } from "../../enforcement/test/index.js";
 import { settlement } from "../../../test/support/events.js";
 import { closesMidRun } from "../../../test/support/runs-settled.js";
 import { type Harness, harness, request, shellRun, turn } from "./helpers.js";

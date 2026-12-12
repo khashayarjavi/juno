@@ -1,0 +1,40 @@
+# BACKLOG
+
+Every non-blocking finding lives here (NS-5, `CLAUDE.md` §6): a review note, a recorded residual, or a "for later" item that no current phase plan asks for. An entry here does not block a merge and is not work for the current phase unless that phase's plan names it.
+
+**Format.** One entry per finding: the date it was raised (or, for an item moved at adoption, the date of its source), its source (pull request and review round, or the D-number or document that recorded it), the layer (`spec/architecture.md` §2), and one plain sentence. Where the source holds the detail, the entry points to it; nothing is deleted from the source.
+
+**Adding an entry.** Append it at the end of the right section, with the next number. **Closing an entry.** Leave it in place and add `Closed: <date>, <PR or D-number>` after its sentence.
+
+---
+
+## Moved at adoption (Phase 0, Increment 0.1, D-482)
+
+The open residuals, notes and "for later" items of the old `STATE.md` (archived word for word in `docs/history/STATE-slices-1-to-2.md`) and of `DECISIONS.md` up to D-475, moved here by reference.
+
+| # | Date | Source | Layer | Finding |
+|---|---|---|---|---|
+| B-1 | 2026-11-10 | `docs/evidence/slice-1.5.md` "Residuals recorded during Slice 1.5" (residuals 1 to 56, D-202 onward) | L1, L2 | Every residual of the kernel and the guest modes recorded during Slice 1.5 stays listed in that document, one by one; each is a known limit, none lets JUNO allow what it should deny without control of the runner account or root (D-211, D-241, D-429). |
+| B-2 | 2026-11-05 | `docs/evidence/slice-1.5.md` "What each mode does not protect" (§4.3) | L2 | Each guest mode's stated limits (for example, Claude Code's shell can choose a program through a startup-file function named with an absolute path, D-150, D-152) stay as stated there. |
+| B-3 | 2026-11-04 | D-124 | L0 | The runner's check that it cannot write its own trust anchor uses `access(2)`, which does not read Windows ACLs, so the runner would refuse to start on native Windows (fail-closed). |
+| B-4 | 2026-11-13 | D-217 | L1 | Pinning the journal's public key where only root can change it was offered by a reviewer and not built; a replaced key already fails every anchor signed by the original. |
+| B-5 | 2026-11-25 | D-259; old STATE "Residual (recorded)" | L1 | A session the service could not rebuild after a restart is refused in memory, and nothing more about it is journalled. |
+| B-6 | 2026-12-05 | Old STATE, review round 10 notes in PR #80's record (D-280, D-298, D-306, D-308) | L8 | Three readings left "for the increments that build them", to be checked against Slice 2 Increments 5 and 6, which may have settled them: whether Telegram's reply to a button press counts as a message, D-306's "only in the daily digest" read through D-308, and "no park is lost" resting on the console's park view. |
+| B-7 | 2026-12-04 | D-357 | L6 | Re-routing and withdrawal (spec §7.7's remedies) are not built in the own loop, so a task parked for a routing violation stays parked until its TTL ends. |
+| B-8 | 2026-12-05 | D-386 | L1 | If the container runtime refuses a rename and then does not confirm a kill, the container keeps its first name, and only the launcher that gave up on it refuses it. |
+| B-9 | 2026-12-08 | D-445 "Residuals, recorded" | L1 | Five recorded limits of resource locking across restarts (locks not re-taken, locks held too long after a crash, a busy table pausing the hook service up to 2 s, the runner's own in-memory table). |
+| B-10 | 2026-12-09 | D-448 | L1 | The estate ledger re-reads every admitted record's journal at each check, so its cost grows with the journal (performance only). |
+| B-11 | 2026-12-10 | Old STATE, Increment 9 "Residuals carried" (D-455) | L0, L2 | `juno hook serve` has no option to start the own loop in real use. |
+| B-12 | 2026-12-10 | Old STATE, Increment 9 review round 3 notes | L1 | The console decides "the runner holds this record" by asking the runner, while the journal read and queue decide a record's mode by replay; a disagreement fails closed, but no D-413 structural test ties the two. |
+| B-13 | 2026-12-10 | Old STATE, Increment 9 review round 3 notes | L1 | §5 test 3's secret-read case marks the surface by a direct read call, not by reading a real secret entry. |
+| B-14 | 2026-12-11 | D-458 | L1 | If the journal's folder is deleted under a running process, Node's recursive `mkdirSync` spins forever (needs control of the runner account, D-211). |
+| B-15 | 2026-12-11 | D-459 note N2 | L0 | A refused start sends its `start_refused` note to the `--control` socket it was given, which could belong to another JUNO service on another journal. |
+| B-16 | 2026-12-12 | D-464 (PR #99) | L0 | D-465's whole-tree structural check costs a few seconds at half a CPU, close to vitest's 5 s limit, and grows with the test tree; whether it keeps the default limit is the director's to rule if it reaches it. |
+| B-17 | 2026-12-12 | D-468 (PR #101), put to the director | L0 | The unit suite does not run on the disk-limited shape (at 300 operations a second most unit tests exceed 5 s); whether it should is the director's. |
+| B-18 | 2026-12-11 | Old STATE, "Spec version: 0.7.0" (D-461) | L1 | The director's v0.8 pass list (standing tasks, per-period budgets, GUI actions, A2A peers, payment-mandate grants, the D-006 delegation test, the admission Override, clean compose) is now governed by `spec/roadmap.md`; nothing of it is built until a phase plan names it. |
+
+## Raised during Phase 0
+
+| # | Date | Source | Layer | Finding |
+|---|---|---|---|---|
+| B-19 | 2026-12-12 | D-481 (Phase 0, Increment 0.1) | L0 | The module boundary rule judges only files under `packages/`; the repository's own tests under `test/` still import package modules directly. |

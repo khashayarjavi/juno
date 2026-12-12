@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { realpathSync, statSync, unlinkSync } from "node:fs";
-import { entriesFile } from "../../journal/src/layout.js";
+import { entriesFile } from "../../journal/src/index.js";
 import { type AbsolutePath, type Budget, type DataClass, type TrajectoryEntry, pathWithin } from "../../contracts/src/index.js";
 import {
   type RunnerLock,

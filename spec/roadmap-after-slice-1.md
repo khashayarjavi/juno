@@ -1,3 +1,5 @@
+> **Superseded (2026-12-13)** by `spec/roadmap.md` and `spec/north-star.md`. Kept as history; not a plan.
+
 # Roadmap after Slice 1 — context only, DO NOT BUILD
 
 > **For the coding agent:** this file explains where the design is heading so you don't make choices in Slice 1 that block it. It is **not** a work list. Do not build, stub or scaffold anything here during Slice 1. If a Slice 1 choice would block something below, write it as an objection in `STATE.md` and stop.
