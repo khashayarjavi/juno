@@ -2,11 +2,22 @@
 
 ## Slice 2: COMPLETE (2026-12-11)
 All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457, D-460 and D-462 are merged through the §7 gate, with CI read green on each head and on main.
-- **Next:** the director's v0.8 pass (see below). No increment is in progress.
+- **Next:** the director's v0.8 pass (see below). In progress meanwhile: director ruling D-464 (below).
 
-## Current work: main's verify-slow after PR #97 (D-467)
-- **Branch:** `claude/d465-record-1797036978`, from main 8e53cce. CI on main for PR #97's merge (run 48909289172): verify 150420201340, verify-rootless 150420200873, verify-rootless-operator 150420201213 green; verify-slow 150420201088 red on one race in `sshsig.test.ts` (the agent asked before it listened). Fixed here (D-467) with PR #97's record below.
-- **Next step:** CI on this branch's head (all four jobs), a fresh-context review, the §7 gate, CI on main, then "Report for the director" with the new main commit.
+## Current work: D-464 (only pump hands a scan a worker; the Override property test watched), director ruling
+- **Branch:** `claude/project-thread-29av5h`, from main 818f61f (PR #98's merge).
+- **Item 1:** built, `test/evidence/one-scan-hand-out.test.ts` (D-464): passes on the scanner as built; fails on each of fourteen planted second hand-out paths.
+- **Item 2:** a TEMPORARY job `override-watch` in `.github/workflows/verify.yml` runs verify-slow's unit step 20 times at once (half of one CPU each, every case count and limit unchanged). It is removed from the PR once its runs are read and recorded in D-464. If the Override property test stalls, its printed seed is reproduced locally and the cause fixed (no fewer cases, no raised limit).
+- **Item 3:** recorded in D-464, no change.
+- **Next step:** read the override-watch runs on the PR's head; record them in D-464; remove the job; then make verify, review rounds (up to 10, D-414), CI on the head (all four jobs), the §7 gate, CI on main, "Report for the director".
+
+## Merged: D-467 (another process's socket is ready when it says so), PR #98
+- **PR:** [khashayarjavi/juno#98](https://github.com/khashayarjavi/juno/pull/98), merged as `818f61f076220c54ea0ebef09a7d2f7136373b93`, pinned to head `f671e8bce918903af3269d3ba37c3205babda2ab` (2026-12-12, 01:50 UTC), from main 8e53cce. It also carried PR #97's record.
+- **Reviewer:** round 1 MERGE on f671e8b. No objection open.
+- **CI on the head f671e8b:** workflow run 48913233537, all four jobs green (verify 150433664493, verify-rootless 150433664535, verify-rootless-operator 150433664180, verify-slow 150433664582).
+- **CI on main for 818f61f:** workflow run 48915409180, all four jobs green (verify 150441047279, verify-rootless 150441047775, verify-rootless-operator 150441047631, verify-slow 150441047497).
+- **make verify:** GREEN in CI on f671e8b and 818f61f (unit 119 files / 2064 tests, containers 25 files / 185 tests).
+- **Ruling:** D-467.
 
 ## Merged: D-465 (no test may depend on how fast the machine is, director ruling), PR #97
 - **PR:** [khashayarjavi/juno#97](https://github.com/khashayarjavi/juno/pull/97), merged as `8e53cce19da73113284f26ceef71e1ce95270f16`, pinned to head `b4a85926094ea5090fa838ee9787f2c91889db82` (2026-12-12), from main c2bcc23.
