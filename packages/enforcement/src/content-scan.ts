@@ -103,7 +103,7 @@ function pump(): void {
     live += 1;
     starting += 1;
     // The start is bounded by the deadline of the oldest scan waiting, the one it will serve first (D-460, D-485).
-    start(queue.find((pending) => !pending.settled)?.deadlineMs ?? 0).then(
+    start(queue.find((pending) => !pending.settled)?.deadlineMs ?? enforcementDefaults().read(SCAN_DEADLINE)).then(
       (worker) => {
         starting -= 1;
         worker.unref();

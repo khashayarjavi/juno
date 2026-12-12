@@ -134,7 +134,16 @@ describe("D-488: profiles are named bundles of parameter values, loaded from con
   it("checks a profile's values against the layer that names it", () => {
     expect(refusals([at("operator", {}, { profiles }), at("request", {}, { profile: "careful" })])).toEqual([{ field: `profile (careful: ${OPERATOR.id})`, reason: "an operator parameter is set only at the operator layer (architecture §5.2)", source: "request.jsonc" }]);
     expect(refusals([at("operator", {}, { profile: "absent" })])[0]?.reason).toBe("no profile named absent is defined");
-    expect(refusals([at("operator", {}, { profiles }), at("project", {}, { profiles })])[0]?.reason).toMatch(/defined twice/);
+    expect(refusals([at("operator", {}, { profiles }), at("operator", {}, { profiles })])[0]?.reason).toMatch(/defined twice/);
+    // Review round 1 of PR #104: a higher layer cannot write a lower layer's values by defining the profile it names,
+    // nor can it make the operator's configuration fail by defining a profile of the same name; the kernel's source
+    // names no profile, so no profile can set a kernel value.
+    expect(refusals([at("operator", {}, { profile: "p" }), at("request", {}, { profiles: { p: { [FREE.id]: 99 } } })]).map(({ field, reason }) => ({ field, reason }))).toEqual([
+      { field: "profiles.p", reason: "profiles are defined only at the operator layer (architecture §5.4: a layer never writes another's values)" },
+      { field: "profile", reason: "no profile named p is defined" },
+    ]);
+    for (const layer of ["project", "agent", "session", "request"] as const) expect(refusals([at(layer, {}, { profiles })])[0]?.reason, layer).toMatch(/only at the operator layer/);
+    expect(refusals([at("operator", {}, { profiles: { strict: { [KERNEL.id]: 900 } } }), at("kernel", {}, { profile: "strict" })]).map(({ reason }) => reason)).toEqual(["the kernel's own configuration names no profile"]);
   });
 });
 

@@ -130,11 +130,14 @@ export function resolveParameters(registry: ParameterRegistry, inputs: readonly 
     refusals.push({ source: input.source, layer: input.layer, field, reason });
   };
 
-  // Profiles, from every input: each name defined once.
+  // Profiles (D-488, review round 1 of PR #104): defined at the operator layer only, each name once. A profile's values
+  // apply with the authority of the layer that names it, so a profile defined at a higher layer and named by a lower
+  // one would let the higher layer write the lower one's values (the monotonic rule, architecture §5.4).
   const profiles = new Map<string, { readonly values: Readonly<Record<string, unknown>>; readonly input: LayerInput }>();
   for (const input of inputs) {
     for (const [name, values] of own(input.profiles)) {
-      if (!PROFILE_NAME.test(name)) refuse(input, `profiles.${name}`, "a profile's name must be lower-case letters, digits, - or _");
+      if (input.layer !== "operator") refuse(input, `profiles.${name}`, "profiles are defined only at the operator layer (architecture §5.4: a layer never writes another's values)");
+      else if (!PROFILE_NAME.test(name)) refuse(input, `profiles.${name}`, "a profile's name must be lower-case letters, digits, - or _");
       else if (profiles.has(name)) refuse(input, `profiles.${name}`, `the profile ${name} is defined twice (also in ${profiles.get(name)?.input.source ?? "?"})`);
       else profiles.set(name, { values, input });
       for (const id of Object.keys(values)) if (registry.get(id) === undefined) refuse(input, `profiles.${name}.${id}`, "no parameter has this id");
@@ -170,7 +173,9 @@ export function resolveParameters(registry: ParameterRegistry, inputs: readonly 
     const contributions: { readonly id: string; readonly value: unknown; readonly field: string; readonly profile?: string }[] = [];
     if (input.profile !== undefined) {
       const profile = profiles.get(input.profile);
-      if (profile === undefined) refuse(input, "profile", `no profile named ${input.profile} is defined`);
+      // The kernel's own source never takes a profile: a profile is the operator's, and would set kernel values.
+      if (input.layer === "kernel") refuse(input, "profile", "the kernel's own configuration names no profile");
+      else if (profile === undefined) refuse(input, "profile", `no profile named ${input.profile} is defined`);
       else for (const [id, value] of Object.entries(profile.values)) contributions.push({ id, value, field: `profile (${input.profile}: ${id})`, profile: input.profile });
     }
     for (const [id, value] of own(input.values)) contributions.push({ id, value, field: `parameters.${id}` });
