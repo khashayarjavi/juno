@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PARK_REASONS } from "../../contracts/src/index.js";
 import { automaticallyLiftable } from "../../enforcement/src/index.js";
 import type { Runner } from "../src/runner.js";
-import { DAY_MS, type Harness, PROFILE, T0, grant, harness, request, turn } from "./helpers.js";
+import { DAY_MS, type Harness, PROFILE, T0, grant, harness, request, turn, withMaxTasks } from "./helpers.js";
 
 /**
  * D-449 item 2, §9.1, §6.2, §2.7.1 (D-448, D-413): an automatic restart (the estate's recovery) may lift the estate's
@@ -44,7 +44,7 @@ describe("D-449: an automatic restart lifts the estate's pause only, for every p
       // proves D-449 item 2: for the current pause `current`, after any earlier pause the operator lifted, recovery lifts
       // it iff it is the estate's (§9.1); otherwise nothing is written and it stays paused for that reason
       it(`${mode}: lifts a current ${current} pause only if it is the estate's, whatever paused the task before`, async () => {
-        let runner: Runner = h.runner(Array.from({ length: PARK_REASONS.length * 2 }, () => turn([])), { profile: ZERO_COST, estate: ESTATE, maxTasks: 100 }).runner;
+        let runner: Runner = h.runner(Array.from({ length: PARK_REASONS.length * 2 }, () => turn([])), { profile: ZERO_COST, estate: ESTATE, parameters: withMaxTasks(100) }).runner;
         const ids = PARK_REASONS.map((_, index) => `task-${String(index)}`);
         for (const [index, earlier] of PARK_REASONS.entries()) {
           const id = ids[index] as string;
@@ -57,7 +57,7 @@ describe("D-449: an automatic restart lifts the estate's pause only, for every p
         }
         if (mode === "after a restart") {
           runner.close();
-          runner = h.runner(Array.from({ length: PARK_REASONS.length * 2 }, () => turn([])), { profile: ZERO_COST, estate: ESTATE, maxTasks: 100 }).runner;
+          runner = h.runner(Array.from({ length: PARK_REASONS.length * 2 }, () => turn([])), { profile: ZERO_COST, estate: ESTATE, parameters: withMaxTasks(100) }).runner;
         }
         const before = ids.map(resumes);
         const recovery = await runner.recoverEstate();

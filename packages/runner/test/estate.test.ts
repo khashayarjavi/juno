@@ -6,7 +6,7 @@ import type { ProviderRequest } from "../src/provider.js";
 import type { Runner, RunOutcome } from "../src/runner.js";
 import { RUNNER_RECORD } from "../src/runner.js";
 import { heldStep } from "../../../test/support/events.js";
-import { DAY_MS, type Harness, PROFILE, T0, grant, harness, request, shellRun, turn } from "./helpers.js";
+import { DAY_MS, type Harness, PROFILE, T0, grant, harness, request, shellRun, turn, withMaxTasks } from "./helpers.js";
 
 /**
  * Slice 2 Increment 7: estate budgets (§9, §9.1, §5.4 check 6, §6.2 `estate_budget_exceeded`; D-290, D-305, D-448). The
@@ -154,7 +154,7 @@ describe("§9.1: recovery is serial and metered", () => {
       if (step === undefined) throw new Error(`no turn ${String(n)} for ${id}`);
       return step();
     };
-    const { runner } = h.runner(Array.from({ length: 20 }, () => dispatch), { profile: ZERO_COST, estate: ESTATE, maxTasks: 8 });
+    const { runner } = h.runner(Array.from({ length: 20 }, () => dispatch), { profile: ZERO_COST, estate: ESTATE, parameters: withMaxTasks(8) });
     const of = (id: string) => ({ objective: `the work of ${id}` });
     await admit(runner, "task-x", 700, of("task-x"));
     await admit(runner, "task-y", 700, of("task-y"));

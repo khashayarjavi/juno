@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ProviderRequest } from "../src/provider.js";
 import type { Runner } from "../src/runner.js";
-import { RUNNER_MAX_TASKS, RUNNER_RECORD } from "../src/runner.js";
+import { RUNNER_RECORD } from "../src/runner.js";
+import { OWN_LOOP_MAX_TASKS, runnerDefaults } from "../src/parameters.js";
 import { Happening } from "../../../test/support/events.js";
-import { type Harness, harness, request, turn } from "./helpers.js";
+import { type Harness, harness, request, turn, withMaxTasks } from "./helpers.js";
 
 /**
  * Slice 2 Increment 6, D-305 (operator ruling): tasks of JUNO's own loop run at once, at most 4 by default (a configured
@@ -25,7 +26,7 @@ describe("D-305: concurrent tasks in JUNO's own loop, at most 4 at once by defau
   // proves D-305: up to the limit, the tasks run at once (each waits on its own model turn, all running together); the
   // next admission is refused, journalled in the runner's own record (never under its id), and admitted once one ended
   it("runs up to the limit at once, refuses the next, and admits it once one has ended", async () => {
-    expect(RUNNER_MAX_TASKS).toBe(4);
+    expect(runnerDefaults().read(OWN_LOOP_MAX_TASKS)).toBe(4);
     // D-456: the tasks reach their model in whatever order their scans finish, so each held turn is kept by its task.
     const releases: ((value: unknown) => void)[] = [];
     const byTask = new Map<string, (value: unknown) => void>();
@@ -58,14 +59,14 @@ describe("D-305: concurrent tasks in JUNO's own loop, at most 4 at once by defau
   // proves D-305: the limit is a configured constant; a task that has only been admitted, or is parked, counts until it
   // has ended; a runner on the same journal counts the same (it reads the layer's admissions, not its own memory)
   it("holds a configured limit, counting tasks not yet ended, the same after a restart", async () => {
-    const first = h.runner([], { maxTasks: 2 }).runner;
+    const first = h.runner([], { parameters: withMaxTasks(2) }).runner;
     expect((await admit(first, "task-1")).admitted).toBe(true);
     expect((await admit(first, "task-2")).admitted).toBe(true);
     expect((await admit(first, "task-3")).admitted).toBe(false);
     first.close();
-    const again = h.runner([], { maxTasks: 2 }).runner;
+    const again = h.runner([], { parameters: withMaxTasks(2) }).runner;
     expect(await admit(again, "task-3")).toMatchObject({ admitted: false, failures: [expect.objectContaining({ check: "concurrency" })] });
-    expect(() => h.runner([], { maxTasks: 0 })).toThrow(/at least 1/);
+    expect(() => h.runner([], { parameters: withMaxTasks(0) })).toThrow(/at least 1/);
   });
 
   // proves D-305 ("no delegation between tasks"): what each task's model is shown holds its own task and nothing of the

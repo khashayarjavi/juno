@@ -17,8 +17,6 @@ export type EstateConfig = {
   readonly currency: number;
   /** The daily ceiling of tokens (in, out and cached) across every task. */
   readonly tokens: number;
-  /** §9.1 step 3: recovery halts once this share of the daily budget is committed. Default 0.5. */
-  readonly recoveryFraction?: number;
   /** The local time zone's offset from UTC in minutes east, which fixes when a day starts (default: the host's). */
   readonly utcOffsetMinutes?: number;
 };

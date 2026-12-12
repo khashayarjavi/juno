@@ -2,13 +2,15 @@ import { Worker } from "node:worker_threads";
 import { z } from "zod";
 import { DataClass, compareSensitivity } from "../../contracts/src/index.js";
 import type { SecretPattern } from "./classify-content.js";
+import type { EffectiveParameters } from "../../config/src/index.js";
+import { SCAN_DEADLINE, enforcementDefaults } from "./parameters.js";
 
 /**
  * D-456 (director ruling, closing D-453's class): no content scan may freeze the runner or run without a limit.
  *
  * THE classifier (`classifyContent`, classify-content.ts; D-413, D-451) runs in a worker thread. The main thread asks it
  * through `ContentScanner.scan` and keeps no copy of it, not even a fast path. Each scan has a hard deadline of
- * `SCAN_DEADLINE_MS`: at the deadline the worker is terminated and the content is classed `secret`. A worker that cannot
+ * `kernel.content_scan.deadline_ms` (D-485; 5 s by default): at the deadline the worker is terminated and the content is classed `secret`. A worker that cannot
  * start within the same bound, crashes, exits, or answers anything but a class at least as sensitive as the declared one
  * with the same integrity, is a failed scan, classed `secret` too. A timeout or a failure only ever raises the class
  * (§1.4); it never lowers or skips one.
@@ -16,9 +18,6 @@ import type { SecretPattern } from "./classify-content.js";
  * The answer's `scan` says how the class was reached ("scanned", "deadline", "failed"); the caller journals the class
  * where the replay reads it, so a restart never scans again (D-365).
  */
-
-/** D-456: the hard deadline of one scan, and of one worker's start, in milliseconds. */
-export const SCAN_DEADLINE_MS = 5_000;
 
 /** How a scan's class was reached. */
 export type ScanOutcome = "scanned" | "deadline" | "failed";
@@ -69,6 +68,8 @@ type Pending = {
   readonly declared: DataClass;
   readonly value: unknown;
   readonly patterns: readonly WirePattern[];
+  /** Its scanner's deadline, in milliseconds (D-485): its own, and the bound of a worker started for it. */
+  readonly deadlineMs: number;
   settled: boolean;
   stop: ((result: ScannedClass) => void) | null;
   /** Told once the scan is handed to a worker (D-465: an event a test waits on; never decides anything). */
@@ -101,7 +102,8 @@ function pump(): void {
   while (live < SCAN_WORKERS && starting < waiting) {
     live += 1;
     starting += 1;
-    start().then(
+    // The start is bounded by the deadline of the oldest scan waiting, the one it will serve first (D-460, D-485).
+    start(queue.find((pending) => !pending.settled)?.deadlineMs ?? 0).then(
       (worker) => {
         starting -= 1;
         worker.unref();
@@ -164,11 +166,11 @@ function run(pending: Pending, worker: Worker): void {
 }
 
 /**
- * A new worker, once it has loaded the classifier. Its start is bounded by `SCAN_DEADLINE_MS` on the real timer (D-460,
- * autopilot ruling): the bound keeps a hung start from holding one of the shared places; it is not any scan's deadline,
+ * A new worker, once it has loaded the classifier. Its start is bounded by `deadlineMs` (the scan deadline, D-485) on the
+ * real timer (D-460, autopilot ruling): the bound keeps a hung start from holding one of the shared places; it is not any scan's deadline,
  * which runs on that scan's own clock from its request.
  */
-function start(): Promise<Worker> {
+function start(deadlineMs: number): Promise<Worker> {
   return new Promise<Worker>((resolve, reject) => {
     const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { classifier: CLASSIFIER } });
     // D-456 (review round 2, note B): a worker's error while no scan listens (idle, or being stopped at its deadline)
@@ -195,7 +197,7 @@ function start(): Promise<Worker> {
     worker.on("exit", onFailure);
     const bound = setTimeout(() => {
       onFailure(new Error("the content scan worker did not start within the deadline (D-456)"));
-    }, SCAN_DEADLINE_MS);
+    }, deadlineMs);
   });
 }
 
@@ -219,12 +221,15 @@ export class ContentScanner {
   readonly #patterns: readonly WirePattern[];
   readonly #timer: ScanTimer;
   readonly #running: () => void;
+  readonly #deadlineMs: number;
 
   /**
+   * `parameters`: where the deadline is read (`kernel.content_scan.deadline_ms`, D-485); its declared default when absent.
    * `timer`: the clock the deadline runs on (D-456 item 7). `running`: told each time one of this scanner's scans is
    * handed to a worker, so a test waits for that event instead of a wall-clock interval (D-465); it decides nothing.
    */
-  constructor(patterns: readonly SecretPattern[], options: { readonly timer?: ScanTimer; readonly running?: () => void } = {}) {
+  constructor(patterns: readonly SecretPattern[], options: { readonly parameters?: EffectiveParameters; readonly timer?: ScanTimer; readonly running?: () => void } = {}) {
+    this.#deadlineMs = (options.parameters ?? enforcementDefaults()).read(SCAN_DEADLINE);
     this.#patterns = patterns.map((pattern) => ({ id: pattern.id, description: pattern.description, source: pattern.regex.source, flags: pattern.regex.flags }));
     this.#timer = options.timer ?? realTimer;
     this.#running = options.running ?? (() => undefined);
@@ -241,6 +246,7 @@ export class ContentScanner {
         declared,
         value,
         patterns: this.#patterns,
+        deadlineMs: this.#deadlineMs,
         settled: false,
         stop: null,
         running: this.#running,
@@ -255,7 +261,7 @@ export class ContentScanner {
         const result = unscanned(declared, "deadline");
         if (pending.stop === null) pending.end(result);
         else pending.stop(result);
-      }, SCAN_DEADLINE_MS);
+      }, this.#deadlineMs);
       queue.push(pending);
       pump();
     });

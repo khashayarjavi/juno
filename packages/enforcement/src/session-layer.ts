@@ -114,6 +114,8 @@ export function ownRecordEntry(entry: TrajectoryEntry, payload: unknown): { read
   if (own && type === "stale_lock_reclaimed" && typeof field(payload, "reason") === "string") return { kind: "journal_note" };
   // D-457: a second start refused while this service held the journal, recorded here by the service that holds it.
   if (own && type === "start_refused" && Array.isArray(field(payload, "modes")) && typeof field(payload, "why") === "string") return { kind: "journal_note" };
+  // D-486: the service's effective parameters, at its start and at every change (architecture §5.2).
+  if (own && type === "parameters" && typeof field(payload, "reason") === "string" && typeof field(payload, "values") === "object" && Array.isArray(field(payload, "changed"))) return { kind: "journal_note" };
   return null;
 }
 
@@ -1441,6 +1443,16 @@ export class SessionLayer {
   noteRefusedStart(modes: readonly string[], why: string): number {
     const known = modes.filter((mode): mode is "hook" | "gateway" | "own_loop" | "console" | "phone" => ["hook", "gateway", "own_loop", "console", "phone"].includes(mode));
     return this.#write(this.#indexId, "note", INDEX_CLASS, { type: "start_refused", modes: [...new Set(known)], why: why.slice(0, 2_000) }, { actor: LAYER_ACTOR });
+  }
+
+  /**
+   * D-486 (architecture §5.2: every run records its effective parameters): the service's effective parameter set, each
+   * value with the layer and source it came from, recorded in the journal's own record by this layer, which alone may
+   * write it: at the service's start (`service_start`, `changed` empty) and at every accepted change (`changed`, the ids
+   * that changed). Every session the service hosts runs under the set last recorded before it.
+   */
+  noteParameters(reason: "service_start" | "changed", values: Readonly<Record<string, unknown>>, changed: readonly string[]): number {
+    return this.#write(this.#indexId, "note", INDEX_CLASS, { type: "parameters", reason, values, changed: [...changed] }, { actor: LAYER_ACTOR });
   }
 
   /** A refused admission: never run, never referenced, so recorded at the most restrictive class. */

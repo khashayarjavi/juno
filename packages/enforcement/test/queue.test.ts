@@ -7,6 +7,14 @@ import type { SideEffect } from "../../contracts/src/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import { DecisionQueue, type Presentation, type SessionLayer, SurfaceError, Surfaces, queueRecordId } from "../src/index.js";
 import { openTestLayer } from "./layer.js";
+import { ENFORCEMENT_PARAMETERS } from "../src/index.js";
+import type { EffectiveParameters } from "../../config/src/index.js";
+import { parametersWith } from "../../config/test/index.js";
+
+/** D-485: the queue's budget and batch size, set at the operator layer as the operator sets them. */
+function queueParameters(options: { budget?: number; maxBatch?: number }): EffectiveParameters {
+  return parametersWith(ENFORCEMENT_PARAMETERS, { operator: { ...(options.budget === undefined ? {} : { "supervision.interruption_budget": options.budget }), ...(options.maxBatch === undefined ? {} : { "supervision.digest.max_batch": options.maxBatch }) } });
+}
 
 /**
  * Slice 2 Increment 2: the decision queue and the interruption budget (spec §12; D-280, D-281, D-295, D-297, D-302,
@@ -42,7 +50,7 @@ afterEach(() => {
 });
 
 function queue(options: { budget?: number; maxBatch?: number } = {}): DecisionQueue {
-  return new DecisionQueue(layer, { notifier: { send: (p) => { sent.push(p); } }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, ...options });
+  return new DecisionQueue(layer, { notifier: { send: (p) => { sent.push(p); } }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, parameters: queueParameters(options) });
 }
 
 /**
@@ -554,7 +562,7 @@ describe("D-322: a step reads only what was appended since the last one", () => 
       // A running task's irreversible park (it was resumed), on the long record: never sent, so asked once.
       j.layer.append("task-0", "park", CLS, { reason: "awaiting_grant", capability: "x.send" }, NOTE);
       j.layer.append("task-0", "resume", CLS, { changed: [] }, NOTE);
-      const q = new DecisionQueue(j.layer, { notifier: { send: () => undefined }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, budget: 2 });
+      const q = new DecisionQueue(j.layer, { notifier: { send: () => undefined }, sideEffect: (id) => EFFECTS[id] ?? null, utcOffsetMinutes: 0, parameters: queueParameters({ budget: 2 }) });
       q.tick(now);
       expect(q.view(now).map((item) => item.status.kind)).toEqual(["running"]);
       for (let step = 1; step <= 50; step += 1) {
