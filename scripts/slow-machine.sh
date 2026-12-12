@@ -20,7 +20,7 @@ set -euo pipefail
 
 # D-468, D-469: about a 7200 rpm hard disk, read and write each: 150 MB/s, 150 operations a second.
 IO_BPS=157286400
-IO_IOPS=150
+IO_IOPS="${JUNO_CALIBRATE_IOPS:-150}"
 RUNNER_USER=juno-runner
 
 # The unit the calling step runs in: the last service or scope on its cgroup path (cgroup v2, `0::/…`).
