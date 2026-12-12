@@ -5,9 +5,11 @@ All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457, D
 - **Next:** the director's v0.8 pass (see below). No increment is in progress.
 
 ## Current work: D-465 (no test may depend on how fast the machine is, director ruling)
-- **Branch:** `claude/project-thread-ansd1b`, from main c2bcc23. Its own PR; up to 10 review rounds (D-414).
-- **Built:** D-465 recorded word for word; every clock wait in the test sources converted to an event (D-466); a run guard every vitest configuration loads (item 3); a structural test (`test/evidence/no-clock-waits.test.ts`); a fourth CI job, `verify-slow`, at half a CPU (item 4).
-- **Next step:** read CI on the PR's head (verify, verify-rootless, verify-rootless-operator, verify-slow), record verify-slow's run here, review rounds, the §7 gate, CI on main, then "Report for the director" with the new main commit.
+- **Branch:** `claude/project-thread-ansd1b`, from main c2bcc23. PR #97; up to 10 review rounds (D-414).
+- **Built:** D-465 recorded word for word; every clock wait in the test sources converted to an event, and no test compares elapsed time with a fixed limit (D-466); a run guard every vitest configuration loads (item 3); a structural test (`test/evidence/no-clock-waits.test.ts`); a fourth CI job, `verify-slow`, with every test process held to half of one CPU (item 4).
+- **The slow run, recorded (D-465 item 4):** head 009b85b, workflow run 48888410189, job `verify-slow` 150348416674: green. The CI step's unit (`hosted-compute-agent.service`) held to `cpu.max=50000 100000`, `cpuset.cpus=0`, one CPU seen, checked before and after; the rootless tests ran in that unit. Unit 119 files / 2064 tests in 1271 s (the Override property test 71.9 s); container suite 25 files / 185 tests; `make verify-rootless: GREEN`. Same run: verify 150348416925 (make verify GREEN, unit 2064, containers 185), verify-rootless 150348416645, verify-rootless-operator 150348416241, all green. Earlier slow runs that failed or were cancelled are recorded in D-466.
+- **Review:** round 1 DO NOT MERGE (structural test gaps), round 2 DO NOT MERGE (paced race flaw; free race counts), round 3 DO NOT MERGE (elapsed-time limits left), round 4 DO NOT MERGE (the slow job held the containers too; the Override property's stalls not raised). All fixed and recorded in D-466.
+- **Next step:** CI on the head that carries this record (all four jobs), review round 5, the §7 gate, CI on main, then "Report for the director" with the new main commit.
 
 ## Spec version: 0.7.0 (D-461)
 `spec/core-semantic-model.md` is v0.7.0, applied verbatim from the director's patch (SHA-256 checked) on main d817f39. It writes Slice 2's rulings into the spec and adds no behaviour beyond Slice 2 except D-460, which is built (PR #91).
