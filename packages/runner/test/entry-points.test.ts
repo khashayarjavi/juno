@@ -1,9 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { packageSources, sharedSources } from "../../../test/support/shared-sources.js";
+import { parseSource } from "../../../test/support/source-tree.js";
 import { GrantStore, type HostIo, HostPathResolver, type LayerOpened, SERVICES, type ServiceName, SessionLayer, StartupRefused, Workspace, anchoringState, execFileScript, gitAnchoring } from "../../enforcement/src/index.js";
 import { executeOutbound } from "../../registry/src/index.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
@@ -45,27 +47,15 @@ import { harness, request as runnerRequest, turn } from "./helpers.js";
  * Every entry the registry says starts a service or admits a session must have a probe here, or the test fails.
  */
 
-const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-
 // ------------------------------------------------------------------------------------------------------------------
 // A. The registry accounts for every entry point in the source tree.
 // ------------------------------------------------------------------------------------------------------------------
 
+/** Every package's own TypeScript source, repository-relative, sorted: the run's one read (D-468 item 5). */
 function sourceFiles(): string[] {
-  const out: string[] = [];
-  for (const pkg of readdirSync(join(ROOT, "packages"))) {
-    const src = join(ROOT, "packages", pkg, "src");
-    if (!existsSync(src)) continue;
-    const walk = (dir: string): void => {
-      for (const name of readdirSync(dir)) {
-        const path = join(dir, name);
-        if (statSync(path).isDirectory()) walk(path);
-        else if (name.endsWith(".ts")) out.push(relative(ROOT, path));
-      }
-    };
-    walk(src);
-  }
-  return out.sort();
+  return packageSources()
+    .map(([path]) => path)
+    .sort();
 }
 
 type Facts = {
@@ -83,8 +73,8 @@ type Facts = {
 };
 
 function factsOf(file: string): Facts {
-  const text = readFileSync(join(ROOT, file), "utf8");
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  // D-468 item 5: read and parsed through the structural tests' one cache.
+  const source = parseSource(file, sharedSources().get(file));
   const journalNames = new Set<string>();
   const imports: string[] = [];
   const exports: string[] = [];

@@ -2,15 +2,26 @@
 
 ## Slice 2: COMPLETE (2026-12-11)
 All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457, D-460 and D-462 are merged through the §7 gate, with CI read green on each head and on main.
-- **Next:** the director's v0.8 pass (see below). In progress meanwhile: director ruling D-464 (below).
+- **Next:** the director's v0.8 pass (see below). In progress: D-468 (below).
 
-## Current work: D-464 (only pump hands a scan a worker; the Override property test watched), director ruling
-- **Branch:** `claude/project-thread-29av5h`, from main 818f61f (PR #98's merge).
-- **Item 1:** built, `test/evidence/one-scan-hand-out.test.ts` (D-464): passes on the scanner as built; fails on each of fourteen planted second hand-out paths.
-- **Item 2:** the Override property test stalled in the local `make verify` (seed 2147483643); the cause (the other task's held turn placed by position in a shared script) is fixed in the test, by event. The temporary `override-watch` job ran verify-slow's unit step 20 times at half a CPU: on a2ea4fb (run 48946127766, before the fix) the Override test passed 20 of 20 but D-465's structural test hit its 5 s limit in 9; on 0853035 (run 48949398625, after both fixes) all 20 green. The job is removed. Details and one residual in D-464.
-- **Item 3:** recorded in D-464, no change.
-- **make verify:** GREEN locally on 0853035 (unit 120 files / 2068 tests, containers 25 files / 185 tests).
-- **Next step:** review rounds (up to 10, D-414) on the head without the watch job, CI on that head (all four jobs), the §7 gate, CI on main, "Report for the director".
+## Current work: D-468 (two slow shapes, the operator's disk; director rulings), branch `claude/project-thread-w3h9nu`
+- **Rulings:** D-468 (word for word, with the director's follow-up of 2026-12-12 items 2 to 6), D-464 item 1 recorded under D-464, D-469 (the disk limit: 300 operations a second and 150 MB/s, the operator's choice, calibrated in CI), D-470 (promotion.test's coverage floor).
+- **Built:** `scripts/slow-machine.sh cpu|disk`: `verify-slow` keeps half of one CPU on the fast disk; the new `verify-slow-disk` runs on every CPU with io.max held to 300/150 on the step's unit and the runner user's slice (rootless Docker and every container), each shape checked before and after (and that the other shape's limit is absent). `verify-slow` runs the unit suite (verbose) and `make verify-rootless`; `verify-slow-disk` runs the structural tests (so the parse's time shows) and `make verify-rootless` (D-472). The source tree is read once for the run (and the test sources parsed once) by the unit config's global setup (`test/support/structural-setup.ts`, which prints its time); every structural test reads that one read through `test/support/shared-sources.ts`, and `test/evidence/one-read-of-tree.test.ts` fails on any test that walks the tree itself (D-468 item 5, D-472; review round 2's finding).
+- **Round 5, measured so far (CI, sealed-copy file alone):** half CPU + 300: 20 to 34 s by runner disk; full CPU + 300: 20 s; the racer writing no file data: 36 to 47 s (no cheaper). Each round is one sealed container run (0.6 to 0.9 s refused, 1.4 to 2.3 s taken in CI at 300); about 2.3 s on the operator's PC. Not yet reproduced failing in CI.
+- **Round 5 compared on the same runner, 26 rounds each (run 48970167693):** half CPU, job 150618937353: main's racer 7.4 to 8.1 s, the cheaper racer (no file data, no spin, ends with its test) 9.6 to 10.0 s; disk shape, job 150618937320: 21.7 to 22.8 s and 21.0 to 22.3 s. The operator's PC: at least 2.3 s a round. Not reproduced; posted "For the director" (a higher guard or fewer rounds is the director's to rule).
+- **Half-CPU job green on 8c11f23** (job 150618937494): unit 2,068 tests in 948 s, the structural parse 2.8 s once (the clock check 1 ms), containers 185, `make verify-rootless: GREEN`. The disk job now runs `make verify-rootless` only (D-472).
+- **D-471 (director):** round 5's guard is 180 s, sized from the operator's PC (26 rounds × at least 2.3 s × about 3), its 26 rounds unchanged; the director's D-471 took that number, so this branch's own ruling is D-472. PR #101 (draft) opened.
+- **Disk job green on c3c2aef** (run 48976365102, job 150638646443) after the sealed-kill fix.
+- **Next step:** CI on the new head (both slow jobs green twice: the PR run and a dispatched run), review rounds (round 1 on ddcb7c8: DO NOT MERGE, the disk job did not show the parse's time; round 2 on d2c726e: DO NOT MERGE, five structural tests still walked the tree themselves; round 3 on b169110: DO NOT MERGE, two more in a form the guard missed; all fixed; round 4 on 80397a8: MERGE, but that head's dispatched verify-slow found a generated case the queue differential's model got wrong (D-473, fixed on the new head)), so next is CI twice on the new head and review round 5, the §7 gate, CI on main, Report for the director. PR #101 carries PR #99's record (draft PR #100, close as superseded after the merge).
+
+## Merged: D-464 (only pump hands a scan a worker; the Override property test's stall fixed), director ruling, PR #99
+- **PR:** [khashayarjavi/juno#99](https://github.com/khashayarjavi/juno/pull/99), merged as `685c1cd025a5b7dd0836988aa9329912cfa00aef`, pinned to head `04809ed8eb018d3bf5bf6e084d96d16463c7b1e0` (2026-12-12), from main 818f61f. It also carried PR #98's record.
+- **Reviewer:** round 1 MERGE on 04809ed. Its two notes, recorded here: (a) the Override test was changed after a stall reproduced in the local `make verify`, while the 20 slow-job runs before the fix all passed; D-464 records this openly. (b) the clock-wait check's speed-up is recorded as an autopilot ruling inside D-464, not under its own number. No objection open.
+- **CI on the head 04809ed:** workflow run 48952641744, all four jobs green (verify 150563232784, verify-rootless 150563232790, verify-rootless-operator 150563232475, verify-slow 150563232810).
+- **CI on main for 685c1cd:** workflow run 48955437310, all four jobs green (verify 150572207249, verify-rootless 150572207285, verify-rootless-operator 150572206949, verify-slow 150572207216).
+- **The watch (item 2):** run 48946127766 on a2ea4fb (before the fix: Override 20 of 20, D-465's check over its 5 s limit in 9) and run 48949398625 on 0853035 (after both fixes: 20 of 20 green). The temporary job is removed.
+- **make verify:** GREEN locally on 0853035 and in CI on 04809ed and 685c1cd (unit 120 files / 2068 tests, containers 25 files / 185 tests).
+- **Ruling:** D-464 (director ruling, recorded word for word, with its autopilot rulings and one residual).
 
 ## Merged: D-467 (another process's socket is ready when it says so), PR #98
 - **PR:** [khashayarjavi/juno#98](https://github.com/khashayarjavi/juno/pull/98), merged as `818f61f076220c54ea0ebef09a7d2f7136373b93`, pinned to head `f671e8bce918903af3269d3ba37c3205babda2ab` (2026-12-12, 01:50 UTC), from main 8e53cce. It also carried PR #97's record.

@@ -1,6 +1,3 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BoundaryError, Closure, type TrajectoryEntry, closureSchemaFor } from "../../contracts/src/index.js";
 import { CapabilityRegistry, WORKLOAD_EXECFILE, type Adapter, loadRegistryEntry } from "../../registry/src/index.js";
@@ -10,6 +7,7 @@ import { explainTask } from "../src/explain.js";
 import { HIDDEN_VALUE, MAX_UNREAD_CHARS, REGISTRY_RECORD, RUNNER_ACTOR, Runner, VERIFIER_ACTOR, unreadText } from "../src/runner.js";
 import { heldStep } from "../../../test/support/events.js";
 import { CAT, DAY_MS, type Harness, OPERATOR_CRITERION, PRINCIPAL, PROFILE, SHELL_RUN_FILE, harness, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
+import { sourcesWhere } from "../../../test/support/shared-sources.js";
 
 let h: Harness;
 beforeEach(async () => {
@@ -449,9 +447,11 @@ describe("the turn loop (build plan Increment 5)", () => {
 
   // proves build plan Inc 5 / STATE: no runner module calls invoke, plan or executeOutbound itself
   it("has no runner module that invokes, plans or executes a capability", () => {
-    const dir = fileURLToPath(new URL("../src/", import.meta.url));
-    for (const file of readdirSync(dir)) {
-      const source = readFileSync(join(dir, file), "utf8");
+    // D-468 item 5: the run's one read of the source tree.
+    const files = sourcesWhere((path) => /^packages\/runner\/src\/[^/]+$/.test(path));
+    expect(files.length).toBeGreaterThan(0);
+    for (const [path, source] of files) {
+      const file = path.slice("packages/runner/src/".length);
       expect(source, file).not.toMatch(/\.invoke\(|\.plan\(|executeOutbound|child_process/);
     }
   });

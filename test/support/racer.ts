@@ -22,28 +22,43 @@ export function startRacer(dir: string, folder: string, secret: string): { reado
   const stopFile = join(dir, "racer.stop");
   const exitedFile = join(dir, "racer.exited");
   const turnFile = join(dir, "racer.turn");
+  // D-468: each round as cheap as the race allows. The user's file is empty (a swap writes no file data, only names), the
+  // paced phase sleeps on a watch of the folder instead of reading the turn file in a loop, and the racer ends as soon as
+  // the test process that started it is gone (its standard input closes, or its parent changes), so a test cut off by
+  // its time limit never leaves it racing the rest of the run.
   writeFileSync(program, [
-    'import { existsSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";',
+    'import { existsSync, readFileSync, renameSync, symlinkSync, watch, writeFileSync } from "node:fs";',
+    'import { dirname } from "node:path";',
     "const [folder, secret, stop, exited, turn] = process.argv.slice(2);",
+    "const parent = process.ppid;",
     'process.on("exit", () => writeFileSync(exited, ""));',
-    'writeFileSync(folder + "/.f", "agent");',
+    'process.stdin.on("end", () => process.exit(0));',
+    "process.stdin.resume();",
+    'writeFileSync(folder + "/.f", "");',
     "let file = true;",
     "const swap = () => {",
-    '  if (file) { renameSync(folder + "/.f", folder + "/x"); writeFileSync(folder + "/.f", "agent"); }',
+    '  if (file) { renameSync(folder + "/.f", folder + "/x"); writeFileSync(folder + "/.f", ""); }',
     '  else { symlinkSync(secret, folder + "/.l"); renameSync(folder + "/.l", folder + "/x"); }',
     "  file = !file;",
     "};",
     "swap();",
     'let last = "";',
-    "while (!existsSync(stop)) {",
+    "const step = () => {",
+    "  if (existsSync(stop) || process.ppid !== parent) process.exit(0);",
     '  let now = "";',
     "  try { now = readFileSync(turn, \"utf8\"); } catch {}",
-    '  if (now === "free") { swap(); swap(); continue; }',
-    '  if (now === "" || now === last) continue;',
+    '  if (now === "free") {',
+    "    watcher.close();",
+    "    for (let n = 0; !existsSync(stop) && process.ppid === parent; n += 1) { swap(); swap(); }",
+    "    process.exit(0);",
+    "  }",
+    '  if (now === "" || now === last) return;',
     "  last = now;",
     "  swap();",
     '  writeFileSync(turn + ".ack-" + now, "");',
-    "}",
+    "};",
+    "const watcher = watch(dirname(turn), step);",
+    "step();",
   ].join("\n"));
   let listings = 0;
   const done = new Promise<void>((resolve) => {

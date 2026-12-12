@@ -1,17 +1,9 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourcesWhere } from "../../../test/support/shared-sources.js";
 import { CapabilityId, CapabilitySelector, JOURNAL_READ_INTERFACE, ResourceSelector, Surface, afterRead, initialFloor } from "../src/index.js";
 
-const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-
-function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? sources(path) : name.endsWith(".ts") ? [path] : [];
-  });
-}
+/** Every package's own TypeScript source, repository-relative path to text, from the run's one read (D-468 item 5). */
+const packageSources = (): [string, string][] => sourcesWhere((path) => /^packages\/[^/]+\/src\/.*\.ts$/.test(path));
 
 describe("§3.4.1, D-299: the read interface is not a Capability and cannot appear in any Grant", () => {
   // proves §3.4.1: no capability id can name the read interface or any of JUNO's own names
@@ -34,18 +26,9 @@ describe("§3.4.1, D-299: the read interface is not a Capability and cannot appe
   it("is constructed only by the console's service", () => {
     const makers: string[] = [];
     const rawReaders: string[] = [];
-    for (const pkg of readdirSync(join(ROOT, "packages"))) {
-      let files: string[];
-      try {
-        files = sources(join(ROOT, "packages", pkg, "src"));
-      } catch {
-        continue;
-      }
-      for (const file of files) {
-        const text = readFileSync(file, "utf8");
-        if (/new (JournalRead|Surfaces)\(/.test(text)) makers.push(relative(ROOT, file));
-        if (/\.(journalRecords|verifiedRecord)\(/.test(text)) rawReaders.push(relative(ROOT, file));
-      }
+    for (const [file, text] of packageSources()) {
+      if (/new (JournalRead|Surfaces)\(/.test(text)) makers.push(file);
+      if (/\.(journalRecords|verifiedRecord)\(/.test(text)) rawReaders.push(file);
     }
     expect(makers.sort()).toEqual(["packages/mediated/src/console-service.ts"]);
     // The layer's two raw reads exist for the read interface alone: nothing else calls them.

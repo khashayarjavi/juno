@@ -1,7 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { sharedSources, sourcesWhere } from "../support/shared-sources.js";
+import { parseSource } from "../support/source-tree.js";
 
 /**
  * Director ruling D-464 item 1 (D-460's note N1; D-413): which scan gets a content-scan worker is decided by one
@@ -23,7 +23,6 @@ import { describe, expect, it } from "vitest";
  * Every rule is shown to fail on a planted second path (below), so the test cannot pass vacuously.
  */
 
-const packages = new URL("../../packages/", import.meta.url).pathname;
 const SCANNER = "enforcement/src/content-scan.ts";
 
 type Finding = { readonly rule: string; readonly line: number; readonly text: string };
@@ -70,7 +69,7 @@ function exportedNames(file: ts.SourceFile): Set<string> {
 
 /** Every way the scanner's source hands a scan a worker other than through `pump`, by the rules above. */
 function handOutFindings(text: string): Finding[] {
-  const file = ts.createSourceFile(SCANNER, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const file = parseSource(SCANNER, text, ts.ScriptKind.TS);
   const findings: Finding[] = [];
   const at = (rule: string, node: ts.Node): void => {
     findings.push({ rule, line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: node.getText(file).slice(0, 120) });
@@ -131,22 +130,11 @@ function handOutFindings(text: string): Finding[] {
 
 /** Every package source except the scanner that names `worker_threads` (an import, a require, or the module's name). */
 function otherWorkerSources(): string[] {
-  const out: string[] = [];
-  const walk = (folder: string): void => {
-    let entries;
-    try {
-      entries = readdirSync(folder, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const path = join(folder, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (/\.(ts|mts|cts|js|mjs|cjs)$/.test(entry.name) && /worker_threads/.test(readFileSync(path, "utf8"))) out.push(path.slice(packages.length));
-    }
-  };
-  for (const pkg of readdirSync(packages, { withFileTypes: true }).filter((entry) => entry.isDirectory())) walk(join(packages, pkg.name, "src"));
-  return out.filter((path) => path !== SCANNER);
+  // D-468 item 5: the run's one read of the source tree.
+  return sourcesWhere((path) => /^packages\/[^/]+\/src\/.*\.(ts|mts|cts|js|mjs|cjs)$/.test(path))
+    .filter(([, text]) => /worker_threads/.test(text))
+    .map(([path]) => path.slice("packages/".length))
+    .filter((path) => path !== SCANNER);
 }
 
 /** The scanner's source with `before` replaced by `after` (which must be found), for a planted second path. */
@@ -156,7 +144,7 @@ function planted(source: string, before: string, after: string): string {
 }
 
 describe("D-464 item 1: only pump hands a scan a worker (D-460 N1, D-413)", () => {
-  const source = readFileSync(join(packages, SCANNER), "utf8");
+  const source = sharedSources().get(`packages/${SCANNER}`) ?? "";
 
   // proves D-464 item 1: the scanner as built has one hand-out, pump
   it("finds no hand-out of a worker outside pump in the scanner", () => {

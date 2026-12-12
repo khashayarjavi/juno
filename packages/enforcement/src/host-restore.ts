@@ -121,11 +121,11 @@ export const SEALED_KILLED_PREFIX = "juno-sealed-killed-";
  *
  * D-383 (operator ruling), D-386: a container that passes its limit is first renamed `juno-sealed-killed-…`, then
  * killed, and reported killed only once the container runtime confirms no container of either name exists, within a
- * bounded wait (`confirmMs`). If it cannot confirm, the run is answered as a kill that is unconfirmed, and no sealed run
+ * bounded wait (`confirmMs`). `limit`: tests only, fires the limit when the test says so (a test clock, D-466). If it cannot confirm, the run is answered as a kill that is unconfirmed, and no sealed run
  * starts, in this process or any other, while a container of that prefix exists (or while this launcher could not
  * rename one it gave up on): JUNO never goes on as if it were gone.
  */
-export function dockerSealedLauncher(options: { readonly rootless: boolean; readonly image?: string; readonly docker?: string; readonly timeoutMs?: number; readonly confirmMs?: number; readonly program?: string }): SealedLauncher {
+export function dockerSealedLauncher(options: { readonly rootless: boolean; readonly image?: string; readonly docker?: string; readonly timeoutMs?: number; readonly confirmMs?: number; readonly program?: string; readonly limit?: (fire: () => void, container: string) => () => void }): SealedLauncher {
   const docker = options.docker ?? "docker";
   const confirmMs = options.confirmMs ?? SEALED_KILL_CONFIRM_MS;
   /** Containers this launcher gave up on and could not rename, whose end the runtime has not yet confirmed. */
@@ -147,7 +147,7 @@ export function dockerSealedLauncher(options: { readonly rootless: boolean; read
     const waited = new Promise<null>((resolve) => {
       giveUp = resolve;
     });
-    const timer = setTimeout(() => {
+    const onLimit = (): void => {
       const attempt = (async (): Promise<{ readonly renamed: boolean; readonly killed: boolean }> => {
         const renamed = await runProgram(docker, ["rename", name, killedName], null, confirmMs).catch(() => null);
         const killed = await runProgram(docker, ["kill", renamed?.exitCode === 0 ? killedName : name], null, confirmMs).catch(() => null);
@@ -155,7 +155,9 @@ export function dockerSealedLauncher(options: { readonly rootless: boolean; read
       })();
       gaveUp = attempt;
       void attempt.then(() => new Promise((resolve) => setTimeout(resolve, confirmMs))).then(() => giveUp(null));
-    }, options.timeoutMs ?? SEALED_TIMEOUT_MS);
+    };
+    // `limit`: tests only (D-466's test clocks, D-468): when the limit fires, instead of after `timeoutMs` of real time.
+    const cancelLimit = options.limit !== undefined ? options.limit(onLimit, name) : ((timer) => () => clearTimeout(timer))(setTimeout(onLimit, options.timeoutMs ?? SEALED_TIMEOUT_MS));
     try {
       const running = runProgram(docker, sealedDockerArgs(request, { ...options, name }, options.program ?? sealedProgram()), request.input, 0);
       // A run given up on may end later or never; what it says then is not waited for.
@@ -172,7 +174,7 @@ export function dockerSealedLauncher(options: { readonly rootless: boolean; read
       if (!renamed) unrenamed.add(name);
       return { exitCode: null, stdout: "", stderr: `${limit}; ${killed ? "a kill was sent" : "the container runtime refused the kill"}, and it did not confirm within ${String(confirmMs / 1000)} s that the container no longer exists, so the kill is unconfirmed and no sealed run starts until it is (D-383)` };
     } finally {
-      clearTimeout(timer);
+      cancelLimit();
     }
   };
 }

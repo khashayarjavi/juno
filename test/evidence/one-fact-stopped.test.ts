@@ -1,6 +1,5 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { inFolder, sourcesWhere } from "../support/shared-sources.js";
 
 /**
  * Operator rulings D-412 and D-413 (from D-411): every fact is decided by exactly one function; a second computation of
@@ -10,21 +9,12 @@ import { describe, expect, it } from "vitest";
  * verify. The sources of every package are read, so a second computation written anywhere fails the build.
  */
 
-const ROOT = new URL("../../packages/", import.meta.url).pathname;
-
-function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === "node_modules" || name === "dist" || name === "test" ? [] : sources(path);
-    return path.endsWith(".ts") ? [path] : [];
-  });
-}
-
-/** Each source file's code, without its comment lines, by its path from `packages/`. */
+/** Each package source file's code (no `node_modules`, `dist` or `test` folder), without its comment lines, by its path
+ * from `packages/`; from the run's one read of the tree (D-468 item 5). */
 const code = new Map(
-  sources(ROOT).map((path) => [
-    relative(ROOT, path),
-    readFileSync(path, "utf8")
+  sourcesWhere((path) => path.startsWith("packages/") && path.endsWith(".ts") && !inFolder(path, ["node_modules", "dist", "test"])).map(([path, text]) => [
+    path.slice("packages/".length),
+    text
       .split("\n")
       .filter((line) => !/^\s*(\/\/|\*|\/\*\*)/.test(line))
       .join("\n"),

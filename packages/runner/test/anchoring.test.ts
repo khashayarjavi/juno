@@ -1,7 +1,6 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY } from "../../enforcement/test/test-keys.js";
 import { AnchorExistsError, JournalKeyError, anchorPath, checkAnchors, loadOrCreateJournalKey, taskDigest, verifyTrajectory } from "../../journal/src/index.js";
@@ -11,6 +10,7 @@ import { runJournalCli } from "../src/journal-cli.js";
 import { RUNNER_RECORD, type Runner } from "../src/runner.js";
 import { MemoryAnchorSink } from "./anchor-sink.js";
 import { type Harness, harness, request, shellRun, turn } from "./helpers.js";
+import { sourcesWhere } from "../../../test/support/shared-sources.js";
 
 /**
  * §3.4.1 anchored head (v0.6 C1, v0.6.1 V6-4; D-122), in the runner: the interval is recorded, the head is anchored
@@ -101,10 +101,12 @@ describe("§3.4.1 C1: the runner anchors journal heads", () => {
 
   // proves §3.4.1 V6-4: no runner module signs a grant or reads a private key; only the operator's CLI does
   it("gives no runner code path the operator key", () => {
-    const dir = fileURLToPath(new URL("../src/", import.meta.url));
-    for (const file of readdirSync(dir)) {
+    // D-468 item 5: the run's one read of the source tree.
+    const files = sourcesWhere((path) => /^packages\/runner\/src\/[^/]+$/.test(path));
+    expect(files.length).toBeGreaterThan(0);
+    for (const [path, source] of files) {
+      const file = path.slice("packages/runner/src/".length);
       if (file === "grant-cli.ts") continue;
-      const source = readFileSync(join(dir, file), "utf8");
       expect(source, file).not.toMatch(/signGrant|createPrivateKey|PRIVATE KEY/);
     }
   });

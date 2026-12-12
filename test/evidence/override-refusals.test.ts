@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { sharedSources, sourcesWhere } from "../support/shared-sources.js";
 
 /**
  * Operator ruling D-342 (from D-340), its structural half: every refusal in an Override's apply path goes through the
@@ -8,23 +7,18 @@ import { describe, expect, it } from "vitest";
  * is read, as D-266's test does for journal entry kinds, so a refusal added anywhere else fails the build.
  */
 
-const packages = new URL("../../packages/", import.meta.url);
-
-/** Every source file of every package, with its lines. */
+/** Every source file of every package (the `.ts` files directly in its `src` folder), with its lines; from the run's one
+ * read of the tree (D-468 item 5). */
 function sources(): { readonly file: string; readonly lines: readonly string[] }[] {
-  const out: { file: string; lines: string[] }[] = [];
-  for (const pkg of readdirSync(packages, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
-    const src = join(packages.pathname, pkg.name, "src");
-    let names: string[];
-    try {
-      names = readdirSync(src).filter((name) => name.endsWith(".ts"));
-    } catch {
-      continue;
-    }
-    for (const name of names) out.push({ file: `${pkg.name}/src/${name}`, lines: readFileSync(join(src, name), "utf8").split("\n") });
-  }
-  return out;
+  return sourcesWhere((path) => /^packages\/[^/]+\/src\/[^/]+\.ts$/.test(path)).map(([path, text]) => ({ file: path.slice("packages/".length), lines: text.split("\n") }));
 }
+
+/** One package source file's text, from the same read. */
+const source = (file: string): string => {
+  const text = sharedSources().get(`packages/${file}`);
+  if (text === undefined) throw new Error(`no source packages/${file}`);
+  return text;
+};
 
 /** Lines that refuse an Override: they journal an `override_refused` note or say "the Override is refused" (a schema that only reads such a note, `z.literal(...)`, refuses nothing). */
 const REFUSAL = /override_refused|the Override is refused/;
@@ -56,7 +50,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   // proves D-341, D-342: the runner's apply path has one refusal, the shared decision's, before anything is applied:
   // no other refusal, throw or early return stands between reading the request and that decision
   it("has, in the runner's apply path, no refusal but the shared decision's", () => {
-    const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
+    const runner = source("runner/src/runner.ts");
     const start = runner.indexOf("  async override(surfaces: Surfaces");
     const end = runner.indexOf("\n  async #resume(", start);
     expect(start).toBeGreaterThan(-1);
@@ -79,7 +73,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   // baseline) are each made in one
   // helper, which resuming, the run loop and the runner's screen all use, so the screen cannot judge them differently
   it("checks grants, routing and budget before the next call in one place each", () => {
-    const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
+    const runner = source("runner/src/runner.ts");
     const helpers: readonly [string, RegExp][] = [
       ["#refusedGrants", /this\.#grants\.validity\(/g],
       ["#routable", /\broutable\(run\.task\.model_policy/g],
@@ -106,7 +100,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   // its output; every write, turn, call, outcome and closure acts on its plan to fail; and no screen or queue code
   // decides whether a task can run on its own: the runner's screen, the console's and the queue each read the plan
   it("decides what resume would do by one plan, which resume executes and every screen and the queue read", () => {
-    const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
+    const runner = source("runner/src/runner.ts");
     const body = (head: string): string => {
       // D-456: a member made async keeps its head after the `async` keyword.
       const plain = runner.indexOf(`\n  ${head}`);
@@ -199,21 +193,21 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(runner.match(/this\.#failedNoted\.has\(/g) ?? []).toHaveLength(1);
     // The runner's screen reads the plan, and the shared decision says a plan to fail, an ended or a running task first.
     expect(body("presentPark(record: string,")).toContain("const plan = this.#plan(record);");
-    const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");
+    const override = source("enforcement/src/override.ts");
     const holder = override.slice(override.indexOf("export function runnerHolder("), override.indexOf("\n}\n", override.indexOf("export function runnerHolder(")));
     expect(holder.split("\n").slice(1, 4).join("\n")).toContain("const planned = planHolder(facts.plan);");
     const offer = override.slice(override.indexOf("export function overrideOffer("), override.indexOf("\n}\n", override.indexOf("export function overrideOffer(")));
     expect(offer.split("\n").slice(1, 5).join("\n")).toContain('if (!holder.applies && holder.never_runs_again === true) return no(holder.why, holder.remedy, "none");');
     // The console's screen and the queue read the same plan, from the journal, by one reading (D-398); neither keeps a
     // rule of its own.
-    const read = readFileSync(new URL("enforcement/src/journal-read.ts", packages), "utf8");
+    const read = source("enforcement/src/journal-read.ts");
     const reading = read.slice(read.indexOf("export function planOfRecord("), read.indexOf("\n}\n", read.indexOf("export function planOfRecord(")));
     expect(reading.match(/planResume\(resumeFactsOf\(/g) ?? []).toHaveLength(1);
     // D-412, D-413: the stop it plans with is the one rule's (`stopFor`): its own, else what the journal says now.
     expect(reading).toContain("return planResume({ ...facts, stopped_for_good: layer.stopFor(record, facts.stopped_for_good) });");
     expect(read).toContain("const plan = planOfRecord(this.#layer, record, this.#layer.now());");
     expect(read).toContain("const planned = plan === null ? unknownHolder() : planHolder(plan);");
-    const queue = readFileSync(new URL("enforcement/src/queue.ts", packages), "utf8");
+    const queue = source("enforcement/src/queue.ts");
     // No reader decides runnability with a rule of its own: the states, stops and time limits are read only in plan.ts.
     for (const [file, text] of [["runner", runner], ["override", override], ["journal-read", read], ["queue", queue]] as const) {
       expect(text, file).not.toMatch(/CLOSED_STATES|ENDED_TASK_STATES/);
@@ -230,7 +224,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   // the moment of showing by the reading every screen uses; every list and message it makes carries that answer, and an
   // interruption is spent only on an item the plan shows as needing a decision
   it("decides no task's state in the queue except through the plan, asked at the moment of showing", () => {
-    const queue = readFileSync(new URL("enforcement/src/queue.ts", packages), "utf8");
+    const queue = source("enforcement/src/queue.ts");
     const member = (signature: string): string => {
       const at = queue.indexOf(signature);
       expect(at, signature).toBeGreaterThan(-1);
@@ -247,7 +241,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(queue.match(/this\.#asked\.get\(/g) ?? []).toHaveLength(3);
     expect(member("  #apply({ record, entry, payload }: FeedEntry): void {")).toContain("if (planReadsEntry(entry, payload)) this.#asked.delete(record);");
     // D-404: only an entry the plan reads clears it, and the plan reads no other entry.
-    const planSource = readFileSync(new URL("enforcement/src/plan.ts", packages), "utf8");
+    const planSource = source("enforcement/src/plan.ts");
     const factsOf = planSource.slice(planSource.indexOf("export function resumeFactsOf("), planSource.indexOf("\n}\n", planSource.indexOf("export function resumeFactsOf(")));
     expect(factsOf.split("\n").slice(0, 3).join("\n")).toContain("const entries = all.filter(({ entry, payload }) => planReadsEntry(entry, payload));");
     expect(factsOf).not.toMatch(/\ball\b(?!\.filter|: readonly)/);
@@ -264,7 +258,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     expect(queue).not.toMatch(/verifiedRecord|journalRecords/);
     expect(queue.match(/parkFacts\(/g) ?? []).toHaveLength(1);
     expect(member("  #enqueue(record: string, seq: number, at: number, payload: unknown): void {")).toContain("const facts = parkFacts(this.#layer, record, seq, payload);");
-    const reader = readFileSync(new URL("enforcement/src/journal-read.ts", packages), "utf8");
+    const reader = source("enforcement/src/journal-read.ts");
     const described = reader.slice(reader.indexOf("export function parkFacts("), reader.indexOf("\n}\n", reader.indexOf("export function parkFacts(")));
     expect(described).not.toMatch(/"state"|"stopped"|"resume"|planResume|resumeFactsOf|sessionEnd/);
     expect(member("  #enqueue(record: string, seq: number, at: number, payload: unknown): void {")).not.toMatch(/#status|plan|"park"|"state"/);
@@ -280,7 +274,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
     // D-319, D-403: every item has a TTL: a park whose record cannot give one is not enqueued.
     expect(described).toContain('if (!readable) return { kind: "skip", why: "unreadable" };');
     // D-403: the operator's console prints a queue item's state only in the one set of words for its status.
-    const cli = readFileSync(new URL("mediated/src/console-cli.ts", packages), "utf8");
+    const cli = source("mediated/src/console-cli.ts");
     expect(cli).not.toMatch(/"decision pending"|its remedy is a grant/);
     expect(cli).toContain("displayLine(statusWords(isShownStatus(item[\"status\"]) ? item[\"status\"] : { kind: \"unknown\", why: STATUS_UNKNOWN }))");
     // Every message is sent from those places only, and lists items with the status the plan gave.
@@ -294,7 +288,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   // proves D-351: a risk statement is only ever made of claims (each with a checker in the differential test): the one
   // place it is written joins them, and no other source file writes one
   it("makes every risk statement of its claims", () => {
-    const override = readFileSync(new URL("enforcement/src/override.ts", packages), "utf8");
+    const override = source("enforcement/src/override.ts");
     expect(override.match(/risk_statement = /g) ?? []).toHaveLength(1);
     expect(override).toMatch(/const risk_statement = statementOf\(claims\);/);
     for (const { file, lines } of sources()) {
@@ -306,7 +300,7 @@ describe("D-342: every refusal of an Override goes through the shared decision",
   // proves D-359: whether a pending steer is due, and whether applying it parks the task, are each decided in one place,
   // which applying steers and the runner's screen both use
   it("decides a steer's landing and its park in one place each, for the runner and its screen", () => {
-    const runner = readFileSync(new URL("runner/src/runner.ts", packages), "utf8");
+    const runner = source("runner/src/runner.ts");
     const body = (name: string): string => {
       // D-456: a member made async keeps its name after the `async` keyword.
       const start = runner.search(new RegExp(`\\n  (?:async )?${name.replace(/[#$]/g, "\\$&")}\\(`));

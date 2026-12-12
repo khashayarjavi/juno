@@ -192,6 +192,9 @@ async function apply(event: Event): Promise<boolean> {
       layer.append(event.t, "note", { sensitivity: "internal", integrity: "operator" }, { type: "admission", outcome: "admitted", ...(event.t === "h1" ? { mode: "hook" } : {}), admitted_at: new Date(now).toISOString(), task: { id: event.t, ttl: event.ttlH * HOUR, budget: { turns: 10 } } }, NOTE);
       const m = model[event.t];
       m.named = true;
+      // D-473: payloads are stored by their hash, so an admission identical to the one whose payload was lost (same task,
+      // same time, same TTL) writes that very payload back, and the first admission is readable again.
+      if (m.lost && m.admission !== null && m.admission.at === now && m.admission.ttl === event.ttlH * HOUR) m.lost = false;
       m.admission ??= { at: now, ttl: event.ttlH * HOUR };
       m.state ??= "admitted";
       break;
@@ -375,4 +378,11 @@ describe("D-397 to D-399, D-403: what any screen or message of the queue says of
       { numRuns: 60 },
     );
   }, 300_000);
+
+  // proves D-397 with D-473: the counterexample verify-slow found (seed -913863404, run 48981028265): an admission
+  // identical to the one whose payload was lost writes that payload back, and the task reads as its plan says again
+  it("says what the plan says when an identical admission restores a lost payload", async () => {
+    await restart();
+    await scenario([{ k: "admit", t: "h1", ttlH: 44 }, { k: "park", t: "h1", irreversible: false }, { k: "lose_admission", t: "h1" }, { k: "admit", t: "h1", ttlH: 44 }, { k: "lose_admission", t: "t1" }, { k: "crash" }, { k: "empty", t: "t1" }, { k: "tick" }], -1);
+  });
 });

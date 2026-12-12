@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { sourcesWhere } from "../support/shared-sources.js";
 
 /**
  * Director ruling D-462, its structural half (D-413): "which records are JUNO's own loop's" is answered by one function,
@@ -9,32 +8,13 @@ import { describe, expect, it } from "vitest";
  * The source itself is read, as D-342's and D-364's tests do, so a second reader fails the build.
  */
 
-const packages = new URL("../../packages/", import.meta.url).pathname;
-
-/** Every TypeScript source under a folder, recursively, as `path → text`. */
-function sourcesUnder(folder: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) for (const [file, text] of sourcesUnder(path)) out.set(file, text);
-    else if (entry.name.endsWith(".ts")) out.set(path, readFileSync(path, "utf8"));
-  }
-  return out;
-}
-
-/** Every package's own source (its `src` folder), as `package/src/... → text`. */
+/** Every package's own source (its `src` folder), as `package/src/... → text`, from the run's one read (D-468 item 5). */
 function allSources(): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const pkg of readdirSync(packages, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
-    let found: Map<string, string>;
-    try {
-      found = sourcesUnder(join(packages, pkg.name, "src"));
-    } catch {
-      continue;
-    }
-    for (const [path, text] of found) out.set(path.slice(packages.length), text);
-  }
-  return out;
+  return new Map(
+    sourcesWhere((path) => /^packages\/[^/]+\/src\//.test(path) && path.endsWith(".ts")).map(
+      ([path, text]): [string, string] => [path.slice("packages/".length), text],
+    ),
+  );
 }
 
 /** A read of the layer's admitted records, by any spelling: a call, a property read, or the name in a string. */
