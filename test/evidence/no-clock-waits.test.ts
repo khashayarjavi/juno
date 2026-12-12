@@ -58,6 +58,18 @@ const TIMERS_MODULE = /^["'`](node:)?timers(\/promises)?["'`]$/;
 const CLOCK_SOURCE = String.raw`Date\.now|performance\.now|process\.hrtime(\.bigint)?|new Date\(\)\.(getTime|valueOf)`;
 const CLOCK = new RegExp(`^(${CLOCK_SOURCE})$`);
 const LOOP_TURN = /^(setImmediate|turnOfLoop)$/;
+/**
+ * D-464 (found by its 20 half-CPU watch runs: this check ran past vitest's 5 s limit in 9 of them): cheap tests before
+ * each costly one, each implied by the costly test, so what is found is unchanged and only work that can find nothing is
+ * skipped. A file whose text names none of the words any rule needs is not parsed. `WAIT_FOR` can only match a member
+ * access named `waitFor` or `waitUntil`; the clock alias only one named `now`; `import(...)` and `require(...)` only that
+ * keyword or that name; and a function can read the clock only in a file whose text names a clock source (every
+ * `CLOCK_SOURCE` spelling contains one of these words). Every rule's limit and every planted case are unchanged.
+ */
+const WAIT_MEMBER = /^(waitFor|waitUntil)$/;
+/** Every rule needs one of these words in the file's text (a source with none of them is not parsed at all). */
+const ANY_RULE_TEXT = /waitFor|waitUntil|setTimeout|setInterval|timers|Date\.now|performance\.now|hrtime|getTime|valueOf|setImmediate|turnOfLoop/;
+const CLOCK_TEXT = /Date\.now|performance\.now|hrtime|getTime|valueOf/;
 
 /** A function vitest registers as a test or a hook (`it(...)`, `describe(...)`, `beforeEach(...)`): its own code, not the loop's. */
 function registered(node: ts.Node, source: ts.SourceFile): boolean {
@@ -119,6 +131,7 @@ function accessedName(node: ts.Node): string | undefined {
 
 /** The rules above, over one source; code in strings and template literals is never parsed as code. */
 export function findClockWaits(file: string, text: string): Finding[] {
+  if (!ANY_RULE_TEXT.test(text)) return [];
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const found: Finding[] = [];
   const add = (node: ts.Node, rule: string): void => {
@@ -127,12 +140,12 @@ export function findClockWaits(file: string, text: string): Finding[] {
   };
   // The file's own functions that read the clock, however deep (`const expired = () => Date.now() > d`): a call to one
   // is a clock read too.
-  const readers = clockReaders(source);
+  const readers = CLOCK_TEXT.test(text) ? clockReaders(source) : [];
   const clock = readers.length === 0 ? CLOCK : new RegExp(`^(${CLOCK_SOURCE}|${readers.join("|")})$`);
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && WAIT_FOR.test(node.expression.getText(source))) add(node, "vi.waitFor");
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && WAIT_MEMBER.test(node.expression.name.text) && WAIT_FOR.test(node.expression.getText(source))) add(node, "vi.waitFor");
     // The clock passed along without being called (`const now = Date.now`): every later read hides behind the alias.
-    if ((ts.isPropertyAccessExpression(node) && /^(Date\.now|performance\.now)$/.test(node.getText(source))) && !(ts.isCallExpression(node.parent) && node.parent.expression === node)) add(node, "clock alias");
+    if ((ts.isPropertyAccessExpression(node) && node.name.text === "now" && /^(Date\.now|performance\.now)$/.test(node.getText(source))) && !(ts.isCallExpression(node.parent) && node.parent.expression === node)) add(node, "clock alias");
     // Elapsed time: the clock now, less a time read earlier (`Date.now() - started`): a test that compares it with a
     // limit passes or fails on how fast the machine is. A moment in the past made from it (`new Date(Date.now() - age)`,
     // a grant's issue time) is a date, not a measurement.
@@ -145,7 +158,7 @@ export function findClockWaits(file: string, text: string): Finding[] {
     if (member !== undefined && TIMER_NAME.test(member)) add(calledAs(node), "timer");
     // The timers modules, by import, dynamic import or require.
     if (ts.isImportDeclaration(node) && TIMERS_MODULE.test(node.moduleSpecifier.getText(source))) add(node, "timers module");
-    if (ts.isCallExpression(node) && /^(import|require)$/.test(node.expression.getText(source)) && node.arguments[0] !== undefined && TIMERS_MODULE.test(node.arguments[0].getText(source))) add(node, "timers module");
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require")) && node.arguments[0] !== undefined && TIMERS_MODULE.test(node.arguments[0].getText(source))) add(node, "timers module");
     // A loop that decides whether to go on by the clock (its condition, or any `if` in its body: a deadline either way),
     // or waits a turn of the event loop between tries (a poll). A test or hook the loop registers is its own code, read
     // where it stands.
