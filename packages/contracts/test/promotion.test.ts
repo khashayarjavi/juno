@@ -124,7 +124,11 @@ describe("argv positions are read per call against the declared surface (§2.3 r
     );
     let checked = 0;
     fc.assert(
-      fc.property(fc.array(token, { maxLength: 10 }), (argv) => {
+      // Half the runs carry a declared code flag somewhere (D-470): the vacuity floor below then holds on any seed.
+      fc.property(fc.oneof(
+        fc.array(token, { maxLength: 10 }),
+        fc.tuple(fc.array(token, { maxLength: 5 }), fc.constantFrom("--hook", "run"), fc.array(token, { maxLength: 4 })).map(([before, code, after]) => [...before, code, ...after]),
+      ), (argv) => {
         const roles = argvRoles(TOOL, toolSurface, argv);
         expect(roles.elements.map((element) => element.index)).toEqual(argv.map((_e, index) => index));
         const promoted = instructionIndices(roles);

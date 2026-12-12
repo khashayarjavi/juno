@@ -2,7 +2,13 @@
 
 ## Slice 2: COMPLETE (2026-12-11)
 All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457, D-460 and D-462 are merged through the §7 gate, with CI read green on each head and on main.
-- **Next:** the director's v0.8 pass (see below). No work in progress (D-464 merged, below).
+- **Next:** the director's v0.8 pass (see below). In progress: D-468 (below).
+
+## Current work: D-468 (the slow job also runs at a hard disk's speed; director ruling), branch `claude/project-thread-w3h9nu`
+- **Built so far (not yet a PR):** `scripts/slow-machine.sh` also sets cgroup io.max (read and write bandwidth and operations a second) on every disk under /tmp, the checkout, the runner user's home and the rootless Docker storage, on the step's unit and on the runner user's slice (the rootless daemon and every container), and checks it before and after, with the daemon, containerd and a container proven inside the throttled slice. A temporary `calibrate` job (removed before the PR) runs the sealed-copy file alone under each figure. The flaky `promotion.test.ts` vacuity floor (48 of 50 on run 48961894172, a random draw, not speed) is fixed by drawing half the runs with a code flag (D-470).
+- **Measured in CI, sealed-copy file under both limits (run 48961894172), against the operator's PC at 818f61f (file 168.6 s, round 5 over 60 s):** 150 ops/s (a datasheet 7200 rpm disk): file 345 s, round 5 43 s, "kills a sealed container" failed; 300: file 164 s, round 5 34 s; 600: 121 s, round 5 13 s; 1200: 53 s; 2400: 78 s on a faster disk. At 150 the unit suite alone ran past 2 hours (job limit 3 h); locally (cgroup v1, 150) many unit tests passed their guards only because flushes are fast.
+- **Blocked on the director:** which figure to hold CI to (a datasheet hard disk is far slower than the operator's PC everywhere except round 5, and still does not reproduce round 5). Posted "For the director".
+- **Next step:** the director's answer; then make each slow test's rounds cheaper, record D-468 to D-470, open the PR (carrying PR #99's record from draft PR #100), two green throttled runs, review rounds, the §7 gate.
 
 ## Merged: D-464 (only pump hands a scan a worker; the Override property test's stall fixed), director ruling, PR #99
 - **PR:** [khashayarjavi/juno#99](https://github.com/khashayarjavi/juno/pull/99), merged as `685c1cd025a5b7dd0836988aa9329912cfa00aef`, pinned to head `04809ed8eb018d3bf5bf6e084d96d16463c7b1e0` (2026-12-12), from main 818f61f. It also carried PR #98's record.
