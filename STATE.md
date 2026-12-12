@@ -7,9 +7,10 @@ All of Slice 2's increments (1 to 10) and the director's rulings D-456, D-457, D
 ## Current work: D-464 (only pump hands a scan a worker; the Override property test watched), director ruling
 - **Branch:** `claude/project-thread-29av5h`, from main 818f61f (PR #98's merge).
 - **Item 1:** built, `test/evidence/one-scan-hand-out.test.ts` (D-464): passes on the scanner as built; fails on each of fourteen planted second hand-out paths.
-- **Item 2:** a TEMPORARY job `override-watch` in `.github/workflows/verify.yml` runs verify-slow's unit step 20 times at once (half of one CPU each, every case count and limit unchanged); it is removed before merge. On a2ea4fb (run 48946127766) the Override test passed 20 of 20, but it stalled in the local `make verify` (seed 2147483643): the cause (the other task's held turn placed by position in a shared script) is fixed in the test, by event (D-464). The watch also found D-465's structural test past its 5 s limit in 9 of 20 runs: it now skips work that can find nothing (D-464), limit unchanged.
+- **Item 2:** the Override property test stalled in the local `make verify` (seed 2147483643); the cause (the other task's held turn placed by position in a shared script) is fixed in the test, by event. The temporary `override-watch` job ran verify-slow's unit step 20 times at half a CPU: on a2ea4fb (run 48946127766, before the fix) the Override test passed 20 of 20 but D-465's structural test hit its 5 s limit in 9; on 0853035 (run 48949398625, after both fixes) all 20 green. The job is removed. Details and one residual in D-464.
 - **Item 3:** recorded in D-464, no change.
-- **Next step:** read the 20 watch runs on the fixed head; record them in D-464; remove the job; then make verify, review rounds (up to 10, D-414), CI on the head (all four jobs), the §7 gate, CI on main, "Report for the director".
+- **make verify:** GREEN locally on 0853035 (unit 120 files / 2068 tests, containers 25 files / 185 tests).
+- **Next step:** review rounds (up to 10, D-414) on the head without the watch job, CI on that head (all four jobs), the §7 gate, CI on main, "Report for the director".
 
 ## Merged: D-467 (another process's socket is ready when it says so), PR #98
 - **PR:** [khashayarjavi/juno#98](https://github.com/khashayarjavi/juno/pull/98), merged as `818f61f076220c54ea0ebef09a7d2f7136373b93`, pinned to head `f671e8bce918903af3269d3ba37c3205babda2ab` (2026-12-12, 01:50 UTC), from main 8e53cce. It also carried PR #97's record.
