@@ -6744,3 +6744,77 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Applies to: `STATE.md`, `docs/history/STATE-slices-1-to-2.md`, `BACKLOG.md`
 - Decision: the old `STATE.md` (2,474 lines, Slices 1 to 2) is moved word for word to `docs/history/STATE-slices-1-to-2.md` (only its heading renamed, with a note), so "without deleting history" holds and the live `STATE.md` can take the plan's new shape: current phase and increment, done, remaining, the CI line, the North Star scorecard, notes for the next session, and the merge record of each increment. PR #102's merge record (the last merge before adoption) is carried into it. `BACKLOG.md` gets one entry per open residual, note or "for later" item found in the old `STATE.md` and in `DECISIONS.md`, by reference to its source; items found already closed (PR #71's round 11 notes, closed by D-273; D-441's relay offset, closed by D-452; D-453, closed by D-456; D-460's N1, closed by D-464) are not moved.
 - Reason: the phase plan's items 3 and 5.
+
+## D-483 — The configuration file format: JSON with comments (autopilot ruling)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 0 Increment 0.2 item 1 (`spec/architecture.md` §5.1: "must support comments, have a schema, and load in Node 22 without a native build")
+- Applies to: `packages/config/src/jsonc.ts`, `packages/config/src/file.ts`, `packages/config/src/schema.ts`, `packages/config/schema/juno-config.schema.json`, `docs/examples/operator-config.example.jsonc`
+- **Decision:** JUNO's configuration files are **JSON with comments** (`.jsonc`): JSON as `JSON.parse` reads it, plus `//` and `/* */` comments. Comments are blanked (each character replaced by a space, line breaks kept) before `JSON.parse`, so every error names the line and column of the operator's own file; a key written twice in one object is refused (fail closed; `JSON.parse` alone would keep the last silently). A file names its format version (`"schema": 1`); a later format ships a migration step (`CONFIG_MIGRATIONS`, none yet). The published schema (`packages/config/schema/juno-config.schema.json`, JSON Schema 2020-12) is generated from the registry by `configSchema`, and a test fails if the committed file differs from it; a file's `"$schema"` line lets an editor check it as it is typed. JUNO itself validates with the registry, which also applies what a schema cannot: governance classes and layers.
+- **Alternatives weighed:**
+  - *TOML* (`smol-toml`, BSD-3-Clause, no dependencies): the friendliest to write by hand. Tried first; rejected for now because it adds JUNO's second runtime dependency, which breaks D-222's upgrade premise (the installed commit's lockfile is this commit's, `test/evidence/upgrade.test.ts`) for a format choice alone. JSONC needs no dependency at all.
+  - *YAML* (`yaml`, ISC): comments and a schema, but implicit typing (`no`, `0755`, `1e3`) silently changes values, and a new dependency.
+  - *JSON5* (MIT): comments and trailing commas, a new dependency, little editor schema support beyond JSONC's.
+  - *Plain JSON*: no comments, so it fails item 1.
+- **Why JSONC:** no dependency and no native build (Node 22's own `JSON.parse`); comments; a published schema that VS Code and other editors read natively; the operator already edits JSON files for JUNO (`docs/examples/session.example.json`). If the operator later prefers TOML, a format is a module: only `file.ts`'s reader changes, and the registry, the layers and the schema stay.
+- Reason: item 1; D8 (fail closed on a duplicate key); CLAUDE.md rule 13 (no package asserted from memory; none added).
+
+## D-484 — Layered configuration and the Parameter Registry (autopilot ruling)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 0 Increment 0.2 items 2 and 3 (`spec/architecture.md` §5.1, §5.2)
+- Applies to: the new package `packages/config` (layer L0; entry point `src/index.ts`, test support `test/index.ts`), `packages/mediated/src/hook-serve.ts` (`--config`)
+- **The registry:** `defineParameter` declares a parameter with every field of architecture §5.2: `id` (dotted, lower case), `type` (`integer`, `number`, `boolean`, `enum`), `range` or `values`, `default`, `unit`, `scope` (the layers it may be set at), `governance` (`free`, `bounded`, `operator`, `kernel`), `hot`, `owner` (the declaring package) and `doc` (one plain sentence). A malformed declaration stops its module loading. `ParameterRegistry` holds one definition per id (D-413) and refuses an id that would hold another (`a.b` beside `a.b.c`), since a file nests ids. Each module declares its own parameters and exports them as a list (`ENFORCEMENT_PARAMETERS`, `RUNNER_PARAMETERS`); a service's registry is assembled from the modules it hosts, so removing a module removes its parameters (North Star §4 rule 4).
+- **The layers:** `defaults` (the declarations) → `operator` → `project` → `agent` → `session` → `request`, and, above them, the kernel's own configuration, the only source of a `kernel` parameter. `resolveParameters` is the one function deciding every effective value (D-413). The governance classes, decided by one rule (`layerRefusal`): `free`, any layer in its scope; `bounded`, any layer in its scope, and above the operator layer only within the operator's bounds (a file's `bounds` table, operator layer only, within the declared range; the effective value, the default included, must lie within them); `operator`, the operator layer only; `kernel`, only the kernel's own configuration, never any configuration layer. A kernel source sets nothing else.
+- **Refusal:** every refusal names the source, the layer, the field and the reason (`refusalText`); one refusal refuses the whole configuration, so nothing of it applies (fail closed). `ParameterStore` keeps the last valid configuration: a refused `apply` changes nothing; a service does not start on a configuration it refuses.
+- **The service:** `juno hook serve --config <operator.jsonc>` reads the operator layer. The file is judged by the shared start-up check like every file of JUNO's state (outside every workspace, changeable by no one but root and the runner), so no agent can write the operator's layer. The existing `--interruption-budget` option is kept, as an operator-layer value checked by the registry (a value it refuses is still bad usage, exit 2); setting the budget both there and in the file is refused ("set it once").
+- **Reading:** a module reads a value only through `EffectiveParameters.read(<handle>)`, which refuses a parameter its registry does not hold; effective parameters cannot be made except by resolving. A module given no parameters reads its own declared defaults (`enforcementDefaults()`, `runnerDefaults()`).
+- **Not built now (no phase needs them yet):** the kernel's configuration file or a grant that sets a kernel parameter (today only kernel code can pass the kernel's source; none does, so kernel parameters hold their defaults); project, agent, session and request files (the resolver takes them; the service reads the operator layer only, since no session-level configuration exists before the Engine contract); changing a running service's configuration through the Service API (architecture §3; the store's `apply` is the one way, ready for it).
+- Reason: items 2 and 3; North Star §4 rules 1, 2, 4, 5; D8; D-413.
+
+## D-485 — The existing tunables are registered parameters (autopilot ruling)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 0 Increment 0.2 item 4; kernel (L1) code changed only where the item requires it
+- Applies to: `packages/enforcement/src/parameters.ts`, `queue.ts`, `content-scan.ts`, `estate.ts`; `packages/runner/src/parameters.ts`, `runner.ts`
+- **Registered, each with its old value as its default (unchanged):**
+
+  | Parameter | Was | Default | Governance |
+  |---|---|---|---|
+  | `supervision.interruption_budget` | `QUEUE_DEFAULTS.budget` | 5 messages a rolling day (1 to 99) | operator |
+  | `supervision.digest.minute_of_day` | `QUEUE_DEFAULTS.digestMinuteOfDay` | 1080 (18:00) | operator |
+  | `supervision.digest.max_batch` | `QUEUE_DEFAULTS.maxBatch` | 10 items | operator |
+  | `supervision.escalation.ttl_share` | `QUEUE_DEFAULTS.escalateShare` | 0.1 of the TTL | operator |
+  | `orchestration.own_loop.max_tasks` | `RUNNER_MAX_TASKS` | 4 tasks | operator |
+  | `kernel.estate.recovery_fraction` | `EstateConfig.recoveryFraction ?? 0.5` | 0.5 | kernel |
+  | `kernel.content_scan.deadline_ms` | `SCAN_DEADLINE_MS` | 5000 ms | kernel |
+
+- **Governance:** the supervision values and the own loop's concurrency are service-wide and the operator's (P7: the interruption budget is his locked decision), so `operator`. The estate's recovery fraction (how much of the day's budget automatic recovery may commit) and the secret scan's deadline (after which content is classed secret) are kernel safety limits, so `kernel`, as item 4 says.
+- **Reading:** the queue, the runner and the content scanner take `parameters` (effective parameters) in place of their numeric options (`budget`, `maxBatch`, `digestMinuteOfDay`, `maxTasks`, `recoveryFraction`), and read each value once at their start. Their range checks moved to the registry (one check of each fact, D-413). The scan workers' start bound, which used the same constant (D-460), is the deadline of the oldest scan waiting, the one the new worker will serve first. Tests that set these values now set them at the operator layer (or the kernel's) through the same resolver.
+- **Not registered now** (each a constant no plan item names; listed in `BACKLOG.md` B-24): the scan worker pool size (`SCAN_WORKERS`, process-wide), the policy-review threshold and window (`POLICY_REVIEW`, §8.4), and the start's anchor-read retry (`START_ANCHOR_READ_RETRY`).
+- Reason: item 4; North Star §4 rule 1.
+
+## D-486 — Effective parameters are journalled at the service's start and at every change (autopilot ruling)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 0 Increment 0.2 item 5 (architecture §5.2: "every session journals its effective parameter set, and every change to it")
+- Applies to: `SessionLayer.noteParameters`, `ownRecordEntry` (`packages/enforcement/src/session-layer.ts`), `journalParameters` (`packages/enforcement/src/parameters.ts`), `ENTRY_PLACEMENT` (`replay.ts`), `hook-serve.ts`
+- **Decision:** a `parameters` note in the journal's own record (D-202), written by the session layer alone: the whole effective set, each value with its layer, source and profile, with `reason` `service_start` (and `changed` empty) when the service starts, and `changed` (with the ids that changed) at every accepted change. A refused change writes nothing. The own-record rule (`ownRecordEntry`) knows the note, so a start and `juno journal report` read it as JUNO's own; `ENTRY_PLACEMENT` lists it as not counted.
+- **Why the service, not each session:** today every parameter is service-wide and every session the hook service hosts runs under its effective set; the journal's own record is shared by every session of that journal, so the set a session ran under is the last `parameters` note before its admission. When a phase adds session-level configuration (the Engine contract's `start(session, config)`, architecture §4.1), the session's own set is journalled at its start.
+- Reason: item 5; North Star §4 rule 7.
+
+## D-487 — The registry's structural tests, and how each is shown failing (autopilot ruling)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 0 Increment 0.2 item 6
+- Applies to: `test/support/parameter-rules.ts`, `test/evidence/parameter-registry.test.ts`
+- **Decision:** the rules are pure functions over source texts (the run's one read of the tree, D-468 item 5), each run on the real tree, where it must find nothing, and on planted sources, where it must find the break:
+  1. *One definition per parameter:* every `defineParameter` call in product code is `const <HANDLE> = defineParameter({ id: "<id>", ...`, no id or handle twice, and the ids in the tree are exactly the registered ones. Planted: an id defined in two packages; a call whose id cannot be read.
+  2. *Read only through the registry:* product code uses a handle only as `.read(<HANDLE>)`, `.origin(<HANDLE>)`, `<HANDLE>.id`, in an import or export list, or in its package's `*_PARAMETERS` list; and no product file but the declaring one names a parameter's id as a string. Planted: `LIMIT.default` read directly; the handle passed to other code; the id read from the environment as a string.
+  3. *No unread parameter:* every handle is `.read(...)` in product code (a test's read does not count). Planted: a parameter never read; one read only by a test.
+  4. *A kernel parameter cannot be raised from any layer but the kernel's:* for each kernel parameter and each of the five configuration layers, a value above its default is refused naming its field and the kernel, and the kernel's own source sets it. Planted: a resolver that lets a configuration layer act as the kernel's is caught on every kernel parameter at every layer (2 × 5).
+  Comments are blanked before the rules read a file, so a name in a comment is never a use.
+- **Limit (recorded, not hidden):** rule 2 proves that registered parameters reach code only through the registry; it cannot prove that no *other* tunable stays a constant. That is the reviewer's and each phase's job (North Star §4 rule 1), and the constants found so far are B-24.
+- Reason: item 6 ("the tests above fail when their rule is broken (show each one)"); D-413.
+
+## D-488 — Profiles are bundles of parameter values in configuration (autopilot ruling)
+- Date: 2026-12-12
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 0 Increment 0.2 item 7
+- Applies to: `resolveParameters`, `parseConfigText`, `docs/examples/operator-config.example.jsonc`
+- **Decision:** a configuration file defines profiles under `"profiles"` (name → parameter values) and applies one with `"profile": "<name>"`. A profile's values apply at the layer of the file that names it, below that file's own values, and are checked as that layer's values: a profile gives a layer no authority it lacks (a request-layer file naming a profile that sets an operator parameter is refused). A profile name is defined once across every layer. The example operator file ships one profile, `quiet-day` (three messages a day, the digest at 19:00 with up to 20 items), and a test loads it under the hook service's registry. A profile is data, not code: the future control plane lists and edits them with no per-profile code.
+- Reason: item 7; architecture §5.2 (profiles); §5.4 (the monotonic rule).

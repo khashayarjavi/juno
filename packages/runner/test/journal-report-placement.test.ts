@@ -14,12 +14,13 @@ import { ENTRY_PLACEMENT, replaySession } from "../../enforcement/src/index.js";
  * the same word in any other file must be placed (or pinned here, with a reason).
  */
 const NOT_JOURNAL: Readonly<Record<string, { readonly files: readonly string[]; readonly why: string }>> = {
-  string: { files: ["packages/runner/src/groq.ts"], why: "a JSON Schema type in the provider's tool definitions" },
-  object: { files: ["packages/runner/src/groq.ts"], why: "a JSON Schema type" },
+  string: { files: ["packages/runner/src/groq.ts", "packages/config/src/schema.ts"], why: "a JSON Schema type in the provider's tool definitions and the configuration schema (D-483)" },
+  object: { files: ["packages/runner/src/groq.ts", "packages/config/src/schema.ts"], why: "a JSON Schema type" },
   function: { files: ["packages/runner/src/groq.ts"], why: "the provider's tool kind" },
-  number: { files: ["packages/runner/src/groq.ts"], why: "a JSON Schema type" },
-  integer: { files: ["packages/runner/src/groq.ts"], why: "a JSON Schema type" },
-  boolean: { files: ["packages/runner/src/groq.ts"], why: "a JSON Schema type" },
+  number: { files: ["packages/runner/src/groq.ts", "packages/config/src/parameter.ts", "packages/config/src/schema.ts", "packages/enforcement/src/parameters.ts"], why: "a JSON Schema type, and a parameter's declared type (D-484)" },
+  integer: { files: ["packages/runner/src/groq.ts", "packages/config/src/parameter.ts", "packages/enforcement/src/parameters.ts", "packages/runner/src/parameters.ts"], why: "a JSON Schema type, and a parameter's declared type (D-484)" },
+  boolean: { files: ["packages/runner/src/groq.ts", "packages/config/src/parameter.ts", "packages/config/src/schema.ts"], why: "a JSON Schema type, and a parameter's declared type (D-484)" },
+  enum: { files: ["packages/config/src/parameter.ts"], why: "a parameter's declared type (D-484)" },
   array: { files: ["packages/runner/src/groq.ts"], why: "a JSON Schema type" },
   directory: { files: ["packages/enforcement/src/checkpoint.ts", "packages/enforcement/src/host-restore.ts"], why: "a checkpoint manifest entry's type" },
   file: { files: ["packages/enforcement/src/checkpoint.ts", "packages/enforcement/src/host-restore.ts"], why: "a checkpoint manifest entry's type" },
