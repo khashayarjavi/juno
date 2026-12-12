@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendFileSync } from "node:fs";
 import { DecisionQueue, type Presentation, Surfaces } from "../../enforcement/src/index.js";
-import { entriesFile } from "../../journal/src/layout.js";
+import { entriesFile } from "../../journal/src/index.js";
 import type { ProviderRequest } from "../src/provider.js";
 import type { Runner, RunOutcome } from "../src/runner.js";
 import { RUNNER_RECORD } from "../src/runner.js";

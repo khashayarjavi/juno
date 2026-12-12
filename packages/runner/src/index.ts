@@ -1,0 +1,8 @@
+// The runner package's public entry point (spec/architecture.md §5.3, DECISIONS.md D-481): JUNO's own loop (mode A)
+// and the commands other packages' tests drive. Another package imports this package only through this file (lint rule
+// `juno/module-boundary`). The programs `main.ts`, `juno.ts`, `runner-main.ts` and `juno-build-check.ts` are run,
+// never imported, so nothing of theirs is here.
+export { dispatch } from "./entry-points.js";
+export { runGrantCli } from "./grant-cli.js";
+export { runCheckpointCli } from "./restore.js";
+export { Runner } from "./runner.js";

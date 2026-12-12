@@ -63,8 +63,19 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
   // request's superseded run is cancelled
   it("finds no problem in any workflow", () => {
     const all = workflows();
-    expect(all.map(({ name }) => name)).toEqual(["verify.yml"]);
+    expect(all.map(({ name }) => name).sort()).toEqual(["north-star.yml", "verify.yml"]);
     for (const { name, text } of all) expect(problems(text), name).toEqual([]);
+  });
+
+  // proves D-480 (docs/plans/phase-0-reset.md Increment 0.1 item 2): every pull request's description is checked for its
+  // Layer and North Star lines, again whenever it is edited, by the script and its self-test, never by interpolating it
+  it("runs the North Star check on every pull request, edits included", () => {
+    const text = readFileSync(join(DIR, "north-star.yml"), "utf8");
+    expect(text).toContain("on:\n  pull_request:\n    branches: [main]\n    types: [opened, edited, reopened, synchronize]\n");
+    expect(text).toContain("\n  north-star:\n");
+    expect(text).toContain("run: node tools/check-north-star.mjs --self-test\n");
+    expect(text).toContain("run: node tools/check-north-star.mjs\n");
+    expect(text).not.toMatch(/pull_request\.body|continue-on-error|if:\s*false/);
   });
 
   // proves CLAUDE.md §7 (the CI workflow's checks are never loosened): the four jobs the merge gate reads still run

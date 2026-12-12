@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseCommand } from "../../mediated/src/console-cli.js";
+import { parseCommand } from "../../mediated/src/index.js";
 import { hostOwnLoop } from "../src/own-loop-host.js";
 import { type Harness, harness, request, turn } from "./helpers.js";
 

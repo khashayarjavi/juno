@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type TrajectoryEntry } from "../../contracts/src/index.js";
 import { checkAnchors, encodeHead, entryHash, readPayload, readTrajectory, taskDigest, tornTail, verifyTrajectory } from "../../journal/src/index.js";
-import { entriesFile, headFile } from "../../journal/src/layout.js";
+import { entriesFile, headFile } from "../../journal/src/index.js";
 import { GrantStore, type SessionLayer, type SessionLimits } from "../src/index.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "./anchoring.js";
 import { openTestLayer } from "./layer.js";

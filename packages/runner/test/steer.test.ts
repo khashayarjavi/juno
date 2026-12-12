@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { entriesFile } from "../../journal/src/layout.js";
+import { entriesFile } from "../../journal/src/index.js";
 import { Surfaces } from "../../enforcement/src/index.js";
 import { RUNNER_RECORD, type Runner } from "../src/runner.js";
 import { WORKLOAD_EXECFILE } from "../../registry/src/index.js";

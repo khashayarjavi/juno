@@ -6,7 +6,7 @@ import type { DataClass, TrajectoryEntry } from "../../contracts/src/index.js";
 import { type CanonicalPaths, ContentScanner, GrantStore, type ScannedClass, type PathResolver, readResolverOutput, resolverArgs } from "../../enforcement/src/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
-import { openTestLayer } from "../../enforcement/test/layer.js";
+import { openTestLayer } from "../../enforcement/test/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, WORKLOAD_EXECFILE, executeOutbound, loadRegistryEntry } from "../../registry/src/index.js";
 import type { SourceRegistration } from "../src/admission.js";
 import { type ProviderProfile, SCRIPTED_PROFILE_FILE, loadProviderProfile } from "../src/profile.js";
@@ -14,7 +14,7 @@ import { type ScriptStep, ScriptedProvider } from "../src/provider.js";
 import { type Anchoring, Runner, type RunnerOptions } from "../src/runner.js";
 import { MemoryAnchorSink, testAnchoring } from "./anchor-sink.js";
 import { JournalWatch } from "../../../test/support/events.js";
-import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
+import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
 
 export const SHELL_RUN_FILE = fileURLToPath(new URL("../../registry/definitions/shell.run.json", import.meta.url));
 export const CAT = "/usr/bin/cat";

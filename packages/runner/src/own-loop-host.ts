@@ -1,4 +1,4 @@
-import type { HostedOwnLoop } from "../../mediated/src/console-service.js";
+import type { HostedOwnLoop } from "../../mediated/src/index.js";
 import type { CapabilityRegistry } from "../../registry/src/index.js";
 import type { Runner } from "./runner.js";
 

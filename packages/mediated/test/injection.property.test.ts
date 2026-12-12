@@ -5,9 +5,9 @@ import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GrantStore, HostPathResolver, Workspace, execFileScript, readCommandString } from "../../enforcement/src/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
-import { openTestLayer } from "../../enforcement/test/layer.js";
+import { openTestLayer } from "../../enforcement/test/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
-import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
+import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
 import { MediatedSessions, PathMap, type SessionRequest } from "../src/session.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
 

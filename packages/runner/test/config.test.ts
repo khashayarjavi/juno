@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { BoundaryError } from "../../contracts/src/index.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { ordinaryHost } from "../../enforcement/test/layer.js";
-import { testAnchoring } from "../../enforcement/test/anchoring.js";
+import { ordinaryHost } from "../../enforcement/test/index.js";
+import { testAnchoring } from "../../enforcement/test/index.js";
 import { parseRunnerConfig } from "../src/config.js";
 import { runRunnerMain } from "../src/runner-main.js";
 

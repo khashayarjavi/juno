@@ -8,20 +8,20 @@ import { packageSources, sharedSources } from "../../../test/support/shared-sour
 import { parseSource } from "../../../test/support/source-tree.js";
 import { GrantStore, type HostIo, HostPathResolver, type LayerOpened, SERVICES, type ServiceName, SessionLayer, StartupRefused, Workspace, anchoringState, execFileScript, gitAnchoring } from "../../enforcement/src/index.js";
 import { executeOutbound } from "../../registry/src/index.js";
-import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
-import { ordinaryHost, openTestLayer } from "../../enforcement/test/layer.js";
-import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
+import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/index.js";
+import { ordinaryHost, openTestLayer } from "../../enforcement/test/index.js";
+import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
 import { type JournalKey, JournalWriter, anchorOf, anchorPath, checkAnchors, listRecords, readPayload, readTrajectory, taskDigest, verifyTrajectory } from "../../journal/src/index.js";
-import { blobFile, entriesFile, taskDir } from "../../journal/src/layout.js";
-import { systemFilesystemIo } from "../../mediated/src/filesystem.js";
-import { MCP_REVISION, McpGateway, type Upstream } from "../../mediated/src/gateway.js";
-import { GatewayService } from "../../mediated/src/gateway-service.js";
-import { HookService } from "../../mediated/src/hook-service.js";
-import { ConsoleService } from "../../mediated/src/console-service.js";
-import { PhoneService } from "../../mediated/src/phone-service.js";
-import { HookAdmissionService } from "../../mediated/src/hook-admission.js";
-import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../../mediated/src/hook-serve.js";
-import { MediatedSessions, PathMap } from "../../mediated/src/session.js";
+import { blobFile, entriesFile, taskDir } from "../../journal/src/index.js";
+import { systemFilesystemIo } from "../../mediated/src/index.js";
+import { MCP_REVISION, McpGateway, type Upstream } from "../../mediated/src/index.js";
+import { GatewayService } from "../../mediated/src/index.js";
+import { HookService } from "../../mediated/src/index.js";
+import { ConsoleService } from "../../mediated/src/index.js";
+import { PhoneService } from "../../mediated/src/index.js";
+import { HookAdmissionService } from "../../mediated/src/index.js";
+import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../../mediated/src/index.js";
+import { MediatedSessions, PathMap } from "../../mediated/src/index.js";
 import { ENTRY_POINTS } from "../src/entry-points.js";
 import { runRunnerMain } from "../src/runner-main.js";
 import { Runner } from "../src/runner.js";
@@ -870,7 +870,7 @@ describe("D-198 E: every mode's journal is anchored through the shared session l
   // proves §3.4.1 (D-198): the shared layer refuses the operator's grant-signing key as the journal key in every service
   for (const service of SERVICES) {
     it(`${service}: the shared layer refuses the operator's key as the journal key`, async () => {
-      const { TEST_OPERATOR_KEY } = await import("../../enforcement/test/test-keys.js");
+      const { TEST_OPERATOR_KEY } = await import("../../enforcement/test/index.js");
       const spec = { service, journal: fx.journal, workspaces: [fx.work], state: [], anchor: fx.anchor };
       await expect(SessionLayer.open(spec, { host: ordinaryHost(), anchoring: testAnchoring({ journalKey: { privateKey: TEST_OPERATOR_KEY, publicKey: TEST_ANCHOR } }) })).rejects.toThrow(/operator's grant-signing key/);
     });

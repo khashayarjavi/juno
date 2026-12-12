@@ -21,6 +21,8 @@ export default tseslint.config(
     plugins: { juno },
     rules: {
       "juno/no-shell": "error",
+      // spec/architecture.md §5.3: packages meet only at their public entry points (D-481).
+      "juno/module-boundary": "error",
     },
   },
 );

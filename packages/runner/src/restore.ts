@@ -16,7 +16,7 @@ import {
   sameManifest,
   workloadWorkspace,
 } from "../../enforcement/src/index.js";
-import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "../../mediated/src/filesystem.js";
+import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "../../mediated/src/index.js";
 import { canonicalJson, commandText, displayLine, type EntryDraft, JournalWriter as Writer, junoProgramText, operatorPath, operatorText, readPayload, readTrajectory, serviceCommand, userName } from "../../journal/src/index.js";
 import { type CliIo, FILE_IO } from "./grant-cli.js";
 import { RunnerLockRefused, acquireRunnerLock } from "./lock.js";

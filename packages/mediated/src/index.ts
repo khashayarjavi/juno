@@ -1,0 +1,20 @@
+// The mediated package's public entry point (spec/architecture.md §5.3, DECISIONS.md D-481): the guest modes (the hook
+// service, the MCP gateway), the console and the phone relay, as other packages use them. Another package imports this
+// package only through this file (lint rule `juno/module-boundary`). The programs `juno-hook.ts` and `juno-mcp.ts` are
+// run, never imported, so nothing of theirs is here.
+export { parseCommand, renderAnswer, runConsoleCli, systemConsoleIo } from "./console-cli.js";
+export { ConsoleService, type HostedOwnLoop } from "./console-service.js";
+export { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "./filesystem.js";
+export { runGatewayCli } from "./gateway-cli.js";
+export { GatewayService } from "./gateway-service.js";
+export { StdioUpstream } from "./gateway-stdio.js";
+export { MCP_REVISION, McpGateway, type Upstream } from "./gateway.js";
+export { HookAdmissionService } from "./hook-admission.js";
+export { runHookClient } from "./hook-client.js";
+export { type HookServeIo, runHookAdmitCli, runHookServeCli, systemHookServeIo } from "./hook-serve.js";
+export { HookService } from "./hook-service.js";
+export { runHookInstallCli } from "./install.js";
+export { relay } from "./mcp-shim.js";
+export { PhoneService } from "./phone-service.js";
+export { runTelegramRelayCli } from "./relay-link.js";
+export { MediatedSessions, PathMap } from "./session.js";

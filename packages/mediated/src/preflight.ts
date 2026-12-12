@@ -1,7 +1,7 @@
 import { type Stats, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { displayLine, junoCommand, junoProgramText, operatorText } from "../../journal/src/index.js";
-import { PINNED_SSH, knownHostsRefusals, parseAnchorPin } from "../../enforcement/src/anchor-pin.js";
+import { PINNED_SSH, knownHostsRefusals, parseAnchorPin } from "../../enforcement/src/index.js";
 import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "./filesystem.js";
 import { type SuperblockIo, superblockRefusals, systemSuperblockIo } from "./superblock.js";
 import { type GatewayInstall, MANAGED_MCP_NAME, MANAGED_SETTINGS, gatewayInputRefusals, gatewaySettingsRefusals, hookRefusals, managedMcpRefusals } from "./install.js";

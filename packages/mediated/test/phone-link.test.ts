@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Presentation, type SessionLayer, type SessionLimits, planOfRecord, shownStatus } from "../../enforcement/src/index.js";
-import { openTestLayer } from "../../enforcement/test/layer.js";
+import { openTestLayer } from "../../enforcement/test/index.js";
 import { ConsoleService } from "../src/console-service.js";
 import { PHONE_CHALLENGE_PREFIX, PhoneService, agentInGroup } from "../src/phone-service.js";
 import { type TokenFileIo, challengeSecret, linkRelay, relayMessageOf, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";

@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DecisionQueue, START_ANCHOR_READ_RETRY, type SessionLayer, surfaceRecordId } from "../../enforcement/src/index.js";
-import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/anchoring.js";
-import { ordinaryHost } from "../../enforcement/test/layer.js";
-import { TEST_ANCHOR, signed } from "../../enforcement/test/test-keys.js";
+import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/index.js";
+import { ordinaryHost } from "../../enforcement/test/index.js";
+import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
 import { AnchorSinkError, AnchorUnreachableError, readPayload, readTrajectory } from "../../journal/src/index.js";
 import { caseFoldingRefusals, systemFilesystemIo } from "../src/filesystem.js";
 import { runHookClient } from "../src/hook-client.js";
-import { unsealedLauncher } from "../../enforcement/test/sealed.js";
+import { unsealedLauncher } from "../../enforcement/test/index.js";
 import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../src/hook-serve.js";
 import { HookSessionFile } from "../src/hook-session-file.js";
 import { claudeCodeSideEffects } from "../src/session.js";
@@ -337,7 +337,7 @@ describe("juno checkpoint restore for a hook session's host folder (§2.2.2, D-2
   // operator as actor, and the service starts again on that journal with the session going on
   it("restores the session's folder only once the service is stopped, journals it, and the service starts again", async () => {
     writeFileSync(join(dir, "state", "session.json"), JSON.stringify(sessionFile({ reversible_workspaces: ["/work/project"] })), { mode: 0o600 });
-    const { runCheckpointCli } = await import("../../runner/src/restore.js");
+    const { runCheckpointCli } = await import("../../runner/src/index.js");
     let held = "";
     const key = testJournalKey();
     const code = await serving(async () => {
@@ -422,7 +422,7 @@ describe("juno checkpoint restore for a hook session's host folder (§2.2.2, D-2
   // own start-up check still judges the whole workspace (D-178, fail-closed) and refuses until the kept folder is gone
   it("undoes through the real command whatever the folder holds", async () => {
     writeFileSync(join(dir, "state", "session.json"), JSON.stringify(sessionFile({ reversible_workspaces: ["/work/project"] })), { mode: 0o600 });
-    const { runCheckpointCli } = await import("../../runner/src/restore.js");
+    const { runCheckpointCli } = await import("../../runner/src/index.js");
     const { removeEntry } = await import("../../enforcement/src/index.js");
     const key = testJournalKey();
     let held = "";
@@ -475,7 +475,7 @@ describe("juno checkpoint restore for a hook session's host folder (§2.2.2, D-2
   // refused by the host form, and nothing is changed
   it("refuses a checkpoint that does not record its host folder", async () => {
     writeFileSync(join(dir, "state", "session.json"), JSON.stringify(sessionFile({ reversible_workspaces: ["/work/project"] })), { mode: 0o600 });
-    const { runCheckpointCli } = await import("../../runner/src/restore.js");
+    const { runCheckpointCli } = await import("../../runner/src/index.js");
     const { JournalWriter } = await import("../../journal/src/index.js");
     const { checkpointId } = await import("../../enforcement/src/index.js");
     expect(await serving(async () => {
@@ -557,9 +557,9 @@ describe("the hook service holds the journal's lock (D-221)", () => {
   // refused by the checkpoint restore, changing nothing and saying to start the service once; the next start takes it
   // over, records that in the journal's own record after checking the journal, says so, and the start after reads it back
   it("takes over a dead service's lock at the next start and records it; the restore refuses it with a working remedy", async () => {
-    const { systemProbe } = await import("../../journal/src/lock.js");
+    const { systemProbe } = await import("../../journal/src/index.js");
     const { listRecords } = await import("../../journal/src/index.js");
-    const { runCheckpointCli } = await import("../../runner/src/restore.js");
+    const { runCheckpointCli } = await import("../../runner/src/index.js");
     const journal = (): string => join(dir, "state", "journal");
     const cliIo = (): { text: () => string; io: { readFile: () => string; out: (text: string) => void; err: (text: string) => void } } => {
       const lines: string[] = [];

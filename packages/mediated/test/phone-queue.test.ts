@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SideEffect } from "../../contracts/src/index.js";
 import { DecisionQueue, PHONE_TOKEN_LIFE_MS, type SessionLayer } from "../../enforcement/src/index.js";
-import { openTestLayer } from "../../enforcement/test/layer.js";
+import { openTestLayer } from "../../enforcement/test/index.js";
 import { ConsoleService } from "../src/console-service.js";
 import { PhoneService } from "../src/phone-service.js";
 import { type RelayLink, linkRelay } from "../src/relay-link.js";

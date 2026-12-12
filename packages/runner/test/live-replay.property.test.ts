@@ -4,14 +4,14 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Sensitivity, type TrajectoryEntry } from "../../contracts/src/index.js";
 import { GrantStore, LAYER_ACTOR, type SessionLayer, Surfaces, sessionEnd } from "../../enforcement/src/index.js";
-import { openTestLayer } from "../../enforcement/test/layer.js";
-import { TEST_ANCHOR } from "../../enforcement/test/test-keys.js";
+import { openTestLayer } from "../../enforcement/test/index.js";
+import { TEST_ANCHOR } from "../../enforcement/test/index.js";
 import { AnchorReadBackError, JournalWriter, canonicalJson, readPayload, readTrajectory } from "../../journal/src/index.js";
 import { type Adapter, CapabilityRegistry, loadRegistryEntry } from "../../registry/src/index.js";
 import { type SourceRegistration } from "../src/admission.js";
 import { type ProviderProfile } from "../src/profile.js";
 import { type Provider, type ProviderRequest } from "../src/provider.js";
-import { entriesFile } from "../../journal/src/layout.js";
+import { entriesFile } from "../../journal/src/index.js";
 import { type DerivedState, RUNNER_RECORD, Runner } from "../src/runner.js";
 import { CAT, type Harness, OPERATOR_CRITERION, PROFILE, PROJECT_SOURCE, SHELL_RUN_FILE, grant, harness, hostResolver, request, standInAdapter, writeWork } from "./helpers.js";
 

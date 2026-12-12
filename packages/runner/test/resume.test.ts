@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { TrajectoryEntry } from "../../contracts/src/index.js";
 import { GrantStore } from "../../enforcement/src/index.js";
 import { verifyTrajectory } from "../../journal/src/index.js";
-import { entriesFile, headFile } from "../../journal/src/layout.js";
+import { entriesFile, headFile } from "../../journal/src/index.js";
 import { CapabilityRegistry, WORKLOAD_EXECFILE, loadRegistryEntry } from "../../registry/src/index.js";
 import type { ProviderRequest } from "../src/provider.js";
 import { RUNNER_RECORD, type Runner, RunnerError } from "../src/runner.js";
 import { DAY_MS, type Harness, OPERATOR_CRITERION, PROFILE, SHELL_RUN_FILE, grant, harness, request, shellRun, standInAdapter, turn, writeWork } from "./helpers.js";
-import { TEST_ANCHOR } from "../../enforcement/test/test-keys.js";
+import { TEST_ANCHOR } from "../../enforcement/test/index.js";
 import { closesMidRun } from "../../../test/support/runs-settled.js";
 
 // Increment 6: resume (§6.3) and TTL (§6.4).

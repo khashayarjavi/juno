@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sshFingerprint } from "../../enforcement/src/anchor-pin.js";
+import { sshFingerprint } from "../../enforcement/src/index.js";
 import { HOOK_EVENTS, MANAGED_SETTINGS, hookEntry } from "../src/install.js";
 import type { FilesystemIo } from "../src/filesystem.js";
 import { type SuperblockIo } from "../src/superblock.js";

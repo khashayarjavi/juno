@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CheckpointStore, HostReadView, SealedWorkspace } from "../../enforcement/src/index.js";
-import { unsealedLauncher } from "../../enforcement/test/sealed.js";
+import { unsealedLauncher } from "../../enforcement/test/index.js";
 import { displayLine, junoCommand } from "../../journal/src/index.js";
 import { type FilesystemIo, caseFoldingRefusals } from "../src/filesystem.js";
 import { type SuperblockIo, superblockRefusals } from "../src/superblock.js";
