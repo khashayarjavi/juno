@@ -29,7 +29,7 @@ function leaf(parameter: Parameter): Schema {
   }
 }
 
-/** A table of dotted ids, nested as TOML nests them. */
+/** A table of parameters: each written whole by its dotted id, or nested by its id's parts. */
 function nested(parameters: readonly Parameter[], value: (parameter: Parameter) => Schema): Schema {
   const root: Schema = { type: "object", additionalProperties: false, properties: {} };
   for (const parameter of parameters) {
@@ -41,6 +41,7 @@ function nested(parameters: readonly Parameter[], value: (parameter: Parameter) 
       table = properties[part];
     }
     (table["properties"] as Record<string, Schema>)[parts.at(-1) ?? parameter.id] = value(parameter);
+    (root["properties"] as Record<string, Schema>)[parameter.id] = value(parameter);
   }
   return root;
 }
