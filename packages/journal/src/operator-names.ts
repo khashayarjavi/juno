@@ -32,8 +32,8 @@ export const LIVENESS_PIPE = "runner.lock.pipe";
 /** The hook service's systemd user unit, as the guide installs it (Part E step 11; `docs/examples/juno-hook.service`). */
 export const HOOK_SERVICE_UNIT = "juno-hook.service";
 /** The `juno` command's entry file and the Slice 1 runner's, under `dist`, as the build lays them out (tsconfig.build.json). */
-const JUNO_ENTRY = new URL("../../runner/src/index.js", import.meta.url);
-const RUNNER_ENTRY = new URL("../../runner/src/index.js", import.meta.url);
+const JUNO_ENTRY = new URL("../../runner/src/juno.js", import.meta.url);
+const RUNNER_ENTRY = new URL("../../runner/src/main.js", import.meta.url);
 /** The JUNO commands that hold a journal's lock (D-221, D-243): a test pins this list to the entry-point registry. */
 export const LOCK_HOLDING_COMMANDS: readonly (readonly string[])[] = [["hook", "serve"], ["checkpoint", "restore"]];
 

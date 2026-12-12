@@ -1,48 +1,57 @@
 # JUNO
 
-JUNO is a governance layer for AI agents. Before an agent's action runs, JUNO checks it against permissions its operator signed in advance (**grants**). It lets through what a grant allows, blocks or **parks** (holds for the operator) what it does not, and records every decision in a **tamper-evident journal** whose heads are copied off the machine.
+**JUNO is the operator's AI mothership: one application in which he works with many AIs at once, on any model, with any skills and systems loaded into it. JUNO orchestrates every agent and governs every action. It is itself a complete agent harness, a peer of Claude Code, not an add-on to one.** (`spec/north-star.md` §1)
 
-## What JUNO is, and what it is not
+That means:
 
-**It is:**
-- **An enforcement boundary** that sits between an agent and its effects. It governs three ways in (spec §4.3): JUNO's own agent loop (mode A); Claude Code, through a hook Claude Code cannot turn off (mode C); and an MCP server, behind JUNO's gateway (mode B).
-- **Authority from one key only.** A grant counts only if the operator's key signed it, and that key is kept off the machine except while signing. A tampered, foreign or unsigned grant is refused.
-- **A journal you can check yourself.** Every decision is hash-chained, and the chain heads are pushed to a public git repository the operator owns. `juno journal check`, run from a separate account on a copy of the journal, verifies each session's chain against the heads in that repository.
-- **Fail-closed.** When JUNO cannot decide, it blocks. Some parks, such as an injected shell command, cannot be overridden by anyone.
+1. **A harness you work in:** chat, code, research and run your ventures from one program.
+2. **Many models:** each agent runs on the model the operator chooses (Claude, open-weight, free tiers, local), swappable per project, agent and task.
+3. **Many agents at once:** interactive sessions, sub-agents, teams, and standing agents that run on schedules while the operator is away.
+4. **Loadable:** skills, plugins, MCP servers, tools and whole systems install as packages and remove just as easily.
+5. **Governed:** every action of every agent, whatever engine or model runs it, passes JUNO's kernel: signed grants, parks, data-class provenance, the injection boundary and a tamper-evident journal.
+6. **Liquid:** every part can be tuned, replaced, extended or deleted after it is built, without surgery on the rest.
 
-**It is not:**
-- an agent, a model, or a prompt filter: it judges what an agent **asks to do**, never what it thinks;
-- a sandbox for whatever an allowed program then does with its inputs;
-- protection for a session it never sees: a Claude Code run started outside the governed terminal is not governed;
-- protection against a compromised host beyond what signing and anchoring cover (a kernel or container escape, or someone who takes over the runner's account);
-- finished software: there is no console, no approval interface, and no multi-user setup yet.
+## How it is built: nine layers
 
-## Status
+| Layer | What it is | State today |
+|---|---|---|
+| L8 Surfaces | Terminal, command line, desktop app, phone: thin clients with no logic | A terminal console for supervising, and the phone relay. No working surface yet. |
+| L7 Memory | Governed memory, knowledge, retrieval, projects as context | Not built. |
+| L6 Orchestration | Sessions, agents, sub-agents, teams, Bots, scheduler, triggers | Concurrency limit and resource locks only. |
+| L5 Extensions | Skills, plugins, MCP servers, systems, packs as governed packages | Not built. |
+| L4 Capabilities | Typed tools with field roles, adapters, conformance suites | Typed capability model and adapters; few tools. |
+| L3 Models | Providers, model profiles, a router | One provider adapter (Groq). No router. |
+| L2 Engines | `claude-sdk`, `open`, `native`, `guest` | JUNO's own sealed loop (built, not yet startable as an engine); the guest modes for Claude Code (hooks) and MCP (gateway). No engine contract yet. |
+| L1 Kernel | Grants, parks, provenance, the injection boundary, the journal, locks, budgets, secret detection | **Built** (Slices 1 and 2; spec v0.7.0). |
+| L0 Service | One service per journal, the Service API, configuration, the Parameter Registry, events, stores | One service per journal (`juno hook serve`). No configuration system or parameter registry yet. |
 
-**Slice 1.5, with one real install.** Slice 1 proved the enforcement boundary is in the right place (spec §18's five acceptance tests). Slice 1.5 governs Claude Code and MCP on a real Windows machine with WSL2, and is in use on exactly one install: the operator's. Fixes from that install's field reports land as small increments (`STATE.md` says where the build is now).
+The full design is in `spec/architecture.md`; the order of work is in `spec/roadmap.md`.
 
-Every change is accepted only when `make verify` (typecheck, lint, unit tests, then sealed containers) is green in CI, and after an independent review. The project is built by a coding agent under the rules in `CLAUDE.md`. Every decision not already in the spec is recorded, with its reason, in `DECISIONS.md`.
+## What works today
 
-## The threat model, in short
+- **The kernel.** Before an agent's action runs, JUNO checks it against permissions the operator signed in advance (grants). It lets through what a grant allows, blocks or parks (holds for the operator) what it does not, and records every decision in a hash-chained journal whose heads are copied off the machine. When JUNO cannot decide, it blocks.
+- **The guest modes.** JUNO governs Claude Code through a hook Claude Code cannot turn off, and an MCP server behind JUNO's gateway, on one service and one journal. In use on one install: the operator's (Windows with WSL2).
+- **The console.** A terminal console and a phone relay for supervising: the decision queue, Steer, Override, resource locks and estate budgets.
 
-- **The agent is not trusted.** Anything it wrote, read or was steered by is *untrusted*. Untrusted content may choose what a write says, but not where it goes, except inside a folder you made reversible (checkpointed first, and restorable). It chooses an outside recipient or an irreversible target only among the exact values the grant lists, and a program only from the list the operator approved, never by a name or path of its own. See spec §2.2.2 and §2.3.2, and the table in `docs/evidence/slice-1.5.md`.
-- **Your key and your Windows account are trusted.** Authority comes only from grants your key signed; your Windows account is trusted like that key.
-- **Root and the runner's account are inside the boundary.** The services run as a dedicated runner user. Whoever takes it over can disturb JUNO on that machine. They cannot sign a grant, and they cannot erase anchored history without trace: your own check from another account shows it.
-- **What JUNO cannot see, it cannot govern.** Each mode's limits are listed plainly, with every known residual, in `docs/evidence/slice-1.5.md` ("What each mode does not protect").
+What does **not** work yet: you cannot open JUNO and work in it as you would in Claude Code. That is Phase 1 of the roadmap. Phase 0, now under way, adopts the charter and proves the two engine paths (Claude through the Claude Agent SDK on the operator's plan, and free or other models through an open engine).
 
 ## Where to read on
 
 | Document | What it holds |
 |---|---|
-| [`spec/core-semantic-model.md`](spec/core-semantic-model.md) | The specification (read-only): the model JUNO is built from |
-| [`docs/evidence/slice-1.5.md`](docs/evidence/slice-1.5.md) | What Slice 1.5 proves, where each property is proven, what each mode does not protect, and every residual |
-| [`docs/evidence/`](docs/evidence/) | The evidence for earlier slices |
-| [`docs/operator-setup.md`](docs/operator-setup.md) | Setting JUNO up on Windows with WSL2, step by step, with a check after each step |
+| [`spec/north-star.md`](spec/north-star.md) | The charter. It outranks everything else. |
+| [`spec/architecture.md`](spec/architecture.md) | The layers, the engine contract, and how JUNO stays liquid |
+| [`spec/roadmap.md`](spec/roadmap.md) | The phases, each with a goal the operator can feel and an exit gate he passes by using it |
+| [`docs/plans/`](docs/plans/) | The current phase's plan |
+| [`spec/core-semantic-model.md`](spec/core-semantic-model.md) | The kernel's specification (layer L1) |
 | [`STATE.md`](STATE.md) | Where the build is right now |
+| [`BACKLOG.md`](BACKLOG.md) | Every non-blocking finding and known limit |
 | [`DECISIONS.md`](DECISIONS.md) | Every decision made during the build, with its reason |
+| [`docs/evidence/slice-1.5.md`](docs/evidence/slice-1.5.md) | What the guest modes prove, what each does not protect, and every residual |
+| [`docs/operator-setup.md`](docs/operator-setup.md) | Setting up the guest modes on Windows with WSL2 |
 | [`CLAUDE.md`](CLAUDE.md) | The rules the coding agent works under |
 | [`SECURITY.md`](SECURITY.md) | How to report a vulnerability privately |
 
-**Verification:** `make verify` runs typecheck, then lint, then the unit tests, then the container build and the container tests. CI runs it, and the rootless runs the operator's machine uses, on every pull request.
+**Verification:** `make verify` runs typecheck, lint (including the no-shell and module-boundary rules), the unit tests, then the container build and the container tests. CI runs it, the rootless and slow-machine runs, and the pull request North Star check on every pull request.
 
 **License:** none has been chosen yet. Until one is, no licence is granted to use, copy or modify this code.

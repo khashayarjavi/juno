@@ -253,9 +253,13 @@ const moduleBoundary = {
       },
       /** @param {any} node `typeof import("...")` and `import("...").Name` in a type */
       TSImportType(node) {
+        // typescript-eslint 8 names the specifier `source`; `argument` (a literal type) is its deprecated older name.
+        if ("source" in node && node.source) {
+          check(node, literal(node.source));
+          return;
+        }
         const arg = node.argument;
-        const value = arg && arg.type === "TSLiteralType" ? literal(arg.literal) : literal(arg);
-        check(node, value);
+        check(node, arg && arg.type === "TSLiteralType" ? literal(arg.literal) : literal(arg));
       },
       /** @param {any} node TypeScript `import x = require("...")` */
       TSImportEqualsDeclaration(node) {
