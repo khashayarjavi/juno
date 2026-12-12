@@ -51,7 +51,53 @@ disks() {
   done | sort -u
 }
 
-io_unit_dir() { echo "/sys/fs/cgroup${path%%"/$unit"*}/$unit"; }
+unit_dir() { echo "/sys/fs/cgroup${path%%"/$unit"*}/$unit"; }
+
+io_check() {
+  local uid slice name dir majmin line pid
+  uid="$(id -u "$RUNNER_USER")"
+  slice="/sys/fs/cgroup/user.slice/user-$uid.slice"
+  for dir in "/sys/fs/cgroup${path%%"/$unit"*}/$unit" "$slice"; do
+    for majmin in $(disks); do
+      line="$(grep "^$majmin " "$dir/io.max" || true)"
+      echo "slow-machine: ${dir#/sys/fs/cgroup} io.max: ${line:-none for $majmin}"
+      [ "$line" = "$majmin rbps=$IO_BPS wbps=$IO_BPS riops=$IO_IOPS wiops=$IO_IOPS" ] || { echo "slow-machine: ${dir#/sys/fs/cgroup} is not held to the disk limit on $majmin" >&2; exit 1; }
+    done
+  done
+  # The rootless daemon and its containerd run under the runner's throttled slice, and so does a container it starts
+  # (checked once its image exists: after the run, which builds it).
+  for name in dockerd containerd; do
+    pid="$(pgrep -u "$RUNNER_USER" -x "$name" | head -n 1)"
+    [ -n "$pid" ] || { echo "slow-machine: the runner's $name is not running" >&2; exit 1; }
+    under_slice "$name" "$pid" "$uid"
+  done
+  if as_runner_docker image inspect juno-workload:local >/dev/null 2>&1; then
+    name="slow-machine-probe-$$"
+    as_runner_docker run -d --rm --name "$name" --pull never --network none --entrypoint /nodejs/bin/node juno-workload:local \
+      -e 'setTimeout(() => undefined, 60000)' >/dev/null
+    pid="$(as_runner_docker inspect --format '{{.State.Pid}}' "$name")"
+    under_slice "a rootless container" "$pid" "$uid"
+    as_runner_docker kill "$name" >/dev/null
+  fi
+}
+
+under_slice() {
+  local at
+  at="$(awk -F: '$1 == "0" { print $3 }' "/proc/$2/cgroup")"
+  echo "slow-machine: $1 runs in $at"
+  case "$at" in
+    "/user.slice/user-$3.slice/"*) ;;
+    *) echo "slow-machine: $1 runs outside the throttled user-$3.slice" >&2; exit 1 ;;
+  esac
+}
+
+as_runner_docker() {
+  local uid
+  uid="$(id -u "$RUNNER_USER")"
+  runuser -u "$RUNNER_USER" -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin:/opt/juno-rootless/bin \
+    XDG_RUNTIME_DIR="/run/user/$uid" DOCKER_HOST="unix:///run/user/$uid/docker.sock" docker "$@"
+}
+
 
 # The shell running a check is itself under the unit it checks, and so is the runner's user as the rootless run starts
 # it (`runuser`, as scripts/rootless/run-verify.sh does).
