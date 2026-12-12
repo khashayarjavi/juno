@@ -150,6 +150,14 @@ esac
 if [ "$shape" = cpu ]; then
   systemctl set-property --runtime "$unit" AllowedCPUs=0 CPUQuota=50%
 else
+  # D-475: write back, at the machine's own speed, everything earlier steps left unwritten (npm ci, the rootless
+  # runtime's packages and images) before the limit applies. Written back under the limit, that backlog stalled every
+  # test process for minutes (run 48998938385); on the operator's PC those writes were made at its disk's speed when
+  # they happened. The figures are printed for the record.
+  dirty() { awk '/^(Dirty|Writeback):/ { printf "%s %s kB ", $1, $2 }' /proc/meminfo; }
+  echo "slow-machine: unwritten before the limit: $(dirty)"
+  sync
+  echo "slow-machine: unwritten after sync: $(dirty)"
   io=()
   for majmin in $(disks); do
     device="/dev/block/$majmin"
