@@ -38,3 +38,7 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | # | Date | Source | Layer | Finding |
 |---|---|---|---|---|
 | B-19 | 2026-12-12 | D-481 (Phase 0, Increment 0.1) | L0 | The module boundary rule judges only files under `packages/`; the repository's own tests under `test/` still import package modules directly. |
+| B-20 | 2026-12-12 | PR #103 review round 1, note 1 | L0 | The module boundary rule does not judge a template literal without placeholders in `import()` (`import(\`../../journal/src/lock.js\`)` passes), an absolute-path import, or `createRequire`. |
+| B-21 | 2026-12-12 | PR #103 review round 1, note 3 | L0 | The North Star check runs from the pull request's own code, so a pull request could edit the checker to pass itself; the token is read-only and the reviewer is the backstop. |
+| B-22 | 2026-12-12 | PR #103 review round 1, note 4 | L0 | `packages/runner/src/entry-points.ts` has twelve separate imports from `mediated/src/index.js` that could be one. |
+| B-23 | 2026-12-12 | PR #103 review round 1, note 6 | L0 | Commits 0bec413 and a5962b0 share one message; a5962b0 only adds two lines to the checker. |
