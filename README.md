@@ -21,7 +21,7 @@ That means:
 | L5 Extensions | Skills, plugins, MCP servers, systems, packs as governed packages | Not built. |
 | L4 Capabilities | Typed tools with field roles, adapters, conformance suites | Typed capability model and adapters; few tools. |
 | L3 Models | Providers, model profiles, a router | One provider adapter (Groq). No router. |
-| L2 Engines | `claude-sdk`, `open`, `native`, `guest` | JUNO's own sealed loop (built, not yet startable as an engine); the guest modes for Claude Code (hooks) and MCP (gateway). No engine contract yet. |
+| L2 Engines | `claude-sdk`, `open`, `native`, `guest` | The Engine contract and its conformance suite; engine `native` (JUNO's own sealed loop), engine `claude-sdk` (Claude through the Claude Agent SDK on the operator's plan) and engine `open` (any model through OpenCode's server), each passing the suite with every tool call judged by the kernel; the guest modes for Claude Code (hooks) and MCP (gateway). Not yet reachable from a surface: that is Phase 1. |
 | L1 Kernel | Grants, parks, provenance, the injection boundary, the journal, locks, budgets, secret detection | **Built** (Slices 1 and 2; spec v0.7.0). |
 | L0 Service | One service per journal, the Service API, configuration, the Parameter Registry, events, stores | One service per journal (`juno hook serve`). No configuration system or parameter registry yet. |
 

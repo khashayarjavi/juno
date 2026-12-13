@@ -16,8 +16,13 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 **Done:**
 - 0.4's merge record carried in below; the reviewer's notes added to `BACKLOG.md` (B-46 to B-54).
+- Item 1 (candidate A): engine `open` in the new package `packages/open` (L2). Each session starts its own OpenCode 2.5.1 server (`opencode serve`, loopback only, private home, project configuration off, JUNO's configuration only) with JUNO's governor plugin, whose `execute.before` hook hands every tool call to the engine over a private Unix socket and blocks it unless the kernel (mode C's judgement, through the tool table) allowed it (D-499). One reading of verdicts and of mode C's journal for every engine (D-498, closes B-46).
+- Item 2: candidate B not needed; A failed no property.
+- Item 3: the decision, D-501: candidate A; 9 of 9 conformance properties in CI (fake OpenCode carrying the real plugin) and against the real OpenCode 2.5.1 program here (scripted model, no key), four runs out of four; OpenCode MIT, the Vercel AI SDK inside it Apache-2.0; no dependency added (the operator installs OpenCode as a program).
+- Item 4: CI uses the scripted fake model; `docs/evidence/phase-0-open.md` gives the exact commands for a free provider key (OpenRouter, Groq, Gemini) on the operator's machine, and `test/proof/open-provider.proof.ts`.
+- Parameters `engine.open.max_turns`, `engine.open.start_deadline` (D-500); the published schema regenerated. Two structural rules name engine `open`'s local connections, each with a stricter check (D-503).
 
-**Remaining:** items 1 to 4 of the plan; the full suites locally; CI; review; the merge gate; the Report for the director.
+**Remaining:** the full local verify; CI on the pull request; fresh-context review; the merge gate; record the merge; the Report for the director.
 
 **CI:** not yet run on this branch.
 
@@ -25,7 +30,7 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 | | |
 |---|---|
-| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule; 0.2, merged: configuration and the Parameter Registry); L2 (0.3, merged: the Engine contract, its conformance suite, engine `native`; 0.4, merged: engine `claude-sdk`); L3 (0.4, merged: Claude on the operator's own plan, its model and effort as parameters) |
+| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule; 0.2, merged: configuration and the Parameter Registry); L2 (0.3, merged: the Engine contract, its conformance suite, engine `native`; 0.4, merged: engine `claude-sdk`; 0.5, in review: engine `open`); L3 (0.4, merged: Claude on the operator's own plan, its model and effort as parameters; 0.5, in review: any provider through OpenCode, free models first) |
 | Days used | 2 of 10.5 (1.5 weeks), started 2026-12-12 |
 | Operator use | Not yet: Phase 0's exit gate is the operator reading the director's one-page spike summary. |
 
@@ -35,6 +40,7 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 - Review policy is NS-5: only safety, regression and North Star findings block; everything else goes to `BACKLOG.md`.
 - The coordinator runs one increment per thread; 0.5 (Spike B, engine `open`) is the last of Phase 0; at its merge, post the Report for the director and stop.
 - Engine `claude-sdk` loads the SDK from the operator's path; its proof runs only on his machine (docs/evidence/phase-0-claude-sdk.md).
+- Engine `open` starts the operator's `opencode` program (2.5.1, pinned); `test/proof/open.proof.ts` proves it against the real program with no key (re-run it on any OpenCode upgrade); `open-provider.proof.ts` is the operator's, with a free key (docs/evidence/phase-0-open.md).
 - The merge gate now reads the `north-star` workflow's job beside the five verify jobs.
 
 ## Merge records

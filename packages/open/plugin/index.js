@@ -40,7 +40,7 @@ export default {
       try {
         answer = await post(options, "/judge", { tool: event.tool, id: event.id, session: event.sessionID, agent: event.agent, codemode: event.codemode, input: event.input });
       } catch (error) {
-        throw new Error(`JUNO could not be reached, so this call is blocked: ${error instanceof Error ? error.message : String(error)}`);
+        throw new Error(`JUNO could not be reached, so this call is blocked: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
       const body = answer.body;
       if (answer.status !== 200 || typeof body !== "object" || body === null || body.decision !== "allow" || typeof body.input !== "object" || body.input === null) {

@@ -127,6 +127,13 @@ function factsOf(file: string): Facts {
 }
 
 const LAYER_MODULE = "packages/enforcement/src/session-layer.ts";
+/**
+ * D-503: an engine's private channel to the plugin inside the program it rents (engine open's `GovernorChannel`). It
+ * admits no session and judges nothing: it hands each call to its engine, whose kernel (`MediatedSessions`, registered
+ * above) judges it on the shared layer. It lives in an optional module the registry must not import (North Star §4 rule
+ * 4), so it is listed here, and held below to touching neither the journal nor the kernel.
+ */
+const ENGINE_CHANNELS: ReadonlySet<string> = new Set(["packages/open/src/governor.ts#GovernorChannel"]);
 /** The boundary journals its own decisions; only the layer builds it (checked below). */
 const BOUNDARY_MODULE = "packages/enforcement/src/boundary.ts";
 const operatorWriters = new Set(ENTRY_POINTS.filter((entry) => entry.operatorJournalWrite !== undefined).map((entry) => entry.module));
@@ -166,9 +173,21 @@ describe("D-194 A: the registry accounts for every entry point, service, session
     // The shared layer itself admits every session; it is what the others must go through.
     const found = files.filter((file) => file !== LAYER_MODULE).flatMap((file) => (facts.get(file)?.serviceClasses ?? []).map((name) => `${file}#${name}`));
     const registered = ENTRY_POINTS.filter((entry) => entry.kind === "class").map((entry) => `${entry.module}#${String(entry.name)}`);
-    expect(found.filter((name) => !registered.includes(name))).toEqual([]);
+    expect(found.filter((name) => !registered.includes(name) && !ENGINE_CHANNELS.has(name))).toEqual([]);
     for (const entry of ENTRY_POINTS.filter((candidate) => candidate.kind === "class")) {
       expect(facts.get(entry.module)?.requiresLayer, `${entry.id} calls SessionLayer.require in its own body`).toContain(entry.name);
+    }
+  });
+
+  // proves D-503: an engine channel imports nothing of the journal, the enforcement boundary or the session layer, and
+  // admits nothing: it can only hand a call to its engine
+  it("holds each engine channel to handing calls to its engine", () => {
+    for (const name of ENGINE_CHANNELS) {
+      const module = name.slice(0, name.indexOf("#"));
+      const found = facts.get(module);
+      expect(found, module).toBeDefined();
+      expect(found?.imports.filter((path) => /journal|enforcement|mediated|contracts/.test(path)), module).toEqual([]);
+      expect([found?.opensLayer, found?.opensJournal, found?.appendsToJournal, found?.newBoundary], module).toEqual([false, false, false, false]);
     }
   });
 

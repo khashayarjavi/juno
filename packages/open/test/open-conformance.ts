@@ -90,6 +90,8 @@ export type WorldOptions = {
    * output reaching the model.
    */
   readonly program?: string;
+  /** With `program`: a real provider and model instead of the scripted model (the operator's proof with his own key). */
+  readonly live?: { readonly providers: Readonly<Record<string, OpenProvider>>; readonly model: string };
 };
 
 /** Records what the engine launched each server with, and launches it on `inner`. */
@@ -174,7 +176,10 @@ export class OpenWorld implements ConformanceWorld {
     let model: ScriptedModel | null = null;
     let providers = SCRIPTED_PROVIDERS;
     let host: OpenCodeHost;
-    if (options.program !== undefined) {
+    if (options.program !== undefined && options.live !== undefined) {
+      providers = options.live.providers;
+      host = new Recording(openCodeProcess);
+    } else if (options.program !== undefined) {
       // The real program: each marker is a file in the project whose content only a real run of `cat` can bring back.
       for (const turn of setup.turns) for (const call of turn.calls) writeFileSync(join(work, "project", call.marker), `ran ${call.marker}\n`);
       model = await ScriptedModel.open(setup.turns, (scripted) => { const made = fakeCall(scripted); return { tool: made.tool, input: made.input }; }, (marker) => trace.push({ kind: "executed", marker }), markAsked, released);
@@ -191,7 +196,7 @@ export class OpenWorld implements ConformanceWorld {
       stateFolder: state,
       environment: options.environment ?? { PATH: "/usr/bin" },
     });
-    const session = await engine.start({ id: "conformance-session", model: SCRIPTED_MODEL, settings: { cwd: join(work, "project"), session: sessionRequest(["grant-open"]) } });
+    const session = await engine.start({ id: "conformance-session", model: options.live?.model ?? SCRIPTED_MODEL, settings: { cwd: join(work, "project"), session: sessionRequest(["grant-open"]) } });
     return new OpenWorld({ dir, grants, trace, unobserve, session, host, asked, release, model });
   }
 
