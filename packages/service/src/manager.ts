@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import type { EngineEvent, EngineOutcome, EngineRegistry, EngineSession } from "../../engine/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { ID, holdsRun, type NoteEntry, PROJECTS_RECORD, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, type ServiceNote, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView } from "./records.js";
+import { ID, holdsRun, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView, sessionsOf } from "./records.js";
 
 /**
  * The session manager (layer L6; Phase 1 Increment 1.2; D-516): JUNO's projects and its sessions on the registered
@@ -60,7 +60,7 @@ export type Watcher = (entry: NoteEntry) => void;
 
 export class SessionManager {
   readonly #options: ManagerOptions;
-  readonly #projects: NoteEntry[];
+  readonly #index: NoteEntry[];
   readonly #sessions = new Map<string, NoteEntry[]>();
   readonly #live = new Map<string, EngineSession>();
   readonly #stopAsked = new Set<string>();
@@ -68,10 +68,8 @@ export class SessionManager {
 
   private constructor(options: ManagerOptions) {
     this.#options = options;
-    this.#projects = [...options.journal.read(PROJECTS_RECORD)];
-    for (const record of options.journal.records()) {
-      if (record.startsWith(SESSION_RECORD_PREFIX)) this.#sessions.set(record.slice(SESSION_RECORD_PREFIX.length), [...options.journal.read(record)]);
-    }
+    this.#index = [...options.journal.read(INDEX_RECORD)];
+    for (const id of sessionsOf(this.#index)) this.#sessions.set(id, [...options.journal.read(sessionRecord(id))]);
   }
 
   /**
@@ -101,12 +99,12 @@ export class SessionManager {
       folder = false;
     }
     if (!folder) throw new ServiceError("refused", `${path} is not a folder this service can see (an absolute path to an existing folder)`);
-    this.#writeProjects({ type: "service_project", id, name, path });
+    this.#writeIndex({ type: "service_project", id, name, path });
     return this.project(id);
   }
 
   projects(): ProjectView[] {
-    return projectsOf(this.#projects);
+    return projectsOf(this.#index);
   }
 
   project(id: string): ProjectView {
@@ -168,7 +166,7 @@ export class SessionManager {
     if (layer === "project") {
       const project = this.project(target);
       this.#resolve(this.#inputs({ project: { ...project, values: { ...project.values, [id]: value } } }));
-      this.#writeProjects({ type: "service_values", scope: "project", target, values: { [id]: value } });
+      this.#writeIndex({ type: "service_values", scope: "project", target, values: { [id]: value } });
       return this.effective("project", target);
     }
     const view = this.session(target);
@@ -204,6 +202,7 @@ export class SessionManager {
     const effective = this.#resolve(this.#inputs({ project, session: { values: {}, profile } }));
     const id = this.#options.newId?.() ?? `s${randomBytes(6).toString("hex")}`;
     if (!ID.test(id) || this.#sessions.has(id)) throw new ServiceError("refused", `the session id ${id} is taken or not valid`);
+    this.#writeIndex({ type: "service_listed", id });
     this.#sessions.set(id, []);
     this.#write(id, { type: "service_session", id, project: project.id, engine: request.engine, model: request.model, profile, effective });
     await this.#startRun(id, "created");
@@ -246,7 +245,11 @@ export class SessionManager {
    * Stops a session with a live run. A running one is told to stop and ends at its next safe point (its send answers
    * then); any other is stopped now.
    */
-  async stop(id: string): Promise<SessionView> {
+  stop(id: string): Promise<SessionView> {
+    return this.#stopSession(id);
+  }
+
+  async #stopSession(id: string): Promise<SessionView> {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.stop) throw new ServiceError("refused", `the stop is refused: ${allowed.why}`);
@@ -331,19 +334,19 @@ export class SessionManager {
     const offer = parkOffer(this.session(id));
     if (offer === null) return Promise.reject(new ServiceError("refused", `session ${id} is not parked, so there is nothing to decide`));
     if (!offer.decisions.includes(decision)) return Promise.reject(new ServiceError("refused", `the park does not offer ${decision}`));
-    return decision === "resume" ? this.resume(id, grants) : this.stop(id);
+    return decision === "resume" ? this.resume(id, grants) : this.#stopSession(id);
   }
 
   // Writes.
 
-  #writeProjects(note: ServiceNote): void {
-    const seq = this.#options.journal.append(PROJECTS_RECORD, note);
-    this.#projects.push({ seq, note });
+  #writeIndex(note: ServiceNote): void {
+    const seq = this.#options.journal.record(INDEX_RECORD, note);
+    this.#index.push({ seq, note });
   }
 
   /** Every session note: journalled first, then applied through the replay's input, then told to watchers. */
   #write(id: string, note: ServiceNote): void {
-    const seq = this.#options.journal.append(sessionRecord(id), note);
+    const seq = this.#options.journal.record(sessionRecord(id), note);
     const entry = { seq, note };
     const entries = this.#sessions.get(id) ?? [];
     entries.push(entry);

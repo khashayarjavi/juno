@@ -32,10 +32,10 @@ let server: ServiceApiServer | null;
 let client: ServiceClient | null;
 
 async function start(): Promise<void> {
-  layer = await openTestLayer("hook", { journal: journalDir, workspaces: [work] });
+  layer = await openTestLayer("hook", { journal: journalDir, workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
   const store = new ParameterStore(REGISTRY, BASE);
   const manager = SessionManager.open({ journal: layerJournal(layer), engines: await scriptRegistry(engine), settings: (name, run) => ({ cwd: run.project.path, engine: name }), registry: REGISTRY, base: () => BASE });
-  server = new ServiceApiServer({ manager, parameters: () => store.current });
+  server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
   client = await connectService(socket);
 }
@@ -290,7 +290,7 @@ describe("Increment 1.2 item 2: sessions are journalled; a restart loses nothing
   it("writes only placed notes, in the session's own record", async () => {
     const id = await session();
     await ok("sessions.send", { session: id, text: "hello" });
-    expect(layer.journalRecords()).toEqual(expect.arrayContaining(["juno.service.projects", sessionRecord(id)]));
-    for (const type of ["service_project", "service_values", "service_session", "service_run", "service_input", "service_event", "service_outcome", "service_decision", "service_interrupted"]) expect(ENTRY_PLACEMENT, type).toHaveProperty(`note:${type}`);
+    expect(layer.journalRecords()).toEqual(expect.arrayContaining(["juno.service.index", sessionRecord(id)]));
+    for (const type of ["service_listed", "service_project", "service_values", "service_session", "service_run", "service_input", "service_event", "service_outcome", "service_decision", "service_interrupted"]) expect(ENTRY_PLACEMENT, type).toHaveProperty(`note:${type}`);
   });
 });

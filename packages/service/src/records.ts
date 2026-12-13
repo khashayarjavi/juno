@@ -10,8 +10,11 @@ import { ENGINE_STATES } from "../../engine/src/index.js";
  * replay a restart uses, and keeps no state the replay does not derive (spec §0.7, "live state is replay").
  */
 
-/** JUNO's own records (their names start with `juno.`, D-202): the projects, and one per session. */
-export const PROJECTS_RECORD = "juno.service.projects";
+/**
+ * JUNO's own records (their names start with `juno.`, D-202): the service's index (its projects, and the name of every
+ * session), and one per session.
+ */
+export const INDEX_RECORD = "juno.service.index";
 export const SESSION_RECORD_PREFIX = "juno.service.session.";
 
 /** The record of a session. */
@@ -31,6 +34,8 @@ export type SessionState = (typeof SESSION_STATES)[number];
 
 /** The notes the service writes (each a journal note's payload; their types are placed in `ENTRY_PLACEMENT`). */
 export const ServiceNote = z.discriminatedUnion("type", [
+  /** In the index: a session's record named, before its first note is written. */
+  z.strictObject({ type: z.literal("service_listed"), id: z.string().regex(ID) }),
   /** A project added: its id, name and workspace folder. */
   z.strictObject({ type: z.literal("service_project"), id: z.string().regex(ID), name: z.string().min(1).max(200), path: z.string().startsWith("/") }),
   /** Parameter values set at a project's or a session's layer through the API, and the session's effective set after. */
@@ -58,7 +63,12 @@ export type NoteEntry = { readonly seq: number; readonly note: ServiceNote };
 /** A project, as the replay of the projects record derives it. */
 export type ProjectView = { readonly id: string; readonly name: string; readonly path: string; readonly values: Readonly<Record<string, unknown>> };
 
-/** THE projects (D-413): the replay of the projects record, in the order they were added. */
+/** THE sessions the index names (D-413), in the order they were created. */
+export function sessionsOf(entries: readonly NoteEntry[]): string[] {
+  return [...new Set(entries.flatMap(({ note }) => (note.type === "service_listed" ? [note.id] : [])))];
+}
+
+/** THE projects (D-413): the replay of the index, in the order they were added. */
 export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
   const projects = new Map<string, { id: string; name: string; path: string; values: Record<string, unknown> }>();
   for (const { note } of entries) {

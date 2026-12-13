@@ -37,7 +37,7 @@ import { McpGateway } from "./gateway.js";
 import { GatewaySessionFile } from "./gateway-cli.js";
 import { GatewayService } from "./gateway-service.js";
 import { StdioUpstream } from "./gateway-stdio.js";
-import { HookService, nothingAnswers } from "./hook-service.js";
+import { HookService } from "./hook-service.js";
 import { CONSOLE_PRINCIPAL, ConsoleService, type HostedOwnLoop } from "./console-service.js";
 import { PhoneService } from "./phone-service.js";
 import { EngineRegistry } from "../../engine/src/index.js";
@@ -353,7 +353,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     const hosted = io.engines?.(layer, parameterStore.current) ?? { registry: new EngineRegistry(), settings: () => ({}) };
     try {
       const manager = SessionManager.open({ journal: layerJournal(layer), engines: hosted.registry, settings: hosted.settings, registry, base: () => [...configInputs, ...(budgetInput === null ? [] : [budgetInput])] });
-      apiService = new ServiceApiServer({ manager, parameters: () => parameterStore.current, prepare: async (path) => { layer.requireSocket(path, 0o600); await layer.clearStaleSocket(path, nothingAnswers); } });
+      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current });
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);

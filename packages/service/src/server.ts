@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { type Server, type Socket, connect, createServer } from "node:net";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
-import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
+import { SessionLayer } from "../../enforcement/src/index.js";
+import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
 
@@ -71,28 +72,30 @@ export type ServiceApiOptions = {
   readonly uid?: number;
   readonly challengeTimeoutMs?: number;
   readonly challengeTimer?: ChallengeTimer;
-  /** The start-up check's judgement of the socket's path, and the removal of a stale socket (the service's session layer). */
-  readonly prepare?: (path: string) => Promise<void>;
 };
 
 type Connection = { authenticated: boolean; readonly watches: Map<string, () => void> };
 
 export class ServiceApiServer {
+  readonly #layer: SessionLayer;
   readonly #options: ServiceApiOptions;
   readonly #server: Server;
   readonly #connections = new Map<Socket, Connection>();
   #path: string | null = null;
 
-  constructor(options: ServiceApiOptions) {
+  constructor(layer: unknown, options: ServiceApiOptions) {
+    // D-194: only on the one service's layer, which the shared start-up check opened (D-518).
+    this.#layer = SessionLayer.require(layer, "hook");
     this.#options = options;
     this.#server = createServer((socket) => {
       this.#serve(socket);
     });
   }
 
-  /** Listens on `path`, then makes the socket 0600: the runner alone may connect (D-276). */
+  /** Listens on a socket the start-up check judged, then makes it 0600: the runner alone may connect (D-276). */
   async listen(path: string): Promise<void> {
-    await this.#options.prepare?.(path);
+    this.#layer.requireSocket(path, 0o600);
+    await this.#layer.clearStaleSocket(path, nothingAnswers);
     this.#path = path;
     await new Promise<void>((resolve, reject) => {
       this.#server.once("error", reject);

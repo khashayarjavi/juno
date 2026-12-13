@@ -13,8 +13,13 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 
 **Done:**
 - Carry-in: PR #109's merge record below; its late review notes are B-98 to B-105 in `BACKLOG.md`; D-513's CI confirmation added.
+- Item 1: new package `packages/service`: the Service API v1 (`server.ts`) over its own runner-only control socket with §3.6's challenge (moved from the console, shared, D-514); projects, sessions (create, list, show, send, watch, stop, resume, history), engines, parameters (schema, effective, set within the caller's authority, D-517) and the queue (parks, decisions). `juno hook serve --api <socket>` hosts it on the service's journal (D-518).
+- Item 2: every project and session is journalled in JUNO's own records; a restart lists every session, interrupts the live ones, and each resumes with a new engine run (D-516).
+- Item 3: `sessionView`, `continuation`, `holdsRun`, `parkOffer`, `projectsOf` decide each fact once; `packages/service/test/one-fact.test.ts` fails any other computation.
+- Item 4: `packages/service/test/service-api.test.ts` exercises every operation over the real socket against the scripted engine (registered with its conformance report), including an unauthenticated connection and requests beyond the caller's authority.
+- Parameters: `service.api.max_request_bytes`, `service.api.history_page` (D-515). BACKLOG: B-106 to B-110.
 
-**Remaining:** items 1 to 4 of the plan; CI; review; the merge gate.
+**Remaining:** CI on the PR's head; review; the merge gate.
 
 ## North Star scorecard (Phase 1)
 

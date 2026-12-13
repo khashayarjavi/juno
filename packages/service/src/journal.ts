@@ -4,13 +4,13 @@ import { readPayload, readTrajectory } from "../../journal/src/index.js";
 import { type NoteEntry, ServiceNote } from "./records.js";
 
 /**
- * The journal as the session manager reaches it (Phase 1 Increment 1.2 item 2; D-516): append a note to one of the
- * service's own records, list the records, read one back. The service's one journal (D-454) behind its session layer
+ * The journal as the session manager reaches it (Phase 1 Increment 1.2 item 2; D-516): write a note to one of the
+ * service's own records, read one back. The service's one journal (D-454) behind its session layer
  * in real use; the tests use the same layer on a test journal.
  */
 export interface ServiceJournal {
-  append(record: string, note: ServiceNote): number;
-  records(): readonly string[];
+  /** Writes one note, through the service's session layer (the one writer of its journal, D-221). */
+  record(record: string, note: ServiceNote): number;
   /** A record's notes, in order. A note that is not one of the service's is refused (the caller fails closed). */
   read(record: string): readonly NoteEntry[];
 }
@@ -28,8 +28,7 @@ function dataClassOf(note: ServiceNote): DataClass {
 export function layerJournal(layer: SessionLayer): ServiceJournal {
   const decoder = new TextDecoder();
   return {
-    append: (record, note) => layer.append(record, "note", dataClassOf(note), ServiceNote.parse(note), { actor: "juno.service" }),
-    records: () => layer.journalRecords(),
+    record: (record, note) => layer.append(record, "note", dataClassOf(note), ServiceNote.parse(note), { actor: "juno.service" }),
     read: (record) =>
       readTrajectory(layer.root, record).map((entry): NoteEntry => {
         const blob = readPayload(layer.root, entry.payload_ref);

@@ -1,6 +1,7 @@
 import { closeSync, constants, fchmodSync, fstatSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, dirname } from "node:path";
+import { connect } from "node:net";
 import { z } from "zod";
 
 /**
@@ -88,4 +89,22 @@ export function readChallengeFile(socketPath: string, challenge: string, prefix:
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * Whether nothing answers on the Unix socket at `socketPath`: a connection to it is refused (D-243). Any other outcome
+ * (it answers, or the attempt fails for another reason) is "something may": the file is then never removed.
+ */
+export function nothingAnswers(socketPath: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = connect(socketPath);
+    probe.once("connect", () => {
+      probe.destroy();
+      resolve(false);
+    });
+    probe.once("error", (error: Error) => {
+      probe.destroy();
+      resolve("code" in error && error.code === "ECONNREFUSED");
+    });
+  });
 }

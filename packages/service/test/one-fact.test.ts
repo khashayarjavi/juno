@@ -8,7 +8,7 @@ import { packageSources } from "../../../test/support/shared-sources.js";
  * itself. Shown holding on the tree, and failing on planted sources that break it.
  */
 
-const DECIDERS = ["sessionView", "continuation", "holdsRun", "parkOffer", "projectsOf"] as const;
+const DECIDERS = ["sessionView", "continuation", "holdsRun", "parkOffer", "projectsOf", "sessionsOf"] as const;
 const HOME = "packages/service/src/records.ts";
 const STATES = ["ready", "running", "parked", "ended", "stopped", "failed", "refused", "interrupted", "damaged"];
 

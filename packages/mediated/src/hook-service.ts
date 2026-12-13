@@ -1,8 +1,9 @@
 import { chmodSync } from "node:fs";
-import { type Server, type Socket, connect, createServer } from "node:net";
+import { type Server, type Socket, createServer } from "node:net";
 import type { MediatedSessions } from "./session.js";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { operatorText, socketInUse } from "../../journal/src/index.js";
+import { nothingAnswers } from "../../service/src/index.js";
 
 /**
  * What a service says when it cannot listen on its socket `path` (D-247): a socket already in use is named by its real
@@ -13,23 +14,8 @@ export function listenError(error: Error, path: string): Error {
   return new Error(operatorText(error.message));
 }
 
-/**
- * Whether nothing answers on the Unix socket at `socketPath`: a connection to it is refused (D-243). Any other outcome
- * (it answers, or the attempt fails for another reason) is "something may": the file is then never removed.
- */
-export function nothingAnswers(socketPath: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const probe = connect(socketPath);
-    probe.once("connect", () => {
-      probe.destroy();
-      resolve(false);
-    });
-    probe.once("error", (error: Error) => {
-      probe.destroy();
-      resolve("code" in error && error.code === "ECONNREFUSED");
-    });
-  });
-}
+// D-514: the probe of a stale socket is the service package's, shared with the Service API.
+export { nothingAnswers };
 
 /**
  * The boundary service for mode C (spec §4.3; DECISIONS.md D-142): a Unix-domain socket on the runner's host. Each

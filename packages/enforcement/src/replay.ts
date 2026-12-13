@@ -184,6 +184,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:surface_opened": { not_counted: "a console surface opened (Slice 2, D-301): in the surface's own record, never a session's" },
   "note:surface_read": { not_counted: "a trajectory read on a console surface, with the floor and sensitivity_max it left (§7.5, D-301)" },
   // Phase 1 Increment 1.2 (D-516): the session manager's own records (juno.service.*), never a session's of the kernel.
+  "note:service_listed": { not_counted: "the service's index naming a session's record (D-516)" },
   "note:service_project": { not_counted: "the session manager's record of a project added (D-516)" },
   "note:service_values": { not_counted: "parameter values set at a project's or a session's layer through the Service API (D-517)" },
   "note:service_session": { not_counted: "the session manager's record of a session created, with its effective parameters (D-516)" },

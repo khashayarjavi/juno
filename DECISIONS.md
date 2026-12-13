@@ -7041,3 +7041,39 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **D-512's guards stay** (210 s and 140 s): their basis, 69.0 s and 45.9 s on this shape, was measured with the backlog, so it is the larger of what this shape has shown and errs toward not cutting a slow but live suite. The times on the head that merges are recorded in STATE.md's merge record.
 - **Measured on CI (PR #109's head 5dfe6a1, verify-slow-disk job 151055231280):** the copy written to disk in 29 s; the conformance proofs under isolation took 1,895 ms (`claude-sdk`) and 3,678 ms (`open`), against their 210 s and 140 s guards.
 - Reason: D-471 items 1, 3 and 4; D-465; D-469.
+
+## D-514 — The Service API v1: one protocol over the control socket, its challenge shared with the console (autopilot ruling)
+- Date: 2026-12-13
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), Phase 1 Increment 1.2 item 1
+- Applies to: `packages/service/src/{server,challenge}.ts`, `packages/mediated/src/console-service.ts`
+- **New package `packages/service`** (layers L0, L6): the Service API and the session manager. It imports the kernel's packages through their entry points; `mediated` (the guest modes, the console) imports it, never the reverse.
+- **The socket:** the API has its own Unix control socket (`juno hook serve --api <api.sock>`), the runner's, mode 0600, never a network port, with spec §3.6's challenge before anything is read: a connection that does not answer it, or answers wrong, is refused and nothing it sent is read. The challenge code is moved unchanged from the console into `packages/service/src/challenge.ts` and both sockets use it (D-413: one function decides whether a connection proved the runner's uid). The console keeps its own protocol and socket for now: moving it onto the API is BACKLOG B-106.
+- **The protocol:** one JSON line each way. The greeting names the version (`1.0.0`) and every operation; each request names its major (`v: 1`), an id, an operation and its arguments; answers carry the id (`ok` with `result`, or `error` with a `code`: `bad_request`, `not_found`, `refused`, `beyond_authority`) and may come in any order, so a long `sessions.send` does not hold the others. Another major, an unknown operation or arguments its schema refuses are refused. One table (`OPERATIONS`) holds every operation and its arguments.
+- **Operations (plan item 1):** `projects.add|list|show`; `sessions.create|list|show|send|watch|unwatch|stop|resume|history`; `engines.list`; `parameters.schema|effective|set`; `queue.list|decide`.
+- **No surface record per connection in v1:** the §3.6 surface (its floor and `sensitivity_max`) exists for steers, Overrides and the journal read interface's accounting; API v1 has none of those and reads only the service's own session records. When a steer or an Override reaches the API, each connection opens a surface (B-107).
+- Reason: architecture §3 ("the Service API is the only way in"); spec §3.6; D-413.
+
+## D-515 — The Service API's parameters (autopilot ruling)
+- Date: 2026-12-13
+- Status: autopilot ruling, Phase 1 Increment 1.2 (North Star §4 rule 1)
+- `service.api.max_request_bytes` (operator, default 1 MiB, hot): the longest request line; a longer one ends the connection. `service.api.history_page` (operator, default 500, hot): the most history entries one read answers. The challenge's 10 seconds stay the specification's number (§3.6), not a parameter.
+
+## D-516 — Sessions are journalled; live state is their replay; a restart interrupts live runs (autopilot ruling)
+- Date: 2026-12-13
+- Status: autopilot ruling, Phase 1 Increment 1.2 items 2 and 3
+- Applies to: `packages/service/src/{records,manager,journal}.ts`, `packages/enforcement/src/replay.ts` (`ENTRY_PLACEMENT`)
+- **Records:** the projects in `juno.service.projects`; each session in `juno.service.session.<id>` (JUNO's own records, D-202). Notes: `service_project`, `service_values`, `service_session` (with its effective parameters, architecture §5.2), `service_run`, `service_input`, `service_event` (each engine event), `service_outcome`, `service_decision`, `service_interrupted`; all placed as not counted (the calls are judged and counted in each engine run's own kernel record). The operator's words are journalled `operator` integrity, engine events `derived`.
+- **One function per fact (item 3):** `sessionView` (state), `continuation` (whether it can send, stop or resume, and how), `holdsRun`, `parkOffer` (what a park offers), `projectsOf`, all in `records.ts`. The manager writes each note, then applies it through the same replay a restart uses; a structural test (`packages/service/test/one-fact.test.ts`) fails any source of the service or a surface that compares a session's state itself.
+- **Runs:** each session has engine runs `<session>-r<n>`; a run is a fresh engine session (and a fresh kernel admission). After a start of the service no run survives, so every session the replay finds live (ready, running, parked, ended) is journalled `interrupted`; a resume starts a new run and the session takes input again. A park that was waiting when the service stopped is not carried into the new run (its call never ran); carrying the conversation across runs is 1.6's handoff (seeded with the transcript), B-108.
+- **Streaming:** a watch receives every note as it is journalled. Engines report events through `events()` when a call returns, so within one turn the stream arrives at the turn's end; token-by-token streaming for the TUI needs an event callback in the Engine contract (1.5), B-109.
+- Reason: plan items 2, 3; spec §0.7 (live state is replay); D-413.
+
+## D-517 — The caller's authority over parameters (autopilot ruling)
+- Date: 2026-12-13
+- Status: autopilot ruling, Phase 1 Increment 1.2 items 1 and 4
+- A Service API client sets parameters only at the `project` and `session` layers. The operator layer is the operator's own configuration file and a `kernel` parameter only the kernel's own configuration (architecture §5.2), so naming another layer, or a parameter whose governance keeps it from the layer named (THE rule `layerRefusal`), is refused `beyond_authority`; a value the resolution refuses (range, type, operator bounds) is refused `refused`, and nothing refused takes effect. Each accepted value is journalled with the session's effective set after it.
+
+## D-518 — `juno hook serve --api` hosts the Service API (autopilot ruling)
+- Date: 2026-12-13
+- Status: autopilot ruling, Phase 1 Increment 1.2 item 1
+- The one service (D-457) serves the API when started with `--api <socket>`: the socket judged by the shared start-up check like the console's, the session manager on the service's own journal and parameters (the operator's configuration file and options are the layers below a project's). Engines reach it through `HookServeIo.engines` (each registered with its conformance report, D-491); until the `juno` command composes the engines (1.5, 1.8) the served API lists none.

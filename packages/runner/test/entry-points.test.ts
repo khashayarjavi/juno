@@ -18,6 +18,9 @@ import { MCP_REVISION, McpGateway, type Upstream } from "../../mediated/src/inde
 import { GatewayService } from "../../mediated/src/index.js";
 import { HookService } from "../../mediated/src/index.js";
 import { ConsoleService } from "../../mediated/src/index.js";
+import { EngineRegistry } from "../../engine/src/index.js";
+import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
+import { SERVICE_PARAMETERS, ServiceApiServer, SessionManager, layerJournal } from "../../service/src/index.js";
 import { PhoneService } from "../../mediated/src/index.js";
 import { HookAdmissionService } from "../../mediated/src/index.js";
 import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../../mediated/src/index.js";
@@ -528,6 +531,18 @@ const CLASS_PROBES: Readonly<Record<string, ClassProbe>> = {
   "class.ConsoleService": {
     build: async (layer, socket = fx.socket) => {
       const service = new ConsoleService(layer);
+      await service.listen(socket);
+      await service.close();
+      return service;
+    },
+    state: [{ what: "the socket", path: join("<dir>", "sock", "service.sock"), kind: "socket" }],
+  },
+  "class.ServiceApiServer": {
+    build: async (layer, socket = fx.socket) => {
+      const registry = new ParameterRegistry([...SERVICE_PARAMETERS]);
+      const store = new ParameterStore(registry, []);
+      const manager = SessionLayer.genuine(layer) ? SessionManager.open({ journal: layerJournal(layer), engines: new EngineRegistry(), settings: () => ({}), registry, base: () => [] }) : ({} as unknown as SessionManager);
+      const service = new ServiceApiServer(layer, { manager, parameters: () => store.current });
       await service.listen(socket);
       await service.close();
       return service;

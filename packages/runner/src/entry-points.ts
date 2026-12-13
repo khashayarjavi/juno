@@ -4,6 +4,7 @@ import { runGatewayCli } from "../../mediated/src/index.js";
 import { GatewayService } from "../../mediated/src/index.js";
 import { HookService } from "../../mediated/src/index.js";
 import { ConsoleService } from "../../mediated/src/index.js";
+import { ServiceApiServer } from "../../service/src/index.js";
 import { runConsoleCli, systemConsoleIo } from "../../mediated/src/index.js";
 import { PhoneService } from "../../mediated/src/index.js";
 import { runTelegramRelayCli } from "../../mediated/src/index.js";
@@ -109,6 +110,8 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.HookService", kind: "class", module: "packages/mediated/src/hook-service.ts", name: "HookService", service: "hook", admits: false, implementation: HookService },
   { id: "class.PhoneService", kind: "class", module: "packages/mediated/src/phone-service.ts", name: "PhoneService", service: "hook", admits: false, implementation: PhoneService },
   { id: "class.ConsoleService", kind: "class", module: "packages/mediated/src/console-service.ts", name: "ConsoleService", service: "hook", admits: false, implementation: ConsoleService },
+  // Phase 1 Increment 1.2 (D-518): the Service API, hosted by the one service on its layer and journal.
+  { id: "class.ServiceApiServer", kind: "class", module: "packages/service/src/server.ts", name: "ServiceApiServer", service: "hook", admits: false, implementation: ServiceApiServer },
   // D-457: the gateway mode, hosted by the one service on its layer and journal.
   { id: "class.McpGateway", kind: "class", module: "packages/mediated/src/gateway.ts", name: "McpGateway", service: "hook", admits: true, implementation: McpGateway },
   { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "hook", admits: false, implementation: GatewayService },
