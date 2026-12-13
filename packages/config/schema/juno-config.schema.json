@@ -207,6 +207,46 @@
           "description": "How many tasks JUNO's own loop runs at once; one more waits until one ends. Governance: operator. Layers: operator. Unit: tasks.",
           "default": 4
         },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "api": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "history_page": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000,
+                  "description": "The most entries of a session's history the Service API answers in one read. Governance: operator. Layers: operator. Unit: entries.",
+                  "default": 500
+                },
+                "max_request_bytes": {
+                  "type": "integer",
+                  "minimum": 4096,
+                  "maximum": 16777216,
+                  "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
+                  "default": 1048576
+                }
+              }
+            }
+          }
+        },
+        "service.api.history_page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "The most entries of a session's history the Service API answers in one read. Governance: operator. Layers: operator. Unit: entries.",
+          "default": 500
+        },
+        "service.api.max_request_bytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 16777216,
+          "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 1048576
+        },
         "supervision": {
           "type": "object",
           "additionalProperties": false,
@@ -547,6 +587,46 @@
             "maximum": 256,
             "description": "How many tasks JUNO's own loop runs at once; one more waits until one ends. Governance: operator. Layers: operator. Unit: tasks.",
             "default": 4
+          },
+          "service": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "api": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "history_page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000,
+                    "description": "The most entries of a session's history the Service API answers in one read. Governance: operator. Layers: operator. Unit: entries.",
+                    "default": 500
+                  },
+                  "max_request_bytes": {
+                    "type": "integer",
+                    "minimum": 4096,
+                    "maximum": 16777216,
+                    "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
+                    "default": 1048576
+                  }
+                }
+              }
+            }
+          },
+          "service.api.history_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "The most entries of a session's history the Service API answers in one read. Governance: operator. Layers: operator. Unit: entries.",
+            "default": 500
+          },
+          "service.api.max_request_bytes": {
+            "type": "integer",
+            "minimum": 4096,
+            "maximum": 16777216,
+            "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 1048576
           },
           "supervision": {
             "type": "object",

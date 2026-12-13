@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.1, Engine process isolation (layers L2, L1). Branch `claude/project-thread-ra3t3q`.
+**Current increment:** 1.2, Service API v1 and the session manager (layers L0, L6). Branch `claude/project-thread-yj10st`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,14 +9,15 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.1: Engine process isolation
+## Increment 1.2: Service API v1 and the session manager
 
 **Done:**
-- Carry-in: PR #108's merge record below; its review notes are B-79 to B-84 in `BACKLOG.md`; D-510's CI measurement added.
-- Item 1: every engine process and every command it runs is the agent account's (`juno-agent`), started by the agent launcher (`packages/engine/src/agent-launcher.mjs`), which runs as that account with no privilege anywhere (D-511).
-- Item 2: the service reaches the launcher by its socket only; it checks every started process's uids and kills and refuses one that is not the agent account's; it passes no secret: Claude Code gets an empty environment, OpenCode one-time tokens, and provider keys stay with the service's provider gateway.
-- Item 3: proofs in every rootless job (`test/rootless/engine-isolation.test.ts`, `packages/*/test/isolation.rootless.ts`): no read of the journal, key, grant, challenge file or service environment; no write to the service's folders; the wrong account refused at start; each with a control that fails when the fix is removed.
-- Item 4: both engines' conformance suites pass unchanged under isolation in CI; engine `open` also on the real OpenCode 2.5.1 in this session (docs/evidence/phase-1-isolation.md).
+- Carry-in: PR #109's merge record below; its late review notes are B-98 to B-105 in `BACKLOG.md`; D-513's CI confirmation added.
+- Item 1: new package `packages/service`: the Service API v1 (`server.ts`) over its own runner-only control socket with §3.6's challenge (moved from the console, shared, D-514); projects, sessions (create, list, show, send, watch, stop, resume, history), engines, parameters (schema, effective, set within the caller's authority, D-517) and the queue (parks, decisions). `juno hook serve --api <socket>` hosts it on the service's journal (D-518).
+- Item 2: every project and session is journalled in JUNO's own records; a restart lists every session, interrupts the live ones, and each resumes with a new engine run (D-516).
+- Item 3: `sessionView`, `continuation`, `holdsRun`, `parkOffer`, `projectsOf` decide each fact once; `packages/service/test/one-fact.test.ts` fails any other computation.
+- Item 4: `packages/service/test/service-api.test.ts` exercises every operation over the real socket against the scripted engine (registered with its conformance report), including an unauthenticated connection and requests beyond the caller's authority.
+- Parameters: `service.api.max_request_bytes`, `service.api.history_page` (D-515). BACKLOG: B-106 to B-110.
 
 **Remaining:** CI on the PR's head; review; the merge gate.
 
@@ -24,7 +25,7 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, built: engines run as the agent account; in review) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, in progress) |
 | Days used | 0 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
@@ -40,6 +41,16 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.1: Engine process isolation, PR #109
+- **PR:** [khashayarjavi/juno#109](https://github.com/khashayarjavi/juno/pull/109), merged 2026-12-13 as `012743f379d48a83fc78e74b130b21e7ac02a972`, pinned to head `5dfe6a1d4609356fe49b63d211f128059571e21c`, from main 3eb2190.
+- **Reviewer:** round 1 DO NOT MERGE on 4bdfe36: no safety finding; one blocker, CI red (verify-slow-disk, job 151041913090: the claude-sdk conformance proof under isolation ran 69.0 s against the 60 s default). Fixed by D-512 (guards sized from measured work: 210 s, 140 s) and D-513 (the rootless run syncs its copy before the tests; on d3701be the proof had run 211 s, on cf901cb 18.9 s, the launcher's timed log showing the time outside the launcher). Round 2 MERGE on d3701be; round 3 MERGE on 5dfe6a1. Round 1's notes are B-87 (widened), B-91 to B-97; rounds 2 and 3's notes are in 1.1-review-notes.md (carry into BACKLOG.md from B-98).
+- **CI on the head 5dfe6a1:** verify run 49106166096, all six jobs green (verify 151055231183, verify-rootless 151055231159, verify-rootless-operator 151055230960, verify-slow 151055231260, verify-slow-disk 151055231280, verify-removal 151055231228); north-star run 49106166079 green, and its re-run after the description edit, run 49109106321, green.
+- **Slow-disk times on 5dfe6a1 (D-513's confirmation, add to D-513):** the copy written to disk in 29 s; the conformance proofs under isolation 1,895 ms (claude-sdk) and 3,678 ms (open), against their 210 s and 140 s guards.
+- **CI on main for 012743f:** run 49109160705, all six jobs green (verify 151064690273, verify-rootless 151064690307, verify-rootless-operator 151064690230, verify-slow 151064689947, verify-slow-disk 151064690261, verify-removal 151064690264).
+- **Local:** `make verify` GREEN (2,184 unit tests); `scripts/check-removal.sh claude-sdk` GREEN (2,174 tests), `scripts/check-removal.sh open` GREEN (2,161 tests); the real OpenCode 2.5.1 passed `open.proof.ts` (nine PASS) and `open-safety.proof.ts` as juno-agent through the launcher.
+- **Rulings:** D-511 to D-513.
+- **Open:** Claude Code's proof under isolation runs on the operator's machine in Increment 1.8 (needs a signed-in Claude Code there; B-90).
 
 ### Phase 1, Increment 1.0: Carry-in, PR #108
 - **PR:** [khashayarjavi/juno#108](https://github.com/khashayarjavi/juno/pull/108), merged 2026-12-13 as `3eb21904e998cde680bba0209290e9a1c8e01e9a`, pinned to head `e75a23f4aeee8e3d9a80c3f26e716f66ead16e13`, from main 67890e6. First commit b9dce16: the director's Phase 1 plan, `git am` unedited (patch SHA-256 e4044a36…fac80b checked).

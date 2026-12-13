@@ -16,6 +16,7 @@ import { HookSessionFile } from "../src/hook-session-file.js";
 import { claudeCodeSideEffects } from "../src/session.js";
 import { connectConsole } from "../src/console-service.js";
 import { runConsoleCli } from "../src/console-cli.js";
+import { connectService } from "../../service/src/index.js";
 
 import { fileURLToPath } from "node:url";
 
@@ -145,6 +146,29 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     // 0700: the one a gateway whose journal sits beside it uses too.
     expect((statSync(join(dir, "state", "locks")).mode & 0o777).toString(8)).toBe("700");
   }, 60_000);
+
+  // proves Phase 1 Increment 1.2 item 1 and D-518: the service started with --api serves the Service API on its own
+  // runner-only socket, on the service's journal; a project added there is read back after the service restarts
+  it("serves the Service API, whose projects survive a restart of the service", async () => {
+    const apiSocket = join(sockets, "api.sock");
+    const key = testJournalKey();
+    mkdirSync(join(work, "project"), { recursive: true });
+    expect(await serving(async () => {
+      const client = await connectService(apiSocket);
+      expect(client.api.version).toBe("1.0.0");
+      expect(await client.request("projects.add", { name: "project", path: join(work, "project") })).toMatchObject({ ok: true });
+      expect(await client.request("engines.list")).toEqual({ id: "r2", ok: true, result: [] });
+      expect(await client.request("parameters.effective", { scope: "service" })).toMatchObject({ ok: true, result: { "service.api.history_page": { value: 500 } } });
+      client.close();
+    }, { anchoring: testAnchoring({ sink: anchors, journalKey: key }) }, ["--api", apiSocket]), said.join("")).toBe(0);
+    expect(said.join("")).toContain(`the Service API (version 1.0.0) serves ${apiSocket}`);
+    said.length = 0;
+    expect(await serving(async () => {
+      const client = await connectService(apiSocket);
+      expect(await client.request("projects.list")).toMatchObject({ ok: true, result: [{ id: "project", path: join(work, "project") }] });
+      client.close();
+    }, { anchoring: testAnchoring({ sink: anchors, journalKey: key }) }, ["--api", apiSocket]), said.join("")).toBe(0);
+  });
 
   // proves D-276, D-278, §7.5 (Slice 2 Increment 1) through the commands the operator runs: the service started with
   // --console serves the console's socket; the real console reads an admitted session's trajectory, and its floor falls

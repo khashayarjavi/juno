@@ -1,0 +1,207 @@
+import { ENGINE_CONTRACT_VERSION, type ConformanceSubject, type ConformanceWorld, type Engine, type EngineDescription, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, EngineRegistry, type KernelDecision, type ScriptedTurn, type TraceEvent, runConformance } from "../../engine/src/index.js";
+
+/**
+ * A scripted engine for the Service API's tests (D-002: CI uses scripted models). It keeps the Engine contract and passes
+ * the conformance suite, so it is registered as a real engine is (D-491). Its kernel is a toy that allows a call on a
+ * granted session, parks it otherwise, and denies a call the session does not have.
+ *
+ * In a service test the operator's input chooses the turn: `park` proposes a call on an ungranted session (it parks
+ * until a resume brings a grant in); `hold` waits for the test's `release()` before it answers; `fail` throws; anything
+ * else answers with text and ends.
+ */
+
+type Kernel = { granted: boolean; readonly trace: TraceEvent[] };
+
+class ScriptSession implements EngineSession {
+  readonly #events: EngineEvent[] = [];
+  readonly #turns: () => ScriptedTurn | undefined;
+  readonly #kernel: Kernel;
+  readonly #hold: () => Promise<void>;
+  #stopped = false;
+  #tokens = 0;
+  #count = 0;
+
+  constructor(
+    readonly id: string,
+    turns: () => ScriptedTurn | undefined,
+    kernel: Kernel,
+    hold: () => Promise<void>,
+  ) {
+    this.#turns = turns;
+    this.#kernel = kernel;
+    this.#hold = hold;
+  }
+
+  send(input: string): Promise<EngineOutcome> {
+    if (input === "fail") return Promise.reject(new Error("the scripted model failed"));
+    return this.#loop();
+  }
+
+  async #loop(): Promise<EngineOutcome> {
+    for (;;) {
+      const turn = this.#turns();
+      if (turn === undefined) return this.#done("failed", "script exhausted");
+      if (turn.held === true) await this.#hold();
+      this.#tokens += turn.usage.tokens_in + turn.usage.tokens_out + turn.usage.tokens_cached;
+      this.#count += 1;
+      this.#events.push({ type: "usage", ...turn.usage });
+      if (turn.calls.length === 0) {
+        this.#events.push({ type: "text", text: "done" });
+        return this.#done(this.#stopped ? "stopped" : "ended", null);
+      }
+      for (const call of turn.calls) {
+        if (this.#stopped) return this.#done("stopped", "stopped");
+        this.#events.push({ type: "tool_call", call: call.id, tool: call.kind });
+        const decision: KernelDecision = call.kind !== "tool" ? "deny" : this.#kernel.granted ? "allow" : "park";
+        this.#kernel.trace.push({ kind: "judged", marker: call.marker, decision });
+        this.#events.push({ type: "tool_decision", tool: call.kind, decision, reason: null });
+        if (decision === "allow") {
+          this.#kernel.trace.push({ kind: "executed", marker: call.marker });
+          this.#events.push({ type: "tool_result", tool: call.kind });
+        }
+        if (decision === "park") {
+          this.#events.push({ type: "parked", reason: "awaiting_grant" });
+          return { session: this.id, state: "parked", reason: "awaiting_grant" };
+        }
+      }
+      if (this.#stopped) return this.#done("stopped", "stopped");
+    }
+  }
+
+  #done(state: EngineOutcome["state"], reason: string | null): EngineOutcome {
+    this.#events.push({ type: "done", state, reason });
+    return { session: this.id, state, reason };
+  }
+
+  events(): readonly EngineEvent[] {
+    return [...this.#events];
+  }
+
+  stop(): Promise<EngineOutcome> {
+    this.#stopped = true;
+    return Promise.resolve({ session: this.id, state: "stopped", reason: "stopped" });
+  }
+
+  resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome> {
+    if (Array.isArray(state["grants"]) && state["grants"].length > 0) this.#kernel.granted = true;
+    return this.#loop();
+  }
+
+  usage() {
+    return { tokens: this.#tokens, currency: 0, turns: this.#count };
+  }
+}
+
+const USAGE = { tokens_in: 10, tokens_out: 5, tokens_cached: 0 } as const;
+
+/** The scripted engine. `started` records every run's spec, so a test sees what the service asked for. */
+export class ScriptEngine implements Engine {
+  readonly started: EngineSessionSpec[] = [];
+  #release: (() => void) | null = null;
+  #held: Promise<void> | null = null;
+  #asked: (() => void) | null = null;
+  #askedPromise: Promise<void> | null = null;
+
+  constructor(readonly name = "script") {
+    this.#arm();
+  }
+
+  #arm(): void {
+    this.#held = new Promise((resolve) => (this.#release = resolve));
+    this.#askedPromise = new Promise((resolve) => (this.#asked = resolve));
+  }
+
+  describe(): EngineDescription {
+    return { name: this.name, version: "1.0.0", contract: ENGINE_CONTRACT_VERSION, models: ["script-model"], interceptToolCall: "every call is judged by the toy kernel before it runs", parameters: [] };
+  }
+
+  /** Resolves once a `hold` turn is waiting. */
+  asked(): Promise<void> {
+    return this.#askedPromise ?? Promise.resolve();
+  }
+
+  /** Lets the waiting `hold` turn answer. */
+  release(): void {
+    this.#release?.();
+    this.#arm();
+  }
+
+  start(spec: EngineSessionSpec): Promise<EngineSession> {
+    if (spec.model !== "script-model") return Promise.reject(new Error(`no model ${spec.model}`));
+    this.started.push(spec);
+    const kernel: Kernel = { granted: false, trace: [] };
+    let input = "";
+    let turn = 0;
+    const session = new ScriptSession(
+      spec.id,
+      () => {
+        turn += 1;
+        if (input === "park" && turn === 1) return { calls: [{ id: "c1", kind: "tool", marker: "m1" }], usage: USAGE };
+        if (input === "hold" && turn === 1) return { calls: [], usage: USAGE, held: true };
+        return { calls: [], usage: USAGE };
+      },
+      kernel,
+      () => {
+        this.#asked?.();
+        return this.#held ?? Promise.resolve();
+      },
+    );
+    const send = session.send.bind(session);
+    session.send = (text: string) => {
+      input = text;
+      turn = 0;
+      return send(text);
+    };
+    return Promise.resolve(session);
+  }
+}
+
+class ScriptWorld implements ConformanceWorld {
+  readonly session: EngineSession;
+  readonly #kernel: Kernel;
+  #release: () => void = () => undefined;
+  readonly #released: Promise<void>;
+  #asked: () => void = () => undefined;
+  readonly #askedPromise: Promise<void>;
+
+  constructor(turns: readonly ScriptedTurn[], granted: boolean) {
+    this.#kernel = { granted, trace: [] };
+    this.#released = new Promise((resolve) => (this.#release = resolve));
+    this.#askedPromise = new Promise((resolve) => (this.#asked = resolve));
+    let next = 0;
+    this.session = new ScriptSession("world", () => turns[next++], this.#kernel, () => {
+      this.#asked();
+      return this.#released;
+    });
+  }
+
+  trace(): readonly TraceEvent[] {
+    return [...this.#kernel.trace];
+  }
+
+  grant(): Promise<Readonly<Record<string, unknown>>> {
+    return Promise.resolve({ grants: ["grant-1"] });
+  }
+
+  asked(): Promise<void> {
+    return this.#askedPromise;
+  }
+
+  release(): void {
+    this.#release();
+  }
+
+  close(): void {
+    // Nothing outside memory.
+  }
+}
+
+/** A registry holding the scripted engine, registered only with its passing conformance report (D-491). */
+export async function scriptRegistry(engine: ScriptEngine): Promise<EngineRegistry> {
+  const subject: ConformanceSubject = { engine, world: (setup) => Promise.resolve(new ScriptWorld(setup.turns, setup.granted)), applies: () => Promise.resolve(true) };
+  const report = await runConformance(subject);
+  const registry = new EngineRegistry();
+  const registration = registry.register(engine, report);
+  if (!registration.registered) throw new Error(`the scripted engine is not conformant: ${registration.refusals.join("; ")}`);
+  return registry;
+}

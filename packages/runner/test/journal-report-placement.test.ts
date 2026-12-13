@@ -18,7 +18,7 @@ const NOT_JOURNAL: Readonly<Record<string, { readonly files: readonly string[]; 
   object: { files: ["packages/runner/src/groq.ts", "packages/config/src/schema.ts"], why: "a JSON Schema type" },
   function: { files: ["packages/runner/src/groq.ts"], why: "the provider's tool kind" },
   number: { files: ["packages/runner/src/groq.ts", "packages/config/src/parameter.ts", "packages/config/src/schema.ts", "packages/enforcement/src/parameters.ts"], why: "a JSON Schema type, and a parameter's declared type (D-484)" },
-  integer: { files: ["packages/runner/src/groq.ts", "packages/config/src/parameter.ts", "packages/enforcement/src/parameters.ts", "packages/runner/src/parameters.ts", "packages/claude-sdk/src/parameters.ts", "packages/open/src/parameters.ts"], why: "a JSON Schema type, and a parameter's declared type (D-484)" },
+  integer: { files: ["packages/runner/src/groq.ts", "packages/config/src/parameter.ts", "packages/enforcement/src/parameters.ts", "packages/runner/src/parameters.ts", "packages/claude-sdk/src/parameters.ts", "packages/open/src/parameters.ts", "packages/service/src/parameters.ts"], why: "a JSON Schema type, and a parameter's declared type (D-484)" },
   boolean: { files: ["packages/runner/src/groq.ts", "packages/config/src/parameter.ts", "packages/config/src/schema.ts", "packages/claude-sdk/src/parameters.ts"], why: "a JSON Schema type, and a parameter's declared type (D-484)" },
   enum: { files: ["packages/config/src/parameter.ts", "packages/claude-sdk/src/parameters.ts"], why: "a parameter's declared type (D-484)" },
   array: { files: ["packages/runner/src/groq.ts"], why: "a JSON Schema type" },

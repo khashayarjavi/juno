@@ -1,12 +1,16 @@
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { basename, dirname, join } from "node:path";
+import { chmodSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { dirname, join } from "node:path";
 import { type Server, type Socket, connect, createServer } from "node:net";
 import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
 import { type DecisionQueue, JournalRead, NO_PARK, type ParkPresentation, type OverrideHolder, QueueError, SessionLayer, SurfaceError, Surfaces, acceptOverride } from "../../enforcement/src/index.js";
 import type { SideEffect, Surface } from "../../contracts/src/index.js";
 import { readTrajectory } from "../../journal/src/index.js";
+import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "../../service/src/index.js";
+
+// D-514: the challenge is the Service API's and the console's one implementation, kept in the service package.
+export { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, realChallengeTimer };
 
 /**
  * This service holds no task an Override could resume: its records are Claude Code sessions (or, read from the journal,
@@ -37,29 +41,11 @@ const CONSOLE_HOLDER: OverrideHolder = { applies: false, why: "this service hold
  */
 
 const MAX_LINE_BYTES = 64 * 1024;
-export const CHALLENGE_TIMEOUT_MS = 10_000;
-
-/**
- * The clock a challenge's time limit runs on: calls `fire` once `ms` have passed, and returns a cancel. The service uses a
- * real timer that never keeps the process alive; a test may inject its own and fire it by hand (D-465), as a scan's
- * deadline clock is (D-456 item 7).
- */
-export type ChallengeTimer = (fire: () => void, ms: number) => () => void;
-
-/** The real challenge clock. */
-export const realChallengeTimer: ChallengeTimer = (fire, ms) => {
-  const handle = setTimeout(fire, ms);
-  handle.unref();
-  return () => {
-    clearTimeout(handle);
-  };
-};
 const CHALLENGE_PREFIX = ".juno-console-challenge-";
 
 /** The principal of every console surface: whoever proves the runner's uid on the control socket is the principal (D-277). */
 export const CONSOLE_PRINCIPAL = "operator";
 
-const Answer = z.strictObject({ answer: z.string().regex(/^[0-9a-f]{64}$/) });
 const Request = z.union([
   z.strictObject({ view: z.literal("tasks") }),
   z.strictObject({ view: z.literal("parks") }),
@@ -75,29 +61,7 @@ const Request = z.union([
   z.strictObject({ close: z.literal(true) }),
 ]);
 
-/** Writes the challenge file: new, 0600, the runner's own, never through a link (D-300). Answers the secret. */
-function writeChallenge(path: string, uid: number): Buffer {
-  const secret = randomBytes(32);
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-  try {
-    // A default ACL on the folder could add a named reader; mode 0600 sets the ACL mask to none (D-300).
-    fchmodSync(fd, 0o600);
-    const facts = fstatSync(fd);
-    if (facts.uid !== uid || (facts.mode & 0o077) !== 0) throw new Error("the console challenge file is not the runner's own, mode 0600");
-    writeSync(fd, secret.toString("hex"));
-  } finally {
-    closeSync(fd);
-  }
-  return secret;
-}
-
-function removeQuietly(path: string): void {
-  try {
-    unlinkSync(path);
-  } catch {
-    // Already gone.
-  }
-}
+const removeQuietly = removeChallenge;
 
 /**
  * D-454 (operator ruling): the own loop the hook service hosts on its own journal, as the console asks it. The runner is
@@ -236,7 +200,7 @@ export class ConsoleService {
           removeQuietly(challengePath);
           const expected = secret;
           secret = null;
-          if (expected === null || !answers(line, expected)) {
+          if (expected === null || !answersChallenge(line, expected)) {
             socket.end(`${JSON.stringify({ refused: "the challenge was not answered by the runner's own user, so no surface is opened (D-300)" })}\n`);
             return;
           }
@@ -372,35 +336,13 @@ export class ConsoleService {
   }
 }
 
-function answers(line: string, expected: Buffer): boolean {
-  try {
-    const parsed = Answer.safeParse(JSON.parse(line));
-    if (!parsed.success) return false;
-    const given = Buffer.from(parsed.data.answer, "hex");
-    return given.length === expected.length && timingSafeEqual(given, expected);
-  } catch {
-    return false;
-  }
-}
-
-
 /**
  * The console reads only a file that is a challenge (D-300): beside the socket it connected to, named with the challenge
- * prefix, a regular file of this user's own, mode 0600, holding exactly 64 hex digits. A socket someone else serves can
- * therefore never make the console read and send back any other file.
+ * prefix, a regular file of this user's own, mode 0600, holding exactly 64 hex digits (D-514: the one check, for the
+ * console's prefix).
  */
 export function readChallenge(socketPath: string, challenge: string): string {
-  if (dirname(challenge) !== dirname(socketPath) || !basename(challenge).startsWith(CHALLENGE_PREFIX) || !/^[0-9a-f]{32}$/.test(basename(challenge).slice(CHALLENGE_PREFIX.length))) throw new Error("the service named a file that is not a console challenge beside its socket, so the console read nothing (D-300)");
-  const fd = openSync(challenge, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    const facts = fstatSync(fd);
-    if (!facts.isFile() || facts.uid !== (process.getuid?.() ?? -1) || (facts.mode & 0o777) !== 0o600 || facts.size !== 64) throw new Error("the challenge is not a 0600 file of this user's own holding a challenge, so the console read nothing (D-300)");
-    const text = readFileSync(fd, "utf8");
-    if (!/^[0-9a-f]{64}$/.test(text)) throw new Error("the challenge file does not hold a challenge, so the console sent nothing (D-300)");
-    return text;
-  } finally {
-    closeSync(fd);
-  }
+  return readChallengeFile(socketPath, challenge, CHALLENGE_PREFIX, "console");
 }
 
 /**

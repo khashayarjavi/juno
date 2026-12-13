@@ -1,0 +1,10 @@
+/**
+ * The service (layers L0 and L6; spec/architecture.md §3, §8): the Service API v1 over the control socket, and the
+ * session manager behind it (Phase 1 Increment 1.2; D-514 to D-517). The package's public entry point (D-481).
+ */
+export { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
+export { type ServiceJournal, ServiceJournalError, layerJournal } from "./journal.js";
+export { API_LAYERS, type ApiLayer, ERROR_CODES, type ErrorCode, type ManagerOptions, ServiceError, SessionManager, type SessionSettings, type Watcher, describeParameter } from "./manager.js";
+export { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, SERVICE_PARAMETERS } from "./parameters.js";
+export { type Continuation, ID, INDEX_RECORD, LIVE_STATES, holdsRun, type NoteEntry, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, SESSION_STATES, ServiceNote, type SessionState, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView, sessionsOf } from "./records.js";
+export { API_PRINCIPAL, type Operation, SERVICE_API_VERSION, SERVICE_OPERATIONS, ServiceApiServer, type ServiceApiOptions, type ServiceClient, connectService } from "./server.js";
