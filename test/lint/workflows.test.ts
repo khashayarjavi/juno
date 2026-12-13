@@ -78,10 +78,10 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
     expect(text).not.toMatch(/pull_request\.body|continue-on-error|if:\s*false/);
   });
 
-  // proves CLAUDE.md §7 (the CI workflow's checks are never loosened): the four jobs the merge gate reads still run
-  // their full commands, on pull requests into main and on main; the fourth (D-465 item 4, D-466) runs them on half a CPU
-  // and checks at the end that the limit held
-  it("keeps the four verify jobs and the commands the merge gate reads", () => {
+  // proves CLAUDE.md §7 (the CI workflow's checks are never loosened): the jobs the merge gate reads still run their
+  // full commands, on pull requests into main and on main; verify-slow (D-465 item 4, D-466) runs them on half a CPU and
+  // checks at the end that the limit held; verify-removal (R1, D-509) runs the core with each optional engine removed
+  it("keeps the verify jobs and the commands the merge gate reads", () => {
     const text = readFileSync(join(DIR, "verify.yml"), "utf8");
     expect(text).toContain("on:\n  pull_request:\n    branches: [main]\n  push:\n    branches: [main]\n");
     for (const [job, command] of [
@@ -96,7 +96,11 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-slow-disk", "run: sudo bash scripts/slow-machine.sh disk\n"],
       ["verify-slow-disk", "run: npx vitest run test/evidence/no-clock-waits.test.ts test/evidence/one-scan-hand-out.test.ts test/lint --reporter=verbose\n"],
       ["verify-slow-disk", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
+      ["verify-slow-disk", "run: npx vitest run packages/enforcement/test/phone.test.ts --reporter=verbose\n"],
       ["verify-slow-disk", "run: sudo bash scripts/slow-machine.sh disk --check"],
+      // R1 (D-506, D-509): the core builds and passes its tests with each optional engine removed.
+      ["verify-removal", "run: bash scripts/check-removal.sh claude-sdk\n"],
+      ["verify-removal", "run: bash scripts/check-removal.sh open\n"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);

@@ -124,7 +124,12 @@ describe("D-288: what the phone is sent", () => {
       }),
       { numRuns: 80 },
     );
-  });
+    // Hang guard, sized by D-471 (D-510): its work is 80 cases, each journalling up to four parked sessions and the
+    // phone's tokens: 3,644 file flushes (fsync) for the 80, counted with strace on 67890e6. Every flush
+    // is at least one write on the disk; on the operator's disk shape (D-469: 300 writes a second) that is at least
+    // 12.1 s, × about 3 = 36 s, rounded to 40 s. Measured on CI's disk shape (verify-slow-disk, this test's own step):
+    // see D-510. vitest's 5 s default was never sized for this work (B-77); this test ran 7.4 s once on CI's full disk.
+  }, 40_000);
 
   // proves D-288: a task id JUNO would not show as it is (any character a task id should not hold) is shown as "a task"
   it("shows an unusual task id as \"a task\"", () => {

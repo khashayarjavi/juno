@@ -59,10 +59,8 @@ build:
 	cp -R packages/mediated/definitions dist/mediated/definitions
 	cp -R packages/registry/definitions dist/registry/definitions
 	cp -R packages/registry/secrets dist/registry/secrets
-	cp -R packages/runner/prompts dist/runner/prompts
-	cp -R packages/claude-sdk/prompts dist/claude-sdk/prompts
-	cp -R packages/open/prompts dist/open/prompts
-	cp -R packages/open/plugin dist/open/plugin
+	for prompts in packages/*/prompts; do cp -R "$$prompts" "dist/$${prompts#packages/}"; done
+	if [ -d packages/open ]; then cp -R packages/open/plugin dist/open/plugin; fi
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
 	chmod -R go-w dist

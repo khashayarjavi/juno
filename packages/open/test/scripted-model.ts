@@ -4,7 +4,7 @@ import type { ScriptedCall, ScriptedTurn } from "../../engine/src/index.js";
 /**
  * A scripted model behind an OpenAI-compatible chat completions endpoint on the loopback address (D-002; Phase 0
  * Increment 0.5, D-502): what the real OpenCode program talks to in the proof that runs the conformance suite against
- * it (`test/proof/open.proof.ts`). No provider, no network beyond this machine, no key. It plays the suite's turns in
+ * it (`packages/open/test/proof/open.proof.ts`). No provider, no network beyond this machine, no key. It plays the suite's turns in
  * order; a request with no tools (OpenCode naming the session) is answered without taking a turn. It is also the
  * tool's witness: a call ran exactly when its real output (the marker file's content, `ran <marker>`) comes back to
  * the model in a later request.

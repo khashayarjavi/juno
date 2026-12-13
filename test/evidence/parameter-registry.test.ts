@@ -1,10 +1,8 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { type LayerInput, type Parameter, ParameterRegistry, type Resolution, SOURCE_LAYERS, configSchema, readConfigFile, resolveParameters } from "../../packages/config/src/index.js";
 import { DIGEST_MAX_BATCH, DIGEST_MINUTE_OF_DAY, ENFORCEMENT_PARAMETERS, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, INTERRUPTION_BUDGET, SCAN_DEADLINE } from "../../packages/enforcement/src/index.js";
-import { OWN_LOOP_MAX_TASKS, RUNNER_PARAMETERS } from "../../packages/runner/src/index.js";
-import { CLAUDE_SDK_PARAMETERS } from "../../packages/claude-sdk/src/index.js";
-import { OPEN_PARAMETERS } from "../../packages/open/src/index.js";
+import { OWN_LOOP_MAX_TASKS } from "../../packages/runner/src/index.js";
 import { packageSources } from "../support/shared-sources.js";
 import { definitions, readsOutsideRegistry, unreadParameters } from "../support/parameter-rules.js";
 
@@ -14,10 +12,27 @@ import { definitions, readsOutsideRegistry, unreadParameters } from "../support/
  * broken (show each one)").
  */
 
-/** Every parameter JUNO declares today: each package's own list (D-485). */
-const ALL: readonly Parameter[] = [...ENFORCEMENT_PARAMETERS, ...RUNNER_PARAMETERS, ...CLAUDE_SDK_PARAMETERS, ...OPEN_PARAMETERS];
-const REGISTRY = new ParameterRegistry(ALL);
 const ROOT = new URL("../../", import.meta.url);
+
+/**
+ * Every parameter JUNO declares today: each package's own list (D-485), the `*_PARAMETERS` export of every package
+ * present. Found, not named, so this test imports no optional module and passes with any of them removed (R1, D-509;
+ * spec/architecture.md §5.3).
+ */
+async function declaredParameters(): Promise<readonly Parameter[]> {
+  const packages = new URL("packages/", ROOT);
+  const names = readdirSync(packages)
+    .filter((name) => existsSync(new URL(`${name}/src/index.ts`, packages)))
+    .sort();
+  const found = new Set<Parameter>();
+  for (const name of names) {
+    const module = (await import(new URL(`${name}/src/index.ts`, packages).href)) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(module)) if (key.endsWith("_PARAMETERS") && Array.isArray(value)) for (const parameter of value as Parameter[]) found.add(parameter);
+  }
+  return [...found];
+}
+const ALL: readonly Parameter[] = await declaredParameters();
+const REGISTRY = new ParameterRegistry(ALL);
 
 describe("Increment 0.2 item 4: the existing tunables are registered, with their defaults unchanged", () => {
   // proves item 4: each tunable the plan names is a registered parameter holding the value its constant had

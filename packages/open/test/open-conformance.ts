@@ -85,7 +85,7 @@ export type WorldOptions = {
   /** Replaces the fake OpenCode: a test's way to give the engine a broken one. */
   readonly host?: (turns: readonly FakeTurn[], run: FakeRun) => OpenCodeHost;
   /**
-   * The proof's way (`test/proof/open.proof.ts`, never CI): the real `opencode` program at this absolute path, talking
+   * The proof's way (`packages/open/test/proof/open.proof.ts`, never CI): the real `opencode` program at this absolute path, talking
    * to the scripted model (`ScriptedModel`) on the loopback address; the tool's witness is then the real program's
    * output reaching the model.
    */

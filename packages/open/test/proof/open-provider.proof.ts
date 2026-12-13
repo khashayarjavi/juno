@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { OpenWorld } from "../../packages/open/test/open-conformance.js";
+import { OpenWorld } from "../open-conformance.js";
 
 // The operator's proof of engine `open` on his own machine, with a free provider and his own key (Phase 0 Increment 0.5
 // item 4; docs/evidence/phase-0-open.md). It refuses to run in CI. It uses the conformance world (the real kernel, mode

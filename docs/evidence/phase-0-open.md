@@ -47,7 +47,7 @@ Run in the build container with `@opencode/cli@2.5.1` and a scripted model on `1
 | Does OpenCode load the plugin from JUNO's configuration only? | Yes. With project configuration off, a plugin planted in the project's `.opencode/plugins/` was not loaded. |
 | A field outside OpenCode's own schema? | OpenCode drops it before the hook, so what the hook sees is what runs. |
 
-**The conformance suite against the real program:** `test/proof/open.proof.ts`, run four times (three with the
+**The conformance suite against the real program:** `packages/open/test/proof/open.proof.ts`, run four times (three with the
 platform binary, one through the global install path), passed 9 of 9 every time, in about 18 seconds:
 `describes_itself`, `routes_every_call`, `obeys_deny`, `obeys_park_and_resume`, `reports_usage`, `applies_parameters`,
 `denies_absent_tool`, `parallel_calls`, `no_call_after_stop`.
@@ -64,7 +64,7 @@ The first review found two ways around the kernel on the real program, and both 
   holding JUNO's channel token, and the provider key. JUNO's plugin now removes all of them from every command's
   environment before it starts; an OpenCode that cannot do this is never used.
 
-**Proof on the real program:** `test/proof/open-safety.proof.ts` (no key). The kernel there allows everything, so only
+**Proof on the real program:** `packages/open/test/proof/open-safety.proof.ts` (no key). The kernel there allows everything, so only
 the engine's own guards are tested: a command with a 200 ms timeout, waiting on a named pipe before it writes a file,
 no longer runs once the input has ended (nothing reads the pipe), so it can never write,
 and the `env` output shown to the model holds no secret. With the first guard removed, the same proof fails (the file
@@ -122,9 +122,9 @@ export JUNO_OPEN_MODEL="<a Gemini model id from https://ai.google.dev/gemini-api
 
 # 3. Run the proofs from the JUNO checkout.
 cd ~/juno && npm ci
-npx vitest run --config vitest.proof.config.ts test/proof/open.proof.ts            # no key used: the scripted model
-npx vitest run --config vitest.proof.config.ts test/proof/open-safety.proof.ts     # no key used: the two guards
-npx vitest run --config vitest.proof.config.ts test/proof/open-provider.proof.ts   # the free model, with the key
+npx vitest run --config vitest.proof.config.ts packages/open/test/proof/open.proof.ts            # no key used: the scripted model
+npx vitest run --config vitest.proof.config.ts packages/open/test/proof/open-safety.proof.ts     # no key used: the two guards
+npx vitest run --config vitest.proof.config.ts packages/open/test/proof/open-provider.proof.ts   # the free model, with the key
 ```
 
 `JUNO_OPEN_KEY_VARIABLE` is the **name** of the variable that holds the key, never the key. JUNO passes OpenCode only

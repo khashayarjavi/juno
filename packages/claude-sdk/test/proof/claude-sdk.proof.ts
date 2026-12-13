@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { loadClaudeSdk } from "../../packages/claude-sdk/src/index.js";
-import { ClaudeSdkWorld } from "../../packages/claude-sdk/test/claude-sdk-conformance.js";
+import { loadClaudeSdk } from "../../src/index.js";
+import { ClaudeSdkWorld } from "../claude-sdk-conformance.js";
 
 // The operator's proof of engine `claude-sdk` on his own machine, with his own Claude plan login (Phase 0 Increment 0.4
 // item 3; docs/evidence/phase-0-claude-sdk.md). It refuses to run in CI. It uses the conformance world (the real kernel,

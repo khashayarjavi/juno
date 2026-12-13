@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import { parametersWith } from "../../packages/config/test/index.js";
-import { OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OpenEngine, type OpenKernel, openCodeProcess } from "../../packages/open/src/index.js";
+import { parametersWith } from "../../../config/test/index.js";
+import { OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OpenEngine, type OpenKernel, openCodeProcess } from "../../src/index.js";
 
 // Engine `open`'s own guards against the real OpenCode program (Phase 0 Increment 0.5, review round 1; D-504, D-505;
 // docs/evidence/phase-0-open.md). The kernel here allows every call, so what is proven is what the engine and its

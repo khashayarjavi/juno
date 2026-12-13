@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { runConformance } from "../../packages/engine/src/index.js";
-import { openSubject } from "../../packages/open/test/open-conformance.js";
+import { runConformance } from "../../../engine/src/index.js";
+import { openSubject } from "../open-conformance.js";
 
 // Engine `open` against the real OpenCode program (Phase 0 Increment 0.5; D-502; docs/evidence/phase-0-open.md): the
 // whole Engine conformance suite, with the real `opencode serve` loading JUNO's governor plugin and talking to the
