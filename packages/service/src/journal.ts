@@ -1,0 +1,42 @@
+import type { DataClass } from "../../contracts/src/index.js";
+import type { SessionLayer } from "../../enforcement/src/index.js";
+import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { type NoteEntry, ServiceNote } from "./records.js";
+
+/**
+ * The journal as the session manager reaches it (Phase 1 Increment 1.2 item 2; D-516): append a note to one of the
+ * service's own records, list the records, read one back. The service's one journal (D-454) behind its session layer
+ * in real use; the tests use the same layer on a test journal.
+ */
+export interface ServiceJournal {
+  append(record: string, note: ServiceNote): number;
+  records(): readonly string[];
+  /** A record's notes, in order. A note that is not one of the service's is refused (the caller fails closed). */
+  read(record: string): readonly NoteEntry[];
+}
+
+export class ServiceJournalError extends Error {
+  override readonly name = "ServiceJournalError";
+}
+
+/** The operator's own words (input, decisions, settings) are `operator`; what an engine reported is `derived` (§1.2). */
+function dataClassOf(note: ServiceNote): DataClass {
+  return note.type === "service_event" ? { sensitivity: "internal", integrity: "derived" } : { sensitivity: "internal", integrity: "operator" };
+}
+
+/** The service's journal on a session layer: notes written by the actor `juno.service`. */
+export function layerJournal(layer: SessionLayer): ServiceJournal {
+  const decoder = new TextDecoder();
+  return {
+    append: (record, note) => layer.append(record, "note", dataClassOf(note), ServiceNote.parse(note), { actor: "juno.service" }),
+    records: () => layer.journalRecords(),
+    read: (record) =>
+      readTrajectory(layer.root, record).map((entry): NoteEntry => {
+        const blob = readPayload(layer.root, entry.payload_ref);
+        if (blob.status !== "present") throw new ServiceJournalError(`entry ${String(entry.seq)} of ${record} has no readable payload (${blob.status})`);
+        const parsed = ServiceNote.safeParse(JSON.parse(decoder.decode(blob.bytes)));
+        if (entry.kind !== "note" || !parsed.success) throw new ServiceJournalError(`entry ${String(entry.seq)} of ${record} is not a note of the service's`);
+        return { seq: entry.seq, note: parsed.data };
+      }),
+  };
+}

@@ -1,0 +1,358 @@
+import { chmodSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { dirname, join } from "node:path";
+import { type Server, type Socket, connect, createServer } from "node:net";
+import { z } from "zod";
+import type { EffectiveParameters } from "../../config/src/index.js";
+import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
+import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
+import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
+
+/**
+ * The Service API, version 1 (layer L0; spec/architecture.md §3; Phase 1 Increment 1.2 item 1; D-514, D-515).
+ *
+ * The only way into the service for every surface (the TUI, the CLI) and for tests: a Unix control socket owned by the
+ * runner, mode 0600, never a network port. Every connection must first answer the challenge of spec §3.6 (D-300): until
+ * it has, nothing is read and nothing is answered but the refusal. A connection that answered is the principal's.
+ *
+ * The protocol, one JSON line each way:
+ *   service → `{ "challenge": "<file>" }`; client → `{ "answer": "<hex>" }`;
+ *   service → `{ "api": { "version": "1.0.0", "operations": [...] }, "principal": "operator" }` (or `{ "refused" }`);
+ *   then per request `{ "v": 1, "id": <id>, "op": "<operation>", "args": { ... } }`, answered (in any order) by
+ *   `{ "id": <id>, "ok": true, "result": ... }` or `{ "id": <id>, "ok": false, "error": { "code", "message" } }`;
+ *   and, for each watch, `{ "stream": "<watch id>", "entry": { "seq", "note" } }` for every note the session journals.
+ *
+ * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
+ * client written for this version could fail is a new major.
+ */
+export const SERVICE_API_VERSION = "1.0.0";
+const MAJOR = 1;
+
+/** The principal of every connection that answered the challenge (spec §3.6, D-277). */
+export const API_PRINCIPAL = "operator";
+const CHALLENGE_PREFIX = ".juno-api-challenge-";
+
+const Id = z.string().min(1).max(64);
+const Text = z.string().min(1).max(256);
+
+/**
+ * THE operations of Service API 1 (D-514): each with the arguments it takes. One table, read by the server's dispatch
+ * and published to every client in the greeting.
+ */
+const OPERATIONS = {
+  "projects.add": z.strictObject({ name: Text, path: z.string().min(1).max(4096) }),
+  "projects.list": z.strictObject({}),
+  "projects.show": z.strictObject({ project: Id }),
+  "sessions.create": z.strictObject({ project: Id, engine: Text, model: Text, profile: Text.optional() }),
+  "sessions.list": z.strictObject({}),
+  "sessions.show": z.strictObject({ session: Id }),
+  "sessions.send": z.strictObject({ session: Id, text: z.string().min(1) }),
+  "sessions.watch": z.strictObject({ session: Id }),
+  "sessions.unwatch": z.strictObject({ watch: Id }),
+  "sessions.stop": z.strictObject({ session: Id }),
+  "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
+  "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
+  "engines.list": z.strictObject({}),
+  "parameters.schema": z.strictObject({}),
+  "parameters.effective": z.strictObject({ scope: z.enum(["service", ...API_LAYERS]), target: Id.optional() }),
+  "parameters.set": z.strictObject({ scope: Text, target: Id, id: Text, value: z.unknown() }),
+  "queue.list": z.strictObject({}),
+  "queue.decide": z.strictObject({ session: Id, decision: z.enum(["resume", "stop"]), grants: z.array(Text).max(100).optional() }),
+} as const;
+export type Operation = keyof typeof OPERATIONS;
+export const SERVICE_OPERATIONS = Object.freeze(Object.keys(OPERATIONS).sort()) as readonly Operation[];
+
+const Request = z.strictObject({ v: z.number().int(), id: z.union([z.string().min(1).max(64), z.number().int()]), op: z.string().min(1).max(64), args: z.record(z.string(), z.unknown()).optional() });
+
+export type ServiceApiOptions = {
+  readonly manager: SessionManager;
+  /** The service's effective parameters now (read on every use: the API's parameters are hot). */
+  readonly parameters: () => EffectiveParameters;
+  readonly uid?: number;
+  readonly challengeTimeoutMs?: number;
+  readonly challengeTimer?: ChallengeTimer;
+  /** The start-up check's judgement of the socket's path, and the removal of a stale socket (the service's session layer). */
+  readonly prepare?: (path: string) => Promise<void>;
+};
+
+type Connection = { authenticated: boolean; readonly watches: Map<string, () => void> };
+
+export class ServiceApiServer {
+  readonly #options: ServiceApiOptions;
+  readonly #server: Server;
+  readonly #connections = new Map<Socket, Connection>();
+  #path: string | null = null;
+
+  constructor(options: ServiceApiOptions) {
+    this.#options = options;
+    this.#server = createServer((socket) => {
+      this.#serve(socket);
+    });
+  }
+
+  /** Listens on `path`, then makes the socket 0600: the runner alone may connect (D-276). */
+  async listen(path: string): Promise<void> {
+    await this.#options.prepare?.(path);
+    this.#path = path;
+    await new Promise<void>((resolve, reject) => {
+      this.#server.once("error", reject);
+      this.#server.listen(path, () => {
+        this.#server.off("error", reject);
+        try {
+          chmodSync(path, 0o600);
+        } catch (error: unknown) {
+          this.#server.close();
+          reject(error instanceof Error ? error : new Error(String(error)));
+          return;
+        }
+        resolve();
+      });
+    });
+  }
+
+  close(): Promise<void> {
+    for (const [socket, connection] of this.#connections) {
+      for (const stop of connection.watches.values()) stop();
+      socket.destroy();
+    }
+    return new Promise((resolve) => this.#server.close(() => resolve()));
+  }
+
+  #serve(socket: Socket): void {
+    const path = this.#path;
+    if (path === null) {
+      socket.destroy();
+      return;
+    }
+    const connection: Connection = { authenticated: false, watches: new Map() };
+    this.#connections.set(socket, connection);
+    const send = (message: unknown): void => {
+      if (!socket.writableEnded && !socket.destroyed) socket.write(`${JSON.stringify(message)}\n`);
+    };
+    const challengePath = join(dirname(path), `${CHALLENGE_PREFIX}${randomBytes(16).toString("hex")}`);
+    let secret: Buffer | null;
+    try {
+      secret = writeChallenge(challengePath, this.#options.uid ?? process.getuid?.() ?? -1);
+    } catch {
+      removeChallenge(challengePath);
+      socket.end(`${JSON.stringify({ refused: "JUNO could not write the challenge, so nothing is served (D-300)" })}\n`);
+      this.#connections.delete(socket);
+      return;
+    }
+    const cancelTimer = (this.#options.challengeTimer ?? realChallengeTimer)(() => {
+      removeChallenge(challengePath);
+      secret = null;
+      socket.end(`${JSON.stringify({ refused: "the challenge was not answered in time, so nothing is served (D-300)" })}\n`);
+    }, Math.min(this.#options.challengeTimeoutMs ?? CHALLENGE_TIMEOUT_MS, CHALLENGE_TIMEOUT_MS));
+    send({ challenge: challengePath });
+
+    let buffered = "";
+    socket.on("data", (chunk: Buffer) => {
+      buffered += chunk.toString("utf8");
+      const limit = this.#options.parameters().read(SERVICE_API_MAX_REQUEST_BYTES);
+      for (;;) {
+        const newline = buffered.indexOf("\n");
+        if (newline === -1) {
+          if (Buffer.byteLength(buffered, "utf8") > limit) socket.destroy();
+          return;
+        }
+        const line = buffered.slice(0, newline);
+        buffered = buffered.slice(newline + 1);
+        if (Buffer.byteLength(line, "utf8") > limit) {
+          socket.destroy();
+          return;
+        }
+        if (!connection.authenticated) {
+          // The first line must be the answer; nothing else is read before it.
+          cancelTimer();
+          removeChallenge(challengePath);
+          const expected = secret;
+          secret = null;
+          if (expected === null || !answersChallenge(line, expected)) {
+            socket.end(`${JSON.stringify({ refused: "the challenge was not answered by the runner's own user, so nothing is served (D-300)" })}\n`);
+            return;
+          }
+          connection.authenticated = true;
+          send({ api: { version: SERVICE_API_VERSION, operations: SERVICE_OPERATIONS }, principal: API_PRINCIPAL });
+          continue;
+        }
+        void this.#answer(connection, line, send).then(send);
+      }
+    });
+    socket.on("close", () => {
+      cancelTimer();
+      removeChallenge(challengePath);
+      for (const stop of connection.watches.values()) stop();
+      this.#connections.delete(socket);
+    });
+    socket.on("error", () => socket.destroy());
+  }
+
+  async #answer(connection: Connection, line: string, send: (message: unknown) => void): Promise<Record<string, unknown>> {
+    let request: z.infer<typeof Request>;
+    try {
+      const parsed = Request.safeParse(JSON.parse(line));
+      if (!parsed.success) return { id: null, ok: false, error: { code: "bad_request", message: "JUNO could not read the request: it is { v, id, op, args }" } };
+      request = parsed.data;
+    } catch {
+      return { id: null, ok: false, error: { code: "bad_request", message: "JUNO could not read the request: it is not JSON" } };
+    }
+    const { id } = request;
+    const fail = (error: unknown): Record<string, unknown> => ({ id, ok: false, error: error instanceof ServiceError ? { code: error.code, message: error.message } : { code: "refused", message: `JUNO could not answer: ${error instanceof Error ? error.message : String(error)}` } });
+    if (request.v !== MAJOR) return fail(new ServiceError("bad_request", `this service speaks Service API ${String(MAJOR)} (${SERVICE_API_VERSION}), not ${String(request.v)}`));
+    if (!(request.op in OPERATIONS)) return fail(new ServiceError("bad_request", `Service API ${String(MAJOR)} has no operation ${request.op}`));
+    const op = request.op as Operation;
+    const args = OPERATIONS[op].safeParse(request.args ?? {});
+    if (!args.success) return fail(new ServiceError("bad_request", `the arguments of ${op} are not valid: ${args.error.issues.map((issue) => `${issue.path.join(".") || "args"}: ${issue.message}`).join("; ")}`));
+    try {
+      return { id, ok: true, result: await this.#run(connection, op, args.data as Record<string, unknown>, send) };
+    } catch (error: unknown) {
+      return fail(error);
+    }
+  }
+
+  async #run(connection: Connection, op: Operation, args: Record<string, unknown>, send: (message: unknown) => void): Promise<unknown> {
+    const manager = this.#options.manager;
+    const text = (key: string): string => args[key] as string;
+    const grants = (): string[] => (args["grants"] as string[] | undefined) ?? [];
+    switch (op) {
+      case "projects.add":
+        return manager.addProject(text("name"), text("path"));
+      case "projects.list":
+        return manager.projects();
+      case "projects.show":
+        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")) };
+      case "sessions.create":
+        return manager.create({ project: text("project"), engine: text("engine"), model: text("model"), ...(args["profile"] === undefined ? {} : { profile: text("profile") }) });
+      case "sessions.list":
+        return manager.sessions();
+      case "sessions.show":
+        return manager.session(text("session"));
+      case "sessions.send":
+        return manager.send(text("session"), text("text"));
+      case "sessions.watch": {
+        const watch = `w${randomBytes(6).toString("hex")}`;
+        connection.watches.set(watch, manager.watch(text("session"), (entry) => send({ stream: watch, entry })));
+        return { watch };
+      }
+      case "sessions.unwatch": {
+        const stop = connection.watches.get(text("watch"));
+        if (stop === undefined) throw new ServiceError("not_found", `no watch ${text("watch")} on this connection`);
+        stop();
+        connection.watches.delete(text("watch"));
+        return { unwatched: text("watch") };
+      }
+      case "sessions.stop":
+        return manager.stop(text("session"));
+      case "sessions.resume":
+        return manager.resume(text("session"), grants());
+      case "sessions.history": {
+        const page = this.#options.parameters().read(SERVICE_HISTORY_PAGE);
+        const limit = Math.min((args["limit"] as number | undefined) ?? page, page);
+        return { entries: manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit), limit };
+      }
+      case "engines.list":
+        return manager.engines();
+      case "parameters.schema":
+        return manager.schema();
+      case "parameters.effective":
+        return manager.effective(args["scope"] as "service" | "project" | "session", (args["target"] as string | undefined) ?? null);
+      case "parameters.set":
+        return manager.setParameter(text("scope"), text("target"), text("id"), args["value"]);
+      case "queue.list":
+        return manager.queue();
+      case "queue.decide":
+        return manager.decide(text("session"), args["decision"] as "resume" | "stop", grants());
+    }
+  }
+}
+
+/** A connected client of the Service API: its greeting, one request at a time or many, and the watches' entries. */
+export type ServiceClient = {
+  readonly api: { readonly version: string; readonly operations: readonly string[] };
+  /** Sends one request; resolves with the whole answer (`ok`, and `result` or `error`). */
+  readonly request: (op: string, args?: Record<string, unknown>, v?: number) => Promise<Record<string, unknown>>;
+  /** Called with every streamed entry. */
+  readonly onStream: (listener: (stream: string, entry: unknown) => void) => void;
+  readonly close: () => void;
+};
+
+/**
+ * The client's side (the TUI, the CLI and the tests): connects, answers the challenge by reading the file the service
+ * names, which only the runner's own uid can read, and answers the client once the service greets it.
+ */
+export function connectService(socketPath: string): Promise<ServiceClient> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(socketPath);
+    let buffered = "";
+    let opened = false;
+    let next = 0;
+    const waiting = new Map<string, (answer: Record<string, unknown>) => void>();
+    const listeners: ((stream: string, entry: unknown) => void)[] = [];
+    socket.on("error", (error) => {
+      if (!opened) reject(error);
+    });
+    socket.on("close", () => {
+      if (!opened) reject(new Error("the service closed the connection"));
+      for (const waiter of waiting.values()) waiter({ ok: false, error: { code: "closed", message: "the service closed the connection" } });
+      waiting.clear();
+    });
+    socket.on("data", (chunk: Buffer) => {
+      buffered += chunk.toString("utf8");
+      for (;;) {
+        const newline = buffered.indexOf("\n");
+        if (newline === -1) return;
+        const line = buffered.slice(0, newline);
+        buffered = buffered.slice(newline + 1);
+        let message: Record<string, unknown>;
+        try {
+          message = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          socket.destroy(new Error("the service's answer could not be read"));
+          return;
+        }
+        if (!opened) {
+          if (typeof message["challenge"] === "string") {
+            let answer: string;
+            try {
+              answer = readChallengeFile(socketPath, message["challenge"], CHALLENGE_PREFIX, "Service API client");
+            } catch (error: unknown) {
+              reject(error instanceof Error ? error : new Error(String(error)));
+              socket.destroy();
+              return;
+            }
+            socket.write(`${JSON.stringify({ answer })}\n`);
+            continue;
+          }
+          if (typeof message["refused"] === "string") {
+            reject(new Error(message["refused"]));
+            socket.destroy();
+            return;
+          }
+          opened = true;
+          resolve({
+            api: message["api"] as ServiceClient["api"],
+            request: (op, args = {}, v = MAJOR) =>
+              new Promise((answer) => {
+                next += 1;
+                const id = `r${String(next)}`;
+                waiting.set(id, answer);
+                socket.write(`${JSON.stringify({ v, id, op, args })}\n`);
+              }),
+            onStream: (listener) => listeners.push(listener),
+            close: () => socket.end(),
+          });
+          continue;
+        }
+        if (typeof message["stream"] === "string") {
+          for (const listener of listeners) listener(message["stream"], message["entry"]);
+          continue;
+        }
+        const id = String(message["id"]);
+        const waiter = waiting.get(id);
+        waiting.delete(id);
+        waiter?.(message);
+      }
+    });
+  });
+}

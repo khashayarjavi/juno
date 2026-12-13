@@ -1,0 +1,37 @@
+import { defineParameter } from "../../config/src/index.js";
+
+/**
+ * The Service API's parameters (spec/architecture.md §5.2; Phase 1 Increment 1.2; D-515), declared once and read only
+ * through the service's effective parameters.
+ */
+
+/** The longest request line a client may send; a longer one ends its connection (a bound on the service's memory). */
+export const SERVICE_API_MAX_REQUEST_BYTES = defineParameter({
+  id: "service.api.max_request_bytes",
+  type: "integer",
+  range: { min: 4_096, max: 16_777_216 },
+  default: 1_048_576,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The longest single request a Service API client may send before the service ends its connection.",
+});
+
+/** The most entries one history read answers; a client asks for the next page from where the last one ended. */
+export const SERVICE_HISTORY_PAGE = defineParameter({
+  id: "service.api.history_page",
+  type: "integer",
+  range: { min: 1, max: 10_000 },
+  default: 500,
+  unit: "entries",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The most entries of a session's history the Service API answers in one read.",
+});
+
+/** Every parameter the service package declares (D-485). */
+export const SERVICE_PARAMETERS = [SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE] as const;
