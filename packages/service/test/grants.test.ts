@@ -1,0 +1,291 @@
+import { generateKeyPairSync } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type LayerInput, ParameterRegistry, ParameterStore } from "../../config/src/index.js";
+import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
+import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
+import { fixedCommandRefusal } from "../../mediated/src/index.js";
+import {
+  type DraftAnswer,
+  PROJECT_GRANT_DAYS,
+  PROJECT_GRANT_WARN_DAYS,
+  SERVICE_PARAMETERS,
+  SHIPPED_TRUST_LEVELS,
+  ServiceApiServer,
+  type ServiceClient,
+  SessionManager,
+  type TrustLevel,
+  TrustLevelError,
+  connectService,
+  layerJournal,
+  readTrustLevels,
+  sessionAccess,
+} from "../src/index.js";
+import { ScriptEngine, scriptRegistry } from "./script-engine.js";
+
+/**
+ * Phase 1 Increment 1.3 (D-519 to D-523): projects and grants without hand-writing, over the real Service API socket,
+ * on a real (test) journal and grant store. The operator's signature is made in memory with the test operator key, over
+ * exactly the bytes the service hands out, as `juno project` signs them through ssh-agent. Each test names its item.
+ */
+
+const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS]);
+const T0 = new Date("2026-12-14T09:00:00.000Z");
+const DAY = 86_400_000;
+const shipped = (): TrustLevel[] => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]);
+
+let dir: string;
+let work: string;
+let socket: string;
+let layer: SessionLayer;
+let grants: GrantStore;
+let server: ServiceApiServer | null;
+let client: ServiceClient | null;
+let now: Date;
+let base: LayerInput[];
+let levels: TrustLevel[];
+
+async function start(): Promise<void> {
+  layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
+  grants = new GrantStore(TEST_ANCHOR);
+  const store = new ParameterStore(REGISTRY, base);
+  const manager = SessionManager.open({
+    journal: layerJournal(layer),
+    engines: await scriptRegistry(new ScriptEngine()),
+    settings: (name, run) => ({ cwd: run.project.path, engine: name, access: sessionAccess(run.project) }),
+    registry: REGISTRY,
+    base: () => base,
+    trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal },
+    clock: () => now,
+  });
+  server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
+  await server.listen(socket);
+  client = await connectService(socket);
+}
+
+async function stopService(): Promise<void> {
+  client?.close();
+  await server?.close();
+  await layer.close();
+  client = null;
+  server = null;
+}
+
+async function ask(op: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  if (client === null) throw new Error("no client");
+  return client.request(op, args);
+}
+
+async function ok<T = Record<string, unknown>>(op: string, args: Record<string, unknown> = {}): Promise<T> {
+  const answer = await ask(op, args);
+  if (answer["ok"] !== true) throw new Error(`${op} failed: ${JSON.stringify(answer["error"])}`);
+  return answer["result"] as T;
+}
+
+async function refusal(op: string, args: Record<string, unknown> = {}): Promise<{ code: string; message: string }> {
+  const answer = await ask(op, args);
+  expect(answer["ok"], `${op} should be refused`).toBe(false);
+  return answer["error"] as { code: string; message: string };
+}
+
+/** The operator's signature over exactly the bytes the service handed out (what `juno project` asks ssh-agent for). */
+function sign(draft: DraftAnswer, key = TEST_OPERATOR_KEY): string {
+  return sshsigSign(new Uint8Array(Buffer.from(draft.signing_bytes, "base64")), key);
+}
+
+async function addProject(trust: string, name = "app"): Promise<Record<string, unknown>> {
+  const draft = await ok<DraftAnswer>("grants.draft", { name, path: join(work, name), trust });
+  return ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "juno-grants-"));
+  work = join(dir, "work");
+  mkdirSync(join(work, "app"), { recursive: true });
+  mkdirSync(join(work, "other"), { recursive: true });
+  mkdirSync(join(dir, "sock"), { mode: 0o700 });
+  socket = join(dir, "sock", "api.sock");
+  now = T0;
+  base = [];
+  levels = shipped();
+  server = null;
+  client = null;
+  await start();
+});
+
+afterEach(async () => {
+  await stopService();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("Increment 1.3 item 1: trust levels are named profiles in configuration (D-519)", () => {
+  // proves item 1: the shipped levels read, edit and build, each extending the one before, are data in a file
+  it("reads the shipped levels, each extending the one before", () => {
+    const [read, edit, build] = shipped();
+    expect([read?.name, edit?.name, build?.name]).toEqual(["read", "edit", "build"]);
+    expect(read?.capabilities).toEqual(["cc.read", "cc.glob", "cc.bash.read", "cc.webfetch"]);
+    expect(read?.reversible).toBe(false);
+    expect(edit?.capabilities).toEqual(expect.arrayContaining(["cc.read", "cc.write", "cc.edit"]));
+    expect(edit?.reversible).toBe(true);
+    expect(build?.capabilities).toEqual(expect.arrayContaining(["cc.write", "cc.bash.fixed"]));
+    expect(build?.commands).toEqual(expect.arrayContaining(["npm test", "git status"]));
+    expect(build?.commands.some((command) => command.startsWith("git push"))).toBe(false);
+    expect(build?.says).toHaveLength(3);
+  });
+
+  // proves item 1: a new level is added, and an existing one changed, by editing configuration, not code
+  it("lets the operator's file replace a level and add one", () => {
+    const operator = `{ "schema": 1, "levels": {
+      // his own allowlist for build
+      "build": { "extends": "edit", "says": "Run pytest.", "capabilities": ["cc.bash.fixed"], "programs": { "pytest": "/usr/bin/pytest" }, "commands": ["pytest -q"] },
+      "audit": { "extends": "read", "says": "Read only, for audits." } } }`;
+    const merged = readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }, { source: "operator.jsonc", text: operator }]);
+    expect(merged.map((level) => level.name)).toEqual(["read", "edit", "build", "audit"]);
+    expect(merged.find((level) => level.name === "build")?.commands).toEqual(["pytest -q"]);
+    expect(merged.find((level) => level.name === "audit")?.capabilities).toEqual(["cc.read", "cc.glob", "cc.bash.read", "cc.webfetch"]);
+  });
+
+  // proves item 1 (fail closed): a file that does not read is refused with its source and field
+  it("refuses a trust-level file it cannot read, naming the field", () => {
+    expect(() => readTrustLevels([{ source: "bad.jsonc", text: `{ "schema": 1, "levels": { "x": { "says": "x", "extends": "nope" } } }` }])).toThrow(TrustLevelError);
+    expect(() => readTrustLevels([{ source: "bad.jsonc", text: `{ "schema": 1, "levels": { "x": { "says": "x", "capabilities": ["*"] , "data": { "max_sensitivity": "internal", "min_integrity": "untrusted" } } } }` }])).toThrow(/bad\.jsonc: levels\.x\.capabilities\.0/);
+    expect(() => readTrustLevels([{ source: "bad.jsonc", text: `{ "schema": 2, "levels": {} }` }])).toThrow(/schema/);
+  });
+});
+
+describe("Increment 1.3 items 1 and 2: `project add` drafts a grant from a level; the operator signs it once (D-519, D-520)", () => {
+  // proves items 1 and 2: the draft is the level over the project's folder only, shown in plain words; nothing is
+  // journalled or granted until the operator's signature verifies
+  it("drafts a build grant scoped to the project, with its allowlist enumerated, and shows it in plain words", async () => {
+    const draft = await ok<DraftAnswer>("grants.draft", { name: "app", path: join(work, "app"), trust: "build" });
+    expect(draft.grant).toMatchObject({ principal: "operator", issued_by: "operator", issuance: "interactive", resource_scope: [{ kind: "path", prefix: "/work/app" }], max_invocations: null, revoked_at: null });
+    expect(draft.grant.capability_selector.capabilities).toEqual(expect.arrayContaining(["cc.read", "cc.write", "cc.bash.fixed"]));
+    expect(draft.grant.enumerated_targets).toEqual(expect.arrayContaining([{ field: "command", value: "npm test" }, { field: "cwd", value: "/work/app" }]));
+    expect(draft.says.join(" ")).toContain(join(work, "app"));
+    expect(draft.says.join(" ")).toContain("npm test");
+    expect(draft.says.join(" ")).toMatch(/checkpointed/);
+    expect(await ok("projects.list")).toEqual([]);
+    expect(grants.ids()).toEqual([]);
+  });
+
+  // proves item 2: the signed grant is journalled with its project, joins the grant store, and verifies there
+  it("adds the project and its grant once the operator's signature verifies", async () => {
+    const signed = await addProject("edit");
+    expect(signed).toMatchObject({ project: { id: "app", trust: "edit" }, status: { state: "valid", trust: "edit", days_left: 30 } });
+    const [project] = await ok<{ id: string; trust: string; grant: { grant: { id: string } } }[]>("projects.list");
+    expect(project?.trust).toBe("edit");
+    const id = project?.grant.grant.id ?? "";
+    expect(grants.signed(id)).toBeDefined();
+    expect(sessionAccess(((await ok<{ project: never }>("projects.show", { project: "app" })).project))).toMatchObject({ grants: [id], reversible_workspaces: ["/work/app"], fixed_programs: [] });
+  });
+
+  // proves item 2: a signature by any key but the operator's is refused, and nothing changes
+  it("refuses a signature the operator's key did not make", async () => {
+    const draft = await ok<DraftAnswer>("grants.draft", { name: "app", path: join(work, "app"), trust: "read" });
+    const other = generateKeyPairSync("ed25519").privateKey;
+    expect((await refusal("grants.sign", { draft: draft.draft, signature: sign(draft, other) })).message).toMatch(/does not verify/);
+    expect(await ok("projects.list")).toEqual([]);
+    expect(grants.ids()).toEqual([]);
+  });
+
+  // proves item 2: a changed trust level is a new grant, signed the same way; the old one is revoked at once
+  it("makes a new signed grant for a changed trust level and revokes the old one", async () => {
+    await addProject("build");
+    const before = (await ok<{ project: { grant: { grant: { id: string } } } }>("projects.show", { project: "app" })).project.grant.grant.id;
+    now = new Date(T0.getTime() + 60_000);
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app", trust: "read" });
+    expect(draft.grant.capability_selector.capabilities).not.toContain("cc.write");
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    const after = (await ok<{ project: { trust: string; grant: { grant: { id: string } } } }>("projects.show", { project: "app" })).project;
+    expect(after.trust).toBe("read");
+    expect(after.grant.grant.id).not.toBe(before);
+    expect(grants.get(before)?.revoked_at).not.toBeNull();
+    expect(grants.signed(after.grant.grant.id)).toBeDefined();
+  });
+
+  // proves item 2 with D-520: after a restart the project's current grant is in the store again; the superseded one is not
+  it("restores the project's current grant after the service restarts", async () => {
+    await addProject("edit");
+    now = new Date(T0.getTime() + 60_000);
+    const draft = await ok<DraftAnswer>("grants.draft", { project: "app", trust: "build" });
+    await ok("grants.sign", { draft: draft.draft, signature: sign(draft) });
+    const current = draft.grant.id;
+    await stopService();
+    await start();
+    expect(grants.ids()).toEqual([current]);
+    expect(grants.signed(current)).toBeDefined();
+    expect(await ok("projects.show", { project: "app" })).toMatchObject({ project: { trust: "build" }, grant_status: { state: "valid", grant: current } });
+  });
+
+  // proves the 1.2 review's note 7: a project's folder is inside the service's workspace, never the root or a missing one
+  it("refuses a folder outside the workspace, the root, or an unknown level", async () => {
+    expect((await refusal("grants.draft", { name: "root", path: "/", trust: "read" })).code).toBe("refused");
+    expect((await refusal("grants.draft", { name: "out", path: dir, trust: "read" })).message).toMatch(/outside the service's workspace/);
+    expect((await refusal("grants.draft", { name: "app", path: join(work, "app"), trust: "root" })).code).toBe("not_found");
+    expect((await refusal("projects.add", { name: "out", path: tmpdir() })).code).toBe("refused");
+  });
+
+  // proves item 1 with D-521: a level whose allowlist no session could run is refused before the operator signs it
+  it("refuses to draft a level listing a command its programs cannot run", async () => {
+    levels = readTrustLevels([{ source: "operator.jsonc", text: `{ "schema": 1, "levels": { "bad": { "says": "x", "capabilities": ["cc.bash.fixed"], "programs": { "npm": "/usr/bin/npm" }, "commands": ["npm test | sh", "make all"], "data": { "max_sensitivity": "internal", "min_integrity": "untrusted" } } } }` }]);
+    const refused = await refusal("grants.draft", { name: "app", path: join(work, "app"), trust: "bad" });
+    expect(refused.message).toMatch(/npm test \| sh/);
+    expect(refused.message).toMatch(/make all/);
+  });
+});
+
+describe("Increment 1.3 item 3: grants expire after project.grant.days; JUNO warns and renews in one step (D-523)", () => {
+  // proves item 3: the parameter sets the expiry, the warning starts project.grant.warn_days before, and renewal keeps the level
+  it("expires after the configured days, warns before, and renews at the same level", async () => {
+    base = [{ layer: "operator", source: "operator.jsonc", values: { [PROJECT_GRANT_DAYS.id]: 10, [PROJECT_GRANT_WARN_DAYS.id]: 3 } }];
+    await stopService();
+    await start();
+    expect(await addProject("edit")).toMatchObject({ status: { state: "valid", days_left: 10, expires_at: new Date(T0.getTime() + 10 * DAY).toISOString() } });
+    now = new Date(T0.getTime() + 7 * DAY + 1);
+    const expiring = await ok<{ grant_status: { state: string; warning: string } }>("projects.show", { project: "app" });
+    expect(expiring.grant_status).toMatchObject({ state: "expiring", days_left: 2 });
+    expect(expiring.grant_status.warning).toContain("juno project renew app");
+    now = new Date(T0.getTime() + 10 * DAY);
+    expect((await ok<{ grant_status: { state: string } }>("projects.show", { project: "app" })).grant_status.state).toBe("expired");
+    const renewal = await ok<DraftAnswer>("grants.draft", { project: "app" });
+    expect(renewal.trust).toBe("edit");
+    await ok("grants.sign", { draft: renewal.draft, signature: sign(renewal) });
+    expect((await ok<{ grant_status: { state: string; days_left: number } }>("projects.show", { project: "app" })).grant_status).toMatchObject({ state: "valid", days_left: 10 });
+  });
+
+  // proves item 3: the expiry is the operator's to set (governance operator), not a project's or a session's
+  it("refuses project.grant.days at a project's layer", async () => {
+    await addProject("read");
+    expect((await refusal("parameters.set", { scope: "project", target: "app", id: PROJECT_GRANT_DAYS.id, value: 365 })).code).toBe("beyond_authority");
+  });
+});
+
+describe("Increment 1.3 item 4: a park for a missing permission names the trust level or allowlist entry that would allow it (D-522)", () => {
+  const parkWith = async (input: string): Promise<{ remedy: string | null }> => {
+    const session = await ok<{ id: string }>("sessions.create", { project: "app", engine: "script", model: "script-model" });
+    expect(await ok("sessions.send", { session: session.id, text: input })).toMatchObject({ state: "parked" });
+    const offer = (await ok<{ session: string; remedy: string | null }[]>("queue.list")).find((candidate) => candidate.session === session.id);
+    if (offer === undefined) throw new Error("no offer");
+    return offer;
+  };
+
+  // proves item 4: the level whose allowlist holds the command, and the command that moves the project to it
+  it("names the trust level whose allowlist holds a parked command", async () => {
+    await addProject("edit");
+    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: juno project trust app build');
+  });
+
+  // proves item 4: a command no level lists names the allowlist to add it to
+  it("names the allowlist entry to add for a command no level lists", async () => {
+    await addProject("build");
+    expect((await parkWith("need cc.bash.fixed command=git push")).remedy).toMatch(/No trust level lists the command `git push`\. To allow it, add it exactly to the "commands" allowlist/);
+  });
+
+  // proves item 4: a capability the project's level lacks names the first level that has it
+  it("names the first trust level with a parked capability", async () => {
+    await addProject("read");
+    expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: juno project trust app edit');
+  });
+});

@@ -44,6 +44,9 @@ const OPERATIONS = {
   "projects.add": z.strictObject({ name: Text, path: z.string().min(1).max(4096) }),
   "projects.list": z.strictObject({}),
   "projects.show": z.strictObject({ project: Id }),
+  "grants.levels": z.strictObject({}),
+  "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
+  "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(256) }),
   "sessions.create": z.strictObject({ project: Id, engine: Text, model: Text, profile: Text.optional() }),
   "sessions.list": z.strictObject({}),
   "sessions.show": z.strictObject({ session: Id }),
@@ -214,6 +217,15 @@ export class ServiceApiServer {
     }
   }
 
+  /** A project's grant status, where the service has grants at all (Increment 1.3 item 3). */
+  #status(project: string): unknown {
+    try {
+      return this.#options.manager.grantStatus(project);
+    } catch {
+      return null;
+    }
+  }
+
   async #run(connection: Connection, op: Operation, args: Record<string, unknown>, send: (message: unknown) => void): Promise<unknown> {
     const manager = this.#options.manager;
     const text = (key: string): string => args[key] as string;
@@ -222,9 +234,20 @@ export class ServiceApiServer {
       case "projects.add":
         return manager.addProject(text("name"), text("path"));
       case "projects.list":
-        return manager.projects();
+        return manager.projects().map((project) => ({ ...project, grant_status: this.#status(project.id) }));
       case "projects.show":
-        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")) };
+        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")) };
+      case "grants.levels":
+        return manager.trustLevels();
+      case "grants.draft":
+        return manager.draftGrant({
+          ...(args["project"] === undefined ? {} : { project: text("project") }),
+          ...(args["name"] === undefined ? {} : { name: text("name") }),
+          ...(args["path"] === undefined ? {} : { path: text("path") }),
+          ...(args["trust"] === undefined ? {} : { trust: text("trust") }),
+        });
+      case "grants.sign":
+        return manager.signGrant(text("draft"), text("signature"));
       case "sessions.create":
         return manager.create({ project: text("project"), engine: text("engine"), model: text("model"), ...(args["profile"] === undefined ? {} : { profile: text("profile") }) });
       case "sessions.list":

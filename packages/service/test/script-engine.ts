@@ -34,6 +34,16 @@ class ScriptSession implements EngineSession {
 
   send(input: string): Promise<EngineOutcome> {
     if (input === "fail") return Promise.reject(new Error("the scripted model failed"));
+    // `need <capability> [<field>=<value>]`: the kernel parks a call for a permission the session lacks, naming what it
+    // would need (as mode C's events do, D-522).
+    const need = /^need (\S+)(?: ([a-z_]+)=(.+))?$/.exec(input);
+    if (need !== null) {
+      const [, capability = "", field, value] = need;
+      this.#events.push({ type: "tool_call", call: "need", tool: capability });
+      this.#events.push({ type: "tool_decision", tool: capability, decision: "park", reason: "awaiting_grant" });
+      this.#events.push({ type: "parked", reason: "awaiting_grant", ...(field === undefined || value === undefined ? {} : { target: { field, value } }) });
+      return Promise.resolve({ session: this.id, state: "parked", reason: "awaiting_grant" });
+    }
     return this.#loop();
   }
 

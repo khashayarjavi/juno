@@ -21,10 +21,30 @@ export function hookEngineEvents(entry: TrajectoryEntry, bytes: Uint8Array): { r
     let parked: string | null = null;
     if (entry.kind === "park") {
       parked = typeof body["reason"] === "string" ? body["reason"] : "parked";
-      events.push({ type: "parked", reason: parked });
+      const target = parkTarget(body);
+      events.push({ type: "parked", reason: parked, ...(target === null ? {} : { target }) });
     } else if (entry.kind === "capability_result") events.push({ type: "tool_result", tool });
     return { events, parked };
   } catch {
     return { events: [], parked: null };
   }
+}
+
+/**
+ * What a park needs allowed, when its journal entry names it (D-522): a Bash command the session could not map (the
+ * park's `command`), or the first target value §2.2.2 refused (its `detail.effects[].refused[]`). Null otherwise.
+ */
+function parkTarget(body: Record<string, unknown>): { readonly field: string; readonly value: string } | null {
+  if (typeof body["command"] === "string") return { field: "command", value: body["command"].slice(0, 1024) };
+  const detail = typeof body["detail"] === "object" && body["detail"] !== null ? (body["detail"] as Record<string, unknown>) : {};
+  const effects = Array.isArray(detail["effects"]) ? (detail["effects"] as unknown[]) : [];
+  for (const effect of effects) {
+    const refused = typeof effect === "object" && effect !== null && Array.isArray((effect as Record<string, unknown>)["refused"]) ? ((effect as Record<string, unknown>)["refused"] as unknown[]) : [];
+    for (const item of refused) {
+      if (typeof item !== "object" || item === null) continue;
+      const { field, value } = item as Record<string, unknown>;
+      if (typeof field === "string" && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) return { field, value: String(value).slice(0, 1024) };
+    }
+  }
+  return null;
 }

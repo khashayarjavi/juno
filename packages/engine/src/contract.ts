@@ -89,7 +89,11 @@ export type EngineEvent =
   | { readonly type: "tool_result"; readonly tool: string }
   /** One model turn's tokens. */
   | { readonly type: "usage"; readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number }
-  | { readonly type: "parked"; readonly reason: string }
+  /**
+   * The session parked. `target`, when the kernel's park names one (D-522): the field and the exact value a grant would
+   * have to allow, such as a command its trust level does not list, so the service can say what would allow it.
+   */
+  | { readonly type: "parked"; readonly reason: string; readonly target?: { readonly field: string; readonly value: string } }
   | { readonly type: "done"; readonly state: EngineState; readonly reason: string | null };
 
 /** `usage()`: what the session has spent, for budgets (tokens counts input, output and cached tokens). */

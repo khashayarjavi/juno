@@ -1,0 +1,52 @@
+// JUNO's trust levels (Phase 1 Increment 1.3; D-519, D-520). Each level is a named profile: what a project's grant
+// allows when it is added at that level. This is the shipped default. To change a level, or add one, write your own
+// file in this format and start the service with `--trust-levels <file>`: a level in your file replaces the shipped
+// level of the same name, and a new name adds a level. Nothing here is authority until you sign a project's grant;
+// changing this file changes only grants drafted after the change.
+{
+  "schema": 1,
+  "levels": {
+    "read": {
+      // Plain words the terminal shows before you sign. A level that extends another shows both.
+      "says": "Read and search every file in the project folder, and fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).",
+      // The kernel's capabilities (spec §2.1) the grant selects.
+      "capabilities": ["cc.read", "cc.glob", "cc.bash.read", "cc.webfetch"],
+      // Shell names the read-only commands may use (spec §2.3.2), each with its program and effect.
+      "names": { "cat": { "program": "/usr/bin/cat", "effect": "read" }, "ls": { "program": "/usr/bin/ls", "effect": "read" } },
+      // Exact web addresses a fetch may name (spec §2.2.2: an outside address is allowed only when the grant lists it).
+      "web": [],
+      // The data classes the grant admits (spec §3.2 data_class_bounds); a level that extends another inherits them.
+      "data": { "max_sensitivity": "internal", "min_integrity": "untrusted" }
+    },
+    "edit": {
+      "extends": "read",
+      "says": "Also write, edit and delete files inside the project folder. Every change is checkpointed first, so it can be undone.",
+      "capabilities": ["cc.write", "cc.edit", "cc.bash.write"],
+      "names": { "rm": { "program": "/usr/bin/rm", "effect": "write" } },
+      "reversible": true
+    },
+    "build": {
+      "extends": "edit",
+      "says": "Also run, in the project folder, exactly the commands on this level's allowlist (package managers, test runners, git without push). Any other command waits for you.",
+      "capabilities": ["cc.bash.fixed"],
+      // The programs the allowlist's commands run, by the name each command starts with.
+      "programs": { "npm": "/usr/bin/npm", "npx": "/usr/bin/npx", "git": "/usr/bin/git" },
+      // The allowlist: each command exactly as the agent must write it. Edit it to suit your projects.
+      "commands": [
+        "npm ci",
+        "npm install",
+        "npm test",
+        "npm run build",
+        "npm run lint",
+        "npm run typecheck",
+        "git status",
+        "git diff",
+        "git diff --staged",
+        "git log --oneline",
+        "git add -A",
+        "git stash",
+        "git stash pop"
+      ]
+    }
+  }
+}
