@@ -33,6 +33,7 @@ import {
   type TaskContext,
   type Verdict,
   readCommandString,
+  readFixedCommand,
   stoppedCallText,
 } from "../../enforcement/src/index.js";
 import { LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
@@ -41,7 +42,7 @@ import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, l
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
-import { rebuildBashCommand } from "./rebuild.js";
+import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
 import { GATEWAY_NAME } from "./install.js";
 
 /**
@@ -101,6 +102,26 @@ export const harnessAdapter: Adapter = {
  */
 export const BARRED_PROGRAMS: ReadonlySet<string> = new Set(["ssh-keygen", "ssh-add", "ssh", "ssh-agent", "wsl", "wsl.exe", "powershell", "pwsh", "cmd", "cmd.exe", "git", "sh", "bash", "node", "python", "python3", "env", "xargs", "find"]);
 
+/**
+ * Programs an operator-fixed command may never run (Phase 1 Increment 1.3, D-521): D-131's signing and Windows-launching
+ * programs. Interpreters are allowed here, and only here: spec §2.3 says test runners and build tools run in mediated
+ * modes "only when the operator fixes them for the task", and a fixed command is exactly that.
+ */
+export const FIXED_BARRED_PROGRAMS: ReadonlySet<string> = new Set(["ssh-keygen", "ssh-add", "ssh", "ssh-agent", "wsl", "wsl.exe", "powershell", "pwsh", "cmd", "cmd.exe"]);
+
+/**
+ * The capability of an operator-fixed command (D-521): the command's whole text and its cwd are its two target fields,
+ * and it is `irreversible`, so by §2.2.2 it proceeds only on the exact texts and cwd the operator's signed grant
+ * enumerates. The model chooses which enumerated command runs, never what it says.
+ */
+export const FIXED_COMMAND_CAPABILITY = "cc.bash.fixed";
+
+/**
+ * A program the operator's fixed commands may run (spec §2.3, §4.3; D-521): the name a command's first word gives, and
+ * the absolute program it runs. A Bash command starting with that name maps to `cc.bash.fixed`.
+ */
+export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: z.string().startsWith("/").max(4096) });
+
 /** One Bash name the operator maps to a program in the workload's program enum, with its declared effect (§2.3.2 V6-10). */
 export const NameMapEntry = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) });
 
@@ -133,6 +154,12 @@ export const SessionRequest = z.strictObject({
   /** Exact Bash command strings the operator allows as written (§4.3: `constant` at `operator` integrity). */
   commands: z.array(z.string().min(1)).default([]),
   name_map: z.array(NameMapEntry).default([]),
+  /**
+   * Phase 1 Increment 1.3 (D-521): the programs of the operator's fixed commands, interpreters included (a test runner, a
+   * package manager). A command starting with one of these names is judged as `cc.bash.fixed`: it proceeds only as a
+   * grant enumerates it, at the cwd the grant enumerates; any other text parks.
+   */
+  fixed_programs: z.array(FixedProgram).max(64).default([]),
   /** §2.7.1 A4: consecutive rejections that park `rejection_limit`; per session in hook mode. */
   rejection_limit: z.int().min(1).max(10).default(3),
   /** §2.2.2 (plan Increment 4 item 9): workspaces checkpointed at admission, before the session's first effect (D-136). */
@@ -305,6 +332,8 @@ const TOOLS: Readonly<Record<string, { readonly capability: string; readonly fie
   Bash: { capability: "cc.bash", fields: ["command", "description", "timeout", "run_in_background"], reads: (judged) => {
     const argv = judged("argv");
     const cwd = judged("cwd");
+    // D-521: a fixed program's command runs code the project holds, which can read the whole of its working directory.
+    if (typeof judged("command") === "string") return [tree(cwd)];
     if (typeof cwd !== "string" || !Array.isArray(argv) || !argv.every((element) => typeof element === "string")) return [unknown("argv")];
     const operands: string[] = [];
     let flagsEnd = false;
@@ -654,6 +683,7 @@ export class MediatedSessions {
     for (const entry of request.name_map) {
       if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(entry.program.split("/").pop() ?? "")) failures.push(`the name map may not name ${entry.name} (D-131)`);
     }
+    failures.push(...fixedProgramRefusals(request.fixed_programs, request.name_map));
     let built: { registry: CapabilityRegistry; boundary: EnforcementBoundary } | null = null;
     try {
       built = this.#registryFor(request);
@@ -758,7 +788,10 @@ export class MediatedSessions {
       const command = probe.data.tool_input.command;
       const admitted = this.#sessions.get(probeId);
       const nameMap = admitted === undefined ? this.#refused.get(probeId) : new Map(admitted.request.name_map.map((entry) => [entry.name, entry.program]));
-      const reading = nameMap === undefined ? null : readCommandString(command, nameMap);
+      // D-521: a command of one of the operator's fixed programs is read by the fixed-command reading (its later words may
+      // be any plain word); its text is then a target the grant must enumerate.
+      const fixedProgram = admitted?.request.fixed_programs.find((entry) => entry.name === commandName(command));
+      const reading = fixedProgram !== undefined ? readFixedCommand(command, fixedProgram.program) : nameMap === undefined ? null : readCommandString(command, nameMap);
       if (reading !== null && !reading.ok) {
         const detail = { tool: "Bash", command, why: reading.reason };
         return admitted === undefined ? this.#parkRefused(probeId, detail) : this.#park(admitted, "integrity_floor", detail, false);
@@ -1121,6 +1154,29 @@ export class MediatedSessions {
       const result = registry.register(entry, [harnessAdapter]);
       if (!result.registered) throw new Error(`the Bash name map did not pass registration review: ${JSON.stringify(result.refusals)}`);
     }
+    if (request.fixed_programs.length > 0) {
+      // D-521: the operator's fixed commands. A typed entry (D-134), no program enum and so no interpreter review: its two
+      // fields are targets of an irreversible effect, so only what the operator's signed grant enumerates proceeds.
+      const entry = RegistryEntry.parse({
+        capability: {
+          id: FIXED_COMMAND_CAPABILITY,
+          interface: {
+            command: { type: { kind: "string" }, role: "data", data_effect: "target" },
+            cwd: { type: { kind: "path" }, role: "data", data_effect: "target" },
+          },
+          providers: [HARNESS_ADAPTER],
+          // It runs code the project holds: nothing it does is lower than irreversible (§2.3.2 V6-10).
+          side_effect: "irreversible",
+          isolation_tier: 1,
+          max_input_sensitivity: "internal",
+          min_argument_integrity: "untrusted",
+          output_class: { sensitivity: "input", integrity: "untrusted" },
+          cost_model: { expected_cost: 0, expected_latency_ms: 1000, cost_of_failure: 0 },
+        },
+      });
+      const result = registry.register(entry, [harnessAdapter]);
+      if (!result.registered) throw new Error(`the fixed commands did not pass registration review: ${JSON.stringify(result.refusals)}`);
+    }
     return { registry, boundary: this.#layer.boundary(registry, this.#grants, this.#clock) };
   }
 
@@ -1178,6 +1234,20 @@ export class MediatedSessions {
       default: {
         const command = value("command");
         if (typeof command !== "string") return { kind: "reject", reason: "malformed_call: Bash without a command" };
+        const fixed = session.request.fixed_programs.find((entry) => entry.name === commandName(command));
+        if (fixed !== undefined) {
+          // D-521: a fixed program's command. Its text and cwd are the model's (`untrusted`) targets of an irreversible
+          // effect, so the boundary lets it proceed only as the operator's signed grant enumerates them (§2.2.2).
+          const reading = readFixedCommand(command, fixed.program);
+          if (!reading.ok) return { kind: "park", reason: "integrity_floor", detail: { tool: "Bash", command, why: reading.reason }, overridable: false };
+          const fields = BashFields.safeParse(input.tool_input);
+          if (!fields.success) return { kind: "reject", reason: "malformed_call: a Bash field has the wrong type" };
+          const rebuilt = rebuildFixedCommand(reading.program, reading.argv);
+          if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
+          const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
+          if (cwd === null) return outside("cwd");
+          return { kind: "proposal", proposal: { capability: FIXED_COMMAND_CAPABILITY, arguments: { command: synthesized(command), cwd: synthesized(cwd) } }, constants: {}, bash: { ...fields.data, command: rebuilt } };
+        }
         const map = new Map(session.request.name_map.map((entry) => [entry.name, entry.program]));
         const reading = readCommandString(command, map);
         if (!reading.ok) return { kind: "park", reason: "integrity_floor", detail: { tool: "Bash", command, why: reading.reason }, overridable: false };
@@ -1369,4 +1439,42 @@ function mentionsBackground(value: unknown): boolean {
 
 function deny(reason: string): HookDecision {
   return { decision: "deny", reason };
+}
+
+/** The first word of a command string, as THE reading splits it, or null (D-521). */
+function commandName(command: string): string | null {
+  const split = readFixedCommand(command, "/");
+  return split.ok ? split.name : null;
+}
+
+/**
+ * THE admission check of the operator's fixed programs (D-521): each name once, its program absolute and plain, never a
+ * signing or Windows-launching program (D-131), and never a name the name map also maps.
+ */
+export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram>[], nameMap: readonly { readonly name: string }[] = []): string[] {
+  const failures: string[] = [];
+  const names = new Set<string>();
+  for (const entry of fixed) {
+    const base = entry.program.split("/").pop() ?? "";
+    if (FIXED_BARRED_PROGRAMS.has(entry.name) || FIXED_BARRED_PROGRAMS.has(base)) failures.push(`a fixed command may not run ${entry.name} (${entry.program}) (D-131, D-521)`);
+    if (names.has(entry.name)) failures.push(`the fixed programs name ${entry.name} twice`);
+    names.add(entry.name);
+    if (nameMap.some((member) => member.name === entry.name)) failures.push(`${entry.name} is both a fixed program and in the name map; it is one or the other`);
+    if (rebuildFixedCommand(entry.program, []) === null) failures.push(`the fixed program ${entry.program} is not a plain absolute path`);
+  }
+  return failures;
+}
+
+/**
+ * THE check of a command the operator lists for a fixed program (D-521): it must read as plain words whose first is one
+ * of the fixed programs' names, and rebuild exactly. Used where a grant's commands are drafted, so the operator never
+ * signs a command no session could run.
+ */
+export function fixedCommandRefusal(command: string, fixed: readonly z.infer<typeof FixedProgram>[]): string | null {
+  const name = commandName(command);
+  const program = fixed.find((entry) => entry.name === name);
+  if (name === null || program === undefined) return `${JSON.stringify(command)} must start with one of the listed programs (${fixed.map((entry) => entry.name).join(", ") || "none"}) and hold no shell syntax`;
+  const reading = readFixedCommand(command, program.program);
+  if (!reading.ok) return `${JSON.stringify(command)} cannot be read: ${reading.reason}`;
+  return rebuildFixedCommand(reading.program, reading.argv) === null ? `${JSON.stringify(command)} cannot be rebuilt exactly` : null;
 }
