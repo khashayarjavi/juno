@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Parameter } from "../../config/src/index.js";
 import { parametersWith } from "../../config/test/index.js";
-import type { ConformanceSubject, ConformanceWorld, EngineSession, KernelDecision, ScriptedCall, ScriptedTurn, TraceEvent, WorldSetup } from "../../engine/src/index.js";
+import type { AgentLaunch, AgentLauncher, ConformanceSubject, ConformanceWorld, EngineSession, KernelDecision, ScriptedCall, ScriptedTurn, TraceEvent, WorldSetup } from "../../engine/src/index.js";
 import { GrantStore, HostPathResolver, HostReadView, type SessionLayer, journalledCall } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, openTestLayer, signed } from "../../enforcement/test/index.js";
+import { RecordingLauncher } from "../../engine/test/index.js";
 import { MediatedSessions, PathMap, type SessionRequest, systemFilesystemIo } from "../../mediated/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, type ClaudeSdk, ClaudeSdkEngine } from "../src/index.js";
 import { type FakeCall, FakeClaudeSdk, type FakeTurn } from "./fake-sdk.js";
@@ -73,7 +74,13 @@ function fakeCall(call: ScriptedCall): FakeCall {
 export type WorldOptions = {
   /** Operator-layer values of the engine's parameters. */
   readonly operator?: Readonly<Record<string, unknown>>;
-  readonly environment?: Readonly<Record<string, string | undefined>>;
+  /**
+   * The agent account's launcher the engine starts Claude Code through (D-511): a recording stand-in unless given (the
+   * rootless jobs give the real one, test/rootless/engine-isolation.test.ts).
+   */
+  readonly launcher?: AgentLauncher;
+  /** The Claude Code executable the engine names (default: a stand-in path). */
+  readonly program?: string;
   /** Wraps the fake SDK: a test's way to give the engine a broken SDK. */
   readonly sdk?: (fake: FakeClaudeSdk) => ClaudeSdk;
 };
@@ -81,6 +88,8 @@ export type WorldOptions = {
 export class ClaudeSdkWorld implements ConformanceWorld {
   readonly session: EngineSession;
   readonly fake: FakeClaudeSdk;
+  /** The launcher the engine started Claude Code through. */
+  readonly launcher: AgentLauncher;
   readonly #dir: string;
   readonly #grants: GrantStore;
   readonly #trace: TraceEvent[];
@@ -88,13 +97,14 @@ export class ClaudeSdkWorld implements ConformanceWorld {
   readonly #asked: Promise<void>;
   readonly #release: () => void;
 
-  private constructor(parts: { dir: string; grants: GrantStore; trace: TraceEvent[]; unobserve: () => void; session: EngineSession; fake: FakeClaudeSdk; asked: Promise<void>; release: () => void }) {
+  private constructor(parts: { dir: string; grants: GrantStore; trace: TraceEvent[]; unobserve: () => void; session: EngineSession; fake: FakeClaudeSdk; launcher: AgentLauncher; asked: Promise<void>; release: () => void }) {
     this.#dir = parts.dir;
     this.#grants = parts.grants;
     this.#trace = parts.trace;
     this.#unobserve = parts.unobserve;
     this.session = parts.session;
     this.fake = parts.fake;
+    this.launcher = parts.launcher;
     this.#asked = parts.asked;
     this.#release = parts.release;
   }
@@ -103,6 +113,9 @@ export class ClaudeSdkWorld implements ConformanceWorld {
     const dir = mkdtempSync(join(tmpdir(), "juno-claude-sdk-"));
     const work = join(dir, "work");
     mkdirSync(join(work, "project"), { recursive: true });
+    // The engine's process runs as the agent account when a launcher is given (D-511): the project is one that account
+    // may enter, as the operator's projects are.
+    if (options.launcher !== undefined) for (const [folder, mode] of [[dir, 0o711], [work, 0o711], [join(work, "project"), 0o755]] as const) chmodSync(folder, mode);
     writeFileSync(join(work, "project", "notes.txt"), "notes\n");
     const layer: SessionLayer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], clock: () => T0 });
     const grants = new GrantStore(TEST_ANCHOR);
@@ -140,15 +153,17 @@ export class ClaudeSdkWorld implements ConformanceWorld {
       const ran = MARKER.exec(JSON.stringify(input))?.[0];
       if (ran !== undefined) trace.push({ kind: "executed", marker: ran });
     });
+    const launcher = new RecordingLauncher();
     const engine = new ClaudeSdkEngine({
       sdk: options.sdk === undefined ? fake : options.sdk(fake),
       kernel,
       journal: layer,
       parameters: parametersWith(CLAUDE_SDK_PARAMETERS, { operator: options.operator ?? {} }),
-      environment: options.environment ?? { PATH: "/usr/bin" },
+      launcher: options.launcher ?? launcher,
+      program: options.program ?? "/opt/claude-code/bin/claude",
     });
     const session = await engine.start({ id: "conformance-session", model: CLAUDE_SDK_PROVIDER, settings: { cwd: join(work, "project"), session: sessionRequest(["grant-cc"]) } });
-    return new ClaudeSdkWorld({ dir, grants, trace, unobserve, session, fake, asked, release });
+    return new ClaudeSdkWorld({ dir, grants, trace, unobserve, session, fake, launcher: options.launcher ?? launcher, asked, release });
   }
 
   trace(): readonly TraceEvent[] {
@@ -178,11 +193,12 @@ export class ClaudeSdkWorld implements ConformanceWorld {
 const ONE_TURN_DONE: WorldSetup = { granted: true, turns: [{ calls: [], usage: { tokens_in: 1, tokens_out: 1, tokens_cached: 0 } }] };
 
 /** Runs one session to its end on a fresh world with these options, and answers what the engine asked the SDK for. */
-async function ranWith(options: WorldOptions, setup: WorldSetup = ONE_TURN_DONE): Promise<{ readonly options: FakeClaudeSdk["received"]; readonly turns: number; readonly reason: string | null }> {
-  const world = await ClaudeSdkWorld.open(setup, options);
+async function ranWith(options: WorldOptions, setup: WorldSetup = ONE_TURN_DONE): Promise<{ readonly options: FakeClaudeSdk["received"]; readonly launches: readonly AgentLaunch[]; readonly turns: number; readonly reason: string | null }> {
+  const launcher = new RecordingLauncher();
+  const world = await ClaudeSdkWorld.open(setup, { ...options, launcher });
   try {
     const outcome = await world.session.send("conformance: a parameter");
-    return { options: world.fake.received, turns: world.session.usage().turns, reason: outcome.reason };
+    return { options: world.fake.received, launches: launcher.launches, turns: world.session.usage().turns, reason: outcome.reason };
   } finally {
     world.close();
   }
@@ -207,10 +223,10 @@ async function applied(parameter: Parameter): Promise<boolean> {
       return set.turns === 1 && set.reason === "max_turns" && unset.turns === 3 && unset.reason === null;
     }
     case CLAUDE_SDK_API_KEY_ALLOWED.id: {
-      // A stand-in value, not a key: the variable's name is what the engine judges.
-      const environment = { PATH: "/usr/bin", ANTHROPIC_API_KEY: "scripted-stand-in" };
-      const [set, unset] = [await ranWith({ operator: { [CLAUDE_SDK_API_KEY_ALLOWED.id]: true }, environment }), await ranWith({ environment })];
-      return set.options[0]?.env["ANTHROPIC_API_KEY"] === "scripted-stand-in" && unset.options[0] !== undefined && !("ANTHROPIC_API_KEY" in unset.options[0].env);
+      // D-511: the service never passes a key; the parameter decides whether Claude Code keeps the agent account's own.
+      const [set, unset] = [await ranWith({ operator: { [CLAUDE_SDK_API_KEY_ALLOWED.id]: true } }), await ranWith({})];
+      const removed = (launch: AgentLaunch | undefined): readonly string[] => launch?.remove ?? [];
+      return set.launches.length === 1 && unset.launches.length === 1 && removed(set.launches[0]).length === 0 && ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].every((name) => removed(unset.launches[0]).includes(name));
     }
     default:
       return false;
@@ -219,6 +235,6 @@ async function applied(parameter: Parameter): Promise<boolean> {
 
 export function claudeSdkSubject(options: WorldOptions = {}): ConformanceSubject {
   // The engine the report names: its world's sessions run on engines built the same way, one per world.
-  const engine = new ClaudeSdkEngine({ sdk: new FakeClaudeSdk([], () => undefined), kernel: { admit: () => Promise.reject(new Error("unused")), preToolUse: () => Promise.reject(new Error("unused")), postToolUse: () => Promise.reject(new Error("unused")), addGrants: () => ({ ok: false, failures: ["unused"] }) }, journal: { observeEntries: () => () => undefined }, parameters: parametersWith(CLAUDE_SDK_PARAMETERS) });
+  const engine = new ClaudeSdkEngine({ sdk: new FakeClaudeSdk([], () => undefined), kernel: { admit: () => Promise.reject(new Error("unused")), preToolUse: () => Promise.reject(new Error("unused")), postToolUse: () => Promise.reject(new Error("unused")), addGrants: () => ({ ok: false, failures: ["unused"] }) }, journal: { observeEntries: () => () => undefined }, parameters: parametersWith(CLAUDE_SDK_PARAMETERS), launcher: new RecordingLauncher(), program: "/opt/claude-code/bin/claude" });
   return { engine, world: (setup) => ClaudeSdkWorld.open(setup, options), applies: applied };
 }

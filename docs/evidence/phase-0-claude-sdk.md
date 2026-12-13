@@ -45,6 +45,9 @@ describe the sign-in steps. What follows from it:
 
 ## The proof on the operator's machine (later, when the director says so)
 
+**Since Phase 1 Increment 1.1 (D-511)** the engines run as the agent account, `juno-agent`: these commands also need that
+account and its launcher, as `docs/evidence/phase-1-isolation.md` shows. Increment 1.8 writes the operator's install.
+
 No step of this increment needs the operator's PC. When the director asks for the proof, these are the exact commands,
 run in WSL2 (Ubuntu) from the JUNO checkout, with Node 22:
 

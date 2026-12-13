@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
 import { z } from "zod";
+import type { AgentLaunch, AgentLauncher } from "../../engine/src/index.js";
 
 /**
  * OpenCode 2's server (`opencode serve`), as engine `open` uses it (Phase 0 Increment 0.5; D-499): only the part of its
@@ -17,10 +17,6 @@ export type OpenCodeLaunch = {
   readonly cwd: string;
   /** OpenCode's whole configuration (`OPENCODE_CONFIG_CONTENT`); no file of the user's or the project's is read. */
   readonly config: Readonly<Record<string, unknown>>;
-  /** A private folder for OpenCode's home, configuration, data, state and cache. */
-  readonly home: string;
-  /** The variables OpenCode's process gets besides the ones the engine sets (the operator's provider keys, `PATH`). */
-  readonly environment: Readonly<Record<string, string>>;
   /** The server's password (HTTP basic authentication), fresh for each server. */
   readonly password: string;
   /** How long to wait for the server to listen, in milliseconds. */
@@ -71,20 +67,20 @@ export class OpenCodeError extends Error {
 }
 
 /**
- * The real host: starts `opencode serve` on the loopback address with a port the system picks, its every file in the
- * engine's private folder, project configuration off (`OPENCODE_DISABLE_PROJECT_CONFIG`), and the configuration the
- * engine wrote as its whole configuration. No shell: the program and its arguments are passed as they are (CLAUDE.md
- * rule 8).
+ * THE request that starts an OpenCode server (D-413; D-511): `opencode serve` on the loopback address with a port the
+ * system picks, as the agent account (R2), in a fresh private home the launcher makes (OpenCode's configuration, data,
+ * state and cache go there), project configuration off (`OPENCODE_DISABLE_PROJECT_CONFIG`), and the configuration the
+ * engine wrote as its whole configuration. Nothing of the service's environment is passed: OpenCode starts from the
+ * agent account's own (its `PATH`), and its provider keys never reach it (the engine's gateway holds them, D-511). The
+ * only secrets it gets are the server's own: its password and, in its configuration, the governor channel's token and
+ * the gateway's tokens, each made fresh for this server and useless once it stops.
  */
-export const openCodeProcess: OpenCodeHost = {
-  launch: async (options) => {
-    const environment: Record<string, string> = {
-      ...options.environment,
-      HOME: options.home,
-      XDG_CONFIG_HOME: `${options.home}/config`,
-      XDG_DATA_HOME: `${options.home}/data`,
-      XDG_STATE_HOME: `${options.home}/state`,
-      XDG_CACHE_HOME: `${options.home}/cache`,
+export function openCodeAgentLaunch(options: OpenCodeLaunch): AgentLaunch {
+  return {
+    program: options.program,
+    args: ["serve", "--hostname", "127.0.0.1", "--port", "0"],
+    cwd: options.cwd,
+    env: {
       OPENCODE_CONFIG_CONTENT: JSON.stringify(options.config),
       OPENCODE_DISABLE_PROJECT_CONFIG: "1",
       OPENCODE_DISABLE_CLAUDE_CODE: "1",
@@ -92,72 +88,93 @@ export const openCodeProcess: OpenCodeHost = {
       // The models are the operator's providers' own: OpenCode fetches no catalogue over the network at start.
       OPENCODE_DISABLE_MODELS_FETCH: "1",
       OPENCODE_SERVER_PASSWORD: options.password,
-    };
-    const child = execFile(options.program, ["serve", "--hostname", "127.0.0.1", "--port", "0"], { cwd: options.cwd, env: environment, maxBuffer: Number.MAX_SAFE_INTEGER, killSignal: "SIGTERM" }, () => undefined);
-    const address = await new Promise<string>((resolve, reject) => {
-      let seen = "";
-      const timer = setTimeout(() => reject(new OpenCodeError(`OpenCode's server did not start within ${String(options.deadline)} ms`)), options.deadline);
-      child.stdout?.on("data", (chunk: Buffer) => {
-        seen += chunk.toString("utf8");
-        const found = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(seen);
-        if (found?.[1] !== undefined) {
+    },
+    home: "private",
+  };
+}
+
+/**
+ * The real host: starts each server through the agent account's launcher (R2, D-511), never as the service's own
+ * account, and uses it only once the launcher's process is known to run as the agent account. No shell: the launcher
+ * passes the program and its arguments as they are (CLAUDE.md rule 8).
+ */
+export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
+  return {
+    launch: async (options) => {
+      const child = launcher.launch(openCodeAgentLaunch(options));
+      const address = await new Promise<string>((resolve, reject) => {
+        let seen = "";
+        const timer = setTimeout(() => reject(new OpenCodeError(`OpenCode's server did not start within ${String(options.deadline)} ms`)), options.deadline);
+        child.started.catch((error: unknown) => {
           clearTimeout(timer);
-          resolve(found[1]);
-        }
+          reject(error instanceof Error ? error : new OpenCodeError(String(error)));
+        });
+        child.stdout.on("data", (chunk: Buffer) => {
+          seen += chunk.toString("utf8");
+          const found = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(seen);
+          if (found?.[1] !== undefined) {
+            clearTimeout(timer);
+            resolve(found[1]);
+          }
+        });
+        child.once("exit", (code) => {
+          clearTimeout(timer);
+          // A process the launcher refused exits too: the refusal is the reason given.
+          const exited = new OpenCodeError(`OpenCode's server exited (${String(code)}) before it listened`);
+          child.started.then(() => reject(exited), (error: unknown) => reject(error instanceof Error ? error : exited));
+        });
+      }).catch((error: unknown) => {
+        child.kill("SIGTERM");
+        throw error;
       });
-      child.once("exit", (code) => {
-        clearTimeout(timer);
-        reject(new OpenCodeError(`OpenCode's server exited (${String(code)}) before it listened`));
-      });
-    }).catch((error: unknown) => {
-      child.kill();
-      throw error;
-    });
-    const authorization = `Basic ${Buffer.from(`opencode:${options.password}`).toString("base64")}`;
-    const call = async (method: string, path: string, body?: unknown): Promise<unknown> => {
-      const response = await fetch(`${address}${path}`, { method, headers: { authorization, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-      const text = await response.text();
-      if (!response.ok) throw new OpenCodeError(`OpenCode answered ${String(response.status)} to ${method} ${path}: ${text.slice(0, 500)}`);
-      return text.length === 0 ? null : (JSON.parse(text) as unknown);
-    };
-    const located = (directory: string): string => new URLSearchParams({ "location[directory]": directory }).toString();
-    const data = (value: unknown): unknown => (typeof value === "object" && value !== null && "data" in value ? value.data : undefined);
-    // OpenCode boots the working folder's instance, and loads its plugins there, on the first request about it; the
-    // engine waits for the governor plugin's ready report before it uses the server.
-    try {
-      await call("GET", "/api/plugin");
-    } catch (error: unknown) {
-      child.kill();
-      throw error;
-    }
-    return {
-      createSession: async (directory, model) => {
-        const created = data(await call("POST", "/api/session", { model, location: { directory } }));
-        const id = typeof created === "object" && created !== null && "id" in created ? created.id : undefined;
-        if (typeof id !== "string") throw new OpenCodeError("OpenCode created a session without an id");
-        return id;
-      },
-      prompt: async (session, text) => {
-        await call("POST", `/api/session/${encodeURIComponent(session)}/prompt`, { text });
-      },
-      wait: async (session) => {
-        await call("POST", `/api/experimental/session/${encodeURIComponent(session)}/wait`);
-      },
-      messages: async (session) => z.array(OpenMessage).parse(data(await call("GET", `/api/session/${encodeURIComponent(session)}/message`))),
-      interrupt: async (session) => {
-        await call("POST", `/api/session/${encodeURIComponent(session)}/interrupt`);
-      },
-      runningShells: async (directory) => {
-        const listed = z.array(z.object({ id: z.string(), status: z.string() })).parse(data(await call("GET", `/api/shell?${located(directory)}`)));
-        return listed.filter((shell) => shell.status === "running").map((shell) => shell.id);
-      },
-      stopShell: async (directory, id) => {
-        await call("DELETE", `/api/shell/${encodeURIComponent(id)}?${located(directory)}`);
-      },
-      close: () => {
-        child.kill();
-        return Promise.resolve();
-      },
-    };
-  },
-};
+      // Only a process the launcher started as the agent account is used (its output is withheld until then).
+      await child.started;
+      const authorization = `Basic ${Buffer.from(`opencode:${options.password}`).toString("base64")}`;
+      const call = async (method: string, path: string, body?: unknown): Promise<unknown> => {
+        const response = await fetch(`${address}${path}`, { method, headers: { authorization, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        const text = await response.text();
+        if (!response.ok) throw new OpenCodeError(`OpenCode answered ${String(response.status)} to ${method} ${path}: ${text.slice(0, 500)}`);
+        return text.length === 0 ? null : (JSON.parse(text) as unknown);
+      };
+      const located = (directory: string): string => new URLSearchParams({ "location[directory]": directory }).toString();
+      const data = (value: unknown): unknown => (typeof value === "object" && value !== null && "data" in value ? value.data : undefined);
+      // OpenCode boots the working folder's instance, and loads its plugins there, on the first request about it; the
+      // engine waits for the governor plugin's ready report before it uses the server.
+      try {
+        await call("GET", "/api/plugin");
+      } catch (error: unknown) {
+        child.kill("SIGTERM");
+        throw error;
+      }
+      return {
+        createSession: async (directory, model) => {
+          const created = data(await call("POST", "/api/session", { model, location: { directory } }));
+          const id = typeof created === "object" && created !== null && "id" in created ? created.id : undefined;
+          if (typeof id !== "string") throw new OpenCodeError("OpenCode created a session without an id");
+          return id;
+        },
+        prompt: async (session, text) => {
+          await call("POST", `/api/session/${encodeURIComponent(session)}/prompt`, { text });
+        },
+        wait: async (session) => {
+          await call("POST", `/api/experimental/session/${encodeURIComponent(session)}/wait`);
+        },
+        messages: async (session) => z.array(OpenMessage).parse(data(await call("GET", `/api/session/${encodeURIComponent(session)}/message`))),
+        interrupt: async (session) => {
+          await call("POST", `/api/session/${encodeURIComponent(session)}/interrupt`);
+        },
+        runningShells: async (directory) => {
+          const listed = z.array(z.object({ id: z.string(), status: z.string() })).parse(data(await call("GET", `/api/shell?${located(directory)}`)));
+          return listed.filter((shell) => shell.status === "running").map((shell) => shell.id);
+        },
+        stopShell: async (directory, id) => {
+          await call("DELETE", `/api/shell/${encodeURIComponent(id)}?${located(directory)}`);
+        },
+        close: () => {
+          child.kill("SIGTERM");
+          return Promise.resolve();
+        },
+      };
+    },
+  };
+}

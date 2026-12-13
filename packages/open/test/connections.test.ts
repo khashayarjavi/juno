@@ -31,4 +31,16 @@ describe("engine open's local connections (D-503)", () => {
     expect(plugin.match(/from "[^"]+"/g)).toEqual(['from "node:buffer"', 'from "node:http"']);
     expect(plugin).not.toMatch(/\bfetch\(|https?:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|node:child_process\b|WebSocket|\b(port|host|hostname)\s*:|\bimport\(/);
   });
+
+  // proves D-511: the provider gateway listens on the loopback address only, at a port the system picks, and sends a
+  // request only to the address of the route the request names (the operator's provider configuration); it fetches
+  // nothing and opens no other kind of connection
+  it("holds the provider gateway to the loopback address and the operator's provider addresses", () => {
+    const gateway = sharedSources().get("packages/open/src/gateway.ts") ?? "";
+    expect(gateway.match(/\.listen\([^,)]*,[^,)]*/g)).toEqual(['.listen(0, "127.0.0.1"']);
+    expect(gateway).not.toMatch(/\bfetch\(|node:net\b|node:tls\b|node:dgram\b|WebSocket|\bimport\(/);
+    expect(gateway.match(/\bsend\([^,]*/g)).toEqual(["send(upstream"]);
+    expect(gateway).toContain("const upstream = new URL(route.upstream.href);");
+    for (const url of gateway.match(/https?:\/\/[^\s"`'\\]*/g) ?? []) expect(url).toMatch(/^http:\/\/(127\.0\.0\.1:\$\{String\(bound\.port\)\}|gateway\.invalid)$/);
+  });
 });

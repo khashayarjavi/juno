@@ -142,14 +142,16 @@ describe("the one host (D-072, D-073)", () => {
 
 /**
  * D-503: engine open talks to the OpenCode server it started, on the loopback address only (`opencode.ts`), and serves
- * its governor plugin on a Unix socket only (`governor.ts`). Neither reaches another host.
+ * its governor plugin on a Unix socket only (`governor.ts`). Neither reaches another host. Phase 1 Increment 1.1 (D-511):
+ * its provider gateway (`gateway.ts`) listens on the loopback address only and reaches only the addresses the operator
+ * configured for his providers, the calls OpenCode itself made before the keys were kept from it.
  */
-const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts"]);
+const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts", "open/gateway.ts"]);
 // Their own checks, stricter than this guard, are engine open's (packages/open/test/connections.test.ts), so they go
 // with the package (D-509).
 
 /** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
-const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts"]);
+const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts", "engine/agent-account.ts"]);
 
 describe("the profile (§13.1, D-073)", () => {
   // proves §13.1 / D-072: the Groq profile is a valid Provider Capability Profile for openai/gpt-oss-120b, with its settings captured

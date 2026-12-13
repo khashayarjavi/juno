@@ -1,13 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Parameter } from "../../config/src/index.js";
 import { parametersWith } from "../../config/test/index.js";
-import type { ConformanceSubject, ConformanceWorld, EngineSession, KernelDecision, ScriptedCall, ScriptedTurn, TraceEvent, WorldSetup } from "../../engine/src/index.js";
+import type { AgentLauncher, ConformanceSubject, ConformanceWorld, EngineSession, KernelDecision, ScriptedCall, ScriptedTurn, TraceEvent, WorldSetup } from "../../engine/src/index.js";
 import { GrantStore, HostPathResolver, HostReadView, type SessionLayer, journalledCall } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, openTestLayer, signed } from "../../enforcement/test/index.js";
+import { agentLauncherFromEnvironment, exchangeFromEnvironment } from "../../engine/test/index.js";
 import { MediatedSessions, PathMap, type SessionRequest, systemFilesystemIo } from "../../mediated/src/index.js";
-import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE, type OpenCodeHost, type OpenCodeLaunch, OpenEngine, type OpenProvider, openCodeProcess } from "../src/index.js";
+import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE, type OpenCodeHost, type OpenCodeLaunch, OpenEngine, type OpenProvider, openCodeHost } from "../src/index.js";
 import { type FakeCall, FakeOpenCode, type FakeRun, type FakeTurn } from "./fake-opencode.js";
 import { ScriptedModel } from "./scripted-model.js";
 
@@ -81,7 +82,17 @@ function fakeCall(call: ScriptedCall): FakeCall {
 export type WorldOptions = {
   /** Operator-layer values of the engine's parameters. */
   readonly operator?: Readonly<Record<string, unknown>>;
+  /** Where the provider keys are read (the engine's gateway holds them; none reaches OpenCode, D-511). */
   readonly environment?: Readonly<Record<string, string | undefined>>;
+  /**
+   * The agent account's launcher OpenCode is started through (D-511): for the real program, the one the environment
+   * names (`agentLauncherFromEnvironment`) unless given; for the fake, none unless given (the rootless jobs give it).
+   */
+  readonly launcher?: AgentLauncher;
+  /** With the fake: the program the engine names, which the fake starts through `launcher` (default: a stand-in path). */
+  readonly agentProgram?: string;
+  /** The service's exchange folder for the governor channels (default: a folder of the world's). */
+  readonly exchange?: string;
   /** Replaces the fake OpenCode: a test's way to give the engine a broken one. */
   readonly host?: (turns: readonly FakeTurn[], run: FakeRun) => OpenCodeHost;
   /**
@@ -135,6 +146,9 @@ export class OpenWorld implements ConformanceWorld {
     const work = join(dir, "work");
     const state = join(dir, "state");
     mkdirSync(join(work, "project"), { recursive: true });
+    // The engine's process runs as the agent account when a launcher or the real program is given (D-511): the project is one that account
+    // may enter, as the operator's projects are.
+    if (options.launcher !== undefined || options.program !== undefined) for (const [folder, mode] of [[dir, 0o711], [work, 0o711], [join(work, "project"), 0o755]] as const) chmodSync(folder, mode);
     mkdirSync(state, { mode: 0o700 });
     writeFileSync(join(work, "project", "notes.txt"), "notes\n");
     const layer: SessionLayer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], clock: () => T0 });
@@ -178,23 +192,28 @@ export class OpenWorld implements ConformanceWorld {
     let host: OpenCodeHost;
     if (options.program !== undefined && options.live !== undefined) {
       providers = options.live.providers;
-      host = new Recording(openCodeProcess);
+      host = new Recording(openCodeHost(options.launcher ?? agentLauncherFromEnvironment()));
     } else if (options.program !== undefined) {
       // The real program: each marker is a file in the project whose content only a real run of `cat` can bring back.
       for (const turn of setup.turns) for (const call of turn.calls) writeFileSync(join(work, "project", call.marker), `ran ${call.marker}\n`);
       model = await ScriptedModel.open(setup.turns, (scripted) => { const made = fakeCall(scripted); return { tool: made.tool, input: made.input }; }, (marker) => trace.push({ kind: "executed", marker }), markAsked, released);
       providers = { scripted: { ...SCRIPTED_PROVIDERS["scripted"], settings: { baseURL: model.url, apiKey: "none" }, models: { model: { name: "Scripted model" } } } };
-      host = new Recording(openCodeProcess);
-    } else host = options.host === undefined ? new FakeOpenCode(turns, run) : options.host(turns, run);
+      host = new Recording(openCodeHost(options.launcher ?? agentLauncherFromEnvironment()));
+    } else if (options.host !== undefined) host = options.host(turns, run);
+    else {
+      const fake = new FakeOpenCode(turns, run);
+      fake.launcher = options.launcher ?? null;
+      host = fake;
+    }
     const engine = new OpenEngine({
       host,
-      program: options.program ?? "/opt/opencode/bin/opencode",
+      program: options.program ?? options.agentProgram ?? "/opt/opencode/bin/opencode",
       kernel,
       journal: layer,
       parameters: parametersWith(OPEN_PARAMETERS, { operator: options.operator ?? {} }),
       providers,
-      stateFolder: state,
-      environment: options.environment ?? { PATH: "/usr/bin" },
+      exchangeFolder: options.exchange ?? (options.program === undefined ? state : exchangeFromEnvironment()),
+      environment: options.environment ?? { SCRIPTED_KEY: "scripted-stand-in" },
     });
     const session = await engine.start({ id: "conformance-session", model: options.live?.model ?? SCRIPTED_MODEL, settings: { cwd: join(work, "project"), session: sessionRequest(["grant-open"]) } });
     return new OpenWorld({ dir, grants, trace, unobserve, session, host, asked, release, model });
@@ -269,7 +288,7 @@ export function openSubject(options: WorldOptions = {}): ConformanceSubject {
     journal: { observeEntries: () => () => undefined },
     parameters: parametersWith(OPEN_PARAMETERS),
     providers: SCRIPTED_PROVIDERS,
-    stateFolder: tmpdir(),
+    exchangeFolder: tmpdir(),
   });
   return { engine, world: (setup) => OpenWorld.open(setup, options), applies: (parameter) => applied(parameter, options) };
 }

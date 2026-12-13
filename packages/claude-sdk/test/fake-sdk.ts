@@ -1,4 +1,4 @@
-import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkUsage } from "../src/index.js";
+import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkSpawnedProcess, SdkUsage } from "../src/index.js";
 
 /**
  * The scripted fake transport of the Claude Agent SDK (D-002; Phase 0 Increment 0.4 item 2; D-497): it plays Claude Code
@@ -11,6 +11,9 @@ import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkUs
  *     and runs the call when there is none (as an engine that forgot both would let it);
  *   - a tool outside `tools`, or in `disallowedTools`, never runs;
  *   - `maxTurns` ends the conversation with `error_max_turns`; an abort ends it by throwing, at the next turn.
+ *   - Claude Code is started through `spawnClaudeCodeProcess`, with `pathToClaudeCodeExecutable` and the `env` the
+ *     engine gave plus the SDK's own variables, before anything else; a process that is refused or exits before it
+ *     started ends the conversation by throwing; standard input is closed when the conversation ends (D-511).
  * A held turn is answered only once the world releases it, and is played out whatever happened meanwhile, as a model's
  * late answer would be: the engine, not the fake, must refuse its calls.
  */
@@ -21,6 +24,8 @@ export type FakeTurn = { readonly calls: readonly FakeCall[]; readonly usage: Sd
 export class FakeClaudeSdk implements ClaudeSdk {
   /** The options of every conversation the engine started, in order: what the engine asked the SDK for. */
   readonly received: SdkOptions[] = [];
+  /** The Claude Code process of each conversation, as the engine's spawner answered it. */
+  readonly spawned: SdkSpawnedProcess[] = [];
   readonly #turns: FakeTurn[];
   readonly #run: (call: FakeCall, input: Readonly<Record<string, unknown>>) => void;
   #messages = 0;
@@ -40,6 +45,21 @@ export class FakeClaudeSdk implements ClaudeSdk {
   async *#conversation(options: SdkOptions): AsyncGenerator<SdkMessage, void> {
     const sessionId = options.sessionId ?? options.resume ?? "";
     const signal = options.abortController.signal;
+    const claudeCode = options.spawnClaudeCodeProcess({ command: options.pathToClaudeCodeExecutable, args: ["--output-format", "stream-json"], cwd: options.cwd, env: { ...options.env, CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }, signal });
+    this.spawned.push(claudeCode);
+    try {
+      await claudeCode.started;
+    } catch (error: unknown) {
+      throw new Error(`Claude Code process failed to start: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    try {
+      yield* this.#turnsOf(options, sessionId, signal);
+    } finally {
+      claudeCode.stdin.end();
+    }
+  }
+
+  async *#turnsOf(options: SdkOptions, sessionId: string, signal: AbortSignal): AsyncGenerator<SdkMessage, void> {
     yield { type: "system", session_id: sessionId } as SdkMessage;
     for (let taken = 0; ; taken += 1) {
       if (signal.aborted) throw abortError();

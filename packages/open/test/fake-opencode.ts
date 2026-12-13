@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { OpenCodeHost, OpenCodeLaunch, OpenCodeServer, OpenMessage } from "../src/index.js";
+import type { AgentLauncher } from "../../engine/src/index.js";
+import { type OpenCodeHost, type OpenCodeLaunch, type OpenCodeServer, type OpenMessage, openCodeAgentLaunch } from "../src/index.js";
 
 /**
  * The scripted fake OpenCode (D-002; Phase 0 Increment 0.5; D-502): it plays OpenCode's server and the model, so CI
@@ -18,6 +19,9 @@ import type { OpenCodeHost, OpenCodeLaunch, OpenCodeServer, OpenMessage } from "
  *   - a shell command starts with the server's own environment, which every `shell` `create.before` hook may change;
  *   - a shell command moved to the background has a result at once (`shellID`, `exitCode: null`) and runs on until it
  *     is stopped (`DELETE /api/shell/:id`); a plugin whose `setup` throws is not loaded.
+ *   - the server's process is started as the real host starts it (`openCodeAgentLaunch`, D-511): through the agent
+ *     account's launcher when the test gives one (`launcher`; the rootless jobs give the real one), and a shell command
+ *     starts with that request's environment, the agent account's own beneath it;
  * Where OpenCode's behaviour was not observed it takes the reading less forgiving to the engine: a held turn is answered
  * once the world releases it and its calls are played out even after an interrupt (as a late answer would be), and a
  * server whose plugin never reports ready still serves.
@@ -51,6 +55,8 @@ export class FakeOpenCode implements OpenCodeHost {
   readonly order: string[] = [];
   /** A test's OpenCode that cannot stop a shell command (`DELETE /api/shell/:id` fails). */
   stopFails = false;
+  /** The agent account's launcher each server's process is started through (D-511); none: no process is started. */
+  launcher: AgentLauncher | null = null;
 
   /**
    * `turns`: the model's answers, across inputs (a resume goes on with the next); `run`: the tool's own effect; `flaw`: a
@@ -64,6 +70,9 @@ export class FakeOpenCode implements OpenCodeHost {
 
   async launch(options: OpenCodeLaunch): Promise<OpenCodeServer> {
     this.launched.push(options);
+    const request = openCodeAgentLaunch(options);
+    const started = this.launcher?.launch(request) ?? null;
+    if (started !== null) await started.started;
     const hooks: Hooks = { before: [], after: [], commands: [] };
     const plugins = Array.isArray(options.config["plugins"]) ? (options.config["plugins"] as { package: string; options: unknown }[]) : [];
     if (this.#flaw !== "no_plugin") {
@@ -90,9 +99,10 @@ export class FakeOpenCode implements OpenCodeHost {
       }
     }
     const agents = options.config["agents"] as { build?: { steps?: number } } | undefined;
-    // The environment the real host starts OpenCode with (opencode.ts), which its shell commands inherit.
-    const env = { ...options.environment, HOME: options.home, OPENCODE_CONFIG_CONTENT: JSON.stringify(options.config), OPENCODE_SERVER_PASSWORD: options.password };
-    return new FakeServer(this, this.#turns, this.#run, this.#flaw === "skips_hooks" ? { before: [], after: [], commands: hooks.commands } : hooks, agents?.build?.steps ?? Number.MAX_SAFE_INTEGER, env);
+    // The environment the real host starts OpenCode with (opencode.ts), which its shell commands inherit; the agent
+    // account's own lies beneath it (its home, its PATH).
+    const env = { PATH: "/usr/bin:/bin", HOME: "/home/juno-agent", ...request.env };
+    return new FakeServer(this, this.#turns, this.#run, this.#flaw === "skips_hooks" ? { before: [], after: [], commands: hooks.commands } : hooks, agents?.build?.steps ?? Number.MAX_SAFE_INTEGER, env, () => started?.kill("SIGTERM"));
   }
 }
 
@@ -112,8 +122,11 @@ class FakeServer implements OpenCodeServer {
   #interrupted = false;
   #ids = 0;
 
-  constructor(host: FakeOpenCode, turns: FakeTurn[], run: FakeRun, hooks: Hooks, steps: number, env: Readonly<Record<string, string>>) {
+  readonly #stop: () => void;
+
+  constructor(host: FakeOpenCode, turns: FakeTurn[], run: FakeRun, hooks: Hooks, steps: number, env: Readonly<Record<string, string>>, stop: () => void) {
     this.#host = host;
+    this.#stop = stop;
     this.#env = env;
     this.#turns = turns;
     this.#run = run;
@@ -163,6 +176,7 @@ class FakeServer implements OpenCodeServer {
     // Stopping the server stops every command it started (observed on OpenCode 2.5.1).
     for (const id of this.#host.running) this.#host.stopped.push(id);
     this.#host.running.clear();
+    this.#stop();
     return Promise.resolve();
   }
 

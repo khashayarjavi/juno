@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
 import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage } from "../../engine/src/index.js";
 import { type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
+import { ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
 import { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
 import type { OpenCodeHost, OpenCodeServer, OpenMessage } from "./opencode.js";
 import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE } from "./parameters.js";
@@ -77,7 +77,7 @@ export const OpenProvider = z.object({ name: z.string().optional(), package: z.s
 export type OpenProvider = z.infer<typeof OpenProvider>;
 
 export type OpenEngineOptions = {
-  /** OpenCode's server: `openCodeProcess`, or the scripted fake OpenCode in CI (D-002). */
+  /** OpenCode's server: `openCodeHost` on the agent account's launcher (R2, D-511), or the scripted fake OpenCode in CI (D-002). */
   readonly host: OpenCodeHost;
   /** The absolute path of the operator's `opencode` program. */
   readonly program: string;
@@ -88,11 +88,15 @@ export type OpenEngineOptions = {
   readonly parameters: EffectiveParameters;
   /** The operator's providers, by id: a session's model is `<provider>/<model>` of one of them. */
   readonly providers: Readonly<Record<string, OpenProvider>>;
-  /** A private folder of JUNO's state where each server gets its own home and channel. */
-  readonly stateFolder: string;
   /**
-   * The variables OpenCode gets from JUNO's environment, by name: `PATH`, and each `{env:NAME}` a provider's settings
-   * name. Nothing else of JUNO's environment reaches OpenCode.
+   * The folder where each server's governor channel is made (D-511): the service's, its group the agent account's
+   * (made by the installer, mode 2750), so the governor plugin, running in OpenCode as the agent account, can reach the
+   * channel's socket and nothing else of the service's.
+   */
+  readonly exchangeFolder: string;
+  /**
+   * Where the operator's provider keys are read (default: this process's environment): each `{env:NAME}` a provider's
+   * settings name. None of it reaches OpenCode: the engine's gateway holds the keys (D-511).
    */
   readonly environment?: Readonly<Record<string, string | undefined>>;
 };
@@ -109,6 +113,12 @@ export class OpenEngine implements Engine {
     for (const [id, provider] of Object.entries(options.providers)) {
       if (!/^[a-z0-9][a-z0-9_-]*$/.test(id)) throw new EngineError(`engine open's provider id ${JSON.stringify(id)} must be lower-case letters, digits, - and _`);
       OpenProvider.parse(provider);
+    }
+    // Every provider that names a key is routed through the gateway (D-511); one that cannot be is refused here.
+    try {
+      gatewayRoutes(options.providers, () => "checked");
+    } catch (error: unknown) {
+      throw new EngineError(error instanceof Error ? error.message : String(error));
     }
     this.#options = options;
   }
@@ -147,7 +157,7 @@ class OpenSession implements EngineSession {
   readonly #events: EngineEvent[] = [];
   #state: EngineState = "ready";
   #admitted = false;
-  #server: { readonly opencode: OpenCodeServer; readonly channel: GovernorChannel; readonly home: string } | null = null;
+  #server: { readonly opencode: OpenCodeServer; readonly channel: GovernorChannel; readonly gateway: ProviderGateway } | null = null;
   /** OpenCode's session, once created; a later input or a resume goes on with it. */
   #conversation: string | null = null;
   #stopping = false;
@@ -238,35 +248,40 @@ class OpenSession implements EngineSession {
     return { tokens, currency: this.#currency, turns: this.#turns.length };
   }
 
-  /** Starts this session's OpenCode server with JUNO's governor plugin, and waits until the plugin is ready. */
+  /**
+   * Starts this session's OpenCode server with JUNO's governor plugin, as the agent account (R2, D-511), and waits until
+   * the plugin is ready. The provider keys stay with the engine's gateway; OpenCode gets only this server's tokens.
+   */
   async #ensureServer(): Promise<void> {
     if (this.#server !== null) return;
     const { parameters } = this.#options;
     const deadline = parameters.read(OPEN_START_DEADLINE);
-    const channel = await GovernorChannel.open(this.#options.stateFolder);
-    channel.handle({ judge: (call) => this.#serial(() => this.#judge(call)), result: (result) => this.#recordResult(result) });
-    const home = mkdtempSync(join(this.#options.stateFolder, "opencode-"));
-    for (const sub of ["config", "data", "state", "cache"]) mkdirSync(join(home, sub), { mode: 0o700 });
-    const config = {
-      ...OPEN_FIXED_CONFIG,
-      model: `${this.#model.providerID}/${this.#model.id}`,
-      providers: this.#options.providers,
-      plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden() } }],
-      agents: { build: { steps: parameters.read(OPEN_MAX_TURNS) } },
-    };
+    const source = this.#options.environment ?? process.env;
+    const routes = gatewayRoutes(this.#options.providers, (name) => source[name]);
+    const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
+    let channel: GovernorChannel | null = null;
     let opencode: OpenCodeServer | null = null;
     try {
-      opencode = await this.#options.host.launch({ program: this.#options.program, cwd: this.#settings.cwd, config, home, environment: this.#environment(), password: randomBytes(24).toString("hex"), deadline });
+      channel = await GovernorChannel.open(this.#options.exchangeFolder);
+      channel.handle({ judge: (call) => this.#serial(() => this.#judge(call)), result: (result) => this.#recordResult(result) });
+      const config = {
+        ...OPEN_FIXED_CONFIG,
+        model: `${this.#model.providerID}/${this.#model.id}`,
+        providers: gatewayProviders(this.#options.providers, routes, gateway.address),
+        plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden() } }],
+        agents: { build: { steps: parameters.read(OPEN_MAX_TURNS) } },
+      };
+      opencode = await this.#options.host.launch({ program: this.#options.program, cwd: this.#settings.cwd, config, password: randomBytes(24).toString("hex"), deadline });
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new EngineError(`JUNO's governor plugin did not report ready within ${String(deadline)} ms, so OpenCode is not used`)), deadline)));
       await Promise.race([channel.ready(), late]).finally(() => clearTimeout(timer));
     } catch (error: unknown) {
       await opencode?.close().catch(() => undefined);
-      await channel.close().catch(() => undefined);
-      rmSync(home, { recursive: true, force: true });
+      await channel?.close().catch(() => undefined);
+      await gateway.close().catch(() => undefined);
       throw error;
     }
-    this.#server = { opencode, channel, home };
+    this.#server = { opencode, channel, gateway };
   }
 
   /** The variables the operator's providers name (`{env:NAME}`): their keys. */
@@ -276,21 +291,9 @@ class OpenSession implements EngineSession {
     return names;
   }
 
-  /** D-505: what no command OpenCode starts may see: OpenCode's own secrets and the provider keys. */
+  /** D-505: what no command OpenCode starts may see: OpenCode's own secrets and the provider keys' variables. */
   #hidden(): string[] {
     return [...new Set([...OPEN_HIDDEN_VARIABLES, ...this.#providerVariables()])];
-  }
-
-  /** `PATH`, and the variables the operator's providers name (`{env:NAME}`); nothing else of JUNO's environment. */
-  #environment(): Record<string, string> {
-    const source = this.#options.environment ?? process.env;
-    const names = new Set(["PATH", ...this.#providerVariables()]);
-    const out: Record<string, string> = {};
-    for (const name of names) {
-      const value = source[name];
-      if (value !== undefined) out[name] = value;
-    }
-    return out;
   }
 
   /** One input, until OpenCode's agent stops: ended, parked or stopped. */
@@ -442,7 +445,7 @@ class OpenSession implements EngineSession {
     if (server !== null) {
       await server.opencode.close().catch(() => undefined);
       await server.channel.close().catch(() => undefined);
-      rmSync(server.home, { recursive: true, force: true });
+      await server.gateway.close().catch(() => undefined);
     }
     return this.#finish(state, reason);
   }

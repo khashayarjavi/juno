@@ -6,7 +6,8 @@ export default defineConfig({
   test: {
     // D-465 item 3: every test awaits or cancels every run it starts; no test ends with a run still writing.
     setupFiles: ["test/support/runs-settled.ts"],
-    include: ["test/rootless/**/*.test.ts"],
+    // Each optional engine's own isolation proofs live in its package (D-511, R1): they go with it when it is removed.
+    include: ["test/rootless/**/*.test.ts", "packages/*/test/**/*.rootless.ts"],
     testTimeout: 60_000,
     fileParallelism: false,
   },

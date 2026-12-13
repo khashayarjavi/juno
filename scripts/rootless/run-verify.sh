@@ -35,12 +35,22 @@ rm -rf "$RUNNER_HOME/juno/dist" "$RUNNER_HOME/juno/build"
 chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_HOME/juno"
 # No ACL from the checkout reaches the build context (see setup-root.sh step 2).
 if command -v setfacl >/dev/null 2>&1; then setfacl -R -b -k "$RUNNER_HOME/juno"; fi
+# The copy's writes reach the disk before any test runs (D-513): on the operator-disk shape (verify-slow-disk) its
+# tens of thousands of files are written back at 300 operations a second, and until they are, every test's flush
+# waits behind them.
+settle() { local start; start="$(date +%s)"; sync; echo "run-verify: $1 written to disk in $(( $(date +%s) - start )) s"; }
+settle "the copy"
 
 # Pass the outbound proxy through when the machine has one (cloud sessions), with a CA bundle the user can read.
 pass=()
 for name in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy npm_config_https_proxy npm_config_noproxy; do
   if [ -n "${!name:-}" ]; then pass+=("$name=${!name}"); fi
 done
+# R2 (D-511): the agent account and its launcher, so the engines' isolation proofs run across two accounts.
+bash "$repo/scripts/rootless/agent-launcher.sh" "$node_bin"
+# The launcher's own record of every launch, kill and exit (with times), printed after the run for the record.
+launcher_log() { echo "run-verify: the agent launcher's log"; cat /tmp/juno-agent-launcher.log || true; }
+pass+=("JUNO_AGENT_LAUNCHER_SOCKET=/run/juno-agent-launcher/launcher.sock" "JUNO_AGENT_UID=$(id -u juno-agent)" "JUNO_ENGINE_EXCHANGE=/var/lib/juno-engines" "JUNO_AGENT_STAND_IN=/opt/juno-agent/stand-in.mjs")
 if [ -n "${NODE_EXTRA_CA_CERTS:-}" ] && [ -r "$NODE_EXTRA_CA_CERTS" ]; then
   install -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0644 "$NODE_EXTRA_CA_CERTS" "$RUNNER_HOME/.ca-bundle.crt"
   pass+=("NODE_EXTRA_CA_CERTS=$RUNNER_HOME/.ca-bundle.crt" "npm_config_cafile=$RUNNER_HOME/.ca-bundle.crt")
@@ -60,15 +70,21 @@ if [ "$login" = true ]; then
       DOCKER_HOST="unix:///run/user/$RUNNER_UID/docker.sock" JUNO_SYSTEMD_USER_REQUIRED="$systemd_user" "${pass[@]}" "$@"
   }
   as_login npm ci --no-audit --no-fund
-  as_login make verify-rootless
-  exit 0
+  settle "the installed dependencies"
+  status=0
+  as_login make verify-rootless || status=$?
+  launcher_log
+  exit "$status"
 fi
 
 cd "$RUNNER_HOME/juno"
 # Where the tests run, for the record: CI's verify-slow job holds the step's unit to half a CPU (D-465, D-466).
 echo "run-verify: the tests run in cgroup $(runuser -u "$RUNNER_USER" -- cat /proc/self/cgroup | tr '\n' ' ')"
-exec runuser -u "$RUNNER_USER" -- env -i HOME="$RUNNER_HOME" \
+status=0
+runuser -u "$RUNNER_USER" -- env -i HOME="$RUNNER_HOME" \
   PATH="$node_bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/juno-rootless/bin" \
   XDG_RUNTIME_DIR="/run/user/$RUNNER_UID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$RUNNER_UID/bus" \
   DOCKER_HOST="unix:///run/user/$RUNNER_UID/docker.sock" JUNO_SYSTEMD_USER_REQUIRED="$systemd_user" "${pass[@]}" \
-  make verify-rootless
+  make verify-rootless || status=$?
+launcher_log
+exit "$status"

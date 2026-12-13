@@ -1,4 +1,5 @@
 import { pathToFileURL } from "node:url";
+import type { AgentProcess } from "../../engine/src/index.js";
 
 /**
  * The Claude Agent SDK, as engine `claude-sdk` uses it (Phase 0 Increment 0.4; D-495): only the part of its TypeScript
@@ -56,7 +57,17 @@ export type SdkOptions = {
   readonly systemPrompt: { readonly type: "preset"; readonly preset: "claude_code"; readonly append?: string };
   /** Replaces the Claude Code process's environment entirely. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** The Claude Code executable the SDK starts (`pathToClaudeCodeExecutable`). */
+  readonly pathToClaudeCodeExecutable: string;
+  /** Starts the Claude Code process instead of the SDK's own local spawn (`spawnClaudeCodeProcess`, D-511). */
+  readonly spawnClaudeCodeProcess: (options: SdkSpawnOptions) => SdkSpawnedProcess;
 };
+
+/** `SpawnOptions`: what the SDK asks to start. */
+export type SdkSpawnOptions = { readonly command: string; readonly args: string[]; readonly cwd?: string; readonly env: Readonly<Record<string, string | undefined>>; readonly signal: AbortSignal };
+
+/** `SpawnedProcess`: the process the SDK talks to over its standard input and output. */
+export type SdkSpawnedProcess = AgentProcess;
 
 /** The messages the engine reads (`SDKMessage`); every other kind is ignored. */
 export type SdkContentBlock = { readonly type: "text"; readonly text: string } | { readonly type: "tool_use"; readonly id: string; readonly name: string; readonly input: unknown } | { readonly type: string };

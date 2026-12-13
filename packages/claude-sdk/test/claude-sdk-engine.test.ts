@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ENGINE_CONTRACT_VERSION, EngineRegistry, runConformance } from "../../engine/src/index.js";
+import { ENGINE_CONTRACT_VERSION, EngineRegistry, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
+import { RecordingLauncher } from "../../engine/test/index.js";
 import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
 import { SUPPORTED_TOOLS } from "../../mediated/src/index.js";
 import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
@@ -102,5 +103,54 @@ describe("D-495: the SDK is loaded only from the file the operator names", () =>
     await expect(loadClaudeSdk("sdk.mjs")).rejects.toThrow(ClaudeSdkLoadError);
     await expect(loadClaudeSdk("/nonexistent/claude-agent-sdk/sdk.mjs")).rejects.toThrow(/could not be loaded/);
     await expect(loadClaudeSdk(new URL("./fake-sdk.ts", import.meta.url).pathname)).rejects.toThrow(/does not export the SDK's query/);
+  });
+});
+
+describe("R2 (Phase 1 Increment 1.1; D-511): Claude Code runs as the agent account", () => {
+  // proves item 1 and item 2: Claude Code is started through the agent account's launcher, the program the engine
+  // names, in the session's folder, in the agent account's own home; the SDK gets none of the service's environment,
+  // only its own variables reach the launcher, and the agent account's own key variables are removed (the parameter's
+  // default); the process's input is closed when the conversation ends
+  it("starts Claude Code through the launcher, with none of the service's environment", async () => {
+    const launcher = new RecordingLauncher();
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage }] }, { launcher, program: "/opt/claude-code/bin/claude" });
+    try {
+      expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
+      expect(world.fake.received[0]?.env).toEqual({});
+      expect(world.fake.received[0]?.pathToClaudeCodeExecutable).toBe("/opt/claude-code/bin/claude");
+      expect(launcher.launches).toHaveLength(1);
+      const launched = launcher.launches[0];
+      expect(launched).toMatchObject({ program: "/opt/claude-code/bin/claude", home: "account", env: { CLAUDE_CODE_ENTRYPOINT: "sdk-ts" } });
+      expect(launched?.cwd).toMatch(/\/work\/project$/);
+      expect(Object.keys(launched?.env ?? {})).toEqual(["CLAUDE_CODE_ENTRYPOINT"]);
+      expect([...(launched?.remove ?? [])].sort()).toEqual([...API_KEY_VARIABLES].sort());
+      expect(launcher.processes[0]?.stdin.writableEnded).toBe(true);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves item 3's refusal at start: a launcher that refuses (the process would run as the service's account) means
+  // the conversation never starts, no tool runs, and the session fails with the refusal
+  it("fails the session, with no call run, when the launcher refuses the process", async () => {
+    const launcher = new RecordingLauncher();
+    launcher.refuse = "the engine's process runs as the service's account (uid 1000), so it is refused (R2)";
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [{ id: "toolu_refused", kind: "tool", marker: "conformance-marker-960" }], usage }, { calls: [], usage }] }, { launcher });
+    try {
+      const outcome = await world.session.send("hello");
+      expect(outcome).toMatchObject({ state: "failed" });
+      expect(outcome.reason).toMatch(/service's account/);
+      expect(world.trace()).toEqual([]);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves R2 at construction: a launcher whose agent account is the service's own account, or root, is refused before
+  // any engine can use it
+  it("refuses an agent account that is the service's own or root", () => {
+    const own = typeof process.getuid === "function" ? process.getuid() : 0;
+    expect(() => agentAccountLauncher({ socket: "/nonexistent/launcher.sock", account: own })).toThrow(IsolationError);
+    expect(() => agentAccountLauncher({ socket: "/nonexistent/launcher.sock", account: 0 })).toThrow(/root|service's own/);
   });
 });
