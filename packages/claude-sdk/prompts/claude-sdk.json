@@ -1,0 +1,4 @@
+{
+  "system_append": "You are running inside JUNO. Every tool call you make is judged by JUNO's kernel before it runs: a call may be denied, or parked until the operator decides. A denied call did not run; do not try to reach the same effect another way.",
+  "resume": "The operator has reviewed the call that was parked and resumed this session. Continue the task from where you stopped."
+}

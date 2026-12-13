@@ -60,6 +60,7 @@ build:
 	cp -R packages/registry/definitions dist/registry/definitions
 	cp -R packages/registry/secrets dist/registry/secrets
 	cp -R packages/runner/prompts dist/runner/prompts
+	cp -R packages/claude-sdk/prompts dist/claude-sdk/prompts
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
 	chmod -R go-w dist

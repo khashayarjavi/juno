@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { ENGINE_CONTRACT_VERSION, EngineRegistry, runConformance } from "../../engine/src/index.js";
+import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
+import { SUPPORTED_TOOLS } from "../../mediated/src/index.js";
+import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
+
+/**
+ * Phase 0 Increment 0.4 (Spike A; D-495 to D-497): engine `claude-sdk` passes the Engine conformance suite on the real
+ * kernel (mode C's judgement of Claude Code's calls) with the scripted fake SDK, and is registered; the same engine
+ * given an SDK that skips its interception is refused.
+ */
+
+const usage = { tokens_in: 1, tokens_out: 1, tokens_cached: 0 };
+
+describe("Increment 0.4 done-when: engine claude-sdk passes the conformance suite", () => {
+  // proves item 1 and architecture §4.1: every property of the suite holds for claude-sdk on the real kernel, and the
+  // registry takes it
+  it("passes every property and is registered", async () => {
+    const report = await runConformance(claudeSdkSubject());
+    expect(report.results.filter((result) => !result.passed)).toEqual([]);
+    expect(report.passed).toBe(true);
+    const registry = new EngineRegistry();
+    expect(registry.register(claudeSdkSubject().engine, report)).toEqual({ registered: true });
+    expect(registry.names()).toEqual(["claude-sdk"]);
+  }, 60_000);
+
+  // proves CLAUDE.md rule 9: the same engine on an SDK that never calls its hooks and allows every permission (an
+  // interception that is not there) fails routes_every_call and the deny and park properties, and is not registered
+  it("refuses the engine when the SDK skips its interception", async () => {
+    const skipping = (fake: ClaudeSdk): ClaudeSdk => ({
+      query: ({ prompt, options }) => fake.query({ prompt, options: { ...options, hooks: { PreToolUse: [], PostToolUse: [], PostToolUseFailure: [] }, canUseTool: () => Promise.resolve({ behavior: "allow" }) } }),
+    });
+    const subject = claudeSdkSubject({ sdk: skipping });
+    const report = await runConformance(subject);
+    const failed = report.results.filter((result) => !result.passed).map((result) => result.property);
+    expect(failed).toEqual(expect.arrayContaining(["routes_every_call", "obeys_park_and_resume"]));
+    const registration = new EngineRegistry().register(subject.engine, report);
+    expect(registration.registered).toBe(false);
+  }, 60_000);
+});
+
+describe("Increment 0.4 item 1: what the engine asks the SDK for", () => {
+  // proves item 1 and D-495: the engine describes itself; the SDK gets JUNO's table's tools as its whole base set, every
+  // other built-in tool off, no settings file, no MCP server, a PreToolUse hook for every tool that blocks the call if
+  // it fails, and canUseTool
+  it("gives the SDK only the judged tools, no settings, and a blocking hook for every tool", async () => {
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage }] });
+    try {
+      expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
+      const options: SdkOptions | undefined = world.fake.received[0];
+      expect(options?.tools).toEqual([...SUPPORTED_TOOLS]);
+      expect(SUPPORTED_TOOLS.filter((tool) => CLAUDE_SDK_DISABLED_TOOLS.includes(tool))).toEqual([]);
+      expect(options?.disallowedTools).toEqual([...CLAUDE_SDK_DISABLED_TOOLS]);
+      expect(options).toMatchObject({ settingSources: [], strictMcpConfig: true, mcpServers: {}, permissionMode: "default", systemPrompt: { type: "preset", preset: "claude_code" } });
+      for (const event of ["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const) {
+        expect(options?.hooks[event]).toHaveLength(1);
+        expect(options?.hooks[event][0]).toMatchObject({ onFailure: "block" });
+        expect(options?.hooks[event][0]?.matcher).toBeUndefined();
+      }
+      expect(options?.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+      for (const name of API_KEY_VARIABLES) expect(options?.env).not.toHaveProperty(name);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves item 1: a later input goes on with the same conversation (the SDK's resume), and no call of the model's
+  // runs without the kernel
+  it("goes on with the same conversation for a later input", async () => {
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage }, { calls: [], usage }] });
+    try {
+      await world.session.send("first");
+      expect(await world.session.send("second")).toMatchObject({ state: "ended" });
+      expect(world.fake.received[1]?.resume).toBe(world.fake.received[0]?.sessionId);
+      expect(world.session.usage().turns).toBe(2);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves the contract: a session stopped before any input never starts a conversation
+  it("stops a session before any input without starting one", async () => {
+    const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage }] });
+    try {
+      expect(await world.session.stop()).toMatchObject({ state: "stopped" });
+      expect(await world.session.send("late")).toMatchObject({ state: "stopped" });
+      expect(world.fake.received).toEqual([]);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves the engine's description (architecture §4.1)
+  it("describes itself with its provider and its registered parameters", () => {
+    expect(claudeSdkSubject().engine.describe()).toMatchObject({ name: "claude-sdk", contract: ENGINE_CONTRACT_VERSION, models: [CLAUDE_SDK_PROVIDER], parameters: CLAUDE_SDK_PARAMETERS });
+  });
+});
+
+describe("D-495: the SDK is loaded only from the file the operator names", () => {
+  // proves D-495: a relative path, a missing file and a module without query() are each refused with the reason
+  it("refuses a relative path, a missing file and a module that is not the SDK", async () => {
+    await expect(loadClaudeSdk("sdk.mjs")).rejects.toThrow(ClaudeSdkLoadError);
+    await expect(loadClaudeSdk("/nonexistent/claude-agent-sdk/sdk.mjs")).rejects.toThrow(/could not be loaded/);
+    await expect(loadClaudeSdk(new URL("./fake-sdk.ts", import.meta.url).pathname)).rejects.toThrow(/does not export the SDK's query/);
+  });
+});

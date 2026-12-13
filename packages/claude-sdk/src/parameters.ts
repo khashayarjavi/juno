@@ -1,0 +1,64 @@
+import { defineParameter } from "../../config/src/index.js";
+
+/**
+ * Engine `claude-sdk`'s parameters (spec/architecture.md §5.2; Phase 0 Increment 0.4 item 4; D-496), declared once and
+ * read only through a session's effective parameters. Each is proven applied by the conformance suite.
+ */
+
+/** The Claude model a session runs on, by the alias Claude Code accepts (SDK `Options.model`). */
+export const CLAUDE_SDK_MODEL = defineParameter({
+  id: "engine.claude_sdk.model",
+  type: "enum",
+  values: ["sonnet", "opus", "haiku"],
+  default: "sonnet",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "free",
+  hot: false,
+  owner: "claude-sdk",
+  doc: "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits).",
+});
+
+/** How much effort Claude puts into each answer (SDK `Options.effort`). */
+export const CLAUDE_SDK_EFFORT = defineParameter({
+  id: "engine.claude_sdk.effort",
+  type: "enum",
+  values: ["low", "medium", "high", "xhigh", "max"],
+  default: "high",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "free",
+  hot: false,
+  owner: "claude-sdk",
+  doc: "How much reasoning effort Claude spends on each turn in the claude-sdk engine.",
+});
+
+/** The most model turns one input may take before the session ends (SDK `Options.maxTurns`). */
+export const CLAUDE_SDK_MAX_TURNS = defineParameter({
+  id: "engine.claude_sdk.max_turns",
+  type: "integer",
+  range: { min: 1, max: 1000 },
+  default: 50,
+  unit: "turns",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "claude-sdk",
+  doc: "The most model turns the claude-sdk engine takes for one input before it stops.",
+});
+
+/**
+ * Whether Claude Code may see an Anthropic API key in JUNO's environment (North Star P6: the plan's own login is the
+ * default; a paid key is the operator's choice, never a silent one). Off: the key variables are removed.
+ */
+export const CLAUDE_SDK_API_KEY_ALLOWED = defineParameter({
+  id: "engine.claude_sdk.api_key_allowed",
+  type: "boolean",
+  default: false,
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "claude-sdk",
+  doc: "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login.",
+});
+
+/** Every parameter this package declares, for the registry of the service that hosts it. */
+export const CLAUDE_SDK_PARAMETERS = Object.freeze([CLAUDE_SDK_MODEL, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_API_KEY_ALLOWED]);

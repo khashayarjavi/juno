@@ -17,4 +17,4 @@ export { runHookInstallCli } from "./install.js";
 export { relay } from "./mcp-shim.js";
 export { PhoneService } from "./phone-service.js";
 export { runTelegramRelayCli } from "./relay-link.js";
-export { MediatedSessions, PathMap } from "./session.js";
+export { type HookDecision, MediatedSessions, PathMap, SUPPORTED_TOOLS, type SessionRequest } from "./session.js";
