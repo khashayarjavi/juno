@@ -168,6 +168,42 @@ jobs:
       - name: The limit held to the end
         run: sudo bash scripts/slow-machine.sh cpu --check
 
+  # Director ruling R1 (D-506; architecture §5.3): the core builds and passes its tests with each optional engine
+  # removed. scripts/check-removal.sh deletes the package in a scratch copy, generates the configuration schema again
+  # without it, and runs the typecheck, the build and the unit suite there (D-509). The merge gate reads this job with
+  # the other five.
+  verify-removal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: A case-folding folder for the kernel oracle (D-178)
+        run: |
+          truncate -s 64M "$RUNNER_TEMP/casefold.img"
+          sudo mkfs.ext4 -q -F -O casefold "$RUNNER_TEMP/casefold.img"
+          sudo mkdir -p /mnt/juno-casefold
+          sudo mount -o loop "$RUNNER_TEMP/casefold.img" /mnt/juno-casefold
+          sudo chown "$(id -u):$(id -g)" /mnt/juno-casefold
+          echo "JUNO_CASEFOLD_ROOT=/mnt/juno-casefold" >> "$GITHUB_ENV"
+          echo "JUNO_CASEFOLD_REQUIRED=1" >> "$GITHUB_ENV"
+
+      - name: The core without engine claude-sdk (R1)
+        run: bash scripts/check-removal.sh claude-sdk
+
+      - name: The core without engine open
+        run: bash scripts/check-removal.sh open
+
   verify-slow-disk:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -205,6 +241,10 @@ jobs:
       # run's one parse of the test tree shows its time on this shape as well (D-468 item 5).
       - name: The structural tests and the test tree's one parse, the operator's disk
         run: npx vitest run test/evidence/no-clock-waits.test.ts test/evidence/one-scan-hand-out.test.ts test/lint --reporter=verbose
+
+      # D-471 (D-510): the phone property's hang guard holds on the operator's disk; its time is printed for the record.
+      - name: The phone property's hang guard, the operator's disk
+        run: npx vitest run packages/enforcement/test/phone.test.ts --reporter=verbose
 
       - name: make verify-rootless (as the runner's user), the operator's disk
         run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh

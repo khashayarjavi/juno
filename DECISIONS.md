@@ -6963,3 +6963,47 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Decision:** the governor plugin registers OpenCode 2.5.1's shell `create.before` hook, which receives each shell command's environment before it starts, and removes from it every variable the engine names in the plugin's options (`strip`): `OPENCODE_SERVER_PASSWORD`, `OPENCODE_PASSWORD`, `OPENCODE_CONFIG_CONTENT`, `OPENCODE_CONFIG`, and every variable a provider's settings name (`{env:NAME}`; names only, never values). A plugin without that hook, or without the list, refuses to load, so it never reports ready and the server is never used (fail closed). The configuration stays in `OPENCODE_CONFIG_CONTENT` rather than a file: OpenCode's own process environment and its home are both readable by a process of the same user, so a file would add a place to read without closing one; what bounds both is the kernel, which parks any read or command operand outside the workspace roots (`scope_violation`), and OpenCode's home and its `/proc` entry are outside them. `OPENCODE_DISABLE_MODELS_FETCH=1` is now set too (review note 5).
 - **Proof:** a unit test (a shell command's environment, after the plugin's hook, holds none of the names and no key value; `PATH` is kept) and a fail-closed test (an OpenCode without the shell hook is never used); `test/proof/open-safety.proof.ts` on the real program (the `env` the model is shown holds no hidden name and no key).
 - Reason: CLAUDE.md §2 rule 14, §6 (a secret leaving; a path around the kernel).
+
+## D-506 — Director ruling R1: the Claude Agent SDK's licence (D-495) is ratified as built; the SDK and OpenCode are never dependencies (director ruling)
+- Date: 2026-12-13
+- Status: director ruling, Phase 1 plan (`docs/plans/phase-1-juno-agent.md`, "Director rulings at the start of Phase 1"), recorded word for word:
+
+> **R1. The Claude Agent SDK's licence (D-495) is ratified as built.** JUNO never bundles, vendors or redistributes the SDK, and never puts it in the lockfile. `packages/claude-sdk` loads it at runtime only from the operator's own install, by a configured path. The core must build and pass its tests with `packages/claude-sdk` removed. Add that removal check to CI (architecture §5.3). OpenCode is handled the same way: a program the operator installs, never a dependency.
+
+- Closes the open "For the director" item of Phase 0 Increment 0.4 (D-495). Built in Increment 1.0 by D-509.
+
+## D-507 — Director ruling R2: engines never run as the service's account (director ruling)
+- Date: 2026-12-13
+- Status: director ruling, Phase 1 plan (`docs/plans/phase-1-juno-agent.md`, "Director rulings at the start of Phase 1"), recorded word for word:
+
+> **R2. Engines never run as the service's account.** Spikes A and B start Claude Code and OpenCode as JUNO's own user. On a real machine, that lets any command an agent runs read the journal key, the grants and the configuration secrets, which breaks D-211's boundary. Increment 1.1 fixes this before anything else in Phase 1.
+
+- Built in Increment 1.1 (engine process isolation), which merges before any later increment of Phase 1 starts (the operator's instruction of 2026-12-13).
+
+## D-508 — Director ruling R3: engine `claude-sdk` is for attended sessions only (director ruling)
+- Date: 2026-12-13
+- Status: director ruling, Phase 1 plan (`docs/plans/phase-1-juno-agent.md`, "Director rulings at the start of Phase 1"), recorded word for word:
+
+> **R3. Interactive Claude only.** Engine `claude-sdk` is for sessions the operator is attending. A session marked unattended (later, Bots) must not use it (NS-3). Enforce this in the router (1.6) as a registered parameter, `engine.claude_sdk.unattended_allowed`, governance `operator`, default `false`.
+
+- Built in Increment 1.6 (the router v1), with the parameter registered there.
+
+## D-509 — How R1's removal check is built (autopilot ruling)
+- Date: 2026-12-13
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), building Phase 1 Increment 1.0 item 2 (R1, D-506)
+- Applies to: `scripts/check-removal.sh`, `.github/workflows/verify.yml` (the new job `verify-removal`), `test/evidence/parameter-registry.test.ts`, `Makefile` (`build`)
+- **The check:** `bash scripts/check-removal.sh <package>...` copies the working tree to a scratch folder (the checkout's installed dependencies linked, not installed again; the checkout itself never changes), deletes `packages/<package>`, removes the package's configuration by generating the published configuration schema again from the packages left (D-483; this drops exactly the removed package's parameters), then runs the typecheck (which fails on any import of the removed package), `make build` and the unit suite (`make test`). Any failure fails it.
+- **In CI:** a sixth job of the `verify` workflow, `verify-removal`, runs it twice, once without `claude-sdk` (R1) and once without `open`, the other optional engine (architecture §5.3: the removal check is "introduced as each module lands"; this closes B-64). The merge gate reads it with the other five.
+- **What it needed:** the Parameter Registry's structural test named each package's parameter list by a static import, so it could not run with an engine removed (B-64). It now finds every package's `*_PARAMETERS` export by listing `packages/` and importing each index, so it holds the same property (every declared parameter, one definition each, the published schema equals the registry's) over whatever packages are present. The engines' proofs on the real programs (`claude-sdk.proof.ts`, `open.proof.ts`, `open-safety.proof.ts`, `open-provider.proof.ts`, never CI) moved from `test/proof/` into their own package's `test/proof/` (`vitest.proof.config.ts` and the evidence documents follow), so they go with the package; they stay under a `test/` folder, so D-465's clock-wait scan still reads them. `make build` copied each engine's prompts by name; it now copies every package's `prompts` folder that exists, and engine `open`'s plugin only when the package exists.
+- **Tests that belong to an engine move with it:** engine `open`'s two connection checks (D-503: the loopback-only client, the socket-only channel and plugin) moved unchanged from `packages/runner/test/groq.test.ts` into `packages/open/test/connections.test.ts`; D-073's one-host guard still leaves those two files to them. The engine-channel check in `packages/runner/test/entry-points.test.ts` checks a registered channel whenever its package is present (and must then find it), and has nothing to check once the package is removed. In the scratch copy the removed package also leaves the copy's git index, and the linked `node_modules` is kept out of its file listings, so the tests that list the repository's files (`git ls-files`) see the tree as it would be.
+- **Not removed by the check:** the container suite (`make containers`) is not run without a package: it builds the images from `make build`'s output, which the check already builds, and takes the longest of every job; the structural tests that name engine files (for example the placement test's allowed files) name paths, which an absent file leaves harmless.
+- Reason: R1 (D-506); North Star §4 rule 4; architecture §5.3.
+
+## D-510 — The phone property's hang guard, sized from its measured work (autopilot ruling, D-471)
+- Date: 2026-12-13
+- Status: autopilot ruling (CLAUDE.md §2 rule 1), Phase 1 Increment 1.0 item 3
+- Applies to: `packages/enforcement/test/phone.test.ts` ("sends counts, park reasons and task ids only…"), `.github/workflows/verify.yml` (`verify-slow-disk`, one new step), `test/lint/workflows.test.ts`
+- **Found (B-77):** on PR #107's head the test ran 7.4 s against vitest's default 5 s limit on one CI attempt (2.4 s on main, 2.7 s on the re-run). It is a synchronous property test with no event to wait on (D-465's other remedy does not apply): its cost is its work, 80 cases (the case count stays), each journalling up to four parked sessions and the phone's tokens. That cost is the journal's flushes, which are the journal's durability (each append is flushed before it counts), not a defect of the code under test.
+- **Measured:** 3,644 file flushes (`fsync`) for the 80 cases, counted with `strace -f -c` on 67890e6 (the file's other test, alone, 25); about 1.3 s here on a fast disk. On the operator's disk shape (D-469: 300 writes a second, which matches his PC) each flush is at least one write, so the work is at least 12.1 s there.
+- **The guard:** 12.1 s × about 3 = 36 s, rounded to 40 s, written beside the test with this arithmetic. The test now runs on CI's disk shape too (a step of `verify-slow-disk`, before the rootless run), so its time there is printed on every run and the guard is checked where it is meant to hold. Past 40 s on the operator's PC is a finding for the director, not a new number (D-471 item 3).
+- Reason: D-471 items 1 and 4; D-465; the plan's item 3 ("never just raise it").

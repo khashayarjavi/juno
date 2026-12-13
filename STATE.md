@@ -1,53 +1,54 @@
 # STATE
 
-**Current phase:** Phase 0, Reset (`docs/plans/phase-0-reset.md`). Time box 1.5 weeks, started 2026-12-12. Layers L0, L2, L3.
-**Current increment:** 0.5, Spike B: engine `open` (layers L2, L3). Branch `claude/project-thread-gyoorq`.
+**Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
+**Current increment:** 1.0, Carry-in (layer L0, process). Branch `claude/project-thread-dwuxfe`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
-## Done in Phase 0
+## Phase 0, Reset: done, accepted by the director (2026-12-13)
 
-- **Increment 0.1, Adoption:** merged as PR #103 (`54f2015`); its record is under "Merge records" below.
-- **Increment 0.2, Configuration and the Parameter Registry:** merged as PR #104 (`b12dc17`); its record is under "Merge records" below.
-- **Increment 0.3, The Engine contract and its conformance suite:** merged as PR #105 (`bde4455`); its record is under "Merge records" below.
-- **Increment 0.4, Spike A, engine `claude-sdk`:** merged as PR #106 (`57ebf98`); its record is under "Merge records" below. **For the director (open):** the Claude Agent SDK's licence is Anthropic's own terms, so JUNO does not bundle it; the operator installs it and JUNO loads it from his path (D-495). A ruling is needed before JUNO may depend on it.
+Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 0.5: Spike B, engine `open`
+## Increment 1.0: Carry-in
 
 **Done:**
-- 0.4's merge record carried in below; the reviewer's notes added to `BACKLOG.md` (B-46 to B-54).
-- Item 1 (candidate A): engine `open` in the new package `packages/open` (L2). Each session starts its own OpenCode 2.5.1 server (`opencode serve`, loopback only, private home, project configuration off, JUNO's configuration only) with JUNO's governor plugin, whose `execute.before` hook hands every tool call to the engine over a private Unix socket and blocks it unless the kernel (mode C's judgement, through the tool table) allowed it (D-499). One reading of verdicts and of mode C's journal for every engine (D-498, closes B-46).
-- Item 2: candidate B not needed; A failed no property.
-- Item 3: the decision, D-501: candidate A; 9 of 9 conformance properties in CI (fake OpenCode carrying the real plugin) and against the real OpenCode 2.5.1 program here (scripted model, no key), four runs out of four; OpenCode MIT, the Vercel AI SDK inside it Apache-2.0; no dependency added (the operator installs OpenCode as a program).
-- Item 4: CI uses the scripted fake model; `docs/evidence/phase-0-open.md` gives the exact commands for a free provider key (OpenRouter, Groq, Gemini) on the operator's machine, and `test/proof/open-provider.proof.ts`.
-- Parameters `engine.open.max_turns`, `engine.open.start_deadline` (D-500); the published schema regenerated. Two structural rules name engine `open`'s local connections, each with a stricter check (D-503).
+- The director's Phase 1 plan applied unedited as this branch's first commit (`git am`, patch SHA-256 `e4044a36…fac80b` checked).
+- Item 1: PR #107's merge record carried in below; B-77 and B-78 added to `BACKLOG.md`.
+- Item 2: rulings R1 to R3 recorded as D-506 to D-508. R1's removal check built (D-509): `scripts/check-removal.sh` and the CI job `verify-removal`, which builds JUNO and runs the unit suite with engine `claude-sdk` removed, and again with engine `open` removed (closes B-64). Each engine's proofs on real programs moved into its own package (`packages/<engine>/test/proof/`), so they go with it.
+- Item 3: `phone.test.ts`'s property test given a hang guard sized from its measured work (D-471, D-510), run on CI's disk shape in `verify-slow-disk` (closes B-77).
 
-- Review round 1 (head `ccb5203`): DO NOT MERGE on two safety findings, both reproduced on the real program and fixed: a shell command OpenCode moves to the background is stopped at its result (D-504); the server password, the channel token and the provider keys are removed from every command's environment (D-505). Proven by unit tests and `test/proof/open-safety.proof.ts` on the real OpenCode; the conformance proof re-run there, nine of nine. Review notes 3 (a doubled `tool_result` event), 4 (the plugin now under the network guard) and 5 (`OPENCODE_DISABLE_MODELS_FETCH`) fixed; notes 6 to 8 and 10 are B-67 to B-70; B-65 and B-66 record what the fixes leave.
+**Remaining:** CI on the head; review; the merge gate; record the merge.
 
-- Review round 2 (head `df0b84d`): MERGE, no blocking finding; six notes, B-71 to B-76. Local verify on `df0b84d` failed one structural test: the new safety proof waited 4 s on a clock (D-465); the proof now asks the system whether the command still runs (a named pipe nobody reads), with no clock wait.
+**CI:** pending on the head. Locally: `check-removal.sh claude-sdk` GREEN and `check-removal.sh open` GREEN (typecheck, build, unit suite).
 
-**Remaining:** CI on the new head; review round 3 on the change; the merge gate; record the merge; the Report for the director.
-
-**CI:** `make verify` GREEN locally on `ccb5203` (before the round 1 fixes).
-
-## North Star scorecard (Phase 0)
+## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule; 0.2, merged: configuration and the Parameter Registry); L2 (0.3, merged: the Engine contract, its conformance suite, engine `native`; 0.4, merged: engine `claude-sdk`; 0.5, in review: engine `open`); L3 (0.4, merged: Claude on the operator's own plan, its model and effort as parameters; 0.5, in review: any provider through OpenCode, free models first) |
-| Days used | 2 of 10.5 (1.5 weeks), started 2026-12-12 |
-| Operator use | Not yet: Phase 0's exit gate is the operator reading the director's one-page spike summary. |
+| Layers moved | L0 (1.0, in review: R1's removal check, every optional engine removable in CI) |
+| Days used | 0 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
+| Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
 ## Notes for the next session
 
 - Read `spec/north-star.md` first; it outranks everything. JUNO is the mothership harness; the old "governance layer" framing is void (NS-1).
 - Review policy is NS-5: only safety, regression and North Star findings block; everything else goes to `BACKLOG.md`.
-- The coordinator runs one increment per thread; 0.5 (Spike B, engine `open`) is the last of Phase 0; at its merge, post the Report for the director and stop.
-- Engine `claude-sdk` loads the SDK from the operator's path; its proof runs only on his machine (docs/evidence/phase-0-claude-sdk.md).
-- Engine `open` starts the operator's `opencode` program (2.5.1, pinned); `test/proof/open.proof.ts` proves it against the real program with no key (re-run it on any OpenCode upgrade); `open-provider.proof.ts` is the operator's, with a free key (docs/evidence/phase-0-open.md).
-- The merge gate now reads the `north-star` workflow's job beside the five verify jobs.
+- One increment per thread. Increment 1.1 (engine isolation, R2) must merge before any later increment starts (the operator, 2026-12-13). No step needs the operator's PC before 1.8, and then only when the director says so.
+- The merge gate reads six verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal) and the `north-star` job.
+- Engine `claude-sdk` loads the SDK from the operator's path (R1: never a dependency); its proof runs only on his machine (`packages/claude-sdk/test/proof/`, docs/evidence/phase-0-claude-sdk.md).
+- Engine `open` starts the operator's `opencode` program (2.5.1, pinned; never a dependency); `packages/open/test/proof/open.proof.ts` proves it against the real program with no key (re-run on any OpenCode upgrade).
+- A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 0, Increment 0.5: Spike B, engine open, PR #107
+- **PR:** [khashayarjavi/juno#107](https://github.com/khashayarjavi/juno/pull/107), merged 2026-12-13 as `67890e6bc8a0f1f67621b5d8309276edf00b46ae`, pinned to head `b0fd210cc173a42da618720c4cdde38e3bccec5a`, from main 57ebf98.
+- **Reviewer:** round 1 DO NOT MERGE on ccb5203, two safety findings: (1) OpenCode moves a shell command still running at its timeout to the background, so a file-changing command could run on past its result; (2) OpenCode's server password, its configuration (holding JUNO's channel token) and the provider keys reached every shell command's environment. Both reproduced on the real OpenCode 2.5.1 and fixed (D-504, D-505). Round 2 MERGE on df0b84d. Local verify then failed one structural test (the new safety proof waited on a clock, D-465), fixed in b0fd210; round 3 MERGE on b0fd210. Round 1's notes 3 to 5 fixed in the PR; its others are B-67 to B-70; B-65, B-66 record what the fixes leave; round 2's notes are B-71 to B-76 (all already on main).
+- **CI on the head b0fd210:** verify run 49067893014, all five jobs green (verify 150941662084, verify-rootless 150941663946, verify-rootless-operator 150941663428, verify-slow 150941692687, verify-slow-disk 150941664249). The verify job's first attempt (150934482064) failed one test outside this change, `packages/enforcement/test/phone.test.ts` "sends counts, park reasons and task ids only…", which ran 7.4 s against its 5 s limit (2.4 s on main, 2.7 s on the re-run); re-run once, green. North-star run 49067893019 green, and its re-run after the description edit, run 49071110428, green.
+- **CI on main for 67890e6:** run 49071211342, all five jobs green (verify 150944960118, verify-rootless 150944960204, verify-rootless-operator 150944959858, verify-slow 150944960226, verify-slow-disk 150944960175).
+- **make verify:** GREEN locally on b0fd210 (unit 130 files / 2,165 tests; containers 25 files / 185 tests).
+- **Rulings:** D-498 to D-505.
+- **Proofs on the real OpenCode 2.5.1 (never CI):** `test/proof/open.proof.ts` 9/9 (five runs, including one after the round 1 fixes); `test/proof/open-safety.proof.ts` passes, and fails with the D-504 guard removed (checked by hand on both the clock and the named-pipe versions).
 
 ### Phase 0, Increment 0.4: Spike A, engine claude-sdk, PR #106
 - **PR:** [khashayarjavi/juno#106](https://github.com/khashayarjavi/juno/pull/106), merged 2026-12-13 as `57ebf98bac69bbf5e9a03f73fdf0d22fb82020f3`, pinned to head `672e6457d9e67309720f80c3f0a444f85f09dee5`, from main bde4455.

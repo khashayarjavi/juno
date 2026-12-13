@@ -44,7 +44,8 @@ test-watch:
 	npx vitest
 
 # The capability definitions the built code loads at run time (the hook sessions' tool table, the program list, shell.run)
-# and the own loop's preamble to the model (DECISIONS.md D-492)
+# and the own loop's preamble to the model (DECISIONS.md D-492), every package's `prompts` folder that exists and engine
+# `open`'s plugin when that package exists (so the build runs with an optional engine removed, R1, D-509)
 # go beside it, where `dist/<package>/src/*.js` finds them as the sources do (DECISIONS.md D-197).
 # The sealed workspace copy (`workspace-copy.mjs`, plain JavaScript so its text runs unchanged in the sealed container,
 # DECISIONS.md D-228) goes beside the code that reads it.
@@ -59,10 +60,8 @@ build:
 	cp -R packages/mediated/definitions dist/mediated/definitions
 	cp -R packages/registry/definitions dist/registry/definitions
 	cp -R packages/registry/secrets dist/registry/secrets
-	cp -R packages/runner/prompts dist/runner/prompts
-	cp -R packages/claude-sdk/prompts dist/claude-sdk/prompts
-	cp -R packages/open/prompts dist/open/prompts
-	cp -R packages/open/plugin dist/open/plugin
+	for prompts in packages/*/prompts; do cp -R "$$prompts" "dist/$${prompts#packages/}"; done
+	if [ -d packages/open ]; then cp -R packages/open/plugin dist/open/plugin; fi
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
 	chmod -R go-w dist

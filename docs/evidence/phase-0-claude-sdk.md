@@ -59,7 +59,7 @@ npm init -y && npm install @anthropic-ai/claude-agent-sdk@0.3.346
 # 3. Run the proof from the JUNO checkout.
 cd ~/juno && npm ci
 JUNO_CLAUDE_SDK_MODULE="$HOME/juno-vendor/claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs" \
-  npx vitest run --config vitest.proof.config.ts test/proof/claude-sdk.proof.ts
+  npx vitest run --config vitest.proof.config.ts packages/claude-sdk/test/proof/claude-sdk.proof.ts
 ```
 
 **What passing looks like:** two green tests. The first: Claude asks to run `cat notes.txt`, the kernel allows it, it

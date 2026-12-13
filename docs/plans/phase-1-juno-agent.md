@@ -1,0 +1,120 @@
+# Phase 1: the JUNO agent, terminal — plan
+
+**Phase:** 1 of `spec/roadmap.md`. **Time box:** 5 weeks (2026-12-14 → 2027-01-17). **Layers:** L0, L2, L3, L4, L8.
+**Written by:** the director, 2026-12-13.
+
+**Goal:** the operator types `juno` and works as he would in Claude Code, on Claude or on a free model.
+**Exit gate:** a week of the operator's real work on his own repositories with `juno`, on Claude and on a free model, without opening Claude Code.
+
+Work through the increments in order: one pull request each, through the merge gate. Every new tunable is a registered parameter. No logic lives in the TUI (architecture §3).
+
+---
+
+## Director rulings at the start of Phase 1 (record each as a D-number, quoting this section)
+
+- **R1. The Claude Agent SDK's licence (D-495) is ratified as built.** JUNO never bundles, vendors or redistributes the SDK, and never puts it in the lockfile. `packages/claude-sdk` loads it at runtime only from the operator's own install, by a configured path. The core must build and pass its tests with `packages/claude-sdk` removed. Add that removal check to CI (architecture §5.3). OpenCode is handled the same way: a program the operator installs, never a dependency.
+- **R2. Engines never run as the service's account.** Spikes A and B start Claude Code and OpenCode as JUNO's own user. On a real machine, that lets any command an agent runs read the journal key, the grants and the configuration secrets, which breaks D-211's boundary. Increment 1.1 fixes this before anything else in Phase 1.
+- **R3. Interactive Claude only.** Engine `claude-sdk` is for sessions the operator is attending. A session marked unattended (later, Bots) must not use it (NS-3). Enforce this in the router (1.6) as a registered parameter, `engine.claude_sdk.unattended_allowed`, governance `operator`, default `false`.
+
+---
+
+## Increment 1.0: carry-in (layer: L0, process)
+
+1. Carry PR #107's merge record (`0.5-merge-record.md`) into `STATE.md`, and B-77 and B-78 into `BACKLOG.md`.
+2. Record R1–R3 as D-numbers. Add the CI removal check for `packages/claude-sdk` (R1).
+3. Fix the `phone.test.ts` timing (7.4 s against 5 s on #107's head): make it wait on events (D-465), or size its guard from measured work (D-471). Never just raise it.
+
+**Done when:** CI is green, including the removal check.
+
+## Increment 1.1: engine process isolation (layer: L2, L1)
+
+1. Every engine's agent process (Claude Code under the SDK, `opencode serve`), and every command it runs, executes as the **agent account** (`juno-agent` on the operator's machine): an account with no read access to the journal, its keys, grants, the service's configuration secrets or the control sockets' challenge files.
+2. The service (`juno-runner`) starts the engine through a narrow, audited launcher (`execFile`, no shell), and talks to it only over sockets the agent account can reach. It passes no secret the agent account could reuse, beyond the engine's own one-time channel token, whose exposure D-505's scrubbing covers.
+3. **Proofs**, in the rootless-operator CI job (it already has separate users), each failing when its fix is removed: an agent command cannot read the journal, its key, a grant or the challenge file; it cannot write to the service's folders; an engine started as the service's account is refused at start.
+4. The engine conformance suite runs unchanged against both engines under isolation.
+
+**Done when:** all of the above, CI green.
+
+## Increment 1.2: Service API v1 and the session manager (layer: L0, L6)
+
+1. A **versioned Service API** over the service's control socket (the console's challenge, spec §3.6). Clients: the TUI, the CLI and tests. Operations:
+   - **projects:** add, list, show settings;
+   - **sessions:** create (project, engine, model, profile), list, send, a live event stream, stop, resume, history;
+   - **engines and models:** list, with their parameters;
+   - **parameters:** the schema, the effective values, set within the caller's authority;
+   - **queue:** parks waiting, and the operator's decisions on them.
+2. **Sessions are journalled.** A restart of the service loses nothing: a session can be listed and resumed after it (live state is replay, spec §0.7).
+3. **One fact, one function across the API:** a session's state, whether it can continue, what a park offers. The TUI never computes any of them.
+4. **API conformance tests** for every operation, including refusal of an unauthenticated connection and of a client asking beyond its authority.
+
+## Increment 1.3: projects and grants without hand-writing (layer: L1, L0)
+
+1. **`juno project add <path> --trust <level>`** creates a project and its grant from a trust level. Each level is a named profile in configuration (data, not code), so new levels are added by editing configuration:
+   - `read`: read and search the project, fetch the web.
+   - `edit`: `read`, plus write and edit inside the project (checkpointed, undoable).
+   - `build`: `edit`, plus shell commands from an operator-editable allowlist (package managers, test runners, git without push), run in the project.
+2. **The operator signs each project's grant once**, in the terminal: JUNO shows in plain words what the grant allows, then asks for the signing key through `ssh-agent` (the passphrase is typed by him, never seen by JUNO). A changed trust level means a new grant, signed the same way.
+3. Grants expire after a registered parameter, `project.grant.days` (default 30, governance `operator`). JUNO warns 3 days before and offers the one-step renewal.
+4. A park for a missing permission tells the operator, in the TUI, exactly which trust level or allowlist entry would allow it.
+
+## Increment 1.4: the tools a coding agent needs (layer: L4, L1)
+
+1. **Extend the kernel's tool table**, for both engines, with: search file contents (grep); list a directory; multi-edit or patch; a to-do list (session state only, no side effects); and web search (read-only, external). Each with field roles, provenance and kernel judgement like the six existing tools, and with conformance cases.
+2. Remove the unknown-tool denials this makes unnecessary (B-55 and B-56 where they apply), and update the engines' allowed-tool lists.
+3. Sub-agents stay off until Phase 3 (delegation provenance, D-006).
+
+## Increment 1.5: the terminal app `juno` (layer: L8)
+
+1. **`juno`** opens the TUI on the current project, or offers to add it. It is a thin client: every fact comes from the Service API. The TUI library is the agent's choice; record it as a D-number (licence rule 13).
+2. Chat with streaming output; tool calls shown live with the kernel's decision on each; file diffs; a park shown with its reason and remedy, and the operator's decision taken in place.
+3. **Commands:**
+   - `/model`: pick an engine and model;
+   - `/profile`;
+   - `/params`: view the effective parameters; set the `free` ones;
+   - `/sessions` and `/resume`;
+   - `/undo`;
+   - `/grant`: show what the project allows;
+   - `/new`;
+   - `/help`.
+4. The theme, keybindings and prompts are configuration (North Star §4).
+5. **Snapshot tests** of the TUI against a scripted session; no logic tests in the TUI (logic is tested at the API).
+
+## Increment 1.6: models, switching and routing (layer: L3)
+
+1. **Per-project defaults:** engine, model and profile, in project configuration.
+2. **Switching** within the `open` engine changes the model in place. Switching across engines starts a new session in the same project, seeded with the previous session's transcript summary and a reference to it, and records the handoff.
+3. **A router v1:** apply the operator's choice; refuse a model whose data-class ceiling is below the session's data (spec §10); enforce R3. A fallback happens only by a configured policy, and is journalled (architecture §6).
+4. **Model parameters for both engines are registered:** temperature, reasoning effort, maximum output, maximum turns, and the rest the engine supports.
+
+## Increment 1.7: undo and checkpoints in engine sessions (layer: L1, L8)
+
+1. Writes and edits in `edit` and `build` projects are checkpointed before they run, reusing the existing reversible-folder machinery (spec §6, mode C).
+2. `/undo` reverts the last change, or the last N, or one file. Every undo is journalled.
+
+## Increment 1.8: install on the operator's PC (layer: L0)
+
+1. **One command in WSL** (`juno install`, run once by the operator as his admin account) sets up or upgrades everything:
+   - the accounts;
+   - the service and the engines' isolation (1.1);
+   - OpenCode at a pinned version;
+   - the Claude Agent SDK from the operator's install path (R1);
+   - the operator's existing journal, keys and grants, **upgraded in place, never deleted**.
+
+   It must upgrade the existing `68c7fa8` install.
+2. **A short smoke check replaces the full test suite as the install gate.** The service starts, a session on a scripted model runs a read, an edit, a deny and a park, and undo works. Under 2 minutes on the operator's HDD. The full suite stays in CI.
+3. A Windows launcher (`juno.cmd` or `.ps1`) opens Windows Terminal into WSL running `juno`.
+4. **Plain-language step-by-step instructions** for the operator, written for him (`docs/operator-install.md`), including:
+   - signing in Claude Code as the agent account;
+   - getting a free provider key (OpenRouter, Groq or Gemini) and adding it with `juno provider add`, stored only where the agent account cannot read it;
+   - his first project.
+
+## Increment 1.9: acceptance (layer: all of Phase 1)
+
+1. **An end-to-end test in CI**, with scripted models on both engines: add a project at `build` trust; a session reads, searches, edits and runs a test command; one call is denied and one is parked, then resumed after a grant; undo; switch the model; restart the service mid-session and resume; the journal verifies.
+2. Then post "Report for the director" and stop. The director issues the operator's install and use steps. **The phase ends only after the operator's week of real use.**
+
+---
+
+## Out of scope for Phase 1
+
+Skills and plugins (Phase 2); multiple simultaneous agents, sub-agents and Bots (Phase 3); the desktop app (Phase 4); the parameter control-plane UI (Phase 5). Kernel work beyond 1.1, 1.3, 1.4 and 1.7.
