@@ -182,7 +182,10 @@ describe("D-194 A: the registry accounts for every entry point, service, session
   // proves D-503: an engine channel imports nothing of the journal, the enforcement boundary or the session layer, and
   // admits nothing: it can only hand a call to its engine
   it("holds each engine channel to handing calls to its engine", () => {
-    for (const name of ENGINE_CHANNELS) {
+    // An engine's package is optional (R1, D-509): a channel is checked whenever its package is present, and must then
+    // be found; with the package removed there is no channel to check.
+    const present = (name: string): boolean => [...sharedSources().keys()].some((path) => path.startsWith(name.slice(0, name.indexOf("/src/") + 1)));
+    for (const name of [...ENGINE_CHANNELS].filter(present)) {
       const module = name.slice(0, name.indexOf("#"));
       const found = facts.get(module);
       expect(found, module).toBeDefined();

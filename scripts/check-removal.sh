@@ -39,9 +39,12 @@ trap 'rm -rf "$scratch"' EXIT
 tar -C "$root" --exclude=./node_modules --exclude=./dist --exclude=./build --exclude=./coverage -cf - . | tar -C "$scratch" -xf -
 ln -s "$root/node_modules" "$scratch/node_modules"
 cd "$scratch"
+# .gitignore's `node_modules/` names a folder, not this link: keep the link out of the copy's file listings too.
+echo "/node_modules" >> .git/info/exclude
 
 for package in "$@"; do
-  rm -rf "packages/$package"
+  # From the copy's index too, so a test that lists the repository's tracked files (`git ls-files`) no longer lists it.
+  git rm -r -q "packages/$package"
   echo "check-removal: removed packages/$package"
 done
 

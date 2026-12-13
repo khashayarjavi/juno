@@ -140,38 +140,15 @@ describe("the one host (D-072, D-073)", () => {
   });
 });
 
-/** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
 /**
  * D-503: engine open talks to the OpenCode server it started, on the loopback address only (`opencode.ts`), and serves
  * its governor plugin on a Unix socket only (`governor.ts`). Neither reaches another host.
  */
 const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts"]);
+// Their own checks, stricter than this guard, are engine open's (packages/open/test/connections.test.ts), so they go
+// with the package (D-509).
 
-describe("engine open's local connections (D-503)", () => {
-  // proves D-503: the OpenCode client starts its server on 127.0.0.1 and fetches only the address that server printed
-  // (matched as 127.0.0.1 and a port); the governor channel serves on its socket path only; neither names another host
-  it("reaches only the loopback server it started and its own Unix socket", () => {
-    const client = sharedSources().get("packages/open/src/opencode.ts") ?? "";
-    expect(client).toContain('["serve", "--hostname", "127.0.0.1", "--port", "0"]');
-    expect(client).toContain("/listening on (http:\\/\\/127\\.0\\.0\\.1:\\d+)/");
-    expect(client.match(/\bfetch\([^,]*/g)).toEqual(["fetch(`${address}${path}`"]);
-    expect(client).not.toMatch(/https:\/\/|node:net\b|node:tls\b|node:dgram\b|WebSocket/);
-    for (const url of client.match(/http:\/\/[^\s"`'\\]*/g) ?? []) expect(url).toMatch(/^http:\/\/(127\.0\.0\.1:)?$/);
-    const channel = sharedSources().get("packages/open/src/governor.ts") ?? "";
-    expect(channel).not.toMatch(/\bfetch\(|https?:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|WebSocket|\b(port|host|hostname)\s*:/);
-    expect(channel.match(/\.listen\([^,)]*/g)).toEqual([".listen(channel.socket"]);
-  });
-
-  // proves D-503 (review round 1, note 4): the governor plugin, outside every src folder the guard above scans, reaches
-  // only JUNO's channel: one request, on its Unix socket path, and nothing that names a host or another transport
-  it("holds the governor plugin to JUNO's Unix socket", () => {
-    const plugin = readFileSync(new URL("../../open/plugin/index.js", import.meta.url), "utf8");
-    expect(plugin.match(/\brequest\([^,]*/g)).toEqual(["request({ socketPath: options.socket"]);
-    expect(plugin.match(/from "[^"]+"/g)).toEqual(['from "node:buffer"', 'from "node:http"']);
-    expect(plugin).not.toMatch(/\bfetch\(|https?:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|node:child_process\b|WebSocket|\b(port|host|hostname)\s*:|\bimport\(/);
-  });
-});
-
+/** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
 const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts"]);
 
 describe("the profile (§13.1, D-073)", () => {

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { type LayerInput, type Parameter, ParameterRegistry, type Resolution, SOURCE_LAYERS, configSchema, readConfigFile, resolveParameters } from "../../packages/config/src/index.js";
 import { DIGEST_MAX_BATCH, DIGEST_MINUTE_OF_DAY, ENFORCEMENT_PARAMETERS, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, INTERRUPTION_BUDGET, SCAN_DEADLINE } from "../../packages/enforcement/src/index.js";
@@ -16,17 +16,14 @@ const ROOT = new URL("../../", import.meta.url);
 
 /**
  * Every parameter JUNO declares today: each package's own list (D-485), the `*_PARAMETERS` export of every package
- * present. Found, not named, so this test imports no optional module and passes with any of them removed (R1, D-509;
- * spec/architecture.md §5.3).
+ * present, found through the run's one read of the source tree (D-472). Found, not named, so this test imports no
+ * optional module and passes with any of them removed (R1, D-509; spec/architecture.md §5.3).
  */
 async function declaredParameters(): Promise<readonly Parameter[]> {
-  const packages = new URL("packages/", ROOT);
-  const names = readdirSync(packages)
-    .filter((name) => existsSync(new URL(`${name}/src/index.ts`, packages)))
-    .sort();
+  const names = [...new Set(packageSources().map(([path]) => /^packages\/([^/]+)\/src\/index\.ts$/.exec(path)?.[1]).filter((name) => name !== undefined))].sort();
   const found = new Set<Parameter>();
   for (const name of names) {
-    const module = (await import(new URL(`${name}/src/index.ts`, packages).href)) as Record<string, unknown>;
+    const module = (await import(new URL(`packages/${name}/src/index.ts`, ROOT).href)) as Record<string, unknown>;
     for (const [key, value] of Object.entries(module)) if (key.endsWith("_PARAMETERS") && Array.isArray(value)) for (const parameter of value as Parameter[]) found.add(parameter);
   }
   return [...found];
