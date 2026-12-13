@@ -1,27 +1,21 @@
 # STATE
 
 **Current phase:** Phase 0, Reset (`docs/plans/phase-0-reset.md`). Time box 1.5 weeks, started 2026-12-12. Layers L0, L2, L3.
-**Current increment:** 0.2, Configuration and the Parameter Registry (layer L0). Branch `claude/project-thread-qno2aw`.
+**Current increment:** 0.3, The Engine contract and its conformance suite (layer L2). Branch `claude/project-thread-h7tcz9`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Done in Phase 0
 
 - **Increment 0.1, Adoption:** merged as PR #103 (`54f2015`); its record is under "Merge records" below.
+- **Increment 0.2, Configuration and the Parameter Registry:** merged as PR #104 (`b12dc17`); its record is under "Merge records" below.
 
-## Increment 0.2: Configuration and the Parameter Registry
+## Increment 0.3: The Engine contract and its conformance suite
 
 **Done:**
-- 0.1's merge record carried in below; the reviewer's four notes added to `BACKLOG.md` (B-20 to B-23).
-- Item 1: the configuration format is JSON with comments (`.jsonc`), no new dependency; the published schema `packages/config/schema/juno-config.schema.json` is generated from the registry (D-483).
-- Items 2 and 3: the new package `packages/config` (L0): the Parameter Registry with every field of architecture §5.2 and the four governance classes; layered configuration (defaults, operator, project, agent, session, request, and the kernel's own source); refusal with source, field and reason; the store keeps the last valid configuration. `juno hook serve --config <operator.jsonc>` reads the operator layer; the file is judged by the start-up check like JUNO's state (D-484).
-- Item 4: seven tunables registered with their old values as defaults: the interruption budget, the digest time and batch size, the escalation share, the own loop's task limit, and (kernel) the estate recovery fraction and the scan deadline (D-485).
-- Item 5: the effective parameters are journalled (`parameters` note, the journal's own record) at the service's start and at every accepted change (D-486).
-- Item 6: the structural tests (one definition, read only through the registry, no unread parameter, a kernel parameter refused from every configuration layer), each shown failing on a planted break (D-487).
-- Item 7: profiles in configuration; the example `docs/examples/operator-config.example.jsonc` ships the profile `quiet-day` (D-488).
-- Locally: typecheck and lint green; unit suite 2,121 of 2,122 passed on the first run; the one failure (the journal report's type pins did not know the parameters' `type` words) fixed and that file re-run green.
+- 0.2's merge record carried in below; the reviewer's round 2 notes added to `BACKLOG.md` (B-30 to B-32).
 
-**Remaining:** the container suite locally; CI on the pull request; fresh-context review; the merge gate; record the merge.
+**Remaining:** the contract; the conformance suite; engine `native`; the refused non-conforming engine; CI; review; the merge gate.
 
 **CI:** not yet run on this branch.
 
@@ -29,18 +23,26 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 | | |
 |---|---|
-| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule) |
-| Days used | 1 of 10.5 (1.5 weeks), started 2026-12-12 |
+| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule; 0.2, merged: configuration and the Parameter Registry) |
+| Days used | 2 of 10.5 (1.5 weeks), started 2026-12-12 |
 | Operator use | Not yet: Phase 0's exit gate is the operator reading the director's one-page spike summary. |
 
 ## Notes for the next session
 
 - Read `spec/north-star.md` first; it outranks everything. JUNO is the mothership harness; the old "governance layer" framing is void (NS-1).
 - Review policy is NS-5: only safety, regression and North Star findings block; everything else goes to `BACKLOG.md`.
-- The coordinator runs one increment per thread; 0.3 (the Engine contract) follows 0.2's merge.
+- The coordinator runs one increment per thread; 0.4 (Spike A, engine `claude-sdk`) follows 0.3's merge.
 - The merge gate now reads the `north-star` workflow's job beside the five verify jobs.
 
 ## Merge records
+
+### Phase 0, Increment 0.2: Configuration and the Parameter Registry, PR #104
+- **PR:** [khashayarjavi/juno#104](https://github.com/khashayarjavi/juno/pull/104), merged 2026-12-12 as `b12dc17f2798bab718ac1600b791f02dc033c989`, pinned to head `658439166361eb260cf2ab41a661893866196fdd`, from main 54f2015.
+- **Reviewer:** round 1 DO NOT MERGE on c268f16 (safety: a profile defined at a higher layer could be applied with a lower layer's authority, including the kernel's); fixed in 6584391 (profiles defined at the operator layer only, the kernel source names none, D-488). Round 2 MERGE on 6584391 (fresh context, NS-5 policy). Round 1's other notes are B-27 to B-29 (already on main); round 2's notes are B-30 to B-32 below.
+- **CI on the head 6584391:** verify run 49037759380, all five jobs green (verify 150836662158, verify-rootless 150836662139, verify-rootless-operator 150836661781, verify-slow 150836662132, verify-slow-disk 150836662046); north-star run 49037759388 green, and its re-run after the description edit, run 49040488340, green.
+- **CI on main for b12dc17:** run 49040589426, all five jobs green (verify 150845782012, verify-rootless 150845782215, verify-rootless-operator 150845782343, verify-slow 150845782107, verify-slow-disk 150845782240).
+- **make verify:** GREEN locally on c268f16's tree (unit 126 files / 2,122 tests after the one placement fix, containers 25 files / 185 tests); config and content-scan tests re-run green on 6584391.
+- **Rulings:** D-483 to D-488.
 
 ### Phase 0, Increment 0.1: Adoption, PR #103
 - **PR:** [khashayarjavi/juno#103](https://github.com/khashayarjavi/juno/pull/103), merged 2026-12-12 as `54f201515fe21d71516e046765eeba5c00673d62`, pinned to head `a9a4074070a87155993b78444ba50445654ec483`, from main 08d17d0.
