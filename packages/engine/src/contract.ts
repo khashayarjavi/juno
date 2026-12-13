@@ -1,0 +1,118 @@
+import type { Parameter } from "../../config/src/index.js";
+
+/**
+ * The Engine contract (layer L2; spec/architecture.md §4.1; Phase 0 Increment 0.3 item 1; D-489). An engine runs the
+ * low-level agent loop of one session: it sends turns to a model, receives tool calls, runs the tools the kernel
+ * allows, and reports what happened. JUNO's own loop (`native`) is the first engine; `claude-sdk` and `open` follow.
+ *
+ * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
+ * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
+ */
+export const ENGINE_CONTRACT_VERSION = "1.0.0";
+
+/** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
+export function contractMajor(version: string): number | null {
+  const match = /^(\d+)\.\d+\.\d+$/.exec(version);
+  return match === null ? null : Number(match[1]);
+}
+
+/**
+ * What the kernel decided on one tool call (architecture §4.1 `interceptToolCall`): `allow` (the call may run, once),
+ * `deny` (it never runs; the session goes on), `park` (it does not run; the session waits for the operator).
+ */
+export const KERNEL_DECISIONS = ["allow", "deny", "park"] as const;
+export type KernelDecision = (typeof KERNEL_DECISIONS)[number];
+
+/** `describe()`: what an engine is, and its tunables, registered in the Parameter Registry (architecture §5.2). */
+export type EngineDescription = {
+  /** Stable lower-case name: `native`, `claude-sdk`, `open`, ... */
+  readonly name: string;
+  /** The engine's own version (`MAJOR.MINOR.PATCH`). */
+  readonly version: string;
+  /** The contract version it implements: `ENGINE_CONTRACT_VERSION` when it was built. */
+  readonly contract: string;
+  /** The models or providers a session may name. */
+  readonly models: readonly string[];
+  /**
+   * `interceptToolCall`, in one plain sentence: where, in this engine, every tool call is handed to the kernel before
+   * it runs. The conformance suite proves it from the kernel's own record (D-489), never from this sentence.
+   */
+  readonly interceptToolCall: string;
+  /** Every parameter the engine reads (architecture §5.2); the conformance suite proves each is applied. */
+  readonly parameters: readonly Parameter[];
+};
+
+/** `start(session, config)`: one session's request. */
+export type EngineSessionSpec = {
+  /** The session's id, unique on its journal. */
+  readonly id: string;
+  /** The model or provider the session runs on: one of `describe().models`. */
+  readonly model: string;
+  /**
+   * The rest of the session's effective configuration, as this engine reads it (its tools, workspace, budget and
+   * authority). Checked by the engine, which refuses a session it cannot run as asked.
+   */
+  readonly settings: Readonly<Record<string, unknown>>;
+};
+
+/**
+ * Where a session is: `ready` (started, no input yet), `running`, `parked` (waiting for the operator), `ended` (the
+ * model finished), `stopped` (the operator stopped it), `failed`, or `refused` (its input was not admitted).
+ */
+export const ENGINE_STATES = ["ready", "running", "parked", "ended", "stopped", "failed", "refused"] as const;
+export type EngineState = (typeof ENGINE_STATES)[number];
+
+export type EngineOutcome = {
+  readonly session: string;
+  readonly state: EngineState;
+  /** Why it parked, ended, stopped, failed or was refused. */
+  readonly reason: string | null;
+};
+
+/** `events()`: what a session reports, in the order it happened. */
+export type EngineEvent =
+  | { readonly type: "text"; readonly text: string }
+  /** The model proposed a tool call. */
+  | { readonly type: "tool_call"; readonly call: string; readonly tool: string }
+  /** The kernel's decision on a tool call, which the engine obeyed. */
+  | { readonly type: "tool_decision"; readonly tool: string; readonly decision: KernelDecision; readonly reason: string | null }
+  /** An allowed tool call ran. */
+  | { readonly type: "tool_result"; readonly tool: string }
+  /** One model turn's tokens. */
+  | { readonly type: "usage"; readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number }
+  | { readonly type: "parked"; readonly reason: string }
+  | { readonly type: "done"; readonly state: EngineState; readonly reason: string | null };
+
+/** `usage()`: what the session has spent, for budgets (tokens counts input, output and cached tokens). */
+export type EngineUsage = { readonly tokens: number; readonly currency: number; readonly turns: number };
+
+/** A running session (architecture §4.1 `send`, `events`, `stop`, `resume`, `usage`). */
+export interface EngineSession {
+  readonly id: string;
+  /** Sends the operator's input and runs until the session parks, ends, stops or fails. */
+  send(input: string): Promise<EngineOutcome>;
+  /** Everything the session has reported so far. */
+  events(): readonly EngineEvent[];
+  /**
+   * Stops the session: no tool call starts after it returns, and the session ends `stopped` at its next safe point. A
+   * call already running is not interrupted.
+   */
+  stop(): Promise<EngineOutcome>;
+  /** Resumes a parked session with what the operator decided (for example a grant), in the engine's own terms. */
+  resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome>;
+  usage(): EngineUsage;
+}
+
+/**
+ * An engine. Besides these operations, the contract's one mandatory duty (`interceptToolCall`): every tool call the
+ * engine is about to run is handed to JUNO's kernel first, and the engine obeys the decision. An engine that cannot
+ * guarantee it is not registered (CLAUDE.md rule 9).
+ */
+export interface Engine {
+  describe(): EngineDescription;
+  start(session: EngineSessionSpec): Promise<EngineSession>;
+}
+
+export class EngineError extends Error {
+  override readonly name = "EngineError";
+}
