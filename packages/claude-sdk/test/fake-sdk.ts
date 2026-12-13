@@ -50,7 +50,7 @@ export class FakeClaudeSdk implements ClaudeSdk {
     try {
       await claudeCode.started;
     } catch (error: unknown) {
-      throw new Error(`Claude Code process failed to start: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`Claude Code process failed to start: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     try {
       yield* this.#turnsOf(options, sessionId, signal);

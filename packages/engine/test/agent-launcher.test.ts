@@ -121,7 +121,7 @@ describe("D-511: the agent account's launcher", () => {
     await expect(home.started).rejects.toThrow(/only the launcher sets HOME/);
     const config = parseConfig({ socket: "/s", homes: "/h", programs: [STAND_IN] });
     expect(checkLaunch(config, { program: STAND_IN, args: [], cwd: "relative", env: {}, home: "private" })).toMatchObject({ ok: false });
-    expect(checkLaunch(config, { program: STAND_IN, args: [], cwd: "/", env: {}, home: "private", shell: true })).toMatchObject({ ok: false });
+    expect(checkLaunch(config, { program: STAND_IN, args: [], cwd: "/", env: {}, home: "private", extra: true })).toMatchObject({ ok: false });
     expect(checkLaunch(config, { program: STAND_IN, args: [], cwd: "/", env: {}, home: "elsewhere" })).toMatchObject({ ok: false });
     expect(running.log.filter((record) => record["event"] === "started")).toEqual([]);
   });
@@ -207,5 +207,19 @@ describe("D-511: the agent account's launcher", () => {
       chmodSync(path, 0o666);
       expect(() => readConfigFile(path)).toThrow(/root's, writable by nobody else/);
     }
+  });
+});
+
+describe("D-511 with D-073: the launcher's connections", () => {
+  // proves D-073's one-host rule for the launcher (plain JavaScript, outside the guard's TypeScript scan): it listens
+  // on its Unix socket path only and opens no network connection; its only program start is execFile with the
+  // request's program and argument array
+  it("serves its Unix socket only, and starts programs only with execFile", () => {
+    const source = readFileSync(new URL("../src/agent-launcher.mjs", import.meta.url), "utf8");
+    expect(source.match(/\.listen\([^,)]*/g)).toEqual([".listen(config.socket"]);
+    expect(source).not.toMatch(/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|WebSocket|\bconnect\(|\b(port|host|hostname)\s*:|\bimport\(/);
+    expect(source.match(/from "node:child_process"/g)).toHaveLength(1);
+    expect(source).toContain('import { execFile } from "node:child_process";');
+    expect(source.match(/\bexecFile\([^,]*, [^,]*/g)).toEqual(["execFile(launch.program, launch.args"]);
   });
 });

@@ -138,7 +138,7 @@ export function childEnvironment(own, launch, home, mark) {
 export function markedProcesses(mark, proc = "/proc") {
   const needle = Buffer.from(`${LAUNCH_MARK}=${mark}\0`);
   const found = [];
-  let entries = [];
+  let entries;
   try {
     entries = readdirSync(proc);
   } catch {

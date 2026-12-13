@@ -133,7 +133,8 @@ const LAYER_MODULE = "packages/enforcement/src/session-layer.ts";
  * above) judges it on the shared layer. It lives in an optional module the registry must not import (North Star §4 rule
  * 4), so it is listed here, and held below to touching neither the journal nor the kernel.
  */
-const ENGINE_CHANNELS: ReadonlySet<string> = new Set(["packages/open/src/governor.ts#GovernorChannel"]);
+// D-511: engine open's provider gateway serves OpenCode as the governor channel does, and is held to the same.
+const ENGINE_CHANNELS: ReadonlySet<string> = new Set(["packages/open/src/governor.ts#GovernorChannel", "packages/open/src/gateway.ts#ProviderGateway"]);
 /** The boundary journals its own decisions; only the layer builds it (checked below). */
 const BOUNDARY_MODULE = "packages/enforcement/src/boundary.ts";
 const operatorWriters = new Set(ENTRY_POINTS.filter((entry) => entry.operatorJournalWrite !== undefined).map((entry) => entry.module));

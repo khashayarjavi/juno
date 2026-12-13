@@ -93,8 +93,13 @@ export function agentAccountLauncher(options: { readonly socket: string; readonl
   if (refusal !== null) throw new IsolationError(refusal);
   return {
     account: options.account,
-    launch: (spec) => new LaunchedProcess(connect(options.socket), spec, (pid) => isolationRefusal(processUids(pid), options.account, service)),
+    launch: (spec) => new LaunchedProcess(open(options.socket), spec, (pid) => isolationRefusal(processUids(pid), options.account, service)),
   };
+}
+
+/** The launcher's Unix socket: a path, never a host or a port. */
+function open(socketPath: string): Socket {
+  return connect(socketPath);
 }
 
 /** A process started by the launcher, reached over its connection (`agent-launcher.mjs`'s wire protocol). */

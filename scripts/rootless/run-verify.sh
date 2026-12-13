@@ -41,6 +41,9 @@ pass=()
 for name in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy npm_config_https_proxy npm_config_noproxy; do
   if [ -n "${!name:-}" ]; then pass+=("$name=${!name}"); fi
 done
+# R2 (D-511): the agent account and its launcher, so the engines' isolation proofs run across two accounts.
+bash "$repo/scripts/rootless/agent-launcher.sh" "$node_bin"
+pass+=("JUNO_AGENT_LAUNCHER_SOCKET=/run/juno-agent-launcher/launcher.sock" "JUNO_AGENT_UID=$(id -u juno-agent)" "JUNO_ENGINE_EXCHANGE=/var/lib/juno-engines" "JUNO_AGENT_STAND_IN=/opt/juno-agent/stand-in.mjs")
 if [ -n "${NODE_EXTRA_CA_CERTS:-}" ] && [ -r "$NODE_EXTRA_CA_CERTS" ]; then
   install -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0644 "$NODE_EXTRA_CA_CERTS" "$RUNNER_HOME/.ca-bundle.crt"
   pass+=("NODE_EXTRA_CA_CERTS=$RUNNER_HOME/.ca-bundle.crt" "npm_config_cafile=$RUNNER_HOME/.ca-bundle.crt")

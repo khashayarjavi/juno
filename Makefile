@@ -63,6 +63,7 @@ build:
 	for prompts in packages/*/prompts; do cp -R "$$prompts" "dist/$${prompts#packages/}"; done
 	if [ -d packages/open ]; then cp -R packages/open/plugin dist/open/plugin; fi
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
+	cp packages/engine/src/agent-launcher.mjs dist/engine/src/agent-launcher.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
 	chmod -R go-w dist
 	node tools/write-build-manifest.mjs

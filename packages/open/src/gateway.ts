@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse, createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import type { AddressInfo } from "node:net";
 
 /**
  * The provider gateway of engine `open` (Phase 1 Increment 1.1; R2; D-511). OpenCode runs as the agent account, where
@@ -100,7 +99,7 @@ function carries(text: string, secrets: ReadonlyMap<string, string>): boolean {
 }
 
 export class ProviderGateway {
-  /** `http://127.0.0.1:<port>`: the providers' address is this, then `/<provider id>`. */
+  /** The loopback address and port: the providers' address is this, then `/<provider id>`. */
   readonly address: string;
   readonly #server: Server;
 
@@ -119,7 +118,8 @@ export class ProviderGateway {
         resolve();
       });
     });
-    const bound = server.address() as AddressInfo;
+    const bound = server.address();
+    if (typeof bound !== "object" || bound === null) throw new GatewayError("the gateway did not listen");
     return new ProviderGateway(server, `http://127.0.0.1:${String(bound.port)}`);
   }
 

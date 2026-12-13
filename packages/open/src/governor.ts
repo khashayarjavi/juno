@@ -8,8 +8,8 @@ import { z } from "zod";
  * The channel between JUNO's governor plugin, running inside OpenCode's process, and engine `open` (Phase 0 Increment
  * 0.5; D-499): a local HTTP endpoint on a Unix socket, never a network port. OpenCode runs as the agent account (R2,
  * D-511), so the socket is in a folder of its own inside the service's exchange folder, whose group is the agent
- * account's: the folder is the service's, mode 0750, and the socket 0660, so the agent account can reach the socket and
- * nothing else of the service's, and cannot change either. Every request carries the channel's token, made fresh for
+ * account's: the folder is the service's, of that group, mode 0750, so only the service and the agent account can enter
+ * it; the socket inside is open to whoever can enter (0666), and neither can be changed by the agent account. Every request carries the channel's token, made fresh for
  * each OpenCode server; a request without it is refused.
  *
  *   POST /ready   the plugin is loaded and its hooks are registered (OpenCode is not used before this).
@@ -63,8 +63,8 @@ export class GovernorChannel {
         server.once("error", reject);
         server.listen(channel.socket, () => resolve());
       });
-      // The agent account (the folder's group) may connect; nobody else may.
-      chmodSync(channel.socket, 0o660);
+      // Whoever can enter the folder (the service, and the agent account through the folder's group) may connect.
+      chmodSync(channel.socket, 0o666);
     } catch (error: unknown) {
       server.close();
       rmSync(folder, { recursive: true, force: true });

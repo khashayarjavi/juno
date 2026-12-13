@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Parameter } from "../../config/src/index.js";
@@ -89,6 +89,8 @@ export type WorldOptions = {
    * names (`agentLauncherFromEnvironment`) unless given; for the fake, none unless given (the rootless jobs give it).
    */
   readonly launcher?: AgentLauncher;
+  /** With the fake: the program the engine names, which the fake starts through `launcher` (default: a stand-in path). */
+  readonly agentProgram?: string;
   /** The service's exchange folder for the governor channels (default: a folder of the world's). */
   readonly exchange?: string;
   /** Replaces the fake OpenCode: a test's way to give the engine a broken one. */
@@ -144,6 +146,9 @@ export class OpenWorld implements ConformanceWorld {
     const work = join(dir, "work");
     const state = join(dir, "state");
     mkdirSync(join(work, "project"), { recursive: true });
+    // The engine's process runs as the agent account when a launcher is given (D-511): the project is one that account
+    // may enter, as the operator's projects are.
+    if (options.launcher !== undefined) for (const [folder, mode] of [[dir, 0o711], [work, 0o711], [join(work, "project"), 0o755]] as const) chmodSync(folder, mode);
     mkdirSync(state, { mode: 0o700 });
     writeFileSync(join(work, "project", "notes.txt"), "notes\n");
     const layer: SessionLayer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], clock: () => T0 });
@@ -202,7 +207,7 @@ export class OpenWorld implements ConformanceWorld {
     }
     const engine = new OpenEngine({
       host,
-      program: options.program ?? "/opt/opencode/bin/opencode",
+      program: options.program ?? options.agentProgram ?? "/opt/opencode/bin/opencode",
       kernel,
       journal: layer,
       parameters: parametersWith(OPEN_PARAMETERS, { operator: options.operator ?? {} }),

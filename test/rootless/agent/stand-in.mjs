@@ -6,10 +6,14 @@
 //   stand-in.mjs probe <json>   runs the agent's commands the json names ({ "read": [paths], "write": [paths] }) with
 //                               /bin/cat and /usr/bin/touch, prints one JSON line of what each did, and exits;
 //   stand-in.mjs record <file>  appends its standard input to <file> until it ends;
+//   stand-in.mjs post <socket> <path> [token]
+//                               POSTs `{}` to <path> on the HTTP server at Unix socket <socket> (with the bearer token
+//                               when given), prints one JSON line with the answer's status, and exits;
 //   stand-in.mjs (anything else) prints one JSON line (its uid and home), echoes its standard input, and exits 0 when
 //                               the input ends (as an idle Claude Code or OpenCode would).
 import { execFile } from "node:child_process";
 import { appendFileSync } from "node:fs";
+import { request } from "node:http";
 import process from "node:process";
 
 const [mode, argument] = process.argv.slice(2);
@@ -31,6 +35,17 @@ if (mode === "probe") {
   for (const path of asked.write ?? []) writes[path] = await attempt("/usr/bin/touch", [path]);
   const id = await attempt("/usr/bin/id", ["-u"]);
   process.stdout.write(`${JSON.stringify({ uid: process.getuid(), commandUid: id.ok ? Number(id.stdout.trim()) : null, reads, writes })}\n`);
+} else if (mode === "post") {
+  const [socketPath, path, token] = process.argv.slice(3);
+  const status = await new Promise((resolve) => {
+    const call = request({ socketPath, path, method: "POST", headers: token === undefined ? {} : { authorization: `Bearer ${token}` } }, (answer) => {
+      answer.resume();
+      resolve(answer.statusCode ?? null);
+    });
+    call.on("error", (error) => resolve(error.code ?? String(error)));
+    call.end("{}");
+  });
+  process.stdout.write(`${JSON.stringify({ uid: process.getuid(), status })}\n`);
 } else if (mode === "record") {
   process.stdin.on("data", (chunk) => appendFileSync(argument, chunk));
 } else {
