@@ -25,6 +25,82 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "engine": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "claude_sdk": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "api_key_allowed": {
+                  "type": "boolean",
+                  "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login. Governance: operator. Layers: operator.",
+                  "default": false
+                },
+                "effort": {
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ],
+                  "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": "high"
+                },
+                "max_turns": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000,
+                  "description": "The most model turns the claude-sdk engine takes for one input before it stops. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+                  "default": 50
+                },
+                "model": {
+                  "enum": [
+                    "sonnet",
+                    "opus",
+                    "haiku"
+                  ],
+                  "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": "sonnet"
+                }
+              }
+            }
+          }
+        },
+        "engine.claude_sdk.api_key_allowed": {
+          "type": "boolean",
+          "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login. Governance: operator. Layers: operator.",
+          "default": false
+        },
+        "engine.claude_sdk.effort": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
+          "default": "high"
+        },
+        "engine.claude_sdk.max_turns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "The most model turns the claude-sdk engine takes for one input before it stops. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+          "default": 50
+        },
+        "engine.claude_sdk.model": {
+          "enum": [
+            "sonnet",
+            "opus",
+            "haiku"
+          ],
+          "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
+          "default": "sonnet"
+        },
         "kernel": {
           "type": "object",
           "additionalProperties": false,
@@ -177,7 +253,44 @@
     "bounds": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {},
+      "properties": {
+        "engine": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "claude_sdk": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_turns": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "engine.claude_sdk.max_turns": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        }
+      },
       "description": "Operator layer only: bounds on bounded parameters."
     },
     "profiles": {
@@ -189,6 +302,82 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "engine": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "claude_sdk": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "api_key_allowed": {
+                    "type": "boolean",
+                    "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login. Governance: operator. Layers: operator.",
+                    "default": false
+                  },
+                  "effort": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max"
+                    ],
+                    "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": "high"
+                  },
+                  "max_turns": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "description": "The most model turns the claude-sdk engine takes for one input before it stops. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+                    "default": 50
+                  },
+                  "model": {
+                    "enum": [
+                      "sonnet",
+                      "opus",
+                      "haiku"
+                    ],
+                    "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": "sonnet"
+                  }
+                }
+              }
+            }
+          },
+          "engine.claude_sdk.api_key_allowed": {
+            "type": "boolean",
+            "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login. Governance: operator. Layers: operator.",
+            "default": false
+          },
+          "engine.claude_sdk.effort": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
+            "default": "high"
+          },
+          "engine.claude_sdk.max_turns": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "The most model turns the claude-sdk engine takes for one input before it stops. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+            "default": 50
+          },
+          "engine.claude_sdk.model": {
+            "enum": [
+              "sonnet",
+              "opus",
+              "haiku"
+            ],
+            "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
+            "default": "sonnet"
+          },
           "kernel": {
             "type": "object",
             "additionalProperties": false,

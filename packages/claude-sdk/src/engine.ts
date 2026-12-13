@@ -1,0 +1,376 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { z } from "zod";
+import type { EffectiveParameters } from "../../config/src/index.js";
+import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
+import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type KernelDecision } from "../../engine/src/index.js";
+import { journalledCall } from "../../enforcement/src/index.js";
+import { type HookDecision, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
+import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS } from "./parameters.js";
+import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkUsage } from "./sdk.js";
+
+/**
+ * Engine `claude-sdk` (spec/architecture.md §4.2; Phase 0 Increment 0.4, Spike A; D-495): Claude, through the Claude
+ * Agent SDK, signed in with the operator's own plan. The SDK runs the agent loop and Claude Code's own tools (North Star
+ * P8: rent the commodity); JUNO's kernel judges every tool call before it runs.
+ *
+ * `interceptToolCall`: the SDK's own pre-tool-use interception. The engine registers one `PreToolUse` hook for every
+ * tool (`onFailure: "block"`, so a hook that fails blocks the call), and hands each call to the kernel's judgement of
+ * Claude Code's calls: mode C's (`MediatedSessions.preToolUse`, spec §4.3), the one that already governs Claude Code
+ * through its hooks, hosted in JUNO's process instead of over a socket. The engine obeys: a deny is answered `deny`; a
+ * park is answered `deny` and the conversation is stopped, parked, until the operator resumes it; an allow lets the call
+ * run as JUNO judged it (`updatedInput` for a Bash command, D-152). As a second lock, `canUseTool` allows only a call
+ * the kernel allowed. Results go back to the kernel by `PostToolUse`.
+ *
+ * Built-in tools: the SDK is given exactly the tools the kernel's table judges (`SUPPORTED_TOOLS`: Read, Glob, Write,
+ * Edit, WebFetch, Bash) as its base set; every other built-in tool is off (D-495 lists them). No settings file, MCP
+ * server, plugin or skill of the user's or the project's is loaded (`settingSources: []`, `strictMcpConfig`).
+ */
+export const CLAUDE_SDK_ENGINE_VERSION = "0.1.0";
+
+/** The one provider a session names: Claude, on the operator's plan. The model is `engine.claude_sdk.model`. */
+export const CLAUDE_SDK_PROVIDER = "claude";
+
+/**
+ * Built-in tools of Claude Code that are off in this engine, by name (D-495). The base set (`tools`) already leaves
+ * them out; they are listed in `disallowedTools` too, so a tool Claude Code would add on its own is still off.
+ */
+export const CLAUDE_SDK_DISABLED_TOOLS = Object.freeze([
+  "Agent",
+  "Task",
+  "TaskOutput",
+  "TaskStop",
+  "KillShell",
+  "BashOutput",
+  "Grep",
+  "MultiEdit",
+  "NotebookEdit",
+  "NotebookRead",
+  "WebSearch",
+  "TodoWrite",
+  "Skill",
+  "SlashCommand",
+  "ExitPlanMode",
+  "EnterPlanMode",
+  "AskUserQuestion",
+  "ListMcpResources",
+  "ReadMcpResource",
+  "ToolSearch",
+  "LSP",
+]);
+
+/** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
+export const CLAUDE_SDK_PROMPTS_FILE = new URL("../prompts/claude-sdk.json", import.meta.url);
+const Prompts = z.strictObject({ system_append: z.string().min(1), resume: z.string().min(1) });
+const PROMPTS = parseAtBoundary(`engine claude-sdk's prompts ${CLAUDE_SDK_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(CLAUDE_SDK_PROMPTS_FILE, "utf8")));
+
+/** The environment variables that carry a paid Anthropic API key; removed unless `engine.claude_sdk.api_key_allowed`. */
+export const API_KEY_VARIABLES = Object.freeze(["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]);
+
+/**
+ * The kernel, as this engine reaches it: mode C's judgement of Claude Code's calls (`MediatedSessions` satisfies it).
+ * A session is admitted with the operator's mode C request; each call and result is the hook input Claude Code sends.
+ */
+export interface ClaudeSdkKernel {
+  admit(request: unknown): Promise<{ readonly admitted: true; readonly task_id: string } | { readonly admitted: false; readonly failures: readonly string[] }>;
+  preToolUse(input: unknown): Promise<HookDecision>;
+  postToolUse(input: unknown): Promise<{ readonly recorded: boolean }>;
+  addGrants(sessionId: string, grantIds: readonly string[]): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] };
+}
+
+export type ClaudeSdkEngineOptions = {
+  /** The SDK (`loadClaudeSdk`), or the scripted fake transport in CI (D-002). */
+  readonly sdk: ClaudeSdk;
+  readonly kernel: ClaudeSdkKernel;
+  /** The kernel's journal (the session layer): the engine reads its sessions' events, and parks, from it as they are written. */
+  readonly journal: { observeEntries(observer: (entry: TrajectoryEntry, payload: Uint8Array) => void): () => void };
+  /** The effective parameters of the service hosting the engine (its registry holds `CLAUDE_SDK_PARAMETERS`). */
+  readonly parameters: EffectiveParameters;
+  /** The environment Claude Code starts from (default: this process's); the key variables leave it unless allowed. */
+  readonly environment?: Readonly<Record<string, string | undefined>>;
+};
+
+/** A session's settings: the workspace Claude Code works in, and the operator's mode C request less its id (the session's). */
+const Settings = z.strictObject({ cwd: z.string().startsWith("/"), session: z.record(z.string(), z.unknown()) });
+/** What `resume` takes: the grants the operator brings in (each signed, checked as admission checks them). */
+const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
+
+const DECISION_OF: Readonly<Record<string, KernelDecision>> = { proceed: "allow", reject: "deny", park: "park" };
+
+export class ClaudeSdkEngine implements Engine {
+  readonly #options: ClaudeSdkEngineOptions;
+
+  constructor(options: ClaudeSdkEngineOptions) {
+    this.#options = options;
+  }
+
+  describe(): EngineDescription {
+    return {
+      name: "claude-sdk",
+      version: CLAUDE_SDK_ENGINE_VERSION,
+      contract: ENGINE_CONTRACT_VERSION,
+      models: [CLAUDE_SDK_PROVIDER],
+      interceptToolCall: "the Claude Agent SDK's PreToolUse hook hands every tool call to JUNO's kernel (mode C's judgement of Claude Code's calls) before it runs, and canUseTool allows only a call the kernel allowed",
+      parameters: CLAUDE_SDK_PARAMETERS,
+    };
+  }
+
+  start(session: EngineSessionSpec): Promise<EngineSession> {
+    if (session.model !== CLAUDE_SDK_PROVIDER) return Promise.reject(new EngineError(`engine claude-sdk has no model ${session.model}; it runs ${CLAUDE_SDK_PROVIDER}, and the Claude model is the parameter ${CLAUDE_SDK_MODEL.id}`));
+    const settings = Settings.safeParse(session.settings);
+    if (!settings.success) return Promise.reject(new EngineError(`engine claude-sdk takes the settings { cwd, session }: ${settings.error.message}`));
+    return Promise.resolve(new ClaudeSdkSession(this.#options, session.id, settings.data));
+  }
+}
+
+const deny = (reason: string): PreToolUseOutput => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
+
+class ClaudeSdkSession implements EngineSession {
+  readonly id: string;
+  readonly #options: ClaudeSdkEngineOptions;
+  readonly #settings: z.output<typeof Settings>;
+  readonly #record: string;
+  readonly #events: EngineEvent[] = [];
+  #state: EngineState = "ready";
+  #admitted = false;
+  /** The SDK's conversation (a UUID), once started; a later input or a resume goes on with it. */
+  #conversation: string | null = null;
+  #abort: AbortController | null = null;
+  #stopping = false;
+  /** Why the kernel parked the session, from its journal, while it waits for the operator. */
+  #parked: string | null = null;
+  /** The tool uses the kernel allowed: the only ones `canUseTool` allows. */
+  readonly #allowed = new Set<string>();
+  /** Hooks are answered one at a time, in the order they arrive, so the kernel judges and journals calls in order. */
+  #queue: Promise<unknown> = Promise.resolve();
+  /** Each model turn's usage, by message id, and the turn whose usage is not yet reported. */
+  readonly #turns: { tokens_in: number; tokens_out: number; tokens_cached: number }[] = [];
+  #turn: { readonly id: string; usage: SdkUsage } | null = null;
+  #seenTurns = new Set<string>();
+  #currency = 0;
+  #unobserve: (() => void) | null = null;
+
+  constructor(options: ClaudeSdkEngineOptions, id: string, settings: z.output<typeof Settings>) {
+    this.id = id;
+    this.#options = options;
+    this.#settings = settings;
+    this.#record = `session-${id}`;
+  }
+
+  async send(input: string): Promise<EngineOutcome> {
+    if (this.#state === "stopped" || this.#state === "refused" || this.#state === "failed") return this.#outcome(this.#state, "the session has ended");
+    if (this.#state === "running" || this.#state === "parked") throw new EngineError(`session ${this.id} is ${this.#state}; ${this.#state === "parked" ? "resume it first" : "wait for its outcome"}`);
+    if (!this.#admitted) {
+      const admission = await this.#options.kernel.admit({ ...this.#settings.session, session_id: this.id });
+      if (!admission.admitted) {
+        this.#state = "refused";
+        return this.#outcome("refused", admission.failures.join("; "));
+      }
+      this.#admitted = true;
+    }
+    // The session's events, and its parks, are read from its journal record as it is written (as engine native's, D-493).
+    this.#unobserve ??= this.#options.journal.observeEntries((entry, bytes) => {
+      if (entry.task_id === this.#record) this.#observe(entry, bytes);
+    });
+    return this.#run(input);
+  }
+
+  events(): readonly EngineEvent[] {
+    return [...this.#events];
+  }
+
+  stop(): Promise<EngineOutcome> {
+    this.#stopping = true;
+    this.#abort?.abort();
+    // A session not in a conversation now (not started, parked, ended) is stopped at once; a running one at its next
+    // safe point, and no call starts after this returns: every hook from now on is denied.
+    if (this.#state !== "running" && this.#state !== "stopped") this.#finish("stopped", "the operator stopped the session");
+    return Promise.resolve(this.#outcome("stopped", "the operator stopped the session"));
+  }
+
+  async resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome> {
+    if (this.#state !== "parked") throw new EngineError(`session ${this.id} is ${this.#state}; only a parked session resumes`);
+    const parsed = Resume.safeParse(state);
+    if (!parsed.success) throw new EngineError(`engine claude-sdk resumes with { grants? }: ${parsed.error.message}`);
+    if (parsed.data.grants !== undefined && parsed.data.grants.length > 0) {
+      const added = this.#options.kernel.addGrants(this.id, parsed.data.grants);
+      if (!added.ok) throw new EngineError(`the kernel refused the grants: ${added.failures.join("; ")}`);
+    }
+    this.#parked = null;
+    return this.#run(PROMPTS.resume);
+  }
+
+  usage(): EngineUsage {
+    const tokens = this.#turns.reduce((sum, turn) => sum + turn.tokens_in + turn.tokens_out + turn.tokens_cached, 0);
+    return { tokens, currency: this.#currency, turns: this.#turns.length };
+  }
+
+  /** One conversation with the SDK, until it ends, parks or stops. */
+  async #run(prompt: string): Promise<EngineOutcome> {
+    const abort = new AbortController();
+    this.#abort = abort;
+    this.#state = "running";
+    this.#allowed.clear();
+    const resumed = this.#conversation;
+    if (resumed === null) this.#conversation = randomUUID();
+    let result: { readonly subtype: string } | null = null;
+    let failure: string | null = null;
+    try {
+      const conversation = this.#options.sdk.query({ prompt, options: this.#sdkOptions(abort, resumed) });
+      for await (const message of conversation) {
+        this.#read(message);
+        if (message.type === "result" && "subtype" in message) result = { subtype: message.subtype };
+      }
+    } catch (error: unknown) {
+      if (!abort.signal.aborted) failure = error instanceof Error ? error.message : String(error);
+    }
+    this.#flushTurn();
+    if (this.#abort === abort) this.#abort = null;
+    if (this.#stopping) return this.#finish("stopped", "the operator stopped the session");
+    if (this.#parked !== null) {
+      this.#state = "parked";
+      return this.#outcome("parked", this.#parked);
+    }
+    if (failure !== null) return this.#finish("failed", failure);
+    if (result === null) return this.#finish("failed", "the conversation ended without a result");
+    if (result.subtype === "success") return this.#finish("ended", null);
+    // The model reached `engine.claude_sdk.max_turns`: the input's work ends there, by the operator's limit.
+    if (result.subtype === "error_max_turns") return this.#finish("ended", "max_turns");
+    return this.#finish("failed", result.subtype);
+  }
+
+  #sdkOptions(abort: AbortController, resumed: string | null): SdkOptions {
+    const { parameters } = this.#options;
+    const keyAllowed = parameters.read(CLAUDE_SDK_API_KEY_ALLOWED);
+    const environment = Object.fromEntries(Object.entries(this.#options.environment ?? process.env).filter(([name]) => keyAllowed || !API_KEY_VARIABLES.includes(name)));
+    const block = (hook: SdkHookCallback) => [{ hooks: [hook], onFailure: "block" as const }];
+    return {
+      abortController: abort,
+      cwd: this.#settings.cwd,
+      model: parameters.read(CLAUDE_SDK_MODEL),
+      effort: parameters.read(CLAUDE_SDK_EFFORT) as SdkEffort,
+      maxTurns: parameters.read(CLAUDE_SDK_MAX_TURNS),
+      ...(resumed === null ? { sessionId: this.#conversation ?? "" } : { resume: resumed }),
+      tools: [...SUPPORTED_TOOLS],
+      disallowedTools: [...CLAUDE_SDK_DISABLED_TOOLS],
+      settingSources: [],
+      strictMcpConfig: true,
+      mcpServers: {},
+      permissionMode: "default",
+      canUseTool: (_tool, _input, options) => Promise.resolve(this.#permission(options.toolUseID)),
+      hooks: {
+        PreToolUse: block((input) => this.#serial(() => this.#preToolUse(input))),
+        PostToolUse: block((input) => this.#serial(() => this.#result(input))),
+        PostToolUseFailure: block((input) => this.#serial(() => this.#result(input))),
+      },
+      systemPrompt: { type: "preset", preset: "claude_code", append: PROMPTS.system_append },
+      env: environment,
+    };
+  }
+
+  #serial<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.#queue.then(work, work);
+    this.#queue = next.catch(() => undefined);
+    return next;
+  }
+
+  /** The kernel judges one call; the engine obeys. Never throws: a call it cannot judge is denied. */
+  async #preToolUse(input: Readonly<Record<string, unknown>>): Promise<PreToolUseOutput | Record<string, never>> {
+    if (this.#stopping) return deny("the operator stopped this session, so no call runs");
+    if (this.#parked !== null) return deny("this session is parked, waiting for the operator, so no call runs");
+    // Mode C names a session by JUNO's id; the call must come from this session's own conversation.
+    if (input["session_id"] !== this.#conversation) return deny("this call does not come from this session's conversation, so JUNO blocks it");
+    let decision: HookDecision;
+    try {
+      decision = await this.#options.kernel.preToolUse({ ...input, session_id: this.id });
+    } catch (error: unknown) {
+      return deny(`JUNO failed while judging the call, so it is blocked: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (this.#parked !== null) {
+      // The kernel parked the session: the call is denied, and the conversation stops until the operator resumes it.
+      this.#abort?.abort();
+      return deny(decision.decision === "deny" ? decision.reason : "JUNO parked this session");
+    }
+    if (this.#stopping) return deny("the operator stopped this session, so no call runs");
+    if (decision.decision === "deny") return deny(decision.reason);
+    const toolUseId = input["tool_use_id"];
+    if (typeof toolUseId !== "string") return deny("the call has no tool use id, so JUNO blocks it");
+    this.#allowed.add(toolUseId);
+    if (decision.decision === "allow") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: decision.updatedInput } };
+    // The kernel proceeded and left the call to Claude Code's own permission flow, which asks `canUseTool` (mode C, D-141).
+    return {};
+  }
+
+  #permission(toolUseId: string): SdkPermission {
+    if (this.#stopping || this.#parked !== null) return { behavior: "deny", message: "the session is stopped or parked, so no call runs" };
+    return this.#allowed.has(toolUseId) ? { behavior: "allow" } : { behavior: "deny", message: "JUNO's kernel did not allow this call" };
+  }
+
+  async #result(input: Readonly<Record<string, unknown>>): Promise<Record<string, never>> {
+    if (input["session_id"] === this.#conversation) await this.#options.kernel.postToolUse({ ...input, session_id: this.id });
+    return {};
+  }
+
+  /** One message of the conversation, as the contract's events. */
+  #read(message: SdkMessage): void {
+    if (message.type === "result") {
+      const cost = "total_cost_usd" in message ? message.total_cost_usd : undefined;
+      if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) this.#currency += cost;
+      return;
+    }
+    if (message.type !== "assistant" || !("message" in message) || message.parent_tool_use_id !== null) return;
+    const { id, content, usage } = message.message;
+    if (this.#turn?.id !== id) {
+      if (this.#seenTurns.has(id)) return;
+      this.#flushTurn();
+      this.#seenTurns.add(id);
+      this.#turn = { id, usage };
+    } else this.#turn.usage = usage;
+    for (const block of content) {
+      if (block.type === "text" && "text" in block) this.#events.push({ type: "text", text: block.text });
+      else if (block.type === "tool_use" && "name" in block) this.#events.push({ type: "tool_call", call: block.id, tool: block.name });
+    }
+  }
+
+  /** A turn's usage is reported once, when its last frame has been read. */
+  #flushTurn(): void {
+    if (this.#turn === null) return;
+    const { usage } = this.#turn;
+    const turn = { tokens_in: usage.input_tokens + (usage.cache_creation_input_tokens ?? 0), tokens_out: usage.output_tokens, tokens_cached: usage.cache_read_input_tokens ?? 0 };
+    this.#turns.push(turn);
+    this.#events.push({ type: "usage", ...turn });
+    this.#turn = null;
+  }
+
+  /** One entry of the session's journal record, as the contract's events, read by THE replay's call rule. Never throws. */
+  #observe(entry: TrajectoryEntry, bytes: Uint8Array): void {
+    try {
+      const body = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+      const judgement = journalledCall(entry, body);
+      const tool = typeof body["capability"] === "string" ? body["capability"] : typeof body["tool"] === "string" ? body["tool"] : "unknown";
+      const verdict = typeof body["verdict"] === "object" && body["verdict"] !== null ? (body["verdict"] as Record<string, unknown>) : {};
+      if (judgement?.kind === "call") this.#events.push({ type: "tool_decision", tool, decision: DECISION_OF[String(judgement.outcome)] ?? "deny", reason: typeof verdict["reason"] === "string" ? verdict["reason"] : null });
+      else if (judgement?.kind === "rejection") this.#events.push({ type: "tool_decision", tool, decision: "deny", reason: typeof body["reason"] === "string" ? body["reason"] : null });
+      else if (judgement?.kind === "park" && !judgement.judged) this.#events.push({ type: "tool_decision", tool, decision: "park", reason: typeof judgement.reason === "string" ? judgement.reason : null });
+      if (entry.kind === "park") {
+        const reason = typeof body["reason"] === "string" ? body["reason"] : "parked";
+        this.#parked = reason;
+        this.#events.push({ type: "parked", reason });
+      } else if (entry.kind === "capability_result") this.#events.push({ type: "tool_result", tool });
+    } catch {
+      // An entry the engine cannot read is not reported; the journal still holds it.
+    }
+  }
+
+  #finish(state: EngineState, reason: string | null): EngineOutcome {
+    this.#state = state;
+    this.#events.push({ type: "done", state, reason });
+    this.#unobserve?.();
+    this.#unobserve = null;
+    return this.#outcome(state, reason);
+  }
+
+  #outcome(state: EngineState, reason: string | null): EngineOutcome {
+    return { session: this.id, state, reason };
+  }
+}

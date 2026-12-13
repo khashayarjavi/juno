@@ -524,6 +524,8 @@ export class MediatedSessions {
         // A quarantine is permanent (§2.4, D-064): the ones this session's journal records are applied again.
         if (verdict.success) built.registry.quarantine({ capability: verdict.data.capability, adapter: verdict.data.verdict.adapter, observation: verdict.data.verdict.observation as never });
       } else if (entry.kind === "note" && type === "state" && body.data["to"] === "failed") task = Task.parse({ ...task, state: "failed", runtime_substate: null });
+      // D-494: the grants the operator brought in after admission, in the order they were added.
+      else if (entry.kind === "note" && type === "grants_added") task = Task.parse({ ...task, grants: [...task.grants, ...z.array(z.string()).parse(body.data["grants"]).filter((grantId) => !task.grants.includes(grantId))] });
       else if (entry.kind === "note" && type === "checkpoint") checkpointed.push(body.data);
     }
     // D-224 (review round 2 of PR #60, F1): §2.2.2 counts a workspace reversible only while its checkpoint can be
@@ -560,18 +562,14 @@ export class MediatedSessions {
     await this.#layer.anchorHead(id, REFUSED_ADMISSION_CLASS);
   }
 
-  /** Admits a session as a Task (§4.3 V6-6), or says why not. */
-  async admit(input: unknown, origin: { readonly grantFiles?: readonly string[] } = {}): Promise<{ readonly admitted: true; readonly task_id: string } | { readonly admitted: false; readonly failures: readonly string[] }> {
-    const parsed = SessionRequest.safeParse(input);
-    if (!parsed.success) return { admitted: false, failures: [parsed.error.message] };
-    const request = parsed.data;
+  /**
+   * THE grant rule of a mode C session (§3.2, §5.4 check 4): each grant exists with a valid operator signature, is the
+   * session's principal's, and reaches no further than the sources the session declares. Admission applies it to the
+   * session's grants, and `addGrants` to each grant the operator brings in later (D-494).
+   */
+  #grantRefusals(request: z.output<typeof SessionRequest>, grantIds: readonly string[]): string[] {
     const failures: string[] = [];
-    const id = `session-${request.session_id}`;
-    // D-201: an id is admitted once, and the journal remembers it across restarts. A session admitted before a restart is
-    // still open (rebuilt from its journal); it is never admitted again with a fresh budget and time limit.
-    if (this.#sessions.has(id)) failures.push(`session ${request.session_id} is already admitted`);
-    else if (this.#layer.admitted(id)) failures.push(`session ${request.session_id} is already admitted: the journal holds its admission, and an id is admitted once. A new session needs a new session_id (D-201)`);
-    for (const grantId of request.grants) {
+    for (const grantId of grantIds) {
       const grant = this.#grants.signed(grantId);
       if (grant === undefined) failures.push(this.#grants.issuedBeforeRecovery(grantId) ? `grant ${grantId} was issued before this journal's recovery epoch, so it is refused; sign a new grant (D-206)` : `grant ${grantId} does not exist or has no valid operator signature (§3.2)`);
       else {
@@ -583,6 +581,42 @@ export class MediatedSessions {
         }
       }
     }
+    return failures;
+  }
+
+  /**
+   * The operator brings more grants into an admitted session that is still running (D-494; engine `claude-sdk`'s resume
+   * after a park, Phase 0 Increment 0.4). Authority widens only by the operator's signature (architecture §5.4): every
+   * grant passes the same rule as admission's (`#grantRefusals`), and one refusal adds none. The grants added are
+   * journalled (`grants_added`) before they take effect, and a session rebuilt after a restart takes them again from
+   * its journal; a grant the rebuilt store does not hold is absent there, so its calls park (restrictive).
+   */
+  addGrants(sessionId: string, grantIds: readonly string[]): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] } {
+    const id = `session-${sessionId}`;
+    const session = this.#sessions.get(id);
+    if (session === undefined) return { ok: false, failures: [`session ${sessionId} is not admitted`] };
+    if (session.task.state !== "running") return { ok: false, failures: [`session ${sessionId} is ${session.task.state}; grants are added only to a running session`] };
+    const failures = this.#grantRefusals(session.request, grantIds);
+    if (failures.length > 0) return { ok: false, failures };
+    const added = [...new Set(grantIds)].filter((grantId) => !session.task.grants.includes(grantId));
+    if (added.length === 0) return { ok: true, added };
+    this.#append(id, "note", { sensitivity: "internal", integrity: "operator" }, SESSION_ACTOR, { type: "grants_added", grants: added });
+    session.task = Task.parse({ ...session.task, grants: [...session.task.grants, ...added] });
+    return { ok: true, added };
+  }
+
+  /** Admits a session as a Task (§4.3 V6-6), or says why not. */
+  async admit(input: unknown, origin: { readonly grantFiles?: readonly string[] } = {}): Promise<{ readonly admitted: true; readonly task_id: string } | { readonly admitted: false; readonly failures: readonly string[] }> {
+    const parsed = SessionRequest.safeParse(input);
+    if (!parsed.success) return { admitted: false, failures: [parsed.error.message] };
+    const request = parsed.data;
+    const failures: string[] = [];
+    const id = `session-${request.session_id}`;
+    // D-201: an id is admitted once, and the journal remembers it across restarts. A session admitted before a restart is
+    // still open (rebuilt from its journal); it is never admitted again with a fresh budget and time limit.
+    if (this.#sessions.has(id)) failures.push(`session ${request.session_id} is already admitted`);
+    else if (this.#layer.admitted(id)) failures.push(`session ${request.session_id} is already admitted: the journal holds its admission, and an id is admitted once. A new session needs a new session_id (D-201)`);
+    failures.push(...this.#grantRefusals(request, request.grants));
     for (const root of request.reversible_workspaces) {
       const reachable = request.grants.some((grantId) => this.#grants.signed(grantId)?.resource_scope.some((selector) => selector.kind === "path" && pathWithin(root, selector.prefix)) === true);
       if (!reachable || root === "/work") failures.push(`reversible workspace ${root} is the whole namespace or lies within no grant (D-136)`);
@@ -775,7 +809,7 @@ export class MediatedSessions {
     if (input.tool_name.startsWith("mcp__")) return this.#mcp(session, input);
 
     const mapped = await this.#map(session, input);
-    if (mapped.kind === "reject") return this.#reject(session, mapped.reason, input.tool_name);
+    if (mapped.kind === "reject") return this.#reject(session, mapped.reason, input.tool_name, undefined, input.tool_use_id);
     if (mapped.kind === "park") return this.#park(session, mapped.reason, mapped.detail, mapped.overridable);
 
     // §4.3 V6-7: a read of a source classified above the provider's clearance parks before it runs. The boundary judges it
@@ -1210,7 +1244,7 @@ export class MediatedSessions {
     const gateway = this.#gateway;
     const server = input.mcp_server;
     if (gateway === undefined || !input.tool_name.startsWith(`mcp__${gateway}__`) || server?.name !== gateway || server.source !== "enterprise") {
-      return this.#reject(session, "unknown_capability", input.tool_name);
+      return this.#reject(session, "unknown_capability", input.tool_name, undefined, input.tool_use_id);
     }
     // Restrictive (D-192): the hook does not know whether the gateway will reject this call, so passing it on does not
     // clear the session's count of consecutive rejections (§2.7.1 A4); the gateway keeps its own count.
@@ -1221,8 +1255,9 @@ export class MediatedSessions {
   }
 
   /** A rejection; §2.7.1 A4: the shared layer counts it and parks `rejection_limit` at the limit (per session in hook mode). */
-  #reject(session: Session, reason: string, tool: string, callSeq?: number): HookDecision {
-    const seq = callSeq ?? this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "rejection", tool, reason });
+  #reject(session: Session, reason: string, tool: string, callSeq?: number, toolUseId?: string): HookDecision {
+    // D-494: a rejection before the boundary names the call it refused (its tool_use_id), as every other judgement does.
+    const seq = callSeq ?? this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "rejection", tool, reason, ...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }) });
     if (session.governed.reject({ kind: "call", seq }, () => session.governed.park("rejection_limit", true, this.#class(session), SESSION_ACTOR, { tool, last: reason })).parked) return deny(parkText("rejection_limit", "", true));
     return deny(`JUNO rejected this ${tool} call: ${reason}`);
   }

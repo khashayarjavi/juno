@@ -970,3 +970,62 @@ describe("D-428: a record found damaged while the hook service runs stops its se
     }
   }
 });
+
+describe("D-494: the operator brings grants into a running session (engine claude-sdk's resume)", () => {
+  /** A session holding a grant for Read only, so a Bash `cat` parks until the operator brings a grant for it. */
+  async function readOnly(id: string): Promise<void> {
+    grants.add(grant("grant-ro", ["cc.read"]));
+    expect(await sessions.admit(request({ session_id: id, grants: ["grant-ro"] }))).toMatchObject({ admitted: true });
+  }
+  const asSession = (id: string, input: unknown): unknown => ({ ...(input as Record<string, unknown>), session_id: id });
+
+  // proves D-494 and architecture §5.4: a grant without the operator's signature, one of another principal, and one
+  // reaching beyond the declared sources are each refused by admission's own rule, and none is added (one refusal adds none)
+  it("refuses a forged grant, another principal's and one beyond the sources, adding none", async () => {
+    await readOnly("grants-1");
+    grants.add({ ...grant("grant-forged", ["cc.write"]), max_invocations: 99 });
+    grants.add(grant("grant-other", ["cc.write"], { principal: "someone-else" }));
+    grants.add(grant("grant-wide", ["cc.write"], { resource_scope: [{ kind: "path", prefix: "/work" }] }));
+    grants.add(grant("grant-write", ["cc.write"]));
+    for (const [id, why] of [["grant-forged", /no valid operator signature/], ["grant-other", /another principal/], ["grant-wide", /beyond every declared source/], ["grant-missing", /does not exist/]] as const) {
+      const added = sessions.addGrants("grants-1", ["grant-write", id]);
+      expect(added).toMatchObject({ ok: false, failures: [expect.stringMatching(why)] });
+    }
+    expect(sessions.task("grants-1")?.grants).toEqual(["grant-ro"]);
+    expect(sessions.addGrants("nobody", ["grant-write"])).toMatchObject({ ok: false, failures: [expect.stringContaining("not admitted")] });
+  });
+
+  // proves D-494: a call that parked for want of a grant proceeds once the operator's signed grant is added; the
+  // addition is journalled before it takes effect, and a second addition of the same grant adds nothing
+  it("adds a signed grant, journals it, and the next call is judged with it", async () => {
+    await readOnly("grants-2");
+    const parked = await sessions.preToolUse(asSession("grants-2", pre("Bash", { command: "cat notes.txt" })));
+    expect(parked).toMatchObject({ decision: "deny" });
+    expect(readTrajectory(journal.root, "session-grants-2").filter((entry) => entry.kind === "park")).toHaveLength(1);
+    grants.add(grant("grant-write", ["cc.bash.read"]));
+    expect(sessions.addGrants("grants-2", ["grant-write"])).toEqual({ ok: true, added: ["grant-write"] });
+    expect(sessions.addGrants("grants-2", ["grant-write"])).toEqual({ ok: true, added: [] });
+    const notes = readTrajectory(journal.root, "session-grants-2").filter((entry) => entry.kind === "note").map(payload).filter((note) => note["type"] === "grants_added");
+    expect(notes).toEqual([{ type: "grants_added", grants: ["grant-write"] }]);
+    expect(await sessions.preToolUse(asSession("grants-2", pre("Bash", { command: "cat notes.txt" })))).toMatchObject({ decision: "allow" });
+  });
+
+  // proves D-494 with D-201: a service restarted from the journal takes the added grants again from it
+  it("rebuilds a session with the grants added to it", async () => {
+    await readOnly("grants-3");
+    grants.add(grant("grant-write", ["cc.write"]));
+    expect(sessions.addGrants("grants-3", ["grant-write"])).toMatchObject({ ok: true });
+    expect(await layer.close()).toEqual([]);
+    layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(dir, "checkpoints"), kind: "dir" }], clock: () => now });
+    const rebuilt = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now, checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(dir, "checkpoints")) } });
+    expect(rebuilt.task("grants-3")?.grants).toEqual(["grant-ro", "grant-write"]);
+  });
+
+  // proves D-494: a rejection before the boundary names the call it refused
+  it("names the refused call in a rejection note", async () => {
+    const asked = pre("Frobnicate", { x: 1 }) as Record<string, unknown>;
+    await sessions.preToolUse(asked);
+    const rejections = entries().filter((entry) => entry.kind === "note").map(payload).filter((note) => note["type"] === "rejection");
+    expect(rejections.at(-1)).toMatchObject({ tool: "Frobnicate", reason: "unknown_capability", tool_use_id: asked["tool_use_id"] });
+  });
+});

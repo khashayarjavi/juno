@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type LayerInput, type Parameter, ParameterRegistry, type Resolution, SOURCE_LAYERS, configSchema, readConfigFile, resolveParameters } from "../../packages/config/src/index.js";
 import { DIGEST_MAX_BATCH, DIGEST_MINUTE_OF_DAY, ENFORCEMENT_PARAMETERS, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, INTERRUPTION_BUDGET, SCAN_DEADLINE } from "../../packages/enforcement/src/index.js";
 import { OWN_LOOP_MAX_TASKS, RUNNER_PARAMETERS } from "../../packages/runner/src/index.js";
+import { CLAUDE_SDK_PARAMETERS } from "../../packages/claude-sdk/src/index.js";
 import { packageSources } from "../support/shared-sources.js";
 import { definitions, readsOutsideRegistry, unreadParameters } from "../support/parameter-rules.js";
 
@@ -13,7 +14,7 @@ import { definitions, readsOutsideRegistry, unreadParameters } from "../support/
  */
 
 /** Every parameter JUNO declares today: each package's own list (D-485). */
-const ALL: readonly Parameter[] = [...ENFORCEMENT_PARAMETERS, ...RUNNER_PARAMETERS];
+const ALL: readonly Parameter[] = [...ENFORCEMENT_PARAMETERS, ...RUNNER_PARAMETERS, ...CLAUDE_SDK_PARAMETERS];
 const REGISTRY = new ParameterRegistry(ALL);
 const ROOT = new URL("../../", import.meta.url);
 
