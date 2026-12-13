@@ -19,7 +19,7 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 
 **Remaining:** CI on the head; review; the merge gate; record the merge.
 
-**CI:** (pending)
+**CI:** pending on the head. Locally: `check-removal.sh claude-sdk` GREEN and `check-removal.sh open` GREEN (typecheck, build, unit suite).
 
 ## North Star scorecard (Phase 1)
 
