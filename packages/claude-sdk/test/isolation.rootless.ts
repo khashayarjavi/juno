@@ -34,5 +34,9 @@ describe("R2 (D-511): Claude Code under isolation", () => {
     expect(report.results.filter((result) => !result.passed)).toEqual([]);
     expect(report.passed).toBe(true);
     expect(new Set(report.results.map((result) => result.property))).toEqual(new Set(Object.keys(CONFORMANCE_PROPERTIES)));
-  });
+    // Hang guard (D-471; D-512): the suite's work is 14 worlds, each a session on a fresh journal. On CI's operator-disk
+    // shape (verify-slow-disk, job 151041913090, PR #109's head 4bdfe36) the suite took 69.0 s: 4.93 s a world, the
+    // journal's own flushes (the same suite without isolation does the same disk work: D-512). 14 × 4.93 s × about 3
+    // = 207 s, rounded up to 210 s. Past it on the operator's PC is a finding for the director, not a new number.
+  }, 210_000);
 });
