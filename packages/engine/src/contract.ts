@@ -23,6 +23,15 @@ export function contractMajor(version: string): number | null {
 export const KERNEL_DECISIONS = ["allow", "deny", "park"] as const;
 export type KernelDecision = (typeof KERNEL_DECISIONS)[number];
 
+/**
+ * THE mapping of the kernel's verdict outcome (`proceed`, `reject`, `park`; spec §2.5) to the contract's decision (D-413;
+ * BACKLOG B-46, Phase 0 Increment 0.5): `proceed` is `allow`, `park` is `park`, and anything else, `reject` or an outcome
+ * the engine cannot read, is `deny` (fail closed). Every engine reads a verdict through this one function.
+ */
+export function kernelDecisionOf(outcome: unknown): KernelDecision {
+  return outcome === "proceed" ? "allow" : outcome === "park" ? "park" : "deny";
+}
+
 /** `describe()`: what an engine is, and its tunables, registered in the Parameter Registry (architecture §5.2). */
 export type EngineDescription = {
   /** Stable lower-case name: `native`, `claude-sdk`, `open`, ... */

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { TaskState, TrajectoryEntry } from "../../contracts/src/index.js";
-import { type Engine, type EngineDescription, ENGINE_CONTRACT_VERSION, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type KernelDecision } from "../../engine/src/index.js";
+import { type Engine, type EngineDescription, ENGINE_CONTRACT_VERSION, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, kernelDecisionOf } from "../../engine/src/index.js";
 import type { SessionLayer, Surfaces } from "../../enforcement/src/index.js";
 import { RUNNER_PARAMETERS } from "./parameters.js";
 import type { RunOutcome, Runner } from "./runner.js";
@@ -167,9 +167,6 @@ const ResultBody = z.object({ capability: z.string() });
 const ParkBody = z.object({ reason: z.string() });
 const StateBody = z.object({ type: z.literal("state"), to: z.string(), reason: z.string().nullable().optional() });
 
-/** The boundary's verdicts, as the kernel's decisions of the contract. */
-const DECISION_OF: Readonly<Record<"proceed" | "reject" | "park", KernelDecision>> = { proceed: "allow", reject: "deny", park: "park" };
-
 function eventsOf(entry: TrajectoryEntry, body: unknown): EngineEvent[] {
   switch (entry.kind) {
     case "turn": {
@@ -182,7 +179,7 @@ function eventsOf(entry: TrajectoryEntry, body: unknown): EngineEvent[] {
     }
     case "capability_call": {
       const call = CallBody.safeParse(body);
-      return call.success ? [{ type: "tool_decision", tool: call.data.capability, decision: DECISION_OF[call.data.verdict.outcome], reason: call.data.verdict.reason ?? null }] : [];
+      return call.success ? [{ type: "tool_decision", tool: call.data.capability, decision: kernelDecisionOf(call.data.verdict.outcome), reason: call.data.verdict.reason ?? null }] : [];
     }
     case "capability_result": {
       const result = ResultBody.safeParse(body);

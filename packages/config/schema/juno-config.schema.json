@@ -66,6 +66,26 @@
                   "default": "sonnet"
                 }
               }
+            },
+            "open": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_turns": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000,
+                  "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+                  "default": 50
+                },
+                "start_deadline": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 600000,
+                  "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
+                  "default": 60000
+                }
+              }
             }
           }
         },
@@ -100,6 +120,20 @@
           ],
           "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
           "default": "sonnet"
+        },
+        "engine.open.max_turns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+          "default": 50
+        },
+        "engine.open.start_deadline": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 600000,
+          "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
+          "default": 60000
         },
         "kernel": {
           "type": "object",
@@ -275,10 +309,40 @@
                   }
                 }
               }
+            },
+            "open": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_turns": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
             }
           }
         },
         "engine.claude_sdk.max_turns": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.max_turns": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -343,6 +407,26 @@
                     "default": "sonnet"
                   }
                 }
+              },
+              "open": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "max_turns": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+                    "default": 50
+                  },
+                  "start_deadline": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 600000,
+                    "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
+                    "default": 60000
+                  }
+                }
               }
             }
           },
@@ -377,6 +461,20 @@
             ],
             "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
             "default": "sonnet"
+          },
+          "engine.open.max_turns": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
+            "default": 50
+          },
+          "engine.open.start_deadline": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 600000,
+            "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
+            "default": 60000
           },
           "kernel": {
             "type": "object",

@@ -17,6 +17,7 @@ export {
   KERNEL_DECISIONS,
   type KernelDecision,
   contractMajor,
+  kernelDecisionOf,
 } from "./contract.js";
 export {
   CONFORMANCE_PROPERTIES,
