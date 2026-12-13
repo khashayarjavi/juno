@@ -34,4 +34,4 @@ export const SERVICE_HISTORY_PAGE = defineParameter({
 });
 
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = [SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE] as const;
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE]);
