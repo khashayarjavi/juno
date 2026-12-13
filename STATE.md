@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 0, Reset (`docs/plans/phase-0-reset.md`). Time box 1.5 weeks, started 2026-12-12. Layers L0, L2, L3.
-**Current increment:** 0.4, Spike A: engine `claude-sdk` (layers L2, L3). Branch `claude/project-thread-5gjqo7`.
+**Current increment:** 0.5, Spike B: engine `open` (layers L2, L3). Branch `claude/project-thread-gyoorq`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -10,18 +10,14 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 - **Increment 0.1, Adoption:** merged as PR #103 (`54f2015`); its record is under "Merge records" below.
 - **Increment 0.2, Configuration and the Parameter Registry:** merged as PR #104 (`b12dc17`); its record is under "Merge records" below.
 - **Increment 0.3, The Engine contract and its conformance suite:** merged as PR #105 (`bde4455`); its record is under "Merge records" below.
+- **Increment 0.4, Spike A, engine `claude-sdk`:** merged as PR #106 (`57ebf98`); its record is under "Merge records" below. **For the director (open):** the Claude Agent SDK's licence is Anthropic's own terms, so JUNO does not bundle it; the operator installs it and JUNO loads it from his path (D-495). A ruling is needed before JUNO may depend on it.
 
-## Increment 0.4: Spike A, engine `claude-sdk`
+## Increment 0.5: Spike B, engine `open`
 
 **Done:**
-- 0.3's merge record carried in below; the reviewer's notes added to `BACKLOG.md` (B-35 to B-41).
-- Item 1: engine `claude-sdk` in the new package `packages/claude-sdk` (L2). The SDK runs the loop and Claude Code's tools; every tool call goes to the kernel through the SDK's own `PreToolUse` hook (blocking on failure), judged by mode C, the kernel's judgement of Claude Code's calls; `canUseTool` allows only what the kernel allowed. Base tool set: the six the kernel judges (Read, Glob, Write, Edit, WebFetch, Bash); every other built-in off and listed; no user or project settings, MCP servers, plugins or skills (D-495). Mode C gained the operator's grants on resume (D-494).
-- Item 2: the conformance suite passes on the real kernel with the scripted fake SDK; the same engine on an SDK that skips its interception is refused (D-497).
-- Item 3: `docs/evidence/phase-0-claude-sdk.md`: plan sign-in (support article 15036540, checked 2026-12-13), what it cannot do, and the exact proof commands for the operator's machine (`test/proof/claude-sdk.proof.ts`, `vitest.proof.config.ts`; never in CI).
-- Item 4: parameters `engine.claude_sdk.model`, `.effort`, `.max_turns`, `.api_key_allowed` registered and proven applied (D-496); the published configuration schema regenerated.
-- **For the director:** the Claude Agent SDK's licence is Anthropic's own terms (not MIT, Apache-2.0, BSD or ISC), so it is not a dependency: the operator installs it and JUNO loads it from his path (D-495). A ruling is needed before JUNO may depend on it.
+- 0.4's merge record carried in below; the reviewer's notes added to `BACKLOG.md` (B-46 to B-54).
 
-**Remaining:** the full unit and container suites locally; CI on the pull request; fresh-context review; the merge gate; record the merge.
+**Remaining:** items 1 to 4 of the plan; the full suites locally; CI; review; the merge gate; the Report for the director.
 
 **CI:** not yet run on this branch.
 
@@ -29,7 +25,7 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 | | |
 |---|---|
-| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule; 0.2, merged: configuration and the Parameter Registry); L2 (0.3, merged: the Engine contract, its conformance suite, engine `native`; 0.4, in review: engine `claude-sdk`); L3 (0.4, in review: Claude on the operator's own plan, its model and effort as parameters) |
+| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule; 0.2, merged: configuration and the Parameter Registry); L2 (0.3, merged: the Engine contract, its conformance suite, engine `native`; 0.4, merged: engine `claude-sdk`); L3 (0.4, merged: Claude on the operator's own plan, its model and effort as parameters) |
 | Days used | 2 of 10.5 (1.5 weeks), started 2026-12-12 |
 | Operator use | Not yet: Phase 0's exit gate is the operator reading the director's one-page spike summary. |
 
@@ -37,12 +33,20 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 - Read `spec/north-star.md` first; it outranks everything. JUNO is the mothership harness; the old "governance layer" framing is void (NS-1).
 - Review policy is NS-5: only safety, regression and North Star findings block; everything else goes to `BACKLOG.md`.
-- The coordinator runs one increment per thread; 0.5 (Spike B, engine `open`) follows 0.4's merge.
+- The coordinator runs one increment per thread; 0.5 (Spike B, engine `open`) is the last of Phase 0; at its merge, post the Report for the director and stop.
 - Engine `claude-sdk` loads the SDK from the operator's path; its proof runs only on his machine (docs/evidence/phase-0-claude-sdk.md).
 - The merge gate now reads the `north-star` workflow's job beside the five verify jobs.
 
 ## Merge records
 
+### Phase 0, Increment 0.4: Spike A, engine claude-sdk, PR #106
+- **PR:** [khashayarjavi/juno#106](https://github.com/khashayarjavi/juno/pull/106), merged 2026-12-13 as `57ebf98bac69bbf5e9a03f73fdf0d22fb82020f3`, pinned to head `672e6457d9e67309720f80c3f0a444f85f09dee5`, from main bde4455.
+- **Reviewer:** round 1 MERGE on 672e645 (fresh context, NS-5 policy); no blocking finding; nine non-blocking notes, B-46 to B-54 below.
+- **CI on the head 672e645:** verify run 49056846315, all five jobs green (verify 150898886467, verify-rootless 150898886263, verify-rootless-operator 150898886463, verify-slow 150898886434, verify-slow-disk 150898886368); north-star run 49056846316 green, and its re-run after the description edit, run 49059021258, green. (The first head, 9b3d4e4, was red on one placement test, fixed in 672e645.)
+- **CI on main for 57ebf98:** run 49059056270, all five jobs green (verify 150906055211, verify-rootless 150906055049, verify-rootless-operator 150906055261, verify-slow 150906055179, verify-slow-disk 150906055467).
+- **make verify:** GREEN locally on 672e645 (unit 129 files / 2,147 tests; containers 25 files / 185 tests).
+- **Rulings:** D-494 to D-497.
+- **For the director (open):** the Claude Agent SDK's licence is Anthropic's own terms, so it is not a dependency; the operator installs it and JUNO loads it from his path (D-495). A ruling is needed before JUNO may depend on it.
 
 ### Phase 0, Increment 0.3: The Engine contract and its conformance suite, PR #105
 - **PR:** [khashayarjavi/juno#105](https://github.com/khashayarjavi/juno/pull/105), merged 2026-12-13 as `bde44559cdffe2c603c3af72fe7a0b47cfc33c12`, pinned to head `5a64f7d527bd8563dfbcc62a833b49f3d3808a52`, from main b12dc17.
