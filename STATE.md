@@ -22,9 +22,11 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 - Item 4: CI uses the scripted fake model; `docs/evidence/phase-0-open.md` gives the exact commands for a free provider key (OpenRouter, Groq, Gemini) on the operator's machine, and `test/proof/open-provider.proof.ts`.
 - Parameters `engine.open.max_turns`, `engine.open.start_deadline` (D-500); the published schema regenerated. Two structural rules name engine `open`'s local connections, each with a stricter check (D-503).
 
-**Remaining:** the full local verify; CI on the pull request; fresh-context review; the merge gate; record the merge; the Report for the director.
+- Review round 1 (head `ccb5203`): DO NOT MERGE on two safety findings, both reproduced on the real program and fixed: a shell command OpenCode moves to the background is stopped at its result (D-504); the server password, the channel token and the provider keys are removed from every command's environment (D-505). Proven by unit tests and `test/proof/open-safety.proof.ts` on the real OpenCode; the conformance proof re-run there, nine of nine. Review notes 3 (a doubled `tool_result` event), 4 (the plugin now under the network guard) and 5 (`OPENCODE_DISABLE_MODELS_FETCH`) fixed; notes 6 to 8 and 10 are B-67 to B-70; B-65 and B-66 record what the fixes leave.
 
-**CI:** not yet run on this branch.
+**Remaining:** CI on the new head; review round 2; the merge gate; record the merge; the Report for the director.
+
+**CI:** `make verify` GREEN locally on `ccb5203` (before the round 1 fixes).
 
 ## North Star scorecard (Phase 0)
 

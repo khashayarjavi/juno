@@ -3,7 +3,7 @@
  * OpenCode's server, every tool call judged by JUNO's kernel through JUNO's governor plugin. The package's public entry
  * point (D-481). An optional module: removing this package and its configuration leaves the core whole.
  */
-export { OPENCODE_VERSION, OPEN_ENGINE_VERSION, OPEN_FIXED_CONFIG, OPEN_PLUGIN_FOLDER, OPEN_PROMPTS_FILE, OpenEngine, type OpenEngineOptions, type OpenKernel, OpenProvider } from "./engine.js";
+export { OPENCODE_VERSION, OPEN_ENGINE_VERSION, OPEN_FIXED_CONFIG, OPEN_HIDDEN_VARIABLES, OPEN_PLUGIN_FOLDER, OPEN_PROMPTS_FILE, OpenEngine, type OpenEngineOptions, type OpenKernel, OpenProvider } from "./engine.js";
 export { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
 export { type OpenCodeHost, type OpenCodeLaunch, OpenCodeError, type OpenCodeServer, type OpenMessage, openCodeProcess } from "./opencode.js";
 export { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE } from "./parameters.js";

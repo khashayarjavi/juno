@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, runConformance } from "../../engine/src/index.js";
-import { OPEN_FIXED_CONFIG, OPEN_PARAMETERS, OPEN_PLUGIN_FOLDER, TRANSLATIONS, UNTRANSLATED, fromKernel, toKernel } from "../src/index.js";
+import { OPEN_FIXED_CONFIG, OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OPEN_PLUGIN_FOLDER, TRANSLATIONS, UNTRANSLATED, fromKernel, toKernel } from "../src/index.js";
 import { SUPPORTED_TOOLS } from "../../mediated/src/index.js";
-import { FakeOpenCode } from "./fake-opencode.js";
+import { type FakeCall, FakeOpenCode, type FakeTurn } from "./fake-opencode.js";
 import { OpenWorld, SCRIPTED_MODEL, openSubject } from "./open-conformance.js";
 
 /**
@@ -40,7 +40,7 @@ describe("Increment 0.5 done-when: engine open passes the conformance suite", ()
   // no tool runs
   it("never uses an OpenCode whose governor plugin did not report ready", async () => {
     let runs = 0;
-    const world = await OpenWorld.open({ granted: true, turns: [{ calls: [{ id: "call_x", kind: "tool", marker: "conformance-marker-990" }], usage }, { calls: [], usage }] }, { operator: { "engine.open.start_deadline": 1_000 }, host: (turns, run) => new FakeOpenCode(turns, (call, input) => { runs += 1; run(call, input); }, "no_plugin") });
+    const world = await OpenWorld.open({ granted: true, turns: [{ calls: [{ id: "call_x", kind: "tool", marker: "conformance-marker-990" }], usage }, { calls: [], usage }] }, { operator: { "engine.open.start_deadline": 1_000 }, host: (turns, run) => new FakeOpenCode(turns, (call, input, context) => { runs += 1; run(call, input, context); }, "no_plugin") });
     try {
       const outcome = await world.session.send("hello");
       expect(outcome).toMatchObject({ state: "failed" });
@@ -61,10 +61,11 @@ describe("Increment 0.5 item 1: what the engine starts OpenCode with", () => {
       expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
       const launched = world.host instanceof FakeOpenCode ? world.host.launched[0] : undefined;
       expect(launched?.config).toMatchObject({ ...OPEN_FIXED_CONFIG, model: SCRIPTED_MODEL, agents: { build: { steps: 50 } } });
-      const plugins = launched?.config["plugins"] as { package: string; options: { socket: string; token: string } }[];
+      const plugins = launched?.config["plugins"] as { package: string; options: { socket: string; token: string; strip: string[] } }[];
       expect(plugins).toHaveLength(1);
       expect(plugins[0]?.package).toBe(OPEN_PLUGIN_FOLDER);
       expect(plugins[0]?.options.token).toMatch(/^[0-9a-f]{64}$/);
+      expect(plugins[0]?.options.strip).toEqual([...OPEN_HIDDEN_VARIABLES, "SCRIPTED_KEY"]);
       expect(launched?.environment).toEqual({ PATH: "/usr/bin", SCRIPTED_KEY: "stand-in" });
       expect(launched?.password).toMatch(/^[0-9a-f]{48}$/);
     } finally {
@@ -124,5 +125,107 @@ describe("D-499: OpenCode's calls in the kernel's tool table's terms", () => {
     expect(fromKernel("shell", { command: "'/usr/bin/cat' 'x'", description: "label", run_in_background: false })).toEqual({ command: "'/usr/bin/cat' 'x'", background: false });
     expect(fromKernel("read", { file_path: "/a", extra: 1 })).toBeNull();
     expect(fromKernel("frobnicate", {})).toBeNull();
+  });
+});
+
+/** Every scripted call of these turns, as OpenCode would run it with `change` applied. */
+function withCalls(turns: readonly FakeTurn[], change: (call: FakeCall) => FakeCall): FakeTurn[] {
+  return turns.map((turn) => ({ ...turn, calls: turn.calls.map(change) }));
+}
+
+const BACKGROUNDED = { granted: true, turns: [{ calls: [{ id: "call_bg", kind: "tool" as const, marker: "conformance-marker-950" }], usage }, { calls: [], usage }] };
+
+describe("D-504: no shell command runs past its result", () => {
+  // proves D-504 (review round 1, finding 1): a command OpenCode moves to the background (its timeout ran out) is
+  // stopped before its result reaches the kernel and before the judgement queue goes on
+  it("stops a command moved to the background before its result is recorded", async () => {
+    let fake: FakeOpenCode | null = null;
+    const world = await OpenWorld.open(BACKGROUNDED, { host: (turns, run) => (fake = new FakeOpenCode(withCalls(turns, (call) => ({ ...call, backgrounds: true })), run)) });
+    try {
+      expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
+      const host = fake as FakeOpenCode | null;
+      expect(host?.order).toEqual(["stopped:sh_fake_call_bg", "result:call_bg"]);
+      expect([...(host?.running ?? ["?"])]).toEqual([]);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves D-504: a command still running when the agent stops, whatever its result said, is stopped before the input's
+  // outcome is answered
+  it("stops every command still running when the agent stops", async () => {
+    let fake: FakeOpenCode | null = null;
+    const world = await OpenWorld.open(BACKGROUNDED, { host: (turns, run) => (fake = new FakeOpenCode(withCalls(turns, (call) => ({ ...call, backgrounds: "unreported" })), run)) });
+    try {
+      expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
+      const host = fake as FakeOpenCode | null;
+      expect(host?.order).toEqual(["result:call_bg", "stopped:sh_fake_call_bg"]);
+      expect([...(host?.running ?? ["?"])]).toEqual([]);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves D-504 (fail closed): a command that cannot be stopped stops the whole server, which stops every command it
+  // started, and the session fails
+  it("stops OpenCode, and fails the session, when a command cannot be stopped", async () => {
+    let fake: FakeOpenCode | null = null;
+    const world = await OpenWorld.open(BACKGROUNDED, {
+      host: (turns, run) => {
+        fake = new FakeOpenCode(withCalls(turns, (call) => ({ ...call, backgrounds: true })), run);
+        fake.stopFails = true;
+        return fake;
+      },
+    });
+    try {
+      const outcome = await world.session.send("hello");
+      expect(outcome).toMatchObject({ state: "failed" });
+      expect(outcome.reason).toMatch(/could not stop a shell command/);
+      const host = fake as FakeOpenCode | null;
+      expect(host?.stopped).toEqual(["sh_fake_call_bg"]);
+      expect([...(host?.running ?? ["?"])]).toEqual([]);
+    } finally {
+      world.close();
+    }
+  });
+});
+
+describe("D-505: no command sees JUNO's or OpenCode's secrets", () => {
+  // proves D-505 (review round 1, finding 2): the server's password, the configuration holding the channel's token, and
+  // the provider keys are removed from a shell command's environment before it starts; the rest of it is kept
+  it("starts every shell command without the password, the token or the provider keys", async () => {
+    const environments: Readonly<Record<string, string | undefined>>[] = [];
+    const world = await OpenWorld.open(BACKGROUNDED, {
+      environment: { PATH: "/usr/bin", SCRIPTED_KEY: "stand-in" },
+      host: (turns, run) => new FakeOpenCode(turns, (call, input, context) => {
+        if (context.env !== undefined) environments.push(context.env);
+        run(call, input, context);
+      }),
+    });
+    try {
+      expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
+      expect(environments).toHaveLength(1);
+      const names = Object.keys(environments[0] ?? {});
+      for (const hidden of [...OPEN_HIDDEN_VARIABLES, "SCRIPTED_KEY"]) expect(names).not.toContain(hidden);
+      expect(environments[0]?.["PATH"]).toBe("/usr/bin");
+      expect(JSON.stringify(environments[0])).not.toContain("stand-in");
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves D-505 (fail closed): an OpenCode whose plugin cannot hide the secrets (no shell hook) is never used: the
+  // plugin refuses to load, so it never reports ready, and the session fails at the start deadline with no tool run
+  it("never uses an OpenCode that cannot hide the secrets from its commands", async () => {
+    let runs = 0;
+    const world = await OpenWorld.open(BACKGROUNDED, { operator: { "engine.open.start_deadline": 1_000 }, host: (turns, run) => new FakeOpenCode(turns, (call, input, context) => { runs += 1; run(call, input, context); }, "no_shell_hook") });
+    try {
+      const outcome = await world.session.send("hello");
+      expect(outcome).toMatchObject({ state: "failed" });
+      expect(outcome.reason).toMatch(/did not report ready/);
+      expect(runs).toBe(0);
+    } finally {
+      world.close();
+    }
   });
 });

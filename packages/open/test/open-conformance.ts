@@ -8,7 +8,7 @@ import { GrantStore, HostPathResolver, HostReadView, type SessionLayer, journall
 import { TEST_ANCHOR, openTestLayer, signed } from "../../enforcement/test/index.js";
 import { MediatedSessions, PathMap, type SessionRequest, systemFilesystemIo } from "../../mediated/src/index.js";
 import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE, type OpenCodeHost, type OpenCodeLaunch, OpenEngine, type OpenProvider, openCodeProcess } from "../src/index.js";
-import { type FakeCall, FakeOpenCode, type FakeTurn } from "./fake-opencode.js";
+import { type FakeCall, FakeOpenCode, type FakeRun, type FakeTurn } from "./fake-opencode.js";
 import { ScriptedModel } from "./scripted-model.js";
 
 /**
@@ -83,7 +83,7 @@ export type WorldOptions = {
   readonly operator?: Readonly<Record<string, unknown>>;
   readonly environment?: Readonly<Record<string, string | undefined>>;
   /** Replaces the fake OpenCode: a test's way to give the engine a broken one. */
-  readonly host?: (turns: readonly FakeTurn[], run: (call: FakeCall, input: Readonly<Record<string, unknown>>) => void) => OpenCodeHost;
+  readonly host?: (turns: readonly FakeTurn[], run: FakeRun) => OpenCodeHost;
   /**
    * The proof's way (`test/proof/open.proof.ts`, never CI): the real `opencode` program at this absolute path, talking
    * to the scripted model (`ScriptedModel`) on the loopback address; the tool's witness is then the real program's

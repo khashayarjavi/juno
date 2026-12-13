@@ -1,6 +1,6 @@
 # Phase 0, Spike B: engine `open` (evidence)
 
-**Increment:** Phase 0, 0.5 (layers L2, L3). **Written:** 2026-12-13. **Decisions:** D-498 to D-503.
+**Increment:** Phase 0, 0.5 (layers L2, L3). **Written:** 2026-12-13. **Decisions:** D-498 to D-505.
 
 ## The result in one paragraph
 
@@ -51,6 +51,23 @@ Run in the build container with `@opencode/cli@2.5.1` and a scripted model on `1
 platform binary, one through the global install path), passed 9 of 9 every time, in about 18 seconds:
 `describes_itself`, `routes_every_call`, `obeys_deny`, `obeys_park_and_resume`, `reports_usage`, `applies_parameters`,
 `denies_absent_tool`, `parallel_calls`, `no_call_after_stop`.
+
+## Two guards added after review round 1 (D-504, D-505)
+
+The first review found two ways around the kernel on the real program, and both were reproduced here before fixing.
+
+- **A command could run on past its result (D-504).** OpenCode does not stop a shell command at its timeout: it moves
+  it to the background and answers at once. JUNO now stops such a command the moment its result says so, before the
+  kernel records the result, and stops any command still running when the agent stops. If it cannot, it stops OpenCode
+  itself and the session fails.
+- **Commands could see the secrets (D-505).** A shell command inherited OpenCode's server password, the configuration
+  holding JUNO's channel token, and the provider key. JUNO's plugin now removes all of them from every command's
+  environment before it starts; an OpenCode that cannot do this is never used.
+
+**Proof on the real program:** `test/proof/open-safety.proof.ts` (no key). The kernel there allows everything, so only
+the engine's own guards are tested: a command with a 200 ms timeout that would write a file after 3 s never writes it,
+and the `env` output shown to the model holds no secret. With the first guard removed, the same proof fails (the file
+appears). The conformance suite was run again on the real program after the change: nine of nine.
 
 ## Licences
 
@@ -105,6 +122,7 @@ export JUNO_OPEN_MODEL="<a Gemini model id from https://ai.google.dev/gemini-api
 # 3. Run the proofs from the JUNO checkout.
 cd ~/juno && npm ci
 npx vitest run --config vitest.proof.config.ts test/proof/open.proof.ts            # no key used: the scripted model
+npx vitest run --config vitest.proof.config.ts test/proof/open-safety.proof.ts     # no key used: the two guards
 npx vitest run --config vitest.proof.config.ts test/proof/open-provider.proof.ts   # the free model, with the key
 ```
 
@@ -112,7 +130,7 @@ npx vitest run --config vitest.proof.config.ts test/proof/open-provider.proof.ts
 `PATH` and the variables its provider configuration names (`{env:NAME}`), so no other secret of the shell reaches it.
 The model ids change often, so this document names none; pick one the provider lists as free at the time.
 
-**What passing looks like:** `open.proof.ts` prints nine `PASS` lines. `open-provider.proof.ts` shows two green tests.
+**What passing looks like:** `open.proof.ts` prints nine `PASS` lines; `open-safety.proof.ts` prints one. `open-provider.proof.ts` shows two green tests.
 The first: the model asks to run `cat notes.txt`, the kernel allows it, it runs, and the model reports the file's words.
 The second: the same call is parked because the session holds no grant for it; after the operator's grant and resume, it
 runs and the session ends. Each prints the kernel's decisions and the tokens used. A small free model may not follow the

@@ -54,6 +54,10 @@ export interface OpenCodeServer {
   messages(session: string): Promise<readonly OpenMessage[]>;
   /** `POST /api/session/:id/interrupt`: stops the session's agent if it is running. */
   interrupt(session: string): Promise<void>;
+  /** `GET /api/shell`: the ids of the shell commands still running in `directory` (D-504). */
+  runningShells(directory: string): Promise<readonly string[]>;
+  /** `DELETE /api/shell/:id`: stops one shell command in `directory` (D-504). */
+  stopShell(directory: string, id: string): Promise<void>;
   /** Stops the server. */
   close(): Promise<void>;
 }
@@ -85,6 +89,8 @@ export const openCodeProcess: OpenCodeHost = {
       OPENCODE_DISABLE_PROJECT_CONFIG: "1",
       OPENCODE_DISABLE_CLAUDE_CODE: "1",
       OPENCODE_DISABLE_AUTOUPDATE: "1",
+      // The models are the operator's providers' own: OpenCode fetches no catalogue over the network at start.
+      OPENCODE_DISABLE_MODELS_FETCH: "1",
       OPENCODE_SERVER_PASSWORD: options.password,
     };
     const child = execFile(options.program, ["serve", "--hostname", "127.0.0.1", "--port", "0"], { cwd: options.cwd, env: environment, maxBuffer: Number.MAX_SAFE_INTEGER, killSignal: "SIGTERM" }, () => undefined);
@@ -114,6 +120,7 @@ export const openCodeProcess: OpenCodeHost = {
       if (!response.ok) throw new OpenCodeError(`OpenCode answered ${String(response.status)} to ${method} ${path}: ${text.slice(0, 500)}`);
       return text.length === 0 ? null : (JSON.parse(text) as unknown);
     };
+    const located = (directory: string): string => new URLSearchParams({ "location[directory]": directory }).toString();
     const data = (value: unknown): unknown => (typeof value === "object" && value !== null && "data" in value ? value.data : undefined);
     // OpenCode boots the working folder's instance, and loads its plugins there, on the first request about it; the
     // engine waits for the governor plugin's ready report before it uses the server.
@@ -139,6 +146,13 @@ export const openCodeProcess: OpenCodeHost = {
       messages: async (session) => z.array(OpenMessage).parse(data(await call("GET", `/api/session/${encodeURIComponent(session)}/message`))),
       interrupt: async (session) => {
         await call("POST", `/api/session/${encodeURIComponent(session)}/interrupt`);
+      },
+      runningShells: async (directory) => {
+        const listed = z.array(z.object({ id: z.string(), status: z.string() })).parse(data(await call("GET", `/api/shell?${located(directory)}`)));
+        return listed.filter((shell) => shell.status === "running").map((shell) => shell.id);
+      },
+      stopShell: async (directory, id) => {
+        await call("DELETE", `/api/shell/${encodeURIComponent(id)}?${located(directory)}`);
       },
       close: () => {
         child.kill();

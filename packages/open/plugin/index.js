@@ -34,7 +34,16 @@ export default {
   id: "juno-governor",
   async setup(context) {
     const options = context.options ?? {};
-    if (typeof options.socket !== "string" || typeof options.token !== "string") throw new Error("juno-governor: JUNO's channel is not configured, so OpenCode must not run");
+    if (typeof options.socket !== "string" || typeof options.token !== "string" || !Array.isArray(options.strip) || !options.strip.every((name) => typeof name === "string")) {
+      throw new Error("juno-governor: JUNO's channel is not configured, so OpenCode must not run");
+    }
+    // D-505: no command OpenCode starts sees the variables that let it drive OpenCode's own server or JUNO's channel
+    // (the server's password, the configuration that holds the channel's token) or the provider keys: each is removed
+    // from the command's environment before it starts. A build of OpenCode without this hook does not run under JUNO.
+    if (typeof context.shell?.hook !== "function") throw new Error("juno-governor: this OpenCode cannot hide JUNO's secrets from its commands, so it must not run");
+    await context.shell.hook("create.before", async (event) => {
+      for (const name of options.strip) Reflect.deleteProperty(event.env, name);
+    });
     await context.tool.hook("execute.before", async (event) => {
       let answer;
       try {
@@ -56,7 +65,7 @@ export default {
         // JUNO records a missing result itself (mode C's result_missing).
       }
     });
-    // Ready only once both hooks are registered: JUNO uses this server only after this answer.
+    // Ready only once every hook is registered: JUNO uses this server only after this answer.
     const ready = await post(options, "/ready", {});
     if (ready.status !== 200) throw new Error("juno-governor: JUNO refused the plugin's ready report");
   },

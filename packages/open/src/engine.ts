@@ -48,6 +48,20 @@ export const OPEN_PLUGIN_FOLDER = fileURLToPath(new URL("../plugin/", import.met
 export const OPEN_FIXED_CONFIG = Object.freeze({ formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false });
 
 /**
+ * D-505: the variables of OpenCode's own process that no command it starts may see: the server's password (with it a
+ * command could drive OpenCode's API, whose actions pass no tool hook) and the configuration, which holds the channel's
+ * token (with it a command could forge results). The provider keys the configuration names are hidden too
+ * (`#hidden`). The governor plugin removes each from every shell command's environment before it starts.
+ */
+export const OPEN_HIDDEN_VARIABLES: readonly string[] = Object.freeze(["OPENCODE_SERVER_PASSWORD", "OPENCODE_PASSWORD", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG"]);
+
+/**
+ * D-504: a shell result OpenCode answers while the command still runs (it was moved to the background, or asked to
+ * run there): its shell's id and no exit code yet (OpenCode 2.5.1's result, observed 2026-12-13).
+ */
+const StillRunning = z.object({ output: z.object({ shellID: z.string().min(1), exitCode: z.null() }) });
+
+/**
  * The kernel, as this engine reaches it: mode C's judgement of calls in the tool table's terms (`MediatedSessions`
  * satisfies it). A session is admitted with the operator's mode C request; each call and result is a hook input.
  */
@@ -137,6 +151,8 @@ class OpenSession implements EngineSession {
   /** OpenCode's session, once created; a later input or a resume goes on with it. */
   #conversation: string | null = null;
   #stopping = false;
+  /** Why the engine stopped OpenCode itself (D-504), once it has. */
+  #halted: string | null = null;
   /** Why the kernel parked the session, from its journal, while it waits for the operator. */
   #parked: string | null = null;
   /**
@@ -235,7 +251,7 @@ class OpenSession implements EngineSession {
       ...OPEN_FIXED_CONFIG,
       model: `${this.#model.providerID}/${this.#model.id}`,
       providers: this.#options.providers,
-      plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token } }],
+      plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden() } }],
       agents: { build: { steps: parameters.read(OPEN_MAX_TURNS) } },
     };
     let opencode: OpenCodeServer | null = null;
@@ -253,11 +269,22 @@ class OpenSession implements EngineSession {
     this.#server = { opencode, channel, home };
   }
 
+  /** The variables the operator's providers name (`{env:NAME}`): their keys. */
+  #providerVariables(): string[] {
+    const names: string[] = [];
+    for (const match of JSON.stringify(this.#options.providers).matchAll(/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g)) if (match[1] !== undefined && match[1] !== "PATH") names.push(match[1]);
+    return names;
+  }
+
+  /** D-505: what no command OpenCode starts may see: OpenCode's own secrets and the provider keys. */
+  #hidden(): string[] {
+    return [...new Set([...OPEN_HIDDEN_VARIABLES, ...this.#providerVariables()])];
+  }
+
   /** `PATH`, and the variables the operator's providers name (`{env:NAME}`); nothing else of JUNO's environment. */
   #environment(): Record<string, string> {
     const source = this.#options.environment ?? process.env;
-    const names = new Set(["PATH"]);
-    for (const match of JSON.stringify(this.#options.providers).matchAll(/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g)) if (match[1] !== undefined) names.add(match[1]);
+    const names = new Set(["PATH", ...this.#providerVariables()]);
     const out: Record<string, string> = {};
     for (const name of names) {
       const value = source[name];
@@ -274,10 +301,13 @@ class OpenSession implements EngineSession {
       this.#conversation ??= await server.opencode.createSession(this.#settings.cwd, this.#model);
       await server.opencode.prompt(this.#conversation, text);
       await server.opencode.wait(this.#conversation);
+      // D-504: the agent has stopped, so no command of this input may run on: any still running is stopped.
+      for (const shell of await server.opencode.runningShells(this.#settings.cwd)) await server.opencode.stopShell(this.#settings.cwd, shell);
+      if (this.#halted !== null) throw new EngineError(this.#halted);
       this.#read(await server.opencode.messages(this.#conversation));
     } catch (error: unknown) {
       this.#releaseOutstanding();
-      if (!this.#stopping) return this.#close("failed", error instanceof Error ? error.message : String(error));
+      if (!this.#stopping) return this.#close("failed", this.#halted ?? (error instanceof Error ? error.message : String(error)));
     }
     // The agent has stopped: a call whose result never came no longer holds the queue (mode C records it missing).
     this.#releaseOutstanding();
@@ -322,6 +352,7 @@ class OpenSession implements EngineSession {
   #recordResult(result: PluginResult): Promise<void> {
     const work = async (): Promise<void> => {
       try {
+        await this.#endShell(result);
         await this.#result(result);
       } finally {
         this.#outstanding.get(result.id)?.();
@@ -362,11 +393,32 @@ class OpenSession implements EngineSession {
     return answer;
   }
 
+  /**
+   * D-504: a shell command ends with its result. The kernel judges a command as Claude Code runs it, stopped at its
+   * timeout; OpenCode instead moves a command still running at its timeout (120 s unless the model names one) to the
+   * background and answers at once. Such a command is stopped here, before its result is recorded and before the
+   * judgement queue goes on, so no command runs past the result the kernel sees (whose words about the background keep
+   * its locks until the session ends, U1). If it cannot be stopped, the whole server is, which stops every command it
+   * started, and the session fails.
+   */
+  async #endShell(result: PluginResult): Promise<void> {
+    if (result.tool !== "shell") return;
+    const running = StillRunning.safeParse(result.output);
+    if (!running.success || this.#server === null) return;
+    const server = this.#server;
+    try {
+      await server.opencode.stopShell(this.#settings.cwd, running.data.output.shellID);
+    } catch (error: unknown) {
+      this.#halted = `JUNO could not stop a shell command OpenCode moved to the background, so it stopped OpenCode: ${error instanceof Error ? error.message : String(error)}`;
+      await server.opencode.close().catch(() => undefined);
+    }
+  }
+
   async #result(result: PluginResult): Promise<void> {
     const translated = toKernel({ tool: result.tool, input: result.input }, this.#settings.cwd);
     const done = result.status === "completed";
     await this.#options.kernel.postToolUse({ session_id: this.id, hook_event_name: done ? "PostToolUse" : "PostToolUseFailure", tool_name: translated.tool_name, tool_input: translated.tool_input, tool_use_id: result.id, cwd: this.#settings.cwd, ...(done ? { tool_response: result.output ?? null } : { error: result.output ?? null }) });
-    if (done) this.#events.push({ type: "tool_result", tool: result.tool });
+    // Its `tool_result` event comes from the journal's record of it (`hookEngineEvents`), as every decision's does.
   }
 
   /** The session's assistant turns not yet reported: their text and their usage, oldest first. */

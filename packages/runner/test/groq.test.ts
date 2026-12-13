@@ -161,6 +161,15 @@ describe("engine open's local connections (D-503)", () => {
     expect(channel).not.toMatch(/\bfetch\(|https?:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|WebSocket|\b(port|host|hostname)\s*:/);
     expect(channel.match(/\.listen\([^,)]*/g)).toEqual([".listen(channel.socket"]);
   });
+
+  // proves D-503 (review round 1, note 4): the governor plugin, outside every src folder the guard above scans, reaches
+  // only JUNO's channel: one request, on its Unix socket path, and nothing that names a host or another transport
+  it("holds the governor plugin to JUNO's Unix socket", () => {
+    const plugin = readFileSync(new URL("../../open/plugin/index.js", import.meta.url), "utf8");
+    expect(plugin.match(/\brequest\([^,]*/g)).toEqual(["request({ socketPath: options.socket"]);
+    expect(plugin.match(/from "[^"]+"/g)).toEqual(['from "node:buffer"', 'from "node:http"']);
+    expect(plugin).not.toMatch(/\bfetch\(|https?:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|node:child_process\b|WebSocket|\b(port|host|hostname)\s*:|\bimport\(/);
+  });
 });
 
 const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts"]);
