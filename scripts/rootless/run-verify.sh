@@ -35,6 +35,11 @@ rm -rf "$RUNNER_HOME/juno/dist" "$RUNNER_HOME/juno/build"
 chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_HOME/juno"
 # No ACL from the checkout reaches the build context (see setup-root.sh step 2).
 if command -v setfacl >/dev/null 2>&1; then setfacl -R -b -k "$RUNNER_HOME/juno"; fi
+# The copy's writes reach the disk before any test runs (D-513): on the operator-disk shape (verify-slow-disk) its
+# tens of thousands of files are written back at 300 operations a second, and until they are, every test's flush
+# waits behind them.
+settle() { local start; start="$(date +%s)"; sync; echo "run-verify: $1 written to disk in $(( $(date +%s) - start )) s"; }
+settle "the copy"
 
 # Pass the outbound proxy through when the machine has one (cloud sessions), with a CA bundle the user can read.
 pass=()
@@ -65,6 +70,7 @@ if [ "$login" = true ]; then
       DOCKER_HOST="unix:///run/user/$RUNNER_UID/docker.sock" JUNO_SYSTEMD_USER_REQUIRED="$systemd_user" "${pass[@]}" "$@"
   }
   as_login npm ci --no-audit --no-fund
+  settle "the installed dependencies"
   status=0
   as_login make verify-rootless || status=$?
   launcher_log

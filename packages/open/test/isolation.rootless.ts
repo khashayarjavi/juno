@@ -62,7 +62,7 @@ describe("R2 (D-511): OpenCode under isolation", () => {
     expect(new Set(report.results.map((result) => result.property))).toEqual(new Set(Object.keys(CONFORMANCE_PROPERTIES)));
     // Hang guard (D-471; D-512): the suite's work is 10 worlds, each a session on a fresh journal. On CI's operator-disk
     // shape (verify-slow-disk, job 151041913090, PR #109's head 4bdfe36) the suite took 45.9 s: 4.59 s a world, the
-    // journal's own flushes (the same suite without isolation does the same disk work: D-512). 10 × 4.59 s × about 3
+    // journal's own flushes (the same suite without isolation does the same disk work: D-512; D-513). 10 × 4.59 s × about 3
     // = 138 s, rounded up to 140 s. Past it on the operator's PC is a finding for the director, not a new number.
   }, 140_000);
 });
