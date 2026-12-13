@@ -1,0 +1,35 @@
+/**
+ * Engines (layer L2; spec/architecture.md §4): the Engine contract, its conformance suite and the engine registry
+ * (Phase 0 Increment 0.3; D-489 to D-491). The package's public entry point (D-481).
+ */
+export {
+  ENGINE_CONTRACT_VERSION,
+  ENGINE_STATES,
+  type Engine,
+  type EngineDescription,
+  EngineError,
+  type EngineEvent,
+  type EngineOutcome,
+  type EngineSession,
+  type EngineSessionSpec,
+  type EngineState,
+  type EngineUsage,
+  KERNEL_DECISIONS,
+  type KernelDecision,
+  contractMajor,
+} from "./contract.js";
+export {
+  CONFORMANCE_PROPERTIES,
+  type ConformanceProperty,
+  type ConformanceReport,
+  type ConformanceSubject,
+  type ConformanceWorld,
+  type PropertyResult,
+  type ScriptedCall,
+  type ScriptedTurn,
+  type TraceEvent,
+  type WorldSetup,
+  issuedReport,
+  runConformance,
+} from "./conformance.js";
+export { EngineRegistry, type Registration } from "./registry.js";

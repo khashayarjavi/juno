@@ -14,8 +14,12 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 **Done:**
 - 0.2's merge record carried in below; the reviewer's round 2 notes added to `BACKLOG.md` (B-30 to B-32).
+- Item 1: the Engine contract, version 1.0.0, in the new package `packages/engine` (L2): `describe`, `start`, and on the session `send`, `events`, `stop`, `resume`, `usage`; `interceptToolCall` is the engine's mandatory duty, proven from the kernel's own record (D-489).
+- Item 2: the conformance suite (`runConformance`), nine properties, run on the scripted model; each shown failing on a toy engine with one flaw, and passing on the same toy with none (D-490). The engine registry takes only a passing report the suite made for that very engine (D-491).
+- Item 3: JUNO's own loop wrapped as engine `native` (D-493); it passes every property on the real kernel and is registered. Its preamble to the model moved from a code string to a data file (D-492, closes B-26).
+- Done-when: `native` passes; the toy engine that runs a tool without interception is refused, naming `routes_every_call`.
 
-**Remaining:** the contract; the conformance suite; engine `native`; the refused non-conforming engine; CI; review; the merge gate.
+**Remaining:** the full unit and container suites locally; CI on the pull request; fresh-context review; the merge gate; record the merge.
 
 **CI:** not yet run on this branch.
 
@@ -23,7 +27,7 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 | | |
 |---|---|
-| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule; 0.2, merged: configuration and the Parameter Registry) |
+| Layers moved | L0 (0.1, merged: the charter binding in the repo, the North Star check, the module boundary rule; 0.2, merged: configuration and the Parameter Registry); L2 (0.3, in review: the Engine contract, its conformance suite, engine `native`) |
 | Days used | 2 of 10.5 (1.5 weeks), started 2026-12-12 |
 | Operator use | Not yet: Phase 0's exit gate is the operator reading the director's one-page spike summary. |
 

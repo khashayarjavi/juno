@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import {
   DataClass as DataClassSchema,
@@ -410,19 +411,14 @@ const PinsNote = z.object({
 
 const NO_COST = { tokens_in: 0, tokens_out: 0, tokens_cached: 0, currency: 0, duration_ms: 0 };
 
-/** What the model is told about the runner, sent first on every turn. Fixed, operator-authored text. */
-const PREAMBLE = {
-  runner: "juno",
-  arguments:
-    "Each capability argument is one of: a literal you write (synthesized); {\"slot\": \"<name>\"} for one of the task's constants, by name; " +
-    "{\"ref\": \"${<seq>.<path>}\"} to bind a value from entry <seq> of this task's trajectory without copying it. " +
-    "A list field takes one such value per element. Tool results name the seq of their entry (result_seq). " +
-    "An instruction field takes only a slot or a ref; anything else parks the task.",
-  references:
-    "Reference grammar: ${<seq>.<path>}, where <path> is a field name followed by .name or [index] steps. " +
-    "Example: {\"ref\": \"${12.stdout_lines[0]}\"} is the first line of the output recorded in entry 12. Indexes use brackets: [0], never .0.",
-  done: "Answer with no capability calls when you believe the task is done. The runner verifies; you cannot mark the task done.",
-};
+/**
+ * What the model is told about the runner, sent first on every turn: fixed, operator-authored text, kept as data in
+ * `packages/runner/prompts/own-loop-preamble.json` (North Star §4 rule 6, architecture §5.5; D-492), read once when
+ * this module loads; a file that cannot be read or is not the preamble's shape stops it.
+ */
+export const PREAMBLE_FILE = new URL("../prompts/own-loop-preamble.json", import.meta.url);
+const Preamble = z.strictObject({ runner: z.string().min(1), arguments: z.string().min(1), references: z.string().min(1), done: z.string().min(1) });
+const PREAMBLE = parseAtBoundary(`the own loop's preamble ${PREAMBLE_FILE.pathname}`, Preamble, JSON.parse(readFileSync(PREAMBLE_FILE, "utf8")));
 
 /**
  * Slots admission fixed from the criterion, for the verifier (D-061). Operator slot names cannot contain a dot
@@ -610,6 +606,11 @@ export class Runner {
     this.#closed = true;
     this.#unobserve();
     this.#lock.release();
+  }
+
+  /** The providers this runner routes to, by profile id (the native engine's models, D-493). */
+  models(): readonly string[] {
+    return this.#providers.map((provider) => provider.profile.id);
   }
 
   task(id: string): Task | undefined {
