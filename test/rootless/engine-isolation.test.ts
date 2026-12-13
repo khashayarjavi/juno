@@ -11,7 +11,7 @@ import { ConsoleService } from "../../packages/mediated/src/index.js";
 import { openTestLayer } from "../../packages/enforcement/test/index.js";
 import type { SessionLayer } from "../../packages/enforcement/src/index.js";
 
-// Director ruling R2 (D-508), Phase 1 Increment 1.1 items 3 and 4 (D-511): engines never run as the service's account.
+// Director ruling R2 (D-507), Phase 1 Increment 1.1 items 3 and 4 (D-511): engines never run as the service's account.
 // This file runs AS the runner's user (juno-runner, the service's account), with the agent account's real launcher
 // running as juno-agent (scripts/rootless/agent-launcher.sh, started by run-verify.sh as root). It proves, across the
 // two accounts:

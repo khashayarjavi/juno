@@ -3,7 +3,7 @@ import { CONFORMANCE_PROPERTIES, runConformance } from "../../engine/src/index.j
 import { LOCAL_STAND_IN, agentLauncherFromEnvironment, agentStandIn, withServiceAccountLauncher } from "../../engine/test/index.js";
 import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
 
-// Director ruling R2 (D-508), Phase 1 Increment 1.1 items 3 and 4 (D-511), for engine `claude-sdk`: run by the rootless
+// Director ruling R2 (D-507), Phase 1 Increment 1.1 items 3 and 4 (D-511), for engine `claude-sdk`: run by the rootless
 // job as the service's account, with the agent account's real launcher (scripts/rootless/agent-launcher.sh). The core's
 // proofs (an agent command cannot reach the service's state) are in test/rootless/engine-isolation.test.ts; these are
 // this engine's own, kept in its package so they go with it when it is removed (R1, D-509).

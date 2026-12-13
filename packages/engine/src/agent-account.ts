@@ -5,7 +5,7 @@ import { PassThrough, type Readable, Writable } from "node:stream";
 import { FRAME, FrameReader, frame } from "./agent-launcher.mjs";
 
 /**
- * Engines never run as the service's account (director ruling R2, D-508; Phase 1 Increment 1.1; D-511). Every engine's
+ * Engines never run as the service's account (director ruling R2, D-507; Phase 1 Increment 1.1; D-511). Every engine's
  * agent process (Claude Code under the SDK, `opencode serve`), and so every command it runs, is started by the agent
  * account's launcher (`agent-launcher.mjs`), running as that account: the service asks it over its Unix socket, and
  * this side checks, from the system's own record of the process (`/proc/<pid>/status`), that the process runs as the

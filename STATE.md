@@ -13,14 +13,18 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 
 **Done:**
 - Carry-in: PR #108's merge record below; its review notes are B-79 to B-84 in `BACKLOG.md`; D-510's CI measurement added.
+- Item 1: every engine process and every command it runs is the agent account's (`juno-agent`), started by the agent launcher (`packages/engine/src/agent-launcher.mjs`), which runs as that account with no privilege anywhere (D-511).
+- Item 2: the service reaches the launcher by its socket only; it checks every started process's uids and kills and refuses one that is not the agent account's; it passes no secret: Claude Code gets an empty environment, OpenCode one-time tokens, and provider keys stay with the service's provider gateway.
+- Item 3: proofs in every rootless job (`test/rootless/engine-isolation.test.ts`, `packages/*/test/isolation.rootless.ts`): no read of the journal, key, grant, challenge file or service environment; no write to the service's folders; the wrong account refused at start; each with a control that fails when the fix is removed.
+- Item 4: both engines' conformance suites pass unchanged under isolation in CI; engine `open` also on the real OpenCode 2.5.1 in this session (docs/evidence/phase-1-isolation.md).
 
-**Remaining:** the agent-account launcher; both engines started through it; the proofs in the rootless jobs; the conformance suites under isolation; CI; review; the merge gate.
+**Remaining:** CI on the PR's head; review; the merge gate.
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, in progress) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, built: engines run as the agent account; in review) |
 | Days used | 0 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
@@ -32,6 +36,7 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - The merge gate reads six verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal) and the `north-star` job.
 - Engine `claude-sdk` loads the SDK from the operator's path (R1: never a dependency); its proof runs only on his machine (`packages/claude-sdk/test/proof/`, docs/evidence/phase-0-claude-sdk.md).
 - Engine `open` starts the operator's `opencode` program (2.5.1, pinned; never a dependency); `packages/open/test/proof/open.proof.ts` proves it against the real program with no key (re-run on any OpenCode upgrade).
+- Engines run as the agent account through its launcher (D-511): the real-program proofs need the launcher's variables (docs/evidence/phase-1-isolation.md).
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records

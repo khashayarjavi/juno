@@ -1,4 +1,4 @@
-// The agent account's launcher (Phase 1 Increment 1.1; director ruling R2, D-508; DECISIONS.md D-511). Plain JavaScript
+// The agent account's launcher (Phase 1 Increment 1.1; director ruling R2, D-507; DECISIONS.md D-511). Plain JavaScript
 // with no import but Node's own, so the same text runs from a root-owned copy as the agent account (`juno-agent`), with
 // no build and nothing of the service's code or state in reach.
 //

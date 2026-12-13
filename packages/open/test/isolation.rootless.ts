@@ -5,7 +5,7 @@ import { GovernorChannel } from "../src/index.js";
 import { FakeOpenCode } from "./fake-opencode.js";
 import { OpenWorld, openSubject } from "./open-conformance.js";
 
-// Director ruling R2 (D-508), Phase 1 Increment 1.1 items 2 to 4 (D-511), for engine `open`: run by the rootless job as
+// Director ruling R2 (D-507), Phase 1 Increment 1.1 items 2 to 4 (D-511), for engine `open`: run by the rootless job as
 // the service's account, with the agent account's real launcher (scripts/rootless/agent-launcher.sh). The core's proofs
 // are in test/rootless/engine-isolation.test.ts; these are this engine's own, kept in its package so they go with it
 // when it is removed (R1, D-509).

@@ -92,6 +92,9 @@ appears). The conformance suite was run again on the real program after the chan
 
 ## The operator's proof on his own machine, with a free model (later, when the director says so)
 
+**Since Phase 1 Increment 1.1 (D-511)** the engines run as the agent account, `juno-agent`: these commands also need that
+account and its launcher, as `docs/evidence/phase-1-isolation.md` shows. Increment 1.8 writes the operator's install.
+
 No step of this increment needs the operator's PC. When the director asks, these are the exact commands, run in WSL2
 (Ubuntu) from the JUNO checkout, with Node 22. Pick one provider. Each has a free tier (the three addresses were
 checked against each provider's own documentation on 2026-12-13). The key is the operator's own, kept in his shell
