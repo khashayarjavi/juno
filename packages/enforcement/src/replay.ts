@@ -142,6 +142,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   // Not counted: no tool call, result, admission or end.
   "note:anchoring": { not_counted: "the session's anchoring interval and journal key (§3.4.1)" },
   "note:anchor_failed": { not_counted: "a journal head that could not be copied off the machine (the stop it causes is counted)" },
+  "note:grants_added": { not_counted: "grants the operator brought into a running session on resume (D-494)" },
   "note:checkpoint": { not_counted: "a checkpoint of a reversible workspace, taken at admission" },
   "note:checkpoint_restore": { not_counted: "an undo the operator ran (juno checkpoint restore)" },
   "note:recovered_truncation": { not_counted: "a torn final write JUNO repaired at a start (D-207)" },
