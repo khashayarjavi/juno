@@ -3,7 +3,10 @@
 # scripts/rootless/run-verify.sh, before the tests run as the runner's user. It is NOT the operator's install (Phase 1
 # Increment 1.8 writes that); it builds the same layout on a CI runner or in a cloud session:
 #
-#   sudo bash scripts/rootless/agent-launcher.sh <node bin folder>
+#   sudo bash scripts/rootless/agent-launcher.sh <node bin folder> [<program> ...]
+#
+# Each extra <program> (an absolute path to a root-owned file, such as a real OpenCode or Claude Code for the proofs of
+# docs/evidence/phase-1-isolation.md) is added to the programs the launcher may start; CI names none.
 #
 #  1. the agent account, juno-agent: password locked, no supplementary group, no login shell;
 #  2. the launcher's code and the tests' stand-in engine, root-owned, under /opt/juno-agent (as JUNO's code is root's
@@ -24,8 +27,21 @@ HOMES=/var/lib/juno-agent-homes
 EXCHANGE=/var/lib/juno-engines
 
 [ "$(id -u)" = 0 ] || { echo "agent-launcher: run as root" >&2; exit 1; }
-[ "$#" = 1 ] || { echo "usage: agent-launcher.sh <node bin folder>" >&2; exit 2; }
+[ "$#" -ge 1 ] || { echo "usage: agent-launcher.sh <node bin folder> [<program> ...]" >&2; exit 2; }
 node_bin="$1"
+shift
+programs="\"$CODE/stand-in.mjs\""
+for program in "$@"; do
+  case "$program" in
+    /*) ;;
+    *) echo "agent-launcher: $program is not an absolute path" >&2; exit 2 ;;
+  esac
+  case "$program" in
+    *[\"\\]*) echo "agent-launcher: $program holds a quote or a backslash" >&2; exit 2 ;;
+  esac
+  [ "$(stat -L -c %u "$program")" = 0 ] || { echo "agent-launcher: $program is not root's" >&2; exit 1; }
+  programs="$programs, \"$program\""
+done
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 id "$RUNNER_USER" >/dev/null 2>&1 || { echo "agent-launcher: run scripts/rootless/setup-root.sh first" >&2; exit 1; }
 
@@ -42,7 +58,7 @@ echo "agent-launcher: 2. code and configuration"
 install -d -o root -g root -m 0755 "$CODE" /etc/juno
 install -o root -g root -m 0644 "$repo/packages/engine/src/agent-launcher.mjs" "$CODE/agent-launcher.mjs"
 install -o root -g root -m 0755 "$repo/test/rootless/agent/stand-in.mjs" "$CODE/stand-in.mjs"
-printf '{ "socket": "%s/launcher.sock", "homes": "%s", "programs": ["%s/stand-in.mjs"] }\n' "$SOCKET_DIR" "$HOMES" "$CODE" > "$CONFIG"
+printf '{ "socket": "%s/launcher.sock", "homes": "%s", "programs": [%s] }\n' "$SOCKET_DIR" "$HOMES" "$programs" > "$CONFIG"
 chown root:root "$CONFIG"
 chmod 0644 "$CONFIG"
 

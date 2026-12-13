@@ -146,9 +146,9 @@ export class OpenWorld implements ConformanceWorld {
     const work = join(dir, "work");
     const state = join(dir, "state");
     mkdirSync(join(work, "project"), { recursive: true });
-    // The engine's process runs as the agent account when a launcher is given (D-511): the project is one that account
+    // The engine's process runs as the agent account when a launcher or the real program is given (D-511): the project is one that account
     // may enter, as the operator's projects are.
-    if (options.launcher !== undefined) for (const [folder, mode] of [[dir, 0o711], [work, 0o711], [join(work, "project"), 0o755]] as const) chmodSync(folder, mode);
+    if (options.launcher !== undefined || options.program !== undefined) for (const [folder, mode] of [[dir, 0o711], [work, 0o711], [join(work, "project"), 0o755]] as const) chmodSync(folder, mode);
     mkdirSync(state, { mode: 0o700 });
     writeFileSync(join(work, "project", "notes.txt"), "notes\n");
     const layer: SessionLayer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], clock: () => T0 });

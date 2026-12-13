@@ -35,7 +35,7 @@
               "properties": {
                 "api_key_allowed": {
                   "type": "boolean",
-                  "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login. Governance: operator. Layers: operator.",
+                  "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the agent account's environment instead of the operator's plan login. Governance: operator. Layers: operator.",
                   "default": false
                 },
                 "effort": {
@@ -91,7 +91,7 @@
         },
         "engine.claude_sdk.api_key_allowed": {
           "type": "boolean",
-          "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login. Governance: operator. Layers: operator.",
+          "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the agent account's environment instead of the operator's plan login. Governance: operator. Layers: operator.",
           "default": false
         },
         "engine.claude_sdk.effort": {
@@ -376,7 +376,7 @@
                 "properties": {
                   "api_key_allowed": {
                     "type": "boolean",
-                    "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login. Governance: operator. Layers: operator.",
+                    "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the agent account's environment instead of the operator's plan login. Governance: operator. Layers: operator.",
                     "default": false
                   },
                   "effort": {
@@ -432,7 +432,7 @@
           },
           "engine.claude_sdk.api_key_allowed": {
             "type": "boolean",
-            "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login. Governance: operator. Layers: operator.",
+            "description": "Whether the claude-sdk engine may use a paid Anthropic API key from the agent account's environment instead of the operator's plan login. Governance: operator. Layers: operator.",
             "default": false
           },
           "engine.claude_sdk.effort": {
