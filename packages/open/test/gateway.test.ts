@@ -53,8 +53,8 @@ describe("D-511: engine open's provider gateway", () => {
     const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
     gateways.push(gateway);
     const given = gatewayProviders(providers, routes, gateway.address);
-    expect(given.local).toBe(providers.local);
-    const settings = given.live?.settings as { baseURL: string; apiKey: string; headers: { "x-extra": string } };
+    expect(given["local"]).toBe(providers.local);
+    const settings = given["live"]?.settings as { baseURL: string; apiKey: string; headers: { "x-extra": string } };
     expect(settings.baseURL).toBe(`${gateway.address}/live`);
     expect(settings.apiKey).toMatch(/^juno-gateway-[0-9a-f]{48}$/);
     expect(settings.headers["x-extra"]).toBe(`Bearer ${settings.apiKey}`);
