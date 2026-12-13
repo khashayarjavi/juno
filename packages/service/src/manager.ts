@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import type { EngineEvent, EngineOutcome, EngineRegistry, EngineSession } from "../../engine/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { ID, LIVE_STATES, type NoteEntry, PROJECTS_RECORD, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, type ServiceNote, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView } from "./records.js";
+import { ID, holdsRun, type NoteEntry, PROJECTS_RECORD, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, type ServiceNote, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView } from "./records.js";
 
 /**
  * The session manager (layer L6; Phase 1 Increment 1.2; D-516): JUNO's projects and its sessions on the registered
@@ -83,7 +83,7 @@ export class SessionManager {
     const manager = new SessionManager(options);
     for (const id of manager.#sessions.keys()) {
       const view = manager.#view(id);
-      if (LIVE_STATES.includes(view.state)) manager.#write(id, { type: "service_interrupted", reason: "the service started again, and the session's engine run did not survive it" });
+      if (holdsRun(view)) manager.#write(id, { type: "service_interrupted", reason: "the service started again, and the session's engine run did not survive it" });
     }
     return manager;
   }
@@ -252,7 +252,7 @@ export class SessionManager {
     if (!allowed.stop) throw new ServiceError("refused", `the stop is refused: ${allowed.why}`);
     const live = this.#live_(id);
     this.#write(id, { type: "service_decision", decision: "stop", grants: [] });
-    if (view.state === "running") {
+    if (allowed.stop === "at_safe_point") {
       this.#stopAsked.add(id);
       await live.stop();
       return this.#view(id);
@@ -270,7 +270,7 @@ export class SessionManager {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.resume) throw new ServiceError("refused", `the resume is refused: ${allowed.why}`);
-    if (view.state === "parked") {
+    if (allowed.resume === "park") {
       const live = this.#live_(id);
       this.#write(id, { type: "service_decision", decision: "resume", grants: [...grants] });
       await this.#drive(id, live, () => live.resume(grants.length === 0 ? {} : { grants: [...grants] }));
@@ -293,13 +293,12 @@ export class SessionManager {
     for (const event of live.events().slice(seen)) this.#write(id, { type: "service_event", event: event as EngineEvent & { readonly type: string } });
     this.#write(id, { type: "service_outcome", state: outcome.state, reason: outcome.reason });
     if (this.#stopAsked.delete(id)) this.#settleStopped(id);
-    if (!LIVE_STATES.includes(this.#view(id).state)) this.#live.delete(id);
+    if (!holdsRun(this.#view(id))) this.#live.delete(id);
   }
 
   /** After a stop: a session the engine left in a live state is stopped by the service's own note, so its run ends. */
   #settleStopped(id: string): void {
-    const view = this.#view(id);
-    if (LIVE_STATES.includes(view.state)) this.#write(id, { type: "service_outcome", state: "stopped", reason: "the operator stopped it" });
+    if (holdsRun(this.#view(id))) this.#write(id, { type: "service_outcome", state: "stopped", reason: "the operator stopped it" });
     this.#live.delete(id);
   }
 

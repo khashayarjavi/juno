@@ -140,8 +140,16 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
 /** The states in which a session holds a live engine run (D-516: after a start of the service, none does). */
 export const LIVE_STATES: readonly SessionState[] = ["ready", "running", "parked", "ended"];
 
-/** What a session may do next, with the reason for each "no". */
-export type Continuation = { readonly send: boolean; readonly stop: boolean; readonly resume: boolean; readonly why: string };
+/** THE rule whether a session holds a live engine run (D-413, D-516). */
+export function holdsRun(view: SessionView): boolean {
+  return LIVE_STATES.includes(view.state);
+}
+
+/**
+ * What a session may do next, with the reason for each "no": `send` input; `stop` now, or at the running turn's next
+ * safe point; `resume` a park with the operator's decision, or by a new engine run.
+ */
+export type Continuation = { readonly send: boolean; readonly stop: "now" | "at_safe_point" | false; readonly resume: "park" | "new_run" | false; readonly why: string };
 
 /**
  * THE rule of what a session may do next (D-413; plan item 3, "whether it can continue"): send input when it is ready
@@ -153,16 +161,16 @@ export function continuation(view: SessionView): Continuation {
   switch (view.state) {
     case "ready":
     case "ended":
-      return { send: true, stop: true, resume: false, why: `the session is ${view.state}: it takes input` };
+      return { send: true, stop: "now", resume: false, why: `the session is ${view.state}: it takes input` };
     case "running":
-      return { send: false, stop: true, resume: false, why: "the session is running: it takes input once its turn ends" };
+      return { send: false, stop: "at_safe_point", resume: false, why: "the session is running: it takes input once its turn ends" };
     case "parked":
-      return { send: false, stop: true, resume: true, why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
+      return { send: false, stop: "now", resume: "park", why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
     case "interrupted":
     case "stopped":
     case "failed":
     case "refused":
-      return { send: false, stop: false, resume: true, why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
+      return { send: false, stop: false, resume: "new_run", why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
     case "damaged":
       return { send: false, stop: false, resume: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };
   }
@@ -173,13 +181,13 @@ export type ParkOffer = { readonly session: string; readonly project: string; re
 
 /** THE offer of a park (D-413; plan item 3, "what a park offers"): null for a session that is not parked. */
 export function parkOffer(view: SessionView): ParkOffer | null {
-  if (view.state !== "parked") return null;
   const allowed = continuation(view);
+  if (allowed.resume !== "park") return null;
   return {
     session: view.id,
     project: view.project,
     reason: view.reason ?? "no reason given",
-    decisions: [...(allowed.resume ? (["resume"] as const) : []), ...(allowed.stop ? (["stop"] as const) : [])],
+    decisions: ["resume", ...(allowed.stop === false ? [] : (["stop"] as const))],
     resume_takes: "the ids of the operator-signed grants to bring in, if any",
   };
 }

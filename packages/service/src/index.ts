@@ -6,5 +6,5 @@ export { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, readChalle
 export { type ServiceJournal, ServiceJournalError, layerJournal } from "./journal.js";
 export { API_LAYERS, type ApiLayer, ERROR_CODES, type ErrorCode, type ManagerOptions, ServiceError, SessionManager, type SessionSettings, type Watcher, describeParameter } from "./manager.js";
 export { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, SERVICE_PARAMETERS } from "./parameters.js";
-export { type Continuation, ID, LIVE_STATES, type NoteEntry, PROJECTS_RECORD, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, SESSION_STATES, ServiceNote, type SessionState, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView } from "./records.js";
+export { type Continuation, ID, LIVE_STATES, holdsRun, type NoteEntry, PROJECTS_RECORD, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, SESSION_STATES, ServiceNote, type SessionState, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView } from "./records.js";
 export { API_PRINCIPAL, type Operation, SERVICE_API_VERSION, SERVICE_OPERATIONS, ServiceApiServer, type ServiceApiOptions, type ServiceClient, connectService } from "./server.js";
