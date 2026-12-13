@@ -1,7 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { expect, it } from "vitest";
 import { parametersWith } from "../../packages/config/test/index.js";
 import { OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OpenEngine, type OpenKernel, openCodeProcess } from "../../packages/open/src/index.js";
@@ -9,8 +11,10 @@ import { OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OpenEngine, type OpenKernel, op
 // Engine `open`'s own guards against the real OpenCode program (Phase 0 Increment 0.5, review round 1; D-504, D-505;
 // docs/evidence/phase-0-open.md). The kernel here allows every call, so what is proven is what the engine and its
 // governor plugin guarantee whatever the kernel allows:
-//   - D-504: a command OpenCode moves to the background (here, at a 200 ms timeout the model names) is stopped: the file
-//     it would write after 3 s never appears;
+//   - D-504: a command OpenCode moves to the background (here, at a 200 ms timeout the model names) is stopped: it
+//     waits on a named pipe and would write a file once a line arrives; after the session's input has ended, nothing
+//     reads the pipe any more (opening it to write fails with ENXIO), so the file can never be written. No clock wait
+//     (D-465): the proof asks the system whether the command still runs;
 //   - D-505: a command's environment holds neither OpenCode's server password, nor its configuration (which holds the
 //     channel's token), nor the provider's key.
 // A scripted model on the loopback address plays the calls; no provider, no key, no network beyond this machine. Not
@@ -58,9 +62,11 @@ it("stops a command moved to the background, and hides the secrets from every co
   mkdirSync(project);
   mkdirSync(state, { mode: 0o700 });
   const late = join(project, "late.txt");
+  const pipe = join(project, "gate.fifo");
+  await promisify(execFile)("mkfifo", [pipe]);
   const results: string[] = [];
   const model = await scriptedModel([
-    { tool: "shell", input: { command: `sleep 3; echo late > ${late}`, timeout: 200 } },
+    { tool: "shell", input: { command: `read line < ${pipe}; echo late > ${late}`, timeout: 200 } },
     { tool: "shell", input: { command: "env" } },
   ], results);
   const recorded: unknown[] = [];
@@ -88,9 +94,17 @@ it("stops a command moved to the background, and hides the secrets from every co
   try {
     expect(await session.send("prove the guards")).toMatchObject({ state: "ended" });
     // The first command's result came while it still ran (OpenCode moved it to the background), and it was stopped:
-    // its file, due 3 s after it started, never appears.
+    // nothing reads its pipe any more, so its file can never be written.
     expect(JSON.stringify(recorded[0])).toMatch(/moved to the background/);
-    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    let opened: number | null = null;
+    try {
+      opened = openSync(pipe, constants.O_WRONLY | constants.O_NONBLOCK);
+    } catch (error: unknown) {
+      expect((error as NodeJS.ErrnoException).code).toBe("ENXIO");
+    } finally {
+      if (opened !== null) closeSync(opened);
+    }
+    expect(opened).toBeNull();
     expect(existsSync(late)).toBe(false);
     // The second command printed its environment back to the model: no secret of OpenCode's, JUNO's or the provider's.
     const printed = results.find((result) => result.includes("PATH="));

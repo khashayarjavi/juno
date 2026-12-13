@@ -24,7 +24,9 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 - Review round 1 (head `ccb5203`): DO NOT MERGE on two safety findings, both reproduced on the real program and fixed: a shell command OpenCode moves to the background is stopped at its result (D-504); the server password, the channel token and the provider keys are removed from every command's environment (D-505). Proven by unit tests and `test/proof/open-safety.proof.ts` on the real OpenCode; the conformance proof re-run there, nine of nine. Review notes 3 (a doubled `tool_result` event), 4 (the plugin now under the network guard) and 5 (`OPENCODE_DISABLE_MODELS_FETCH`) fixed; notes 6 to 8 and 10 are B-67 to B-70; B-65 and B-66 record what the fixes leave.
 
-**Remaining:** CI on the new head; review round 2; the merge gate; record the merge; the Report for the director.
+- Review round 2 (head `df0b84d`): MERGE, no blocking finding; six notes, B-71 to B-76. Local verify on `df0b84d` failed one structural test: the new safety proof waited 4 s on a clock (D-465); the proof now asks the system whether the command still runs (a named pipe nobody reads), with no clock wait.
+
+**Remaining:** CI on the new head; review round 3 on the change; the merge gate; record the merge; the Report for the director.
 
 **CI:** `make verify` GREEN locally on `ccb5203` (before the round 1 fixes).
 

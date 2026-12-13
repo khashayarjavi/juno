@@ -65,7 +65,8 @@ The first review found two ways around the kernel on the real program, and both 
   environment before it starts; an OpenCode that cannot do this is never used.
 
 **Proof on the real program:** `test/proof/open-safety.proof.ts` (no key). The kernel there allows everything, so only
-the engine's own guards are tested: a command with a 200 ms timeout that would write a file after 3 s never writes it,
+the engine's own guards are tested: a command with a 200 ms timeout, waiting on a named pipe before it writes a file,
+no longer runs once the input has ended (nothing reads the pipe), so it can never write,
 and the `env` output shown to the model holds no secret. With the first guard removed, the same proof fails (the file
 appears). The conformance suite was run again on the real program after the change: nine of nine.
 
