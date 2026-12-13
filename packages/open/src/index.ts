@@ -4,7 +4,8 @@
  * point (D-481). An optional module: removing this package and its configuration leaves the core whole.
  */
 export { OPENCODE_VERSION, OPEN_ENGINE_VERSION, OPEN_FIXED_CONFIG, OPEN_HIDDEN_VARIABLES, OPEN_PLUGIN_FOLDER, OPEN_PROMPTS_FILE, OpenEngine, type OpenEngineOptions, type OpenKernel, OpenProvider } from "./engine.js";
+export { GatewayError, type GatewayRoute, ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
 export { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
-export { type OpenCodeHost, type OpenCodeLaunch, OpenCodeError, type OpenCodeServer, type OpenMessage, openCodeProcess } from "./opencode.js";
+export { type OpenCodeHost, type OpenCodeLaunch, OpenCodeError, type OpenCodeServer, type OpenMessage, openCodeAgentLaunch, openCodeHost } from "./opencode.js";
 export { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE } from "./parameters.js";
 export { TRANSLATIONS, UNTRANSLATED, fromKernel, toKernel } from "./translate.js";

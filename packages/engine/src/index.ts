@@ -34,3 +34,5 @@ export {
   runConformance,
 } from "./conformance.js";
 export { EngineRegistry, type Registration } from "./registry.js";
+export { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError, LaunchedProcess, agentAccountLauncher, isolationRefusal, processUids } from "./agent-account.js";
+export { RESERVED_VARIABLES as AGENT_RESERVED_VARIABLES } from "./agent-launcher.mjs";

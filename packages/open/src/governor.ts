@@ -1,13 +1,16 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
 
 /**
  * The channel between JUNO's governor plugin, running inside OpenCode's process, and engine `open` (Phase 0 Increment
- * 0.5; D-499): a local HTTP endpoint on a Unix socket in a folder only JUNO's user can enter (mode 0700), never a network
- * port. Every request carries the channel's token, made fresh for each OpenCode server; a request without it is refused.
+ * 0.5; D-499): a local HTTP endpoint on a Unix socket, never a network port. OpenCode runs as the agent account (R2,
+ * D-511), so the socket is in a folder of its own inside the service's exchange folder, whose group is the agent
+ * account's: the folder is the service's, mode 0750, and the socket 0660, so the agent account can reach the socket and
+ * nothing else of the service's, and cannot change either. Every request carries the channel's token, made fresh for
+ * each OpenCode server; a request without it is refused.
  *
  *   POST /ready   the plugin is loaded and its hooks are registered (OpenCode is not used before this).
  *   POST /judge   one tool call, before it runs: answered `allow` (with the input to run) or `deny` (with the reason).
@@ -46,17 +49,27 @@ export class GovernorChannel {
     this.#ready = new Promise<void>((resolve) => (this.#markReady = resolve));
   }
 
-  /** Opens a channel in a fresh private folder under `root`. */
-  static async open(root: string): Promise<GovernorChannel> {
-    // mkdtemp makes the folder with mode 0700: only JUNO's user can reach the socket inside it.
-    const folder = mkdtempSync(join(root, "governor-"));
+  /** Opens a channel in a fresh folder under `exchange` (the service's exchange folder, D-511). */
+  static async open(exchange: string): Promise<GovernorChannel> {
+    // A new folder (never one that exists), mode 0750: it takes the exchange folder's group, the agent account's.
+    const folder = join(exchange, `governor-${randomBytes(12).toString("hex")}`);
+    mkdirSync(folder, { mode: 0o750 });
+    chmodSync(folder, 0o750);
     const server = createServer();
     const channel = new GovernorChannel(folder, server);
     server.on("request", (request: IncomingMessage, response: ServerResponse) => void channel.#serve(request, response));
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(channel.socket, () => resolve());
-    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(channel.socket, () => resolve());
+      });
+      // The agent account (the folder's group) may connect; nobody else may.
+      chmodSync(channel.socket, 0o660);
+    } catch (error: unknown) {
+      server.close();
+      rmSync(folder, { recursive: true, force: true });
+      throw error;
+    }
     return channel;
   }
 

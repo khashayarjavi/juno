@@ -1,0 +1,337 @@
+// The agent account's launcher (Phase 1 Increment 1.1; director ruling R2, D-508; DECISIONS.md D-511). Plain JavaScript
+// with no import but Node's own, so the same text runs from a root-owned copy as the agent account (`juno-agent`), with
+// no build and nothing of the service's code or state in reach.
+//
+// It is the only way the service starts an engine's agent process (Claude Code under the SDK, `opencode serve`): the
+// service (`juno-runner`) connects to the launcher's Unix socket and asks for one program; the launcher, running as the
+// agent account, starts it as itself with execFile (no shell, CLAUDE.md rule 8). So the engine, and every command it
+// runs, has the agent account's authority and none of the service's: no read of the journal, its key, the grants, the
+// service's configuration secrets or the control sockets' challenge files, no write to the service's folders.
+//
+// Narrow: the launcher starts only a program its own configuration lists (a root-owned file it cannot change), in an
+// absolute working folder, with the variables the request gives on top of the agent account's own environment, and the
+// account's own home or a fresh private one. The service cannot name another program, set the home, or reach anything
+// of the launcher's but the started program's standard input and output. Audited: each request, its answer and its
+// end are one JSON line on the launcher's standard error (the journal of its system unit).
+//
+//   node agent-launcher.mjs <configuration file>
+//
+// Wire protocol, both ways: frames of one type byte, a 4-byte big-endian length and the payload.
+//   service → launcher: L launch (JSON, first and once), I standard input bytes, C end of standard input, K kill (signal)
+//   launcher → service: S started (JSON { pid, uid }), O standard output bytes, X exit (JSON { code, signal }),
+//                       R refused (JSON { reason })
+// The connection is the process's life: when the service's end closes, the launcher kills the process and everything
+// it started (every process of the account carrying its launch's mark), and when the process exits, the launcher does
+// the same, reports the exit, and closes the connection.
+import { Buffer } from "node:buffer";
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync } from "node:fs";
+import { createServer } from "node:net";
+import { userInfo } from "node:os";
+import { isAbsolute, join } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+/** The frame types, by name. */
+export const FRAME = Object.freeze({ launch: "L", input: "I", close: "C", kill: "K", started: "S", output: "O", exit: "X", refused: "R" });
+
+/** The largest frame either side accepts: 16 MiB. A larger one ends the connection (fail closed). */
+export const MAX_FRAME = 16 * 1024 * 1024;
+
+/** The signals the service may send the process. */
+export const SIGNALS = Object.freeze(["SIGTERM", "SIGKILL", "SIGINT", "SIGHUP"]);
+
+/** The variables only the launcher sets: the account and its home. A request naming one is refused. */
+export const RESERVED_VARIABLES = Object.freeze(["HOME", "USER", "LOGNAME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "JUNO_LAUNCH"]);
+
+/** The variable that marks every process of one launch, so the launcher can stop them all. */
+export const LAUNCH_MARK = "JUNO_LAUNCH";
+
+/** One frame, ready to write. */
+export function frame(type, payload = Buffer.alloc(0)) {
+  const body = typeof payload === "string" ? Buffer.from(payload, "utf8") : payload;
+  if (typeof type !== "string" || type.length !== 1) throw new TypeError("a frame's type is one character");
+  if (body.length > MAX_FRAME) throw new RangeError(`a frame holds at most ${String(MAX_FRAME)} bytes`);
+  const head = Buffer.alloc(5);
+  head.write(type, 0, "latin1");
+  head.writeUInt32BE(body.length, 1);
+  return Buffer.concat([head, body]);
+}
+
+/** Splits a byte stream into frames. `push` answers the frames completed so far; it throws on a frame too large. */
+export class FrameReader {
+  #buffer = Buffer.alloc(0);
+
+  push(chunk) {
+    this.#buffer = this.#buffer.length === 0 ? chunk : Buffer.concat([this.#buffer, chunk]);
+    const frames = [];
+    for (;;) {
+      if (this.#buffer.length < 5) return frames;
+      const length = this.#buffer.readUInt32BE(1);
+      if (length > MAX_FRAME) throw new RangeError(`a frame of ${String(length)} bytes is larger than ${String(MAX_FRAME)}`);
+      if (this.#buffer.length < 5 + length) return frames;
+      frames.push({ type: this.#buffer.toString("latin1", 0, 1), payload: this.#buffer.subarray(5, 5 + length) });
+      this.#buffer = this.#buffer.subarray(5 + length);
+    }
+  }
+}
+
+const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const isStrings = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * The launcher's configuration: `socket`, the path it listens on (its folder made by the installer); `programs`, the
+ * absolute paths of the only programs it starts; `homes`, a folder of the account's own (mode 0700) where each private
+ * home is made. Answers the configuration, or throws with the reason.
+ */
+export function parseConfig(value) {
+  if (!isRecord(value)) throw new Error("the launcher's configuration is a JSON object");
+  const { socket, programs, homes } = value;
+  if (typeof socket !== "string" || !isAbsolute(socket)) throw new Error("the launcher's `socket` is an absolute path");
+  if (typeof homes !== "string" || !isAbsolute(homes)) throw new Error("the launcher's `homes` is an absolute path");
+  if (!isStrings(programs) || programs.length === 0 || !programs.every((program) => isAbsolute(program))) throw new Error("the launcher's `programs` are absolute paths, at least one");
+  const extra = Object.keys(value).filter((key) => !["socket", "programs", "homes"].includes(key));
+  if (extra.length > 0) throw new Error(`the launcher's configuration has no field ${extra.join(", ")}`);
+  return Object.freeze({ socket, homes, programs: Object.freeze([...programs]) });
+}
+
+/**
+ * Judges one launch request against the configuration. Answers `{ ok: true, launch }` (the request, checked) or
+ * `{ ok: false, reason }`.
+ */
+export function checkLaunch(config, request) {
+  if (!isRecord(request)) return { ok: false, reason: "a launch request is a JSON object" };
+  const { program, args, cwd, env, remove, home } = request;
+  const extra = Object.keys(request).filter((key) => !["program", "args", "cwd", "env", "remove", "home"].includes(key));
+  if (extra.length > 0) return { ok: false, reason: `a launch request has no field ${extra.join(", ")}` };
+  if (typeof program !== "string" || !config.programs.includes(program)) return { ok: false, reason: `the launcher starts only the programs its configuration lists, not ${JSON.stringify(program)}` };
+  if (!isStrings(args)) return { ok: false, reason: "a launch request's `args` are strings" };
+  if (typeof cwd !== "string" || !isAbsolute(cwd)) return { ok: false, reason: "a launch request's `cwd` is an absolute path" };
+  if (!isRecord(env) || !Object.entries(env).every(([name, item]) => NAME.test(name) && typeof item === "string")) return { ok: false, reason: "a launch request's `env` maps variable names to strings" };
+  const reserved = Object.keys(env).filter((name) => RESERVED_VARIABLES.includes(name));
+  if (reserved.length > 0) return { ok: false, reason: `only the launcher sets ${reserved.join(", ")}` };
+  if (remove !== undefined && !(isStrings(remove) && remove.every((name) => NAME.test(name)))) return { ok: false, reason: "a launch request's `remove` are variable names" };
+  if (home !== "account" && home !== "private") return { ok: false, reason: "a launch request's `home` is `account` or `private`" };
+  return { ok: true, launch: { program, args: [...args], cwd, env: { ...env }, remove: remove === undefined ? [] : [...remove], home } };
+}
+
+/**
+ * The started program's environment: the account's own (the launcher's), less the names the request removes, plus the
+ * request's variables, plus the home and the launch's mark, which only the launcher sets.
+ */
+export function childEnvironment(own, launch, home, mark) {
+  const env = {};
+  for (const [name, value] of Object.entries(own)) if (value !== undefined && !launch.remove.includes(name) && !RESERVED_VARIABLES.includes(name)) env[name] = value;
+  Object.assign(env, launch.env);
+  const account = userInfo();
+  env.USER = account.username;
+  env.LOGNAME = account.username;
+  env.HOME = home.path;
+  if (home.private) for (const [name, sub] of [["XDG_CONFIG_HOME", "config"], ["XDG_DATA_HOME", "data"], ["XDG_STATE_HOME", "state"], ["XDG_CACHE_HOME", "cache"]]) env[name] = join(home.path, sub);
+  env[LAUNCH_MARK] = mark;
+  return env;
+}
+
+/** The ids of the account's processes that carry `mark` in their environment (the launch's, and everything it started). */
+export function markedProcesses(mark, proc = "/proc") {
+  const needle = Buffer.from(`${LAUNCH_MARK}=${mark}\0`);
+  const found = [];
+  let entries = [];
+  try {
+    entries = readdirSync(proc);
+  } catch {
+    return found;
+  }
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry) || Number(entry) === process.pid) continue;
+    try {
+      const environ = readFileSync(join(proc, entry, "environ"));
+      if (Buffer.concat([Buffer.from("\0"), environ]).includes(Buffer.concat([Buffer.from("\0"), needle]))) found.push(Number(entry));
+    } catch {
+      // Not the account's, or gone: nothing to stop.
+    }
+  }
+  return found;
+}
+
+/** Sends `signal` to every process of the launch. */
+function signalAll(mark, signal) {
+  for (const pid of markedProcesses(mark)) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // Gone already.
+    }
+  }
+}
+
+/**
+ * Serves the launcher's socket. `log` gets one record per event. Answers the server, listening, its socket mode 0660
+ * (the folder's group, made by the installer, is the service's).
+ */
+export function serve(config, log = (record) => process.stderr.write(`${JSON.stringify(record)}\n`)) {
+  const server = createServer((socket) => handle(config, socket, log));
+  return new Promise((resolve, reject) => {
+    try {
+      if (lstatSync(config.socket, { throwIfNoEntry: false })?.isSocket() === true) unlinkSync(config.socket);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    server.once("error", reject);
+    server.listen(config.socket, () => {
+      server.off("error", reject);
+      try {
+        chmodSync(config.socket, 0o660);
+      } catch (error) {
+        server.close();
+        reject(error);
+        return;
+      }
+      resolve(server);
+    });
+  });
+}
+
+function handle(config, socket, log) {
+  const reader = new FrameReader();
+  let child = null;
+  let mark = null;
+  let home = null;
+  let ended = false;
+  const pending = [];
+  const send = (type, payload) => {
+    if (!socket.destroyed) socket.write(frame(type, payload));
+  };
+  const cleanUp = () => {
+    if (mark !== null) signalAll(mark, "SIGKILL");
+    if (home?.private === true) rmSync(home.path, { recursive: true, force: true });
+    home = null;
+  };
+  const refuse = (reason) => {
+    log({ event: "refused", reason });
+    send(FRAME.refused, JSON.stringify({ reason }));
+    ended = true;
+    socket.end();
+  };
+  socket.on("error", () => undefined);
+  socket.on("close", () => {
+    if (child !== null && child.exitCode === null && child.signalCode === null) log({ event: "closed", pid: child.pid });
+    cleanUp();
+  });
+  socket.on("data", (chunk) => {
+    let frames;
+    try {
+      frames = reader.push(chunk);
+    } catch (error) {
+      socket.destroy();
+      log({ event: "dropped", reason: error.message });
+      return;
+    }
+    for (const { type, payload } of frames) {
+      if (ended) return;
+      if (child === null && type !== FRAME.launch) {
+        pending.push({ type, payload });
+        continue;
+      }
+      if (type === FRAME.launch) {
+        if (child !== null || mark !== null) return refuse("one launch per connection");
+        let request;
+        try {
+          request = JSON.parse(payload.toString("utf8"));
+        } catch {
+          return refuse("a launch request is JSON");
+        }
+        const checked = checkLaunch(config, request);
+        if (!checked.ok) return refuse(checked.reason);
+        const { launch } = checked;
+        mark = randomBytes(16).toString("hex");
+        try {
+          home = launch.home === "account" ? { path: userInfo().homedir, private: false } : { path: mkdtempSync(join(config.homes, "home-")), private: true };
+          if (home.private) for (const sub of ["config", "data", "state", "cache"]) mkdirSync(join(home.path, sub), { mode: 0o700 });
+        } catch (error) {
+          return refuse(`the launcher could not make the program's home: ${error.message}`);
+        }
+        const env = childEnvironment(process.env, launch, home, mark);
+        child = execFile(launch.program, launch.args, { cwd: launch.cwd, env, encoding: "buffer", maxBuffer: Number.MAX_SAFE_INTEGER, windowsHide: true }, () => undefined);
+        const started = child;
+        if (started.pid === undefined) {
+          started.once("error", (error) => refuse(`the launcher could not start ${launch.program}: ${error.message}`));
+          return;
+        }
+        log({ event: "started", program: launch.program, args: launch.args.length, cwd: launch.cwd, home: launch.home, pid: started.pid });
+        send(FRAME.started, JSON.stringify({ pid: started.pid, uid: process.getuid() }));
+        started.stdout.on("data", (data) => {
+          if (socket.destroyed) return;
+          if (!socket.write(frame(FRAME.output, data))) {
+            started.stdout.pause();
+            socket.once("drain", () => started.stdout.resume());
+          }
+        });
+        started.stdin.on("error", () => undefined);
+        let exited = null;
+        let output = false;
+        const finish = () => {
+          if (exited === null || !output || ended) return;
+          ended = true;
+          log({ event: "exited", pid: started.pid, ...exited });
+          send(FRAME.exit, JSON.stringify(exited));
+          socket.end();
+        };
+        started.stdout.once("close", () => {
+          output = true;
+          finish();
+        });
+        started.once("exit", (code, signal) => {
+          exited = { code, signal };
+          // The program is gone: whatever it started is stopped too, which also lets its output end.
+          cleanUp();
+          finish();
+        });
+        for (const early of pending.splice(0)) act(early);
+        continue;
+      }
+      act({ type, payload });
+    }
+  });
+  const act = ({ type, payload }) => {
+    if (child === null) return;
+    if (type === FRAME.input) child.stdin.write(payload);
+    else if (type === FRAME.close) child.stdin.end();
+    else if (type === FRAME.kill) {
+      const signal = payload.toString("utf8");
+      if (!SIGNALS.includes(signal)) return;
+      log({ event: "kill", pid: child.pid, signal });
+      if (mark !== null) signalAll(mark, signal);
+    }
+  };
+}
+
+/**
+ * The configuration file must be root's and writable by nobody else: the launcher cannot widen what it starts, and
+ * neither can the service or an engine.
+ */
+export function readConfigFile(path) {
+  const facts = lstatSync(path);
+  if (!facts.isFile()) throw new Error(`${path} is not a plain file`);
+  if (facts.uid !== 0 || (facts.mode & 0o022) !== 0) throw new Error(`${path} must be root's, writable by nobody else`);
+  return parseConfig(JSON.parse(readFileSync(path, "utf8")));
+}
+
+export async function main(argv) {
+  if (process.getuid() === 0) throw new Error("the agent launcher never runs as root");
+  const [path] = argv;
+  if (path === undefined || argv.length !== 1) throw new Error("usage: agent-launcher.mjs <configuration file>");
+  const config = readConfigFile(path);
+  await serve(config);
+  process.stderr.write(`${JSON.stringify({ event: "listening", socket: config.socket, uid: process.getuid(), programs: config.programs })}\n`);
+}
+
+if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main(process.argv.slice(2)).catch((error) => {
+    process.stderr.write(`${JSON.stringify({ event: "failed", reason: error instanceof Error ? error.message : String(error) })}\n`);
+    process.exitCode = 1;
+  });
+}

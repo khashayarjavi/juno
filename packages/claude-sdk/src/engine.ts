@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
-import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage } from "../../engine/src/index.js";
+import { AGENT_RESERVED_VARIABLES, type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage } from "../../engine/src/index.js";
 import { type HookDecision, SUPPORTED_TOOLS, hookEngineEvents } from "../../mediated/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS } from "./parameters.js";
-import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkUsage } from "./sdk.js";
+import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkSpawnOptions, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
 
 /**
  * Engine `claude-sdk` (spec/architecture.md §4.2; Phase 0 Increment 0.4, Spike A; D-495): Claude, through the Claude
@@ -63,7 +63,10 @@ export const CLAUDE_SDK_PROMPTS_FILE = new URL("../prompts/claude-sdk.json", imp
 const Prompts = z.strictObject({ system_append: z.string().min(1), resume: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`engine claude-sdk's prompts ${CLAUDE_SDK_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(CLAUDE_SDK_PROMPTS_FILE, "utf8")));
 
-/** The environment variables that carry a paid Anthropic API key; removed unless `engine.claude_sdk.api_key_allowed`. */
+/**
+ * The environment variables that carry a paid Anthropic API key. The service never passes one (R2); the agent account's
+ * own environment keeps one only when `engine.claude_sdk.api_key_allowed` (D-511).
+ */
 export const API_KEY_VARIABLES = Object.freeze(["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]);
 
 /**
@@ -85,8 +88,14 @@ export type ClaudeSdkEngineOptions = {
   readonly journal: { observeEntries(observer: (entry: TrajectoryEntry, payload: Uint8Array) => void): () => void };
   /** The effective parameters of the service hosting the engine (its registry holds `CLAUDE_SDK_PARAMETERS`). */
   readonly parameters: EffectiveParameters;
-  /** The environment Claude Code starts from (default: this process's); the key variables leave it unless allowed. */
-  readonly environment?: Readonly<Record<string, string | undefined>>;
+  /**
+   * The agent account's launcher (R2, D-511): Claude Code, and every command it runs, starts as the agent account, never
+   * as the service's. Nothing of the service's environment reaches it: Claude Code starts from the agent account's own
+   * environment and home (where the operator signed Claude Code in), plus the SDK's own variables.
+   */
+  readonly launcher: AgentLauncher;
+  /** The absolute path of the Claude Code executable the SDK starts: one the launcher's configuration lists. */
+  readonly program: string;
 };
 
 /** A session's settings: the workspace Claude Code works in, and the operator's mode C request less its id (the session's). */
@@ -239,7 +248,6 @@ class ClaudeSdkSession implements EngineSession {
   #sdkOptions(abort: AbortController, resumed: string | null): SdkOptions {
     const { parameters } = this.#options;
     const keyAllowed = parameters.read(CLAUDE_SDK_API_KEY_ALLOWED);
-    const environment = Object.fromEntries(Object.entries(this.#options.environment ?? process.env).filter(([name]) => keyAllowed || !API_KEY_VARIABLES.includes(name)));
     const block = (hook: SdkHookCallback) => [{ hooks: [hook], onFailure: "block" as const }];
     return {
       abortController: abort,
@@ -261,8 +269,25 @@ class ClaudeSdkSession implements EngineSession {
         PostToolUseFailure: block((input) => this.#serial(() => this.#result(input))),
       },
       systemPrompt: { type: "preset", preset: "claude_code", append: PROMPTS.system_append },
-      env: environment,
+      // Nothing of the service's environment: the SDK adds only its own variables (D-511).
+      env: {},
+      pathToClaudeCodeExecutable: this.#options.program,
+      spawnClaudeCodeProcess: (spawn) => this.#spawn(spawn, keyAllowed),
     };
+  }
+
+  /**
+   * R2 (D-511): Claude Code starts through the agent account's launcher, as that account, in the agent account's own
+   * home. The variables the SDK passes are its own (the service's environment is never given to it); the account's own
+   * key variables are removed unless the operator allowed a paid key.
+   */
+  #spawn(spawn: SdkSpawnOptions, keyAllowed: boolean): SdkSpawnedProcess {
+    const env: Record<string, string> = {};
+    for (const [name, value] of Object.entries(spawn.env)) if (value !== undefined && !API_KEY_VARIABLES.includes(name) && !AGENT_RESERVED_VARIABLES.includes(name)) env[name] = value;
+    const started = this.#options.launcher.launch({ program: spawn.command, args: spawn.args, cwd: spawn.cwd ?? this.#settings.cwd, env, ...(keyAllowed ? {} : { remove: API_KEY_VARIABLES }), home: "account" });
+    if (spawn.signal.aborted) started.kill("SIGTERM");
+    else spawn.signal.addEventListener("abort", () => started.kill("SIGTERM"), { once: true });
+    return started;
   }
 
   #serial<T>(work: () => Promise<T>): Promise<T> {

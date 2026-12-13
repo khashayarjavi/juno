@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, runConformance } from "../../engine/src/index.js";
-import { OPEN_FIXED_CONFIG, OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OPEN_PLUGIN_FOLDER, TRANSLATIONS, UNTRANSLATED, fromKernel, toKernel } from "../src/index.js";
+import { RecordingLauncher } from "../../engine/test/index.js";
+import { OPEN_FIXED_CONFIG, OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OPEN_PLUGIN_FOLDER, TRANSLATIONS, UNTRANSLATED, fromKernel, openCodeAgentLaunch, openCodeHost, toKernel } from "../src/index.js";
 import { SUPPORTED_TOOLS } from "../../mediated/src/index.js";
 import { type FakeCall, FakeOpenCode, type FakeTurn } from "./fake-opencode.js";
 import { OpenWorld, SCRIPTED_MODEL, openSubject } from "./open-conformance.js";
@@ -53,24 +54,79 @@ describe("Increment 0.5 done-when: engine open passes the conformance suite", ()
 });
 
 describe("Increment 0.5 item 1: what the engine starts OpenCode with", () => {
-  // proves D-500: OpenCode's whole configuration is the engine's: JUNO's plugin and nothing else, the operator's
-  // providers, the fixed settings that would act without a judged call, and only PATH and the providers' key variables
-  it("starts OpenCode with JUNO's plugin only, the fixed settings, and a narrow environment", async () => {
-    const world = await OpenWorld.open({ granted: true, turns: [{ calls: [], usage }] }, { environment: { PATH: "/usr/bin", SCRIPTED_KEY: "stand-in", OTHER_SECRET: "never" } });
+  // proves D-500 with D-511: OpenCode's whole configuration is the engine's: JUNO's plugin and nothing else, the
+  // operator's providers routed through the engine's gateway (a fresh token in place of each key), the fixed settings
+  // that would act without a judged call; and nothing of the service's environment, no provider key, reaches OpenCode
+  it("starts OpenCode with JUNO's plugin only, the fixed settings, the gateway's tokens, and none of JUNO's environment", async () => {
+    const world = await OpenWorld.open({ granted: true, turns: [{ calls: [], usage }] }, { environment: { PATH: "/usr/bin", SCRIPTED_KEY: "stand-in-key", OTHER_SECRET: "never-passed" } });
     try {
       expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
       const launched = world.host instanceof FakeOpenCode ? world.host.launched[0] : undefined;
-      expect(launched?.config).toMatchObject({ ...OPEN_FIXED_CONFIG, model: SCRIPTED_MODEL, agents: { build: { steps: 50 } } });
-      const plugins = launched?.config["plugins"] as { package: string; options: { socket: string; token: string; strip: string[] } }[];
+      if (launched === undefined) throw new Error("no server was launched");
+      expect(launched.config).toMatchObject({ ...OPEN_FIXED_CONFIG, model: SCRIPTED_MODEL, agents: { build: { steps: 50 } } });
+      const plugins = launched.config["plugins"] as { package: string; options: { socket: string; token: string; strip: string[] } }[];
       expect(plugins).toHaveLength(1);
       expect(plugins[0]?.package).toBe(OPEN_PLUGIN_FOLDER);
       expect(plugins[0]?.options.token).toMatch(/^[0-9a-f]{64}$/);
       expect(plugins[0]?.options.strip).toEqual([...OPEN_HIDDEN_VARIABLES, "SCRIPTED_KEY"]);
-      expect(launched?.environment).toEqual({ PATH: "/usr/bin", SCRIPTED_KEY: "stand-in" });
-      expect(launched?.password).toMatch(/^[0-9a-f]{48}$/);
+      const providers = launched.config["providers"] as Record<string, { settings: { baseURL: string; apiKey: string } }>;
+      expect(providers["scripted"]?.settings.baseURL).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/scripted$/);
+      expect(providers["scripted"]?.settings.apiKey).toMatch(/^juno-gateway-[0-9a-f]{48}$/);
+      const request = openCodeAgentLaunch(launched);
+      expect(request).toMatchObject({ program: "/opt/opencode/bin/opencode", args: ["serve", "--hostname", "127.0.0.1", "--port", "0"], home: "private" });
+      expect(Object.keys(request.env).sort()).toEqual(["OPENCODE_CONFIG_CONTENT", "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_SERVER_PASSWORD"]);
+      for (const secret of ["stand-in-key", "never-passed"]) expect(JSON.stringify({ launched, request })).not.toContain(secret);
+      expect(launched.password).toMatch(/^[0-9a-f]{48}$/);
     } finally {
       world.close();
     }
+  });
+
+  // proves item 1 and R2 (D-511): the server is started through the agent account's launcher with the one request
+  // `openCodeAgentLaunch` makes; a launcher that refuses (a process that would run as the service's account) means
+  // OpenCode is never used and the session fails with the refusal, no tool run
+  it("starts OpenCode through the agent account's launcher, and fails the session when the launcher refuses", async () => {
+    const launcher = new RecordingLauncher();
+    let runs = 0;
+    const world = await OpenWorld.open(BACKGROUNDED, { launcher, host: (turns, run) => {
+      const fake = new FakeOpenCode(turns, (call, input, context) => { runs += 1; run(call, input, context); });
+      fake.launcher = launcher;
+      return fake;
+    } });
+    try {
+      expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
+      expect(launcher.launches).toHaveLength(1);
+      const launched = world.host instanceof FakeOpenCode ? world.host.launched[0] : undefined;
+      if (launched === undefined) throw new Error("no server was launched");
+      expect(launcher.launches[0]).toEqual(openCodeAgentLaunch(launched));
+      expect(runs).toBe(1);
+    } finally {
+      world.close();
+    }
+    const refusing = new RecordingLauncher();
+    refusing.refuse = "the engine's process runs as the service's account (uid 1000), so it is refused (R2)";
+    let refusedRuns = 0;
+    const refused = await OpenWorld.open(BACKGROUNDED, { host: (turns, run) => {
+      const fake = new FakeOpenCode(turns, (call, input, context) => { refusedRuns += 1; run(call, input, context); });
+      fake.launcher = refusing;
+      return fake;
+    } });
+    try {
+      const outcome = await refused.session.send("hello");
+      expect(outcome).toMatchObject({ state: "failed" });
+      expect(outcome.reason).toMatch(/service's account/);
+      expect(refusedRuns).toBe(0);
+    } finally {
+      refused.close();
+    }
+  });
+
+  // proves R2 (D-511) on the real host: `openCodeHost` uses no process its launcher refused, and stops it
+  it("has the real host refuse a server whose process the launcher refused", async () => {
+    const launcher = new RecordingLauncher();
+    launcher.refuse = "the engine's process runs as the service's account (uid 1000), so it is refused (R2)";
+    await expect(openCodeHost(launcher).launch({ program: "/opt/opencode/bin/opencode", cwd: "/work/project", config: {}, password: "p", deadline: 60_000 })).rejects.toThrow(/service's account/);
+    expect(launcher.processes[0]?.signals).toEqual(["SIGTERM"]);
   });
 
   // proves the contract: a session stopped before any input never starts OpenCode
@@ -196,7 +252,7 @@ describe("D-505: no command sees JUNO's or OpenCode's secrets", () => {
   it("starts every shell command without the password, the token or the provider keys", async () => {
     const environments: Readonly<Record<string, string | undefined>>[] = [];
     const world = await OpenWorld.open(BACKGROUNDED, {
-      environment: { PATH: "/usr/bin", SCRIPTED_KEY: "stand-in" },
+      environment: { SCRIPTED_KEY: "stand-in" },
       host: (turns, run) => new FakeOpenCode(turns, (call, input, context) => {
         if (context.env !== undefined) environments.push(context.env);
         run(call, input, context);
@@ -207,7 +263,9 @@ describe("D-505: no command sees JUNO's or OpenCode's secrets", () => {
       expect(environments).toHaveLength(1);
       const names = Object.keys(environments[0] ?? {});
       for (const hidden of [...OPEN_HIDDEN_VARIABLES, "SCRIPTED_KEY"]) expect(names).not.toContain(hidden);
-      expect(environments[0]?.["PATH"]).toBe("/usr/bin");
+      // The rest is kept: the agent account's own PATH and OpenCode's own settings.
+      expect(environments[0]?.["PATH"]).toBeDefined();
+      expect(environments[0]?.["OPENCODE_DISABLE_PROJECT_CONFIG"]).toBe("1");
       expect(JSON.stringify(environments[0])).not.toContain("stand-in");
     } finally {
       world.close();

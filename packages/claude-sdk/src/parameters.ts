@@ -46,8 +46,9 @@ export const CLAUDE_SDK_MAX_TURNS = defineParameter({
 });
 
 /**
- * Whether Claude Code may see an Anthropic API key in JUNO's environment (North Star P6: the plan's own login is the
- * default; a paid key is the operator's choice, never a silent one). Off: the key variables are removed.
+ * Whether Claude Code may use an Anthropic API key from the agent account's own environment (North Star P6: the plan's
+ * own login is the default; a paid key is the operator's choice, never a silent one). Off: the key variables are
+ * removed. The service never passes a key of its own (R2, D-511).
  */
 export const CLAUDE_SDK_API_KEY_ALLOWED = defineParameter({
   id: "engine.claude_sdk.api_key_allowed",
@@ -57,7 +58,7 @@ export const CLAUDE_SDK_API_KEY_ALLOWED = defineParameter({
   governance: "operator",
   hot: false,
   owner: "claude-sdk",
-  doc: "Whether the claude-sdk engine may use a paid Anthropic API key from the environment instead of the operator's plan login.",
+  doc: "Whether the claude-sdk engine may use a paid Anthropic API key from the agent account's environment instead of the operator's plan login.",
 });
 
 /** Every parameter this package declares, for the registry of the service that hosts it. */

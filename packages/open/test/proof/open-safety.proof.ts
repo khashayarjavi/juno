@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
-import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
 import { parametersWith } from "../../../config/test/index.js";
-import { OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OpenEngine, type OpenKernel, openCodeProcess } from "../../src/index.js";
+import { agentLauncherFromEnvironment, exchangeFromEnvironment } from "../../../engine/test/index.js";
+import { OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OpenEngine, type OpenKernel, openCodeHost } from "../../src/index.js";
 
 // Engine `open`'s own guards against the real OpenCode program (Phase 0 Increment 0.5, review round 1; D-504, D-505;
 // docs/evidence/phase-0-open.md). The kernel here allows every call, so what is proven is what the engine and its
@@ -58,9 +59,10 @@ it("stops a command moved to the background, and hides the secrets from every co
   if (program === undefined) throw new Error("set JUNO_OPENCODE_PROGRAM to the absolute path of the opencode program");
   const dir = mkdtempSync(join(tmpdir(), "juno-open-safety-"));
   const project = join(dir, "project");
-  const state = join(dir, "state");
-  mkdirSync(project);
-  mkdirSync(state, { mode: 0o700 });
+  // OpenCode runs as the agent account (D-511): the project is one that account may work in.
+  chmodSync(dir, 0o755);
+  mkdirSync(project, { mode: 0o777 });
+  chmodSync(project, 0o777);
   const late = join(project, "late.txt");
   const pipe = join(project, "gate.fifo");
   await promisify(execFile)("mkfifo", [pipe]);
@@ -81,14 +83,14 @@ it("stops a command moved to the background, and hides the secrets from every co
     addGrants: () => ({ ok: false, failures: ["unused"] }),
   };
   const engine = new OpenEngine({
-    host: openCodeProcess,
+    host: openCodeHost(agentLauncherFromEnvironment()),
     program,
     kernel,
     journal: { observeEntries: () => () => undefined },
     parameters: parametersWith(OPEN_PARAMETERS),
     providers: { scripted: { name: "Scripted", package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: model.url, apiKey: "{env:PROOF_KEY}" }, models: { model: { name: "Scripted model" } } } },
-    stateFolder: state,
-    environment: { PATH: process.env["PATH"] ?? "/usr/bin", PROOF_KEY: PROVIDER_KEY },
+    exchangeFolder: exchangeFromEnvironment(),
+    environment: { PROOF_KEY: PROVIDER_KEY },
   });
   const session = await engine.start({ id: "safety-proof", model: "scripted/model", settings: { cwd: project, session: {} } });
   try {
