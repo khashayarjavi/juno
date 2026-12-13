@@ -1,0 +1,409 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import type { EffectiveParameters } from "../../config/src/index.js";
+import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
+import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage } from "../../engine/src/index.js";
+import { type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
+import { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
+import type { OpenCodeHost, OpenCodeServer, OpenMessage } from "./opencode.js";
+import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE } from "./parameters.js";
+import { fromKernel, toKernel } from "./translate.js";
+
+/**
+ * Engine `open` (spec/architecture.md §4.2; Phase 0 Increment 0.5, Spike B, candidate A; D-499): any model, through
+ * OpenCode's server. OpenCode runs the agent loop, its providers (the Vercel AI SDK's) and its tools (North Star P8: rent
+ * the commodity); JUNO's kernel judges every tool call before it runs.
+ *
+ * `interceptToolCall`: OpenCode's own plugin hook. Each session's OpenCode server loads JUNO's governor plugin
+ * (`plugin/index.js`), and nothing else of the user's or the project's: its whole configuration is the one this engine
+ * writes. The plugin's `execute.before` hook hands every tool call, the main agent's, a sub-agent's and Code Mode's, to
+ * this engine over a private Unix socket (`GovernorChannel`) and blocks it unless the engine answers allow. The engine
+ * translates the call into the kernel's tool table (`translate.ts`) and asks the kernel's judgement of such calls, mode C
+ * (`MediatedSessions.preToolUse`, as engine claude-sdk does), and obeys: a deny blocks the call; a park blocks it and
+ * interrupts the session until the operator resumes it; an allow runs the call as the kernel judged it. Results go back
+ * to the kernel (`execute.after`). The engine does not use a server until the plugin has reported ready.
+ */
+export const OPEN_ENGINE_VERSION = "0.1.0";
+
+/** The OpenCode version this engine was built and proven against (D-499). */
+export const OPENCODE_VERSION = "2.5.1";
+
+/** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
+export const OPEN_PROMPTS_FILE = new URL("../prompts/open.json", import.meta.url);
+const Prompts = z.strictObject({ resume: z.string().min(1) });
+const PROMPTS = parseAtBoundary(`engine open's prompts ${OPEN_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(OPEN_PROMPTS_FILE, "utf8")));
+
+/** JUNO's governor plugin, as OpenCode loads it: a folder with its package.json. */
+export const OPEN_PLUGIN_FOLDER = fileURLToPath(new URL("../plugin/", import.meta.url));
+
+/**
+ * Configuration the engine always sets, whatever the operator's: OpenCode features that would act without a tool call
+ * JUNO judges (formatters and language servers run programs after an edit; automations run work on a timer; sharing
+ * uploads a session), or that reach the network on their own (update checks). Not parameters: each would open a way
+ * around the kernel (North Star P4).
+ */
+export const OPEN_FIXED_CONFIG = Object.freeze({ formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false });
+
+/**
+ * The kernel, as this engine reaches it: mode C's judgement of calls in the tool table's terms (`MediatedSessions`
+ * satisfies it). A session is admitted with the operator's mode C request; each call and result is a hook input.
+ */
+export interface OpenKernel {
+  admit(request: unknown): Promise<{ readonly admitted: true; readonly task_id: string } | { readonly admitted: false; readonly failures: readonly string[] }>;
+  preToolUse(input: unknown): Promise<HookDecision>;
+  postToolUse(input: unknown): Promise<{ readonly recorded: boolean }>;
+  addGrants(sessionId: string, grantIds: readonly string[]): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] };
+}
+
+/** One provider, in OpenCode's own configuration terms (its `providers` entries), as the operator configures it. */
+export const OpenProvider = z.object({ name: z.string().optional(), package: z.string().optional(), settings: z.record(z.string(), z.unknown()).optional(), models: z.record(z.string(), z.unknown()) });
+export type OpenProvider = z.infer<typeof OpenProvider>;
+
+export type OpenEngineOptions = {
+  /** OpenCode's server: `openCodeProcess`, or the scripted fake OpenCode in CI (D-002). */
+  readonly host: OpenCodeHost;
+  /** The absolute path of the operator's `opencode` program. */
+  readonly program: string;
+  readonly kernel: OpenKernel;
+  /** The kernel's journal (the session layer): the engine reads its sessions' decisions and parks from it as they are written. */
+  readonly journal: { observeEntries(observer: (entry: TrajectoryEntry, payload: Uint8Array) => void): () => void };
+  /** The effective parameters of the service hosting the engine (its registry holds `OPEN_PARAMETERS`). */
+  readonly parameters: EffectiveParameters;
+  /** The operator's providers, by id: a session's model is `<provider>/<model>` of one of them. */
+  readonly providers: Readonly<Record<string, OpenProvider>>;
+  /** A private folder of JUNO's state where each server gets its own home and channel. */
+  readonly stateFolder: string;
+  /**
+   * The variables OpenCode gets from JUNO's environment, by name: `PATH`, and each `{env:NAME}` a provider's settings
+   * name. Nothing else of JUNO's environment reaches OpenCode.
+   */
+  readonly environment?: Readonly<Record<string, string | undefined>>;
+};
+
+/** A session's settings: the folder OpenCode works in, and the operator's mode C request less its id (the session's). */
+const Settings = z.strictObject({ cwd: z.string().startsWith("/"), session: z.record(z.string(), z.unknown()) });
+/** What `resume` takes: the grants the operator brings in (each signed, checked as admission checks them). */
+const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
+
+export class OpenEngine implements Engine {
+  readonly #options: OpenEngineOptions;
+
+  constructor(options: OpenEngineOptions) {
+    for (const [id, provider] of Object.entries(options.providers)) {
+      if (!/^[a-z0-9][a-z0-9_-]*$/.test(id)) throw new EngineError(`engine open's provider id ${JSON.stringify(id)} must be lower-case letters, digits, - and _`);
+      OpenProvider.parse(provider);
+    }
+    this.#options = options;
+  }
+
+  describe(): EngineDescription {
+    return {
+      name: "open",
+      version: OPEN_ENGINE_VERSION,
+      contract: ENGINE_CONTRACT_VERSION,
+      models: Object.keys(this.#options.providers).sort(),
+      interceptToolCall: "OpenCode's execute.before plugin hook hands every tool call (the main agent's, a sub-agent's and Code Mode's) to JUNO's governor plugin, which blocks it unless JUNO's kernel (mode C's judgement, through the tool table) allowed it",
+      parameters: OPEN_PARAMETERS,
+    };
+  }
+
+  start(session: EngineSessionSpec): Promise<EngineSession> {
+    const slash = session.model.indexOf("/");
+    const provider = slash > 0 ? session.model.slice(0, slash) : "";
+    const model = slash > 0 ? session.model.slice(slash + 1) : "";
+    const configured = Object.hasOwn(this.#options.providers, provider) ? this.#options.providers[provider] : undefined;
+    if (configured === undefined || !Object.hasOwn(configured.models, model)) return Promise.reject(new EngineError(`engine open has no model ${JSON.stringify(session.model)}; a session names <provider>/<model> of the operator's providers (${this.describe().models.join(", ")})`));
+    const settings = Settings.safeParse(session.settings);
+    if (!settings.success) return Promise.reject(new EngineError(`engine open takes the settings { cwd, session }: ${settings.error.message}`));
+    return Promise.resolve(new OpenSession(this.#options, session.id, { providerID: provider, id: model }, settings.data));
+  }
+}
+
+const deny = (reason: string): PluginAnswer => ({ decision: "deny", reason });
+
+class OpenSession implements EngineSession {
+  readonly id: string;
+  readonly #options: OpenEngineOptions;
+  readonly #model: { readonly providerID: string; readonly id: string };
+  readonly #settings: z.output<typeof Settings>;
+  readonly #record: string;
+  readonly #events: EngineEvent[] = [];
+  #state: EngineState = "ready";
+  #admitted = false;
+  #server: { readonly opencode: OpenCodeServer; readonly channel: GovernorChannel; readonly home: string } | null = null;
+  /** OpenCode's session, once created; a later input or a resume goes on with it. */
+  #conversation: string | null = null;
+  #stopping = false;
+  /** Why the kernel parked the session, from its journal, while it waits for the operator. */
+  #parked: string | null = null;
+  /**
+   * Calls are judged one at a time, in the order they arrive, so the kernel judges and journals them in order. OpenCode
+   * runs a turn's calls side by side; an allowed call holds the queue until its result is recorded (or the run ends), so
+   * the kernel sees one call at a time, as mode C's judgement expects (a result outstanding denies the next call).
+   */
+  #queue: Promise<unknown> = Promise.resolve();
+  /** The allowed calls whose result has not been recorded yet, by OpenCode's call id. */
+  readonly #outstanding = new Map<string, () => void>();
+  /** Results are recorded one at a time, in arrival order. */
+  #results: Promise<unknown> = Promise.resolve();
+  /** The assistant messages already reported, and each turn's usage. */
+  readonly #seen = new Set<string>();
+  readonly #turns: { tokens_in: number; tokens_out: number; tokens_cached: number }[] = [];
+  #currency = 0;
+  #unobserve: (() => void) | null = null;
+
+  constructor(options: OpenEngineOptions, id: string, model: { readonly providerID: string; readonly id: string }, settings: z.output<typeof Settings>) {
+    this.id = id;
+    this.#options = options;
+    this.#model = model;
+    this.#settings = settings;
+    this.#record = `session-${id}`;
+  }
+
+  async send(input: string): Promise<EngineOutcome> {
+    if (this.#state === "stopped" || this.#state === "refused" || this.#state === "failed") return this.#outcome(this.#state, "the session has ended");
+    if (this.#state === "running" || this.#state === "parked") throw new EngineError(`session ${this.id} is ${this.#state}; ${this.#state === "parked" ? "resume it first" : "wait for its outcome"}`);
+    if (!this.#admitted) {
+      const admission = await this.#options.kernel.admit({ ...this.#settings.session, session_id: this.id });
+      if (!admission.admitted) {
+        this.#state = "refused";
+        return this.#outcome("refused", admission.failures.join("; "));
+      }
+      this.#admitted = true;
+    }
+    // The session's decisions, and its parks, are read from its journal record as it is written (as engine claude-sdk's).
+    this.#unobserve ??= this.#options.journal.observeEntries((entry, bytes) => {
+      if (entry.task_id !== this.#record) return;
+      const { events, parked } = hookEngineEvents(entry, bytes);
+      this.#events.push(...events);
+      if (parked !== null) this.#parked = parked;
+    });
+    this.#state = "running";
+    try {
+      await this.#ensureServer();
+    } catch (error: unknown) {
+      return this.#finish("failed", error instanceof Error ? error.message : String(error));
+    }
+    return this.#run(input);
+  }
+
+  events(): readonly EngineEvent[] {
+    return [...this.#events];
+  }
+
+  async stop(): Promise<EngineOutcome> {
+    this.#stopping = true;
+    // From now on every call is denied (`#judge`), so no call starts after this returns; the agent is interrupted too.
+    this.#releaseOutstanding();
+    if (this.#state === "running") {
+      if (this.#server !== null && this.#conversation !== null) await this.#server.opencode.interrupt(this.#conversation).catch(() => undefined);
+    } else if (this.#state !== "stopped") await this.#close("stopped", "the operator stopped the session");
+    return this.#outcome("stopped", "the operator stopped the session");
+  }
+
+  async resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome> {
+    if (this.#state !== "parked") throw new EngineError(`session ${this.id} is ${this.#state}; only a parked session resumes`);
+    const parsed = Resume.safeParse(state);
+    if (!parsed.success) throw new EngineError(`engine open resumes with { grants? }: ${parsed.error.message}`);
+    if (parsed.data.grants !== undefined && parsed.data.grants.length > 0) {
+      const added = this.#options.kernel.addGrants(this.id, parsed.data.grants);
+      if (!added.ok) throw new EngineError(`the kernel refused the grants: ${added.failures.join("; ")}`);
+    }
+    this.#parked = null;
+    this.#state = "running";
+    return this.#run(PROMPTS.resume);
+  }
+
+  usage(): EngineUsage {
+    const tokens = this.#turns.reduce((sum, turn) => sum + turn.tokens_in + turn.tokens_out + turn.tokens_cached, 0);
+    return { tokens, currency: this.#currency, turns: this.#turns.length };
+  }
+
+  /** Starts this session's OpenCode server with JUNO's governor plugin, and waits until the plugin is ready. */
+  async #ensureServer(): Promise<void> {
+    if (this.#server !== null) return;
+    const { parameters } = this.#options;
+    const deadline = parameters.read(OPEN_START_DEADLINE);
+    const channel = await GovernorChannel.open(this.#options.stateFolder);
+    channel.handle({ judge: (call) => this.#serial(() => this.#judge(call)), result: (result) => this.#recordResult(result) });
+    const home = mkdtempSync(join(this.#options.stateFolder, "opencode-"));
+    for (const sub of ["config", "data", "state", "cache"]) mkdirSync(join(home, sub), { mode: 0o700 });
+    const config = {
+      ...OPEN_FIXED_CONFIG,
+      model: `${this.#model.providerID}/${this.#model.id}`,
+      providers: this.#options.providers,
+      plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token } }],
+      agents: { build: { steps: parameters.read(OPEN_MAX_TURNS) } },
+    };
+    let opencode: OpenCodeServer | null = null;
+    try {
+      opencode = await this.#options.host.launch({ program: this.#options.program, cwd: this.#settings.cwd, config, home, environment: this.#environment(), password: randomBytes(24).toString("hex"), deadline });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new EngineError(`JUNO's governor plugin did not report ready within ${String(deadline)} ms, so OpenCode is not used`)), deadline)));
+      await Promise.race([channel.ready(), late]).finally(() => clearTimeout(timer));
+    } catch (error: unknown) {
+      await opencode?.close().catch(() => undefined);
+      await channel.close().catch(() => undefined);
+      rmSync(home, { recursive: true, force: true });
+      throw error;
+    }
+    this.#server = { opencode, channel, home };
+  }
+
+  /** `PATH`, and the variables the operator's providers name (`{env:NAME}`); nothing else of JUNO's environment. */
+  #environment(): Record<string, string> {
+    const source = this.#options.environment ?? process.env;
+    const names = new Set(["PATH"]);
+    for (const match of JSON.stringify(this.#options.providers).matchAll(/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g)) if (match[1] !== undefined) names.add(match[1]);
+    const out: Record<string, string> = {};
+    for (const name of names) {
+      const value = source[name];
+      if (value !== undefined) out[name] = value;
+    }
+    return out;
+  }
+
+  /** One input, until OpenCode's agent stops: ended, parked or stopped. */
+  async #run(text: string): Promise<EngineOutcome> {
+    const server = this.#server;
+    if (server === null) return this.#finish("failed", "the session has no OpenCode server");
+    try {
+      this.#conversation ??= await server.opencode.createSession(this.#settings.cwd, this.#model);
+      await server.opencode.prompt(this.#conversation, text);
+      await server.opencode.wait(this.#conversation);
+      this.#read(await server.opencode.messages(this.#conversation));
+    } catch (error: unknown) {
+      this.#releaseOutstanding();
+      if (!this.#stopping) return this.#close("failed", error instanceof Error ? error.message : String(error));
+    }
+    // The agent has stopped: a call whose result never came no longer holds the queue (mode C records it missing).
+    this.#releaseOutstanding();
+    if (this.#stopping) return this.#close("stopped", "the operator stopped the session");
+    if (this.#parked !== null) {
+      this.#state = "parked";
+      return this.#outcome("parked", this.#parked);
+    }
+    this.#state = "ended";
+    this.#events.push({ type: "done", state: "ended", reason: null });
+    return this.#outcome("ended", null);
+  }
+
+  /**
+   * Runs one judgement after every earlier one, and after the result of every call allowed before it. Answers the
+   * judgement as soon as it is made; the queue goes on only once an allowed call's result is recorded.
+   */
+  #serial(work: () => Promise<PluginAnswer>): Promise<PluginAnswer> {
+    const next = this.#queue.then(work, work);
+    this.#queue = next.then(
+      (answer) => (answer.decision === "allow" ? this.#waitFor(answer) : undefined),
+      () => undefined,
+    );
+    return next;
+  }
+
+  #waitFor(answer: PluginAnswer & { readonly decision: "allow" }): Promise<void> {
+    const id = this.#allowedId.get(answer);
+    if (id === undefined) return Promise.resolve();
+    return new Promise<void>((resolve) => this.#outstanding.set(id, resolve));
+  }
+
+  /** Which call each allow was made for. */
+  readonly #allowedId = new WeakMap<object, string>();
+
+  #releaseOutstanding(): void {
+    for (const release of this.#outstanding.values()) release();
+    this.#outstanding.clear();
+  }
+
+  /** Records one result with the kernel, in arrival order, then lets the judgement queue go on. */
+  #recordResult(result: PluginResult): Promise<void> {
+    const work = async (): Promise<void> => {
+      try {
+        await this.#result(result);
+      } finally {
+        this.#outstanding.get(result.id)?.();
+        this.#outstanding.delete(result.id);
+      }
+    };
+    const next = this.#results.then(work, work);
+    this.#results = next.catch(() => undefined);
+    return next;
+  }
+
+  /** The kernel judges one call; the engine obeys. Never throws: a call it cannot judge is denied. */
+  async #judge(call: PluginCall): Promise<PluginAnswer> {
+    if (this.#stopping) return deny("the operator stopped this session, so no call runs");
+    if (this.#parked !== null) return deny("this session is parked, waiting for the operator, so no call runs");
+    if (this.#state !== "running") return deny(`this session is ${this.#state}, so no call runs`);
+    this.#events.push({ type: "tool_call", call: call.id, tool: call.tool });
+    const translated = toKernel(call, this.#settings.cwd);
+    let decision: HookDecision;
+    try {
+      decision = await this.#options.kernel.preToolUse({ session_id: this.id, hook_event_name: "PreToolUse", tool_name: translated.tool_name, tool_input: translated.tool_input, tool_use_id: call.id, cwd: this.#settings.cwd });
+    } catch (error: unknown) {
+      return deny(`JUNO failed while judging the call, so it is blocked: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (this.#parked !== null) {
+      // The kernel parked the session: the agent is interrupted before the call's denial is answered, so OpenCode does
+      // not ask the model again while the session waits for the operator; the call is blocked either way.
+      if (this.#server !== null && this.#conversation !== null) await this.#server.opencode.interrupt(this.#conversation).catch(() => undefined);
+      return deny(decision.decision === "deny" ? decision.reason : "JUNO parked this session");
+    }
+    if (this.#stopping) return deny("the operator stopped this session, so no call runs");
+    if (decision.decision === "deny") return deny(decision.reason);
+    // `none`: the kernel proceeded with the call as translated; `allow`: as the kernel rebuilt it (a Bash command, D-152).
+    const input = fromKernel(call.tool, decision.decision === "allow" ? decision.updatedInput : translated.tool_input);
+    if (input === null) return deny("JUNO could not hand this call back to OpenCode as it judged it, so it is blocked");
+    const answer: PluginAnswer = { decision: "allow", input };
+    this.#allowedId.set(answer, call.id);
+    return answer;
+  }
+
+  async #result(result: PluginResult): Promise<void> {
+    const translated = toKernel({ tool: result.tool, input: result.input }, this.#settings.cwd);
+    const done = result.status === "completed";
+    await this.#options.kernel.postToolUse({ session_id: this.id, hook_event_name: done ? "PostToolUse" : "PostToolUseFailure", tool_name: translated.tool_name, tool_input: translated.tool_input, tool_use_id: result.id, cwd: this.#settings.cwd, ...(done ? { tool_response: result.output ?? null } : { error: result.output ?? null }) });
+    if (done) this.#events.push({ type: "tool_result", tool: result.tool });
+  }
+
+  /** The session's assistant turns not yet reported: their text and their usage, oldest first. */
+  #read(messages: readonly OpenMessage[]): void {
+    const turns = messages.flatMap((message) => (message.type === "assistant" && "content" in message && !this.#seen.has(message.id) ? [message] : [])).reverse();
+    for (const turn of turns) {
+      this.#seen.add(turn.id);
+      for (const part of turn.content) if (part.type === "text" && "text" in part) this.#events.push({ type: "text", text: part.text });
+      const tokens = turn.tokens ?? { input: 0, output: 0 };
+      const usage = { tokens_in: tokens.input + (tokens.cache?.write ?? 0), tokens_out: tokens.output + (tokens.reasoning ?? 0), tokens_cached: tokens.cache?.read ?? 0 };
+      this.#turns.push(usage);
+      this.#events.push({ type: "usage", ...usage });
+      if (typeof turn.cost === "number" && Number.isFinite(turn.cost) && turn.cost >= 0) this.#currency += turn.cost;
+    }
+  }
+
+  /** Ends the session for good: its OpenCode server and channel are closed. */
+  async #close(state: EngineState, reason: string | null): Promise<EngineOutcome> {
+    const server = this.#server;
+    this.#server = null;
+    if (server !== null) {
+      await server.opencode.close().catch(() => undefined);
+      await server.channel.close().catch(() => undefined);
+      rmSync(server.home, { recursive: true, force: true });
+    }
+    return this.#finish(state, reason);
+  }
+
+  #finish(state: EngineState, reason: string | null): EngineOutcome {
+    this.#state = state;
+    this.#events.push({ type: "done", state, reason });
+    this.#unobserve?.();
+    this.#unobserve = null;
+    return this.#outcome(state, reason);
+  }
+
+  #outcome(state: EngineState, reason: string | null): EngineOutcome {
+    return { session: this.id, state, reason };
+  }
+}

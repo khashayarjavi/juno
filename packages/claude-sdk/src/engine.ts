@@ -3,9 +3,8 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
-import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type KernelDecision } from "../../engine/src/index.js";
-import { journalledCall } from "../../enforcement/src/index.js";
-import { type HookDecision, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
+import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage } from "../../engine/src/index.js";
+import { type HookDecision, SUPPORTED_TOOLS, hookEngineEvents } from "../../mediated/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS } from "./parameters.js";
 import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkUsage } from "./sdk.js";
 
@@ -94,8 +93,6 @@ export type ClaudeSdkEngineOptions = {
 const Settings = z.strictObject({ cwd: z.string().startsWith("/"), session: z.record(z.string(), z.unknown()) });
 /** What `resume` takes: the grants the operator brings in (each signed, checked as admission checks them). */
 const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
-
-const DECISION_OF: Readonly<Record<string, KernelDecision>> = { proceed: "allow", reject: "deny", park: "park" };
 
 export class ClaudeSdkEngine implements Engine {
   readonly #options: ClaudeSdkEngineOptions;
@@ -342,24 +339,11 @@ class ClaudeSdkSession implements EngineSession {
     this.#turn = null;
   }
 
-  /** One entry of the session's journal record, as the contract's events, read by THE replay's call rule. Never throws. */
+  /** One entry of the session's journal record, as the contract's events, read by mode C's one reading (`hookEngineEvents`). */
   #observe(entry: TrajectoryEntry, bytes: Uint8Array): void {
-    try {
-      const body = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
-      const judgement = journalledCall(entry, body);
-      const tool = typeof body["capability"] === "string" ? body["capability"] : typeof body["tool"] === "string" ? body["tool"] : "unknown";
-      const verdict = typeof body["verdict"] === "object" && body["verdict"] !== null ? (body["verdict"] as Record<string, unknown>) : {};
-      if (judgement?.kind === "call") this.#events.push({ type: "tool_decision", tool, decision: DECISION_OF[String(judgement.outcome)] ?? "deny", reason: typeof verdict["reason"] === "string" ? verdict["reason"] : null });
-      else if (judgement?.kind === "rejection") this.#events.push({ type: "tool_decision", tool, decision: "deny", reason: typeof body["reason"] === "string" ? body["reason"] : null });
-      else if (judgement?.kind === "park" && !judgement.judged) this.#events.push({ type: "tool_decision", tool, decision: "park", reason: typeof judgement.reason === "string" ? judgement.reason : null });
-      if (entry.kind === "park") {
-        const reason = typeof body["reason"] === "string" ? body["reason"] : "parked";
-        this.#parked = reason;
-        this.#events.push({ type: "parked", reason });
-      } else if (entry.kind === "capability_result") this.#events.push({ type: "tool_result", tool });
-    } catch {
-      // An entry the engine cannot read is not reported; the journal still holds it.
-    }
+    const { events, parked } = hookEngineEvents(entry, bytes);
+    this.#events.push(...events);
+    if (parked !== null) this.#parked = parked;
   }
 
   #finish(state: EngineState, reason: string | null): EngineOutcome {
