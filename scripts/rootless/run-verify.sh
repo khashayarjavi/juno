@@ -43,6 +43,8 @@ for name in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy npm_
 done
 # R2 (D-511): the agent account and its launcher, so the engines' isolation proofs run across two accounts.
 bash "$repo/scripts/rootless/agent-launcher.sh" "$node_bin"
+# The launcher's own record of every launch, kill and exit (with times), printed after the run for the record.
+launcher_log() { echo "run-verify: the agent launcher's log"; cat /tmp/juno-agent-launcher.log || true; }
 pass+=("JUNO_AGENT_LAUNCHER_SOCKET=/run/juno-agent-launcher/launcher.sock" "JUNO_AGENT_UID=$(id -u juno-agent)" "JUNO_ENGINE_EXCHANGE=/var/lib/juno-engines" "JUNO_AGENT_STAND_IN=/opt/juno-agent/stand-in.mjs")
 if [ -n "${NODE_EXTRA_CA_CERTS:-}" ] && [ -r "$NODE_EXTRA_CA_CERTS" ]; then
   install -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0644 "$NODE_EXTRA_CA_CERTS" "$RUNNER_HOME/.ca-bundle.crt"
@@ -63,15 +65,20 @@ if [ "$login" = true ]; then
       DOCKER_HOST="unix:///run/user/$RUNNER_UID/docker.sock" JUNO_SYSTEMD_USER_REQUIRED="$systemd_user" "${pass[@]}" "$@"
   }
   as_login npm ci --no-audit --no-fund
-  as_login make verify-rootless
-  exit 0
+  status=0
+  as_login make verify-rootless || status=$?
+  launcher_log
+  exit "$status"
 fi
 
 cd "$RUNNER_HOME/juno"
 # Where the tests run, for the record: CI's verify-slow job holds the step's unit to half a CPU (D-465, D-466).
 echo "run-verify: the tests run in cgroup $(runuser -u "$RUNNER_USER" -- cat /proc/self/cgroup | tr '\n' ' ')"
-exec runuser -u "$RUNNER_USER" -- env -i HOME="$RUNNER_HOME" \
+status=0
+runuser -u "$RUNNER_USER" -- env -i HOME="$RUNNER_HOME" \
   PATH="$node_bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/juno-rootless/bin" \
   XDG_RUNTIME_DIR="/run/user/$RUNNER_UID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$RUNNER_UID/bus" \
   DOCKER_HOST="unix:///run/user/$RUNNER_UID/docker.sock" JUNO_SYSTEMD_USER_REQUIRED="$systemd_user" "${pass[@]}" \
-  make verify-rootless
+  make verify-rootless || status=$?
+launcher_log
+exit "$status"

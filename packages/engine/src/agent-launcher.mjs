@@ -171,7 +171,7 @@ function signalAll(mark, signal) {
  * Serves the launcher's socket. `log` gets one record per event. Answers the server, listening, its socket mode 0660
  * (the folder's group, made by the installer, is the service's).
  */
-export function serve(config, log = (record) => process.stderr.write(`${JSON.stringify(record)}\n`)) {
+export function serve(config, log = (record) => process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), ...record })}\n`)) {
   const server = createServer((socket) => handle(config, socket, log));
   return new Promise((resolve, reject) => {
     try {
