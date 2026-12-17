@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { SIDE_EFFECTS, type SideEffect } from "../../contracts/src/index.js";
@@ -636,14 +636,16 @@ class ScratchAnchorSink implements AnchorSink {
  * memory and its folder is removed when the world closes.
  */
 export function scratchLayers(options: { readonly folder: string; readonly host: HostIo }): ScratchLayers {
-  return async ({ agentReadable, clock }) => {
+  return async ({ agentReadable, clock, checkpoints: kept }) => {
     const dir = mkdtempSync(join(options.folder, "jc-"));
     try {
       const { work } = scratchFolders(dir, agentReadable);
+      const checkpoints = kept === true ? join(dir, "checkpoints") : null;
+      if (checkpoints !== null) mkdirSync(checkpoints, { mode: 0o700 });
       const operator = generateKeyPairSync("ed25519");
       const journalKey = generateKeyPairSync("ed25519");
       const layer = await SessionLayer.open(
-        { service: "hook", journal: join(dir, "journal"), workspaces: [work], state: [], anchor: null },
+        { service: "hook", journal: join(dir, "journal"), workspaces: [work], state: checkpoints === null ? [] : [{ what: "the checkpoint store", path: checkpoints, kind: "dir" }], anchor: null },
         { host: options.host, clock, anchoring: { sink: new ScratchAnchorSink(), journalKey: { privateKey: journalKey.privateKey, publicKey: journalKey.publicKey }, intervalMs: 3_600_000 } },
       );
       return {
@@ -651,6 +653,7 @@ export function scratchLayers(options: { readonly folder: string; readonly host:
         work,
         layer,
         anchor: operator.publicKey,
+        checkpoints,
         sign: (grant) => signGrant(grant, operator.privateKey),
         close: () => {
           void layer.close().catch(() => []).finally(() => rmSync(dir, { recursive: true, force: true }));

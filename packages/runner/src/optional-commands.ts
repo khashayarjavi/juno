@@ -1,5 +1,12 @@
 import { statSync } from "node:fs";
 import process from "node:process";
+import { tmpdir } from "node:os";
+import { agentAccountLauncher } from "../../engine/src/index.js";
+import type { AgentLauncher } from "../../engine/src/index.js";
+import { type SealedLauncher, dockerSealedLauncher, systemHostIo } from "../../enforcement/src/index.js";
+import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
+import { connectService } from "../../service/src/index.js";
+import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
 /**
@@ -10,7 +17,9 @@ import { INSTALL_LAYOUT } from "./layout.js";
 /** Engine open's package, loaded by path at run time (R1, architecture §5.3). */
 const OPEN_MODULE = "../../open/src/index.js";
 
+type SmokeStep = { readonly step: string; readonly ok: boolean; readonly detail: string };
 type OpenCommands = {
+  readonly runInstalledSmoke: (options: { readonly layers: ScratchLayers; readonly sealed: SealedLauncher; readonly exchange: string; readonly settings: unknown; readonly launcher: AgentLauncher }) => Promise<{ readonly ok: boolean; readonly steps: readonly SmokeStep[] }>;
   readonly runProviderCli: (args: readonly string[], io: { readonly paths: { readonly providers: string; readonly keys: string; readonly models: string }; readonly readSecret: (prompt: string) => Promise<string>; readonly out: (text: string) => void; readonly err: (text: string) => void }) => Promise<number>;
 };
 
@@ -81,4 +90,57 @@ export async function runProvider(args: readonly string[]): Promise<number> {
     return 1;
   }
   return open.runProviderCli(args, { paths: { providers: INSTALL_LAYOUT.providers, keys: INSTALL_LAYOUT.providerKeys, models: INSTALL_LAYOUT.models }, readSecret: readSecretLine, out, err });
+}
+
+const SMOKE_USAGE = "usage: juno smoke [--api <api.sock>] [--engines <engines.jsonc>]\n";
+
+/**
+ * `juno smoke` (Phase 1 Increment 1.8 item 2; D-553): the install's gate, run as the service's account. First the
+ * installed service: it answers on its Service API socket and has registered its engines (each with a conformance report
+ * made at its start). Then one session of engine open on the real OpenCode, as the agent account, on a scripted model:
+ * a read, an edit, a deny and a park, and the edit undone. Exit 0 only when every step held.
+ */
+export async function runSmokeCommand(args: readonly string[]): Promise<number> {
+  let api: string = INSTALL_LAYOUT.apiSocket;
+  let enginesPath: string = INSTALL_LAYOUT.engines;
+  for (let at = 0; at < args.length; at += 2) {
+    const value = args[at + 1];
+    if (value === undefined || !value.startsWith("/")) return (err(SMOKE_USAGE), 2);
+    if (args[at] === "--api") api = value;
+    else if (args[at] === "--engines") enginesPath = value;
+    else return (err(SMOKE_USAGE), 2);
+  }
+  const started = Date.now();
+  const say = (ok: boolean, text: string): void => out(`${ok ? "ok  " : "FAIL"}  ${text}\n`);
+  let registered: string[];
+  try {
+    const client = await connectService(api);
+    const listed = await client.request("engines.list");
+    client.close();
+    registered = listed["ok"] === true ? (listed["result"] as { name: string }[]).map((engine) => engine.name) : [];
+  } catch (error: unknown) {
+    say(false, `JUNO's service does not answer on ${api}: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+  say(true, `JUNO's service is running, with the engines ${registered.length === 0 ? "(none)" : registered.join(", ")}`);
+  const file = readEnginesFile(enginesPath);
+  if (!registered.includes("open")) {
+    say(false, "engine open (OpenCode) is not registered: `journalctl --user -u juno-hook.service` says why");
+    return 1;
+  }
+  const open = await loadOpen();
+  if (open === null) {
+    say(false, "engine open is not part of this copy of JUNO (R1)");
+    return 1;
+  }
+  const report = await open.runInstalledSmoke({
+    layers: scratchLayers({ folder: tmpdir(), host: systemHostIo() }),
+    sealed: dockerSealedLauncher({ rootless: true }),
+    exchange: file.exchange,
+    settings: file.engines["open"],
+    launcher: agentAccountLauncher({ socket: file.launcher.socket, account: file.launcher.account }),
+  });
+  for (const step of report.steps) say(step.ok, `${step.step}: ${step.detail}`);
+  out(`juno smoke: ${report.ok ? "PASSED" : "FAILED"} in ${String(Math.round((Date.now() - started) / 1000))} s\n`);
+  return report.ok ? 0 : 1;
 }

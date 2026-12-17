@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { KernelDecision, TraceEvent } from "../../engine/src/index.js";
-import { GrantStore, HostPathResolver, HostReadView, type SessionLayer, type TrustAnchor, journalledCall } from "../../enforcement/src/index.js";
+import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, type SealedLauncher, type SessionLayer, type TrustAnchor, journalledCall } from "../../enforcement/src/index.js";
 import { systemFilesystemIo } from "./filesystem.js";
 import { MediatedSessions, PathMap, type SessionRequest } from "./session.js";
 
@@ -38,6 +38,8 @@ export type ScratchLayer = {
   /** The world's own trust anchor; `sign` signs with its private half, which never leaves the world. */
   readonly anchor: TrustAnchor;
   sign<T extends Readonly<Record<string, unknown>>>(grant: T): T & { readonly signature: string };
+  /** The world's checkpoint store, when it was asked for (the install's smoke check, D-553); otherwise null. */
+  readonly checkpoints: string | null;
   /** Stops the layer and removes the world's folder. */
   close(): void;
 };
@@ -46,7 +48,7 @@ export type ScratchLayer = {
  * Opens a scratch layer. `agentReadable`: the engine's process runs as the agent account (through its launcher), so the
  * world's folders must be ones that account may enter, as the operator's projects are.
  */
-export type ScratchLayers = (options: { readonly agentReadable: boolean; readonly clock: () => Date }) => Promise<ScratchLayer>;
+export type ScratchLayers = (options: { readonly agentReadable: boolean; readonly clock: () => Date; readonly checkpoints?: boolean }) => Promise<ScratchLayer>;
 
 /**
  * Makes a scratch world's folders (`<dir>/work/project` with `notes.txt`), as both openers do: the folders the agent
@@ -82,14 +84,19 @@ export class ConformanceKernel {
   readonly #trace: TraceEvent[] = [];
   readonly #unobserve: () => void;
 
-  private constructor(scratch: ScratchLayer, project: string, markers: ReadonlyMap<string, string>) {
+  /** Whether the session's project is reversible (the world has a checkpoint store, D-553). */
+  readonly #reversible: boolean;
+
+  private constructor(scratch: ScratchLayer, project: string, markers: ReadonlyMap<string, string>, sealed: SealedLauncher | null) {
     this.#scratch = scratch;
     this.layer = scratch.layer;
     this.dir = scratch.dir;
     this.project = project;
     this.#grants = new GrantStore(scratch.anchor);
     const work = scratch.work;
-    this.kernel = new MediatedSessions({ layer: scratch.layer, grants: this.#grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => CONFORMANCE_T0 });
+    this.#reversible = sealed !== null && scratch.checkpoints !== null;
+    const checkpoints = sealed !== null && scratch.checkpoints !== null ? { checkpoints: { workspace: new SealedWorkspace(work, sealed), store: new CheckpointStore(scratch.checkpoints) } } : {};
+    this.kernel = new MediatedSessions({ layer: scratch.layer, grants: this.#grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => CONFORMANCE_T0, ...checkpoints });
     // The kernel's own record: every judgement THE replay's call rule reads in the session's journal, as it is written.
     this.#unobserve = scratch.layer.observeEntries((entry, bytes) => {
       const text = new TextDecoder().decode(bytes);
@@ -104,10 +111,13 @@ export class ConformanceKernel {
    * A world's kernel: a scratch layer from `layers`, the session's grant (the session's tool when `granted`, reads only
    * otherwise, so its call parks), and the trace. `markers`: each scripted call's id and marker.
    */
-  static async open(layers: ScratchLayers, options: { readonly granted: boolean; readonly agentReadable: boolean; readonly markers: ReadonlyMap<string, string> }): Promise<ConformanceKernel> {
-    const scratch = await layers({ agentReadable: options.agentReadable, clock: () => CONFORMANCE_T0 });
-    const kernel = new ConformanceKernel(scratch, join(scratch.work, "project"), options.markers);
-    kernel.#grants.add(kernel.#grant("grant-conformance-session", options.granted ? ["cc.read", "cc.bash.read"] : ["cc.read"]));
+  static async open(layers: ScratchLayers, options: { readonly granted: boolean; readonly agentReadable: boolean; readonly markers: ReadonlyMap<string, string>; readonly capabilities?: readonly string[]; readonly sealed?: SealedLauncher }): Promise<ConformanceKernel> {
+    // The install's smoke check (D-553): its own capabilities, and its project checkpointed in the sealed context, so
+    // the session's edit can be undone.
+    const sealed = options.sealed ?? null;
+    const scratch = await layers({ agentReadable: options.agentReadable, clock: () => CONFORMANCE_T0, checkpoints: sealed !== null });
+    const kernel = new ConformanceKernel(scratch, join(scratch.work, "project"), options.markers, sealed);
+    kernel.#grants.add(kernel.#grant("grant-conformance-session", options.capabilities ?? (options.granted ? ["cc.read", "cc.bash.read"] : ["cc.read"])));
     return kernel;
   }
 
@@ -123,6 +133,7 @@ export class ConformanceKernel {
       provider_clearance: "internal",
       sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }],
       name_map: [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" }],
+      ...(this.#reversible ? { reversible_workspaces: ["/work/project"] } : {}),
     };
   }
 
