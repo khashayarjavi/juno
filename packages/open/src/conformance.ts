@@ -187,7 +187,8 @@ export class OpenWorld implements ConformanceWorld {
 
   close(): void {
     // Every session is stopped first, so its OpenCode server and channel are closed.
-    void this.session.stop();
+    const engineSession = this.session;
+    void engineSession.stop();
     this.#model?.close();
     this.#kernel.close();
   }
@@ -219,7 +220,7 @@ async function applied(parameter: Parameter, base: WorldOptions): Promise<boolea
     }
     case OPEN_START_DEADLINE.id: {
       const [set, unset] = [await ranWith({ ...base, operator: { [OPEN_START_DEADLINE.id]: 5_000 } }), await ranWith(base)];
-      return set.launched[0]?.deadline === 5_000 && unset.launched[0]?.deadline === OPEN_START_DEADLINE.default;
+      return set.launched[0]?.deadline === 5_000 && unset.launched[0]?.deadline === openParameters().read(OPEN_START_DEADLINE);
     }
     case OPEN_TEMPERATURE.id:
     case OPEN_TOP_P.id:

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type LayerInput, ParameterRegistry, ParameterStore } from "../../config/src/index.js";
 import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
-import { fixedCommandRefusal } from "../../mediated/src/index.js";
+import { SessionRequest, fixedCommandRefusal } from "../../mediated/src/index.js";
 import {
   type DraftAnswer,
   PROJECT_GRANT_DAYS,
@@ -23,6 +23,7 @@ import {
   grantPlainWords,
   layerJournal,
   readTrustLevels,
+  runRequest,
   sessionAccess,
 } from "../src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "./script-engine.js";
@@ -295,5 +296,39 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   it("names the first trust level with a parked capability", async () => {
     await addProject("read");
     expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: juno project trust app edit');
+  });
+});
+
+describe("Increment 1.8: each run of a project's session brings the request the project's signed grant makes (D-537, D-550)", () => {
+  // proves D-550 (closes B-122, B-136): the run's request is a valid mode C request built from the project's grant
+  // alone: its grant, its folder at the class the grant reads, the public internet at the operator's class, and the run
+  // limits from the service's parameters; a session the operator is not watching runs autonomous
+  it("composes the run's request from the project's grant and the service's run parameters", async () => {
+    await addProject("edit");
+    const { project } = await ok<{ project: never }>("projects.show", { project: "app" });
+    const [listed] = await ok<{ grant: { grant: { id: string } } }[]>("projects.list");
+    const request = runRequest(project, { attended: true }, work, { minutes: 30, toolCalls: 40, internet: "public" });
+    expect(request.cwd).toBe(join(work, "app"));
+    expect(request.session).toMatchObject({
+      principal: "operator",
+      attendance: "gated",
+      ttl: 1_800_000,
+      grants: [listed?.grant.grant.id],
+      budget: { tool_calls: 40, wall_clock_ms: 1_800_000 },
+      sources: [
+        { id: "project", selector: { kind: "path", prefix: "/work/app" }, data_class: { integrity: "untrusted" } },
+        { id: "internet", selector: { kind: "internet" }, data_class: { sensitivity: "public", integrity: "untrusted" } },
+      ],
+      reversible_workspaces: ["/work/app"],
+    });
+    expect(SessionRequest.safeParse({ ...request.session, session_id: "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab" }).success).toBe(true);
+    expect(runRequest(project, { attended: false }, work, { minutes: 30, toolCalls: 40, internet: "internal" }).session).toMatchObject({ attendance: "autonomous", sources: [expect.anything(), { data_class: { sensitivity: "internal" } }] });
+  });
+
+  // proves D-550: a project with no valid grant brings none (every call parks), never a grant a client named
+  it("brings no grant for a project without one", async () => {
+    await ok("projects.add", { name: "other", path: join(work, "other") });
+    const { project } = await ok<{ project: never }>("projects.show", { project: "other" });
+    expect(runRequest(project, { attended: true }, work, { minutes: 1, toolCalls: 1, internet: "public" }).session).toMatchObject({ grants: [], name_map: [], fixed_programs: [], reversible_workspaces: [] });
   });
 });

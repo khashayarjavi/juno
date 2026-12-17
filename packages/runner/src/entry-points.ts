@@ -12,6 +12,7 @@ import { HookAdmissionService } from "../../mediated/src/index.js";
 import { runHookAdmitCli, runHookServeCli, systemHookServeIo } from "../../mediated/src/index.js";
 import { runHookInstallCli } from "../../mediated/src/index.js";
 import { MediatedSessions } from "../../mediated/src/index.js";
+import { engineHosting } from "./engines.js";
 import { runGrantCli } from "./grant-cli.js";
 import { runProjectCli } from "./project-cli.js";
 import { runTerminalApp } from "./terminal-app.js";
@@ -75,6 +76,24 @@ async function runtimeCheck(args: readonly string[]): Promise<number> {
   return refusal === null ? 0 : 1;
 }
 
+/**
+ * `juno hook serve`, with the engines the operator's engines file names (Phase 1 Increment 1.8; D-549): their packages
+ * are loaded before the service starts, so their parameters join its registry; the service registers each at its start.
+ */
+async function runHookServe(args: readonly string[]): Promise<number> {
+  const at = args.indexOf("--engines");
+  const file = at >= 0 ? args[at + 1] : undefined;
+  if (file === undefined || !file.startsWith("/")) return runHookServeCli(args, systemHookServeIo());
+  let hosting: Awaited<ReturnType<typeof engineHosting>>;
+  try {
+    hosting = await engineHosting(file);
+  } catch (error: unknown) {
+    err(`juno hook serve: refused:\n  - ${error instanceof Error ? error.message : String(error)} (D-549)\n`);
+    return 1;
+  }
+  return runHookServeCli(args, { ...systemHookServeIo(), hostedParameters: hosting.parameters, engines: hosting.engines });
+}
+
 export const ENTRY_POINTS: readonly EntryPoint[] = [
   // `juno` commands.
   { id: "grant", kind: "command", module: "packages/runner/src/grant-cli.ts", name: ["grant"], service: null, admits: false, why: "signs or verifies a grant file; opens no journal, serves nothing, admits no session", implementation: runGrantCli, run: (args) => runGrantCli(args) },
@@ -97,7 +116,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   },
   { id: "runtime", kind: "command", module: "packages/runner/src/entry-points.ts", name: ["runtime"], service: null, admits: false, why: "reports whether the container runtime enforces the workload's limits (D-149)", implementation: runtimeCheck, run: runtimeCheck },
   { id: "hook", kind: "command", module: "packages/mediated/src/install.ts", name: ["hook"], service: null, admits: false, why: "installs or checks Claude Code's root-owned managed settings (D-143, D-173, D-190); serves nothing, admits no session", implementation: runHookInstallCli, run: (args) => runHookInstallCli(args, out, err) },
-  { id: "hook.serve", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "serve"], service: "hook", admits: true, implementation: runHookServeCli, run: (args) => runHookServeCli(args.slice(1), systemHookServeIo()) },
+  { id: "hook.serve", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "serve"], service: "hook", admits: true, implementation: runHookServeCli, run: (args) => runHookServe(args.slice(1)) },
   { id: "hook.admit", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "admit"], service: null, admits: false, why: "asks the running hook service, over its runner-only socket, to admit a session file; the service reads the file and admits it through its shared session layer (D-196)", implementation: runHookAdmitCli, run: (args) => runHookAdmitCli(args.slice(1), { out, err }) },
   { id: "console", kind: "command", module: "packages/mediated/src/console-cli.ts", name: ["console"], service: null, admits: false, why: "the supervisory console: a terminal program that connects to the running service's console socket, proves the runner's uid and reads through the service's journal read interface; opens no journal, serves nothing, admits no session (D-276, D-300)", implementation: runConsoleCli, run: (args) => runConsoleCli(args, systemConsoleIo()) },
   { id: "telegram.relay", kind: "command", module: "packages/mediated/src/relay-link.ts", name: ["telegram", "relay"], service: null, admits: false, why: "the Telegram relay: run as its own user, it reads the bot token, links to the service's phone socket past its challenge, and carries messages out and updates in; it decides nothing, opens no journal and admits no session (D-286, D-435, D-436)", implementation: runTelegramRelayCli, run: (args) => runTelegramRelayCli(args.slice(1), { out, err }) },

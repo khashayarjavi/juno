@@ -8,3 +8,4 @@ export { runCheckpointCli } from "./restore.js";
 export { Runner } from "./runner.js";
 export { OWN_LOOP_MAX_TASKS, RUNNER_PARAMETERS, runnerDefaults } from "./parameters.js";
 export { NATIVE_ENGINE_VERSION, NativeEngine, type NativeEngineOptions } from "./native-engine.js";
+export { EnginesFile, type EngineHosting, engineHosting, readEnginesFile } from "./engines.js";

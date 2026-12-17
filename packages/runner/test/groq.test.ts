@@ -146,7 +146,8 @@ describe("the one host (D-072, D-073)", () => {
  * its provider gateway (`gateway.ts`) listens on the loopback address only and reaches only the addresses the operator
  * configured for his providers, the calls OpenCode itself made before the keys were kept from it.
  */
-const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts", "open/gateway.ts"]);
+// Phase 1 Increment 1.8 (D-549): the scripted model, which the install's smoke check runs, held to the loopback there too.
+const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts", "open/gateway.ts", "open/scripted-model.ts"]);
 // Their own checks, stricter than this guard, are engine open's (packages/open/test/connections.test.ts), so they go
 // with the package (D-509).
 

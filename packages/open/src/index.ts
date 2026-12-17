@@ -12,3 +12,4 @@ export { TRANSLATIONS, UNTRANSLATED, fromKernel, toKernel } from "./translate.js
 export { OpenWorld, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, type WorldOptions as OpenWorldOptions, openParameters, openSubject } from "./conformance.js";
 export { type FakeCall, type FakeFlaw, FakeOpenCode, type FakeRun, type FakeRunContext, type FakeTurn } from "./scripted-opencode.js";
 export { ScriptedModel } from "./scripted-model.js";
+export { ENGINE_PARAMETERS, OpenHostSettings, OpenProvidersFile, hostEngine, providerKeys, readOpenProviders } from "./host.js";

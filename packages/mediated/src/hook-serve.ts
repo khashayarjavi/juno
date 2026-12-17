@@ -107,7 +107,7 @@ export type HookServeIo = {
    * Phase 1 Increment 1.2 (D-518): the engines the Service API's sessions run on, registered with their conformance
    * reports, and the settings each engine's run takes. Unset: the API serves with no engine registered.
    */
-  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null) => HostedEngines | Promise<HostedEngines>;
+  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string) => HostedEngines | Promise<HostedEngines>;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   /**
@@ -409,7 +409,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (apiSocket !== undefined) {
     let hosted: HostedEngines;
     try {
-      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null)) ?? { registry: new EngineRegistry(), settings: () => ({}) };
+      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace)) ?? { registry: new EngineRegistry(), settings: () => ({}) };
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
@@ -637,7 +637,7 @@ class ScratchAnchorSink implements AnchorSink {
  */
 export function scratchLayers(options: { readonly folder: string; readonly host: HostIo }): ScratchLayers {
   return async ({ agentReadable, clock }) => {
-    const dir = mkdtempSync(join(options.folder, "juno-conformance-"));
+    const dir = mkdtempSync(join(options.folder, "jc-"));
     try {
       const { work } = scratchFolders(dir, agentReadable);
       const operator = generateKeyPairSync("ed25519");
