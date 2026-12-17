@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.2, Service API v1 and the session manager (layers L0, L6). Branch `claude/project-thread-yj10st`.
+**Current increment:** 1.3, projects and grants without hand-writing (layers L1, L0). Branch `claude/project-thread-go7qb7`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,15 +9,15 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.2: Service API v1 and the session manager
+## Increment 1.3: projects and grants without hand-writing
 
 **Done:**
-- Carry-in: PR #109's merge record below; its late review notes are B-98 to B-105 in `BACKLOG.md`; D-513's CI confirmation added.
-- Item 1: new package `packages/service`: the Service API v1 (`server.ts`) over its own runner-only control socket with §3.6's challenge (moved from the console, shared, D-514); projects, sessions (create, list, show, send, watch, stop, resume, history), engines, parameters (schema, effective, set within the caller's authority, D-517) and the queue (parks, decisions). `juno hook serve --api <socket>` hosts it on the service's journal (D-518).
-- Item 2: every project and session is journalled in JUNO's own records; a restart lists every session, interrupts the live ones, and each resumes with a new engine run (D-516).
-- Item 3: `sessionView`, `continuation`, `holdsRun`, `parkOffer`, `projectsOf` decide each fact once; `packages/service/test/one-fact.test.ts` fails any other computation.
-- Item 4: `packages/service/test/service-api.test.ts` exercises every operation over the real socket against the scripted engine (registered with its conformance report), including an unauthenticated connection and requests beyond the caller's authority.
-- Parameters: `service.api.max_request_bytes`, `service.api.history_page` (D-515). BACKLOG: B-106 to B-110.
+- Carry-in: PR #110's merge record below; its review notes are B-111 to B-117 in `BACKLOG.md` (note 6, grant ids within 256 characters, and note 7, a project's folder checked, are answered by D-520).
+- Item 1: trust levels `read`, `edit`, `build` are data (`packages/service/trust/trust-levels.jsonc`); the operator's `--trust-levels` file replaces or adds levels (D-519). `juno project add <folder> --trust <level>` adds a project with a grant drafted from its level (D-520, D-524). `build`'s allowlist runs through a new kernel rule: a fixed program's command proceeds only as the signed grant enumerates its exact text and folder (D-521).
+- Item 2: the service shows the grant in plain words; the operator confirms once and his OpenSSH agent signs; the service verifies before anything is journalled. `juno project trust <project> <level>` makes a new grant the same way and revokes the old one (D-520).
+- Item 3: `project.grant.days` (30) and `project.grant.warn_days` (3); every project shows its grant's status and, when expiring or expired, the one-step `juno project renew <project>` (D-523).
+- Item 4: a park for a missing permission carries THE remedy: the trust level or the allowlist entry that would allow it (D-522).
+- Parameters: `project.grant.days`, `project.grant.warn_days`. BACKLOG: B-111 to B-121.
 
 **Remaining:** CI on the PR's head; review; the merge gate.
 
@@ -25,7 +25,7 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, in progress) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, in progress) |
 | Days used | 0 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
@@ -41,6 +41,15 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.2: Service API v1 and the session manager, PR #110
+- **PR:** [khashayarjavi/juno#110](https://github.com/khashayarjavi/juno/pull/110), merged 2026-12-13 as `558209d3a64dd2b1038ccf5dcf306992bdec6a33`, pinned to head `8d5838b32f2ecd9946c423bce5b5dd8a7a39ce74`, from main 012743f.
+- **Reviewer:** round 1 MERGE on 8d5838b (fresh context, NS-5 policy); no blocking finding; nine non-blocking notes: B-111 to B-117 in BACKLOG.md (notes 6 and 7 answered by D-520 in 1.3).
+- **CI on the head 8d5838b:** verify run 49117753459, all six jobs green (verify 151091833474, verify-rootless 151091833379, verify-rootless-operator 151091833215, verify-slow 151091833463, verify-slow-disk 151091833484, verify-removal 151091833421); north-star run 49117753458 green, and its re-run after the description edit, run 49120485968, green.
+- **CI on main for 558209d:** run 49120535263, all six jobs green (verify 151100591431, verify-rootless 151100591787, verify-rootless-operator 151100591650, verify-slow 151100591809, verify-slow-disk 151100591742, verify-removal 151100591705).
+- **Local:** full unit suite GREEN on 8d5838b (135 files, 2,206 tests); typecheck and lint clean.
+- **Rulings:** D-514 to D-518. Parameters: `service.api.max_request_bytes`, `service.api.history_page`. BACKLOG: B-98 to B-110.
+- **Still open from 1.1:** Claude Code's isolation proof runs on the operator's machine in Increment 1.8 (B-90).
 
 ### Phase 1, Increment 1.1: Engine process isolation, PR #109
 - **PR:** [khashayarjavi/juno#109](https://github.com/khashayarjavi/juno/pull/109), merged 2026-12-13 as `012743f379d48a83fc78e74b130b21e7ac02a972`, pinned to head `5dfe6a1d4609356fe49b63d211f128059571e21c`, from main 3eb2190.
