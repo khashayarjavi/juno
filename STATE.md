@@ -44,6 +44,15 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 
 ## Merge records
 
+### Phase 1, Increment 1.4: The tools a coding agent needs, PR #112
+- **PR:** [khashayarjavi/juno#112](https://github.com/khashayarjavi/juno/pull/112), merged 2026-12-17 as `ab211b45b6e847778ff661e364554632a4026ed3`, pinned to head `f405a6529423f157d00e4b55a9f6292a0882b7b5`, from main f594351.
+- **Reviewer:** round 1 MERGE on f405a65 (fresh context, NS-5 policy); no blocking finding; six non-blocking notes in 1.4-review-notes.md (carry into BACKLOG.md from B-139). The reviewer read OpenCode 2.5.1's own patch parser from the binary and confirmed JUNO's reading refuses every form it treats leniently.
+- **CI on the head f405a65:** verify run 49980865538, all six jobs green (verify 154061347257, verify-rootless 154061347382, verify-rootless-operator 154061347597, verify-slow 154061347212, verify-slow-disk 154061347278, verify-removal 154061346955); north-star run 49980865513 green, and its re-run after the description edit, run 49984377373, green.
+- **CI on main for ab211b4:** run 49984444924, all six jobs green on the first attempt (verify 154073051145, verify-rootless 154073050917, verify-rootless-operator 154073050582, verify-slow 154073050901, verify-slow-disk 154073050906, verify-removal 154073050896).
+- **Local:** full unit suite GREEN on f405a65's tree (139 files, 2,255 tests); typecheck, lint, unicode check clean.
+- **Rulings:** D-525 to D-531. Parameters: none. BACKLOG: B-122 to B-138 (B-55, B-56 closed where they apply).
+- **Still open:** no production session takes its project's grant yet (B-122, 1.5/1.8); web searches need the session composition to declare the internet (B-136); Claude Code's isolation proof on the operator's machine (B-90, 1.8).
+
 ### Phase 1, Increment 1.3: Projects and grants without hand-writing, PR #111
 - **PR:** [khashayarjavi/juno#111](https://github.com/khashayarjavi/juno/pull/111), merged 2026-12-17 as `f594351da614c6f23d119ea66a20e291771d8093`, pinned to head `bc2bc2a21b4e54d2b69d26a2e7853c841cc7a7dc`, from main 558209d.
 - **Reviewer:** round 1 MERGE on bc2bc2a (fresh context, NS-5 policy); no blocking finding; ten non-blocking notes in 1.3-review-notes.md (carry into BACKLOG.md from B-122). Note 1 matters for 1.5/1.8: no production session yet takes its project's grant (`sessionAccess` is wired by the engines' composition); say so in STATE.md.
