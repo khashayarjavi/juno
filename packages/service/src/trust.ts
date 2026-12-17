@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -146,7 +146,7 @@ export function accessHash(access: TrustAccess): string {
  * THE draft of a project's grant at a trust level (D-413; plan item 1; D-520): the level's capabilities over the
  * project's folder only, its commands, web addresses and the project's folder as the exact targets of irreversible and
  * external effects, its data classes, issued now and expiring after `days`. The id names the project, the level, the
- * time and the hash of the access the grant comes with.
+ * time with a random part (two drafts in one second differ), and the hash of the access the grant comes with.
  */
 export function draftGrant(input: { readonly project: string; readonly work: string; readonly level: TrustLevel; readonly now: Date; readonly days: number }): { readonly grant: Omit<Grant, "signature">; readonly access: TrustAccess } {
   const { project, work, level, now, days } = input;
@@ -159,7 +159,7 @@ export function draftGrant(input: { readonly project: string; readonly work: str
     ...level.web.map((value) => ({ field: "url", value })),
   ];
   const fields = {
-    id: `${project}.${level.name}.${issued.getTime().toString(36)}.${accessHash(access)}`,
+    id: `${project}.${level.name}.${issued.getTime().toString(36)}${randomBytes(4).toString("hex")}.${accessHash(access)}`,
     principal: GRANT_PRINCIPAL,
     capability_selector: { capabilities: [...level.capabilities] },
     resource_scope: [{ kind: "path" as const, prefix: work }],

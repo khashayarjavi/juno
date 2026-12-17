@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
-import { type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
+import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import type { Grant } from "../../contracts/src/index.js";
 import type { EngineEvent, EngineOutcome, EngineRegistry, EngineSession } from "../../engine/src/index.js";
 import { type GrantStore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
@@ -205,7 +205,7 @@ export class SessionManager {
     const levels = trust.levels();
     const level = levels.find((candidate) => candidate.name === levelName);
     if (level === undefined) throw new ServiceError("not_found", `no trust level named ${String(levelName)} (the levels are: ${levels.map((candidate) => candidate.name).join(", ")})`);
-    const { grant, access } = draftGrant({ project: target.id, work, level, now: this.#now(), days: this.#read(PROJECT_GRANT_DAYS) });
+    const { grant, access } = draftGrant({ project: target.id, work, level, now: this.#now(), days: this.#parameters().read(PROJECT_GRANT_DAYS) });
     // The kernel's own check of every allowlisted command, so the operator never signs one no session could run.
     const refusals = level.commands.map((command) => trust.checkCommand(command, access.fixed_programs)).filter((why): why is string => why !== null);
     if (refusals.length > 0) throw new ServiceError("refused", `trust level ${level.name} lists commands no session could run: ${refusals.join("; ")}`);
@@ -225,6 +225,7 @@ export class SessionManager {
     if (draft === undefined) throw new ServiceError("not_found", `no draft ${draftId} is waiting (a draft lasts until the service restarts or the project is drafted again)`);
     const grant = { ...draft.grant, signature };
     if (!grantSignatureValid(grant, trust.grants.trustAnchor)) throw new ServiceError("refused", "the signature does not verify against the operator's key that this service trusts, so nothing was changed");
+    if (trust.grants.get(grant.id) !== undefined) throw new ServiceError("refused", `a grant ${grant.id} is already held, so nothing was changed; draft again`);
     if (draft.isNew) this.#writeIndex({ type: "service_project", id: this.#newProjectId(draft.project.name), name: draft.project.name, path: draft.project.path });
     const previous = this.project(draft.project.id).grant;
     this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] } });
@@ -237,13 +238,14 @@ export class SessionManager {
   /** THE status of a project's grant now (plan item 3), with the warning days the operator configured. */
   grantStatus(id: string): GrantStatus {
     this.#trust();
-    return grantStatus(this.project(id), this.#now(), this.#read(PROJECT_GRANT_WARN_DAYS));
+    return grantStatus(this.project(id), this.#now(), this.#parameters().read(PROJECT_GRANT_WARN_DAYS));
   }
 
-  #read<T>(parameter: Parameter & { readonly default: T }): T {
+  /** The service's own effective parameters now (below any project), read through the registry. */
+  #parameters(): EffectiveParameters {
     const resolution = resolveParameters(this.#options.registry, this.#inputs({}));
     if (!resolution.ok) throw new ServiceError("refused", `the configuration is refused (fail closed): ${resolution.refusals.map(refusalText).join("; ")}`);
-    return resolution.parameters.read(parameter) as T;
+    return resolution.parameters;
   }
 
   // Engines and parameters.
