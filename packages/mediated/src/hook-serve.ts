@@ -1,3 +1,6 @@
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { SIDE_EFFECTS, type SideEffect } from "../../contracts/src/index.js";
 import {
@@ -26,8 +29,11 @@ import {
   parseAnchorInterval,
   probeContainerRuntime,
   runtimeRefusal,
+  signGrant,
   systemHostIo,
 } from "../../enforcement/src/index.js";
+import { type Anchor, AnchorExistsError, type AnchorSink, anchorPath } from "../../journal/src/index.js";
+import { type ScratchLayers, scratchFolders } from "./conformance-kernel.js";
 import { type LockStore, openLockStore, sharedLockFolder } from "../../enforcement/src/index.js";
 import { ConfigRefusedError, type EffectiveParameters, type LayerInput, type Parameter, ParameterRegistry, ParameterStore, readConfigFile, refusalText, resolveParameters } from "../../config/src/index.js";
 import { commandText, displayLine, junoCommand, junoProgramText, operatorPath, operatorText } from "../../journal/src/index.js";
@@ -101,7 +107,7 @@ export type HookServeIo = {
    * Phase 1 Increment 1.2 (D-518): the engines the Service API's sessions run on, registered with their conformance
    * reports, and the settings each engine's run takes. Unset: the API serves with no engine registered.
    */
-  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters) => { readonly registry: EngineRegistry; readonly settings: SessionSettings };
+  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null) => HostedEngines | Promise<HostedEngines>;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   /**
@@ -113,11 +119,18 @@ export type HookServeIo = {
   readonly err: (text: string) => void;
 };
 
-const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock> [--trust-levels <levels.jsonc>] [--models <models.jsonc>]] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
+/**
+ * What the hosting program registers for the Service API's sessions (D-518; Phase 1 Increment 1.8, D-549): the engines,
+ * each with its conformance report, the settings each engine's run takes, and a line for the operator on each engine the
+ * service could not register (it starts without that one).
+ */
+export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[] };
+
+const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock> [--trust-levels <levels.jsonc>] [--models <models.jsonc>] [--engines <engines.jsonc>]] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
 
 /** What `juno hook serve` asks the shared start-up check to judge (D-194, D-196). */
-export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly api?: string; readonly phone?: string; readonly gateway?: GatewayMode; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string; readonly config?: string; readonly trustLevels?: string; readonly models?: string }): StartupSpec {
+export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly api?: string; readonly phone?: string; readonly gateway?: GatewayMode; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string; readonly config?: string; readonly trustLevels?: string; readonly models?: string; readonly engines?: string }): StartupSpec {
   return {
     service: "hook",
     journal: options.journal,
@@ -146,6 +159,8 @@ export function hookStartupSpec(options: { readonly socket: string; readonly con
       ...(options.trustLevels === undefined ? [] : [{ what: "the operator's trust levels file", path: options.trustLevels, kind: "file" as const }]),
       // Phase 1 Increment 1.6 (D-540): the operator's model catalogue (each model's data-class ceiling), judged the same way.
       ...(options.models === undefined ? [] : [{ what: "the operator's model catalogue", path: options.models, kind: "file" as const }]),
+      // Phase 1 Increment 1.8 (D-549): the engines the service registers, and where each one's program is.
+      ...(options.engines === undefined ? [] : [{ what: "the engines file", path: options.engines, kind: "file" as const }]),
       { what: "the checkpoint store", path: options.checkpoints, kind: "dir" },
       // Slice 2 Increment 6 (D-289, D-445): the lock table every mode shares, judged like the rest of JUNO's state.
       { what: "the lock folder", path: options.locks, kind: "dir" as const },
@@ -172,7 +187,7 @@ function refused(io: { readonly err: (text: string) => void }, command: string, 
 
 /** `juno hook serve`: returns the exit code once stopped, or at once when refused. */
 export async function runHookServeCli(args: readonly string[], io: HookServeIo): Promise<number> {
-  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console", "--api", "--trust-levels", "--models", "--config", "--interruption-budget", "--phone", "--phone-chat", "--phone-user", "--phone-group", "--locks", "--gateway-session", "--gateway-socket"];
+  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console", "--api", "--trust-levels", "--models", "--engines", "--config", "--interruption-budget", "--phone", "--phone-chat", "--phone-user", "--phone-group", "--locks", "--gateway-session", "--gateway-socket"];
   const options = new Map<string, string>();
   const protect: string[] = [];
   const gatewayGrants: string[] = [];
@@ -268,6 +283,13 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     io.err(SERVE_USAGE);
     return 2;
   }
+  // Phase 1 Increment 1.8 (D-549): the engines file, read by the program that hosts the engines (`io.engines`); only with
+  // the Service API, and only where that program can host them.
+  const enginesFile = options.get("--engines");
+  if (enginesFile !== undefined && (apiSocket === undefined || io.engines === undefined)) {
+    io.err(SERVE_USAGE);
+    return 2;
+  }
   let models: ModelCatalogue = new Map();
   if (apiSocket !== undefined) {
     try {
@@ -303,7 +325,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // THE shared start-up check, before anything is opened; the two checks above open nothing either (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(apiSocket === undefined ? {} : { api: apiSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder, ...(configFile === undefined ? {} : { config: configFile }), ...(trustFile === undefined ? {} : { trustLevels: trustFile }), ...(modelsFile === undefined ? {} : { models: modelsFile }) }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
+    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(apiSocket === undefined ? {} : { api: apiSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder, ...(configFile === undefined ? {} : { config: configFile }), ...(trustFile === undefined ? {} : { trustLevels: trustFile }), ...(modelsFile === undefined ? {} : { models: modelsFile }), ...(enginesFile === undefined ? {} : { engines: enginesFile }) }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     const refusals = error instanceof StartupRefused ? error.refusals : [error instanceof Error ? error.message : String(error)];
     // D-457: a start refused because the journal is held (a service already running on it) never opens a second writer
@@ -385,7 +407,15 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // back (interrupting the runs a stop of the service ended), behind the runner-only control socket (§3.6).
   let apiService: ServiceApiServer | null = null;
   if (apiSocket !== undefined) {
-    const hosted = io.engines?.(layer, parameterStore.current) ?? { registry: new EngineRegistry(), settings: () => ({}) };
+    let hosted: HostedEngines;
+    try {
+      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null)) ?? { registry: new EngineRegistry(), settings: () => ({}) };
+    } catch (error: unknown) {
+      sessions.close();
+      await layer.close().catch(() => []);
+      return refused(io, "serve", [`the engines could not be hosted: ${error instanceof Error ? error.message : String(error)} (D-549)`]);
+    }
+    for (const note of hosted.notes ?? []) io.err(`juno hook: ${displayLine(operatorText(note))}\n`);
     try {
       const manager = SessionManager.open({
         journal: layerJournal(layer),
@@ -569,4 +599,66 @@ export async function runHookAdmitCli(args: readonly string[], io: { readonly ou
   // D-247: this copy's own Node and juno.js, never a literal path.
   if (check !== undefined) io.out(`Check its journal with: ${commandText(junoCommand(["journal", "check", "--journal", check.journal, "--anchors", check.anchors, "--key", check.key, parsed.data.task_id]))}\n`);
   return 0;
+}
+
+/**
+ * A scratch journal's anchors (Phase 1 Increment 1.8; D-549): kept in memory for the life of one conformance world, whose
+ * journal is removed with it. Append-only, as every destination is: an anchor at a task and seq already held is refused.
+ * Used only by `scratchLayers`, never for the service's own journal (its anchors go to the pinned repository, D-208).
+ */
+class ScratchAnchorSink implements AnchorSink {
+  readonly #held = new Map<string, Anchor>();
+
+  append(anchor: Anchor): Promise<void> {
+    const path = anchorPath(anchor.task, anchor.seq);
+    if (this.#held.has(path)) return Promise.reject(new AnchorExistsError("an anchor at this seq already exists"));
+    this.#held.set(path, { ...anchor });
+    return Promise.resolve();
+  }
+
+  list(task: string): Promise<unknown[]> {
+    return Promise.resolve([...this.#held.entries()].filter(([path]) => path.startsWith(`${task}/`)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, anchor]) => ({ ...anchor })));
+  }
+
+  async listMany(tasks: readonly string[]): Promise<Map<string, unknown[]>> {
+    const listed = new Map<string, unknown[]>();
+    for (const task of tasks) listed.set(task, await this.list(task));
+    return listed;
+  }
+}
+
+/**
+ * Phase 1 Increment 1.8 (D-549): the scratch journals the hook service opens, at its start, for its engines' conformance
+ * worlds (architecture §4.1: an engine is registered only with a passing report the suite made for it). Each is opened
+ * here, by the registered entry `hook.serve`, through THE shared start-up check (`SessionLayer.open`, D-194), under the
+ * folder `folder` (the service's own), with a trust anchor and a journal key made for the world alone: nothing of the
+ * operator's is in it, and nothing in it reaches the service's journal, grants or anchors. Its anchors are kept in
+ * memory and its folder is removed when the world closes.
+ */
+export function scratchLayers(options: { readonly folder: string; readonly host: HostIo }): ScratchLayers {
+  return async ({ agentReadable, clock }) => {
+    const dir = mkdtempSync(join(options.folder, "juno-conformance-"));
+    try {
+      const { work } = scratchFolders(dir, agentReadable);
+      const operator = generateKeyPairSync("ed25519");
+      const journalKey = generateKeyPairSync("ed25519");
+      const layer = await SessionLayer.open(
+        { service: "hook", journal: join(dir, "journal"), workspaces: [work], state: [], anchor: null },
+        { host: options.host, clock, anchoring: { sink: new ScratchAnchorSink(), journalKey: { privateKey: journalKey.privateKey, publicKey: journalKey.publicKey }, intervalMs: 3_600_000 } },
+      );
+      return {
+        dir,
+        work,
+        layer,
+        anchor: operator.publicKey,
+        sign: (grant) => signGrant(grant, operator.privateKey),
+        close: () => {
+          void layer.close().catch(() => []).finally(() => rmSync(dir, { recursive: true, force: true }));
+        },
+      };
+    } catch (error: unknown) {
+      rmSync(dir, { recursive: true, force: true });
+      throw error;
+    }
+  };
 }

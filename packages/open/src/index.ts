@@ -9,3 +9,6 @@ export { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult 
 export { type OpenCodeHost, type OpenCodeLaunch, OpenCodeError, type OpenCodeServer, type OpenMessage, openCodeAgentLaunch, openCodeHost } from "./opencode.js";
 export { OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_REASONING_EFFORT, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, withSampling } from "./parameters.js";
 export { TRANSLATIONS, UNTRANSLATED, fromKernel, toKernel } from "./translate.js";
+export { OpenWorld, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, type WorldOptions as OpenWorldOptions, openParameters, openSubject } from "./conformance.js";
+export { type FakeCall, type FakeFlaw, FakeOpenCode, type FakeRun, type FakeRunContext, type FakeTurn } from "./scripted-opencode.js";
+export { ScriptedModel } from "./scripted-model.js";
