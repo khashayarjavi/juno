@@ -2,7 +2,7 @@ import process from "node:process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, unsealedLauncher } from "../../enforcement/test/index.js";
+import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../enforcement/test/index.js";
 import { type EngineHostModule, type HookServeIo, runHookServeCli, systemFilesystemIo } from "../../mediated/src/index.js";
 import { type ServiceClient, connectService } from "../../service/src/index.js";
 import { engineHosting } from "../src/engines.js";
@@ -15,6 +15,13 @@ import { engineHosting } from "../src/engines.js";
 export class HostingWorld {
   readonly dir: string;
   readonly said: string[] = [];
+  /**
+   * The world's anchor destination and journal key, kept across its services' starts (Phase 1 Increment 1.9): a service
+   * started again on the same journal checks its records against the anchors the one before it wrote, as on the
+   * operator's machine.
+   */
+  readonly anchors = new MemoryAnchorSink();
+  readonly journalKey = testJournalKey();
 
   constructor() {
     this.dir = mkdtempSync(join(tmpdir(), "juno-engines-"));
@@ -55,8 +62,11 @@ export class HostingWorld {
     return path;
   }
 
-  /** Runs `juno hook serve` hosting the engines file at `engines` until `drive` (given a Service API client) finishes. */
-  async serving(engines: string, drive: (client: ServiceClient) => Promise<void>, modules?: (name: string) => Promise<EngineHostModule | null>): Promise<number> {
+  /**
+   * Runs `juno hook serve` hosting the engines file at `engines` until `drive` (given a Service API client) finishes.
+   * `extra`: more of the command's own options (a trust-levels file, a model catalogue).
+   */
+  async serving(engines: string, drive: (client: ServiceClient) => Promise<void>, modules?: (name: string) => Promise<EngineHostModule | null>, extra: readonly string[] = []): Promise<number> {
     const hosting = await engineHosting(engines, { host: ordinaryHost(), ...(modules === undefined ? {} : { modules }) });
     const api = join(this.dir, "sock", "api.sock");
     let driving: Promise<void> = Promise.resolve();
@@ -65,7 +75,7 @@ export class HostingWorld {
       filesystem: systemFilesystemIo(),
       runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
       sealed: unsealedLauncher,
-      anchoring: testAnchoring({ sink: new MemoryAnchorSink() }),
+      anchoring: testAnchoring({ sink: this.anchors, journalKey: this.journalKey }),
       ready: () => {
         driving = (async () => {
           const client = await connectService(api);
@@ -82,7 +92,7 @@ export class HostingWorld {
       out: (text: string) => this.said.push(text),
       err: (text: string) => this.said.push(text),
     };
-    return runHookServeCli(this.args(engines, api), io);
+    return runHookServeCli([...this.args(engines, api), ...extra], io);
   }
 
   /** The names of the engines the service registered. */

@@ -2,3 +2,4 @@
 // package's test imports this package's test support only through this file (lint rule `juno/module-boundary`).
 export { type Harness, SHELL_RUN_FILE, grant, harness, request, standInAdapter, turn, writeWork } from "./helpers.js";
 export { HostingWorld } from "./engine-hosting.js";
+export { type AcceptanceEngine, type AcceptanceRan, type AcceptanceStep, EXTRA_COMMAND, EXTRA_LEVEL, runAcceptance } from "./acceptance.js";

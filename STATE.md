@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.8, install (layer L0, with L2 and L6 for the engines the service registers). Branch `claude/project-thread-t0n0w3`.
+**Current increment:** 1.9, acceptance (layers: all of Phase 1). Branch `claude/project-thread-vb6i1v`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,26 +9,22 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.8: install
+## Increment 1.9: acceptance
 
 **Done:**
-- Carry-in: PR #115's merge record below; its round 2 review notes are B-187 to B-193.
-- The service registers its engines at its start: `juno hook serve --engines /etc/juno/engines.jsonc` loads OpenCode and Claude (the Claude Agent SDK from the operator's own install) by name, builds each on the service's kernel, and registers it only with a conformance report made then, on scratch journals; one that fails is left out and says why (D-549). Each engine run brings the request its project's signed grant makes, never what a client sent (`runRequest`, D-550; closes B-122, B-136, D-537).
-- Item 4: `juno provider add` keeps a free provider's key (OpenRouter, Groq, Gemini) in a file only JUNO's service account can read, and lists its models at the ceiling the operator picks, never above internal (D-551).
-- Item 1: `juno install` (through `scripts/install/juno-install.sh`) sets up or upgrades everything, keeping the journal, keys, grants, anchors and checkpoints, and the JUNO before it in `/opt/juno.previous`; proven on the 68c7fa8 layout and on 68c7fa8's own journal (D-552).
-- Item 2: `juno smoke`, the install's gate: a read, an edit, a deny, a park and an undo on a scripted model, on the real OpenCode as the agent account on the operator's machine (D-553).
-- Item 3: `scripts/windows/juno.cmd` opens Windows Terminal into WSL running `juno` (D-552). Item 4's guide: `docs/operator-install.md`.
-- Parameters: `service.run.minutes`, `service.run.tool_calls`, `service.run.internet_sensitivity`, `install.service_start_seconds`. Decisions: D-549 to D-555. BACKLOG: B-187 to B-210. Review round 1: DO NOT MERGE (root acted inside the service account's folders); fixed by D-555; the other findings are B-202 to B-210.
+- Carry-in: PR #116's merge record below; its round 2 review notes are B-211 to B-218.
+- Item 1: Phase 1's acceptance, end to end, through the real service and its Service API, on each engine's scripted program (D-556): `packages/open/test/acceptance.test.ts`, `packages/claude-sdk/test/acceptance.test.ts`, both driving `runAcceptance` (packages/runner/test/acceptance.ts). A `build` project signed by the operator; a session reads, searches, edits and runs `npm test`; a malformed call is denied; `npm run e2e` parks, its remedy names the operator's extra level, he signs the project's grant at it and resumes the park with it, and the command runs; the edit is undone; the model is switched; the service is stopped mid-session and started again on the same journal, and the session is resumed and works on, on the switched model; the whole journal verifies against the services' anchors. Both passed on the first run against main's code: no product change was needed. Local: typecheck, lint, the full unit suite GREEN (155 files, 2,353 tests).
+- Decisions: D-556. Parameters: none. BACKLOG: none new.
 
-**Remaining:** CI on the PR's head; review; the merge gate.
+**Remaining:** CI; review; the merge gate; then "Report for the director" and stop (item 2).
 
-**For the director (no STOP):** 1.8 leaves B-176 and B-178 open, as the plan scopes them nowhere and the kernel is frozen (D-554): a project folder over 2,000 entries or 8 MiB (any repository with `node_modules`) is refused at admission in `edit` and `build` projects. The exit gate's real work may need that fixed first. The install's real path (real OpenCode, launcher, Docker sealed copy) has run only in tests on scripted programs until the operator's first install (B-195).
+**For the director (no STOP), carried from 1.8:** B-176 and B-178 stay open (D-554): a project folder over 2,000 entries or 8 MiB (any repository with `node_modules`) is refused at admission in `edit` and `build` projects; the exit gate's real work may need that fixed first. The install's real path (real OpenCode, launcher, Docker sealed copy) has run only in tests on scripted programs until the operator's first install (B-195).
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, in progress: install) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, in progress: acceptance) |
 | Days used | 4 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
@@ -44,6 +40,15 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.8: Install, PR #116
+- **PR:** [khashayarjavi/juno#116](https://github.com/khashayarjavi/juno/pull/116), merged 2026-12-17 as `bdd108ea398f20e3b7fdfa0bafc4665a62683c49`, pinned to head `24626d4d7a29f3962b42165bcf220ae2c20fa7a0`, from main dd695b6. Main's tree equals the head (`git diff --stat 24626d4 origin/main` empty).
+- **Reviewer:** round 1 DO NOT MERGE on c932b58 (safety: `juno install`, run as root, made, chowned and wrote paths inside `juno-runner`'s folders following links, D-226); fixed by D-555 in 24626d4. Round 2 MERGE on 24626d4 (fresh context, NS-5); no blocking finding. Round 1's notes are B-202 to B-210; round 2's eight notes are B-211 to B-218.
+- **CI on the head 24626d4:** verify run 50069182855, all six jobs green (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal). North-star run 50069182824 green, and its re-run after the description edit, run 50077612565, green.
+- **CI on main for bdd108e:** verify run 50077870113, all six jobs green.
+- **Local:** `make verify` unit suite 2,348 passed; container suite passed; `check-removal.sh` open, claude-sdk and tui GREEN.
+- **Rulings:** D-549 to D-555. Parameters: `service.run.minutes`, `service.run.tool_calls`, `service.run.internet_sensitivity`, `install.service_start_seconds`. BACKLOG: B-187 to B-218.
+- **For the director (no STOP):** D-554 / B-194 (the folder checkpoint's bounds refuse repositories with `node_modules` in `edit` and `build` projects); B-195 (the install's real path has run only on scripted programs until the operator's first install).
 
 ### Phase 1, Increment 1.7: Undo and checkpoints in engine sessions, PR #115
 - **PR:** [khashayarjavi/juno#115](https://github.com/khashayarjavi/juno/pull/115), merged 2026-12-17 as `dd695b60b2852e73c59b858e6dcd8d7b698d3712`, pinned to head `aca25cc6272ddf49b4b7086cb175a275c598c1ce`, from main 1aa7fa3.
