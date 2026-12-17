@@ -184,6 +184,39 @@ describe("D-499: OpenCode's calls in the kernel's tool table's terms", () => {
   });
 });
 
+describe("Increment 1.4 (D-525 to D-530): OpenCode's coding tools in the table's terms", () => {
+  // proves item 1 for engine open: grep, patch, todowrite and websearch now land on table entries, with their fields
+  it("translates grep, patch, todowrite and websearch onto the table", () => {
+    expect(toKernel({ tool: "grep", input: { pattern: "TODO", include: "*.ts", literal: true, caseSensitive: false, limit: 20 } }, "/work/project")).toEqual({
+      tool_name: "Grep",
+      tool_input: { pattern: "TODO", glob: "*.ts", literal: true, case_sensitive: false, head_limit: 20, path: "/work/project" },
+    });
+    expect(toKernel({ tool: "grep", input: { pattern: "x", path: "src" } }, "/work/project").tool_input).toEqual({ pattern: "x", path: "/work/project/src" });
+    expect(toKernel({ tool: "patch", input: { patchText: "*** Begin Patch" } }, "/w")).toEqual({ tool_name: "Patch", tool_input: { patch_text: "*** Begin Patch" } });
+    expect(toKernel({ tool: "todowrite", input: { todos: [{ content: "a", status: "pending" }] } }, "/w")).toEqual({ tool_name: "TodoWrite", tool_input: { todos: [{ content: "a", status: "pending" }] } });
+    expect(toKernel({ tool: "websearch", input: { query: "vitest" } }, "/w")).toEqual({ tool_name: "WebSearch", tool_input: { query: "vitest" } });
+  });
+
+  // proves B-56's fields (D-530): glob's hidden and limit and webfetch's format and timeout are the table's; shell's
+  // workdir stays refused (it would move where a command runs)
+  it("carries glob and webfetch's own fields, and still refuses shell's workdir", () => {
+    expect(toKernel({ tool: "glob", input: { pattern: "*", hidden: true, limit: 5 } }, "/w").tool_input).toEqual({ pattern: "*", hidden: true, limit: 5, path: "/w" });
+    expect(toKernel({ tool: "webfetch", input: { url: "https://a.example/", format: "text", timeout: 5 } }, "/w").tool_input).toEqual({ url: "https://a.example/", format: "text", timeout: 5 });
+    expect(toKernel({ tool: "shell", input: { command: "ls", workdir: "/w" } }, "/w").tool_input).toHaveProperty(`${UNTRANSLATED}workdir`);
+  });
+
+  // proves D-527 through D-499: OpenCode runs the patch the kernel wrote again, never the one the model sent
+  it("hands back the kernel's patch", () => {
+    expect(fromKernel("patch", { patch_text: "*** Begin Patch\n*** Delete File: /w/a\n*** End Patch" })).toEqual({ patchText: "*** Begin Patch\n*** Delete File: /w/a\n*** End Patch" });
+    expect(fromKernel("grep", { pattern: "x", path: "/w", glob: "*.ts", head_limit: 3 })).toEqual({ pattern: "x", path: "/w", include: "*.ts", limit: 3 });
+  });
+
+  // proves item 2 (B-55): the tools still outside the table (sub-agents, Code Mode, skills, questions) are still denied
+  it("still leaves sub-agents, Code Mode, skills and questions outside the table", () => {
+    for (const tool of ["subagent", "execute", "skill", "question"]) expect(toKernel({ tool, input: {} }, "/w").tool_name).toBe(`${UNTRANSLATED}${tool}`);
+  });
+});
+
 /** Every scripted call of these turns, as OpenCode would run it with `change` applied. */
 function withCalls(turns: readonly FakeTurn[], change: (call: FakeCall) => FakeCall): FakeTurn[] {
   return turns.map((turn) => ({ ...turn, calls: turn.calls.map(change) }));

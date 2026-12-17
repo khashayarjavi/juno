@@ -125,9 +125,10 @@ describe("Increment 1.3 item 1: trust levels are named profiles in configuration
   it("reads the shipped levels, each extending the one before", () => {
     const [read, edit, build] = shipped();
     expect([read?.name, edit?.name, build?.name]).toEqual(["read", "edit", "build"]);
-    expect(read?.capabilities).toEqual(["cc.read", "cc.glob", "cc.bash.read", "cc.webfetch"]);
+    // Increment 1.4 (D-531): read also searches file contents, keeps a to-do list and searches the web; edit also patches.
+    expect(read?.capabilities).toEqual(["cc.read", "cc.glob", "cc.grep", "cc.todo", "cc.bash.read", "cc.webfetch", "cc.websearch"]);
     expect(read?.reversible).toBe(false);
-    expect(edit?.capabilities).toEqual(expect.arrayContaining(["cc.read", "cc.write", "cc.edit"]));
+    expect(edit?.capabilities).toEqual(expect.arrayContaining(["cc.read", "cc.write", "cc.edit", "cc.patch"]));
     expect(edit?.reversible).toBe(true);
     expect(build?.capabilities).toEqual(expect.arrayContaining(["cc.write", "cc.bash.fixed"]));
     expect(build?.commands).toEqual(expect.arrayContaining(["npm test", "git status"]));
@@ -144,7 +145,7 @@ describe("Increment 1.3 item 1: trust levels are named profiles in configuration
     const merged = readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }, { source: "operator.jsonc", text: operator }]);
     expect(merged.map((level) => level.name)).toEqual(["read", "edit", "build", "audit"]);
     expect(merged.find((level) => level.name === "build")?.commands).toEqual(["pytest -q"]);
-    expect(merged.find((level) => level.name === "audit")?.capabilities).toEqual(["cc.read", "cc.glob", "cc.bash.read", "cc.webfetch"]);
+    expect(merged.find((level) => level.name === "audit")?.capabilities).toEqual(["cc.read", "cc.glob", "cc.grep", "cc.todo", "cc.bash.read", "cc.webfetch", "cc.websearch"]);
   });
 
   // proves item 1 (fail closed): a file that does not read is refused with its source and field

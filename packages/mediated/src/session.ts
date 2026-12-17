@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { dirname, resolve as resolvePath } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -42,6 +42,7 @@ import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, l
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
+import { patchPaths, readPatch, writePatch } from "./patch.js";
 import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
 import { GATEWAY_NAME } from "./install.js";
 
@@ -306,6 +307,31 @@ export class MediatedError extends Error {
 }
 
 /**
+ * A Grep's input fields, each with the capability field it is judged as (D-526). Claude Code names its flags after
+ * ripgrep's (`-i`, `-A`); a capability's field names are identifiers, so each is renamed. `-C` and `context` are one
+ * setting (Claude Code: "Alias for context"); a call naming both is refused.
+ */
+const GREP_FIELDS: ReadonlyMap<string, string> = new Map([
+  ["pattern", "pattern"],
+  ["path", "path"],
+  ["glob", "glob"],
+  ["type", "type"],
+  ["output_mode", "output_mode"],
+  ["-B", "before"],
+  ["-A", "after"],
+  ["-C", "context"],
+  ["context", "context"],
+  ["-n", "line_numbers"],
+  ["-i", "ignore_case"],
+  ["-o", "only_matching"],
+  ["head_limit", "head_limit"],
+  ["offset", "offset"],
+  ["multiline", "multiline"],
+  ["literal", "literal"],
+  ["case_sensitive", "case_sensitive"],
+]);
+
+/**
  * THE tool table (D-141, D-162): every tool JUNO supports, the capability it maps to, the input fields it knows, and what
  * it reads. A tool with no entry is `unknown_capability` (denied), and any result it produces is classified as an
  * unknown read (the highest declared class). `reads` is given the values JUNO judged (paths already mapped onto `/work`),
@@ -318,14 +344,25 @@ const TOOLS: Readonly<Record<string, { readonly capability: string; readonly fie
   // hard link was counted at the directory's class).
   // A Read reads the file it names.
   Read: { capability: "cc.read", fields: ["file_path", "offset", "limit"], reads: (judged) => [tree(judged("file_path"))] },
-  // A Glob lists every name under its path, and through every link inside it (D-156).
-  Glob: { capability: "cc.glob", fields: ["pattern", "path"], reads: (judged) => [tree(judged("path"))] },
+  // A Glob lists every name under its path, and through every link inside it (D-156). `hidden` and `limit` are engine
+  // `open`'s (B-56, D-530).
+  Glob: { capability: "cc.glob", fields: ["pattern", "path", "hidden", "limit"], reads: (judged) => [tree(judged("path"))] },
+  // A Grep reads every file under its path (D-526): Claude Code's fields, and engine `open`'s `literal` and
+  // `case_sensitive` (its `include` and `limit` arrive as `glob` and `head_limit`).
+  Grep: { capability: "cc.grep", fields: [...GREP_FIELDS.keys()], reads: (judged) => [tree(judged("path"))] },
   // A Write's result may carry the content it replaced; JUNO does not rely on it not doing so (restrictive, D-164).
   Write: { capability: "cc.write", fields: ["file_path", "content"], reads: (judged) => [tree(judged("file_path"))] },
   // An Edit reads the file it edits (D-141).
   Edit: { capability: "cc.edit", fields: ["file_path", "old_string", "new_string", "replace_all"], reads: (judged) => [tree(judged("file_path"))] },
-  // A WebFetch reads the page at its URL; no path source can match it (D-160, D-162).
-  WebFetch: { capability: "cc.webfetch", fields: ["url", "prompt"], reads: (judged) => { const url = judged("url"); return [typeof url === "string" ? { kind: "url", url } : unknown("url")]; } },
+  // A Patch (engine `open`'s, D-527) reads every file it adds, deletes, changes or moves, as an Edit does.
+  Patch: { capability: "cc.patch", fields: ["patch_text"], reads: (judged) => { const paths = judged("paths"); return Array.isArray(paths) && paths.length > 0 ? paths.map(tree) : [unknown("paths")]; } },
+  // A to-do list is the session's own state: its result holds only the list the call sent (D-528).
+  TodoWrite: { capability: "cc.todo", fields: ["todos"], reads: () => [{ kind: "echo" }] },
+  // A WebFetch reads the page at its URL; no path source can match it (D-160, D-162). `format` and `timeout` are engine
+  // `open`'s, `offset` Claude Code's (B-56, D-530).
+  WebFetch: { capability: "cc.webfetch", fields: ["url", "prompt", "format", "timeout", "offset"], reads: (judged) => { const url = judged("url"); return [typeof url === "string" ? { kind: "url", url } : unknown("url")]; } },
+  // A WebSearch reads the pages its search service returns (D-529).
+  WebSearch: { capability: "cc.websearch", fields: ["query", "allowed_domains", "blocked_domains"], reads: () => [{ kind: "web_search" }] },
   // A Bash program reads every operand, each as a tree (`ls -R` lists a directory's whole tree; a file's tree is the
   // file), and with no operand its working directory's tree (`ls` lists it). Flags are words before `--` that start with
   // `-`; anything else, a flag's separate value included, is an operand (restrictive, D-156).
@@ -347,6 +384,12 @@ const TOOLS: Readonly<Record<string, { readonly capability: string; readonly fie
 
 /** The tools JUNO supports: exactly the tool table's entries (D-162). */
 export const SUPPORTED_TOOLS: readonly string[] = Object.keys(TOOLS);
+
+/**
+ * The table's tools that are Claude Code's own built-in tools (D-525): every entry but `Patch`, which only engine `open`
+ * offers (OpenCode's `patch`). Engine `claude-sdk` gives Claude Code exactly these.
+ */
+export const CLAUDE_CODE_TOOLS: readonly string[] = Object.freeze(SUPPORTED_TOOLS.filter((tool) => tool !== "Patch"));
 
 function tree(path: unknown): ReadTarget {
   return typeof path === "string" ? { kind: "tree", path } : unknown("path");
@@ -881,14 +924,15 @@ export class MediatedSessions {
       session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads });
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
       // id and the class of what it reads) is journalled with the decision, before the decision is handed out.
-      if (mapped.bash === undefined) {
+      if (mapped.updated === undefined) {
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "authorized", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, reads });
         return { decision: "none" };
       }
       // D-152: what runs is what was judged. The command Claude Code runs is the one rebuilt from the judged program and
-      // argv, recorded against the call before it is handed out.
-      this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "updated_input", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, command: mapped.bash.command, reads });
-      return { decision: "allow", updatedInput: mapped.bash };
+      // argv (a patch: the one written again with the judged paths, D-527), recorded against the call before it is
+      // handed out.
+      this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "updated_input", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, ...mapped.updated.recorded, reads });
+      return { decision: "allow", updatedInput: mapped.updated.input };
     }
     if (verdict.outcome === "reject") return this.#reject(session, verdict.detail.reason, input.tool_name, verdict.call_seq);
     const grantOnly = verdict.detail.reason === "scope_violation" && verdict.detail.untrusted.length > 0;
@@ -1200,10 +1244,18 @@ export class MediatedSessions {
       const why = typeof given === "string" ? windowsFormReason(given) : null;
       return why === null ? null : { kind: "park", reason: "scope_violation", detail: { tool: input.tool_name, field: key, windows_path: true, why: windowsFormRefusal(key, why) }, overridable: false };
     };
-    for (const key of ["file_path", "path", "pattern"]) {
+    for (const key of ["file_path", "path", "pattern", "glob"]) {
       const refused = windows(key, value(key));
       if (refused !== null) return refused;
     }
+    // D-526, D-530: an optional field the table knows has the type both engines give it, or the call is refused: what
+    // the harness runs is the input JUNO judged.
+    const typed = (key: string, ok: (v: unknown) => boolean): boolean => value(key) === undefined || ok(value(key));
+    const isCount = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v >= 0;
+    const isFlag = (v: unknown): boolean => typeof v === "boolean";
+    const isText = (v: unknown): boolean => typeof v === "string";
+    const isTextList = (v: unknown): boolean => Array.isArray(v) && v.every(isText);
+    const relativePattern = (v: unknown): boolean => typeof v === "string" && !v.startsWith("/") && !v.startsWith("~") && !v.split(/[\\/]/).includes("..");
     const refusedCwd = windows("cwd", input.cwd);
     if (refusedCwd !== null) return refusedCwd;
     switch (tool.capability) {
@@ -1222,15 +1274,86 @@ export class MediatedSessions {
       }
       case "cc.glob": {
         const pattern = value("pattern");
-        if (typeof pattern !== "string" || pattern.startsWith("/") || pattern.startsWith("~") || pattern.split(/[\\/]/).includes("..")) {
-          return { kind: "reject", reason: "malformed_call: a Glob pattern must be relative and hold no .." };
-        }
+        if (!relativePattern(pattern)) return { kind: "reject", reason: "malformed_call: a Glob pattern must be relative and hold no .." };
+        if (!typed("hidden", isFlag) || !typed("limit", isCount)) return { kind: "reject", reason: "malformed_call: a Glob field has the wrong type" };
         const where = path("path", input.cwd);
         if (where === null) return outside("path");
-        return proposal("cc.glob", { path: synthesized(where), pattern: synthesized(pattern) });
+        return proposal("cc.glob", { path: synthesized(where), pattern: synthesized(pattern), hidden: synthesized(value("hidden") === true), limit: synthesized(numberOr(value("limit"))) });
       }
-      case "cc.webfetch":
-        return proposal("cc.webfetch", { url: synthesized(String(value("url") ?? "")), prompt: synthesized(String(value("prompt") ?? "")) });
+      case "cc.grep": {
+        // D-526: a search of file contents, judged as the read of every file under its path (as a Glob is).
+        const pattern = value("pattern");
+        if (typeof pattern !== "string" || pattern === "") return { kind: "reject", reason: "malformed_call: a Grep needs a pattern" };
+        if (!typed("glob", relativePattern)) return { kind: "reject", reason: "malformed_call: a Grep file filter must be relative and hold no .." };
+        if (!typed("type", (v) => typeof v === "string" && /^[A-Za-z0-9_+-]{1,64}$/.test(v))) return { kind: "reject", reason: "malformed_call: a Grep file type is a ripgrep type name" };
+        if (!typed("output_mode", (v) => v === "content" || v === "files_with_matches" || v === "count")) return { kind: "reject", reason: "malformed_call: a Grep output_mode is content, files_with_matches or count" };
+        const counts = ["-B", "-A", "-C", "context", "head_limit", "offset"];
+        const flags = ["-n", "-i", "-o", "multiline", "literal", "case_sensitive"];
+        if (!counts.every((key) => typed(key, isCount)) || !flags.every((key) => typed(key, isFlag))) return { kind: "reject", reason: "malformed_call: a Grep field has the wrong type" };
+        if (value("-C") !== undefined && value("context") !== undefined) return { kind: "reject", reason: "malformed_call: a Grep names -C and context, which are one setting" };
+        const where = path("path", input.cwd);
+        if (where === null) return outside("path");
+        const args: Record<string, unknown> = { path: synthesized(where), pattern: synthesized(pattern), glob: synthesized(String(value("glob") ?? "")), type: synthesized(String(value("type") ?? "")), output_mode: synthesized(String(value("output_mode") ?? "")) };
+        for (const key of counts) {
+          const field = GREP_FIELDS.get(key) ?? key;
+          if (value(key) !== undefined || args[field] === undefined) args[field] = synthesized(numberOr(value(key)));
+        }
+        for (const key of flags) args[GREP_FIELDS.get(key) ?? key] = synthesized(value(key) === true);
+        return proposal("cc.grep", args);
+      }
+      case "cc.patch": {
+        // D-527: every file the patch touches is a target, judged where the harness will touch it; the patch that runs is
+        // written again from what was read, with those absolute paths.
+        const text = value("patch_text");
+        if (typeof text !== "string") return { kind: "reject", reason: "malformed_call: a Patch needs its patch_text" };
+        const reading = readPatch(text);
+        if (!reading.ok) return { kind: "reject", reason: `malformed_call: ${reading.reason}` };
+        if (input.cwd === undefined) return outside("cwd");
+        const cwd = input.cwd;
+        const host = new Map<string, string>();
+        const judged: string[] = [];
+        for (const named of patchPaths(reading.operations)) {
+          const refused = windows("patch_text", named);
+          if (refused !== null) return refused;
+          if (named.split("/").includes("..")) return { kind: "reject", reason: "malformed_call: a path in a patch may not hold .." };
+          const absolute = named.startsWith("/") ? named : resolvePath(cwd, named);
+          const work = this.#paths.toWork(absolute);
+          if (work === null) return outside("patch_text");
+          host.set(named, absolute);
+          judged.push(work);
+        }
+        const rewritten = writePatch(reading.operations, (named) => host.get(named) ?? named);
+        if (rewritten === null) return { kind: "reject", reason: "malformed_call: the patch cannot be written again exactly as judged" };
+        return { kind: "proposal", proposal: { capability: "cc.patch", arguments: { paths: judged.map(synthesized), patch_text: synthesized(rewritten) } }, constants: {}, updated: { input: { patch_text: rewritten }, recorded: { patch_text: rewritten } } };
+      }
+      case "cc.todo": {
+        // D-528: the session's own to-do list; nothing outside the session is touched.
+        const todos = value("todos");
+        const item = (v: unknown): boolean => {
+          if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+          const fields = v as Record<string, unknown>;
+          return Object.keys(fields).every((key) => key === "content" || key === "status" || key === "activeForm")
+            && typeof fields["content"] === "string" && ["pending", "in_progress", "completed", "cancelled"].includes(String(fields["status"]))
+            && (fields["activeForm"] === undefined || typeof fields["activeForm"] === "string");
+        };
+        if (!Array.isArray(todos) || !todos.every(item)) return { kind: "reject", reason: "malformed_call: a to-do list is a list of items, each with content and a status" };
+        return proposal("cc.todo", { todos: synthesized(JSON.stringify(todos)) });
+      }
+      case "cc.webfetch": {
+        if (!typed("format", (v) => v === "text" || v === "markdown" || v === "html") || !typed("timeout", (v) => typeof v === "number" && v > 0) || !typed("offset", isCount)) {
+          return { kind: "reject", reason: "malformed_call: a WebFetch field has the wrong type" };
+        }
+        return proposal("cc.webfetch", { url: synthesized(String(value("url") ?? "")), prompt: synthesized(String(value("prompt") ?? "")), format: synthesized(String(value("format") ?? "")), timeout: synthesized(typeof value("timeout") === "number" ? value("timeout") : 0), offset: synthesized(numberOr(value("offset"))) });
+      }
+      case "cc.websearch": {
+        // D-529: the query goes to the engine's search service (an external effect with no target: what is sent is
+        // payload, under the capability's input ceiling); the results are pages of the public internet.
+        const query = value("query");
+        if (typeof query !== "string" || query === "") return { kind: "reject", reason: "malformed_call: a WebSearch needs a query" };
+        if (!typed("allowed_domains", isTextList) || !typed("blocked_domains", isTextList)) return { kind: "reject", reason: "malformed_call: a WebSearch domain list is a list of names" };
+        const list = (key: string): unknown[] => ((value(key) ?? []) as string[]).map(synthesized);
+        return proposal("cc.websearch", { query: synthesized(query), allowed_domains: list("allowed_domains"), blocked_domains: list("blocked_domains") });
+      }
       default: {
         const command = value("command");
         if (typeof command !== "string") return { kind: "reject", reason: "malformed_call: Bash without a command" };
@@ -1246,7 +1369,7 @@ export class MediatedSessions {
           if (rebuilt === null) return { kind: "reject", reason: "malformed_call: the command cannot be rebuilt exactly as judged" };
           const cwd = input.cwd === undefined ? null : this.#paths.toWork(input.cwd);
           if (cwd === null) return outside("cwd");
-          return { kind: "proposal", proposal: { capability: FIXED_COMMAND_CAPABILITY, arguments: { command: synthesized(command), cwd: synthesized(cwd) } }, constants: {}, bash: { ...fields.data, command: rebuilt } };
+          return { kind: "proposal", proposal: { capability: FIXED_COMMAND_CAPABILITY, arguments: { command: synthesized(command), cwd: synthesized(cwd) } }, constants: {}, updated: { input: { ...fields.data, command: rebuilt }, recorded: { command: rebuilt } } };
         }
         const map = new Map(session.request.name_map.map((entry) => [entry.name, entry.program]));
         const reading = readCommandString(command, map);
@@ -1293,7 +1416,7 @@ export class MediatedSessions {
           kind: "proposal",
           proposal: { capability: `cc.bash.${member?.side_effect ?? "irreversible"}`, arguments: args },
           constants,
-          bash: { ...fields.data, command: rebuilt },
+          updated: { input: { ...fields.data, command: rebuilt }, recorded: { command: rebuilt } },
         };
       }
     }
@@ -1301,7 +1424,7 @@ export class MediatedSessions {
 
   /** What a session's call reads, classified by the one classification function (D-162). */
   #classify(session: Session, targets: readonly ReadTarget[]): Promise<Sensitivity> {
-    return classifyRead(targets, { sources: session.request.sources, resolver: this.#resolver, view: this.#view });
+    return classifyRead(targets, { sources: session.request.sources, resolver: this.#resolver, view: this.#view, floor: session.floor });
   }
 
   /**
@@ -1388,8 +1511,11 @@ type Mapped =
       readonly kind: "proposal";
       readonly proposal: { readonly capability: string; readonly arguments: Readonly<Record<string, unknown>> };
       readonly constants: TaskContext["constants"];
-      /** For Bash only: the whole tool input Claude Code is to run, with the rebuilt command (D-152). */
-      readonly bash?: Readonly<Record<string, unknown>> & { readonly command: string };
+      /**
+       * For Bash and Patch only: the whole tool input the harness is to run, with the rebuilt command (D-152) or the
+       * patch written again (D-527), and what the journal records of it.
+       */
+      readonly updated?: { readonly input: Readonly<Record<string, unknown>>; readonly recorded: Readonly<Record<string, string>> };
     }
   | { readonly kind: "reject"; readonly reason: string }
   | { readonly kind: "park"; readonly reason: string; readonly detail: Record<string, unknown>; readonly overridable: boolean };

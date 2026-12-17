@@ -81,7 +81,7 @@ beforeAll(async () => {
     signed({
       id: "grant-oracle",
       principal: PRINCIPAL,
-      capability_selector: { capabilities: ["cc.read", "cc.glob", "cc.write", "cc.edit", "cc.bash.read", "cc.webfetch"] },
+      capability_selector: { capabilities: ["cc.read", "cc.glob", "cc.grep", "cc.write", "cc.edit", "cc.patch", "cc.todo", "cc.bash.read", "cc.webfetch", "cc.websearch"] },
       resource_scope: [{ kind: "path", prefix: "/work/project" }, { kind: "path", prefix: "/work/other/pub" }],
       data_class_bounds: { max_sensitivity: "secret", min_integrity: "untrusted" },
       issuance: "preissued",
@@ -261,6 +261,14 @@ const CALLS: Readonly<Record<string, (built: ReturnType<typeof build>) => readon
   Bash: (b) => [{ command: `cat ${b.fromProject}` }, { command: `ls -R ${b.fromProject}` }, { command: `cat -- ${b.fromProject}` }],
   // A WebFetch reads no path; a `file://` URL of the same place must still never be classified below the kernel's class.
   WebFetch: (b) => [{ url: `file://${b.host}`, prompt: "summarise" }],
+  // Increment 1.4 (D-526 to D-529). A Grep reads the tree at its path; a Patch every file it names (a path holding `..`
+  // is refused, so it never runs); a WebSearch's query naming the place reads no path and must still never be classified
+  // below the kernel's class. A to-do list reads nothing: its result is the session's floor (D-528), proven in
+  // coding-tools.test.ts, so there is no path here to compare it with.
+  Grep: (b) => [{ pattern: "x", path: b.host }],
+  Patch: (b) => [{ patch_text: `*** Begin Patch\n*** Update File: ${b.host}\n@@\n-a\n+b\n*** End Patch` }],
+  TodoWrite: () => [],
+  WebSearch: (b) => [{ query: b.host }],
 };
 
 type Tally = { proceeded: Map<string, number>; keptBelowHighest: number; keptThroughShortcut: number; compared: number; opened: number; unreversible: number };

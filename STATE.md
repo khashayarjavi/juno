@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.3, projects and grants without hand-writing (layers L1, L0). Branch `claude/project-thread-go7qb7`.
+**Current increment:** 1.4, the tools a coding agent needs (layers L4, L1). Branch `claude/project-thread-vy7xpu`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,24 +9,26 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.3: projects and grants without hand-writing
+## Increment 1.4: the tools a coding agent needs
 
 **Done:**
-- Carry-in: PR #110's merge record below; its review notes are B-111 to B-117 in `BACKLOG.md` (note 6, grant ids within 256 characters, and note 7, a project's folder checked, are answered by D-520).
-- Item 1: trust levels `read`, `edit`, `build` are data (`packages/service/trust/trust-levels.jsonc`); the operator's `--trust-levels` file replaces or adds levels (D-519). `juno project add <folder> --trust <level>` adds a project with a grant drafted from its level (D-520, D-524). `build`'s allowlist runs through a new kernel rule: a fixed program's command proceeds only as the signed grant enumerates its exact text and folder (D-521).
-- Item 2: the service shows the grant in plain words; the operator confirms once and his OpenSSH agent signs; the service verifies before anything is journalled. `juno project trust <project> <level>` makes a new grant the same way and revokes the old one (D-520).
-- Item 3: `project.grant.days` (30) and `project.grant.warn_days` (3); every project shows its grant's status and, when expiring or expired, the one-step `juno project renew <project>` (D-523).
-- Item 4: a park for a missing permission carries THE remedy: the trust level or the allowlist entry that would allow it (D-522).
-- Parameters: `project.grant.days`, `project.grant.warn_days`. BACKLOG: B-111 to B-121.
+- Carry-in: PR #111's merge record below; its review notes are B-122 to B-131, and main's timing failure on its merge is B-132, in `BACKLOG.md`.
+- Item 1: the kernel's tool table judges, for both engines, a search of file contents (`Grep`, D-526), a patch (`Patch`, engine `open`'s, D-527), a to-do list (`TodoWrite`, session state, D-528) and web search (`WebSearch`, external, D-529); each an operator-authored capability with field roles, judged by the same boundary, read gate and classification function as the six before it, with conformance cases (`packages/mediated/test/coding-tools.test.ts`, `patch.test.ts`, and the D-162 and D-167 properties, which cover every table entry). Listing a directory has no tool of its own in either engine; it is served by OpenCode's `read` of a directory, `Glob` and `ls`, and proven (D-525).
+- Item 2: engine `claude-sdk` gives Claude Code Grep, TodoWrite and WebSearch (no longer disabled); engine `open` translates `grep`, `patch`, `todowrite`, `websearch`, and glob's and webfetch's own fields (B-55, B-56 closed where they apply; D-530). Sub-agents stay off (item 3).
+- The trust levels: `read` also searches, keeps a to-do list and searches the web; `edit` also patches (D-531). Only a newly signed grant carries them.
+- Checked on the real OpenCode 2.5.1 (no key, scripted model): its tool list, and that its `patch` applies the absolute paths JUNO writes (docs/evidence/phase-1-tools.md).
+- Parameters: none (no new tunable). BACKLOG: B-122 to B-138.
 
 **Remaining:** CI on the PR's head; review; the merge gate.
+
+**Not end to end yet (carried from 1.3's review):** no production session takes its project's grant yet (`sessionAccess` is wired by the engines' composition in 1.5/1.8, B-122); and a project added under 1.2 with a folder outside the workspace, `/` or a non-normalised path can no longer be drafted (B-129). Web searches need the composition to declare the internet as a source (B-136).
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, in progress) |
-| Days used | 0 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, in progress: the coding tools) |
+| Days used | 4 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
 ## Notes for the next session
@@ -41,6 +43,15 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.3: Projects and grants without hand-writing, PR #111
+- **PR:** [khashayarjavi/juno#111](https://github.com/khashayarjavi/juno/pull/111), merged 2026-12-17 as `f594351da614c6f23d119ea66a20e291771d8093`, pinned to head `bc2bc2a21b4e54d2b69d26a2e7853c841cc7a7dc`, from main 558209d.
+- **Reviewer:** round 1 MERGE on bc2bc2a (fresh context, NS-5 policy); no blocking finding; ten non-blocking notes in 1.3-review-notes.md (carry into BACKLOG.md from B-122). Note 1 matters for 1.5/1.8: no production session yet takes its project's grant (`sessionAccess` is wired by the engines' composition); say so in STATE.md.
+- **CI on the head bc2bc2a:** verify run 49964854078, all six jobs green (verify 154008650668, verify-rootless 154008650591, verify-rootless-operator 154008650572, verify-slow 154008650068, verify-slow-disk 154008650676, verify-removal 154008650609); north-star run 49964854079 green, and its re-runs after the description edits, runs 49970589858 and 49970729790, green.
+- **CI on main for f594351:** run 49970916476. First attempt: five jobs green (verify-rootless 154028679746, verify-rootless-operator 154028679522, verify-slow 154028679615, verify-slow-disk 154028679632, verify-removal 154028679590); `verify` 154028679193 failed outside this change: `packages/runner/test/pins-runner.test.ts` "fails verification when an input changed at the same size" ran 5,375 ms against its 5 s limit (its neighbours ~0.6 s), and a vitest worker crashed with SIGSEGV in `packages/enforcement/test/content-scan.test.ts`. Main's tree is byte-identical to the green head bc2bc2a. Re-run once: `verify` 154046447893 green (the re-run's other jobs green too: 154046450748, 154046450111, 154046492620, 154046490973, 154046459675). Add a BACKLOG item: size pins-runner's guard per D-471 or make it wait on events (D-465), as 1.0 did for phone.test.ts; never just raise it.
+- **Local:** full unit suite GREEN on bc2bc2a (137 files, 2,229 tests); typecheck, lint, unicode check clean; `make build` copies the trust levels.
+- **Rulings:** D-519 to D-524. Parameters: `project.grant.days`, `project.grant.warn_days`. BACKLOG: B-111 to B-121.
+- **Still open from 1.1:** Claude Code's isolation proof runs on the operator's machine in Increment 1.8 (B-90).
 
 ### Phase 1, Increment 1.2: Service API v1 and the session manager, PR #110
 - **PR:** [khashayarjavi/juno#110](https://github.com/khashayarjavi/juno/pull/110), merged 2026-12-13 as `558209d3a64dd2b1038ccf5dcf306992bdec6a33`, pinned to head `8d5838b32f2ecd9946c423bce5b5dd8a7a39ce74`, from main 012743f.

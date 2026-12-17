@@ -1,0 +1,135 @@
+{
+  "capability": {
+    "id": "cc.grep",
+    "interface": {
+      "path": {
+        "type": {
+          "kind": "path"
+        },
+        "role": "data",
+        "data_effect": "target"
+      },
+      "pattern": {
+        "type": {
+          "kind": "string"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "glob": {
+        "type": {
+          "kind": "string"
+        },
+        "role": "data",
+        "data_effect": "target"
+      },
+      "type": {
+        "type": {
+          "kind": "string"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "output_mode": {
+        "type": {
+          "kind": "string"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "before": {
+        "type": {
+          "kind": "integer"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "after": {
+        "type": {
+          "kind": "integer"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "context": {
+        "type": {
+          "kind": "integer"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "line_numbers": {
+        "type": {
+          "kind": "boolean"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "ignore_case": {
+        "type": {
+          "kind": "boolean"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "only_matching": {
+        "type": {
+          "kind": "boolean"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "head_limit": {
+        "type": {
+          "kind": "integer"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "offset": {
+        "type": {
+          "kind": "integer"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "multiline": {
+        "type": {
+          "kind": "boolean"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "literal": {
+        "type": {
+          "kind": "boolean"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "case_sensitive": {
+        "type": {
+          "kind": "boolean"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      }
+    },
+    "providers": [
+      "harness.claude_code"
+    ],
+    "side_effect": "read",
+    "isolation_tier": 1,
+    "max_input_sensitivity": "internal",
+    "min_argument_integrity": "operator",
+    "output_class": {
+      "sensitivity": "input",
+      "integrity": "untrusted"
+    },
+    "cost_model": {
+      "expected_cost": 0,
+      "expected_latency_ms": 1000,
+      "cost_of_failure": 0
+    }
+  }
+}

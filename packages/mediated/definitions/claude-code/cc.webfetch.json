@@ -15,6 +15,27 @@
         },
         "role": "data",
         "data_effect": "payload"
+      },
+      "format": {
+        "type": {
+          "kind": "string"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "timeout": {
+        "type": {
+          "kind": "number"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "offset": {
+        "type": {
+          "kind": "integer"
+        },
+        "role": "data",
+        "data_effect": "payload"
       }
     },
     "providers": [

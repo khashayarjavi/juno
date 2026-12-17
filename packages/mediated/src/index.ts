@@ -18,4 +18,4 @@ export { relay } from "./mcp-shim.js";
 export { PhoneService } from "./phone-service.js";
 export { runTelegramRelayCli } from "./relay-link.js";
 export { hookEngineEvents } from "./engine-events.js";
-export { FIXED_BARRED_PROGRAMS, FIXED_COMMAND_CAPABILITY, FixedProgram, type HookDecision, MediatedSessions, PathMap, SUPPORTED_TOOLS, type SessionRequest, fixedCommandRefusal, fixedProgramRefusals } from "./session.js";
+export { CLAUDE_CODE_TOOLS, FIXED_BARRED_PROGRAMS, FIXED_COMMAND_CAPABILITY, FixedProgram, type HookDecision, MediatedSessions, PathMap, SUPPORTED_TOOLS, type SessionRequest, fixedCommandRefusal, fixedProgramRefusals } from "./session.js";
