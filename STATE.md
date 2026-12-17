@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.7, undo and checkpoints in engine sessions (layers L1, L8). Branch `claude/project-thread-56qw8n`.
+**Current increment:** 1.8, install (layer L0, with L2 and L6 for the engines the service registers). Branch `claude/project-thread-t0n0w3`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,23 +9,26 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.7: undo and checkpoints in engine sessions
+## Increment 1.8: install
 
 **Done:**
-- Carry-in: PR #114's merge record below; its review notes and the slow-disk stall are B-164 to B-175 in `BACKLOG.md`.
-- Item 1: before a Write, Edit or Patch runs in a reversible workspace (`edit` and `build` projects), the kernel keeps the files it will change through the sealed copier (op `files`, read-only), in the checkpoint store, and journals a `change` note. A change whose files cannot be kept is denied (`change_refused`), so nothing runs that cannot be undone (D-546). Bash commands stay covered by the folder checkpoint only (B-176). One visible change: a write or edit whose file cannot be kept (over 8 MiB, a hard link, a link) is now denied in such projects (B-182).
-- Item 2: `/undo` reverts the last change, the last N (`/undo 3`), or one file (`/undo src/a.ts`), and `/changes` lists them. THE function `undoPlan` decides what is reverted; the sealed copier puts the files back (op `put`, never following a link) and keeps what it replaced; every undo, refused or not, is journalled (`change_undo` in the run, `service_undo` in the service session) (D-547). Service API 1.3.0: `sessions.changes`, `sessions.undo` (D-548).
-- Parameters: none new (the copier's existing bounds are reused, B-177). Decisions: D-546 to D-548. BACKLOG: B-164 to B-186.
+- Carry-in: PR #115's merge record below; its round 2 review notes are B-187 to B-193.
+- The service registers its engines at its start: `juno hook serve --engines /etc/juno/engines.jsonc` loads OpenCode and Claude (the Claude Agent SDK from the operator's own install) by name, builds each on the service's kernel, and registers it only with a conformance report made then, on scratch journals; one that fails is left out and says why (D-549). Each engine run brings the request its project's signed grant makes, never what a client sent (`runRequest`, D-550; closes B-122, B-136, D-537).
+- Item 4: `juno provider add` keeps a free provider's key (OpenRouter, Groq, Gemini) in a file only JUNO's service account can read, and lists its models at the ceiling the operator picks, never above internal (D-551).
+- Item 1: `juno install` (through `scripts/install/juno-install.sh`) sets up or upgrades everything, keeping the journal, keys, grants, anchors and checkpoints, and the JUNO before it in `/opt/juno.previous`; proven on the 68c7fa8 layout and on 68c7fa8's own journal (D-552).
+- Item 2: `juno smoke`, the install's gate: a read, an edit, a deny, a park and an undo on a scripted model, on the real OpenCode as the agent account on the operator's machine (D-553).
+- Item 3: `scripts/windows/juno.cmd` opens Windows Terminal into WSL running `juno` (D-552). Item 4's guide: `docs/operator-install.md`.
+- Parameters: `service.run.minutes`, `service.run.tool_calls`, `service.run.internet_sensitivity`, `install.service_start_seconds`. Decisions: D-549 to D-554. BACKLOG: B-187 to B-201.
 
 **Remaining:** CI on the PR's head; review; the merge gate.
 
-**Not end to end yet:** the service registers no real engine outside tests until 1.8 (D-537); 1.8 must make the folder checkpoint fit a real repository (B-178).
+**For the director (no STOP):** 1.8 leaves B-176 and B-178 open, as the plan scopes them nowhere and the kernel is frozen (D-554): a project folder over 2,000 entries or 8 MiB (any repository with `node_modules`) is refused at admission in `edit` and `build` projects. The exit gate's real work may need that fixed first. The install's real path (real OpenCode, launcher, Docker sealed copy) has run only in tests on scripted programs until the operator's first install (B-195).
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, in progress: undo and checkpoints) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, in progress: install) |
 | Days used | 4 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
@@ -33,7 +36,7 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 
 - Read `spec/north-star.md` first; it outranks everything. JUNO is the mothership harness; the old "governance layer" framing is void (NS-1).
 - Review policy is NS-5: only safety, regression and North Star findings block; everything else goes to `BACKLOG.md`.
-- One increment per thread. Increment 1.1 (engine isolation, R2) must merge before any later increment starts (the operator, 2026-12-13). No step needs the operator's PC before 1.8, and then only when the director says so.
+- One increment per thread. Increment 1.1 (engine isolation, R2) must merge before any later increment starts (the operator, 2026-12-13). No step needs the operator's PC until the director says so; 1.8's install is written and proven in CI, and runs on his PC only then.
 - The merge gate reads six verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal) and the `north-star` job.
 - Engine `claude-sdk` loads the SDK from the operator's path (R1: never a dependency); its proof runs only on his machine (`packages/claude-sdk/test/proof/`, docs/evidence/phase-0-claude-sdk.md).
 - Engine `open` starts the operator's `opencode` program (2.5.1, pinned; never a dependency); `packages/open/test/proof/open.proof.ts` proves it against the real program with no key (re-run on any OpenCode upgrade).
@@ -41,6 +44,16 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.7: Undo and checkpoints in engine sessions, PR #115
+- **PR:** [khashayarjavi/juno#115](https://github.com/khashayarjavi/juno/pull/115), merged 2026-12-17 as `dd695b60b2852e73c59b858e6dcd8d7b698d3712`, pinned to head `aca25cc6272ddf49b4b7086cb175a275c598c1ce`, from main 1aa7fa3.
+- **Reviewer:** round 1 DO NOT MERGE on d25f4b2 (regression only: three tests red, `service_undo` unplaced in the report table, no counted example for `note:change_refused`, hook-serve expecting API 1.2.0); fixed in aca25cc, which also made a part-way undo lose nothing (`stopped` answer), denied a change whose note would not read back, and let a reversible root be /work. Round 2 MERGE on aca25cc (fresh context, NS-5); no blocking finding. Round 1's notes are B-181 to B-186 (on the branch); round 2's seven notes are in 1.7-review-notes.md (carry into BACKLOG.md from B-187).
+- **CI on the head aca25cc:** verify run 50029469789, all six jobs green on the first attempt (verify 154223166001, verify-rootless 154223166357, verify-rootless-operator 154223166060, verify-slow 154223165876, verify-slow-disk 154223165294, verify-removal 154223165842). North-star run 50029469786 green, and its re-run after the description edit, run 50036635255, green.
+- **CI on main for dd695b6:** run 50036926008, all six jobs green on the first attempt (verify 154248860107, verify-rootless 154248860327, verify-rootless-operator 154248859432, verify-slow 154248860018, verify-slow-disk 154248859834, verify-removal 154248860028). Main's tree equals the green head.
+- **Local:** `make verify` GREEN on aca25cc's tree (146 files, 2,320 tests; container suite 25 files, 186 tests, including the new sealed-copy test for `files` and `put`).
+- **Rulings:** D-546 to D-548. Parameters: none new (the sealed copier's 2,000-entry and 8 MiB bounds reused, B-177). Contracts: Service API 1.3.0 (minor: `sessions.changes`, `sessions.undo`). New journal notes: `change`, `change_refused` (counted as denied), `change_undo`, `service_undo`. BACKLOG: B-164 to B-186.
+- **Visible change:** a Write, Edit or Patch in an `edit` or `build` project whose file cannot be kept (over 8 MiB, a hard link, a link as its last name, a special bit) is now denied (B-182).
+- **Still open:** 1.8 must make the folder checkpoint fit a real repository (B-178); shell commands' changes are not undone file by file (B-176).
 
 ### Phase 1, Increment 1.6: Models, switching and routing, PR #114
 - **PR:** [khashayarjavi/juno#114](https://github.com/khashayarjavi/juno/pull/114), merged 2026-12-17 as `1aa7fa381c90c1d767499c821a0089296ff3d8d7`, pinned to head `811987a44fcd9e9fc2cdbd775b76b64c31397d3b`, from main 147a90a.
