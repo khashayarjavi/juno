@@ -88,6 +88,8 @@ function existingInstall(): void {
   accounts.set(L.runner, { uid: 1001, gid: 1001, home: "/home/juno-runner" });
   accounts.set(L.agent, { uid: 1002, gid: 1002, home: "/home/juno-agent" });
   put("/opt/juno/dist/build-manifest.json", '{"old":true}\n');
+  put("/opt/juno/docs/examples/juno-hook.service", readFileSync(join(ROOT, "docs", "examples", "juno-hook.service"), "utf8"));
+  put("/opt/juno/containers/docker-compose.yml", "services: {}\n");
   put(join(L.journal, "runner.lock.pipe"), "");
   put(join("/var/lib/juno-runner/journal-2", "trajectory"), "the operator's journal\n", 0o600);
   put(join(L.grants, "grant-operator-first.json"), '{"signed":true}\n', 0o600);
@@ -178,6 +180,17 @@ describe("Increment 1.8 item 1: juno install upgrades the existing install in pl
     expect(await install({ from: "/opt/juno", claudeSdk: "/opt/claude-agent-sdk/sdk.mjs", claude: "/opt/claude-agent-sdk/cli.js" }, io())).toBe(1);
     expect(ran.join("\n")).toMatch(/must be root's and writable by nobody else/);
     expect(ran.filter((line) => !line.startsWith("ERR") && !line.includes("juno-build-check"))).toEqual([]);
+  });
+});
+
+describe("Increment 1.8 item 1: a step back to the copy before (D-552)", () => {
+  // proves D-552: installing from /opt/juno.previous puts it back in /opt/juno and keeps the newer copy as the previous
+  it("swaps the copy before back in, losing neither", async () => {
+    existingInstall();
+    expect(await install({ from: "/opt/juno.next" }, io())).toBe(0);
+    expect(await install({ from: "/opt/juno.previous" }, io())).toBe(0);
+    expect(read("/opt/juno/dist/build-manifest.json")).toBe('{"old":true}\n');
+    expect(read("/opt/juno.previous/dist/build-manifest.json")).toBe("{}\n");
   });
 });
 

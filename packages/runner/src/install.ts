@@ -143,11 +143,16 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     // 4. JUNO's code: the new build becomes /opt/juno; the one before it is kept as /opt/juno.previous.
     say(`JUNO's code in ${L.code} (the copy before it kept in ${L.previousCode})`);
     if (p(options.from) !== p(L.code)) {
-      if (existsSync(p(L.code))) {
-        rmSync(p(L.previousCode), { recursive: true, force: true });
-        renameSync(p(L.code), p(L.previousCode));
-      }
+      // The running copy is moved aside first, so a step back (`--from /opt/juno.previous`) is never removed with it.
+      const aside = `${p(L.code)}.juno-install-aside`;
+      rmSync(aside, { recursive: true, force: true });
+      const had = existsSync(p(L.code));
+      if (had) renameSync(p(L.code), aside);
       renameSync(p(options.from), p(L.code));
+      if (had) {
+        rmSync(p(L.previousCode), { recursive: true, force: true });
+        renameSync(aside, p(L.previousCode));
+      }
     }
     await must(L.node, [p(join(L.code, "dist", "runner", "src", "juno-build-check.js"))]);
     await writeOwned(L.command, `#!/bin/sh\n# The juno command (juno install writes it, D-552).\nexec ${L.node} ${L.code}/dist/runner/src/juno.js "$@"\n`, "root", "root", "0755");
