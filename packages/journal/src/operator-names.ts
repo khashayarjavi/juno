@@ -195,8 +195,13 @@ export function junoCommand(args: readonly string[]): readonly string[] {
 }
 
 /** The hook service's unit, under the user's own systemd (as the runner; Part E step 11). */
-export function serviceCommand(verb: "start" | "stop" | "status"): readonly string[] {
+export function serviceCommand(verb: "start" | "stop" | "restart" | "status"): readonly string[] {
   return verb === "status" ? ["systemctl", "--user", "status", HOOK_SERVICE_UNIT, "--no-pager"] : ["systemctl", "--user", verb, HOOK_SERVICE_UNIT];
+}
+
+/** The hook service's last lines of log, under the user's own systemd (as the runner): what says why it stopped (D-552). */
+export function serviceLogCommand(): readonly string[] {
+  return ["journalctl", "--user", "--unit", HOOK_SERVICE_UNIT, "--no-pager", "--lines", "20"];
 }
 
 /** `.` as `[.]`, so the pattern matches the file name but never `pgrep`'s own command line, which holds the pattern. */

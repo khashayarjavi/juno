@@ -229,6 +229,26 @@
           "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
           "default": -1
         },
+        "install": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "service_start_seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600,
+              "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 300
+            }
+          }
+        },
+        "install.service_start_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600,
+          "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 300
+        },
         "kernel": {
           "type": "object",
           "additionalProperties": false,
@@ -983,6 +1003,26 @@
             "maximum": 1,
             "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
             "default": -1
+          },
+          "install": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "service_start_seconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 3600,
+                "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 300
+              }
+            }
+          },
+          "install.service_start_seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3600,
+            "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 300
           },
           "kernel": {
             "type": "object",

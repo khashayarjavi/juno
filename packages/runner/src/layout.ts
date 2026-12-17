@@ -4,6 +4,8 @@
  * set up by hand for the 68c7fa8 install; `juno install` keeps every one of them, so an upgrade finds the operator's
  * journal, keys and grants where they are. One table, read by the installer and by each command's defaults (D-413).
  */
+import { HOOK_SERVICE_UNIT } from "../../journal/src/index.js";
+
 export const INSTALL_LAYOUT = Object.freeze({
   /** The service's account, and the agent account every engine process runs as (R2, D-511). */
   runner: "juno-runner",
@@ -49,7 +51,9 @@ export const INSTALL_LAYOUT = Object.freeze({
   /** OpenCode, installed root-owned at its pinned version (R1). */
   openCodePrefix: "/opt/opencode",
   /** The service's own unit, in juno-runner's user units (docs/examples/juno-hook.service). */
-  serviceUnit: "/home/juno-runner/.config/systemd/user/juno-hook.service",
+  serviceUnit: `/home/juno-runner/.config/systemd/user/${HOOK_SERVICE_UNIT}`,
+  /** The machine's service manager, which the installer runs for both units (the system's and juno-runner's). */
+  serviceManager: "/usr/bin/systemctl",
   /** The terminal app's settings, in juno-runner's home. */
   terminalSettings: "/home/juno-runner/.config/juno/tui.jsonc",
 });

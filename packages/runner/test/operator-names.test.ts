@@ -20,6 +20,7 @@ import {
   quoteArgument,
   removeCommand,
   serviceCommand,
+  serviceLogCommand,
   takeoverFileOf,
   userName,
 } from "../../journal/src/index.js";
@@ -158,6 +159,8 @@ describe("the names refusals and remedies give (D-247)", () => {
     expect(serviceCommand("stop")).toEqual(["systemctl", "--user", "stop", HOOK_SERVICE_UNIT]);
     expect(serviceCommand("start")).toEqual(["systemctl", "--user", "start", HOOK_SERVICE_UNIT]);
     expect(serviceCommand("status")).toEqual(["systemctl", "--user", "status", HOOK_SERVICE_UNIT, "--no-pager"]);
+    expect(serviceCommand("restart")).toEqual(["systemctl", "--user", "restart", HOOK_SERVICE_UNIT]);
+    expect(serviceLogCommand()).toEqual(["journalctl", "--user", "--unit", HOOK_SERVICE_UNIT, "--no-pager", "--lines", "20"]);
   });
 
   // proves D-247 item 1: the user named is a real user, by name

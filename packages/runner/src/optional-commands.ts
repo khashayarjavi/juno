@@ -6,6 +6,7 @@ import type { AgentLauncher } from "../../engine/src/index.js";
 import { type SealedLauncher, dockerSealedLauncher, systemHostIo } from "../../enforcement/src/index.js";
 import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
+import { commandText, serviceLogCommand } from "../../journal/src/index.js";
 import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
@@ -86,7 +87,7 @@ export async function runProvider(args: readonly string[]): Promise<number> {
   // The keys must be the service's own: only its account may write them (never root's, never the agent account's).
   const owner = statSync(INSTALL_LAYOUT.state, { throwIfNoEntry: false })?.uid;
   if (owner === undefined || owner !== process.getuid?.()) {
-    err(`juno provider: refused: run it as ${INSTALL_LAYOUT.runner}, the account JUNO's service runs as (in the JUNO terminal, or \`sudo -u ${INSTALL_LAYOUT.runner} juno provider ...\`), so that only the service can read your key\n`);
+    err(`juno provider: refused: run it as ${INSTALL_LAYOUT.runner}, the account JUNO's service runs as (in the JUNO terminal, which opens as that account), so that only the service can read your key\n`);
     return 1;
   }
   return open.runProviderCli(args, { paths: { providers: INSTALL_LAYOUT.providers, keys: INSTALL_LAYOUT.providerKeys, models: INSTALL_LAYOUT.models }, readSecret: readSecretLine, out, err });
@@ -125,7 +126,7 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
   say(true, `JUNO's service is running, with the engines ${registered.length === 0 ? "(none)" : registered.join(", ")}`);
   const file = readEnginesFile(enginesPath);
   if (!registered.includes("open")) {
-    say(false, "engine open (OpenCode) is not registered: `journalctl --user -u juno-hook.service` says why");
+    say(false, `engine open (OpenCode) is not registered: ${commandText(serviceLogCommand())} says why`);
     return 1;
   }
   const open = await loadOpen();

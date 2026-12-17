@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { HOOK_SERVICE_UNIT, serviceCommand } from "../../packages/journal/src/index.js";
+import { HOOK_SERVICE_UNIT, serviceCommand, serviceLogCommand } from "../../packages/journal/src/index.js";
 import { turnOfLoop, untilFile, untilGone } from "../support/events.js";
 
 // Operator ruling D-247 item 1: every command a refusal gives runs, exactly as given. The `systemctl` commands the
@@ -109,6 +109,17 @@ describe("the service commands a refusal gives run against a real systemd user m
     await untilGone(lock);
     expect(await until(async () => (await state()) !== "active")).toBe(true);
     expect((await restore()).stderr).not.toContain("the journal's lock");
+
+    // D-552: the restart `juno provider` gives, and the log `juno install` and `juno smoke` point to, run exactly as given.
+    rmSync(held, { force: true });
+    expect(await exec(serviceCommand("restart"))).toMatchObject({ code: 0 });
+    await untilFile(held);
+    const log = await exec(serviceLogCommand());
+    expect(log.code, log.stderr).not.toBe(-1);
+    expect(log.stderr).not.toMatch(/unrecognized option|invalid option|unknown option/i);
+    expect(await exec(serviceCommand("stop"))).toMatchObject({ code: 0 });
+    await untilGone(lock);
+    expect(await until(async () => (await state()) !== "active")).toBe(true);
 
     // Killed without a stop, as WSL's teardown kills it: the lock is left, its owner dead.
     rmSync(held, { force: true });

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
 import { type Sensitivity } from "../../contracts/src/index.js";
-import { junoProgramText } from "../../journal/src/index.js";
+import { commandText, junoProgramText, serviceCommand } from "../../journal/src/index.js";
 import { MODELS_SCHEMA_VERSION, choiceOf, keyOf, readModelCatalogue } from "../../router/src/index.js";
 import { type OpenProvidersFile, readOpenProviders } from "./host.js";
 
@@ -106,7 +106,7 @@ function writeProviders(path: string, file: OpenProvidersFile): void {
   writeWhole(path, `// The providers engine open uses (\`juno provider\` writes this file; D-551). Keys are not here: each is in its own file.\n${JSON.stringify(file, null, 2)}\n`, 0o600);
 }
 
-const RESTART = "Restart JUNO for it to take effect: `systemctl --user restart juno-hook` (docs/operator-install.md).\n";
+const RESTART = `Restart JUNO for it to take effect: ${commandText(serviceCommand("restart"))} (docs/operator-install.md).\n`;
 
 async function add(args: readonly string[], io: ProviderCliIo): Promise<number> {
   const name = args[0];

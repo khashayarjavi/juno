@@ -35,6 +35,9 @@ The engine started a run (created).
   service.api.max_request_bytes = 1048576  (defaults)
   service.event.input_bytes = 262144  (defaults)
   service.handoff.summary_bytes = 16384  (defaults)
+  service.run.internet_sensitivity = "public"  (defaults)
+  service.run.minutes = 480  (defaults)
+  service.run.tool_calls = 500  (defaults)
   service.view.diff_lines = 60  (defaults)
 Set for this session: service.view.diff_lines=2
 service.view.diff_lines is now 2 for this session.
