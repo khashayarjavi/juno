@@ -27,11 +27,11 @@ export type EntryView =
   | { readonly seq: number; readonly kind: "decision"; readonly tool: string; readonly decision: string; readonly reason: string | null }
   | { readonly seq: number; readonly kind: "tool_result"; readonly tool: string }
   | { readonly seq: number; readonly kind: "usage"; readonly tokens_in: number; readonly tokens_out: number; readonly tokens_cached: number }
-  | { readonly seq: number; readonly kind: "parked"; readonly reason: string; readonly target: { readonly field: string; readonly value: string } | null }
+  | { readonly seq: number; readonly kind: "park"; readonly reason: string; readonly target: { readonly field: string; readonly value: string } | null }
   | { readonly seq: number; readonly kind: "outcome"; readonly state: string; readonly reason: string | null }
   | { readonly seq: number; readonly kind: "operator"; readonly decision: string; readonly grants: readonly string[] }
   | { readonly seq: number; readonly kind: "values"; readonly values: Readonly<Record<string, string>> }
-  | { readonly seq: number; readonly kind: "interrupted"; readonly reason: string };
+  | { readonly seq: number; readonly kind: "interruption"; readonly reason: string };
 
 /** Text as lines a screen may show (D-249). */
 export function screenLines(text: string): string[] {
@@ -108,7 +108,7 @@ const EVENT_VIEWS: Readonly<Record<string, (seq: number, event: EventNote, maxDi
     const target = event["target"];
     const named = typeof target === "object" && target !== null ? (target as Record<string, unknown>) : null;
     const [field, value] = [str(named?.["field"]), str(named?.["value"])];
-    return { seq, kind: "parked", reason: reasonOf(event) ?? "parked", target: field === null || value === null ? null : { field: one(field), value: one(value) } };
+    return { seq, kind: "park", reason: reasonOf(event) ?? "parked", target: field === null || value === null ? null : { field: one(field), value: one(value) } };
   },
 };
 
@@ -141,7 +141,7 @@ export function entryView(entry: NoteEntry, maxDiffLines: number): EntryView | n
     case "service_values":
       return { seq, kind: "values", values: Object.fromEntries(Object.entries(note.values).map(([id, value]) => [one(id), one(JSON.stringify(value) ?? "null")])) };
     case "service_interrupted":
-      return { seq, kind: "interrupted", reason: one(note.reason) };
+      return { seq, kind: "interruption", reason: one(note.reason) };
     case "service_event": {
       const view = Object.hasOwn(EVENT_VIEWS, note.event.type) ? EVENT_VIEWS[note.event.type] : undefined;
       return view === undefined ? null : view(seq, note.event, maxDiffLines);

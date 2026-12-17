@@ -1,0 +1,24 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Pick an engine and a model first: /model <engine> <model>. The engines:
+  script 1.0.0: script-model
+Session s1 started: engine script, model script-model, profile -.
+The engine started a run (created).
+> edit /work/app/settings.txt
+I will change the colour.
+Edit
+  /work/app/settings.txt
+  - colour = red
+  - size = 1
+  + colour = blue
+  + size = 1
+  JUNO: allowed
+  Edit ran.
+(10 in, 5 out, 0 cached)
+Done: the colour is blue.
+[ended]
+> deny
+Bash
+  JUNO: denied (the command is not on the project's allowlist)
+The command was denied.
+[ended]
+The session goes on in the service; `juno` comes back to it.

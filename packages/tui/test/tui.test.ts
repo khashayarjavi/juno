@@ -1,0 +1,127 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
+import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
+import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
+import { fixedCommandRefusal } from "../../mediated/src/index.js";
+import { type DraftAnswer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { ScriptEngine, scriptRegistry } from "../../service/test/index.js";
+import { runTui } from "../src/index.js";
+
+/**
+ * Phase 1 Increment 1.5 item 5 (D-536): snapshot tests of the terminal app against a scripted session. The app runs
+ * against a real service (the Service API over its socket, the session manager on a test journal, a signed project
+ * grant) and the scripted engine (D-002); the operator's lines go in, and everything the app prints is compared with
+ * the committed snapshot. These tests prove what the app shows; they test no logic: the logic is the service's, and is
+ * tested at the API (packages/service/test/surface-api.test.ts).
+ */
+
+const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS]);
+const T0 = new Date("2026-12-14T09:00:00.000Z");
+
+let dir: string;
+let work: string;
+let socket: string;
+let layer: SessionLayer;
+let server: ServiceApiServer;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "juno-tui-"));
+  work = join(dir, "work");
+  mkdirSync(join(work, "app", "src"), { recursive: true });
+  mkdirSync(join(work, "other"), { recursive: true });
+  mkdirSync(join(dir, "sock"), { mode: 0o700 });
+  socket = join(dir, "sock", "api.sock");
+  layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
+  const base = [{ layer: "operator" as const, source: "operator.jsonc", values: {}, profiles: { careful: {} } }];
+  const store = new ParameterStore(REGISTRY, base);
+  let next = 0;
+  const manager = SessionManager.open({
+    journal: layerJournal(layer),
+    engines: await scriptRegistry(new ScriptEngine()),
+    settings: (name, run) => ({ cwd: run.project.path, engine: name, access: sessionAccess(run.project) }),
+    registry: REGISTRY,
+    base: () => base,
+    newId: () => `s${String((next += 1))}`,
+    trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal },
+    clock: () => T0,
+  });
+  server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
+  await server.listen(socket);
+  // The project, at `edit`, its grant signed with the operator's (test) key, as `juno project add` does.
+  const client = await connectService(socket);
+  const draft = (await client.request("grants.draft", { name: "app", path: join(work, "app"), trust: "edit" }))["result"] as DraftAnswer;
+  await client.request("grants.sign", { draft: draft.draft, signature: sshsigSign(new Uint8Array(Buffer.from(draft.signing_bytes, "base64")), TEST_OPERATOR_KEY) });
+  client.close();
+});
+
+afterEach(async () => {
+  await server.close();
+  await layer.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** Runs `juno` in `cwd` with the operator's lines; answers its exit code and everything it printed, the temporary folder named <tmp> and the grant's id <grant>. */
+async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string } = {}): Promise<{ code: number; screen: string }> {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let screen = "";
+  output.on("data", (chunk: Buffer) => (screen += chunk.toString("utf8")));
+  input.end(lines.map((line) => `${line}\n`).join(""));
+  const config = join(dir, "tui.jsonc");
+  if (options.config !== undefined) writeFileSync(config, options.config);
+  const code = await runTui(["--api", socket, "--config", config], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: connectService });
+  // A grant's id holds its signing time and a random part: shown as <grant>.
+  return { code, screen: screen.split(dir).join("<tmp>").replace(/\bapp\.edit\.[a-z0-9]+\.[0-9a-f]+\b/g, "<grant>") };
+}
+
+describe("Increment 1.5: the terminal app `juno`, against a scripted session (snapshots; D-535, D-536)", () => {
+  // proves item 1: in a folder no project holds, `juno` offers to add it, with the trust levels in plain words
+  it("offers to add a folder that is in no project", async () => {
+    const { code, screen } = await juno([], { cwd: join(work, "other") });
+    expect(code).toBe(1);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/not-a-project.txt");
+  });
+
+  // proves items 1 and 2: it opens on the project holding the folder; chat streams; tool calls show their diff and
+  // the kernel's decision, a denied one with its reason
+  it("chats, and shows each tool call with its diff and the kernel's decision", async () => {
+    const { code, screen } = await juno(["hello", "/model script script-model", "edit /work/app/settings.txt", "deny", "/quit"]);
+    expect(code).toBe(0);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/chat-and-tools.txt");
+  });
+
+  // proves item 2: a park is shown with its reason and remedy, and decided in place; a stopped session is resumed
+  it("shows a park with its reason and remedy, takes the decision in place, and resumes a stopped session", async () => {
+    const { code, screen } = await juno(["/model script script-model", "need cc.bash.fixed command=make deploy", "what now?", "s", "hello", "/sessions", "/resume s1", "hello again"]);
+    expect(code).toBe(0);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/park-and-resume.txt");
+  });
+
+  // proves item 3: the commands /help, /grant, /profile, /model, /params (a free one set, an operator one refused), /sessions,
+  // /new, /undo (not offered before Increment 1.7) and an unknown one
+  it("answers its commands", async () => {
+    const { code, screen } = await juno(["/help", "/grant", "/profile", "/model", "/model script script-model", "/profile careful", "/params", "/params set service.view.diff_lines 2", "edit /work/app/a.txt", "/params set service.api.history_page 9", "/sessions", "/new", "/undo", "/nope"]);
+    expect(code).toBe(0);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/commands.txt");
+  });
+
+  // proves item 4: the theme, keys and words are the operator's configuration, over the shipped file
+  it("takes its theme, keys and words from the operator's configuration", async () => {
+    const config = `{ // the operator's own
+      "schema": 1, "color": "always", "keys": { "resume": "y", "stop": "n" },
+      "words": { "park_choice": "Go on? {resume} / {stop}" }, "theme": { "tool": "1;34" } }`;
+    const { screen } = await juno(["/model script script-model", "edit /work/app/settings.txt", "need cc.write", "n"], { config });
+    await expect(screen).toMatchFileSnapshot("__snapshots__/configured.txt");
+  });
+
+  // proves item 4 (fail closed): a configuration the app cannot read is refused, naming its field, and nothing starts
+  it("refuses a configuration it cannot read", async () => {
+    const { code, screen } = await juno(["hello"], { config: `{ "schema": 1, "keys": { "resume": "r", "stop": "r" }, "colour": "never" }` });
+    expect(code).toBe(2);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/config-refused.txt");
+  });
+});

@@ -1,0 +1,149 @@
+import { readFileSync } from "node:fs";
+import { z } from "zod";
+import { parseJsonc } from "../../config/src/index.js";
+
+/**
+ * The terminal app's configuration (Phase 1 Increment 1.5 item 4; D-536): the shipped file `prompts/tui.jsonc`, with the
+ * operator's own file over it. Its theme, keys, commands and words are data (North Star §4 rules 2 and 6). A file that
+ * does not read, or names a key the app does not have, is refused with its source and field (fail closed): the app does
+ * not start on a configuration it refuses.
+ */
+
+export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.url);
+
+/** The app's actions, each a command may name. */
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "grant", "new", "quit"] as const;
+export type TuiAction = (typeof TUI_ACTIONS)[number];
+
+const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
+export type Role = (typeof ROLES)[number];
+
+const Sgr = z.string().regex(/^[0-9;]{0,32}$/, "an ANSI SGR code: digits and ;");
+const Words = z.strictObject({
+  prompt: z.string(),
+  no_socket: z.string(),
+  cannot_connect: z.string(),
+  config_refused: z.string(),
+  not_a_project: z.string(),
+  level: z.string(),
+  add_command: z.string(),
+  opened: z.string(),
+  grant_warning: z.string(),
+  no_model: z.string(),
+  engine: z.string(),
+  current_model: z.string(),
+  next_model: z.string(),
+  new_session: z.string(),
+  created: z.string(),
+  run: z.string(),
+  run_refused: z.string(),
+  tool_call: z.string(),
+  diff_file: z.string(),
+  diff_hidden: z.string(),
+  input_omitted: z.string(),
+  decision: z.string(),
+  decision_reason: z.string(),
+  tool_result: z.string(),
+  usage: z.string(),
+  outcome: z.string(),
+  outcome_reason: z.string(),
+  operator_decision: z.string(),
+  values: z.string(),
+  interrupted: z.string(),
+  parked: z.string(),
+  parked_target: z.string(),
+  remedy: z.string(),
+  park_choice: z.string(),
+  cannot_send: z.string(),
+  no_session: z.string(),
+  sessions_none: z.string(),
+  session_line: z.string(),
+  params_line: z.string(),
+  params_set: z.string(),
+  profiles_none: z.string(),
+  profile_line: z.string(),
+  grant_none: z.string(),
+  grant_status: z.string(),
+  grant_line: z.string(),
+  help_line: z.string(),
+  not_offered: z.string(),
+  unknown_command: z.string(),
+  usage_of: z.string(),
+  refused: z.string(),
+  bye: z.string(),
+});
+export type Words = z.infer<typeof Words>;
+
+const Key = z.string().min(1).max(16).regex(/^[^\s/]+$/, "a key is typed alone: no spaces, no /");
+
+export const TuiConfig = z.strictObject({
+  schema: z.literal(1),
+  socket: z.string().startsWith("/").nullable(),
+  engine: z.string().min(1).nullable(),
+  model: z.string().min(1).nullable(),
+  color: z.enum(["auto", "always", "never"]),
+  theme: z.strictObject(Object.fromEntries(ROLES.map((role) => [role, Sgr])) as Record<Role, typeof Sgr>),
+  keys: z.strictObject({ resume: Key, stop: Key }).refine((keys) => keys.resume !== keys.stop, "resume and stop need different keys"),
+  commands: z.record(z.string().regex(/^\/[a-z][a-z0-9-]{0,31}$/, "a command is / and lower-case letters"), z.strictObject({ action: z.enum(TUI_ACTIONS), help: z.string() })),
+  words: Words,
+  states: z.record(z.string(), z.string()),
+  decisions: z.record(z.string(), z.string()),
+});
+export type TuiConfig = z.infer<typeof TuiConfig>;
+
+export class TuiConfigError extends Error {
+  override readonly name = "TuiConfigError";
+}
+
+function isTable(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The operator's file over the shipped one: a table is merged key by key, anything else replaced. */
+function over(base: unknown, top: unknown): unknown {
+  if (!isTable(base) || !isTable(top)) return top;
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(top)) out[key] = Object.hasOwn(base, key) ? over(base[key], value) : value;
+  return out;
+}
+
+/** THE reading of the app's configuration from its files' texts, lowest first (the shipped file, then the operator's). */
+export function readTuiConfig(files: readonly { readonly source: string; readonly text: string }[]): TuiConfig {
+  let merged: unknown = {};
+  for (const { source, text } of files) {
+    const read = parseJsonc(text);
+    if (!read.ok) throw new TuiConfigError(`${source}: ${read.reason}`);
+    if (!isTable(read.value)) throw new TuiConfigError(`${source}: the file is one JSON object, { ... }`);
+    merged = over(merged, read.value);
+    const checked = TuiConfig.safeParse(merged);
+    if (!checked.success) {
+      const issue = checked.error.issues[0];
+      throw new TuiConfigError(`${source}: ${issue?.path.join(".") || "(file)"}: ${issue?.message ?? "not valid"}`);
+    }
+  }
+  const config = TuiConfig.safeParse(merged);
+  if (!config.success) throw new TuiConfigError(`the configuration is not valid: ${config.error.message}`);
+  return config.data;
+}
+
+/** The shipped configuration, and the operator's file when there is one. */
+export function loadTuiConfig(operatorFile: string | null, read: (path: string | URL) => string | null = readIfThere): TuiConfig {
+  const shipped = read(SHIPPED_TUI_CONFIG);
+  if (shipped === null) throw new TuiConfigError(`the shipped configuration ${SHIPPED_TUI_CONFIG.pathname} is missing`);
+  const operator = operatorFile === null ? null : read(operatorFile);
+  return readTuiConfig([{ source: SHIPPED_TUI_CONFIG.pathname, text: shipped }, ...(operator === null || operatorFile === null ? [] : [{ source: operatorFile, text: operator }])]);
+}
+
+function readIfThere(path: string | URL): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new TuiConfigError(`${String(path)} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** A word with its `{name}` places filled; a place with no value is left as written. */
+export function fill(template: string, values: Readonly<Record<string, string | number>>): string {
+  return template.replace(/\{([a-z_]+)\}/g, (whole, name: string) => (Object.hasOwn(values, name) ? String(values[name]) : whole));
+}

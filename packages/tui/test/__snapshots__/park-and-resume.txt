@@ -1,0 +1,33 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Session s1 started: engine script, model script-model, profile -.
+The engine started a run (created).
+> need cc.bash.fixed command=make deploy
+cc.bash.fixed
+  JUNO: parked (awaiting_grant)
+Parked: awaiting_grant
+  It needs command = make deploy.
+[parked: awaiting_grant]
+  What would allow it: No trust level lists the command `make deploy`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: juno project renew app
+Type r to resume or s to stop.
+  What would allow it: No trust level lists the command `make deploy`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: juno project renew app
+Type r to resume or s to stop.
+You decided: stop
+[stopped: stopped]
+This session takes no input now: the session is stopped (stopped): resume starts a new engine run. /resume s1 goes on, /new starts another.
+  s1  script / script-model  stopped
+Session s1 started: engine script, model script-model, profile -.
+The engine started a run (created).
+> need cc.bash.fixed command=make deploy
+cc.bash.fixed
+  JUNO: parked (awaiting_grant)
+Parked: awaiting_grant
+  It needs command = make deploy.
+[parked: awaiting_grant]
+You decided: stop
+[stopped: stopped]
+The engine started a run (resumed).
+> hello again
+(10 in, 5 out, 0 cached)
+done
+[ended]
+The session goes on in the service; `juno` comes back to it.

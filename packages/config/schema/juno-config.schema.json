@@ -270,6 +270,32 @@
                   "default": 1048576
                 }
               }
+            },
+            "event": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "input_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4194304,
+                  "description": "The most bytes of a tool call's proposed input the service keeps in the journal so that surfaces can show its diff. Governance: operator. Layers: operator. Unit: bytes.",
+                  "default": 262144
+                }
+              }
+            },
+            "view": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "diff_lines": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000,
+                  "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
+                  "default": 60
+                }
+              }
             }
           }
         },
@@ -286,6 +312,20 @@
           "maximum": 16777216,
           "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
           "default": 1048576
+        },
+        "service.event.input_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4194304,
+          "description": "The most bytes of a tool call's proposed input the service keeps in the journal so that surfaces can show its diff. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 262144
+        },
+        "service.view.diff_lines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
+          "default": 60
         },
         "supervision": {
           "type": "object",
@@ -691,6 +731,32 @@
                     "default": 1048576
                   }
                 }
+              },
+              "event": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "input_bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4194304,
+                    "description": "The most bytes of a tool call's proposed input the service keeps in the journal so that surfaces can show its diff. Governance: operator. Layers: operator. Unit: bytes.",
+                    "default": 262144
+                  }
+                }
+              },
+              "view": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "diff_lines": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
+                    "default": 60
+                  }
+                }
               }
             }
           },
@@ -707,6 +773,20 @@
             "maximum": 16777216,
             "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
             "default": 1048576
+          },
+          "service.event.input_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4194304,
+            "description": "The most bytes of a tool call's proposed input the service keeps in the journal so that surfaces can show its diff. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 262144
+          },
+          "service.view.diff_lines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown. Governance: free. Layers: operator, project, session. Unit: lines.",
+            "default": 60
           },
           "supervision": {
             "type": "object",

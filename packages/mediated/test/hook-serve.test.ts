@@ -161,7 +161,7 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
       expect(await client.request("parameters.effective", { scope: "service" })).toMatchObject({ ok: true, result: { "service.api.history_page": { value: 500 } } });
       client.close();
     }, { anchoring: testAnchoring({ sink: anchors, journalKey: key }) }, ["--api", apiSocket]), said.join("")).toBe(0);
-    expect(said.join("")).toContain(`the Service API (version 1.0.0) serves ${apiSocket}`);
+    expect(said.join("")).toContain(`the Service API (version 1.1.0) serves ${apiSocket}`);
     said.length = 0;
     expect(await serving(async () => {
       const client = await connectService(apiSocket);
