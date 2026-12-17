@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.4, the tools a coding agent needs (layers L4, L1). Branch `claude/project-thread-vy7xpu`.
+**Current increment:** 1.5, the terminal app `juno` (layer L8, with L0 and L2 for what it needs). Branch `claude/project-thread-xeszxg`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,25 +9,26 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.4: the tools a coding agent needs
+## Increment 1.5: the terminal app `juno`
 
 **Done:**
-- Carry-in: PR #111's merge record below; its review notes are B-122 to B-131, and main's timing failure on its merge is B-132, in `BACKLOG.md`.
-- Item 1: the kernel's tool table judges, for both engines, a search of file contents (`Grep`, D-526), a patch (`Patch`, engine `open`'s, D-527), a to-do list (`TodoWrite`, session state, D-528) and web search (`WebSearch`, external, D-529); each an operator-authored capability with field roles, judged by the same boundary, read gate and classification function as the six before it, with conformance cases (`packages/mediated/test/coding-tools.test.ts`, `patch.test.ts`, and the D-162 and D-167 properties, which cover every table entry). Listing a directory has no tool of its own in either engine; it is served by OpenCode's `read` of a directory, `Glob` and `ls`, and proven (D-525).
-- Item 2: engine `claude-sdk` gives Claude Code Grep, TodoWrite and WebSearch (no longer disabled); engine `open` translates `grep`, `patch`, `todowrite`, `websearch`, and glob's and webfetch's own fields (B-55, B-56 closed where they apply; D-530). Sub-agents stay off (item 3).
-- The trust levels: `read` also searches, keeps a to-do list and searches the web; `edit` also patches (D-531). Only a newly signed grant carries them.
-- Checked on the real OpenCode 2.5.1 (no key, scripted model): its tool list, and that its `patch` applies the absolute paths JUNO writes (docs/evidence/phase-1-tools.md).
-- Parameters: none (no new tunable). BACKLOG: B-122 to B-138.
+- Carry-in: PR #112's merge record below; its review notes are B-139 to B-144 in `BACKLOG.md`.
+- Item 1: `juno` (alone, or with `--api <socket>`, `--config <file>`) opens the terminal app on the project holding the current folder, or offers to add it (the trust levels in plain words, and the exact `juno project add` command). A thin client: every fact comes from the Service API (D-535). TUI library: none, Node's readline and ANSI colours (D-532). The app is an optional package (`packages/tui`), loaded by name; CI proves the core without it (`verify-removal`).
+- Item 2: chat whose turns stream as the engine reports them (engine contract 1.1, `observe`, D-533); each tool call shown live with the kernel's decision, and a file change with its diff (D-534; the service decides every view and escapes every line, D-249); a park shown with its reason, target and remedy, decided in place (`r` / `s`).
+- Item 3: `/model`, `/profile`, `/params`, `/sessions`, `/resume`, `/undo` (said "not offered" until 1.7 adds `sessions.undo`), `/grant`, `/new`, `/help`, `/quit` (D-535). Service API 1.1 adds `projects.find`, `profiles.list`, a project filter on `sessions.list`, `next` and `offer` on `sessions.show`, `grant_says` on `projects.show`, and a view on every history and stream entry.
+- Item 4: theme, keys, commands and every word are a configuration file (`packages/tui/prompts/tui.jsonc`, the operator's file over it), refused with its field if it does not read (D-536).
+- Item 5: snapshot tests against a real service and the scripted engine (`packages/tui/test/`); the logic is tested at the API (`packages/service/test/surface-api.test.ts`).
+- Parameters: `service.event.input_bytes`, `service.view.diff_lines`. Decisions: D-532 to D-537. BACKLOG: B-139 to B-148.
 
 **Remaining:** CI on the PR's head; review; the merge gate.
 
-**Not end to end yet (carried from 1.3's review):** no production session takes its project's grant yet (`sessionAccess` is wired by the engines' composition in 1.5/1.8, B-122); and a project added under 1.2 with a folder outside the workspace, `/` or a non-normalised path can no longer be drafted (B-129). Web searches need the composition to declare the internet as a source (B-136).
+**Not end to end yet:** the service registers no real engine outside tests until 1.8 (D-537): the composition that gives each run its project's grant (B-122) and declares the internet for web searches (B-136) lands there. A project added under 1.2 with a folder outside the workspace can no longer be drafted (B-129).
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, in progress: the coding tools) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, in progress: the terminal app `juno`) |
 | Days used | 4 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
