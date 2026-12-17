@@ -41,6 +41,8 @@ export type SdkOptions = {
   readonly model: string;
   readonly effort: SdkEffort;
   readonly maxTurns: number;
+  /** `thinking` (`ThinkingConfig`): adaptive or disabled; absent, the SDK's own (D-543). */
+  readonly thinking?: { readonly type: "adaptive" } | { readonly type: "disabled" };
   /** A new conversation's id (a UUID); or `resume`, an earlier one's. */
   readonly sessionId?: string;
   readonly resume?: string;

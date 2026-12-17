@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +20,7 @@ import { ScriptEngine, scriptRegistry } from "./script-engine.js";
 const FREE = defineParameter({ id: "test.service.temperature", type: "number", range: { min: 0, max: 2 }, default: 1, scope: ["operator", "project", "session", "request"], governance: "free", hot: true, owner: "service", doc: "A free test parameter." });
 const OPERATOR = defineParameter({ id: "test.service.budget", type: "integer", range: { min: 1, max: 100 }, default: 5, scope: ["operator"], governance: "operator", hot: false, owner: "service", doc: "An operator test parameter." });
 const KERNEL = defineParameter({ id: "test.service.limit", type: "integer", range: { min: 1, max: 100 }, default: 50, scope: ["kernel"], governance: "kernel", hot: false, owner: "service", doc: "A kernel test parameter." });
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, FREE, OPERATOR, KERNEL]);
+const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS, FREE, OPERATOR, KERNEL]);
 const BASE: readonly LayerInput[] = [{ layer: "operator", source: "operator.jsonc", values: { [FREE.id]: 0.5 }, profiles: { careful: { [FREE.id]: 0.2 } } }];
 
 let dir: string;
@@ -115,8 +116,8 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
 
   // proves item 1: the greeting names the version and every operation; another major is refused; so is an unknown op
   it("greets with its version and operations, and refuses another major version and an unknown operation", async () => {
-    expect(client?.api).toEqual({ version: "1.1.0", operations: SERVICE_OPERATIONS });
-    expect(SERVICE_OPERATIONS).toEqual(["engines.list", "grants.draft", "grants.levels", "grants.sign", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.find", "projects.list", "projects.show", "queue.decide", "queue.list", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.unwatch", "sessions.watch"]);
+    expect(client?.api).toEqual({ version: "1.2.0", operations: SERVICE_OPERATIONS });
+    expect(SERVICE_OPERATIONS).toEqual(["engines.list", "grants.draft", "grants.levels", "grants.sign", "models.list", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.find", "projects.list", "projects.show", "queue.decide", "queue.list", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.switch", "sessions.unwatch", "sessions.watch"]);
     const other = await client?.request("projects.list", {}, 2);
     expect(other).toMatchObject({ ok: false, error: { code: "bad_request", message: expect.stringMatching(/speaks Service API 1/) } });
     expect((await refusal("sessions.delete")).message).toMatch(/no operation sessions\.delete/);
@@ -137,7 +138,7 @@ describe("Increment 1.2 item 1: projects, engines and parameters", () => {
 
   // proves item 1 (engines and models: list, with their parameters)
   it("lists the registered engines with their models and parameters", async () => {
-    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.1.0", models: ["script-model"], parameters: [] }]);
+    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.2.0", models: ["script-model"], parameters: [] }]);
   });
 
   // proves item 1 (parameters: the schema, the effective values) and architecture §5.2's descriptor fields
@@ -170,17 +171,20 @@ describe("Increment 1.2 item 1: sessions over the API", () => {
   // proves item 1 (sessions: create, list, send, history) and architecture §5.2 (a session journals its parameters)
   it("creates a session with a profile, sends input, lists it and answers its history", async () => {
     const id = await session("careful");
-    expect(engine.started).toEqual([{ id: `${id}-r1`, model: "script-model", settings: { cwd: join(work, "app"), engine: "script" } }]);
+    expect(engine.started).toEqual([{ id: `${id}-r1`, model: "script-model", settings: { cwd: join(work, "app"), engine: "script" }, parameters: expect.anything() }]);
+    // Contract 1.2 (D-541): the run is given the session's own effective parameters, its profile's value among them.
+    expect(engine.started[0]?.parameters?.read(FREE)).toBe(0.2);
     const sent = (await ok("sessions.send", { session: id, text: "hello" })) as { state: string };
     expect(sent.state).toBe("ended");
     expect(await ok("sessions.list")).toEqual([expect.objectContaining({ id, project: "app", engine: "script", model: "script-model", profile: "careful", state: "ended", runs: [`${id}-r1`] })]);
     const history = (await ok("sessions.history", { session: id })) as { entries: { note: { type: string } }[] };
-    expect(history.entries.map((entry) => entry.note.type)).toEqual(["service_session", "service_run", "service_input", "service_event", "service_event", "service_event", "service_outcome"]);
+    expect(history.entries.map((entry) => entry.note.type)).toEqual(["service_session", "service_route", "service_run", "service_input", "service_event", "service_event", "service_event", "service_outcome"]);
     expect(history.entries[0]?.note).toMatchObject({ effective: { [FREE.id]: { value: 0.2, layer: "session", profile: "careful" } } });
     const page = (await ok("sessions.history", { session: id, from: 3, limit: 2 })) as { entries: { seq: number }[] };
     expect(page.entries.map((entry) => entry.seq)).toEqual([3, 4]);
     expect((await refusal("sessions.create", { project: "app", engine: "script", model: "script-model", profile: "unknown" })).message).toMatch(/no profile named unknown/);
-    expect((await refusal("sessions.create", { project: "app", engine: "missing", model: "x" })).code).toBe("not_found");
+    // D-539: the router refuses an engine that is not registered, with its reason, and journals the route (D-545).
+    expect(await refusal("sessions.create", { project: "app", engine: "missing", model: "x" })).toMatchObject({ code: "refused", message: expect.stringMatching(/no engine named missing is registered/) });
     expect((await refusal("sessions.create", { project: "app", engine: "script", model: "other" })).message).toMatch(/has no model other/);
   });
 

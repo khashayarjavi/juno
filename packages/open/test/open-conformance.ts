@@ -8,7 +8,7 @@ import { GrantStore, HostPathResolver, HostReadView, type SessionLayer, journall
 import { TEST_ANCHOR, openTestLayer, signed } from "../../enforcement/test/index.js";
 import { agentLauncherFromEnvironment, exchangeFromEnvironment } from "../../engine/test/index.js";
 import { MediatedSessions, PathMap, type SessionRequest, systemFilesystemIo } from "../../mediated/src/index.js";
-import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE, type OpenCodeHost, type OpenCodeLaunch, OpenEngine, type OpenProvider, openCodeHost } from "../src/index.js";
+import { OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_REASONING_EFFORT, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, type OpenCodeHost, type OpenCodeLaunch, OpenEngine, type OpenProvider, openCodeHost } from "../src/index.js";
 import { type FakeCall, FakeOpenCode, type FakeRun, type FakeTurn } from "./fake-opencode.js";
 import { ScriptedModel } from "./scripted-model.js";
 
@@ -30,7 +30,7 @@ const T0 = new Date("2026-12-13T09:00:00.000Z");
 const MARKER = /conformance-marker-\d+/;
 
 /** The operator's one provider in the conformance worlds: the scripted model, reached by no network. */
-export const SCRIPTED_PROVIDERS: Readonly<Record<string, OpenProvider>> = { scripted: { name: "Scripted", package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: "http://127.0.0.1:9/v1", apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "Scripted model" } } } };
+export const SCRIPTED_PROVIDERS: Readonly<Record<string, OpenProvider>> = { scripted: { name: "Scripted", package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: "http://127.0.0.1:9/v1", apiKey: "{env:SCRIPTED_KEY}" }, models: { model: { name: "Scripted model" }, other: { name: "Another scripted model" } } } };
 export const SCRIPTED_MODEL = "scripted/model";
 
 function grant(id: string, capabilities: readonly string[]): Record<string, unknown> {
@@ -101,6 +101,11 @@ export type WorldOptions = {
    * output reaching the model.
    */
   readonly program?: string;
+  /**
+   * The session's own effective parameters (contract 1.2, D-541), as the hosting service resolves them per session; the
+   * engine's own (`operator`) are then not read.
+   */
+  readonly session?: Readonly<Record<string, unknown>>;
   /** With `program`: a real provider and model instead of the scripted model (the operator's proof with his own key). */
   readonly live?: { readonly providers: Readonly<Record<string, OpenProvider>>; readonly model: string };
 };
@@ -215,7 +220,7 @@ export class OpenWorld implements ConformanceWorld {
       exchangeFolder: options.exchange ?? (options.program === undefined ? state : exchangeFromEnvironment()),
       environment: options.environment ?? { SCRIPTED_KEY: "scripted-stand-in" },
     });
-    const session = await engine.start({ id: "conformance-session", model: options.live?.model ?? SCRIPTED_MODEL, settings: { cwd: join(work, "project"), session: sessionRequest(["grant-open"]) } });
+    const session = await engine.start({ id: "conformance-session", model: options.live?.model ?? SCRIPTED_MODEL, settings: { cwd: join(work, "project"), session: sessionRequest(["grant-open"]) }, ...(options.session === undefined ? {} : { parameters: parametersWith(OPEN_PARAMETERS, { operator: options.session }) }) });
     return new OpenWorld({ dir, grants, trace, unobserve, session, host, asked, release, model });
   }
 
@@ -273,6 +278,22 @@ async function applied(parameter: Parameter, base: WorldOptions): Promise<boolea
     case OPEN_START_DEADLINE.id: {
       const [set, unset] = [await ranWith({ ...base, operator: { [OPEN_START_DEADLINE.id]: 5_000 } }), await ranWith(base)];
       return set.launched[0]?.deadline === 5_000 && unset.launched[0]?.deadline === OPEN_START_DEADLINE.default;
+    }
+    case OPEN_TEMPERATURE.id:
+    case OPEN_TOP_P.id:
+    case OPEN_REASONING_EFFORT.id: {
+      // D-543: each provider's request body carries the field, as OpenCode 2.5.1 sends it to the provider (observed);
+      // unset, the body carries none.
+      const [field, value] = parameter.id === OPEN_TEMPERATURE.id ? ["temperature", 0.25] : parameter.id === OPEN_TOP_P.id ? ["top_p", 0.5] : ["reasoning_effort", "low"];
+      const [set, unset] = [await ranWith({ ...base, operator: { [parameter.id]: value } }), await ranWith(base)];
+      const bodies = (launched: readonly OpenCodeLaunch[]): unknown[] => Object.values((launched[0]?.config["providers"] ?? {}) as Record<string, { body?: Record<string, unknown> }>).map((provider) => provider.body?.[field]);
+      return bodies(set.launched).length > 0 && bodies(set.launched).every((held) => held === value) && bodies(unset.launched).every((held) => held === undefined);
+    }
+    case OPEN_MAX_OUTPUT_TOKENS.id: {
+      // D-543: every model's `limit.output`, which OpenCode 2.5.1 sends as `max_completion_tokens` (observed).
+      const limits = (launched: readonly OpenCodeLaunch[]): unknown[] => Object.values((launched[0]?.config["providers"] ?? {}) as Record<string, { models: Record<string, { limit?: { output?: number } }> }>).flatMap((provider) => Object.values(provider.models).map((model) => model.limit?.output));
+      const [set, unset] = [await ranWith({ ...base, operator: { [OPEN_MAX_OUTPUT_TOKENS.id]: 321 } }), await ranWith(base)];
+      return limits(set.launched).length > 0 && limits(set.launched).every((held) => held === 321) && limits(unset.launched).every((held) => held === undefined);
     }
     default:
       return false;

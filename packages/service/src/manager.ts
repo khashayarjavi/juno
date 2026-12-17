@@ -1,13 +1,15 @@
 import { randomBytes } from "node:crypto";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
-import type { Grant } from "../../contracts/src/index.js";
+import { z } from "zod";
+import { type Grant, parseAtBoundary } from "../../contracts/src/index.js";
+import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import type { EngineEvent, EngineOutcome, EngineRegistry, EngineSession } from "../../engine/src/index.js";
 import { type GrantStore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
-import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionView, sessionsOf } from "./records.js";
+import { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
 import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, parkRemedy, workPathOf } from "./trust.js";
 
@@ -16,6 +18,16 @@ import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, parkRem
  * engines, journalled so that a restart of the service loses nothing. Every answer is derived from the journal by the
  * replay in `records.ts`; the manager holds only the journal's notes and each live session's engine run.
  */
+
+/** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544). */
+export const SERVICE_PROMPTS_FILE = new URL("../prompts/service.json", import.meta.url);
+const Prompts = z.strictObject({ handoff: z.string().min(1) });
+const PROMPTS = parseAtBoundary(`the service's prompts ${SERVICE_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
+
+/** A prompt's `{name}` places filled once each, left to right (a value's own braces are never read again). */
+function fill(template: string, values: Readonly<Record<string, string>>): string {
+  return template.replace(/\{([a-z_]+)\}/g, (whole, name: string) => values[name] ?? whole);
+}
 
 /** Why the service refused a request: the code a client acts on, and the plain reason. */
 export const ERROR_CODES = ["bad_request", "not_found", "refused", "beyond_authority"] as const;
@@ -67,6 +79,11 @@ export type ManagerOptions = {
   };
   /** The time now; the system clock unless a test gives its own. */
   readonly clock?: () => Date;
+  /**
+   * The router's model catalogue (Phase 1 Increment 1.6; D-540), read on every routing decision; the shipped file unless
+   * the hosting service gives the operator's over it.
+   */
+  readonly models?: () => ModelCatalogue;
 };
 
 /** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
@@ -78,7 +95,7 @@ export type DraftAnswer = { readonly draft: string; readonly project: Draft["pro
 /** A parameter, as the API describes it (the future control plane renders this; architecture §5.2). */
 export function describeParameter(parameter: Parameter): Record<string, unknown> {
   const { id, type, default: fallback, scope, governance, hot, owner, doc } = parameter;
-  return { id, type, default: fallback, scope, governance, hot, owner, doc, ...("unit" in parameter && parameter.unit !== undefined ? { unit: parameter.unit } : {}), ...("range" in parameter ? { range: parameter.range } : {}), ...("values" in parameter ? { values: parameter.values } : {}) };
+  return { id, type, default: fallback, scope, governance, hot, owner, doc, ...("unit" in parameter && parameter.unit !== undefined ? { unit: parameter.unit } : {}), ...("range" in parameter ? { range: parameter.range } : {}), ...("values" in parameter ? { values: parameter.values } : {}), ...("pattern" in parameter ? { pattern: parameter.pattern, max_length: parameter.max_length } : {}) };
 }
 
 export type Watcher = (entry: NoteEntry) => void;
@@ -298,10 +315,14 @@ export class SessionManager {
     ];
   }
 
-  #resolve(inputs: readonly LayerInput[]): Readonly<Record<string, unknown>> {
+  #resolution(inputs: readonly LayerInput[]): EffectiveParameters {
     const resolution = resolveParameters(this.#options.registry, inputs);
     if (!resolution.ok) throw new ServiceError("refused", `the configuration is refused (fail closed): ${resolution.refusals.map(refusalText).join("; ")}`);
-    return resolution.parameters.snapshot();
+    return resolution.parameters;
+  }
+
+  #resolve(inputs: readonly LayerInput[]): Readonly<Record<string, unknown>> {
+    return this.#resolution(inputs).snapshot();
   }
 
   effective(scope: "service" | ApiLayer, target: string | null): Readonly<Record<string, unknown>> {
@@ -371,25 +392,145 @@ export class SessionManager {
 
   #view(id: string): SessionView {
     const view = sessionView(this.#sessions.get(id) ?? []);
-    if (view === null) return { id, project: "", engine: "", model: "", profile: null, state: "damaged", reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
+    if (view === null) return { id, project: "", engine: "", model: "", profile: null, attended: true, handoff: { from: null, to: null }, state: "damaged", reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
     return view;
   }
 
-  /** Creates a session on a project, an engine and a model, with an optional profile, and starts its first run. */
-  async create(request: { readonly project: string; readonly engine: string; readonly model: string; readonly profile?: string }): Promise<SessionView> {
+  // Models and routing (Phase 1 Increment 1.6; D-539 to D-544).
+
+  #catalogue(): ModelCatalogue {
+    try {
+      return (this.#options.models ?? loadModelCatalogue)();
+    } catch (error: unknown) {
+      throw new ServiceError("refused", `the model catalogue is refused (fail closed): ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** What the router reads for a session of `project`: the registered engines' models, the catalogue, its parameters. */
+  #routing(project: ProjectView, attended: boolean, parameters: EffectiveParameters): Parameters<typeof route>[1] {
+    return { offered: (name) => this.#options.engines.engine(name)?.describe().models ?? null, catalogue: this.#catalogue(), parameters, attended, sensitivity: sessionSensitivity(project) };
+  }
+
+  /**
+   * Every model the registered engines offer, with what the catalogue says of it, its ceiling, and, for a project, why
+   * the router would refuse it to an attended session there (null: it may serve one). THE rule is the router's.
+   */
+  models(projectId?: string): Record<string, unknown>[] {
+    const project = projectId === undefined ? null : this.project(projectId);
+    const parameters = this.#resolution(this.#inputs(project === null ? {} : { project }));
+    const catalogue = this.#catalogue();
+    const routing = project === null ? null : this.#routing(project, true, parameters);
+    return this.#options.engines.names().flatMap((engine) =>
+      (this.#options.engines.engine(engine)?.describe().models ?? []).map((model) => {
+        const choice = { engine, model };
+        const listed = catalogue.get(keyOf(choice));
+        return { engine, model, says: listed?.says ?? null, listed: listed !== undefined, ceiling: ceilingOf(choice, catalogue, parameters), refusal: routing === null ? null : modelRefusal(choice, routing) };
+      }),
+    );
+  }
+
+  /**
+   * Creates a session and starts its first run (plan items 1 and 3). The engine, model and profile are the operator's
+   * choice, or else the project's defaults (`router.default.*`, at the project layer over the operator's); the router
+   * then applies the choice, refusing a model the session may not use and falling back only by the operator's policy.
+   * Every route is journalled: a refused one in the index, a taken one in the new session's record.
+   */
+  async create(request: { readonly project: string; readonly engine?: string; readonly model?: string; readonly profile?: string; readonly attended?: boolean }): Promise<SessionView> {
     const project = this.project(request.project);
-    const engine = this.#options.engines.engine(request.engine);
-    if (engine === undefined) throw new ServiceError("not_found", `no engine named ${request.engine} is registered (registered: ${this.#options.engines.names().join(", ") || "none"})`);
-    if (!engine.describe().models.includes(request.model)) throw new ServiceError("refused", `engine ${request.engine} has no model ${request.model} (it has ${engine.describe().models.join(", ")})`);
-    const profile = request.profile ?? null;
-    const effective = this.#resolve(this.#inputs({ project, session: { values: {}, profile } }));
+    if ((request.engine === undefined) !== (request.model === undefined)) throw new ServiceError("bad_request", "a session names both its engine and its model, or neither (the project's defaults are used)");
+    const defaults = this.#resolution(this.#inputs({ project }));
+    const asked = { engine: request.engine ?? defaults.read(ROUTER_DEFAULT_ENGINE), model: request.model ?? defaults.read(ROUTER_DEFAULT_MODEL) };
+    if (asked.engine === "" || asked.model === "") throw new ServiceError("refused", `no engine and model were named, and project ${project.id} has no default (set ${ROUTER_DEFAULT_ENGINE.id} and ${ROUTER_DEFAULT_MODEL.id})`);
+    const fallbackProfile = defaults.read(ROUTER_DEFAULT_PROFILE);
+    const profile = request.profile ?? (fallbackProfile === "" ? null : fallbackProfile);
+    const attended = request.attended ?? true;
+    const parameters = this.#resolution(this.#inputs({ project, session: { values: {}, profile } }));
+    const decided = route(asked, this.#routing(project, attended, parameters));
+    if (decided.chosen === null) {
+      this.#writeIndex({ type: "service_route", cause: "create", project: project.id, route: { ...decided } });
+      throw new ServiceError("refused", `no model may serve this session: ${routeRefusalText(decided)}`);
+    }
+    const id = this.#newSession({ project, chosen: decided.chosen, profile, attended, effective: parameters.snapshot(), decided });
+    await this.#startRun(id, "created");
+    return this.#view(id);
+  }
+
+  /** Journals a new session: named in the index, created on its route's model, and its route. */
+  #newSession(made: { readonly project: ProjectView; readonly chosen: ModelChoice; readonly profile: string | null; readonly attended: boolean; readonly effective: Readonly<Record<string, unknown>>; readonly decided: Route; readonly cause?: "create" | "switch" }): string {
     const id = this.#options.newId?.() ?? `s${randomBytes(6).toString("hex")}`;
     if (!ID.test(id) || this.#sessions.has(id)) throw new ServiceError("refused", `the session id ${id} is taken or not valid`);
     this.#writeIndex({ type: "service_listed", id });
     this.#sessions.set(id, []);
-    this.#write(id, { type: "service_session", id, project: project.id, engine: request.engine, model: request.model, profile, effective });
-    await this.#startRun(id, "created");
-    return this.#view(id);
+    this.#write(id, { type: "service_session", id, project: made.project.id, engine: made.chosen.engine, model: made.chosen.model, profile: made.profile, effective: made.effective, attended: made.attended });
+    this.#write(id, { type: "service_route", cause: made.cause ?? "create", route: { ...made.decided } });
+    return id;
+  }
+
+  /**
+   * Switches a session's model (plan item 2). The router judges the new choice as it judges a new session's. Within the
+   * same engine the model changes in place: the live run takes it from its next model call (an engine that can,
+   * contract 1.2), or the next run starts on it. Across engines (or on an engine that cannot switch a live run), a new
+   * session in the same project continues this one: seeded with this one's transcript summary and a reference to it,
+   * both journalled (D-544), while this one is stopped and names its successor. Answers the session that runs on.
+   */
+  async switchModel(id: string, request: { readonly engine?: string; readonly model: string }): Promise<SessionView> {
+    const view = this.session(id);
+    if (view.handoff.to !== null) throw new ServiceError("refused", `session ${id} goes on as ${view.handoff.to}; switch that session`);
+    const allowed = continuation(view);
+    if (!allowed.switch) throw new ServiceError("refused", `the switch is refused: ${allowed.why}`);
+    const asked = { engine: request.engine ?? view.engine, model: request.model };
+    if (asked.engine === view.engine && asked.model === view.model) throw new ServiceError("bad_request", `session ${id} already runs on ${keyOf(asked)}`);
+    const project = this.project(view.project);
+    const parameters = this.#resolution(this.#inputs({ project, session: view }));
+    const decided = route(asked, this.#routing(project, view.attended, parameters));
+    if (decided.chosen === null) {
+      this.#write(id, { type: "service_route", cause: "switch", route: { ...decided } });
+      throw new ServiceError("refused", `no model may serve this session: ${routeRefusalText(decided)}`);
+    }
+    const chosen = decided.chosen;
+    const live = this.#live.get(id);
+    const running = live !== undefined && holdsRun(view);
+    if (chosen.engine === view.engine && (!running || live.switchModel !== undefined)) {
+      if (running) {
+        try {
+          await live.switchModel?.(chosen.model);
+        } catch (error: unknown) {
+          throw new ServiceError("refused", `the engine did not switch the model: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      this.#write(id, { type: "service_route", cause: "switch", route: { ...decided } });
+      this.#write(id, { type: "service_switched", model: chosen.model, live: running });
+      return this.#view(id);
+    }
+    return this.#handoff(view, project, decided, chosen, parameters);
+  }
+
+  /** A switch across engines (D-544): a new session continues `view`, seeded with its transcript summary. */
+  async #handoff(view: SessionView, project: ProjectView, decided: Route, chosen: ModelChoice, parameters: EffectiveParameters): Promise<SessionView> {
+    const summary = transcriptSummary(this.#sessions.get(view.id) ?? [], parameters.read(SERVICE_HANDOFF_SUMMARY_BYTES));
+    const effective = this.#resolution(this.#inputs({ project, session: { values: view.values, profile: view.profile } })).snapshot();
+    const next = this.#newSession({ project, chosen, profile: view.profile, attended: view.attended, effective, decided, cause: "switch" });
+    if (Object.keys(view.values).length > 0) this.#write(next, { type: "service_values", scope: "session", target: next, values: { ...view.values }, effective });
+    this.#write(next, { type: "service_handoff", from: view.id, summary });
+    this.#write(view.id, { type: "service_handoff", to: next });
+    // The earlier session's run is no longer needed: it stops, as the operator's stop would stop it.
+    if (holdsRun(view) && this.#live.has(view.id)) await this.#stopSession(view.id);
+    await this.#startRun(next, "created");
+    return this.#view(next);
+  }
+
+  /**
+   * What the engine is sent for the operator's input (D-544): the input itself, or, on the first input of a session
+   * that continues another, the handoff prompt with the earlier session's summary and reference before it.
+   */
+  #seeded(id: string, text: string): string {
+    const entries = this.#sessions.get(id) ?? [];
+    if (entries.some(({ note }) => note.type === "service_input")) return text;
+    const handoff = entries.find((entry): entry is NoteEntry & { note: Extract<ServiceNote, { type: "service_handoff" }> } => entry.note.type === "service_handoff" && entry.note.from !== undefined);
+    const from = handoff?.note.from;
+    if (from === undefined || handoff === undefined) return text;
+    const earlier = this.#view(from);
+    return fill(PROMPTS.handoff, { session: from, engine: earlier.engine, model: earlier.model, summary: handoff.note.summary ?? "", input: text });
   }
 
   async #startRun(id: string, cause: "created" | "resumed"): Promise<void> {
@@ -398,8 +539,15 @@ export class SessionManager {
     const engine = this.#options.engines.engine(view.engine);
     try {
       if (engine === undefined) throw new Error(`the engine ${view.engine} is no longer registered`);
-      const settings = this.#options.settings(view.engine, { id: run, project: this.project(view.project), session: view });
-      const started = await engine.start({ id: run, model: view.model, settings });
+      const project = this.project(view.project);
+      // Contract 1.2 (D-541): the run reads the session's own effective parameters (its project's and its own layers).
+      const parameters = this.#resolution(this.#inputs({ project, session: view }));
+      // D-539: a new run is judged again (a project's grant, the catalogue or the operator's parameters may have changed
+      // since the route); a model that may no longer serve the session does not start.
+      const refusal = modelRefusal({ engine: view.engine, model: view.model }, this.#routing(project, view.attended, parameters));
+      if (refusal !== null) throw new Error(`the router refuses ${keyOf({ engine: view.engine, model: view.model })} now: ${refusal}`);
+      const settings = this.#options.settings(view.engine, { id: run, project, session: view });
+      const started = await engine.start({ id: run, model: view.model, settings, parameters });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
@@ -419,8 +567,9 @@ export class SessionManager {
     const allowed = continuation(this.session(id));
     if (!allowed.send) throw new ServiceError("refused", `the input is refused: ${allowed.why}`);
     const live = this.#live_(id);
+    const sent = this.#seeded(id, text);
     this.#write(id, { type: "service_input", text });
-    await this.#drive(id, live, () => live.send(text));
+    await this.#drive(id, live, () => live.send(sent));
     return this.#view(id);
   }
 

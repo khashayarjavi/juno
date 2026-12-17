@@ -92,5 +92,22 @@ export const SERVICE_VIEW_DIFF_LINES = defineParameter({
   doc: "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown.",
 });
 
+/**
+ * The most bytes of a session's transcript summary handed to the session that continues it on another engine (Phase 1
+ * Increment 1.6 item 2; D-544): the newest lines are kept, the oldest left out first.
+ */
+export const SERVICE_HANDOFF_SUMMARY_BYTES = defineParameter({
+  id: "service.handoff.summary_bytes",
+  type: "integer",
+  range: { min: 0, max: 1_048_576 },
+  default: 16_384,
+  unit: "bytes",
+  scope: ["operator", "project", "session"],
+  governance: "free",
+  hot: true,
+  owner: "service",
+  doc: "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES]);

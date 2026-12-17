@@ -1,0 +1,25 @@
+// JUNO's model catalogue (Phase 1 Increment 1.6; D-539, D-540): what the router knows of each model an engine offers.
+// This is the shipped default. To change an entry, or add one, write your own file in this format and start the service
+// with `--models <file>`: an entry in your file replaces the shipped entry of the same key, and a new key adds one.
+//
+// A key is `<engine>/<model>`, exactly as `juno` lists them (engine `claude-sdk` offers one model, `claude`, whose Claude
+// model is the parameter `engine.claude_sdk.model`; engine `open` offers `<provider>/<model>` of your providers).
+//
+// For each model:
+//   "says"      plain words the terminal shows beside it;
+//   "ceiling"   the most sensitive data that may reach it (spec §10): public, internal, confidential or secret. The router
+//               refuses the model for a session whose project's grant admits more sensitive data than this. A model you
+//               have not listed has the ceiling `router.model.unlisted_ceiling` (public unless you raise it). Before you
+//               raise a model to confidential or above, check its provider keeps no conversation (spec §10.3);
+//   "fallback"  other models, `<engine>/<model>`, in the order the router may try them when this one cannot be used. Only
+//               when you set `router.fallback.policy` to `listed`, and each fallback must pass every rule itself.
+{
+  "schema": 1,
+  "models": {
+    "claude-sdk/claude": {
+      "says": "Claude, through the Claude Agent SDK, on your Pro plan's own limits. For sessions you are attending.",
+      "ceiling": "internal",
+      "fallback": []
+    }
+  }
+}

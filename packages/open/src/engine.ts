@@ -9,7 +9,7 @@ import { type HookDecision, hookEngineEvents } from "../../mediated/src/index.js
 import { ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
 import { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
 import type { OpenCodeHost, OpenCodeServer, OpenMessage } from "./opencode.js";
-import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE } from "./parameters.js";
+import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE, withSampling } from "./parameters.js";
 import { fromKernel, toKernel } from "./translate.js";
 
 /**
@@ -128,21 +128,39 @@ export class OpenEngine implements Engine {
       name: "open",
       version: OPEN_ENGINE_VERSION,
       contract: ENGINE_CONTRACT_VERSION,
-      models: Object.keys(this.#options.providers).sort(),
+      // Every model a session may name: `<provider>/<model>` of the operator's providers (D-542).
+      models: Object.entries(this.#options.providers)
+        .flatMap(([provider, configured]) => Object.keys(configured.models).map((model) => `${provider}/${model}`))
+        .sort(),
       interceptToolCall: "OpenCode's execute.before plugin hook hands every tool call (the main agent's, a sub-agent's and Code Mode's) to JUNO's governor plugin, which blocks it unless JUNO's kernel (mode C's judgement, through the tool table) allowed it",
       parameters: OPEN_PARAMETERS,
     };
   }
 
   start(session: EngineSessionSpec): Promise<EngineSession> {
-    const slash = session.model.indexOf("/");
-    const provider = slash > 0 ? session.model.slice(0, slash) : "";
-    const model = slash > 0 ? session.model.slice(slash + 1) : "";
-    const configured = Object.hasOwn(this.#options.providers, provider) ? this.#options.providers[provider] : undefined;
-    if (configured === undefined || !Object.hasOwn(configured.models, model)) return Promise.reject(new EngineError(`engine open has no model ${JSON.stringify(session.model)}; a session names <provider>/<model> of the operator's providers (${this.describe().models.join(", ")})`));
+    const model = this.model(session.model);
+    if (model === null) return Promise.reject(new EngineError(this.#noModel(session.model)));
     const settings = Settings.safeParse(session.settings);
     if (!settings.success) return Promise.reject(new EngineError(`engine open takes the settings { cwd, session }: ${settings.error.message}`));
-    return Promise.resolve(new OpenSession(this.#options, session.id, { providerID: provider, id: model }, settings.data));
+    return Promise.resolve(new OpenSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, model, settings.data, this));
+  }
+
+  /** THE reading of a session's model, `<provider>/<model>` of the operator's providers, in OpenCode's terms; or null. */
+  model(name: string): { readonly providerID: string; readonly id: string } | null {
+    const slash = name.indexOf("/");
+    const provider = slash > 0 ? name.slice(0, slash) : "";
+    const model = slash > 0 ? name.slice(slash + 1) : "";
+    const configured = Object.hasOwn(this.#options.providers, provider) ? this.#options.providers[provider] : undefined;
+    return configured === undefined || !Object.hasOwn(configured.models, model) ? null : { providerID: provider, id: model };
+  }
+
+  #noModel(name: string): string {
+    return `engine open has no model ${JSON.stringify(name)}; a session names <provider>/<model> of the operator's providers (${this.describe().models.join(", ")})`;
+  }
+
+  /** Why `name` is no model of this engine, for a switch. */
+  noModel(name: string): string {
+    return this.#noModel(name);
   }
 }
 
@@ -151,7 +169,8 @@ const deny = (reason: string): PluginAnswer => ({ decision: "deny", reason });
 class OpenSession implements EngineSession {
   readonly id: string;
   readonly #options: OpenEngineOptions;
-  readonly #model: { readonly providerID: string; readonly id: string };
+  #model: { readonly providerID: string; readonly id: string };
+  readonly #engine: OpenEngine;
   readonly #settings: z.output<typeof Settings>;
   readonly #record: string;
   readonly #events: EngineEvent[] = [];
@@ -182,10 +201,11 @@ class OpenSession implements EngineSession {
   #currency = 0;
   #unobserve: (() => void) | null = null;
 
-  constructor(options: OpenEngineOptions, id: string, model: { readonly providerID: string; readonly id: string }, settings: z.output<typeof Settings>) {
+  constructor(options: OpenEngineOptions, id: string, model: { readonly providerID: string; readonly id: string }, settings: z.output<typeof Settings>, engine: OpenEngine) {
     this.id = id;
     this.#options = options;
     this.#model = model;
+    this.#engine = engine;
     this.#settings = settings;
     this.#record = `session-${id}`;
   }
@@ -264,6 +284,19 @@ class OpenSession implements EngineSession {
     return this.#run(PROMPTS.resume);
   }
 
+  /**
+   * Contract 1.2 (D-542): the model changes in place, from the next model call on: OpenCode's own session takes it
+   * (`POST /api/session/:id/model`), so the conversation, its server and the kernel's session go on unchanged. Refused
+   * while the agent runs, and for a model the operator's providers do not have.
+   */
+  async switchModel(name: string): Promise<void> {
+    const model = this.#engine.model(name);
+    if (model === null) throw new EngineError(this.#engine.noModel(name));
+    if (this.#state === "running") throw new EngineError(`session ${this.id} is running; switch its model when its turn has ended`);
+    if (this.#server !== null && this.#conversation !== null) await this.#server.opencode.setModel(this.#conversation, model);
+    this.#model = model;
+  }
+
   usage(): EngineUsage {
     const tokens = this.#turns.reduce((sum, turn) => sum + turn.tokens_in + turn.tokens_out + turn.tokens_cached, 0);
     return { tokens, currency: this.#currency, turns: this.#turns.length };
@@ -288,7 +321,7 @@ class OpenSession implements EngineSession {
       const config = {
         ...OPEN_FIXED_CONFIG,
         model: `${this.#model.providerID}/${this.#model.id}`,
-        providers: gatewayProviders(this.#options.providers, routes, gateway.address),
+        providers: withSampling(gatewayProviders(this.#options.providers, routes, gateway.address), parameters),
         plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden() } }],
         agents: { build: { steps: parameters.read(OPEN_MAX_TURNS) } },
       };

@@ -31,7 +31,11 @@ export type EntryView =
   | { readonly seq: number; readonly kind: "outcome"; readonly state: string; readonly reason: string | null }
   | { readonly seq: number; readonly kind: "operator"; readonly decision: string; readonly grants: readonly string[] }
   | { readonly seq: number; readonly kind: "values"; readonly values: Readonly<Record<string, string>> }
-  | { readonly seq: number; readonly kind: "interruption"; readonly reason: string };
+  | { readonly seq: number; readonly kind: "interruption"; readonly reason: string }
+  /** A route worth the operator's attention (Increment 1.6, D-545): a fallback, or a refusal; a plain route shows nothing. */
+  | { readonly seq: number; readonly kind: "route"; readonly asked: string; readonly chosen: string | null; readonly why: string }
+  | { readonly seq: number; readonly kind: "switched"; readonly model: string; readonly live: boolean }
+  | { readonly seq: number; readonly kind: "handoff"; readonly from: string | null; readonly to: string | null };
 
 /** Text as lines a screen may show (D-249). */
 export function screenLines(text: string): string[] {
@@ -121,6 +125,20 @@ function reasonOf(event: EventNote): string | null {
   return reason === null ? null : one(reason);
 }
 
+/** A journalled route's view (D-545): shown only when it fell back or chose nothing. */
+function routeView(seq: number, route: Readonly<Record<string, unknown>>): EntryView | null {
+  const key = (value: unknown): string | null => {
+    if (typeof value !== "object" || value === null) return null;
+    const { engine, model } = value as Record<string, unknown>;
+    return typeof engine === "string" && typeof model === "string" ? one(`${engine}/${model}`) : null;
+  };
+  const chosen = key(route["chosen"]);
+  if (chosen !== null && route["fallback"] !== true) return null;
+  const refusals = Array.isArray(route["refusals"]) ? (route["refusals"] as unknown[]) : [];
+  const why = refusals.map((refusal) => `${key(refusal) ?? "?"}: ${str((refusal as Record<string, unknown> | null)?.["reason"]) ?? "?"}`).join("; ");
+  return { seq, kind: "route", asked: key(route["asked"]) ?? "?", chosen, why: one(why) };
+}
+
 /**
  * THE view of one note (D-413): what a surface shows for it, or null for a note that shows nothing of its own (an
  * engine's `done`, which the outcome after it reports; a session's listing in the index).
@@ -142,6 +160,12 @@ export function entryView(entry: NoteEntry, maxDiffLines: number): EntryView | n
       return { seq, kind: "values", values: Object.fromEntries(Object.entries(note.values).map(([id, value]) => [one(id), one(JSON.stringify(value) ?? "null")])) };
     case "service_interrupted":
       return { seq, kind: "interruption", reason: one(note.reason) };
+    case "service_route":
+      return routeView(seq, note.route);
+    case "service_switched":
+      return { seq, kind: "switched", model: one(note.model), live: note.live };
+    case "service_handoff":
+      return { seq, kind: "handoff", from: note.from ?? null, to: note.to ?? null };
     case "service_event": {
       const view = Object.hasOwn(EVENT_VIEWS, note.event.type) ? EVENT_VIEWS[note.event.type] : undefined;
       return view === undefined ? null : view(seq, note.event, maxDiffLines);

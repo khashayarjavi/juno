@@ -5,7 +5,7 @@ import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
 import { AGENT_RESERVED_VARIABLES, type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage } from "../../engine/src/index.js";
 import { CLAUDE_CODE_TOOLS, type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
-import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS } from "./parameters.js";
+import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
 import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkSpawnOptions, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
 
 /**
@@ -124,8 +124,14 @@ export class ClaudeSdkEngine implements Engine {
     if (session.model !== CLAUDE_SDK_PROVIDER) return Promise.reject(new EngineError(`engine claude-sdk has no model ${session.model}; it runs ${CLAUDE_SDK_PROVIDER}, and the Claude model is the parameter ${CLAUDE_SDK_MODEL.id}`));
     const settings = Settings.safeParse(session.settings);
     if (!settings.success) return Promise.reject(new EngineError(`engine claude-sdk takes the settings { cwd, session }: ${settings.error.message}`));
-    return Promise.resolve(new ClaudeSdkSession(this.#options, session.id, settings.data));
+    // Contract 1.2 (D-541): the session's own effective parameters, when the service gives them.
+    return Promise.resolve(new ClaudeSdkSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, settings.data));
   }
+}
+
+/** THE SDK option of `engine.claude_sdk.thinking` (D-543): none at `default`. */
+function thinkingOf(value: string): Pick<SdkOptions, "thinking"> {
+  return value === "adaptive" ? { thinking: { type: "adaptive" } } : value === "disabled" ? { thinking: { type: "disabled" } } : {};
 }
 
 const deny = (reason: string): PreToolUseOutput => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
@@ -275,6 +281,7 @@ class ClaudeSdkSession implements EngineSession {
       model: parameters.read(CLAUDE_SDK_MODEL),
       effort: parameters.read(CLAUDE_SDK_EFFORT) as SdkEffort,
       maxTurns: parameters.read(CLAUDE_SDK_MAX_TURNS),
+      ...thinkingOf(parameters.read(CLAUDE_SDK_THINKING)),
       ...(resumed === null ? { sessionId: this.#conversation ?? "" } : { resume: resumed }),
       tools: [...CLAUDE_CODE_TOOLS],
       disallowedTools: [...CLAUDE_SDK_DISABLED_TOOLS],

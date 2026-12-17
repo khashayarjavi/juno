@@ -1,4 +1,4 @@
-import type { Parameter } from "../../config/src/index.js";
+import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
 
 /**
  * The Engine contract (layer L2; spec/architecture.md §4.1; Phase 0 Increment 0.3 item 1; D-489). An engine runs the
@@ -8,7 +8,7 @@ import type { Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.1.0";
+export const ENGINE_CONTRACT_VERSION = "1.2.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -62,6 +62,12 @@ export type EngineSessionSpec = {
    * authority). Checked by the engine, which refuses a session it cannot run as asked.
    */
   readonly settings: Readonly<Record<string, unknown>>;
+  /**
+   * Optional (contract 1.2, D-541): the session's own effective parameters for this run (the operator's, the project's
+   * and the session's layers, with its profile), resolved by the hosting service over a registry that holds the engine's
+   * parameters. An engine reads its parameters from these when given, else from its own construction's.
+   */
+  readonly parameters?: EffectiveParameters;
 };
 
 /**
@@ -124,6 +130,12 @@ export interface EngineSession {
   stop(): Promise<EngineOutcome>;
   /** Resumes a parked session with what the operator decided (for example a grant), in the engine's own terms. */
   resume(state: Readonly<Record<string, unknown>>): Promise<EngineOutcome>;
+  /**
+   * Optional (contract 1.2, D-542): changes the model the session uses, in place, from its next model call on: one of
+   * the engine's `describe().models`. Refused (rejected) while the session is running. An engine without it switches a
+   * model only by a new session, which the service starts (Phase 1 Increment 1.6 item 2).
+   */
+  switchModel?(model: string): Promise<void>;
   usage(): EngineUsage;
 }
 

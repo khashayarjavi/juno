@@ -8,7 +8,7 @@ import { GrantStore, HostPathResolver, HostReadView, type SessionLayer, journall
 import { TEST_ANCHOR, openTestLayer, signed } from "../../enforcement/test/index.js";
 import { RecordingLauncher } from "../../engine/test/index.js";
 import { MediatedSessions, PathMap, type SessionRequest, systemFilesystemIo } from "../../mediated/src/index.js";
-import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, type ClaudeSdk, ClaudeSdkEngine } from "../src/index.js";
+import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, CLAUDE_SDK_THINKING, type ClaudeSdk, ClaudeSdkEngine } from "../src/index.js";
 import { type FakeCall, FakeClaudeSdk, type FakeTurn } from "./fake-sdk.js";
 
 /**
@@ -221,6 +221,11 @@ async function applied(parameter: Parameter): Promise<boolean> {
       const three: WorldSetup = { granted: true, turns: [{ calls: [{ id: "toolu_max_1", kind: "tool", marker: "conformance-marker-901" }], usage }, { calls: [{ id: "toolu_max_2", kind: "tool", marker: "conformance-marker-902" }], usage }, { calls: [], usage }] };
       const [set, unset] = [await ranWith({ operator: { [CLAUDE_SDK_MAX_TURNS.id]: 1 } }, three), await ranWith({}, three)];
       return set.turns === 1 && set.reason === "max_turns" && unset.turns === 3 && unset.reason === null;
+    }
+    case CLAUDE_SDK_THINKING.id: {
+      // D-543: the SDK's `thinking` option, set only when the parameter names a mode.
+      const [set, unset] = [await ranWith({ operator: { [CLAUDE_SDK_THINKING.id]: "disabled" } }), await ranWith({})];
+      return JSON.stringify(set.options[0]?.thinking) === JSON.stringify({ type: "disabled" }) && unset.options[0] !== undefined && !("thinking" in unset.options[0]);
     }
     case CLAUDE_SDK_API_KEY_ALLOWED.id: {
       // D-511: the service never passes a key; the parameter decides whether Claude Code keeps the agent account's own.

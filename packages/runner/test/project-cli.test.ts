@@ -6,6 +6,7 @@ import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
 import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
+import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels } from "../../service/src/index.js";
 import { type ProjectCliIo, projectNameOf, runProjectCli } from "../src/project-cli.js";
 
@@ -14,7 +15,7 @@ import { type ProjectCliIo, projectNameOf, runProjectCli } from "../src/project-
  * made in memory with the test operator key over the bytes the command asks it to sign, as ssh-agent would.
  */
 
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS]);
+const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 let dir: string;
 let work: string;
 let socket: string;

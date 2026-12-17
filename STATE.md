@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.5, the terminal app `juno` (layer L8, with L0 and L2 for what it needs). Branch `claude/project-thread-xeszxg`.
+**Current increment:** 1.6, models, switching and routing (layer L3, with L2 for the engines' side). Branch `claude/project-thread-hfip0k`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,26 +9,25 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.5: the terminal app `juno`
+## Increment 1.6: models, switching and routing
 
 **Done:**
-- Carry-in: PR #112's merge record below; its review notes are B-139 to B-144 in `BACKLOG.md`.
-- Item 1: `juno` (alone, or with `--api <socket>`, `--config <file>`) opens the terminal app on the project holding the current folder, or offers to add it (the trust levels in plain words, and the exact `juno project add` command). A thin client: every fact comes from the Service API (D-535). TUI library: none, Node's readline and ANSI colours (D-532). The app is an optional package (`packages/tui`), loaded by name; CI proves the core without it (`verify-removal`).
-- Item 2: chat whose turns stream as the engine reports them (engine contract 1.1, `observe`, D-533); each tool call shown live with the kernel's decision, and a file change with its diff (D-534; the service decides every view and escapes every line, D-249); a park shown with its reason, target and remedy, decided in place (`r` / `s`).
-- Item 3: `/model`, `/profile`, `/params`, `/sessions`, `/resume`, `/undo` (said "not offered" until 1.7 adds `sessions.undo`), `/grant`, `/new`, `/help`, `/quit` (D-535). Service API 1.1 adds `projects.find`, `profiles.list`, a project filter on `sessions.list`, `next` and `offer` on `sessions.show`, `grant_says` on `projects.show`, and a view on every history and stream entry.
-- Item 4: theme, keys, commands and every word are a configuration file (`packages/tui/prompts/tui.jsonc`, the operator's file over it), refused with its field if it does not read (D-536).
-- Item 5: snapshot tests against a real service and the scripted engine (`packages/tui/test/`); the logic is tested at the API (`packages/service/test/surface-api.test.ts`).
-- Parameters: `service.event.input_bytes`, `service.view.diff_lines`. Decisions: D-532 to D-537. BACKLOG: B-139 to B-148.
+- Carry-in: PR #113's merge record below; its review notes and the phone test's timing are B-149 to B-157 in `BACKLOG.md`.
+- Item 1: per-project defaults are parameters at the project layer: `router.default.engine`, `router.default.model`, `router.default.profile` (text parameters, new in the registry, D-538). A session created without an engine and model gets its project's defaults.
+- Item 2: `/model <engine> <model>` (and Service API `sessions.switch`) switches the current session. Within engine `open` the model changes in place (OpenCode 2.5.1's model endpoint, verified on the real program, D-542). Across engines, a new session starts in the same project, seeded with the old one's transcript summary and a reference to it, and the handoff is journalled on both sides (D-544).
+- Item 3: router v1 (`packages/router`, D-539): applies the operator's choice; refuses a model whose data-class ceiling is below the session's data (spec §10; ceilings in a model catalogue file, an unlisted model sees public data only, D-540); enforces R3 (`engine.claude_sdk.unattended_allowed`, governance operator, default false). Fallback only when `router.fallback.policy` is `listed`, to the asked model's listed fallbacks; every route journalled (`service_route`). Re-checked when each run starts.
+- Item 4: model parameters. Engine `open`: temperature, top-p, maximum output, reasoning effort (verified on the real OpenCode 2.5.1). Engine `claude-sdk`: thinking, beside maximum turns and effort; the SDK offers no temperature or maximum output (D-543, B-158). Engine contract 1.2 carries a session's own parameters (D-541). Service API 1.2 (D-545).
+- Parameters: `router.default.engine`, `router.default.model`, `router.default.profile`, `router.fallback.policy`, `router.model.unlisted_ceiling`, `engine.claude_sdk.unattended_allowed`, `engine.claude_sdk.thinking`, `engine.open.temperature`, `engine.open.top_p`, `engine.open.max_output_tokens`, `engine.open.reasoning_effort`, `service.handoff.summary_bytes`. Decisions: D-538 to D-545. BACKLOG: B-149 to B-163.
 
 **Remaining:** CI on the PR's head; review; the merge gate.
 
-**Not end to end yet:** the service registers no real engine outside tests until 1.8 (D-537): the composition that gives each run its project's grant (B-122) and declares the internet for web searches (B-136) lands there. A project added under 1.2 with a folder outside the workspace can no longer be drafted (B-129).
+**Not end to end yet:** the service registers no real engine outside tests until 1.8 (D-537); OpenCode's models are unclassified (public only) until the operator's model catalogue lists them (B-161).
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, in progress: the terminal app `juno`) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, in progress: models, switching and routing) |
 | Days used | 4 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
@@ -44,6 +43,15 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.5: The terminal app `juno`, PR #113
+- **PR:** [khashayarjavi/juno#113](https://github.com/khashayarjavi/juno/pull/113), merged 2026-12-17 as `147a90acae91b6087c2488a1cc988fabf6a0035a`, pinned to head `78a57d1e550af1ecfec9b4c355a570817012849d`, from main ab211b4.
+- **Reviewer:** round 1 MERGE on 78a57d1 (fresh context, NS-5 policy); no blocking finding; nine non-blocking notes in 1.5-review-notes.md (carry into BACKLOG.md from B-149).
+- **CI on the head 78a57d1:** verify run 49992567531. First attempt: five jobs green (verify 154099497378, verify-rootless 154099496867, verify-rootless-operator 154099497124, verify-slow 154099497147, verify-removal 154099497194, which now includes `check-removal.sh tui`); `verify-slow-disk` 154099497192 failed outside this change: `packages/enforcement/test/phone.test.ts` "never acts on an update that is not a live button press..." ran 6,574 ms against its 5 s limit. Re-run once: `verify-slow-disk` 154110013095 green (the re-run's other jobs green too: 154110014976, 154110015443, 154110060325, 154110077411, 154110078574). Add a BACKLOG item: size that phone test's guard per D-471 or make it wait on events (D-465), as 1.0 did for its neighbour (D-510); never just raise it. North-star run 49992567649 green, and its re-run after the description edit, run 49997671432, green.
+- **CI on main for 147a90a:** run 49997917964, all six jobs green on the first attempt (verify 154116913836, verify-rootless 154116913645, verify-rootless-operator 154116913925, verify-slow 154116913922, verify-slow-disk 154116913803, verify-removal 154116913972). Main's tree equals the green head.
+- **Local:** full unit suite GREEN on 78a57d1's tree (141 files, 2,270 tests); `scripts/check-removal.sh tui` GREEN (2,264 tests); typecheck, lint, unicode check clean; `make build` copies `tui.jsonc`, and the built `juno` opens the app.
+- **Rulings:** D-532 to D-537. Parameters: `service.event.input_bytes`, `service.view.diff_lines`. Contracts: Service API 1.1.0, Engine contract 1.1.0 (both additive). BACKLOG: B-139 to B-148.
+- **Still open:** the engines' session composition and real engine registration move to 1.8 (D-537; B-122, B-136, B-148); Claude Code's isolation proof on the operator's machine (B-90, 1.8).
 
 ### Phase 1, Increment 1.4: The tools a coding agent needs, PR #112
 - **PR:** [khashayarjavi/juno#112](https://github.com/khashayarjavi/juno/pull/112), merged 2026-12-17 as `ab211b45b6e847778ff661e364554632a4026ed3`, pinned to head `f405a6529423f157d00e4b55a9f6292a0882b7b5`, from main f594351.

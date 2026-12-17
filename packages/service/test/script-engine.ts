@@ -1,3 +1,5 @@
+import type { Sensitivity } from "../../contracts/src/index.js";
+import { type ModelCatalogue, readModelCatalogue } from "../../router/src/index.js";
 import { ENGINE_CONTRACT_VERSION, type ConformanceSubject, type ConformanceWorld, type Engine, type EngineDescription, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, EngineRegistry, type KernelDecision, type ScriptedTurn, type TraceEvent, runConformance } from "../../engine/src/index.js";
 
 /**
@@ -148,7 +150,20 @@ export class ScriptEngine implements Engine {
   #asked: (() => void) | null = null;
   #askedPromise: Promise<void> | null = null;
 
-  constructor(readonly name = "script") {
+  /** Every input any of its sessions was sent, as the engine received it (D-544: a handoff's seed shows here). */
+  readonly sent: string[] = [];
+  /** Every in-place switch its sessions took (contract 1.2, D-542), as `<run> <model>`. */
+  readonly switched: string[] = [];
+  readonly #models: readonly string[];
+  readonly #switchable: boolean;
+
+  /** `models`: what it offers (default its one, `script-model`); `switchable`: its sessions switch a model in place. */
+  constructor(
+    readonly name = "script",
+    options: { readonly models?: readonly string[]; readonly switchable?: boolean } = {},
+  ) {
+    this.#models = options.models ?? ["script-model"];
+    this.#switchable = options.switchable ?? false;
     this.#arm();
   }
 
@@ -158,7 +173,7 @@ export class ScriptEngine implements Engine {
   }
 
   describe(): EngineDescription {
-    return { name: this.name, version: "1.0.0", contract: ENGINE_CONTRACT_VERSION, models: ["script-model"], interceptToolCall: "every call is judged by the toy kernel before it runs", parameters: [] };
+    return { name: this.name, version: "1.0.0", contract: ENGINE_CONTRACT_VERSION, models: [...this.#models], interceptToolCall: "every call is judged by the toy kernel before it runs", parameters: [] };
   }
 
   /** Resolves once a `hold` turn is waiting. */
@@ -173,7 +188,7 @@ export class ScriptEngine implements Engine {
   }
 
   start(spec: EngineSessionSpec): Promise<EngineSession> {
-    if (spec.model !== "script-model") return Promise.reject(new Error(`no model ${spec.model}`));
+    if (!this.#models.includes(spec.model)) return Promise.reject(new Error(`no model ${spec.model}`));
     this.started.push(spec);
     const kernel: Kernel = { granted: false, trace: [] };
     let input = "";
@@ -196,8 +211,18 @@ export class ScriptEngine implements Engine {
     session.send = (text: string) => {
       input = text;
       turn = 0;
+      this.sent.push(text);
       return send(text);
     };
+    if (this.#switchable) {
+      Object.assign(session, {
+        switchModel: (model: string): Promise<void> => {
+          if (!this.#models.includes(model)) return Promise.reject(new Error(`no model ${model}`));
+          this.switched.push(`${spec.id} ${model}`);
+          return Promise.resolve();
+        },
+      });
+    }
     return Promise.resolve(session);
   }
 }
@@ -242,12 +267,23 @@ class ScriptWorld implements ConformanceWorld {
   }
 }
 
-/** A registry holding the scripted engine, registered only with its passing conformance report (D-491). */
-export async function scriptRegistry(engine: ScriptEngine): Promise<EngineRegistry> {
-  const subject: ConformanceSubject = { engine, world: (setup) => Promise.resolve(new ScriptWorld(setup.turns, setup.granted)), applies: () => Promise.resolve(true) };
-  const report = await runConformance(subject);
+/** A registry holding the scripted engines, each registered only with its passing conformance report (D-491). */
+export async function scriptRegistry(...engines: readonly ScriptEngine[]): Promise<EngineRegistry> {
   const registry = new EngineRegistry();
-  const registration = registry.register(engine, report);
-  if (!registration.registered) throw new Error(`the scripted engine is not conformant: ${registration.refusals.join("; ")}`);
+  for (const engine of engines) {
+    const subject: ConformanceSubject = { engine, world: (setup) => Promise.resolve(new ScriptWorld(setup.turns, setup.granted)), applies: () => Promise.resolve(true) };
+    const report = await runConformance(subject);
+    const registration = registry.register(engine, report);
+    if (!registration.registered) throw new Error(`the scripted engine is not conformant: ${registration.refusals.join("; ")}`);
+  }
   return registry;
+}
+
+/**
+ * The model catalogue a test's service routes with (Phase 1 Increment 1.6; D-540): the scripted engine's one model,
+ * listed with the ceiling `ceiling`, so a session on a project whose grant admits data up to that level may run on it.
+ */
+export function scriptModels(ceiling: Sensitivity = "confidential"): () => ModelCatalogue {
+  const catalogue = readModelCatalogue([{ source: "the test's model catalogue", text: JSON.stringify({ schema: 1, models: { "script/script-model": { says: "The scripted model.", ceiling } } }) }]);
+  return () => catalogue;
 }

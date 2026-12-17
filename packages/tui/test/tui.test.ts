@@ -7,8 +7,9 @@ import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
 import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
+import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { type DraftAnswer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
-import { ScriptEngine, scriptRegistry } from "../../service/test/index.js";
+import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { runTui } from "../src/index.js";
 
 /**
@@ -19,7 +20,7 @@ import { runTui } from "../src/index.js";
  * tested at the API (packages/service/test/surface-api.test.ts).
  */
 
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS]);
+const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 const T0 = new Date("2026-12-14T09:00:00.000Z");
 
 let dir: string;
@@ -48,6 +49,7 @@ beforeEach(async () => {
     newId: () => `s${String((next += 1))}`,
     trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal },
     clock: () => T0,
+    models: scriptModels(),
   });
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);

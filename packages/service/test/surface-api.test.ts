@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,7 +14,7 @@ import { ScriptEngine, scriptRegistry } from "./script-engine.js";
  * test names the plan item it proves. The surfaces' own tests (the TUI's snapshots) test no logic; this file does.
  */
 
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS]);
+const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 
 let dir: string;
 let work: string;
