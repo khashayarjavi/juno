@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.6, models, switching and routing (layer L3, with L2 for the engines' side). Branch `claude/project-thread-hfip0k`.
+**Current increment:** 1.7, undo and checkpoints in engine sessions (layers L1, L8). Branch `claude/project-thread-56qw8n`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,25 +9,23 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.6: models, switching and routing
+## Increment 1.7: undo and checkpoints in engine sessions
 
 **Done:**
-- Carry-in: PR #113's merge record below; its review notes and the phone test's timing are B-149 to B-157 in `BACKLOG.md`.
-- Item 1: per-project defaults are parameters at the project layer: `router.default.engine`, `router.default.model`, `router.default.profile` (text parameters, new in the registry, D-538). A session created without an engine and model gets its project's defaults.
-- Item 2: `/model <engine> <model>` (and Service API `sessions.switch`) switches the current session. Within engine `open` the model changes in place (OpenCode 2.5.1's model endpoint, verified on the real program, D-542). Across engines, a new session starts in the same project, seeded with the old one's transcript summary and a reference to it, and the handoff is journalled on both sides (D-544).
-- Item 3: router v1 (`packages/router`, D-539): applies the operator's choice; refuses a model whose data-class ceiling is below the session's data (spec §10; ceilings in a model catalogue file, an unlisted model sees public data only, D-540); enforces R3 (`engine.claude_sdk.unattended_allowed`, governance operator, default false). Fallback only when `router.fallback.policy` is `listed`, to the asked model's listed fallbacks; every route journalled (`service_route`). Re-checked when each run starts.
-- Item 4: model parameters. Engine `open`: temperature, top-p, maximum output, reasoning effort (verified on the real OpenCode 2.5.1). Engine `claude-sdk`: thinking, beside maximum turns and effort; the SDK offers no temperature or maximum output (D-543, B-158). Engine contract 1.2 carries a session's own parameters (D-541). Service API 1.2 (D-545).
-- Parameters: `router.default.engine`, `router.default.model`, `router.default.profile`, `router.fallback.policy`, `router.model.unlisted_ceiling`, `engine.claude_sdk.unattended_allowed`, `engine.claude_sdk.thinking`, `engine.open.temperature`, `engine.open.top_p`, `engine.open.max_output_tokens`, `engine.open.reasoning_effort`, `service.handoff.summary_bytes`. Decisions: D-538 to D-545. BACKLOG: B-149 to B-163.
+- Carry-in: PR #114's merge record below; its review notes and the slow-disk stall are B-164 to B-175 in `BACKLOG.md`.
+- Item 1: before a Write, Edit or Patch runs in a reversible workspace (`edit` and `build` projects), the kernel keeps the files it will change through the sealed copier (op `files`, read-only), in the checkpoint store, and journals a `change` note. A change whose files cannot be kept is denied (`change_refused`), so nothing runs that cannot be undone (D-546). Bash commands stay covered by the folder checkpoint only (B-176).
+- Item 2: `/undo` reverts the last change, the last N (`/undo 3`), or one file (`/undo src/a.ts`), and `/changes` lists them. THE function `undoPlan` decides what is reverted; the sealed copier puts the files back (op `put`, never following a link) and keeps what it replaced; every undo, refused or not, is journalled (`change_undo` in the run, `service_undo` in the service session) (D-547). Service API 1.3.0: `sessions.changes`, `sessions.undo` (D-548).
+- Parameters: none new (the copier's existing bounds are reused, B-177). Decisions: D-546 to D-548. BACKLOG: B-164 to B-180.
 
 **Remaining:** CI on the PR's head; review; the merge gate.
 
-**Not end to end yet:** the service registers no real engine outside tests until 1.8 (D-537); OpenCode's models are unclassified (public only) until the operator's model catalogue lists them (B-161).
+**Not end to end yet:** the service registers no real engine outside tests until 1.8 (D-537); 1.8 must make the folder checkpoint fit a real repository (B-178).
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, in progress: models, switching and routing) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, in progress: undo and checkpoints) |
 | Days used | 4 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
 
@@ -43,6 +41,15 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.6: Models, switching and routing, PR #114
+- **PR:** [khashayarjavi/juno#114](https://github.com/khashayarjavi/juno/pull/114), merged 2026-12-17 as `1aa7fa381c90c1d767499c821a0089296ff3d8d7`, pinned to head `811987a44fcd9e9fc2cdbd775b76b64c31397d3b`, from main 147a90a.
+- **Reviewer:** round 1 MERGE on 811987a (fresh context, NS-5 policy); no blocking finding; eleven non-blocking notes in 1.6-review-notes.md (carry into BACKLOG.md from B-164).
+- **CI on the head 811987a:** verify run 50008550844. First attempt: five jobs green (verify 154152024076, verify-rootless 154152024031, verify-rootless-operator 154152023967, verify-slow 154152023897, verify-removal 154152023989); `verify-slow-disk` 154152023638 failed: both engines' isolation conformance tests (`packages/open/test/isolation.rootless.ts`, `packages/claude-sdk/test/isolation.rootless.ts`) hit their 140 s and 210 s guards, and the agent launcher's log shows neither reached its first engine launch in that time (the same tests took 1.1 to 1.6 s on verify-rootless and verify-rootless-operator in the same run, and 1.5 to 1.9 s on main's slow-disk for 147a90a). Re-run once: `verify-slow-disk` 154168209444 green (OpenCode 2,229 ms, Claude Code 2,088 ms). Add a BACKLOG item: find what stalls a world's setup before its launch on the operator-disk shape (the run's launcher log has the timings); never raise the guards. North-star run 50008550836 green, and its re-run after the description edit, run 50015360680, green.
+- **CI on main for 1aa7fa3:** run 50015509130, all six jobs green on the first attempt (verify 154175531164, verify-rootless 154175531155, verify-rootless-operator 154175531143, verify-slow 154175531514, verify-slow-disk 154175530662, verify-removal 154175531268). Main's tree equals the green head.
+- **Local:** full unit suite GREEN on 811987a's tree (143 files, 2,299 tests); typecheck, lint, unicode check clean; `make build` copies the model catalogue (`dist/router/models`) and the service's prompts.
+- **Rulings:** D-538 to D-545. Parameters: `router.default.engine`, `router.default.model`, `router.default.profile`, `router.fallback.policy`, `router.model.unlisted_ceiling`, `engine.claude_sdk.unattended_allowed` (R3), `engine.claude_sdk.thinking`, `engine.open.temperature`, `engine.open.top_p`, `engine.open.max_output_tokens`, `engine.open.reasoning_effort`, `service.handoff.summary_bytes`. Contracts: Service API 1.2.0, Engine contract 1.2.0 (both minor; one behaviour change: creating a session on an unregistered engine answers `refused`, not `not_found`). New core package `packages/router` (L3). BACKLOG: B-149 to B-163.
+- **Still open:** real engine registration and session composition in 1.8 (D-537); OpenCode's models unclassified (public only) until the operator's `--models` catalogue lists them (B-161).
 
 ### Phase 1, Increment 1.5: The terminal app `juno`, PR #113
 - **PR:** [khashayarjavi/juno#113](https://github.com/khashayarjavi/juno/pull/113), merged 2026-12-17 as `147a90acae91b6087c2488a1cc988fabf6a0035a`, pinned to head `78a57d1e550af1ecfec9b4c355a570817012849d`, from main ab211b4.

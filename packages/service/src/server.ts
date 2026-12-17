@@ -27,10 +27,14 @@ import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameter
  * Version 1.2 (Phase 1 Increment 1.6; D-545), additive: `sessions.create` may leave out its engine and model (the
  * project's defaults are used) and say whether the operator attends the session; `sessions.switch`; `models.list`.
  *
+ * Version 1.3 (Phase 1 Increment 1.7; D-547), additive: `sessions.changes` (what each run of a session changed, and
+ * what is undone) and `sessions.undo` (the last change, the last `count`, or one file's); `sessions.show`'s `next` says
+ * whether the session may undo now.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.2.0";
+export const SERVICE_API_VERSION = "1.3.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -62,6 +66,8 @@ const OPERATIONS = {
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
   "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
+  "sessions.changes": z.strictObject({ session: Id }),
+  "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional() }),
   "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
   "engines.list": z.strictObject({}),
   "models.list": z.strictObject({ project: Id.optional() }),
@@ -295,6 +301,10 @@ export class ServiceApiServer {
         return manager.stop(text("session"));
       case "sessions.resume":
         return manager.resume(text("session"), grants());
+      case "sessions.changes":
+        return { changes: manager.changes(text("session")) };
+      case "sessions.undo":
+        return manager.undo(text("session"), { ...(args["count"] === undefined ? {} : { count: args["count"] as number }), ...(args["file"] === undefined ? {} : { file: text("file") }) }, API_PRINCIPAL);
       case "sessions.history": {
         const page = this.#options.parameters().read(SERVICE_HISTORY_PAGE);
         const limit = Math.min((args["limit"] as number | undefined) ?? page, page);

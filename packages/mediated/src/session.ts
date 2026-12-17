@@ -27,6 +27,7 @@ import {
   type Workspace,
   ManifestEntry,
   type SealedWorkspace,
+  SealedChanges,
   checkpointId,
   GrantStore,
   type PathResolver,
@@ -45,6 +46,7 @@ import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
 import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
 import { GATEWAY_NAME } from "./install.js";
+import { type Change, type ChangeFile, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
 
 /**
  * Mediated mode C: a Claude Code session governed through its hooks (spec §4.3, §2.3.2, §2.2.2, §7.8; build plan Slice
@@ -251,7 +253,26 @@ type Session = {
   reversible: readonly string[];
   /** Each reversible workspace's checkpoint content (hashes): every write checks the store still holds it (D-234 ruling 1). */
   undo: Map<string, readonly string[]>;
+  /** Increment 1.7 (D-546, D-547): every change the session's writes and edits made, kept before each ran, by THE fold. */
+  readonly changes: Change[];
 };
+
+/**
+ * Increment 1.7 (D-546): the tools whose every target file is kept before the call is handed out, so an undo can put it
+ * back. A shell command's changes are not known before it runs; the session's folder checkpoint covers them (D-546).
+ */
+export const KEPT_TOOLS: ReadonlySet<string> = new Set(["Write", "Edit", "Patch"]);
+
+/** What an undo answers (D-547): the outcome, its reason, and each file put back with what it now holds. */
+export type UndoAnswer = {
+  readonly outcome: UndoNote["outcome"];
+  readonly reason: string | null;
+  readonly parts: readonly { readonly session: string; readonly call_seq: number; readonly path: string }[];
+  readonly restored: UndoNote["restored"];
+};
+
+/** One change of a session as `changes` lists it: the run it was made in, its call, its tool and its files. */
+export type KeptChange = { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
 
 export type MediatedOptions = {
   /**
@@ -406,6 +427,8 @@ export class MediatedSessions {
   readonly #resolver: PathResolver;
   readonly #clock: () => Date;
   readonly #checkpoints: MediatedOptions["checkpoints"];
+  /** D-546: each change's files, kept and put back through the checkpointed workspace's own sealed context. */
+  readonly #kept: SealedChanges | undefined;
   readonly #view: Workspace;
   readonly #filesystem: FilesystemIo;
   readonly #sessions = new Map<string, Session>();
@@ -450,6 +473,7 @@ export class MediatedSessions {
     this.#resolver = options.resolver;
     this.#clock = options.clock ?? (() => new Date());
     this.#checkpoints = options.checkpoints;
+    this.#kept = options.checkpoints === undefined ? undefined : new SealedChanges(options.checkpoints.workspace);
     this.#view = options.view;
     this.#filesystem = options.filesystem;
     // D-445: a shared lock folder is JUNO's state, judged by the start-up check like the rest (outside every workspace).
@@ -584,6 +608,7 @@ export class MediatedSessions {
     if (malformed !== undefined) throw new MediatedError(malformed);
     const pending: Session["pending"] = new Map([...record.replay.pending].map(([key, call]) => [key, call.gateway ? { call_seq: null, reads: call.reads, gateway: true as const } : { call_seq: call.call_seq, reads: call.reads }]));
     const checkpointed: Record<string, unknown>[] = [];
+    const changes: Change[] = [];
     if (request.reversible_workspaces.length > 0 && this.#checkpoints === undefined) throw new MediatedError("the session has reversible workspaces and this service has no checkpoint store (D-136)");
     for (const { entry, payload } of record.entries) {
       // The floor comes from the chained entry itself, never from its payload (D-204).
@@ -599,6 +624,8 @@ export class MediatedSessions {
       // D-494: the grants the operator brought in after admission, in the order they were added.
       else if (entry.kind === "note" && type === "grants_added") task = Task.parse({ ...task, grants: [...task.grants, ...z.array(z.string()).parse(body.data["grants"]).filter((grantId) => !task.grants.includes(grantId))] });
       else if (entry.kind === "note" && type === "checkpoint") checkpointed.push(body.data);
+      // D-546, D-547: the session's changes and undos, by THE fold.
+      else if (entry.kind === "note" && (type === "change" || type === "change_undo")) foldChange(changes, body.data);
     }
     // D-224 (review round 2 of PR #60, F1): §2.2.2 counts a workspace reversible only while its checkpoint can be
     // restored. A rebuilt session keeps a workspace reversible only when its journal holds that workspace's checkpoint,
@@ -616,7 +643,7 @@ export class MediatedSessions {
     const resumed = this.#layer.resume(record.id, hookLimits(request, task.budget), { now: () => this.#clock().getTime() });
     if (resumed === null) throw new MediatedError(`the journal holds no admission of ${record.id}`);
     this.#registries.set(record.id, built);
-    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, reversible, undo: new Map(candidates.map(({ root, manifest }) => [root, contentHashes(manifest)])) });
+    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, reversible, undo: new Map(candidates.map(({ root, manifest }) => [root, contentHashes(manifest)])), changes });
   }
 
   /**
@@ -800,7 +827,7 @@ export class MediatedSessions {
         ...(origin.grantFiles === undefined ? {} : { grant_files: [...origin.grantFiles] }),
       },
     });
-    const session: Session = { task, request, governed, floor: "public", pending: new Map(), reversible, undo: new Map(checkpoints.map(({ root, manifest }) => [root, contentHashes(manifest as readonly ManifestEntry[])])) };
+    const session: Session = { task, request, governed, floor: "public", pending: new Map(), reversible, undo: new Map(checkpoints.map(({ root, manifest }) => [root, contentHashes(manifest as readonly ManifestEntry[])])), changes: [] };
     this.#sessions.set(id, session);
     for (const checkpoint of checkpoints) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, { type: "checkpoint", ...checkpoint });
     // §3.4.1 (D-198): the shared layer records the interval and anchors the admitted session's head before its first
@@ -921,6 +948,18 @@ export class MediatedSessions {
         this.#sweepWhileHeld();
         this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "locked", call_seq: verdict.call_seq, resources });
       }
+      // Increment 1.7 (D-546): a write or an edit in a reversible workspace has every file it may change kept, as it is
+      // now, before the call is handed out; one whose files cannot be kept is denied, so no change runs that /undo could
+      // not put back.
+      if (KEPT_TOOLS.has(input.tool_name)) {
+        const kept = await this.#keep(session, resources);
+        if (!kept.ok) {
+          this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "change_refused", call_seq: verdict.call_seq, tool: input.tool_name, why: kept.reason });
+          this.#unlock(session, verdict.call_seq, input.tool_use_id ?? null);
+          return deny(`JUNO denied this change: the files it would change could not be kept as they are now, so it could not be undone (D-546): ${kept.reason}`);
+        }
+        if (kept.files.length > 0) this.#noteChange(session, { type: "change", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, tool: input.tool_name, files: kept.files });
+      }
       session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads });
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
       // id and the class of what it reads) is journalled with the decision, before the decision is handed out.
@@ -937,6 +976,105 @@ export class MediatedSessions {
     if (verdict.outcome === "reject") return this.#reject(session, verdict.detail.reason, input.tool_name, verdict.call_seq);
     const grantOnly = verdict.detail.reason === "scope_violation" && verdict.detail.untrusted.length > 0;
     return this.#park(session, verdict.detail.reason, { call_seq: verdict.call_seq, tool: input.tool_name, detail: verdict.detail }, !grantOnly);
+  }
+
+  /**
+   * D-546: keeps every file among `resources` that lies in one of the session's reversible workspaces, as it is now:
+   * its bytes into the checkpoint store, read in the sealed context (D-228). Answers the files kept, or why not.
+   */
+  async #keep(session: Session, resources: readonly Resource[]): Promise<{ readonly ok: true; readonly files: readonly ChangeFile[] } | { readonly ok: false; readonly reason: string }> {
+    const byRoot = new Map<string, string[]>();
+    for (const resource of resources) {
+      if (resource.kind !== "path") continue;
+      const root = session.reversible.find((candidate) => pathWithin(resource.path, candidate) && resource.path !== candidate);
+      if (root === undefined) continue;
+      const paths = byRoot.get(root) ?? [];
+      if (!paths.includes(resource.path)) paths.push(resource.path);
+      byRoot.set(root, paths);
+    }
+    if (byRoot.size === 0) return { ok: true, files: [] };
+    if (this.#kept === undefined || this.#checkpoints === undefined) return { ok: false, reason: "this service has no checkpoint store" };
+    const files: ChangeFile[] = [];
+    for (const [root, paths] of byRoot) {
+      const answer = await this.#kept.files(root, paths.map((path) => path.slice(root.length + 1)));
+      if (!answer.ok) return answer;
+      for (const bytes of answer.contents.values()) this.#checkpoints.store.put(bytes);
+      for (const file of answer.files) files.push({ root, path: `${root}/${file.path}`, before: file.sha256 });
+    }
+    return { ok: true, files };
+  }
+
+  /** Journals a change or an undo, and follows it with THE fold (D-546, D-547). */
+  #noteChange(session: Session, payload: Record<string, unknown>): void {
+    this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, payload);
+    foldChange(session.changes, payload);
+  }
+
+  /**
+   * Increment 1.7 (D-547): the changes the runs `runs` (their session ids, oldest first) made, in order, each file marked
+   * when it has been undone. A run this service never admitted has none.
+   */
+  changes(runs: readonly string[]): readonly KeptChange[] {
+    return runs.flatMap((run) => (this.#sessions.get(`session-${run}`)?.changes ?? []).map((change) => ({ session: run, call_seq: change.call_seq, tool: change.tool, files: change.files.map((file) => ({ path: file.path, undone: file.undone })) })));
+  }
+
+  /**
+   * Increment 1.7 (D-547): the operator undoes changes of the runs `runs` (oldest first), as THE plan (`undoPlan`) reads
+   * `ask`. Refused, changing nothing, while any of those runs has a call whose result has not arrived (a change may be
+   * running), when a file's kept content is gone from the store, or when another task holds a lock on a file. The files
+   * are put back in the sealed context (D-228), each one's content as it stood kept in the store first, so an undo loses
+   * nothing. Every undo, whatever its outcome, is journalled (`change_undo`) in each run it undid, or in the newest run.
+   */
+  async undo(runs: readonly string[], ask: UndoAsk, by: string): Promise<UndoAnswer> {
+    const held = runs.flatMap((run) => {
+      const session = this.#sessions.get(`session-${run}`);
+      return session === undefined ? [] : [{ run, session }];
+    });
+    const newest = held.at(-1);
+    const asked = { count: ask.count, file: ask.file };
+    const settle = (outcome: UndoNote["outcome"], reason: string | null, parts: readonly { session: string; call_seq: number; path: string }[], restored: UndoNote["restored"]): UndoAnswer => {
+      const journalIn = parts.length === 0 ? (newest === undefined ? [] : [newest]) : held.filter(({ run }) => parts.some((part) => part.session === run));
+      for (const { session } of journalIn) {
+        const own = parts.filter((part) => `session-${part.session}` === session.task.id).map(({ call_seq, path }) => ({ call_seq, path }));
+        this.#noteChange(session, { type: "change_undo", by, asked, outcome, reason, parts: own, restored });
+      }
+      return { outcome, reason, parts, restored };
+    };
+    if (newest === undefined) return { outcome: "refused", reason: "this session has made no change JUNO kept", parts: [], restored: [] };
+    if (this.#kept === undefined || this.#checkpoints === undefined) return settle("refused", "this service has no checkpoint store, so it kept no change", [], []);
+    const busy = held.find(({ session }) => session.pending.size > 0);
+    if (busy !== undefined) return settle("refused", "a call of this session has not reported its result yet, so a change may still be running; undo once the turn has ended", [], []);
+    const plan = undoPlan(held.map(({ run, session }) => ({ session: run, changes: session.changes })), asked);
+    if (!plan.ok) return settle("refused", plan.reason, [], []);
+    const store = this.#checkpoints.store;
+    const gone = plan.files.filter((file) => file.to !== null && !store.has(file.to));
+    if (gone.length > 0) return settle("refused", `the kept content of ${gone.map((file) => file.path).join(", ")} is gone from the checkpoint store`, [], []);
+    // §3.3 (D-445): the files are locked while they are put back; one another task holds refuses the undo, never waits.
+    const holder = this.#locks.holder(`${newest.session.task.id}#undo`);
+    const locked = lockForCall(this.#locks, holder, plan.files.map((file) => ({ kind: "path", path: file.path })));
+    if (!locked.ok) return settle("refused", lockDeniedText(locked.blockers), [], []);
+    const restored: UndoNote["restored"][number][] = [];
+    const done: { session: string; call_seq: number; path: string }[] = [];
+    try {
+      const roots = [...new Set(plan.files.map((file) => file.root))];
+      for (const root of roots) {
+        const files = plan.files.filter((file) => file.root === root);
+        const answer = await this.#kept.put(root, files.map((file) => ({ path: file.path.slice(root.length + 1), sha256: file.to })), (hash) => store.get(hash));
+        if (!answer.ok) {
+          const outcome = answer.changed || done.length > 0 ? "failed" : "refused";
+          return settle(outcome, answer.reason, done, restored);
+        }
+        for (const bytes of answer.contents.values()) store.put(bytes);
+        for (const entry of answer.put) {
+          const file = files.find((candidate) => candidate.path === `${root}/${entry.path}`);
+          if (file !== undefined) restored.push({ path: file.path, to: file.to, replaced: entry.replaced });
+        }
+        done.push(...plan.parts.filter((part) => part.root === root).map(({ session, call_seq, path }) => ({ session, call_seq, path })));
+      }
+      return settle("undone", null, done, restored);
+    } finally {
+      unlockCall(this.#locks, holder);
+    }
   }
 
   /** Journals a PostToolUse or PostToolUseFailure result against the call JUNO authorized (plan item 8). */

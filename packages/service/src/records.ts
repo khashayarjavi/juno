@@ -84,6 +84,12 @@ export const ServiceNote = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("service_outcome"), state: z.enum(ENGINE_STATES), reason: z.string().nullable() }),
   /** The operator's decision on the session: resume a park (with grants), or stop. */
   z.strictObject({ type: z.literal("service_decision"), decision: z.enum(["resume", "stop"]), grants: z.array(z.string().min(1)) }),
+  /**
+   * The operator's undo of the session's changes (Phase 1 Increment 1.7; D-547): what was asked, the outcome and its
+   * reason, and each file put back (relative to the project's folder when it lies there), removed when the change had
+   * made it. The kernel journals the same undo in the run whose change it undid, with every content hash.
+   */
+  z.strictObject({ type: z.literal("service_undo"), asked: z.strictObject({ count: z.number().int().min(1), file: z.string().nullable() }), outcome: z.enum(["undone", "refused", "failed"]), reason: z.string().nullable(), files: z.array(z.strictObject({ path: z.string(), removed: z.boolean() })) }),
   /** The service started again while the session had an engine run: the run is gone, and the session waits for a resume. */
   z.strictObject({ type: z.literal("service_interrupted"), reason: z.string() }),
 ]);
@@ -206,6 +212,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         if (note.effective !== undefined) effective = note.effective;
         break;
       case "service_route":
+      case "service_undo":
         break;
       case "service_switched":
         model = note.model;
@@ -278,30 +285,31 @@ export function holdsRun(view: SessionView): boolean {
  * What a session may do next, with the reason for each "no": `send` input; `stop` now, or at the running turn's next
  * safe point; `resume` a park with the operator's decision, or by a new engine run.
  */
-export type Continuation = { readonly send: boolean; readonly stop: "now" | "at_safe_point" | false; readonly resume: "park" | "new_run" | false; readonly switch: boolean; readonly why: string };
+export type Continuation = { readonly send: boolean; readonly stop: "now" | "at_safe_point" | false; readonly resume: "park" | "new_run" | false; readonly switch: boolean; readonly undo: boolean; readonly why: string };
 
 /**
  * THE rule of what a session may do next (D-413; plan item 3, "whether it can continue"): send input when it is ready
  * or has ended its last turn; stop while it has a live run; resume a park (with the operator's decision), or start a new
  * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, and
- * a damaged one does nothing. Its model may be switched (Increment 1.6 item 2) whenever it is not running and not damaged.
+ * a damaged one does nothing. Its model may be switched (Increment 1.6 item 2), and its changes undone (Increment 1.7,
+ * D-547), whenever it is not running and not damaged: no change of its can be under way then.
  */
 export function continuation(view: SessionView): Continuation {
   switch (view.state) {
     case "ready":
     case "ended":
-      return { send: true, stop: "now", resume: false, switch: true, why: `the session is ${view.state}: it takes input` };
+      return { send: true, stop: "now", resume: false, switch: true, undo: true, why: `the session is ${view.state}: it takes input` };
     case "running":
-      return { send: false, stop: "at_safe_point", resume: false, switch: false, why: "the session is running: it takes input once its turn ends" };
+      return { send: false, stop: "at_safe_point", resume: false, switch: false, undo: false, why: "the session is running: it takes input once its turn ends" };
     case "parked":
-      return { send: false, stop: "now", resume: "park", switch: true, why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
+      return { send: false, stop: "now", resume: "park", switch: true, undo: true, why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
     case "interrupted":
     case "stopped":
     case "failed":
     case "refused":
-      return { send: false, stop: false, resume: "new_run", switch: true, why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
+      return { send: false, stop: false, resume: "new_run", switch: true, undo: true, why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
     case "damaged":
-      return { send: false, stop: false, resume: false, switch: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };
+      return { send: false, stop: false, resume: false, switch: false, undo: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };
   }
 }
 

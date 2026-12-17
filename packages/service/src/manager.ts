@@ -11,7 +11,8 @@ import type { ServiceJournal } from "./journal.js";
 import { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
-import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, parkRemedy, workPathOf } from "./trust.js";
+import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
+import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
 
 /**
  * The session manager (layer L6; Phase 1 Increment 1.2; D-516): JUNO's projects and its sessions on the registered
@@ -84,7 +85,27 @@ export type ManagerOptions = {
    * the hosting service gives the operator's over it.
    */
   readonly models?: () => ModelCatalogue;
+  /**
+   * Increment 1.7 (D-547): the kernel's changes of each engine run, and the undo of them; with `trust`'s workspace, which
+   * maps a project's files to /work. Without it, the service keeps no change and refuses every undo.
+   */
+  readonly changes?: ChangeKeeper;
 };
+
+/**
+ * Increment 1.7 (D-547): the kernel's record of what each engine run of a session changed, and the operator's undo of it.
+ * Runs are named by their ids, oldest first; paths are under /work. Mode C's sessions (`MediatedSessions`) keep it.
+ */
+export type ChangeKeeper = {
+  changes(runs: readonly string[]): readonly { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] }[];
+  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null }, by: string): Promise<{ readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly restored: readonly { readonly path: string; readonly to: string | null }[] }>;
+};
+
+/** A change, as the Service API shows it (D-547): its run and call, its tool, and its files with whether each is undone. */
+export type ChangeView = { readonly run: string; readonly call: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
+
+/** An undo's answer (D-547): the outcome, its reason, each file put back or removed, and the session as it is now. */
+export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly session: SessionView };
 
 /** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
 type Draft = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly isNew: boolean; readonly grant: Omit<Grant, "signature">; readonly access: TrustAccess };
@@ -503,6 +524,50 @@ export class SessionManager {
       return this.#view(id);
     }
     return this.#handoff(view, project, decided, chosen, parameters);
+  }
+
+  // Undo (Phase 1 Increment 1.7; D-547).
+
+  /** A path under /work as the operator reads it: relative to the project's folder when it lies there, else the host's. */
+  #shown(project: ProjectView, work: string): string {
+    const workspace = this.#options.trust?.workspace;
+    const host = workspace === undefined ? null : hostPathOf(workspace, work);
+    if (host === null) return work;
+    const rel = relativePath(project.path, host);
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) ? rel : host;
+  }
+
+  /** The kernel's changes of every run of session `id`, oldest first (`/undo` lists them). */
+  changes(id: string): readonly ChangeView[] {
+    const view = this.session(id);
+    const project = this.project(view.project);
+    return (this.#options.changes?.changes(view.runs) ?? []).map((change) => ({ run: change.session, call: change.call_seq, tool: change.tool, files: change.files.map((file) => ({ path: this.#shown(project, file.path), undone: file.undone })) }));
+  }
+
+  /**
+   * The operator undoes the session's changes (plan item 2): the last one, the last `count`, or only those to one file
+   * (relative to the project's folder, or absolute). Refused while the session is running or damaged (THE rule,
+   * `continuation`), so no change of its is under way. The kernel decides what is undone (THE plan) and journals it in
+   * the run whose change it undid; the service journals the outcome in the session's record (`service_undo`), whatever
+   * it is, so every undo, refused ones included, is in its history. `by`: the principal who asked (the API's).
+   */
+  async undo(id: string, ask: { readonly count?: number; readonly file?: string }, by: string): Promise<UndoView> {
+    const view = this.session(id);
+    const allowed = continuation(view);
+    if (!allowed.undo) throw new ServiceError("refused", `the undo is refused: ${allowed.why}`);
+    const project = this.project(view.project);
+    const count = ask.count ?? 1;
+    let file: string | null = null;
+    if (ask.file !== undefined) {
+      const workspace = this.#options.trust?.workspace;
+      const host = isAbsolute(ask.file) ? ask.file : joinPath(project.path, ask.file);
+      file = workspace === undefined ? null : workPathOf(workspace, host);
+      if (file === null) throw new ServiceError("bad_request", `${ask.file} is not a file of this service's workspace`);
+    }
+    const settled = this.#options.changes === undefined ? { outcome: "refused" as const, reason: "this service keeps no change, so there is nothing to undo", restored: [] } : await this.#options.changes.undo(view.runs, { count, file }, by);
+    const files = settled.restored.map((entry) => ({ path: this.#shown(project, entry.path), removed: entry.to === null }));
+    this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason: settled.reason, files });
+    return { outcome: settled.outcome, reason: settled.reason, files, session: this.#view(id) };
   }
 
   /** A switch across engines (D-544): a new session continues `view`, seeded with its transcript summary. */

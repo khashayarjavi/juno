@@ -5,7 +5,8 @@ JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /params  show the effective parameters; /params set <id> <value> sets one for this session
   /sessions  list this project's sessions
   /resume  /resume <session>: go back to a session (a stopped one starts a new run)
-  /undo  undo the last change
+  /undo  undo the last change; /undo <n> the last n; /undo <file> that file's last change; /undo <n> <file>
+  /changes  list this session's changes, and which are undone
   /grant  show what this project's grant allows
   /new  start a new session
   /quit  leave (the session goes on in the service)
@@ -54,6 +55,6 @@ JUNO refused: service.api.history_page cannot be set at the session layer: an op
   s2  script / script-model  ended
 Session s3 started: engine script, model script-model, profile careful.
 The engine started a run (created).
-The service does not offer /undo yet (it has no sessions.undo).
+Nothing was undone: there is no change left to undo in this session
 There is no command /nope. /help lists them.
 The session goes on in the service; `juno` comes back to it.

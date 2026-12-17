@@ -398,6 +398,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         trust: { levels: () => trustLevels, grants, workspace, checkCommand: fixedCommandRefusal },
         // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start.
         models: () => models,
+        // Phase 1 Increment 1.7 (D-547): the kernel's changes of each engine run (kept before each write and edit, D-546),
+        // and the operator's undo of them.
+        changes: sessions,
         clock: () => new Date(layer.now()),
       });
       apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current });

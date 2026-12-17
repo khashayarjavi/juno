@@ -77,6 +77,11 @@ export class Painter {
         return [this.say("dim", "switched", { model: view.model, live: "" })];
       case "handoff":
         return [view.from !== null ? this.say("dim", "handoff_from", { from: view.from }) : this.say("dim", "handoff_to", { to: view.to ?? "-" })];
+      case "undo": {
+        // The outcome is the service's (D-547); here only its words and colour are chosen.
+        const [role, word] = Object.hasOwn(UNDO_WORDS, view.outcome) ? (UNDO_WORDS[view.outcome] ?? UNDO_FAILED) : UNDO_FAILED;
+        return [this.say(role, word, { reason: view.reason ?? "-" }), ...view.files.map((file) => this.say("text", file.removed ? "undo_removed" : "undo_file", { path: file.path }))];
+      }
     }
   }
 
@@ -86,5 +91,8 @@ export class Painter {
   }
 }
 
+/** Each undo outcome's colour and words (D-547); an outcome the app does not know is shown as a failure. */
+const UNDO_FAILED: readonly [Role, keyof TuiConfig["words"]] = ["error", "undo_failed"];
+const UNDO_WORDS: Readonly<Record<string, readonly [Role, keyof TuiConfig["words"]]>> = { undone: ["heading", "undo_done"], refused: ["park", "undo_refused"], failed: UNDO_FAILED };
 const DIFF_ROLES: Readonly<Record<DiffLine["op"], Role>> = { "+": "diff_add", "-": "diff_remove", "@": "diff_head" };
 const DECISION_ROLES: Readonly<Record<string, Role>> = { allow: "allow", deny: "deny", park: "park" };

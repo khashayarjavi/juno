@@ -34,6 +34,7 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   sessions: ["sessions.list"],
   resume: ["sessions.show", "sessions.resume", "sessions.history"],
   undo: ["sessions.undo"],
+  changes: ["sessions.changes"],
   grant: ["projects.show"],
   new: ["sessions.create"],
   quit: [],
@@ -226,9 +227,9 @@ export class TerminalApp {
         await this.#newSession();
         return true;
       case "undo":
-        // Reached only once the service offers `sessions.undo` (Increment 1.7).
-        await this.#turn("sessions.undo", { session: this.#session });
-        return true;
+        return this.#undo(word, args);
+      case "changes":
+        return this.#changes();
     }
   }
 
@@ -254,6 +255,37 @@ export class TerminalApp {
     // Increment 1.6 item 2: the service switches the session in place, or continues it in a new one on another engine.
     const went = await this.#call<{ id: string }>("sessions.switch", { session: this.#session, engine, model });
     if (went.id !== this.#session) await this.#open(went.id);
+    return true;
+  }
+
+  /**
+   * `/undo [<n>] [<file>]` (Increment 1.7, D-547): the service undoes, and journals the outcome, which streams here as
+   * the session's entry; what is undone is the kernel's to decide.
+   */
+  async #undo(word: string, args: readonly string[]): Promise<boolean> {
+    if (this.#session === null) {
+      this.#print([this.#p.say("error", "no_session")]);
+      return true;
+    }
+    const [first, second] = args;
+    const counted = first !== undefined && /^[1-9][0-9]{0,3}$/.test(first);
+    const file = counted ? second : first;
+    if (args.length > 2 || (args.length === 2 && !counted)) return this.#usage(word, "[<n>] [<file>]");
+    await this.#call("sessions.undo", { session: this.#session, ...(counted ? { count: Number(first) } : {}), ...(file === undefined ? {} : { file }) });
+    return true;
+  }
+
+  /** `/changes`: the session's changes as the service lists them, each file marked when undone. */
+  async #changes(): Promise<boolean> {
+    if (this.#session === null) {
+      this.#print([this.#p.say("error", "no_session")]);
+      return true;
+    }
+    const { changes } = await this.#call<{ changes: { run: string; call: number; tool: string; files: { path: string; undone: boolean }[] }[] }>("sessions.changes", { session: this.#session });
+    if (changes.length === 0) this.#print([this.#p.say("text", "changes_none")]);
+    for (const change of changes) {
+      this.#print([this.#p.say("text", "change_line", { tool: change.tool, run: change.run, call: change.call }), ...change.files.map((file) => this.#p.say(file.undone ? "dim" : "text", file.undone ? "change_undone" : "change_file", { path: file.path }))]);
+    }
     return true;
   }
 

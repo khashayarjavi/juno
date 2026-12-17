@@ -35,7 +35,9 @@ export type EntryView =
   /** A route worth the operator's attention (Increment 1.6, D-545): a fallback, or a refusal; a plain route shows nothing. */
   | { readonly seq: number; readonly kind: "route"; readonly asked: string; readonly chosen: string | null; readonly why: string }
   | { readonly seq: number; readonly kind: "switched"; readonly model: string; readonly live: boolean }
-  | { readonly seq: number; readonly kind: "handoff"; readonly from: string | null; readonly to: string | null };
+  | { readonly seq: number; readonly kind: "handoff"; readonly from: string | null; readonly to: string | null }
+  /** The operator's undo (Increment 1.7, D-547): its outcome, its reason, and each file put back or removed. */
+  | { readonly seq: number; readonly kind: "undo"; readonly outcome: string; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[] };
 
 /** Text as lines a screen may show (D-249). */
 export function screenLines(text: string): string[] {
@@ -166,6 +168,8 @@ export function entryView(entry: NoteEntry, maxDiffLines: number): EntryView | n
       return { seq, kind: "switched", model: one(note.model), live: note.live };
     case "service_handoff":
       return { seq, kind: "handoff", from: note.from ?? null, to: note.to ?? null };
+    case "service_undo":
+      return { seq, kind: "undo", outcome: note.outcome, reason: note.reason === null ? null : one(note.reason), files: note.files.map((file) => ({ path: one(file.path), removed: file.removed })) };
     case "service_event": {
       const view = Object.hasOwn(EVENT_VIEWS, note.event.type) ? EVENT_VIEWS[note.event.type] : undefined;
       return view === undefined ? null : view(seq, note.event, maxDiffLines);
