@@ -8,9 +8,11 @@ import { z } from "zod";
 
 const Hash = z.string().regex(/^[0-9a-f]{64}$/);
 const WorkFile = z.string().startsWith("/work/").max(4096);
+/** A reversible root: /work itself, or a folder under it. */
+const WorkRoot = z.union([z.literal("/work"), WorkFile]);
 
 /** One file of a change: the reversible workspace it lies in, its path (under /work), and its content before (null: absent). */
-export const ChangeFile = z.strictObject({ root: WorkFile, path: WorkFile, before: Hash.nullable() });
+export const ChangeFile = z.strictObject({ root: WorkRoot, path: WorkFile, before: Hash.nullable() });
 export type ChangeFile = z.infer<typeof ChangeFile>;
 
 /** The note journalled before a write or an edit is handed out: the files it may change, kept as they were (D-546). */

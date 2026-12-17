@@ -203,6 +203,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:service_route": { not_counted: "the router's choice for a session created, switched or run: the model asked, the model chosen or none, any fallback and every refusal (D-539)" },
   "note:service_switched": { not_counted: "a session's model switched in place, within its engine (D-542)" },
   "note:service_handoff": { not_counted: "a session handed off to a new session on another engine, recorded on both sides (D-544)" },
+  "note:service_undo": { not_counted: "the operator's undo asked of a session through the Service API, and its outcome; the kernel's own note is in each run it undid (D-548)" },
   "note:service_interrupted": { not_counted: "a session whose engine run did not survive a start of the service (D-516)" },
   "note:queue_item": { not_counted: "the decision queue's own record: a park enqueued (Slice 2, D-316)" },
   "note:queue_skipped": { not_counted: "the decision queue's own record: a park seen and not enqueued: its task had already ended, its record was never admitted, its admission records no TTL (D-316, D-318, D-319), or it is an estate park, which resumes on its own (§9.1, D-448)" },

@@ -774,6 +774,18 @@ export function putFiles(rootFd, items, content, options = {}) {
     change: () => {
       const put = [];
       const replaced = new Map();
+      try {
+        putEach(put, replaced);
+      } catch (error) {
+        // Stopped part way: what was put back so far, and the bytes of every file already moved out of the way (the one
+        // being put back when it stopped included), so the undo journals them and loses none (D-547).
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { partial: { put, contents: replaced } });
+      }
+      return { put, contents: replaced };
+    },
+  };
+
+  function putEach(put, replaced) {
       for (const [index, { path, parts }] of named.entries()) {
         const want = items[index].sha256;
         const parent = openParent(rootFd, parts, top, want !== null);
@@ -807,9 +819,7 @@ export function putFiles(rootFd, items, content, options = {}) {
           closeSync(parent.fd);
         }
       }
-      return { put, contents: replaced };
-    },
-  };
+  }
 }
 
 const base64Of = (contents) => Object.fromEntries([...contents].map(([hash, data]) => [hash, data.toString("base64")]));
@@ -881,7 +891,8 @@ export async function main(argv, input) {
           const done = planned.change();
           return answer({ put: done.put, contents: base64Of(done.contents) });
         } catch (error) {
-          return answer({ failed: `the undo stopped part way: ${said(error)}`, kept: null });
+          const partial = error !== null && typeof error === "object" && "partial" in error ? error.partial : { put: [], contents: new Map() };
+          return answer({ stopped: `the undo stopped part way: ${said(error)}`, put: partial.put, contents: base64Of(partial.contents) });
         }
       } finally {
         closeSync(opened.fd);

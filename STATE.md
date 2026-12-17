@@ -13,9 +13,9 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 
 **Done:**
 - Carry-in: PR #114's merge record below; its review notes and the slow-disk stall are B-164 to B-175 in `BACKLOG.md`.
-- Item 1: before a Write, Edit or Patch runs in a reversible workspace (`edit` and `build` projects), the kernel keeps the files it will change through the sealed copier (op `files`, read-only), in the checkpoint store, and journals a `change` note. A change whose files cannot be kept is denied (`change_refused`), so nothing runs that cannot be undone (D-546). Bash commands stay covered by the folder checkpoint only (B-176).
+- Item 1: before a Write, Edit or Patch runs in a reversible workspace (`edit` and `build` projects), the kernel keeps the files it will change through the sealed copier (op `files`, read-only), in the checkpoint store, and journals a `change` note. A change whose files cannot be kept is denied (`change_refused`), so nothing runs that cannot be undone (D-546). Bash commands stay covered by the folder checkpoint only (B-176). One visible change: a write or edit whose file cannot be kept (over 8 MiB, a hard link, a link) is now denied in such projects (B-182).
 - Item 2: `/undo` reverts the last change, the last N (`/undo 3`), or one file (`/undo src/a.ts`), and `/changes` lists them. THE function `undoPlan` decides what is reverted; the sealed copier puts the files back (op `put`, never following a link) and keeps what it replaced; every undo, refused or not, is journalled (`change_undo` in the run, `service_undo` in the service session) (D-547). Service API 1.3.0: `sessions.changes`, `sessions.undo` (D-548).
-- Parameters: none new (the copier's existing bounds are reused, B-177). Decisions: D-546 to D-548. BACKLOG: B-164 to B-180.
+- Parameters: none new (the copier's existing bounds are reused, B-177). Decisions: D-546 to D-548. BACKLOG: B-164 to B-186.
 
 **Remaining:** CI on the PR's head; review; the merge gate.
 

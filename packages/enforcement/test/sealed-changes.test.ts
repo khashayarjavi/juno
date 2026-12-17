@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, openSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CheckpointStore, DIR_MODE, FILE_MODE, SealedChanges, SealedWorkspace } from "../src/index.js";
 import { unsealedLauncher } from "./sealed.js";
+// @ts-expect-error the sealed program is plain JavaScript, with no declarations
+import { putFiles } from "../src/workspace-copy.mjs";
 
 // Phase 1 Increment 1.7 (D-546, D-547): the sealed program's two change operations, `files` (a change's files kept as
 // they are before it runs) and `put` (an undo putting them back), by the very program the sealed context runs (here on
@@ -110,5 +112,34 @@ describe("put: an undo puts files back (D-547)", () => {
     writeFileSync(join(project, "notes.txt"), "changed\n");
     expect(await changes().put("/work/project", files, () => Buffer.from("forged\n"))).toMatchObject({ ok: false, changed: false, reason: expect.stringContaining("does not match its hash") });
     expect(readFileSync(join(project, "notes.txt"), "utf8")).toBe("changed\n");
+  });
+});
+
+describe("put: an undo that stops part way loses nothing (D-547)", () => {
+  // proves D-547: when a put stops after moving a file out of the way, it answers the files put back so far and the bytes
+  // of every file it moved (one moved and not yet replaced included), so the undo keeps them in the store and journals them
+  it("answers what it put back and the bytes it moved when the folder changes under it", () => {
+    writeFileSync(join(project, "b.txt"), "b now\n");
+    const kept = Buffer.from("a before\n");
+    const fd = openSync(project, constants.O_RDONLY | constants.O_DIRECTORY);
+    try {
+      const planned = putFiles(fd, [{ path: "src/a.ts", sha256: sha("a before\n") }, { path: "b.txt", sha256: null }, { path: "notes.txt", sha256: null }], () => kept, { mayChange: () => true }) as { change: () => unknown };
+      // Between the check and the change, notes.txt becomes a folder: the put stops there.
+      rmSync(join(project, "notes.txt"));
+      mkdirSync(join(project, "notes.txt"));
+      let thrown: unknown;
+      try {
+        planned.change();
+      } catch (error: unknown) {
+        thrown = error;
+      }
+      const partial = (thrown as { partial: { put: { path: string; replaced: string | null }[]; contents: Map<string, Buffer> } }).partial;
+      expect(partial.put).toEqual([{ path: "src/a.ts", replaced: sha("a\n") }, { path: "b.txt", replaced: sha("b now\n") }]);
+      expect([...partial.contents.keys()].sort()).toEqual([sha("a\n"), sha("b now\n")].sort());
+      expect(readFileSync(join(project, "src", "a.ts"), "utf8")).toBe("a before\n");
+      expect(existsSync(join(project, "b.txt"))).toBe(false);
+    } finally {
+      closeSync(fd);
+    }
   });
 });

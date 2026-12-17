@@ -46,7 +46,7 @@ import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
 import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
 import { GATEWAY_NAME } from "./install.js";
-import { type Change, type ChangeFile, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
+import { type Change, type ChangeFile, ChangeNote, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
 
 /**
  * Mediated mode C: a Claude Code session governed through its hooks (spec §4.3, §2.3.2, §2.2.2, §7.8; build plan Slice
@@ -952,13 +952,16 @@ export class MediatedSessions {
       // now, before the call is handed out; one whose files cannot be kept is denied, so no change runs that /undo could
       // not put back.
       if (KEPT_TOOLS.has(input.tool_name)) {
-        const kept = await this.#keep(session, resources);
+        const found = await this.#keep(session, resources);
+        const note = { type: "change", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, tool: input.tool_name, files: found.ok ? found.files : [] };
+        // A note the undo could not read back would leave the change journalled and never undoable: denied instead.
+        const kept = !found.ok || found.files.length === 0 || ChangeNote.safeParse(note).success ? found : { ok: false as const, reason: "the change's files cannot be journalled for undo" };
         if (!kept.ok) {
           this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "change_refused", call_seq: verdict.call_seq, tool: input.tool_name, why: kept.reason });
           this.#unlock(session, verdict.call_seq, input.tool_use_id ?? null);
           return deny(`JUNO denied this change: the files it would change could not be kept as they are now, so it could not be undone (D-546): ${kept.reason}`);
         }
-        if (kept.files.length > 0) this.#noteChange(session, { type: "change", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, tool: input.tool_name, files: kept.files });
+        if (note.files.length > 0) this.#noteChange(session, note);
       }
       session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads });
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
@@ -1060,16 +1063,21 @@ export class MediatedSessions {
       for (const root of roots) {
         const files = plan.files.filter((file) => file.root === root);
         const answer = await this.#kept.put(root, files.map((file) => ({ path: file.path.slice(root.length + 1), sha256: file.to })), (hash) => store.get(hash));
+        // Every file's replaced bytes are kept, a part-way failure's too, so an undo loses nothing it moved (D-547).
+        for (const bytes of (answer.contents ?? new Map<string, Buffer>()).values()) store.put(bytes);
+        const putBack = new Set<string>();
+        for (const entry of answer.put ?? []) {
+          const file = files.find((candidate) => candidate.path === `${root}/${entry.path}`);
+          if (file === undefined) continue;
+          putBack.add(file.path);
+          restored.push({ path: file.path, to: file.to, replaced: entry.replaced });
+        }
+        done.push(...plan.parts.filter((part) => part.root === root && putBack.has(part.path)).map(({ session, call_seq, path }) => ({ session, call_seq, path })));
         if (!answer.ok) {
           const outcome = answer.changed || done.length > 0 ? "failed" : "refused";
-          return settle(outcome, answer.reason, done, restored);
+          const moved = [...(answer.contents ?? new Map<string, Buffer>()).keys()].filter((hash) => !restored.some((entry) => entry.replaced === hash));
+          return settle(outcome, moved.length === 0 ? answer.reason : `${answer.reason}; the bytes of a file moved out of the way and not put back are kept as ${moved.join(", ")}`, done, restored);
         }
-        for (const bytes of answer.contents.values()) store.put(bytes);
-        for (const entry of answer.put) {
-          const file = files.find((candidate) => candidate.path === `${root}/${entry.path}`);
-          if (file !== undefined) restored.push({ path: file.path, to: file.to, replaced: entry.replaced });
-        }
-        done.push(...plan.parts.filter((part) => part.root === root).map(({ session, call_seq, path }) => ({ session, call_seq, path })));
       }
       return settle("undone", null, done, restored);
     } finally {

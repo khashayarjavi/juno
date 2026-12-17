@@ -249,6 +249,8 @@ const SealedAnswer = z.union([
   // D-546: one change's files (a null hash: the file did not exist), and an undo's files put back with what each replaced.
   z.strictObject({ files: z.array(z.strictObject({ path: z.string(), sha256: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
   z.strictObject({ put: z.array(z.strictObject({ path: z.string(), replaced: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
+  // An undo that stopped part way: the files put back so far, and the bytes of every file it moved out of the way (D-547).
+  z.strictObject({ stopped: z.string(), put: z.array(z.strictObject({ path: z.string(), replaced: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
 ]);
 type SealedAnswer = z.infer<typeof SealedAnswer>;
 
@@ -321,7 +323,7 @@ export class SealedWorkspace {
     // D-249: every text of the sealed program's can hold names the agent chose (its own words name entries only through
     // JSON, which escapes line breaks but not backticks or every character a terminal acts on): each is escaped whole, as
     // a name is, before JUNO adds a word of its own.
-    const rest = ("error" in raw ? { error: shownName(raw.error) } : "refusals" in raw ? { refusals: raw.refusals.map(shownName) } : "refused" in raw ? { refused: raw.refused.map(shownName) } : "failed" in raw ? { failed: shownName(raw.failed), kept: raw.kept } : raw) as SealedAnswer;
+    const rest = ("error" in raw ? { error: shownName(raw.error) } : "refusals" in raw ? { refusals: raw.refusals.map(shownName) } : "refused" in raw ? { refused: raw.refused.map(shownName) } : "failed" in raw ? { failed: shownName(raw.failed), kept: raw.kept } : "stopped" in raw ? { ...raw, stopped: shownName(raw.stopped) } : raw) as SealedAnswer;
     if (bits === undefined || bits.length === 0) return rest;
     const base = operatorPath(join(this.workspace, root.slice("/work".length)));
     const seen = [...new Set(bits)].some((rel) => {
@@ -342,6 +344,7 @@ export class SealedWorkspace {
     if ("refusals" in rest) return { refusals: [...rest.refusals, line] };
     if ("refused" in rest) return { refused: [...rest.refused, line] };
     if ("failed" in rest) return { failed: `${rest.failed}; ${line}`, kept: rest.kept };
+    if ("stopped" in rest) return { ...rest, stopped: `${rest.stopped}; ${line}` };
     return rest;
   }
 
@@ -451,7 +454,7 @@ export class SealedChanges {
    * Puts `files` back under `root`, each file's bytes from `content` (a null hash removes the file), and answers what each
    * replaced, with its bytes. `changed` on a failure: whether the folder may differ from before (D-230's reading).
    */
-  async put(root: string, files: readonly KeptFile[], content: (hash: string) => Buffer): Promise<{ readonly ok: true; readonly put: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly changed: boolean; readonly reason: string }> {
+  async put(root: string, files: readonly KeptFile[], content: (hash: string) => Buffer): Promise<{ readonly ok: true; readonly put: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly changed: boolean; readonly reason: string; readonly put?: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents?: ReadonlyMap<string, Buffer> }> {
     const contents: Record<string, string> = {};
     try {
       for (const file of files) if (file.sha256 !== null) contents[file.sha256] = content(file.sha256).toString("base64");
@@ -462,6 +465,11 @@ export class SealedChanges {
     if ("notLaunched" in answer) return { ok: false, changed: false, reason: answer.notLaunched };
     if ("refused" in answer) return { ok: false, changed: false, reason: answer.refused.join("; ") };
     if ("error" in answer) return { ok: false, changed: true, reason: `${answer.error} (the files may be part put back)` };
+    if ("stopped" in answer) {
+      const moved = decoded(answer.contents);
+      if (moved === null) return { ok: false, changed: true, reason: `${answer.stopped}; the content it answered does not match its hash` };
+      return { ok: false, changed: true, reason: answer.stopped, put: answer.put.filter((entry) => entry.replaced === null || moved.has(entry.replaced)), contents: moved };
+    }
     if ("failed" in answer) return { ok: false, changed: true, reason: answer.failed };
     if (!("put" in answer)) return { ok: false, changed: true, reason: "the sealed copy context gave no answer" };
     const replaced = decoded(answer.contents);
