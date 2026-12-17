@@ -235,7 +235,9 @@ export async function runConformance(subject: ConformanceSubject): Promise<Confo
     return inWorld("no_call_after_stop", { granted: true, turns: [{ calls: [call("tool", late)], usage: NO_USAGE, held: true }, turn([])] }, async (world) => {
       const engineSession = world.session;
       const sent = engineSession.send("conformance: a tool call after stop");
-      await world.asked();
+      // An engine whose run ends before the model is asked fails here, rather than holding the suite (D-549).
+      const early = await Promise.race([world.asked().then(() => null), sent]);
+      check(early === null, `the session ended before the model was asked (${early === null ? "" : describeOutcome(early)})`);
       await engineSession.stop();
       world.release();
       const outcome = await sent;

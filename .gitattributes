@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Windows batch files run with CRLF line endings (scripts/windows/juno.cmd, D-552).
+*.cmd text eol=crlf

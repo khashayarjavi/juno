@@ -32,6 +32,14 @@ describe("engine open's local connections (D-503)", () => {
     expect(plugin).not.toMatch(/\bfetch\(|https?:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|node:child_process\b|WebSocket|\b(port|host|hostname)\s*:|\bimport\(/);
   });
 
+  // proves D-549 (Phase 1 Increment 1.8): the scripted model, in the package's code since the install's smoke check runs
+  // it on the operator's machine, serves on the loopback address only, at a port the system picks, and reaches nothing
+  it("holds the scripted model to the loopback address", () => {
+    const model = sharedSources().get("packages/open/src/scripted-model.ts") ?? "";
+    expect(model.match(/\.listen\([^,)]*,[^,)]*/g)).toEqual(['.listen(0, "127.0.0.1"']);
+    expect(model).not.toMatch(/\bfetch\(|https:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|WebSocket/);
+  });
+
   // proves D-511: the provider gateway listens on the loopback address only, at a port the system picks, and sends a
   // request only to the address of the route the request names (the operator's provider configuration); it fetches
   // nothing and opens no other kind of connection

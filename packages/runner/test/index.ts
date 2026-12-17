@@ -1,3 +1,4 @@
 // The runner package's public test-support entry point (spec/architecture.md §5.3, DECISIONS.md D-481). Another
 // package's test imports this package's test support only through this file (lint rule `juno/module-boundary`).
 export { type Harness, SHELL_RUN_FILE, grant, harness, request, standInAdapter, turn, writeWork } from "./helpers.js";
+export { HostingWorld } from "./engine-hosting.js";

@@ -1,0 +1,38 @@
+import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
+import type { AgentLauncher, ConformanceSubject, Engine } from "../../engine/src/index.js";
+import type { SessionLayer } from "../../enforcement/src/index.js";
+import type { ScratchLayers } from "./conformance-kernel.js";
+import type { MediatedSessions } from "./session.js";
+
+/**
+ * How the service hosts an engine package (Phase 1 Increment 1.8; D-549): the `provide` extension point of an engine
+ * (architecture §5.4). An engine package is optional (R1, architecture §5.3), so the service loads it by name at run time
+ * and finds these two exports; it never imports one.
+ */
+
+/** What the service gives an engine package to build its engine with. */
+export type EngineHostContext = {
+  /** The engine's own section of the operator's engines file, as written; the package checks it and refuses another shape. */
+  readonly settings: unknown;
+  /** The service's kernel (mode C's judgement): every tool call of every session is handed to it (architecture §4.1). */
+  readonly kernel: MediatedSessions;
+  /** The service's journal (its layer), which the engine reads its sessions' decisions and parks from. */
+  readonly journal: SessionLayer;
+  /** The service's effective parameters (its registry holds the engine's own). */
+  readonly parameters: EffectiveParameters;
+  /** The agent account's launcher: every process of the engine runs as that account (R2, D-511). */
+  readonly launcher: AgentLauncher;
+  /** The service's exchange folder for the engines' channels (D-511). */
+  readonly exchange: string;
+  /** Opens the scratch journals the engine's conformance worlds run on (D-549). */
+  readonly layers: ScratchLayers;
+};
+
+/** An engine ready to register: the engine the service runs sessions on, and the conformance subject that proves it. */
+export type HostedEngine = { readonly engine: Engine; readonly subject: ConformanceSubject };
+
+/** What an engine package exports for the service. */
+export type EngineHostModule = {
+  readonly ENGINE_PARAMETERS: readonly Parameter[];
+  readonly hostEngine: (context: EngineHostContext) => Promise<HostedEngine>;
+};

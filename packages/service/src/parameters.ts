@@ -1,4 +1,5 @@
 import { defineParameter } from "../../config/src/index.js";
+import { SENSITIVITY_LEVELS } from "../../contracts/src/index.js";
 
 /**
  * The Service API's parameters (spec/architecture.md §5.2; Phase 1 Increment 1.2; D-515), declared once and read only
@@ -109,5 +110,53 @@ export const SERVICE_HANDOFF_SUMMARY_BYTES = defineParameter({
   doc: "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with.",
 });
 
+/**
+ * How long one run of a session may last before the kernel ends it (its time to live and its wall-clock budget; Phase 1
+ * Increment 1.8, D-550): each run of an engine is admitted for this long, and the next input starts a new run.
+ */
+export const SERVICE_RUN_MINUTES = defineParameter({
+  id: "service.run.minutes",
+  type: "integer",
+  range: { min: 1, max: 1_440 },
+  default: 480,
+  unit: "minutes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "service",
+  doc: "How many minutes one run of a session may last before JUNO's kernel ends it; the next message starts a new run.",
+});
+
+/** The most tool calls one run of a session may make (its budget; Phase 1 Increment 1.8, D-550). */
+export const SERVICE_RUN_TOOL_CALLS = defineParameter({
+  id: "service.run.tool_calls",
+  type: "integer",
+  range: { min: 1, max: 100_000 },
+  default: 500,
+  unit: "calls",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "service",
+  doc: "The most tool calls one run of a session may make; past it the kernel parks the session.",
+});
+
+/**
+ * The class of what a session reads from the public internet (a web page or a search's results; Phase 1 Increment 1.8,
+ * D-550, closing B-136): declared as the session's `internet` source, so a web read is not counted at the highest class
+ * the project allows. The operator's call (spec §1.5): public by default, since the internet is public.
+ */
+export const SERVICE_INTERNET_SENSITIVITY = defineParameter({
+  id: "service.run.internet_sensitivity",
+  type: "enum",
+  values: [...SENSITIVITY_LEVELS],
+  default: "public",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "service",
+  doc: "How sensitive JUNO counts what a session reads from the public internet (web pages and search results).",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY]);

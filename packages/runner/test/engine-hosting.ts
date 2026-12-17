@@ -1,0 +1,105 @@
+import process from "node:process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, unsealedLauncher } from "../../enforcement/test/index.js";
+import { type EngineHostModule, type HookServeIo, runHookServeCli, systemFilesystemIo } from "../../mediated/src/index.js";
+import { type ServiceClient, connectService } from "../../service/src/index.js";
+import { engineHosting } from "../src/engines.js";
+
+/**
+ * Phase 1 Increment 1.8 (D-549): a test's service hosting the engines of an engines file: the real `juno hook serve`
+ * with the Service API, the engine packages loaded by name, and their conformance suites run at its start. Each engine's
+ * own hosting tests (in its package, so they go with it, R1) and the runner's use it.
+ */
+export class HostingWorld {
+  readonly dir: string;
+  readonly said: string[] = [];
+
+  constructor() {
+    this.dir = mkdtempSync(join(tmpdir(), "juno-engines-"));
+    for (const folder of ["work", "etc", "exchange", "scratch", "sdk"]) mkdirSync(join(this.dir, folder), { recursive: true });
+    mkdirSync(join(this.dir, "state", "providers", "keys"), { recursive: true, mode: 0o700 });
+    chmodSync(join(this.dir, "state"), 0o700);
+    mkdirSync(join(this.dir, "sock"), { mode: 0o750 });
+    mkdirSync(join(this.dir, "anchor"));
+    writeFileSync(join(this.dir, "anchor", "operator.pub"), TEST_ANCHOR.export({ type: "spki", format: "pem" }), { mode: 0o444 });
+    chmodSync(join(this.dir, "anchor", "operator.pub"), 0o444);
+    chmodSync(join(this.dir, "anchor"), 0o555);
+  }
+
+  close(): void {
+    chmodSync(join(this.dir, "anchor"), 0o755);
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+
+  /** The operator's engines file, with `engines` as its engines' sections. */
+  enginesFile(engines: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
+    const path = join(this.dir, "etc", "engines.jsonc");
+    writeFileSync(path, `// The operator's engines file (juno install writes it).\n${JSON.stringify({ schema: 1, launcher: { socket: join(this.dir, "launcher.sock"), account: (process.getuid?.() ?? 0) + 1 }, exchange: join(this.dir, "exchange"), scratch: join(this.dir, "scratch"), engines, ...extra })}\n`, { mode: 0o644 });
+    return path;
+  }
+
+  /** The operator's providers file and its one key file (as `juno provider add` writes them). */
+  providersFile(): string {
+    writeFileSync(join(this.dir, "state", "providers", "keys", "groq.key"), "not-a-real-key\n", { mode: 0o600 });
+    const path = join(this.dir, "state", "providers", "providers.jsonc");
+    writeFileSync(path, JSON.stringify({ schema: 1, providers: { groq: { name: "Groq", package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: "https://api.groq.com/openai/v1", apiKey: "{env:JUNO_PROVIDER_GROQ_KEY}" }, models: { "a-model": { name: "A model" } } } }, keys: { JUNO_PROVIDER_GROQ_KEY: join(this.dir, "state", "providers", "keys", "groq.key") } }), { mode: 0o600 });
+    return path;
+  }
+
+  /** A stand-in for the operator's Claude Agent SDK install: a module that exports `query` (never called at start). */
+  sdkModule(): string {
+    const path = join(this.dir, "sdk", "sdk.mjs");
+    writeFileSync(path, "export function query() { throw new Error('not called at the service start'); }\n");
+    return path;
+  }
+
+  /** Runs `juno hook serve` hosting the engines file at `engines` until `drive` (given a Service API client) finishes. */
+  async serving(engines: string, drive: (client: ServiceClient) => Promise<void>, modules?: (name: string) => Promise<EngineHostModule | null>): Promise<number> {
+    const hosting = await engineHosting(engines, { host: ordinaryHost(), ...(modules === undefined ? {} : { modules }) });
+    const api = join(this.dir, "sock", "api.sock");
+    let driving: Promise<void> = Promise.resolve();
+    const io: HookServeIo = {
+      host: ordinaryHost(),
+      filesystem: systemFilesystemIo(),
+      runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
+      sealed: unsealedLauncher,
+      anchoring: testAnchoring({ sink: new MemoryAnchorSink() }),
+      ready: () => {
+        driving = (async () => {
+          const client = await connectService(api);
+          try {
+            await drive(client);
+          } finally {
+            client.close();
+          }
+        })();
+      },
+      stopped: () => driving,
+      hostedParameters: hosting.parameters,
+      engines: hosting.engines,
+      out: (text: string) => this.said.push(text),
+      err: (text: string) => this.said.push(text),
+    };
+    return runHookServeCli(this.args(engines, api), io);
+  }
+
+  /** The names of the engines the service registered. */
+  static async registered(client: ServiceClient): Promise<string[]> {
+    const listed = await client.request("engines.list");
+    if (listed["ok"] !== true) throw new Error(`engines.list failed: ${JSON.stringify(listed)}`);
+    return (listed["result"] as { name: string }[]).map((engine) => engine.name).sort();
+  }
+
+  private args(engines: string, api: string): string[] {
+    const dir = this.dir;
+    const pin = join(dir, "root-owned", "anchors.json");
+    mkdirSync(join(dir, "root-owned"), { recursive: true, mode: 0o755 });
+    writeFileSync(pin, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals: [{ path: join(dir, "state", "journal"), recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
+    return [
+      ...["--socket", join(dir, "sock", "hook.sock"), "--control", join(dir, "sock", "admit.sock"), "--journal", join(dir, "state", "journal"), "--anchor", join(dir, "anchor", "operator.pub"), "--workspace", join(dir, "work")],
+      ...["--checkpoints", join(dir, "state", "checkpoints"), "--journal-key", join(dir, "state", "journal-key"), "--anchors", join(dir, "state", "juno-anchors"), "--anchor-pin", pin, "--api", api, "--engines", engines],
+    ];
+  }
+}

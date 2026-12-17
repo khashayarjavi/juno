@@ -5,7 +5,7 @@ import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
 import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, pathWithin } from "../../contracts/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
-import type { ProjectAccess, ProjectView, SessionView } from "./records.js";
+import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity } from "./records.js";
 
 /**
  * Trust levels (layer L1, L0; Phase 1 Increment 1.3 item 1; D-519, D-520): each a named profile in configuration, from
@@ -247,4 +247,42 @@ export function sessionAccess(project: ProjectView): { readonly grants: readonly
   if (!accessMatches(grant.id, access)) return none;
   const work = grant.resource_scope.flatMap((selector) => (selector.kind === "path" ? [selector.prefix] : []));
   return { grants: [grant.id], name_map: access.names, fixed_programs: access.fixed_programs, reversible_workspaces: access.reversible ? work : [] };
+}
+
+/** The values of the service's parameters a run's request is built from (D-550). */
+export type RunValues = { readonly minutes: number; readonly toolCalls: number; readonly internet: Sensitivity };
+
+/**
+ * THE request one engine run of a session brings to the kernel (D-413; Phase 1 Increment 1.8, D-550; closes B-122 and
+ * B-136, as D-537 placed them): the operator's mode C request, built from the project's signed grant alone
+ * (`sessionAccess`), never from what a client sent. Its working folder is the project's; what it reads in the project is
+ * counted at the highest class the grant lets it read (`sessionSensitivity`), as the router judged the model against
+ * (D-540), and what it reads from the public internet at the class the operator set
+ * (`service.run.internet_sensitivity`). It lasts `service.run.minutes` and makes at most `service.run.tool_calls` calls.
+ * A project with no grant brings none, so every call parks.
+ */
+export function runRequest(project: ProjectView, session: Pick<SessionView, "attended">, workspace: string, values: RunValues): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
+  const access = sessionAccess(project);
+  const sensitivity = sessionSensitivity(project);
+  const work = workPathOf(workspace, project.path);
+  const ttl = values.minutes * 60_000;
+  return {
+    cwd: project.path,
+    session: {
+      principal: GRANT_PRINCIPAL,
+      attendance: session.attended ? "gated" : "autonomous",
+      ttl,
+      grants: [...access.grants],
+      budget: { tool_calls: values.toolCalls, wall_clock_ms: ttl },
+      unmetered_accepted: true,
+      provider_clearance: sensitivity,
+      sources: [
+        ...(work === null ? [] : [{ id: "project", selector: { kind: "path", prefix: work }, data_class: { sensitivity, integrity: "untrusted" } }]),
+        { id: "internet", selector: { kind: "internet" }, data_class: { sensitivity: values.internet, integrity: "untrusted" } },
+      ],
+      name_map: [...access.name_map],
+      fixed_programs: [...access.fixed_programs],
+      reversible_workspaces: [...access.reversible_workspaces],
+    },
+  };
 }

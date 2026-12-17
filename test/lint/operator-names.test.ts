@@ -38,6 +38,10 @@ const ALLOWED: readonly { readonly file: string; readonly holds: string; readonl
   { file: "packages/runner/src/journal-cli.ts", holds: "--key <journal-key.pub.pem> [--no-history] <task id>", why: "usage syntax: the key file's kind, as a placeholder, not a file named" },
   { file: "packages/enforcement/src/workspace-copy.mjs", holds: "const at = (fd, name) => (typeof name === \"string\" ? `/proc/self/fd/${String(fd)}/${name}`", why: "the sealed program opens inside a held folder (D-228); its messages name entries from the workspace root" },
   { file: "packages/enforcement/src/workspace-copy.mjs", holds: "const self = (fd) => `/proc/self/fd/${String(fd)}`;", why: "the sealed program reads a held folder (D-228); never a message" },
+  { file: "packages/runner/src/layout.ts", holds: 'code: "/opt/juno",', why: "THE install layout (D-552): where `juno install` puts JUNO's code; messages name it from this table" },
+  { file: "packages/runner/src/layout.ts", holds: 'previousCode: "/opt/juno.previous",', why: "THE install layout (D-552): the copy kept for a step back" },
+  { file: "packages/runner/src/layout.ts", holds: 'node: "/opt/node22/bin/node",', why: "THE install layout (D-552): the node the guide installs (Part C)" },
+  { file: "packages/runner/src/layout.ts", holds: 'serviceManager: "/usr/bin/systemctl",', why: "THE install layout (D-552): the program the installer runs for the units; never a message" },
 ];
 
 /** Every package source file (`.ts`, `.mjs`, `.js` under a `src` folder; never `node_modules` or `test`), repository-relative
@@ -142,6 +146,10 @@ const COMMAND_SITES: readonly { readonly file: string; readonly holds: string; r
   { file: "packages/mediated/src/filesystem.ts", holds: "has the case-folding attribute (chattr +F)", from: "fixed words naming the attribute; the folder is shown as a name and is not part of it" },
   { file: "packages/mediated/src/install.ts", holds: "refusals.push(`claude --version did not run:", from: "fixed words: the program JUNO ran; Node's error follows as prose" },
   { file: "packages/mediated/src/hook-serve.ts", holds: "Start Claude Code for it with: claude --session-id ${sessionId}", from: "the session id from the operator's session file, letters, digits and hyphens only (checked at admission)" },
+  { file: "packages/open/src/provider-cli.ts", holds: 'commandText(serviceCommand("restart"))', from: "the service unit's fixed name (D-551)" },
+  { file: "packages/runner/src/install.ts", holds: "commandText(serviceLogCommand())", from: "the service unit's fixed name (D-552)" },
+  { file: "packages/runner/src/optional-commands.ts", holds: "commandText(serviceLogCommand())", from: "the service unit's fixed name (D-552)" },
+  { file: "packages/runner/src/install.ts", holds: "`ExecStartPre=+/usr/bin/rm -f ${L.launcherSocket}`,", from: "a line of the launcher's systemd unit, not a message: the install layout's fixed launcher socket (D-552)" },
 ];
 
 describe("no command a message gives holds a value from a workspace (operator ruling D-251)", () => {
@@ -165,7 +173,9 @@ describe("no command a message gives holds a value from a workspace (operator ru
       });
     }
     expect(found).toEqual([]);
-    expect(COMMAND_SITES.filter((_, index) => !used.has(index))).toEqual([]);
+    // A site in an optional package that this copy does not have (R1, D-509: verify-removal) has no line to outlive.
+    const present = new Set(sources().map(([file]) => file));
+    expect(COMMAND_SITES.filter((site, index) => !used.has(index) && present.has(site.file))).toEqual([]);
   });
 
   // proves D-251's structure: the helper exports no builder that turns a path or an owner into a command run as that owner

@@ -98,6 +98,7 @@ export {
   removeCommand,
   removeIfNoJunoRuns,
   serviceCommand,
+  serviceLogCommand,
   shownName,
   socketInUse,
   takeoverFileOf,

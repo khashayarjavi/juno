@@ -1,0 +1,100 @@
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { z } from "zod";
+import { type Parameter, parseJsonc } from "../../config/src/index.js";
+import { Sensitivity } from "../../contracts/src/index.js";
+import { EngineRegistry, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
+import { type HostIo, systemHostIo } from "../../enforcement/src/index.js";
+import { type EngineHostModule, type HookServeIo, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
+import { SERVICE_INTERNET_SENSITIVITY, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, runRequest } from "../../service/src/index.js";
+
+/**
+ * The engines the service registers (Phase 1 Increment 1.8; D-549; D-537): read from the operator's engines file, which
+ * `juno install` writes (root's, beside his other files in /etc/juno). Each engine is an optional package (R1,
+ * architecture §5.3): it is loaded here by name at run time, never imported, so the core builds and runs with it removed,
+ * and then says so. Each engine is registered only with a passing report its conformance suite made at this start
+ * (architecture §4.1); one that fails is not registered, and the service says why and starts without it.
+ */
+
+/** The engine packages the service can host, by engine name: each loaded at run time from this path. */
+const ENGINE_MODULES: Readonly<Record<string, string>> = { open: "../../open/src/index.js", "claude-sdk": "../../claude-sdk/src/index.js" };
+
+const Absolute = z.string().startsWith("/").max(4096);
+
+/** The operator's engines file. */
+export const EnginesFile = z.strictObject({
+  schema: z.literal(1),
+  /** The agent account's launcher (R2, D-511): its socket, and the account's uid every engine process must run as. */
+  launcher: z.strictObject({ socket: Absolute, account: z.int().positive() }),
+  /** The service's exchange folder for the engines' channels (D-511). */
+  exchange: Absolute,
+  /** Where the conformance worlds' scratch journals are made at each start (default: the system's temporary folder). */
+  scratch: Absolute.optional(),
+  /** Each engine to register, by name, with its own section (the engine's package reads it). */
+  engines: z.record(z.string(), z.unknown()),
+});
+export type EnginesFile = z.output<typeof EnginesFile>;
+
+/** Reads the engines file; a file that does not read is refused with its field (fail closed). */
+export function readEnginesFile(path: string): EnginesFile {
+  const read = parseJsonc(readFileSync(path, "utf8"));
+  if (!read.ok) throw new Error(`the engines file ${path} does not read: ${read.reason}`);
+  const parsed = EnginesFile.safeParse(read.value);
+  if (!parsed.success) throw new Error(`the engines file ${path} is refused: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(top)"}: ${issue.message}`).join("; ")}`);
+  for (const name of Object.keys(parsed.data.engines)) if (!Object.hasOwn(ENGINE_MODULES, name)) throw new Error(`the engines file ${path} names an engine JUNO does not host: ${JSON.stringify(name)} (it hosts ${Object.keys(ENGINE_MODULES).join(", ")})`);
+  return parsed.data;
+}
+
+/** Loads an engine package by name; null when this copy of JUNO does not have it (it was removed, R1). */
+async function loadEngineModule(name: string): Promise<EngineHostModule | null> {
+  const path = ENGINE_MODULES[name];
+  if (path === undefined) return null;
+  try {
+    return (await import(path)) as EngineHostModule;
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === "ERR_MODULE_NOT_FOUND") return null;
+    throw error;
+  }
+}
+
+/** What the hosting program gives `juno hook serve`: the engines' parameters, and the engines themselves at its start. */
+export type EngineHosting = { readonly parameters: readonly Parameter[]; readonly engines: NonNullable<HookServeIo["engines"]> };
+
+/**
+ * The engines of the engines file at `path`, for the service: their packages are loaded now (their parameters join the
+ * service's registry); at the service's start each engine is built on the service's kernel, journal and parameters, its
+ * conformance suite runs on scratch journals, and it is registered with the report. `host`: the host the scratch
+ * journals are checked on (the real one; a test's when a test hosts).
+ */
+export async function engineHosting(path: string, options: { readonly host?: HostIo; readonly modules?: (name: string) => Promise<EngineHostModule | null> } = {}): Promise<EngineHosting> {
+  const file = readEnginesFile(path);
+  const load = options.modules ?? loadEngineModule;
+  const loaded: { readonly name: string; readonly module: EngineHostModule | null }[] = [];
+  for (const name of Object.keys(file.engines).sort()) loaded.push({ name, module: await load(name) });
+  return {
+    parameters: loaded.flatMap(({ module }) => module?.ENGINE_PARAMETERS ?? []),
+    engines: async (layer, parameters, kernel, _file, workspace): Promise<HostedEngines> => {
+      const registry = new EngineRegistry();
+      const notes: string[] = [];
+      const launcher = agentAccountLauncher({ socket: file.launcher.socket, account: file.launcher.account });
+      const layers = scratchLayers({ folder: file.scratch ?? tmpdir(), host: options.host ?? systemHostIo() });
+      for (const { name, module } of loaded) {
+        if (module === null) {
+          notes.push(`engine ${name} is not registered: its package is not part of this copy of JUNO (D-549)`);
+          continue;
+        }
+        try {
+          const hosted = await module.hostEngine({ settings: file.engines[name], kernel, journal: layer, parameters, launcher, exchange: file.exchange, layers });
+          const report = await runConformance(hosted.subject);
+          // The report is for the engine of the same name, version and contract the subject built; the registry checks it.
+          const registration = registry.register(hosted.engine, report);
+          if (!registration.registered) notes.push(`engine ${name} is not registered: ${registration.refusals.join("; ")} (architecture §4.1)`);
+        } catch (error: unknown) {
+          notes.push(`engine ${name} is not registered: ${error instanceof Error ? error.message : String(error)} (D-549)`);
+        }
+      }
+      const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
+      return { registry, notes, settings: (_engine, run) => runRequest(run.project, run.session, workspace, values) };
+    },
+  };
+}

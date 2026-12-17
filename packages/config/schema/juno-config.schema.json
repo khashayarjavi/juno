@@ -229,6 +229,26 @@
           "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
           "default": -1
         },
+        "install": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "service_start_seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600,
+              "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 300
+            }
+          }
+        },
+        "install.service_start_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600,
+          "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 300
+        },
         "kernel": {
           "type": "object",
           "additionalProperties": false,
@@ -493,6 +513,36 @@
                 }
               }
             },
+            "run": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "internet_sensitivity": {
+                  "enum": [
+                    "public",
+                    "internal",
+                    "confidential",
+                    "secret"
+                  ],
+                  "description": "How sensitive JUNO counts what a session reads from the public internet (web pages and search results). Governance: operator. Layers: operator.",
+                  "default": "public"
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1440,
+                  "description": "How many minutes one run of a session may last before JUNO's kernel ends it; the next message starts a new run. Governance: operator. Layers: operator. Unit: minutes.",
+                  "default": 480
+                },
+                "tool_calls": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000,
+                  "description": "The most tool calls one run of a session may make; past it the kernel parks the session. Governance: operator. Layers: operator. Unit: calls.",
+                  "default": 500
+                }
+              }
+            },
             "view": {
               "type": "object",
               "additionalProperties": false,
@@ -535,6 +585,30 @@
           "maximum": 1048576,
           "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
           "default": 16384
+        },
+        "service.run.internet_sensitivity": {
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "secret"
+          ],
+          "description": "How sensitive JUNO counts what a session reads from the public internet (web pages and search results). Governance: operator. Layers: operator.",
+          "default": "public"
+        },
+        "service.run.minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440,
+          "description": "How many minutes one run of a session may last before JUNO's kernel ends it; the next message starts a new run. Governance: operator. Layers: operator. Unit: minutes.",
+          "default": 480
+        },
+        "service.run.tool_calls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "The most tool calls one run of a session may make; past it the kernel parks the session. Governance: operator. Layers: operator. Unit: calls.",
+          "default": 500
         },
         "service.view.diff_lines": {
           "type": "integer",
@@ -930,6 +1004,26 @@
             "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
             "default": -1
           },
+          "install": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "service_start_seconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 3600,
+                "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 300
+              }
+            }
+          },
+          "install.service_start_seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 3600,
+            "description": "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines). Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 300
+          },
           "kernel": {
             "type": "object",
             "additionalProperties": false,
@@ -1194,6 +1288,36 @@
                   }
                 }
               },
+              "run": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "internet_sensitivity": {
+                    "enum": [
+                      "public",
+                      "internal",
+                      "confidential",
+                      "secret"
+                    ],
+                    "description": "How sensitive JUNO counts what a session reads from the public internet (web pages and search results). Governance: operator. Layers: operator.",
+                    "default": "public"
+                  },
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "description": "How many minutes one run of a session may last before JUNO's kernel ends it; the next message starts a new run. Governance: operator. Layers: operator. Unit: minutes.",
+                    "default": 480
+                  },
+                  "tool_calls": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "The most tool calls one run of a session may make; past it the kernel parks the session. Governance: operator. Layers: operator. Unit: calls.",
+                    "default": 500
+                  }
+                }
+              },
               "view": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1236,6 +1360,30 @@
             "maximum": 1048576,
             "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
             "default": 16384
+          },
+          "service.run.internet_sensitivity": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "secret"
+            ],
+            "description": "How sensitive JUNO counts what a session reads from the public internet (web pages and search results). Governance: operator. Layers: operator.",
+            "default": "public"
+          },
+          "service.run.minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "How many minutes one run of a session may last before JUNO's kernel ends it; the next message starts a new run. Governance: operator. Layers: operator. Unit: minutes.",
+            "default": 480
+          },
+          "service.run.tool_calls": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "The most tool calls one run of a session may make; past it the kernel parks the session. Governance: operator. Layers: operator. Unit: calls.",
+            "default": 500
           },
           "service.view.diff_lines": {
             "type": "integer",
