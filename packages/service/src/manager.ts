@@ -6,8 +6,9 @@ import type { Grant } from "../../contracts/src/index.js";
 import type { EngineEvent, EngineOutcome, EngineRegistry, EngineSession } from "../../engine/src/index.js";
 import { type GrantStore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS } from "./parameters.js";
-import { ID, holdsRun, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectsOf, sessionRecord, sessionView, sessionsOf } from "./records.js";
+import { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionView, sessionsOf } from "./records.js";
+import { type EntryView, entryView } from "./view.js";
 import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, parkRemedy, workPathOf } from "./trust.js";
 
 /**
@@ -161,6 +162,31 @@ export class SessionManager {
     return project;
   }
 
+  /** The project whose folder holds `path` (Phase 1 Increment 1.5 item 1; D-535), or null: THE rule is `projectAt`. */
+  projectFor(path: string): ProjectView | null {
+    return projectAt(this.projects(), path);
+  }
+
+  /** The profiles the operator's configuration defines (architecture §5.2), by name, each with the values it sets. */
+  profiles(): { readonly name: string; readonly values: Readonly<Record<string, unknown>> }[] {
+    return this.#options
+      .base()
+      .flatMap((input) => Object.entries(input.profiles ?? {}).map(([name, values]) => ({ name, values })))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * What a project's signed grant allows, in the plain words the operator read before he signed it (Increment 1.5 item 3,
+   * `/grant`), or null with no grant or no trust levels.
+   */
+  grantWords(id: string): readonly string[] | null {
+    const project = this.project(id);
+    const levels = this.#options.trust?.levels();
+    const level = levels?.find((candidate) => candidate.name === project.trust);
+    if (project.grant === null || level === undefined) return null;
+    return grantPlainWords(project.grant.grant, level, project.path);
+  }
+
   // Grants (Phase 1 Increment 1.3; D-519, D-520).
 
   #trust(): NonNullable<ManagerOptions["trust"]> {
@@ -312,8 +338,30 @@ export class SessionManager {
 
   // Sessions.
 
-  sessions(): SessionView[] {
-    return [...this.#sessions.keys()].sort().map((id) => this.#view(id));
+  /** Every session, or a project's (Increment 1.5 item 3, `/sessions`). */
+  sessions(project?: string): SessionView[] {
+    if (project !== undefined) this.project(project);
+    return [...this.#sessions.keys()]
+      .sort()
+      .map((id) => this.#view(id))
+      .filter((view) => project === undefined || view.project === project);
+  }
+
+  /**
+   * A session with what it may do next and, while parked, what its park offers (Increment 1.5 item 2): THE rules
+   * (`continuation`, `parkOffer`), so a surface shows the operator's choices without deciding them.
+   */
+  detail(id: string): SessionView & { readonly next: Continuation; readonly offer: ParkOffer | null } {
+    const view = this.session(id);
+    return { ...view, next: continuation(view), offer: parkOffer(view, this.#remedy(view)) };
+  }
+
+  /** THE view of a session's entries (D-534), with the diff lines its effective parameters allow. */
+  views(id: string, entries: readonly NoteEntry[]): (EntryView | null)[] {
+    const view = this.session(id);
+    const resolution = resolveParameters(this.#options.registry, this.#inputs({ project: this.project(view.project), session: view }));
+    const lines = resolution.ok ? resolution.parameters.read(SERVICE_VIEW_DIFF_LINES) : 0;
+    return entries.map((entry) => entryView(entry, lines));
   }
 
   session(id: string): SessionView {
@@ -421,17 +469,38 @@ export class SessionManager {
 
   /** Runs one engine call to its outcome, journalling every event the engine reported, then the outcome. */
   async #drive(id: string, live: EngineSession, call: () => Promise<EngineOutcome>): Promise<void> {
-    const seen = live.events().length;
+    let written = live.events().length;
+    // D-533: an engine that reports events as they happen has each journalled (and so streamed to every watcher) at once;
+    // whatever it has not reported by the call's end is journalled then, in order, as for an engine without `observe`.
+    const flush = (): void => {
+      const events = live.events();
+      for (const event of events.slice(written)) this.#write(id, { type: "service_event", event: this.#kept(event) });
+      written = Math.max(written, events.length);
+    };
+    const unobserve = live.observe?.(flush) ?? null;
     let outcome: Pick<EngineOutcome, "state" | "reason">;
     try {
       outcome = await call();
     } catch (error: unknown) {
       outcome = { state: "failed", reason: `the engine failed: ${error instanceof Error ? error.message : String(error)}` };
+    } finally {
+      unobserve?.();
     }
-    for (const event of live.events().slice(seen)) this.#write(id, { type: "service_event", event: event as EngineEvent & { readonly type: string } });
+    flush();
     this.#write(id, { type: "service_outcome", state: outcome.state, reason: outcome.reason });
     if (this.#stopAsked.delete(id)) this.#settleStopped(id);
     if (!holdsRun(this.#view(id))) this.#live.delete(id);
+  }
+
+  /**
+   * An event as it is journalled (D-534): a tool call's proposed input is kept only up to the operator's
+   * `service.event.input_bytes`; a larger one is journalled without it, marked `input_omitted`.
+   */
+  #kept(event: EngineEvent): EngineEvent & { readonly type: string } {
+    if (event.type !== "tool_call" || event.input === undefined) return event;
+    const limit = this.#parameters().read(SERVICE_EVENT_INPUT_BYTES);
+    if (Buffer.byteLength(JSON.stringify(event.input), "utf8") <= limit) return event;
+    return { type: event.type, call: event.call, tool: event.tool, input_omitted: true } as EngineEvent & { readonly type: string };
   }
 
   /** After a stop: a session the engine left in a live state is stopped by the service's own note, so its run ends. */

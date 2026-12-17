@@ -115,8 +115,8 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
 
   // proves item 1: the greeting names the version and every operation; another major is refused; so is an unknown op
   it("greets with its version and operations, and refuses another major version and an unknown operation", async () => {
-    expect(client?.api).toEqual({ version: "1.0.0", operations: SERVICE_OPERATIONS });
-    expect(SERVICE_OPERATIONS).toEqual(["engines.list", "grants.draft", "grants.levels", "grants.sign", "parameters.effective", "parameters.schema", "parameters.set", "projects.add", "projects.list", "projects.show", "queue.decide", "queue.list", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.unwatch", "sessions.watch"]);
+    expect(client?.api).toEqual({ version: "1.1.0", operations: SERVICE_OPERATIONS });
+    expect(SERVICE_OPERATIONS).toEqual(["engines.list", "grants.draft", "grants.levels", "grants.sign", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.find", "projects.list", "projects.show", "queue.decide", "queue.list", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.unwatch", "sessions.watch"]);
     const other = await client?.request("projects.list", {}, 2);
     expect(other).toMatchObject({ ok: false, error: { code: "bad_request", message: expect.stringMatching(/speaks Service API 1/) } });
     expect((await refusal("sessions.delete")).message).toMatch(/no operation sessions\.delete/);
@@ -137,7 +137,7 @@ describe("Increment 1.2 item 1: projects, engines and parameters", () => {
 
   // proves item 1 (engines and models: list, with their parameters)
   it("lists the registered engines with their models and parameters", async () => {
-    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.0.0", models: ["script-model"], parameters: [] }]);
+    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.1.0", models: ["script-model"], parameters: [] }]);
   });
 
   // proves item 1 (parameters: the schema, the effective values) and architecture §5.2's descriptor fields

@@ -9,6 +9,7 @@ export {
   type EngineDescription,
   EngineError,
   type EngineEvent,
+  type ToolCallInput,
   type EngineOutcome,
   type EngineSession,
   type EngineSessionSpec,
