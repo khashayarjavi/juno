@@ -33,5 +33,36 @@ export const SERVICE_HISTORY_PAGE = defineParameter({
   doc: "The most entries of a session's history the Service API answers in one read.",
 });
 
+
+
+
+/** How long a project's grant lasts when the operator signs it (Phase 1 Increment 1.3 item 3; D-523). */
+export const PROJECT_GRANT_DAYS = defineParameter({
+  id: "project.grant.days",
+  type: "integer",
+  range: { min: 1, max: 365 },
+  default: 30,
+  unit: "days",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "How many days a project's grant lasts from the moment the operator signs it.",
+});
+
+/** How many days before a project's grant expires JUNO starts warning and offering the renewal (item 3; D-523). */
+export const PROJECT_GRANT_WARN_DAYS = defineParameter({
+  id: "project.grant.warn_days",
+  type: "integer",
+  range: { min: 0, max: 60 },
+  default: 3,
+  unit: "days",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS]);

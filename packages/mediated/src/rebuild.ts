@@ -1,4 +1,4 @@
-import { readCommandString } from "../../enforcement/src/index.js";
+import { readCommandString, readFixedCommand } from "../../enforcement/src/index.js";
 
 /**
  * What runs is what was judged (operator ruling of 2026-11-07, DECISIONS.md D-152, D-153).
@@ -34,11 +34,23 @@ export function readRebuiltCommand(text: string, program: string): ReturnType<ty
  * strict reader gives back exactly that program and argv (then the call is denied).
  */
 export function rebuildBashCommand(program: string, argv: readonly string[]): string | null {
+  return rebuildWith(program, argv, readRebuiltCommand);
+}
+
+/**
+ * The command Claude Code is told to run for an operator-fixed command (D-521): rebuilt as any other, and read back by
+ * the fixed-command reading, which lets a later word be a keyword's spelling (`npm 'test'`).
+ */
+export function rebuildFixedCommand(program: string, argv: readonly string[]): string | null {
+  return rebuildWith(program, argv, readFixedCommand);
+}
+
+function rebuildWith(program: string, argv: readonly string[], read: (text: string, program: string) => ReturnType<typeof readCommandString>): string | null {
   if (!PROGRAM_PATH.test(program) || program.split("/").includes("..")) return null;
   // execve cannot pass a NUL inside an argument, so such an argument can never run as judged.
   if (argv.some((argument) => argument.includes("\0"))) return null;
   const command = [program, ...argv.map(quoteArgument)].join(" ");
-  const back = readRebuiltCommand(command, program);
+  const back = read(command, program);
   if (!back.ok || back.program !== program || back.argv.length !== argv.length || back.argv.some((argument, index) => argument !== argv[index])) return null;
   return command;
 }

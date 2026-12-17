@@ -187,6 +187,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:service_listed": { not_counted: "the service's index naming a session's record (D-516)" },
   "note:service_project": { not_counted: "the session manager's record of a project added (D-516)" },
   "note:service_values": { not_counted: "parameter values set at a project's or a session's layer through the Service API (D-517)" },
+  "note:service_grant": { not_counted: "the operator's signed grant for a project at a trust level, and the access it comes with (D-520)" },
   "note:service_session": { not_counted: "the session manager's record of a session created, with its effective parameters (D-516)" },
   "note:service_run": { not_counted: "an engine run started for a session, or refused by its engine (D-516); its calls are in the run's own record" },
   "note:service_input": { not_counted: "the operator's input to a session (D-516)" },

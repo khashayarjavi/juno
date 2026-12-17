@@ -1,9 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
-import { type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
+import { resolve as resolvePath } from "node:path";
+import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
+import type { Grant } from "../../contracts/src/index.js";
 import type { EngineEvent, EngineOutcome, EngineRegistry, EngineSession } from "../../engine/src/index.js";
+import { type GrantStore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { ID, holdsRun, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView, sessionsOf } from "./records.js";
+import { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS } from "./parameters.js";
+import { ID, holdsRun, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectsOf, sessionRecord, sessionView, sessionsOf } from "./records.js";
+import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, parkRemedy, workPathOf } from "./trust.js";
 
 /**
  * The session manager (layer L6; Phase 1 Increment 1.2; D-516): JUNO's projects and its sessions on the registered
@@ -48,7 +53,26 @@ export type ManagerOptions = {
   readonly base: () => readonly LayerInput[];
   /** A new session's id; random unless a test gives its own. */
   readonly newId?: () => string;
+  /**
+   * Projects' grants (Phase 1 Increment 1.3; D-519, D-520): the trust levels (read on every use), the service's one grant
+   * store (its trust anchor verifies every signature), the host folder mounted at `/work`, and the kernel's check of an
+   * allowlisted command (`fixedCommandRefusal`). Without it the service drafts and signs no grant.
+   */
+  readonly trust?: {
+    readonly levels: () => readonly TrustLevel[];
+    readonly grants: GrantStore;
+    readonly workspace: string;
+    readonly checkCommand: (command: string, programs: TrustAccess["fixed_programs"]) => string | null;
+  };
+  /** The time now; the system clock unless a test gives its own. */
+  readonly clock?: () => Date;
 };
+
+/** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
+type Draft = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly isNew: boolean; readonly grant: Omit<Grant, "signature">; readonly access: TrustAccess };
+
+/** What `grants.draft` answers: the draft's id, what it is for, the grant to sign and the plain words to show first. */
+export type DraftAnswer = { readonly draft: string; readonly project: Draft["project"]; readonly trust: string; readonly grant: Omit<Grant, "signature">; readonly says: readonly string[]; readonly signing_bytes: string };
 
 /** A parameter, as the API describes it (the future control plane renders this; architecture §5.2). */
 export function describeParameter(parameter: Parameter): Record<string, unknown> {
@@ -65,11 +89,17 @@ export class SessionManager {
   readonly #live = new Map<string, EngineSession>();
   readonly #stopAsked = new Set<string>();
   readonly #watchers = new Map<string, Set<Watcher>>();
+  /** Drafts waiting for the operator's signature, one per project id; held in memory only (sign again after a restart). */
+  readonly #drafts = new Map<string, Draft & { readonly id: string }>();
 
   private constructor(options: ManagerOptions) {
     this.#options = options;
     this.#index = [...options.journal.read(INDEX_RECORD)];
     for (const id of sessionsOf(this.#index)) this.#sessions.set(id, [...options.journal.read(sessionRecord(id))]);
+    // D-520: every project's current signed grant joins the service's grant store again (a restart loses nothing); a
+    // superseded one does not, so a session still naming it is refused (`unknown_grant`).
+    const store = options.trust?.grants;
+    if (store !== undefined) for (const project of projectsOf(this.#index)) if (project.grant !== null && store.get(project.grant.grant.id) === undefined) store.add(project.grant.grant);
   }
 
   /**
@@ -89,18 +119,36 @@ export class SessionManager {
   // Projects.
 
   addProject(name: string, path: string): ProjectView {
+    const id = this.#newProjectId(name);
+    this.#folder(path);
+    this.#writeIndex({ type: "service_project", id, name, path });
+    return this.project(id);
+  }
+
+  #newProjectId(name: string): string {
     const id = name.toLowerCase();
     if (!ID.test(id)) throw new ServiceError("bad_request", "a project's name is lower-case letters, digits and -, starting with a letter");
     if (this.projects().some((project) => project.id === id)) throw new ServiceError("refused", `a project named ${id} already exists`);
+    return id;
+  }
+
+  /**
+   * THE check of a project's folder (review of 1.2, note 7): an absolute, normalised path to an existing folder, never
+   * the root, and, where the service drafts grants, inside its workspace (the folder mounted at `/work`).
+   */
+  #folder(path: string): string | null {
     let folder: boolean;
     try {
-      folder = path.startsWith("/") && statSync(path).isDirectory();
+      folder = path.startsWith("/") && resolvePath(path) === path && path !== "/" && statSync(path).isDirectory();
     } catch {
       folder = false;
     }
-    if (!folder) throw new ServiceError("refused", `${path} is not a folder this service can see (an absolute path to an existing folder)`);
-    this.#writeIndex({ type: "service_project", id, name, path });
-    return this.project(id);
+    if (!folder) throw new ServiceError("refused", `${path} is not a folder this service can see (an absolute, normalised path to an existing folder, not /)`);
+    const workspace = this.#options.trust?.workspace;
+    if (workspace === undefined) return null;
+    const work = workPathOf(workspace, path);
+    if (work === null) throw new ServiceError("refused", `${path} is outside the service's workspace (${workspace}); a project lives inside it`);
+    return work;
   }
 
   projects(): ProjectView[] {
@@ -111,6 +159,93 @@ export class SessionManager {
     const project = this.projects().find((candidate) => candidate.id === id);
     if (project === undefined) throw new ServiceError("not_found", `no project named ${id}`);
     return project;
+  }
+
+  // Grants (Phase 1 Increment 1.3; D-519, D-520).
+
+  #trust(): NonNullable<ManagerOptions["trust"]> {
+    const trust = this.#options.trust;
+    if (trust === undefined) throw new ServiceError("refused", "this service drafts no grants: it was started without a workspace and trust levels");
+    return trust;
+  }
+
+  #now(): Date {
+    return this.#options.clock?.() ?? new Date();
+  }
+
+  /** The trust levels, as configured now. */
+  trustLevels(): readonly TrustLevel[] {
+    return this.#trust().levels();
+  }
+
+  /**
+   * Drafts a project's grant at a trust level for the operator to sign (plan items 1 to 3): for a new project (its name
+   * and folder), or an existing one (a changed level, or the same level renewed). Nothing is journalled or granted until
+   * the operator's signature verifies (`signGrant`).
+   */
+  draftGrant(request: { readonly project?: string; readonly name?: string; readonly path?: string; readonly trust?: string }): DraftAnswer {
+    const trust = this.#trust();
+    let target: Draft["project"];
+    let isNew: boolean;
+    let levelName: string | undefined = request.trust;
+    if (request.project !== undefined) {
+      if (request.name !== undefined || request.path !== undefined) throw new ServiceError("bad_request", "a draft names an existing project, or a new project's name and folder, not both");
+      const project = this.project(request.project);
+      target = { id: project.id, name: project.name, path: project.path };
+      isNew = false;
+      levelName ??= project.trust ?? undefined;
+      if (levelName === undefined) throw new ServiceError("bad_request", `project ${project.id} has no trust level yet; name one`);
+    } else {
+      if (request.name === undefined || request.path === undefined || levelName === undefined) throw new ServiceError("bad_request", "a new project's draft names its name, its folder and its trust level");
+      target = { id: this.#newProjectId(request.name), name: request.name, path: request.path };
+      isNew = true;
+    }
+    const work = this.#folder(target.path);
+    if (work === null) throw new ServiceError("refused", "this service has no workspace, so it drafts no grant");
+    const levels = trust.levels();
+    const level = levels.find((candidate) => candidate.name === levelName);
+    if (level === undefined) throw new ServiceError("not_found", `no trust level named ${String(levelName)} (the levels are: ${levels.map((candidate) => candidate.name).join(", ")})`);
+    const { grant, access } = draftGrant({ project: target.id, work, level, now: this.#now(), days: this.#parameters().read(PROJECT_GRANT_DAYS) });
+    // The kernel's own check of every allowlisted command, so the operator never signs one no session could run.
+    const refusals = level.commands.map((command) => trust.checkCommand(command, access.fixed_programs)).filter((why): why is string => why !== null);
+    if (refusals.length > 0) throw new ServiceError("refused", `trust level ${level.name} lists commands no session could run: ${refusals.join("; ")}`);
+    const id = `d${randomBytes(8).toString("hex")}`;
+    this.#drafts.set(target.id, { id, project: target, isNew, grant, access });
+    return { draft: id, project: target, trust: level.name, grant, says: grantPlainWords(grant, level, target.path), signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64") };
+  }
+
+  /**
+   * Installs a drafted grant with the operator's signature (plan item 2): refused unless the signature verifies against
+   * the service's trust anchor. A new project is journalled with it; an existing project's earlier grant is revoked, so a
+   * changed trust level takes effect at once. Journalled first, then granted.
+   */
+  signGrant(draftId: string, signature: string): { readonly project: ProjectView; readonly status: GrantStatus } {
+    const trust = this.#trust();
+    const draft = [...this.#drafts.values()].find((candidate) => candidate.id === draftId);
+    if (draft === undefined) throw new ServiceError("not_found", `no draft ${draftId} is waiting (a draft lasts until the service restarts or the project is drafted again)`);
+    const grant = { ...draft.grant, signature };
+    if (!grantSignatureValid(grant, trust.grants.trustAnchor)) throw new ServiceError("refused", "the signature does not verify against the operator's key that this service trusts, so nothing was changed");
+    if (trust.grants.get(grant.id) !== undefined) throw new ServiceError("refused", `a grant ${grant.id} is already held, so nothing was changed; draft again`);
+    if (draft.isNew) this.#writeIndex({ type: "service_project", id: this.#newProjectId(draft.project.name), name: draft.project.name, path: draft.project.path });
+    const previous = this.project(draft.project.id).grant;
+    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] } });
+    this.#drafts.delete(draft.project.id);
+    trust.grants.add(grant);
+    if (previous !== null && trust.grants.get(previous.grant.id)?.revoked_at === null) trust.grants.revoke(previous.grant.id, this.#now());
+    return { project: this.project(draft.project.id), status: this.grantStatus(draft.project.id) };
+  }
+
+  /** THE status of a project's grant now (plan item 3), with the warning days the operator configured. */
+  grantStatus(id: string): GrantStatus {
+    this.#trust();
+    return grantStatus(this.project(id), this.#now(), this.#parameters().read(PROJECT_GRANT_WARN_DAYS));
+  }
+
+  /** The service's own effective parameters now (below any project), read through the registry. */
+  #parameters(): EffectiveParameters {
+    const resolution = resolveParameters(this.#options.registry, this.#inputs({}));
+    if (!resolution.ok) throw new ServiceError("refused", `the configuration is refused (fail closed): ${resolution.refusals.map(refusalText).join("; ")}`);
+    return resolution.parameters;
   }
 
   // Engines and parameters.
@@ -188,7 +323,7 @@ export class SessionManager {
 
   #view(id: string): SessionView {
     const view = sessionView(this.#sessions.get(id) ?? []);
-    if (view === null) return { id, project: "", engine: "", model: "", profile: null, state: "damaged", reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, seq: 0 };
+    if (view === null) return { id, project: "", engine: "", model: "", profile: null, state: "damaged", reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
     return view;
   }
 
@@ -326,7 +461,14 @@ export class SessionManager {
 
   /** The parks waiting for the operator, each with what it offers. */
   queue(): ParkOffer[] {
-    return this.sessions().map(parkOffer).filter((offer): offer is ParkOffer => offer !== null);
+    return this.sessions().map((view) => parkOffer(view, this.#remedy(view))).filter((offer): offer is ParkOffer => offer !== null);
+  }
+
+  /** THE remedy of a session's park (plan item 4), where the service knows the trust levels. */
+  #remedy(view: SessionView): string | null {
+    const trust = this.#options.trust;
+    const project = this.projects().find((candidate) => candidate.id === view.project);
+    return trust === undefined || project === undefined ? null : parkRemedy(view, project, trust.levels());
   }
 
   /** The operator's decision on a park: resume (with grants) or stop; refused for a session that is not parked. */

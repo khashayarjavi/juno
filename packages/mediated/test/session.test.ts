@@ -1029,3 +1029,54 @@ describe("D-494: the operator brings grants into a running session (engine claud
     expect(rejections.at(-1)).toMatchObject({ tool: "Frobnicate", reason: "unknown_capability", tool_use_id: asked["tool_use_id"] });
   });
 });
+
+describe("Phase 1 Increment 1.3 (D-521): commands the operator fixes run as his grant enumerates them, interpreters included (spec §2.3)", () => {
+  const programs = [{ name: "npm", program: "/usr/bin/npm" }, { name: "git", program: "/usr/bin/git" }];
+  const enumerated = [{ field: "command", value: "npm test" }, { field: "command", value: "git status" }, { field: "cwd", value: "/work/project" }];
+  const withFixed = async (id: string, grantId: string): Promise<MediatedSessions> => {
+    const session = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
+    const admitted = await session.admit(request({ session_id: id, grants: [grantId], fixed_programs: programs, sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }] }));
+    expect(admitted, JSON.stringify(admitted)).toMatchObject({ admitted: true });
+    return session;
+  };
+  const ask = async (session: MediatedSessions, id: string, command: string): Promise<HookDecision> => {
+    const asked = { ...(pre("Bash", { command }) as Record<string, unknown>), session_id: id };
+    const decision = await session.preToolUse(asked);
+    if (decision.decision !== "deny") expect(await session.postToolUse(post(asked))).toEqual({ recorded: true });
+    return decision;
+  };
+  const lastPark = (id: string) => readTrajectory(journal.root, `session-${id}`).filter((entry) => entry.kind === "park").map(payload).at(-1);
+
+  // proves D-521 with spec §2.3 and §2.2.2: a command the signed grant enumerates, at its enumerated cwd, proceeds as written
+  it("lets an enumerated command of a fixed program proceed, rebuilt from what was judged", async () => {
+    grants.add(grant("grant-fixed", ["cc.bash.fixed"], { enumerated_targets: enumerated }));
+    const session = await withFixed("fixed-1", "grant-fixed");
+    expect(await ask(session, "fixed-1", "npm test")).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/npm 'test'" } });
+    expect(await ask(session, "fixed-1", "git status")).toEqual({ decision: "allow", updatedInput: { command: "/usr/bin/git 'status'" } });
+  });
+
+  // proves D-521 with §2.2.2: any text the grant does not enumerate parks, even with a fixed program's own name
+  it("parks a fixed program's command the grant does not enumerate", async () => {
+    grants.add(grant("grant-fixed-2", ["cc.bash.fixed"], { enumerated_targets: enumerated }));
+    const session = await withFixed("fixed-2", "grant-fixed-2");
+    expect(await ask(session, "fixed-2", "git push")).toMatchObject({ decision: "deny" });
+    expect(lastPark("fixed-2")).toMatchObject({ reason: "integrity_floor" });
+    expect(await ask(session, "fixed-2", "npm test; rm -rf /")).toMatchObject({ decision: "deny" });
+    expect(lastPark("fixed-2")).toMatchObject({ reason: "integrity_floor", command: "npm test; rm -rf /" });
+  });
+
+  // proves D-521 with §2.2.2: an enumerated command at a cwd the grant does not enumerate parks
+  it("parks an enumerated command whose cwd the grant does not enumerate", async () => {
+    grants.add(grant("grant-fixed-3", ["cc.bash.fixed"], { enumerated_targets: [{ field: "command", value: "npm test" }] }));
+    const session = await withFixed("fixed-3", "grant-fixed-3");
+    expect(await ask(session, "fixed-3", "npm test")).toMatchObject({ decision: "deny" });
+    expect(lastPark("fixed-3")).toMatchObject({ reason: "integrity_floor" });
+  });
+
+  // proves D-521 with D-131: a fixed program that signs or launches Windows, or a name also in the name map, is refused
+  it("refuses a barred fixed program, or one the name map also maps", async () => {
+    const session = new MediatedSessions({ layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now });
+    expect(await session.admit(request({ session_id: "fixed-bad-1", fixed_programs: [{ name: "ssh-keygen", program: "/usr/bin/ssh-keygen" }] }))).toMatchObject({ admitted: false });
+    expect(await session.admit(request({ session_id: "fixed-bad-2", fixed_programs: [{ name: "cat", program: "/usr/bin/cat" }] }))).toMatchObject({ admitted: false });
+  });
+});

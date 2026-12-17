@@ -92,6 +92,22 @@ function split(text: string): { ok: true; words: Word[] } | { ok: false; reason:
   return { ok: true, words };
 }
 
+/**
+ * Reads a command the operator enumerated in a grant (Phase 1 Increment 1.3, D-521): the same split as THE reading, no
+ * shell syntax and no leading assignment, and its first word not a shell keyword or builtin. A later word may be any
+ * plain word (`npm test`): the command that runs is rebuilt with every argument single-quoted (D-152), where no shell
+ * reads a word as a keyword. Only a grant's enumerated text, never the model's, proceeds through this reading.
+ */
+export function readFixedCommand(text: string, program: string): CommandReading {
+  const split_ = split(text);
+  if (!split_.ok) return split_;
+  const [first, ...rest] = split_.words;
+  if (first === undefined) return { ok: false, reason: "no program" };
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first.leadingUnquoted)) return { ok: false, reason: "a leading NAME=value assignment" };
+  if (SHELL_WORDS.has(first.value)) return { ok: false, reason: `the shell keyword or builtin ${JSON.stringify(first.value)}` };
+  return { ok: true, program, name: first.value, argv: rest.map((word) => word.value) };
+}
+
 /** Reads `text` against the operator's name map (name → absolute program path). */
 export function readCommandString(text: string, nameMap: ReadonlyMap<string, string>): CommandReading {
   const split_ = split(text);

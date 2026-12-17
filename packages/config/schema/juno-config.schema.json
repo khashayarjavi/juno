@@ -207,6 +207,46 @@
           "description": "How many tasks JUNO's own loop runs at once; one more waits until one ends. Governance: operator. Layers: operator. Unit: tasks.",
           "default": 4
         },
+        "project": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grant": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 365,
+                  "description": "How many days a project's grant lasts from the moment the operator signs it. Governance: operator. Layers: operator. Unit: days.",
+                  "default": 30
+                },
+                "warn_days": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 60,
+                  "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
+                  "default": 3
+                }
+              }
+            }
+          }
+        },
+        "project.grant.days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365,
+          "description": "How many days a project's grant lasts from the moment the operator signs it. Governance: operator. Layers: operator. Unit: days.",
+          "default": 30
+        },
+        "project.grant.warn_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
+          "default": 3
+        },
         "service": {
           "type": "object",
           "additionalProperties": false,
@@ -587,6 +627,46 @@
             "maximum": 256,
             "description": "How many tasks JUNO's own loop runs at once; one more waits until one ends. Governance: operator. Layers: operator. Unit: tasks.",
             "default": 4
+          },
+          "project": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "grant": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365,
+                    "description": "How many days a project's grant lasts from the moment the operator signs it. Governance: operator. Layers: operator. Unit: days.",
+                    "default": 30
+                  },
+                  "warn_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 60,
+                    "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
+                    "default": 3
+                  }
+                }
+              }
+            }
+          },
+          "project.grant.days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "How many days a project's grant lasts from the moment the operator signs it. Governance: operator. Layers: operator. Unit: days.",
+            "default": 30
+          },
+          "project.grant.warn_days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60,
+            "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
+            "default": 3
           },
           "service": {
             "type": "object",

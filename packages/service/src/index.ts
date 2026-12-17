@@ -4,7 +4,8 @@
  */
 export { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 export { type ServiceJournal, ServiceJournalError, layerJournal } from "./journal.js";
-export { API_LAYERS, type ApiLayer, ERROR_CODES, type ErrorCode, type ManagerOptions, ServiceError, SessionManager, type SessionSettings, type Watcher, describeParameter } from "./manager.js";
-export { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, SERVICE_PARAMETERS } from "./parameters.js";
-export { type Continuation, ID, INDEX_RECORD, LIVE_STATES, holdsRun, type NoteEntry, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, SESSION_STATES, ServiceNote, type SessionState, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView, sessionsOf } from "./records.js";
+export { API_LAYERS, type ApiLayer, type DraftAnswer, ERROR_CODES, type ErrorCode, type ManagerOptions, ServiceError, SessionManager, type SessionSettings, type Watcher, describeParameter } from "./manager.js";
+export { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, SERVICE_PARAMETERS } from "./parameters.js";
+export { type Continuation, type GrantStatus, ID, type ProjectAccess, type ProjectGrant, grantStatus, INDEX_RECORD, LIVE_STATES, holdsRun, type NoteEntry, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, SESSION_STATES, ServiceNote, type SessionState, type SessionView, continuation, parkOffer, projectsOf, sessionRecord, sessionView, sessionsOf } from "./records.js";
 export { API_PRINCIPAL, type Operation, SERVICE_API_VERSION, SERVICE_OPERATIONS, ServiceApiServer, type ServiceApiOptions, type ServiceClient, connectService } from "./server.js";
+export { GRANT_PRINCIPAL, SHIPPED_TRUST_LEVELS, TRUST_SCHEMA_VERSION, type TrustAccess, type TrustLevel, TrustLevelError, accessHash, accessMatches, accessOf, draftGrant, grantPlainWords, loadTrustLevels, parkRemedy, readTrustLevels, sessionAccess, workPathOf } from "./trust.js";

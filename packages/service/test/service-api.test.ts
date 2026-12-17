@@ -116,7 +116,7 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
   // proves item 1: the greeting names the version and every operation; another major is refused; so is an unknown op
   it("greets with its version and operations, and refuses another major version and an unknown operation", async () => {
     expect(client?.api).toEqual({ version: "1.0.0", operations: SERVICE_OPERATIONS });
-    expect(SERVICE_OPERATIONS).toEqual(["engines.list", "parameters.effective", "parameters.schema", "parameters.set", "projects.add", "projects.list", "projects.show", "queue.decide", "queue.list", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.unwatch", "sessions.watch"]);
+    expect(SERVICE_OPERATIONS).toEqual(["engines.list", "grants.draft", "grants.levels", "grants.sign", "parameters.effective", "parameters.schema", "parameters.set", "projects.add", "projects.list", "projects.show", "queue.decide", "queue.list", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.unwatch", "sessions.watch"]);
     const other = await client?.request("projects.list", {}, 2);
     expect(other).toMatchObject({ ok: false, error: { code: "bad_request", message: expect.stringMatching(/speaks Service API 1/) } });
     expect((await refusal("sessions.delete")).message).toMatch(/no operation sessions\.delete/);
@@ -128,7 +128,7 @@ describe("Increment 1.2 item 1: projects, engines and parameters", () => {
   // proves item 1 (projects: add, list, show settings)
   it("adds, lists and shows projects, refusing a duplicate and a path that is not a folder", async () => {
     await project();
-    expect(await ok("projects.list")).toEqual([{ id: "app", name: "app", path: join(work, "app"), values: {} }]);
+    expect(await ok("projects.list")).toEqual([{ id: "app", name: "app", path: join(work, "app"), values: {}, trust: null, grant: null, grant_status: null }]);
     expect(await ok("projects.show", { project: "app" })).toMatchObject({ project: { id: "app" }, effective: { [FREE.id]: { value: 0.5, layer: "operator" } } });
     expect((await refusal("projects.add", { name: "app", path: work })).message).toMatch(/already exists/);
     expect((await refusal("projects.add", { name: "other", path: join(work, "missing") })).code).toBe("refused");
@@ -234,7 +234,7 @@ describe("Increment 1.2 item 1: the queue (parks waiting, the operator's decisio
   it("lists a park with what it offers, resumes it with a grant, and refuses a decision on a session not parked", async () => {
     const id = await session();
     expect(await ok("sessions.send", { session: id, text: "park" })).toMatchObject({ state: "parked", reason: "awaiting_grant" });
-    expect(await ok("queue.list")).toEqual([{ session: id, project: "app", reason: "awaiting_grant", decisions: ["resume", "stop"], resume_takes: expect.any(String) }]);
+    expect(await ok("queue.list")).toEqual([{ session: id, project: "app", reason: "awaiting_grant", decisions: ["resume", "stop"], resume_takes: expect.any(String), remedy: null }]);
     expect((await refusal("sessions.send", { session: id, text: "x" })).message).toMatch(/parked/);
     expect(await ok("queue.decide", { session: id, decision: "resume", grants: ["grant-1"] })).toMatchObject({ state: "ended" });
     expect(await ok("queue.list")).toEqual([]);
@@ -269,7 +269,7 @@ describe("Increment 1.2 item 2: sessions are journalled; a restart loses nothing
     engine = new ScriptEngine();
     await start();
 
-    expect(await ok("projects.list")).toEqual([{ id: "app", name: "app", path: join(work, "app"), values: { [FREE.id]: 1.25 } }]);
+    expect(await ok("projects.list")).toEqual([{ id: "app", name: "app", path: join(work, "app"), values: { [FREE.id]: 1.25 }, trust: null, grant: null, grant_status: null }]);
     const listed = (await ok("sessions.list")) as { id: string; state: string }[];
     expect(Object.fromEntries(listed.map((view) => [view.id, view.state]))).toEqual({ [parked]: "interrupted", [ended]: "interrupted", [stopped]: "stopped" });
     expect(await ok("queue.list")).toEqual([]);

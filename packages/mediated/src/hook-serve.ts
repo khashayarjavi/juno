@@ -41,8 +41,8 @@ import { HookService } from "./hook-service.js";
 import { CONSOLE_PRINCIPAL, ConsoleService, type HostedOwnLoop } from "./console-service.js";
 import { PhoneService } from "./phone-service.js";
 import { EngineRegistry } from "../../engine/src/index.js";
-import { SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, layerJournal } from "../../service/src/index.js";
-import { MediatedSessions, PathMap, claudeCodeSideEffects } from "./session.js";
+import { SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, type TrustLevel, layerJournal, loadTrustLevels } from "../../service/src/index.js";
+import { MediatedSessions, PathMap, claudeCodeSideEffects, fixedCommandRefusal } from "./session.js";
 
 /**
  * `juno hook serve` and `juno hook admit` (build plan Increment 6; operator ruling D-180; DECISIONS.md D-196).
@@ -112,11 +112,11 @@ export type HookServeIo = {
   readonly err: (text: string) => void;
 };
 
-const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock>] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
+const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock> [--trust-levels <levels.jsonc>]] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
 
 /** What `juno hook serve` asks the shared start-up check to judge (D-194, D-196). */
-export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly api?: string; readonly phone?: string; readonly gateway?: GatewayMode; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string; readonly config?: string }): StartupSpec {
+export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly api?: string; readonly phone?: string; readonly gateway?: GatewayMode; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string; readonly config?: string; readonly trustLevels?: string }): StartupSpec {
   return {
     service: "hook",
     journal: options.journal,
@@ -141,6 +141,8 @@ export function hookStartupSpec(options: { readonly socket: string; readonly con
       // D-484: the operator's configuration file sets operator-layer parameters, so it is judged like every file of
       // JUNO's state: outside every workspace, changeable by no one but root and the runner.
       ...(options.config === undefined ? [] : [{ what: "the operator's configuration file", path: options.config, kind: "file" as const }]),
+      // Phase 1 Increment 1.3 (D-519): the operator's trust levels, judged like his configuration file.
+      ...(options.trustLevels === undefined ? [] : [{ what: "the operator's trust levels file", path: options.trustLevels, kind: "file" as const }]),
       { what: "the checkpoint store", path: options.checkpoints, kind: "dir" },
       // Slice 2 Increment 6 (D-289, D-445): the lock table every mode shares, judged like the rest of JUNO's state.
       { what: "the lock folder", path: options.locks, kind: "dir" as const },
@@ -167,7 +169,7 @@ function refused(io: { readonly err: (text: string) => void }, command: string, 
 
 /** `juno hook serve`: returns the exit code once stopped, or at once when refused. */
 export async function runHookServeCli(args: readonly string[], io: HookServeIo): Promise<number> {
-  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console", "--api", "--config", "--interruption-budget", "--phone", "--phone-chat", "--phone-user", "--phone-group", "--locks", "--gateway-session", "--gateway-socket"];
+  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console", "--api", "--trust-levels", "--config", "--interruption-budget", "--phone", "--phone-chat", "--phone-user", "--phone-group", "--locks", "--gateway-session", "--gateway-socket"];
   const options = new Map<string, string>();
   const protect: string[] = [];
   const gatewayGrants: string[] = [];
@@ -241,6 +243,21 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     if (!parsed.ok) return refused(io, "serve", parsed.refusals.map((refusal) => `the configuration is refused: ${refusalText(refusal)} (D-484)`));
     configInputs.push(parsed.input);
   }
+  // Phase 1 Increment 1.3 (D-519): the trust levels, the shipped file and the operator's over it; refused like his
+  // configuration (fail closed), and only with the Service API, the one place grants are drafted.
+  const trustFile = options.get("--trust-levels");
+  if (trustFile !== undefined && apiSocket === undefined) {
+    io.err(SERVE_USAGE);
+    return 2;
+  }
+  let trustLevels: readonly TrustLevel[] = [];
+  if (apiSocket !== undefined) {
+    try {
+      trustLevels = loadTrustLevels(trustFile);
+    } catch (error: unknown) {
+      return refused(io, "serve", [`the trust levels are refused: ${error instanceof Error ? error.message : String(error)} (D-519)`]);
+    }
+  }
   let parameterStore: ParameterStore;
   try {
     parameterStore = new ParameterStore(registry, [...configInputs, ...(budgetInput === null ? [] : [budgetInput])]);
@@ -268,7 +285,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // THE shared start-up check, before anything is opened; the two checks above open nothing either (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(apiSocket === undefined ? {} : { api: apiSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder, ...(configFile === undefined ? {} : { config: configFile }) }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
+    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(apiSocket === undefined ? {} : { api: apiSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder, ...(configFile === undefined ? {} : { config: configFile }), ...(trustFile === undefined ? {} : { trustLevels: trustFile }) }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     const refusals = error instanceof StartupRefused ? error.refusals : [error instanceof Error ? error.message : String(error)];
     // D-457: a start refused because the journal is held (a service already running on it) never opens a second writer
@@ -352,7 +369,17 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (apiSocket !== undefined) {
     const hosted = io.engines?.(layer, parameterStore.current) ?? { registry: new EngineRegistry(), settings: () => ({}) };
     try {
-      const manager = SessionManager.open({ journal: layerJournal(layer), engines: hosted.registry, settings: hosted.settings, registry, base: () => [...configInputs, ...(budgetInput === null ? [] : [budgetInput])] });
+      const manager = SessionManager.open({
+        journal: layerJournal(layer),
+        engines: hosted.registry,
+        settings: hosted.settings,
+        registry,
+        base: () => [...configInputs, ...(budgetInput === null ? [] : [budgetInput])],
+        // Phase 1 Increment 1.3 (D-519, D-520): projects' grants, drafted from the trust levels over this service's
+        // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
+        trust: { levels: () => trustLevels, grants, workspace, checkCommand: fixedCommandRefusal },
+        clock: () => new Date(layer.now()),
+      });
       apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current });
     } catch (error: unknown) {
       sessions.close();

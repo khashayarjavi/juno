@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Grant, SIDE_EFFECTS, instant } from "../../contracts/src/index.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 
 /**
@@ -40,6 +41,21 @@ export const ServiceNote = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("service_project"), id: z.string().regex(ID), name: z.string().min(1).max(200), path: z.string().startsWith("/") }),
   /** Parameter values set at a project's or a session's layer through the API, and the session's effective set after. */
   z.strictObject({ type: z.literal("service_values"), scope: z.enum(["project", "session"]), target: z.string().regex(ID), values: Values, effective: Values.optional() }),
+  /**
+   * In the index (Phase 1 Increment 1.3; D-520): the operator signed a project's grant at a trust level. The access is
+   * what the level gives beyond the grant (its hash is in the grant's id). A later grant for the project supersedes it.
+   */
+  z.strictObject({
+    type: z.literal("service_grant"),
+    project: z.string().regex(ID),
+    grant: z.record(z.string(), z.unknown()),
+    access: z.strictObject({
+      level: z.string().min(1),
+      names: z.array(z.strictObject({ name: z.string(), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) })),
+      fixed_programs: z.array(z.strictObject({ name: z.string(), program: z.string() })),
+      reversible: z.boolean(),
+    }),
+  }),
   /** A session created, with its effective parameters (architecture §5.2: every session journals them). */
   z.strictObject({ type: z.literal("service_session"), id: z.string().regex(ID), project: z.string().regex(ID), engine: z.string().min(1), model: z.string().min(1), profile: z.string().nullable(), effective: Values }),
   /** An engine run started for the session (at its creation, or on a resume), or refused by the engine. */
@@ -60,8 +76,14 @@ export type ServiceNote = z.infer<typeof ServiceNote>;
 /** One note as the journal holds it: its sequence number in its record, and its payload. */
 export type NoteEntry = { readonly seq: number; readonly note: ServiceNote };
 
+/** What a project's trust level gives beyond its grant (D-520). */
+export type ProjectAccess = Extract<ServiceNote, { type: "service_grant" }>["access"];
+
+/** A project's signed grant, as the replay derives it: the grant, its access, and every grant it superseded. */
+export type ProjectGrant = { readonly grant: Grant; readonly access: ProjectAccess; readonly superseded: readonly string[] };
+
 /** A project, as the replay of the projects record derives it. */
-export type ProjectView = { readonly id: string; readonly name: string; readonly path: string; readonly values: Readonly<Record<string, unknown>> };
+export type ProjectView = { readonly id: string; readonly name: string; readonly path: string; readonly values: Readonly<Record<string, unknown>>; readonly trust: string | null; readonly grant: ProjectGrant | null };
 
 /** THE sessions the index names (D-413), in the order they were created. */
 export function sessionsOf(entries: readonly NoteEntry[]): string[] {
@@ -70,9 +92,18 @@ export function sessionsOf(entries: readonly NoteEntry[]): string[] {
 
 /** THE projects (D-413): the replay of the index, in the order they were added. */
 export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
-  const projects = new Map<string, { id: string; name: string; path: string; values: Record<string, unknown> }>();
+  const projects = new Map<string, { id: string; name: string; path: string; values: Record<string, unknown>; trust: string | null; grant: ProjectGrant | null }>();
   for (const { note } of entries) {
-    if (note.type === "service_project" && !projects.has(note.id)) projects.set(note.id, { id: note.id, name: note.name, path: note.path, values: {} });
+    if (note.type === "service_project" && !projects.has(note.id)) projects.set(note.id, { id: note.id, name: note.name, path: note.path, values: {}, trust: null, grant: null });
+    if (note.type === "service_grant") {
+      const project = projects.get(note.project);
+      const grant = Grant.safeParse(note.grant);
+      // A grant that does not parse is no grant (fail closed); the project keeps the one before it.
+      if (project !== undefined && grant.success) {
+        project.grant = { grant: grant.data, access: note.access, superseded: project.grant === null ? [] : [...project.grant.superseded, project.grant.grant.id] };
+        project.trust = note.access.level;
+      }
+    }
     if (note.type === "service_values" && note.scope === "project") {
       const project = projects.get(note.target);
       if (project !== undefined) project.values = { ...project.values, ...note.values };
@@ -97,6 +128,8 @@ export type SessionView = {
   readonly values: Readonly<Record<string, unknown>>;
   /** Its effective parameters, as last journalled. */
   readonly effective: Readonly<Record<string, unknown>>;
+  /** While parked: the tool or capability the kernel parked, and the exact target value it would need allowed (D-522). */
+  readonly park: { readonly tool: string | null; readonly target: { readonly field: string; readonly value: string } | null } | null;
   /** The last entry's sequence number in its record. */
   readonly seq: number;
 };
@@ -113,7 +146,10 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
   const runs: string[] = [];
   let values: Record<string, unknown> = {};
   let effective: Readonly<Record<string, unknown>> = first.effective;
+  let parkedTool: string | null = null;
+  let parkedTarget: { readonly field: string; readonly value: string } | null = null;
   for (const { note } of entries.slice(1)) {
+    if (note.type === "service_input" || note.type === "service_decision" || note.type === "service_run") [parkedTool, parkedTarget] = [null, null];
     switch (note.type) {
       case "service_run":
         if (note.refused === null) runs.push(note.run);
@@ -136,15 +172,23 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         values = { ...values, ...note.values };
         if (note.effective !== undefined) effective = note.effective;
         break;
-      case "service_event":
+      case "service_event": {
+        const event = note.event;
+        if (event.type === "tool_decision" && event["decision"] === "park" && typeof event["tool"] === "string") parkedTool = event["tool"];
+        const target = event["target"];
+        if (event.type === "parked" && typeof target === "object" && target !== null && typeof (target as Record<string, unknown>)["field"] === "string" && typeof (target as Record<string, unknown>)["value"] === "string") {
+          parkedTarget = { field: (target as Record<string, string>)["field"] ?? "", value: (target as Record<string, string>)["value"] ?? "" };
+        }
         break;
+      }
       default:
         // A note that belongs to no session's record (a project's, or a second creation).
         [state, reason] = ["damaged", `the session's record holds a ${note.type} note out of place`];
     }
     if (state === "damaged") break;
   }
-  return { id: first.id, project: first.project, engine: first.engine, model: first.model, profile: first.profile, state, reason, runs, values, effective, seq: entries.at(-1)?.seq ?? 0 };
+  const park = state === "parked" ? { tool: parkedTool, target: parkedTarget } : null;
+  return { id: first.id, project: first.project, engine: first.engine, model: first.model, profile: first.profile, state, reason, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
 }
 
 /** The states in which a session holds a live engine run (D-516: after a start of the service, none does). */
@@ -186,11 +230,14 @@ export function continuation(view: SessionView): Continuation {
   }
 }
 
-/** What the operator may decide on a park. */
-export type ParkOffer = { readonly session: string; readonly project: string; readonly reason: string; readonly decisions: readonly ("resume" | "stop")[]; readonly resume_takes: string };
+/** What the operator may decide on a park, and what would allow its call (Increment 1.3 item 4, D-522). */
+export type ParkOffer = { readonly session: string; readonly project: string; readonly reason: string; readonly decisions: readonly ("resume" | "stop")[]; readonly resume_takes: string; readonly remedy: string | null };
 
-/** THE offer of a park (D-413; plan item 3, "what a park offers"): null for a session that is not parked. */
-export function parkOffer(view: SessionView): ParkOffer | null {
+/**
+ * THE offer of a park (D-413; plan item 3, "what a park offers"): null for a session that is not parked. `remedy` is
+ * THE remedy (`parkRemedy`) the caller found for it.
+ */
+export function parkOffer(view: SessionView, remedy: string | null = null): ParkOffer | null {
   const allowed = continuation(view);
   if (allowed.resume !== "park") return null;
   return {
@@ -199,5 +246,30 @@ export function parkOffer(view: SessionView): ParkOffer | null {
     reason: view.reason ?? "no reason given",
     decisions: ["resume", ...(allowed.stop === false ? [] : (["stop"] as const))],
     resume_takes: "the ids of the operator-signed grants to bring in, if any",
+    remedy,
   };
+}
+
+/** The state of a project's grant: none signed, valid, expiring within the warning days, or expired (plan item 3). */
+export type GrantStatus = {
+  readonly state: "none" | "valid" | "expiring" | "expired";
+  readonly trust: string | null;
+  readonly grant: string | null;
+  readonly expires_at: string | null;
+  /** Whole days left, rounded down; null with no grant. */
+  readonly days_left: number | null;
+  /** A plain warning when it is expiring or expired, with the one-step renewal. */
+  readonly warning: string | null;
+};
+
+/** THE status of a project's grant at `now` (D-413; plan item 3): expiring once fewer than `warnDays` days are left. */
+export function grantStatus(project: ProjectView, now: Date, warnDays: number): GrantStatus {
+  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: juno project trust ${project.id} <level>` };
+  const { grant } = project.grant;
+  const left = instant(grant.expires_at) - now.getTime();
+  const days = Math.max(0, Math.floor(left / 86_400_000));
+  const renew = `juno project renew ${project.id}`;
+  if (left <= 0) return { state: "expired", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: 0, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expired at ${grant.expires_at}; its sessions can do nothing until you renew it: ${renew}` };
+  if (left <= warnDays * 86_400_000) return { state: "expiring", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expires at ${grant.expires_at}, in ${String(days)} day(s). Renew it in one step: ${renew}` };
+  return { state: "valid", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: null };
 }
