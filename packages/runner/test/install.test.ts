@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,11 @@ function io(uid = 0): InstallIo {
     uid,
     path: at,
     account: (name) => accounts.get(name) ?? null,
+    // The test's files stand for root's: the test made them, as the operator's sudo would (CI runs as an ordinary user).
+    owned: (path) => {
+      const facts = statSync(at(path), { throwIfNoEntry: false });
+      return facts === undefined ? null : { uid: facts.uid === process.getuid?.() ? 0 : facts.uid, mode: facts.mode };
+    },
     waitFor: () => Promise.resolve(true),
     out: () => undefined,
     err: (text) => ran.push(`ERR ${text}`),

@@ -173,7 +173,9 @@ describe("no command a message gives holds a value from a workspace (operator ru
       });
     }
     expect(found).toEqual([]);
-    expect(COMMAND_SITES.filter((_, index) => !used.has(index))).toEqual([]);
+    // A site in an optional package that this copy does not have (R1, D-509: verify-removal) has no line to outlive.
+    const present = new Set(sources().map(([file]) => file));
+    expect(COMMAND_SITES.filter((site, index) => !used.has(index) && present.has(site.file))).toEqual([]);
   });
 
   // proves D-251's structure: the helper exports no builder that turns a path or an owner into a command run as that owner

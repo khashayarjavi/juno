@@ -44,6 +44,8 @@ export type InstallIo = {
   path(absolute: string): string;
   /** An account's uid, gid and home, or null when there is none. */
   account(name: string): { readonly uid: number; readonly gid: number; readonly home: string } | null;
+  /** A file's owner and mode on the machine (`stat`, following links), for the layout's absolute path; null when it is not there. */
+  owned(absolute: string): { readonly uid: number; readonly mode: number } | null;
   /** The uid the installer runs as. */
   readonly uid: number;
   /** Waits until `check` holds or `seconds` pass (the machine's clock); whether it held. */
@@ -115,8 +117,8 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     await must(L.node, [p(join(options.from, "dist", "runner", "src", "juno-build-check.js"))]);
     for (const [flag, path] of [["--claude-sdk", options.claudeSdk], ["--claude", options.claude]] as const) {
       if (path === undefined) continue;
-      if (!path.startsWith("/") || !existsSync(p(path))) throw new InstallRefusal(`${flag} names ${path}, which is not there`);
-      const facts = statSync(p(path));
+      const facts = path.startsWith("/") ? io.owned(path) : null;
+      if (facts === null) throw new InstallRefusal(`${flag} names ${path}, which is not there`);
       if (facts.uid !== 0 || (facts.mode & 0o022) !== 0) throw new InstallRefusal(`${flag} names ${path}, which must be root's and writable by nobody else (install it with sudo, docs/operator-install.md)`);
     }
     if ((options.claudeSdk === undefined) !== (options.claude === undefined)) throw new InstallRefusal("give --claude-sdk and --claude together, or neither");
@@ -310,6 +312,10 @@ export function systemInstallIo(): InstallIo {
         if (user === name && uid !== undefined && gid !== undefined && home !== undefined) return { uid: Number(uid), gid: Number(gid), home };
       }
       return null;
+    },
+    owned: (absolute) => {
+      const facts = statSync(absolute, { throwIfNoEntry: false });
+      return facts === undefined ? null : { uid: facts.uid, mode: facts.mode };
     },
     uid: process.getuid?.() ?? -1,
     waitFor: async (check, seconds) => {

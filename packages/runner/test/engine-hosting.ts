@@ -1,3 +1,4 @@
+import process from "node:process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,7 +36,7 @@ export class HostingWorld {
   /** The operator's engines file, with `engines` as its engines' sections. */
   enginesFile(engines: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
     const path = join(this.dir, "etc", "engines.jsonc");
-    writeFileSync(path, `// The operator's engines file (juno install writes it).\n${JSON.stringify({ schema: 1, launcher: { socket: join(this.dir, "launcher.sock"), account: 1001 }, exchange: join(this.dir, "exchange"), scratch: join(this.dir, "scratch"), engines, ...extra })}\n`, { mode: 0o644 });
+    writeFileSync(path, `// The operator's engines file (juno install writes it).\n${JSON.stringify({ schema: 1, launcher: { socket: join(this.dir, "launcher.sock"), account: (process.getuid?.() ?? 0) + 1 }, exchange: join(this.dir, "exchange"), scratch: join(this.dir, "scratch"), engines, ...extra })}\n`, { mode: 0o644 });
     return path;
   }
 
