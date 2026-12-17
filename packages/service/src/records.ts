@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { z } from "zod";
 import { Grant, SIDE_EFFECTS, instant } from "../../contracts/src/index.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
@@ -110,6 +111,16 @@ export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
     }
   }
   return [...projects.values()];
+}
+
+/**
+ * THE project a folder belongs to (D-413; Phase 1 Increment 1.5 item 1, D-535): the project whose folder is `path` or
+ * holds it, the deepest when projects nest; null when none does. `path` is absolute and normalised, or nothing matches.
+ */
+export function projectAt(projects: readonly ProjectView[], path: string): ProjectView | null {
+  if (!path.startsWith("/") || posix.normalize(path) !== path) return null;
+  const holds = (folder: string): boolean => path === folder || path.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+  return projects.filter((project) => holds(project.path)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 
 /** A session, as the replay of its record derives it. */

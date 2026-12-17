@@ -14,6 +14,7 @@ import { runHookInstallCli } from "../../mediated/src/index.js";
 import { MediatedSessions } from "../../mediated/src/index.js";
 import { runGrantCli } from "./grant-cli.js";
 import { runProjectCli } from "./project-cli.js";
+import { runTerminalApp } from "./terminal-app.js";
 import { runJournalCli } from "./journal-cli.js";
 import { runCheckpointCli } from "./restore.js";
 import { runRunnerMain } from "./runner-main.js";
@@ -79,6 +80,8 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "grant", kind: "command", module: "packages/runner/src/grant-cli.ts", name: ["grant"], service: null, admits: false, why: "signs or verifies a grant file; opens no journal, serves nothing, admits no session", implementation: runGrantCli, run: (args) => runGrantCli(args) },
   // Phase 1 Increment 1.3 (D-524): projects and their grants, through the Service API.
   { id: "project", kind: "command", module: "packages/runner/src/project-cli.ts", name: ["project"], service: null, admits: false, why: "a thin client of the Service API: it shows the grant the service drafted from a trust level, asks the operator's OpenSSH agent to sign it, and hands the signature back; opens no journal, serves nothing, admits no session", implementation: runProjectCli, run: (args) => runProjectCli(args) },
+  // Phase 1 Increment 1.5 (D-535): the terminal app, `juno` with no command (or `juno tui`), a thin client of the Service API.
+  { id: "tui", kind: "command", module: "packages/runner/src/terminal-app.ts", name: ["tui"], service: null, admits: false, why: "the terminal app: a thin client of the Service API that shows a project's sessions and sends the operator's input; loads the optional packages/tui by name; opens no journal, serves nothing, admits no session", implementation: runTerminalApp, run: (args) => runTerminalApp(args) },
   { id: "journal", kind: "command", module: "packages/runner/src/journal-cli.ts", name: ["journal"], service: null, admits: false, why: "reads and verifies a journal, and summarises a verified one (report); writes nothing", implementation: runJournalCli, run: (args) => runJournalCli(args) },
   {
     id: "checkpoint",
@@ -120,10 +123,12 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "hook", admits: false, implementation: GatewayService },
 ];
 
-const USAGE = "usage: juno grant sign|verify ... | juno project add|trust|renew|list|levels ... | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check\n";
+const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project add|trust|renew|list|levels ... | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check\n";
 
 /** The `juno` command: runs the registered command its first word names, or prints the usage (exit 2). */
 export async function dispatch(argv: readonly string[]): Promise<number> {
+  // D-535: `juno` alone, or with the terminal app's flags only, opens the terminal app.
+  if (argv.length === 0 || argv[0]?.startsWith("--") === true) return runTerminalApp(argv);
   // The registered command whose words begin the arguments, the longest first (`hook serve` before `hook`).
   const matches = ENTRY_POINTS.filter((candidate): candidate is EntryPoint & { name: readonly string[] } => candidate.kind === "command" && Array.isArray(candidate.name) && candidate.name.every((part, index) => argv[index] === part));
   const entry = matches.sort((a, b) => b.name.length - a.name.length)[0];

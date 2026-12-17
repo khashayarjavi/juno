@@ -1,0 +1,26 @@
+[1mJUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.[0m
+[2mSession s1 started: engine script, model script-model, profile -.[0m
+[2mThe engine started a run (created).[0m
+[1m> edit /work/app/settings.txt[0m
+I will change the colour.
+[1;34mEdit[0m
+[35m  /work/app/settings.txt[0m
+[31m  - colour = red[0m
+[31m  - size = 1[0m
+[32m  + colour = blue[0m
+[32m  + size = 1[0m
+[32m  JUNO: allowed[0m
+[2m  Edit ran.[0m
+[2m(10 in, 5 out, 0 cached)[0m
+Done: the colour is blue.
+[2m[ended][0m
+[1m> need cc.write[0m
+[1;34mcc.write[0m
+[33m  JUNO: parked (awaiting_grant)[0m
+[33mParked: awaiting_grant[0m
+[2m[parked: awaiting_grant][0m
+[33m  What would allow it: cc.write is allowed from trust level "edit". It is allowed at this project's own level, "edit", so its grant needs renewing: juno project renew app[0m
+[33mGo on? y / n[0m
+[2mYou decided: stop[0m
+[2m[stopped: stopped][0m
+[2mThe session goes on in the service; `juno` comes back to it.[0m

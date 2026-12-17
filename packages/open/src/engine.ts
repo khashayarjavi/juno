@@ -155,6 +155,7 @@ class OpenSession implements EngineSession {
   readonly #settings: z.output<typeof Settings>;
   readonly #record: string;
   readonly #events: EngineEvent[] = [];
+  readonly #listeners = new Set<() => void>();
   #state: EngineState = "ready";
   #admitted = false;
   #server: { readonly opencode: OpenCodeServer; readonly channel: GovernorChannel; readonly gateway: ProviderGateway } | null = null;
@@ -204,7 +205,7 @@ class OpenSession implements EngineSession {
     this.#unobserve ??= this.#options.journal.observeEntries((entry, bytes) => {
       if (entry.task_id !== this.#record) return;
       const { events, parked } = hookEngineEvents(entry, bytes);
-      this.#events.push(...events);
+      this.#report(...events);
       if (parked !== null) this.#parked = parked;
     });
     this.#state = "running";
@@ -218,6 +219,26 @@ class OpenSession implements EngineSession {
 
   events(): readonly EngineEvent[] {
     return [...this.#events];
+  }
+
+  /** Contract 1.1 (D-533): `listener` is called after each event, as it is reported. */
+  observe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  }
+
+  /** Reports events: kept for `events()`, then told to every listener (a listener's failure is its own). */
+  #report(...events: EngineEvent[]): void {
+    this.#events.push(...events);
+    for (const listener of this.#listeners) {
+      try {
+        listener();
+      } catch {
+        // The listener's own.
+      }
+    }
   }
 
   async stop(): Promise<EngineOutcome> {
@@ -320,7 +341,7 @@ class OpenSession implements EngineSession {
       return this.#outcome("parked", this.#parked);
     }
     this.#state = "ended";
-    this.#events.push({ type: "done", state: "ended", reason: null });
+    this.#report({ type: "done", state: "ended", reason: null });
     return this.#outcome("ended", null);
   }
 
@@ -372,8 +393,9 @@ class OpenSession implements EngineSession {
     if (this.#stopping) return deny("the operator stopped this session, so no call runs");
     if (this.#parked !== null) return deny("this session is parked, waiting for the operator, so no call runs");
     if (this.#state !== "running") return deny(`this session is ${this.#state}, so no call runs`);
-    this.#events.push({ type: "tool_call", call: call.id, tool: call.tool });
     const translated = toKernel(call, this.#settings.cwd);
+    // D-533: the call as the kernel's tool table reads it (OpenCode's names translated), as proposed.
+    this.#report({ type: "tool_call", call: call.id, tool: call.tool, input: { tool: translated.tool_name, fields: translated.tool_input } });
     let decision: HookDecision;
     try {
       decision = await this.#options.kernel.preToolUse({ session_id: this.id, hook_event_name: "PreToolUse", tool_name: translated.tool_name, tool_input: translated.tool_input, tool_use_id: call.id, cwd: this.#settings.cwd });
@@ -429,11 +451,11 @@ class OpenSession implements EngineSession {
     const turns = messages.flatMap((message) => (message.type === "assistant" && "content" in message && !this.#seen.has(message.id) ? [message] : [])).reverse();
     for (const turn of turns) {
       this.#seen.add(turn.id);
-      for (const part of turn.content) if (part.type === "text" && "text" in part) this.#events.push({ type: "text", text: part.text });
+      for (const part of turn.content) if (part.type === "text" && "text" in part) this.#report({ type: "text", text: part.text });
       const tokens = turn.tokens ?? { input: 0, output: 0 };
       const usage = { tokens_in: tokens.input + (tokens.cache?.write ?? 0), tokens_out: tokens.output + (tokens.reasoning ?? 0), tokens_cached: tokens.cache?.read ?? 0 };
       this.#turns.push(usage);
-      this.#events.push({ type: "usage", ...usage });
+      this.#report({ type: "usage", ...usage });
       if (typeof turn.cost === "number" && Number.isFinite(turn.cost) && turn.cost >= 0) this.#currency += turn.cost;
     }
   }
@@ -452,7 +474,7 @@ class OpenSession implements EngineSession {
 
   #finish(state: EngineState, reason: string | null): EngineOutcome {
     this.#state = state;
-    this.#events.push({ type: "done", state, reason });
+    this.#report({ type: "done", state, reason });
     this.#unobserve?.();
     this.#unobserve = null;
     return this.#outcome(state, reason);

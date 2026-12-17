@@ -8,7 +8,7 @@ import type { Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.0.0";
+export const ENGINE_CONTRACT_VERSION = "1.1.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -81,8 +81,11 @@ export type EngineOutcome = {
 /** `events()`: what a session reports, in the order it happened. */
 export type EngineEvent =
   | { readonly type: "text"; readonly text: string }
-  /** The model proposed a tool call. */
-  | { readonly type: "tool_call"; readonly call: string; readonly tool: string }
+  /**
+   * The model proposed a tool call. `input`, when the engine gives it (contract 1.1, D-533): the call in the kernel's tool
+   * table's terms, as proposed (before the kernel judged it), so the service can show what it would do (a file's diff).
+   */
+  | { readonly type: "tool_call"; readonly call: string; readonly tool: string; readonly input?: ToolCallInput }
   /** The kernel's decision on a tool call, which the engine obeyed. */
   | { readonly type: "tool_decision"; readonly tool: string; readonly decision: KernelDecision; readonly reason: string | null }
   /** An allowed tool call ran. */
@@ -96,6 +99,9 @@ export type EngineEvent =
   | { readonly type: "parked"; readonly reason: string; readonly target?: { readonly field: string; readonly value: string } }
   | { readonly type: "done"; readonly state: EngineState; readonly reason: string | null };
 
+/** A tool call in the kernel's tool table's terms: the table's tool name and its input's fields. */
+export type ToolCallInput = { readonly tool: string; readonly fields: Readonly<Record<string, unknown>> };
+
 /** `usage()`: what the session has spent, for budgets (tokens counts input, output and cached tokens). */
 export type EngineUsage = { readonly tokens: number; readonly currency: number; readonly turns: number };
 
@@ -106,6 +112,11 @@ export interface EngineSession {
   send(input: string): Promise<EngineOutcome>;
   /** Everything the session has reported so far. */
   events(): readonly EngineEvent[];
+  /**
+   * Optional (contract 1.1, D-533): calls `listener` after each event the session reports, as it reports it, so a client
+   * sees a turn while it runs; returns the listener's removal. An engine without it is read when each call returns.
+   */
+  observe?(listener: () => void): () => void;
   /**
    * Stops the session: no tool call starts after it returns, and the session ends `stopped` at its next safe point. A
    * call already running is not interrupted.

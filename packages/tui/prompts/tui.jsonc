@@ -1,0 +1,101 @@
+// The terminal app's configuration (Phase 1 Increment 1.5 item 4; D-536): its look, its keys, its commands and every
+// word it prints. Data, not code (North Star §4 rules 2 and 6). The operator overrides any part of it in his own file,
+// ~/.config/juno/tui.jsonc (or $XDG_CONFIG_HOME/juno/tui.jsonc, or `juno --config <file>`), which needs only the keys
+// he changes. Everything here is how the app looks and what it says; what it shows is decided by the service.
+{
+  "schema": 1,
+  // The Service API's socket (`juno hook serve --api <socket>`). `juno --api <socket>` overrides it.
+  "socket": null,
+  // The engine and model a new session uses until `/model` picks others (per-project defaults arrive in Increment 1.6).
+  "engine": null,
+  "model": null,
+  // "auto": colours on a terminal unless NO_COLOR is set; "always"; "never".
+  "color": "auto",
+  // Each role's ANSI SGR code ("" for none).
+  "theme": {
+    "text": "",
+    "operator": "1",
+    "dim": "2",
+    "tool": "36",
+    "allow": "32",
+    "deny": "31",
+    "park": "33",
+    "diff_add": "32",
+    "diff_remove": "31",
+    "diff_head": "35",
+    "error": "31",
+    "heading": "1"
+  },
+  // What the operator types to decide a park in place.
+  "keys": { "resume": "r", "stop": "s" },
+  // The commands: the word typed, and what it does (one of the app's actions).
+  "commands": {
+    "/help": { "action": "help", "help": "show the commands" },
+    "/model": { "action": "model", "help": "list engines and models; /model <engine> <model> starts a session on one" },
+    "/profile": { "action": "profile", "help": "list profiles; /profile <name> starts a session with one" },
+    "/params": { "action": "params", "help": "show the effective parameters; /params set <id> <value> sets one for this session" },
+    "/sessions": { "action": "sessions", "help": "list this project's sessions" },
+    "/resume": { "action": "resume", "help": "/resume <session>: go back to a session (a stopped one starts a new run)" },
+    "/undo": { "action": "undo", "help": "undo the last change" },
+    "/grant": { "action": "grant", "help": "show what this project's grant allows" },
+    "/new": { "action": "new", "help": "start a new session" },
+    "/quit": { "action": "quit", "help": "leave (the session goes on in the service)" }
+  },
+  // Every sentence the app prints. {name} is filled in; nothing else is.
+  "words": {
+    "prompt": "> ",
+    "no_socket": "JUNO does not know where the service listens. Start it with `juno hook serve --api <socket> ...`, then run `juno --api <socket>`, or set \"socket\" in ~/.config/juno/tui.jsonc.",
+    "cannot_connect": "JUNO could not reach the service at {socket}: {why}",
+    "config_refused": "The terminal app's configuration is refused: {why}",
+    "not_a_project": "{folder} is not in a JUNO project yet. Add it at one of these trust levels; you sign its grant once:",
+    "level": "  {name}: {says}",
+    "add_command": "Run: juno project add {folder} --trust <level> --api {socket} --ssh-key <your key.pub>",
+    "opened": "JUNO, project {project} ({trust}) at {folder}. Type /help for the commands.",
+    "grant_warning": "{warning}",
+    "no_model": "Pick an engine and a model first: /model <engine> <model>. The engines:",
+    "engine": "  {engine} {version}: {models}",
+    "current_model": "This session: engine {engine}, model {model}, profile {profile}.",
+    "next_model": "The next session: engine {engine}, model {model}, profile {profile}.",
+    "new_session": "Session {session} on {engine} / {model}.",
+    "created": "Session {session} started: engine {engine}, model {model}, profile {profile}.",
+    "run": "The engine started a run ({cause}).",
+    "run_refused": "The engine did not start a run:",
+    "tool_call": "{tool}",
+    "diff_file": "  {file}",
+    "diff_hidden": "  ... {count} more line(s)",
+    "input_omitted": "  (the change is too large to show)",
+    "decision": "  JUNO: {decision}",
+    "decision_reason": "  JUNO: {decision} ({reason})",
+    "tool_result": "  {tool} ran.",
+    "usage": "({tokens_in} in, {tokens_out} out, {tokens_cached} cached)",
+    "outcome": "[{state}]",
+    "outcome_reason": "[{state}: {reason}]",
+    "operator_decision": "You decided: {decision}",
+    "values": "Set for this session: {values}",
+    "interrupted": "The session was interrupted: {reason}",
+    "parked": "Parked: {reason}",
+    "parked_target": "  It needs {field} = {value}.",
+    "remedy": "  What would allow it: {remedy}",
+    "park_choice": "Type {resume} to resume or {stop} to stop.",
+    "cannot_send": "This session takes no input now: {why}. /resume {session} goes on, /new starts another.",
+    "no_session": "There is no session yet: type a message, or /new.",
+    "sessions_none": "This project has no sessions yet.",
+    "session_line": "  {session}  {engine} / {model}  {state}",
+    "params_line": "  {id} = {value}  ({layer})",
+    "params_set": "{id} is now {value} for this session.",
+    "profiles_none": "No profiles are defined in the operator's configuration.",
+    "profile_line": "  {name}",
+    "grant_none": "This project has no signed grant, so every call its sessions make waits for you.",
+    "grant_status": "Grant {grant}: {trust}, expires {expires} ({days} day(s) left).",
+    "grant_line": "  {line}",
+    "help_line": "  {command}  {help}",
+    "not_offered": "The service does not offer {command} yet (it has no {operation}).",
+    "unknown_command": "There is no command {command}. /help lists them.",
+    "usage_of": "Usage: {usage}",
+    "refused": "JUNO refused: {why}",
+    "bye": "The session goes on in the service; `juno` comes back to it."
+  },
+  // What each state of a session and each kernel decision is called on screen.
+  "states": { "ready": "ready", "running": "running", "parked": "parked", "ended": "ended", "stopped": "stopped", "failed": "failed", "refused": "refused", "interrupted": "interrupted", "damaged": "damaged" },
+  "decisions": { "allow": "allowed", "deny": "denied", "park": "parked", "resume": "resume", "stop": "stop" }
+}

@@ -19,6 +19,7 @@ import {
   type TrustLevel,
   TrustLevelError,
   connectService,
+  grantPlainWords,
   layerJournal,
   readTrustLevels,
   sessionAccess,
@@ -180,6 +181,10 @@ describe("Increment 1.3 items 1 and 2: `project add` drafts a grant from a level
     const id = project?.grant.grant.id ?? "";
     expect(grants.signed(id)).toBeDefined();
     expect(sessionAccess(((await ok<{ project: never }>("projects.show", { project: "app" })).project))).toMatchObject({ grants: [id], reversible_workspaces: ["/work/app"], fixed_programs: [] });
+    // Increment 1.5 item 3 (`/grant`, D-535): the project's grant in the plain words the operator read before he signed.
+    const shown = await ok<{ grant_says: string[] }>("projects.show", { project: "app" });
+    expect(shown.grant_says).toEqual(grantPlainWords(project?.grant.grant as never, levels.find((level) => level.name === "edit") as never, join(work, "app")));
+    expect(shown.grant_says.join(" ")).toContain(join(work, "app"));
   });
 
   // proves item 2: a signature by any key but the operator's is refused, and nothing changes

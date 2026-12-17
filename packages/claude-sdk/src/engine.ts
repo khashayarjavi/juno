@@ -136,6 +136,7 @@ class ClaudeSdkSession implements EngineSession {
   readonly #settings: z.output<typeof Settings>;
   readonly #record: string;
   readonly #events: EngineEvent[] = [];
+  readonly #listeners = new Set<() => void>();
   #state: EngineState = "ready";
   #admitted = false;
   /** The SDK's conversation (a UUID), once started; a later input or a resume goes on with it. */
@@ -182,6 +183,26 @@ class ClaudeSdkSession implements EngineSession {
 
   events(): readonly EngineEvent[] {
     return [...this.#events];
+  }
+
+  /** Contract 1.1 (D-533): `listener` is called after each event, as it is reported. */
+  observe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  }
+
+  /** Reports events: kept for `events()`, then told to every listener (a listener's failure is its own). */
+  #report(...events: EngineEvent[]): void {
+    this.#events.push(...events);
+    for (const listener of this.#listeners) {
+      try {
+        listener();
+      } catch {
+        // The listener's own.
+      }
+    }
   }
 
   stop(): Promise<EngineOutcome> {
@@ -348,8 +369,12 @@ class ClaudeSdkSession implements EngineSession {
       this.#turn = { id, usage };
     } else this.#turn.usage = usage;
     for (const block of content) {
-      if (block.type === "text" && "text" in block) this.#events.push({ type: "text", text: block.text });
-      else if (block.type === "tool_use" && "name" in block) this.#events.push({ type: "tool_call", call: block.id, tool: block.name });
+      if (block.type === "text" && "text" in block) this.#report({ type: "text", text: block.text });
+      else if (block.type === "tool_use" && "name" in block) {
+        // Claude Code's tool names and fields are the kernel's tool table's own (D-533): the input is reported as proposed.
+        const fields = typeof block.input === "object" && block.input !== null && !Array.isArray(block.input) ? (block.input as Record<string, unknown>) : null;
+        this.#report({ type: "tool_call", call: block.id, tool: block.name, ...(fields === null ? {} : { input: { tool: block.name, fields } }) });
+      }
     }
   }
 
@@ -359,20 +384,20 @@ class ClaudeSdkSession implements EngineSession {
     const { usage } = this.#turn;
     const turn = { tokens_in: usage.input_tokens + (usage.cache_creation_input_tokens ?? 0), tokens_out: usage.output_tokens, tokens_cached: usage.cache_read_input_tokens ?? 0 };
     this.#turns.push(turn);
-    this.#events.push({ type: "usage", ...turn });
+    this.#report({ type: "usage", ...turn });
     this.#turn = null;
   }
 
   /** One entry of the session's journal record, as the contract's events, read by mode C's one reading (`hookEngineEvents`). */
   #observe(entry: TrajectoryEntry, bytes: Uint8Array): void {
     const { events, parked } = hookEngineEvents(entry, bytes);
-    this.#events.push(...events);
+    this.#report(...events);
     if (parked !== null) this.#parked = parked;
   }
 
   #finish(state: EngineState, reason: string | null): EngineOutcome {
     this.#state = state;
-    this.#events.push({ type: "done", state, reason });
+    this.#report({ type: "done", state, reason });
     this.#unobserve?.();
     this.#unobserve = null;
     return this.#outcome(state, reason);

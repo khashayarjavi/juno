@@ -1,0 +1,52 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+  /help  show the commands
+  /model  list engines and models; /model <engine> <model> starts a session on one
+  /profile  list profiles; /profile <name> starts a session with one
+  /params  show the effective parameters; /params set <id> <value> sets one for this session
+  /sessions  list this project's sessions
+  /resume  /resume <session>: go back to a session (a stopped one starts a new run)
+  /undo  undo the last change
+  /grant  show what this project's grant allows
+  /new  start a new session
+  /quit  leave (the session goes on in the service)
+Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
+  Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
+  Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to the engine's search service (for Claude, Anthropic's; for other models, the one OpenCode uses), and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).
+  Also write, edit, patch and delete files inside the project folder. Every change is checkpointed first, so it can be undone.
+  Changes are checkpointed before they are made, so you can undo them.
+  It is valid from 2026-12-14T09:00:00.000Z until 2027-01-13T09:00:00.000Z; JUNO warns you before then and renews it with one signature.
+  careful
+The next session: engine -, model -, profile -.
+  script 1.0.0: script-model
+Session s1 started: engine script, model script-model, profile -.
+The engine started a run (created).
+Session s2 started: engine script, model script-model, profile careful.
+The engine started a run (created).
+  project.grant.days = 30  (defaults)
+  project.grant.warn_days = 3  (defaults)
+  service.api.history_page = 500  (defaults)
+  service.api.max_request_bytes = 1048576  (defaults)
+  service.event.input_bytes = 262144  (defaults)
+  service.view.diff_lines = 60  (defaults)
+Set for this session: service.view.diff_lines=2
+service.view.diff_lines is now 2 for this session.
+> edit /work/app/a.txt
+I will change the colour.
+Edit
+  /work/app/a.txt
+  - colour = red
+  - size = 1
+  ... 2 more line(s)
+  JUNO: allowed
+  Edit ran.
+(10 in, 5 out, 0 cached)
+Done: the colour is blue.
+[ended]
+JUNO refused: service.api.history_page cannot be set at the session layer: an operator parameter is set only at the operator layer (architecture §5.2)
+  s1  script / script-model  ready
+  s2  script / script-model  ended
+Session s3 started: engine script, model script-model, profile careful.
+The engine started a run (created).
+The service does not offer /undo yet (it has no sessions.undo).
+There is no command /nope. /help lists them.
+The session goes on in the service; `juno` comes back to it.

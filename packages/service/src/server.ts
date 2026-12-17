@@ -21,12 +21,13 @@ import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameter
  *   service → `{ "api": { "version": "1.0.0", "operations": [...] }, "principal": "operator" }` (or `{ "refused" }`);
  *   then per request `{ "v": 1, "id": <id>, "op": "<operation>", "args": { ... } }`, answered (in any order) by
  *   `{ "id": <id>, "ok": true, "result": ... }` or `{ "id": <id>, "ok": false, "error": { "code", "message" } }`;
- *   and, for each watch, `{ "stream": "<watch id>", "entry": { "seq", "note" } }` for every note the session journals.
+ *   and, for each watch, `{ "stream": "<watch id>", "entry": { "seq", "note" }, "view": <view> }` for every note the session
+ *   journals, with its view (`view.ts`, null for a note that shows nothing; version 1.1, D-534).
  *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.0.0";
+export const SERVICE_API_VERSION = "1.1.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -44,11 +45,13 @@ const OPERATIONS = {
   "projects.add": z.strictObject({ name: Text, path: z.string().min(1).max(4096) }),
   "projects.list": z.strictObject({}),
   "projects.show": z.strictObject({ project: Id }),
+  "projects.find": z.strictObject({ path: z.string().min(1).max(4096) }),
+  "profiles.list": z.strictObject({}),
   "grants.levels": z.strictObject({}),
   "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
   "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(256) }),
   "sessions.create": z.strictObject({ project: Id, engine: Text, model: Text, profile: Text.optional() }),
-  "sessions.list": z.strictObject({}),
+  "sessions.list": z.strictObject({ project: Id.optional() }),
   "sessions.show": z.strictObject({ session: Id }),
   "sessions.send": z.strictObject({ session: Id, text: z.string().min(1) }),
   "sessions.watch": z.strictObject({ session: Id }),
@@ -236,7 +239,13 @@ export class ServiceApiServer {
       case "projects.list":
         return manager.projects().map((project) => ({ ...project, grant_status: this.#status(project.id) }));
       case "projects.show":
-        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")) };
+        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")) };
+      case "projects.find": {
+        const project = manager.projectFor(text("path"));
+        return { project: project === null ? null : { ...project, grant_status: this.#status(project.id) } };
+      }
+      case "profiles.list":
+        return manager.profiles();
       case "grants.levels":
         return manager.trustLevels();
       case "grants.draft":
@@ -251,14 +260,15 @@ export class ServiceApiServer {
       case "sessions.create":
         return manager.create({ project: text("project"), engine: text("engine"), model: text("model"), ...(args["profile"] === undefined ? {} : { profile: text("profile") }) });
       case "sessions.list":
-        return manager.sessions();
+        return manager.sessions(args["project"] === undefined ? undefined : text("project"));
       case "sessions.show":
-        return manager.session(text("session"));
+        return manager.detail(text("session"));
       case "sessions.send":
         return manager.send(text("session"), text("text"));
       case "sessions.watch": {
         const watch = `w${randomBytes(6).toString("hex")}`;
-        connection.watches.set(watch, manager.watch(text("session"), (entry) => send({ stream: watch, entry })));
+        const session = text("session");
+        connection.watches.set(watch, manager.watch(session, (entry) => send({ stream: watch, entry, view: manager.views(session, [entry])[0] ?? null })));
         return { watch };
       }
       case "sessions.unwatch": {
@@ -275,7 +285,9 @@ export class ServiceApiServer {
       case "sessions.history": {
         const page = this.#options.parameters().read(SERVICE_HISTORY_PAGE);
         const limit = Math.min((args["limit"] as number | undefined) ?? page, page);
-        return { entries: manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit), limit };
+        const entries = manager.history(text("session"), (args["from"] as number | undefined) ?? 0, limit);
+        const views = manager.views(text("session"), entries);
+        return { entries: entries.map((entry, index) => ({ ...entry, view: views[index] ?? null })), limit };
       }
       case "engines.list":
         return manager.engines();
@@ -298,8 +310,8 @@ export type ServiceClient = {
   readonly api: { readonly version: string; readonly operations: readonly string[] };
   /** Sends one request; resolves with the whole answer (`ok`, and `result` or `error`). */
   readonly request: (op: string, args?: Record<string, unknown>, v?: number) => Promise<Record<string, unknown>>;
-  /** Called with every streamed entry. */
-  readonly onStream: (listener: (stream: string, entry: unknown) => void) => void;
+  /** Called with every streamed entry, and its view (version 1.1). */
+  readonly onStream: (listener: (stream: string, entry: unknown, view: unknown) => void) => void;
   readonly close: () => void;
 };
 
@@ -314,7 +326,7 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
     let opened = false;
     let next = 0;
     const waiting = new Map<string, (answer: Record<string, unknown>) => void>();
-    const listeners: ((stream: string, entry: unknown) => void)[] = [];
+    const listeners: ((stream: string, entry: unknown, view: unknown) => void)[] = [];
     socket.on("error", (error) => {
       if (!opened) reject(error);
     });
@@ -371,7 +383,7 @@ export function connectService(socketPath: string): Promise<ServiceClient> {
           continue;
         }
         if (typeof message["stream"] === "string") {
-          for (const listener of listeners) listener(message["stream"], message["entry"]);
+          for (const listener of listeners) listener(message["stream"], message["entry"], message["view"] ?? null);
           continue;
         }
         const id = String(message["id"]);

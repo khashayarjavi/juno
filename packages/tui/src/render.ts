@@ -1,0 +1,84 @@
+import { displayLine } from "../../journal/src/index.js";
+import type { DiffLine, EntryView } from "../../service/src/index.js";
+import { type Role, type TuiConfig, fill } from "./config.js";
+
+/**
+ * How the terminal app puts things on the screen (Phase 1 Increment 1.5 item 2; D-536): presentation only. What each
+ * entry is, what a change's diff holds and which text may reach a screen are the service's (`view.ts`, D-534); this
+ * file only chooses words and colours from the configuration, and decides nothing (architecture §3).
+ */
+export class Painter {
+  readonly #config: TuiConfig;
+  readonly #color: boolean;
+
+  constructor(config: TuiConfig, color: boolean) {
+    this.#config = config;
+    this.#color = color;
+  }
+
+  /** A line in a role's colour. */
+  paint(role: Role, text: string): string {
+    const code = this.#config.theme[role];
+    return this.#color && code !== "" ? `\u001b[${code}m${text}\u001b[0m` : text;
+  }
+
+  /**
+   * One of the app's words, filled and painted. Every value put into it is escaped first (D-249): a value from the
+   * service, the operator's own folder or a refusal can never act on the terminal.
+   */
+  say(role: Role, word: keyof TuiConfig["words"], values: Readonly<Record<string, string | number>> = {}): string {
+    const safe = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, typeof value === "string" ? displayLine(value) : value]));
+    return this.paint(role, fill(this.#config.words[word], safe));
+  }
+
+  /** A state's or a decision's name on screen (the configured word, or the name itself). */
+  stateWord(state: string): string {
+    return Object.hasOwn(this.#config.states, state) ? (this.#config.states[state] ?? state) : state;
+  }
+
+  decisionWord(decision: string): string {
+    return Object.hasOwn(this.#config.decisions, decision) ? (this.#config.decisions[decision] ?? decision) : decision;
+  }
+
+  /** The lines that show one entry's view (the service's), in order. */
+  entry(view: EntryView, session: string): string[] {
+    switch (view.kind) {
+      case "created":
+        return [this.say("dim", "created", { session, engine: view.engine, model: view.model, profile: view.profile ?? "-" })];
+      case "run":
+        return view.refused === null ? [this.say("dim", "run", { cause: view.cause })] : [this.say("error", "run_refused"), ...view.refused.map((line) => this.paint("error", `  ${line}`))];
+      case "input":
+        return view.lines.map((line, index) => this.paint("operator", `${index === 0 ? this.#config.words.prompt : " ".repeat(this.#config.words.prompt.length)}${line}`));
+      case "text":
+        return view.lines.map((line) => this.paint("text", line));
+      case "tool_call":
+        return [this.say("tool", "tool_call", { tool: view.tool, call: view.call }), ...(view.input_omitted ? [this.say("dim", "input_omitted")] : []), ...(view.diff === null ? [] : this.diff(view.diff.file, view.diff.lines, view.diff.hidden))];
+      case "decision": {
+        const role: Role = Object.hasOwn(DECISION_ROLES, view.decision) ? (DECISION_ROLES[view.decision] ?? "dim") : "dim";
+        return [view.reason === null ? this.say(role, "decision", { decision: this.decisionWord(view.decision), tool: view.tool }) : this.say(role, "decision_reason", { decision: this.decisionWord(view.decision), tool: view.tool, reason: view.reason })];
+      }
+      case "tool_result":
+        return [this.say("dim", "tool_result", { tool: view.tool })];
+      case "usage":
+        return [this.say("dim", "usage", { tokens_in: view.tokens_in, tokens_out: view.tokens_out, tokens_cached: view.tokens_cached })];
+      case "park":
+        return [this.say("park", "parked", { reason: view.reason }), ...(view.target === null ? [] : [this.say("park", "parked_target", { field: view.target.field, value: view.target.value })])];
+      case "outcome":
+        return [view.reason === null ? this.say("dim", "outcome", { state: this.stateWord(view.state) }) : this.say("dim", "outcome_reason", { state: this.stateWord(view.state), reason: view.reason })];
+      case "operator":
+        return [this.say("dim", "operator_decision", { decision: this.decisionWord(view.decision) })];
+      case "values":
+        return [this.say("dim", "values", { values: Object.entries(view.values).map(([id, value]) => `${id}=${value}`).join(", ") })];
+      case "interruption":
+        return [this.say("error", "interrupted", { reason: view.reason })];
+    }
+  }
+
+  /** A diff's lines (already escaped by the service), each painted by what it does. */
+  diff(file: string | null, lines: readonly DiffLine[], hidden: number): string[] {
+    return [...(file === null ? [] : [this.say("diff_head", "diff_file", { file })]), ...lines.map((line) => this.paint(DIFF_ROLES[line.op], `  ${line.op === "@" ? "" : `${line.op} `}${line.text}`)), ...(hidden > 0 ? [this.say("dim", "diff_hidden", { count: hidden })] : [])];
+  }
+}
+
+const DIFF_ROLES: Readonly<Record<DiffLine["op"], Role>> = { "+": "diff_add", "-": "diff_remove", "@": "diff_head" };
+const DECISION_ROLES: Readonly<Record<string, Role>> = { allow: "allow", deny: "deny", park: "park" };

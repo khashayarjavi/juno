@@ -204,6 +204,9 @@ jobs:
       - name: The core without engine open
         run: bash scripts/check-removal.sh open
 
+      - name: The core without the terminal app (Increment 1.5, D-535)
+        run: bash scripts/check-removal.sh tui
+
   verify-slow-disk:
     runs-on: ubuntu-24.04
     timeout-minutes: 180

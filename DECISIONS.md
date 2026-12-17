@@ -7179,3 +7179,54 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling, Phase 1 Increment 1.4 item 1, with D-519
 - The shipped `read` level selects `cc.grep`, `cc.todo` and `cc.websearch` (the plan's `read`: "read and search the project, fetch the web"), and says in plain words that a search's words go to the engine's search service and may carry nothing above the project's own class; `edit` selects `cc.patch`. A grant signed before this change keeps exactly what it was signed for: the new capabilities reach a project only through a new grant the operator signs (`juno project trust` or `renew`).
 - Reason: plan item 1; D-519, D-520 (nothing in a level is authority until signed).
+
+## D-532 — The terminal app uses no TUI library: Node's own readline and ANSI colours (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.5 item 1 ("the TUI library is the agent's choice; record it as a D-number (licence rule 13)")
+- **Choice:** none. `juno` is a line-oriented terminal app on Node's built-in `node:readline` (prompt, line editing and history on a terminal, Ctrl+C as `SIGINT`) and ANSI SGR colour codes from its configuration (D-536). No package is added, so there is no licence to check and the lockfile is unchanged (D-222, `test/evidence/upgrade.test.ts`).
+- **Weighed:** Ink (MIT; React for terminals) and blessed-style full-screen libraries: richer layouts, but each brings a tree of runtime dependencies into the product's lockfile for what Phase 1 needs (a chat transcript, coloured diffs, a prompt), and a full-screen layout would make the snapshot tests (item 5) depend on terminal size. A later surface phase can move to a library behind the same Service API without touching the service: the app holds no logic (architecture §3).
+- Reason: plan item 1; CLAUDE.md §2 rule 13; North Star P8 (rent the commodity only where it pays).
+
+## D-533 — Engine contract 1.1: events as they happen, and a tool call's proposed input (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.5 item 2 ("chat with streaming output; tool calls shown live")
+- **The gap:** contract 1.0 gave a session's events only through `events()`, which the session manager read when `send`, `resume` or `stop` returned, so a surface saw a whole turn at its end.
+- **Contract 1.1 (minor: every 1.0 engine still conforms):** `EngineSession.observe?(listener)` calls the listener after each event, as it is reported; and the `tool_call` event may carry `input`, the call in the kernel's tool table's terms (`{ tool, fields }`), as proposed. Engines `claude-sdk` (Claude Code's names and fields are the table's own) and `open` (translated by `toKernel`, the same translation the kernel judges) give both; the scripted engines too.
+- **The service:** `#drive` journals each event when the engine reports it (so every watcher's stream has it at once), then whatever the engine had not reported by the call's end, in order; an engine without `observe` is read at the end as before. Nothing else changed: the outcome is still journalled once, after its events.
+- **Granularity:** an event is a whole text block or tool call, not a token. Token streaming needs the engines' partial messages (B-145).
+- Reason: plan item 2; architecture §3 ("the event stream ... is the source of every surface's live view"), §4.1.
+
+## D-534 — What a surface shows is decided by the service: entry views and diffs (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.5 item 2 ("file diffs"), with D-413 and architecture §3 ("no logic lives in a surface")
+- **THE view** (`entryView`, `packages/service/src/view.ts`): every journalled note of a session has one view (`created`, `run`, `input`, `text`, `tool_call`, `decision`, `tool_result`, `usage`, `park`, `outcome`, `operator`, `values`, `interruption`; an engine's `done` shows nothing of its own). Service API 1.1 sends it with every history entry and every streamed entry. A surface renders views and decides nothing.
+- **THE diff** (`toolDiff`): an Edit's old text removed and new text added; a Write's whole content added (the service reads no workspace file, so what it replaces is not shown); a Patch's own `+`, `-` and heading lines; any other tool has none. Cut at the session's effective `service.view.diff_lines` (new, `free`, default 60, layers operator, project, session), the rest counted.
+- **What may reach a screen:** every text from the model, a workspace or the operator is split into lines and each line escaped by `displayLine` (D-249), in the view itself, so no surface can print a model's control characters to the operator's terminal. The app escapes every value it fills into its own words too.
+- **What is journalled:** the proposed input rides in its `tool_call` note in the session's record, at most `service.event.input_bytes` (new, `operator`, default 256 KiB); a larger one is journalled without its fields, marked `input_omitted`, and shown so. The kernel's own entry for the call already holds its judged arguments in the same journal, so this adds no place where the data rests.
+- Reason: plan item 2; D-413; D-249; architecture §5.2 (both limits are parameters).
+
+## D-535 — `juno` opens the terminal app on the current project; Service API 1.1 (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.5 items 1 to 3
+- **The command:** `juno` alone, or with only the app's flags (`--api <socket>`, `--config <file>`), or `juno tui`, runs the terminal app (entry `tui`, `packages/runner/src/terminal-app.ts`). The app is an optional module (`packages/tui`, architecture §5.3): the command loads it by name at run time, never imports it, and says so when it was removed; CI's `verify-removal` proves the core without it (`scripts/check-removal.sh tui`).
+- **The project:** THE rule `projectAt` (`records.ts`): the project whose folder is the current folder or holds it, the deepest when projects nest; a sibling sharing a prefix is not held. In a folder no project holds, the app offers to add it: it lists the trust levels in their plain words and the exact `juno project add ... --trust <level>` command. Signing stays in that one command (D-524), which asks the operator's ssh-agent.
+- **Service API 1.1 (minor, additive):** `projects.find { path }`; `profiles.list`; `sessions.list { project? }`; `sessions.show` adds `next` (THE `continuation`) and `offer` (THE `parkOffer` with its remedy); `projects.show` adds `grant_says` (the grant's plain words, `/grant`); history and stream entries carry their view (D-534).
+- **The commands** (each a configured word naming one of the app's actions, D-536): `/model` (list; `/model <engine> <model>` starts a session on it), `/profile` (list; `/profile <name>` starts a session with it), `/params` (the effective values; `/params set <id> <value>` at the session layer, the service refusing what its governance keeps from that layer, D-517), `/sessions`, `/resume <session>` (a park is decided in place; a stopped, failed or interrupted session starts a new run, by the service's `next`), `/undo`, `/grant`, `/new`, `/help`, `/quit`. In 1.5 a change of engine, model or profile starts a new session; switching in place is Increment 1.6's.
+- **`/undo`:** each action names the API operations it needs; one the service does not offer is said so, never faked. `/undo` needs `sessions.undo`, which Increment 1.7 adds.
+- **A park in the app:** its reason and target stream as they are journalled; then the app shows the offer's remedy and the configured keys (`r` resume, with any grant ids after it; `s` stop) and sends the operator's decision (`queue.decide`). Ctrl+C during a turn stops the session at its next safe point (`sessions.stop`).
+- Reason: plan items 1 to 3; D-413; architecture §3.
+
+## D-536 — The app's look, keys, commands and words are a configuration file (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.5 items 4 and 5
+- **The file:** `packages/tui/prompts/tui.jsonc` (JSONC, D-483; copied into the build with every package's `prompts`): the socket, the first session's engine and model, colour (`auto`, `always`, `never`; `auto` honours `NO_COLOR`), the theme (an SGR code per role), the park keys, the commands (word → action and help), every sentence the app prints (with `{name}` places) and the screen names of states and decisions. The operator's own file (`--config`, else `$XDG_CONFIG_HOME/juno/tui.jsonc`, else `~/.config/juno/tui.jsonc`) overrides any part, key by key. A file that does not read, or names a key the app has no use for, is refused with its source and field, and the app does not start (fail closed).
+- **Why a file and not registry parameters:** the registry holds what the service resolves per layer (operator, project, session) and journals per session (architecture §5.2); the app's look and words are one surface's, read by that surface only, and never change what any session does. They are still data, versioned by `schema`, and editable without code (North Star §4 rules 2 and 6). What the app shows (views, diffs, offers) is the service's, and the two limits on it are registry parameters (D-534).
+- **Tests (item 5):** `packages/tui/test/tui.test.ts` runs the app against a real service (the Service API over its socket, a test journal, a signed project grant) and the scripted engine, feeds the operator's lines, and compares everything printed with committed snapshots (`__snapshots__/*.txt`): no project, chat with diffs and decisions, a park decided in place and a resume, every command, the operator's configuration, a refused configuration. No logic is tested there; the logic is tested at the API (`packages/service/test/surface-api.test.ts`).
+- Reason: plan items 4, 5; North Star §4.
+
+## D-537 — The engines' session composition moves to the install increment (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.5, amending D-520's "(1.5, 1.8)"
+- **Ruling:** building each engine run's kernel request from `sessionAccess(project)` (B-122), with the internet declared as a source (B-136), lands where the service first registers the real engines, which is Increment 1.8 (the service and the engines' isolation set up by `juno install`), not 1.5. Increment 1.5's plan items name the terminal app only, and today the service registers no real engine (`juno hook serve`'s `engines` is given only by tests), so a composition written now would have no production caller, as `sessionAccess` has none.
+- **Effect:** the app works end to end against any registered engine (proven with the scripted one); on the operator's machine it has engines to show from 1.8 on. STATE.md and B-122 say so.
+- Reason: CLAUDE.md §2 rule 4 (work only on the current increment); D-520.

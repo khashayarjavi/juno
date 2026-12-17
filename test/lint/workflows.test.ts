@@ -101,6 +101,8 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // R1 (D-506, D-509): the core builds and passes its tests with each optional engine removed.
       ["verify-removal", "run: bash scripts/check-removal.sh claude-sdk\n"],
       ["verify-removal", "run: bash scripts/check-removal.sh open\n"],
+      // Increment 1.5 (D-535): the core builds and passes its tests with the terminal app removed (architecture §5.3).
+      ["verify-removal", "run: bash scripts/check-removal.sh tui\n"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);

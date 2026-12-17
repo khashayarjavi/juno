@@ -33,9 +33,6 @@ export const SERVICE_HISTORY_PAGE = defineParameter({
   doc: "The most entries of a session's history the Service API answers in one read.",
 });
 
-
-
-
 /** How long a project's grant lasts when the operator signs it (Phase 1 Increment 1.3 item 3; D-523). */
 export const PROJECT_GRANT_DAYS = defineParameter({
   id: "project.grant.days",
@@ -64,5 +61,36 @@ export const PROJECT_GRANT_WARN_DAYS = defineParameter({
   doc: "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal.",
 });
 
+/**
+ * The most bytes of a tool call's proposed input the service journals with its event (Phase 1 Increment 1.5; D-534): a
+ * larger input is journalled without its fields, marked so, and shown without its diff.
+ */
+export const SERVICE_EVENT_INPUT_BYTES = defineParameter({
+  id: "service.event.input_bytes",
+  type: "integer",
+  range: { min: 0, max: 4_194_304 },
+  default: 262_144,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The most bytes of a tool call's proposed input the service keeps in the journal so that surfaces can show its diff.",
+});
+
+/** The most lines of a file's diff the service puts in one tool call's view (Phase 1 Increment 1.5; D-534). */
+export const SERVICE_VIEW_DIFF_LINES = defineParameter({
+  id: "service.view.diff_lines",
+  type: "integer",
+  range: { min: 0, max: 100_000 },
+  default: 60,
+  unit: "lines",
+  scope: ["operator", "project", "session"],
+  governance: "free",
+  hot: true,
+  owner: "service",
+  doc: "The most lines of a file change's diff shown with one tool call; the rest is counted, not shown.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES]);
