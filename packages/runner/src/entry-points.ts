@@ -15,6 +15,7 @@ import { MediatedSessions } from "../../mediated/src/index.js";
 import { engineHosting } from "./engines.js";
 import { runGrantCli } from "./grant-cli.js";
 import { runProjectCli } from "./project-cli.js";
+import { runProvider } from "./optional-commands.js";
 import { runTerminalApp } from "./terminal-app.js";
 import { runJournalCli } from "./journal-cli.js";
 import { runCheckpointCli } from "./restore.js";
@@ -114,6 +115,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
     implementation: runCheckpointCli,
     run: (args) => runCheckpointCli(args),
   },
+  { id: "provider", kind: "command", module: "packages/runner/src/optional-commands.ts", name: ["provider"], service: null, admits: false, why: "adds, lists or removes engine open's providers: it keeps a provider's key in a file of the service's account and names it in the providers file and the model catalogue (D-551); opens no journal, serves nothing, admits no session", implementation: runProvider, run: (args) => runProvider(args) },
   { id: "runtime", kind: "command", module: "packages/runner/src/entry-points.ts", name: ["runtime"], service: null, admits: false, why: "reports whether the container runtime enforces the workload's limits (D-149)", implementation: runtimeCheck, run: runtimeCheck },
   { id: "hook", kind: "command", module: "packages/mediated/src/install.ts", name: ["hook"], service: null, admits: false, why: "installs or checks Claude Code's root-owned managed settings (D-143, D-173, D-190); serves nothing, admits no session", implementation: runHookInstallCli, run: (args) => runHookInstallCli(args, out, err) },
   { id: "hook.serve", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "serve"], service: "hook", admits: true, implementation: runHookServeCli, run: (args) => runHookServe(args.slice(1)) },

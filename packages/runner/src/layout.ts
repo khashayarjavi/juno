@@ -1,0 +1,55 @@
+/**
+ * THE layout of an installed JUNO (Phase 1 Increment 1.8; D-552): where `juno install` puts each thing on the operator's
+ * machine, and where the commands that run there look for it by default. These are the places docs/operator-setup.md
+ * set up by hand for the 68c7fa8 install; `juno install` keeps every one of them, so an upgrade finds the operator's
+ * journal, keys and grants where they are. One table, read by the installer and by each command's defaults (D-413).
+ */
+export const INSTALL_LAYOUT = Object.freeze({
+  /** The service's account, and the agent account every engine process runs as (R2, D-511). */
+  runner: "juno-runner",
+  agent: "juno-agent",
+  /** The group the hook client's socket folder is shared with (D-173). */
+  hookGroup: "juno-hook",
+  /** JUNO's code: the copy the service runs (root's), and the one before it, kept for a step back. */
+  code: "/opt/juno",
+  previousCode: "/opt/juno.previous",
+  /** The node JUNO runs on (docs/operator-setup.md Part C). */
+  node: "/opt/node22/bin/node",
+  /** The `juno` command on the operator's PATH. */
+  command: "/usr/local/bin/juno",
+  /** Root's configuration: the operator's key, the anchor pin, and the files `juno install` writes. */
+  etc: "/etc/juno",
+  operatorKey: "/etc/juno/operator.pub",
+  anchorPin: "/etc/juno/anchors.json",
+  engines: "/etc/juno/engines.jsonc",
+  launcherConfig: "/etc/juno/agent-launcher.json",
+  /** The service's state (juno-runner's, 0700): never deleted by an install or an upgrade. */
+  state: "/var/lib/juno-runner",
+  journal: "/var/lib/juno-runner/journal",
+  journalKey: "/var/lib/juno-runner/journal-key",
+  grants: "/var/lib/juno-runner/grants",
+  checkpoints: "/var/lib/juno-runner/checkpoints",
+  anchors: "/var/lib/juno-runner/juno-anchors",
+  admitSocket: "/var/lib/juno-runner/admit.sock",
+  apiSocket: "/var/lib/juno-runner/api.sock",
+  providers: "/var/lib/juno-runner/providers/providers.jsonc",
+  providerKeys: "/var/lib/juno-runner/providers/keys",
+  models: "/var/lib/juno-runner/models.jsonc",
+  /** The hook socket's folder (runner:juno-hook 2750, D-173). */
+  hookFolder: "/var/lib/juno-hook",
+  hookSocket: "/var/lib/juno-hook/hook.sock",
+  /** The operator's projects live under this workspace (ACLs give the agent account its way in, D-511). */
+  workspace: "/srv/juno-work",
+  /** The engines' exchange folder (runner:agent 2750) and the agent account's homes (D-511). */
+  exchange: "/var/lib/juno-engines",
+  agentHomes: "/var/lib/juno-agent-homes",
+  /** The agent account's launcher: its socket folder and its daemon's unit (R2, D-511). */
+  launcherSocket: "/run/juno-agent-launcher/launcher.sock",
+  launcherUnit: "/etc/systemd/system/juno-agent-launcher.service",
+  /** OpenCode, installed root-owned at its pinned version (R1). */
+  openCodePrefix: "/opt/opencode",
+  /** The service's own unit, in juno-runner's user units (docs/examples/juno-hook.service). */
+  serviceUnit: "/home/juno-runner/.config/systemd/user/juno-hook.service",
+  /** The terminal app's settings, in juno-runner's home. */
+  terminalSettings: "/home/juno-runner/.config/juno/tui.jsonc",
+});
