@@ -7124,3 +7124,58 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-13
 - Status: autopilot ruling, Phase 1 Increment 1.3 items 1 to 3
 - `juno project add <folder> --trust <level>`, `trust <project> <level>`, `renew <project>`, `list`, `levels`, each with `--api <api.sock>`, and `--ssh-key <key.pub>` for the three that sign. A thin client of the Service API (registered in `ENTRY_POINTS`): it prints the service's plain words, asks one yes/no, then asks the operator's OpenSSH agent to sign exactly the bytes the service handed out (`sshAgentSign`: with the key not loaded in the agent it refuses at once and never waits on a passphrase, D-271; the passphrase is typed by the operator into `ssh-add`, never seen by JUNO). The service verifies the signature itself. A project's name is its folder's name, made lower-case (`--name` overrides).
+
+## D-525 — The coding tools of Increment 1.4, per engine, and listing a directory (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.4 item 1 (layers L4, L1)
+- Applies to: `packages/mediated/src/session.ts` (THE tool table, `SUPPORTED_TOOLS`, `CLAUDE_CODE_TOOLS`), `packages/open/src/translate.ts`, `packages/claude-sdk/src/engine.ts`
+- **What each engine actually offers (read 2026-12-17):** OpenCode 2.5.1, from the tool definitions its server sends a scripted model: `read` (a file **or a directory**), `glob`, `grep`, `write`, `edit` (or, for GPT-family model ids, `patch` in place of both), `webfetch`, `websearch`, `shell`, and `subagent`, `execute` (Code Mode), `skill`, `question`; its program also holds `todowrite`, not offered to the default agent. Claude Code, from the Agent SDK 0.3.346's `sdk-tools.d.ts`: `Grep`, `TodoWrite`, `WebSearch` among its built-ins; **no** `LS`, no `MultiEdit`, no patch tool.
+- **The table gains** `Grep` (D-526), `Patch` (D-527), `TodoWrite` (D-528) and `WebSearch` (D-529), each an operator-authored capability (`packages/mediated/definitions/claude-code/cc.{grep,patch,todo,websearch}.json`) with field roles and effects, judged by the same boundary, read gate and classification function as the six before it.
+- **Listing a directory** has no tool of its own in either engine at its pinned version, so it gets no new table entry (an entry no engine calls would be a second, untested path). It is served, and now proven, by what each engine has: OpenCode's `read` naming a directory (judged as the Read of that tree), and on both engines `Glob` and the name map's `ls`. `packages/mediated/test/coding-tools.test.ts` proves a directory listing through Read is judged as its tree.
+- **Per engine:** `CLAUDE_CODE_TOOLS` is the table less `Patch`, the one entry Claude Code has no tool for; engine `claude-sdk` gives Claude Code exactly that list (D-530).
+- Reason: plan item 1 ("for both engines"); spec §2.1, §2.5 (capability definitions are operator-authored, few, versioned); North Star P2, P8 (rent the engines' own tools).
+
+## D-526 — `Grep`: search file contents (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.4 item 1
+- `cc.grep`, side effect `read`. Its path is a `target` (`path`, scoped like a Glob's, default the working folder); `glob` (the file filter; OpenCode's `include`) is a target string that must be relative and hold no `..`, as a Glob pattern; every other field (`pattern`, `type`, `output_mode`, the counts and flags) is `payload`. Claude Code's ripgrep-style names map onto identifiers (`-A` → `after`, `-B` → `before`, `-C` and `context` → `context`, `-n` → `line_numbers`, `-i` → `ignore_case`, `-o` → `only_matching`); a call naming `-C` and `context` is refused; OpenCode's `literal`, `caseSensitive` (`case_sensitive`) and `limit` (`head_limit`) are fields too. Every field has the type both engines give it, or the call is refused (`malformed_call`), so the input that runs is the one judged.
+- **Reads:** the tree at its path, as a Glob (D-156, D-164): a search over a folder holding a source above the clearance parks before it runs, and its result is recorded at the tree's class.
+- The regular expression is `data`: ripgrep runs no code from it (§2.2's "regex driving control flow" is a query language that steers a program, which a search pattern does not); `type` is a ripgrep type name (`[A-Za-z0-9_+-]`, at most 64).
+- Reason: plan item 1; spec §2.2, §2.2.1, §4.3 V6-7; D-162.
+
+## D-527 — `Patch`: engine `open`'s patch tool, read strictly, written again with judged paths (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.4 item 1
+- `cc.patch`, side effect `write`: `paths` (a list of paths, `target`) and `patch_text` (`payload`). **THE reading** (`readPatch`, `packages/mediated/src/patch.ts`) finds every file the patch adds, deletes, changes or moves to; each path is resolved against the call's working folder, refused if it holds `..`, mapped onto `/work` and judged: scope, §2.2.2 (a write is reversible only inside a checkpointed workspace; otherwise its untrusted targets park), locks, and the read gate (the patch reads every file it names).
+- **Stricter than OpenCode's own parser** (observed on 2.5.1: it trims a header line before matching it, so an indented `*** Add File:` is a header to it): every marker must start its line exactly; any other line whose trimmed text starts with `***` is refused; so are a carriage return, a NUL, text outside `*** Begin Patch` … `*** End Patch`, an empty or padded path or one with a control character, a changed file with no hunk, and a line of any other form. So OpenCode can never find a file operation JUNO did not see.
+- **What runs is what was judged (D-152's rule):** on a proceed the kernel answers `allow` with the patch written again from what it read, every path replaced by the absolute host path it judged (OpenCode 2.5.1 applies absolute paths as given, moves and deletes included: observed 2026-12-17), read back before it is handed out; the journal's `updated_input` note records it.
+- **Claude Code has no patch or multi-edit tool** (SDK 0.3.346), so `Patch` is engine `open`'s only (D-525); OpenCode offers it to GPT-family model ids, where it replaces `edit` and `write` (B-134).
+- Reason: plan item 1 ("multi-edit or patch"); spec §2.2.2, §2.4, §2.7.1 C4; D-152.
+
+## D-528 — `TodoWrite`: the to-do list is session state, its result at the session's floor (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.4 item 1
+- `cc.todo`, side effect `read` (it has none: the list lives in the engine's session, plan item 1's "session state only, no side effects"); its one field, `todos`, is `payload`, judged as the list's canonical JSON text. A list must be items of `content` (text), `status` (`pending`, `in_progress`, `completed`, `cancelled`: both engines' states) and Claude Code's optional `activeForm`; anything else is refused.
+- **Its read (a new `ReadTarget`, `echo`, in THE classification function):** the result holds only what the model sent, so it is classified at the session's floor when the call was judged (what the model had read), never below; with no floor given, the highest class. An empty read list still means the highest class: only a table entry can declare `echo`.
+- Reason: plan item 1; spec §1.2 (a value carries what produced it); D-162.
+
+## D-529 — `WebSearch`: an external effect with no target; its pages are the public internet (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.4 item 1
+- `cc.websearch`, side effect `external`: `query`, `allowed_domains`, `blocked_domains`, all `payload`. The destination is the engine's own search service (Claude Code's runs at Anthropic, the model's provider; OpenCode's is "the user's selected search integration"), never a value the model chooses, so there is no target to enumerate (§2.2.2); what is sent is payload under the capability's input ceiling (`internal`): once the session has read above it, a search parks.
+- **Its read (a new `ReadTarget`, `web_search`):** the pages a search returns are matched by the `internet` source only (D-164); a session that declares none reads them at the highest declared class, so above the clearance a search parks. The session's composition must declare the internet for searches to run below the highest clearance (B-136).
+- **Residual (§0.5):** project text up to `internal` can leave in a query; the `read` level's plain words tell the operator before he signs (B-137).
+- Reason: plan item 1 ("web search (read-only, external)"); spec §2.2.1, §2.2.2, §1.5; D-164.
+
+## D-530 — The engines' tool lists, and B-55 and B-56 where they apply (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.4 item 2
+- **Engine `claude-sdk`:** its base set is `CLAUDE_CODE_TOOLS` (Read, Glob, Grep, Write, Edit, TodoWrite, WebFetch, WebSearch, Bash); `Grep`, `TodoWrite` and `WebSearch` leave `CLAUDE_SDK_DISABLED_TOOLS`. Sub-agents (`Agent`, `Task`) stay off until Phase 3 (plan item 3, D-006).
+- **Engine `open`:** `grep`, `patch`, `todowrite` and `websearch` are translated (B-55 closed for them); `subagent`, `execute`, `skill` and `question` stay untranslated, so the kernel still denies them (B-133). B-56: glob's `hidden` and `limit`, and webfetch's `format` and `timeout`, are table fields now (payload, typed); Claude Code's WebFetch `offset` too. Shell's `workdir` stays refused (B-138).
+- Reason: plan item 2; D-495, D-499.
+
+## D-531 — The trust levels take the new tools (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.4 item 1, with D-519
+- The shipped `read` level selects `cc.grep`, `cc.todo` and `cc.websearch` (the plan's `read`: "read and search the project, fetch the web"), and says in plain words that a search's words go to the engine's search service and may carry nothing above the project's own class; `edit` selects `cc.patch`. A grant signed before this change keeps exactly what it was signed for: the new capabilities reach a project only through a new grant the operator signs (`juno project trust` or `renew`).
+- Reason: plan item 1; D-519, D-520 (nothing in a level is authority until signed).
