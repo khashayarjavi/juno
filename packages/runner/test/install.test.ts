@@ -41,8 +41,12 @@ function io(uid = 0): InstallIo {
     waitFor: () => Promise.resolve(true),
     out: () => undefined,
     err: (text) => ran.push(`ERR ${text}`),
-    run: (program, argv) => {
-      ran.push([program, ...argv].join(" "));
+    run: (given, givenArgv) => {
+      ran.push([given, ...givenArgv].join(" "));
+      // `env PATH=… program …`: the program, run with node's folder on its PATH.
+      const viaEnv = given === "/usr/bin/env" && givenArgv[0]?.startsWith("PATH=") === true;
+      const program = viaEnv ? (givenArgv[1] ?? "") : given;
+      const argv = viaEnv ? givenArgv.slice(2) : givenArgv;
       const ok = { code: 0, stdout: "", stderr: "" };
       switch (program) {
         case "/usr/bin/install":
@@ -63,8 +67,22 @@ function io(uid = 0): InstallIo {
           return Promise.resolve(ok);
         case join(L.openCodePrefix, "bin", "opencode"):
           return Promise.resolve({ ...ok, stdout: "2.5.1\n" });
-        case "/usr/sbin/runuser":
-          return Promise.resolve(argv.includes("smoke") ? { code: smokeCode, stdout: "juno smoke: PASSED\n", stderr: "" } : ok);
+        case "/usr/sbin/runuser": {
+          if (argv.includes("smoke")) return Promise.resolve({ code: smokeCode, stdout: "juno smoke: PASSED\n", stderr: "" });
+          // What the account does with its own powers: make a folder, copy a staged file in, read a file back.
+          const [program, ...rest] = argv.slice(argv.indexOf("--") + 1);
+          if (program === "/usr/bin/install" && rest[0] === "-d") mkdirSync(rest.at(-1) ?? "", { recursive: true });
+          if (program === "/usr/bin/install" && rest.includes("-T")) {
+            const [source, target] = rest.slice(-2);
+            cpSync(source ?? "", target ?? "");
+            chmodSync(target ?? "", Number.parseInt(rest[rest.indexOf("-m") + 1] ?? "0", 8));
+          }
+          if (program === "/usr/bin/cat") {
+            const file = rest.at(-1) ?? "";
+            return Promise.resolve(existsSync(file) ? { ...ok, stdout: readFileSync(file, "utf8") } : { code: 1, stdout: "", stderr: "no such file" });
+          }
+          return Promise.resolve(ok);
+        }
         default:
           return Promise.resolve(ok);
       }
@@ -185,6 +203,44 @@ describe("Increment 1.8 item 1: juno install upgrades the existing install in pl
     expect(await install({ from: "/opt/juno", claudeSdk: "/opt/claude-agent-sdk/sdk.mjs", claude: "/opt/claude-agent-sdk/cli.js" }, io())).toBe(1);
     expect(ran.join("\n")).toMatch(/must be root's and writable by nobody else/);
     expect(ran.filter((line) => !line.startsWith("ERR") && !line.includes("juno-build-check"))).toEqual([]);
+  });
+});
+
+describe("Increment 1.8 item 1: root never acts inside the service account's folders (D-226, D-555)", () => {
+  // proves D-555 (review round 1 of PR #116): every program run as root names no path inside a folder juno-runner owns
+  // (its state folder's contents, its home); those folders and files are made, copied and read as juno-runner
+  it("makes, writes and reads what is the service account's as that account", async () => {
+    existingInstall();
+    expect(await install({ from: "/opt/juno.next" }, io()), ran.join("\n")).toBe(0);
+    const runnerOwned = [`${at(L.state)}/`, `${at("/home/juno-runner")}/`];
+    const asRoot = ran.filter((line) => !line.startsWith("/usr/sbin/runuser ") && !line.startsWith("ERR"));
+    expect(asRoot.filter((line) => runnerOwned.some((inside) => line.includes(inside)))).toEqual([]);
+    for (const path of [L.grants, L.checkpoints, L.providerKeys, dirname(L.serviceUnit)]) expect(ran, path).toContainEqual(expect.stringMatching(new RegExp(`^/usr/sbin/runuser -u juno-runner -- /usr/bin/install -d -m 07[05]{2} ${at(path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)));
+    expect(ran).toContainEqual(expect.stringMatching(/^\/usr\/sbin\/runuser -u juno-runner -- \/usr\/bin\/install -m 0644 -T \S+ \S+juno-hook\.service$/));
+    expect(ran).toContainEqual(`/usr/sbin/runuser -u juno-runner -- /usr/bin/cat -- ${at(L.serviceUnit)}`);
+  });
+
+  // proves D-555: root writes its own files only in a folder root owns; one that is not root's is refused, unwritten
+  it("refuses to write root's files in a folder that is not root's", async () => {
+    existingInstall();
+    const base = io();
+    const before = read(L.operatorKey);
+    expect(await install({ from: "/opt/juno.next" }, { ...base, owned: (path) => (path === L.etc ? { uid: 1001, mode: 0o40755 } : base.owned(path)) })).toBe(1);
+    expect(ran.join("\n")).toMatch(/\/etc\/juno is not root's, so JUNO does not write/);
+    expect(read(L.operatorKey)).toBe(before);
+  });
+
+  // proves review round 1 of PR #116 (non-blocking item 1): an install that stops after the service was stopped starts it again
+  it("starts JUNO's service again when the upgrade stops part way", async () => {
+    existingInstall();
+    const base = io();
+    const failing: InstallIo = { ...base, run: (program, argv) => (argv.includes("compose") ? (ran.push([program, ...argv].join(" ")), Promise.resolve({ code: 1, stdout: "", stderr: "no docker" })) : base.run(program, argv)) };
+    expect(await install({ from: "/opt/juno.next" }, failing)).toBe(1);
+    const stop = index(/systemctl --user -M juno-runner@ stop juno-hook\.service/);
+    const start = index(/systemctl --user -M juno-runner@ start juno-hook\.service/);
+    expect(stop).toBeGreaterThanOrEqual(0);
+    expect(start).toBeGreaterThan(stop);
+    expect(ran.join("\n")).toMatch(/JUNO's service was started again as it was/);
   });
 });
 

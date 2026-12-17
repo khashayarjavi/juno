@@ -121,7 +121,7 @@ async function add(args: readonly string[], io: ProviderCliIo): Promise<number> 
   }
   if (name === undefined || models.length === 0 || ceiling === undefined) return usage(io);
   const presets = readPresets(io.presets);
-  const preset = presets[name];
+  const preset = Object.hasOwn(presets, name) ? presets[name] : undefined;
   if (preset === undefined) return refuse(io, `JUNO does not know the provider ${JSON.stringify(name)}; it knows ${Object.keys(presets).join(", ")}`);
   if (!(FREE_CEILINGS as readonly string[]).includes(ceiling)) return refuse(io, `the ceiling is public or internal: a free provider may keep what it is sent, so JUNO does not let it see confidential or secret data (spec §10.3)`);
   for (const model of models) if (choiceOf(keyOf({ engine: "open", model: `${name}/${model}` })) === null) return refuse(io, `${JSON.stringify(model)} is not a model name (letters, digits and . _ : / @ + - only)`);

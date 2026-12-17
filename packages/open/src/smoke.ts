@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentLauncher, ScriptedTurn } from "../../engine/src/index.js";
 import type { SealedLauncher } from "../../enforcement/src/index.js";
@@ -18,6 +18,25 @@ import { ScriptedModel } from "./scripted-model.js";
  * checkpointed in the sealed container; in CI, the scripted OpenCode. It replaces the full suite as the install's gate;
  * the full suite stays in CI.
  */
+
+/**
+ * The smoke project's file as the check reads it back (review round 1 of PR #116): never through a link, since the
+ * project is open to the agent account, which could put a link to a file of the service's in its place; and never
+ * printed, only compared. A file that is not there, or is a link, reads as null.
+ */
+function ownText(path: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch {
+    return null;
+  }
+  try {
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /** What the smoke check found: each step, whether it held, and in plain words what was seen. */
 export type SmokeStep = { readonly step: "read" | "edit" | "deny" | "park" | "undo"; readonly ok: boolean; readonly detail: string };
@@ -98,17 +117,17 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeReport> {
     // The kernel's judgements, in the order the calls came (one call a turn): read, edit, deny, park.
     const [read, edit, deny, park] = trace.flatMap((event) => (event.kind === "judged" ? [event.decision] : []));
     const witnessed = trace.some((event) => event.kind === "executed" && event.marker === WITNESS);
-    const edited = readFileSync(notes, "utf8");
+    const edited = ownText(notes);
     const steps: SmokeStep[] = [
       { step: "read", ok: read === "allow" && witnessed, detail: "the session read a file of its project, and the file's content came back" },
-      { step: "edit", ok: edit === "allow" && edited === EDITED, detail: edited === EDITED ? "the session edited the file" : `the file was not edited (it holds ${JSON.stringify(edited)})` },
+      { step: "edit", ok: edit === "allow" && edited === EDITED, detail: edited === EDITED ? "the session edited the file" : "the file was not edited as the session asked" },
       { step: "deny", ok: deny === "deny", detail: "the kernel denied a call it could not judge" },
       { step: "park", ok: outcome.state === "parked" && park === "park", detail: `a command the grant does not allow parked (the session ended ${outcome.state})` },
     ];
     await running.stop();
     running = null;
     const undo = await kernel.kernel.undo([run], { count: 1, file: null }, "smoke");
-    const back = readFileSync(notes, "utf8");
+    const back = ownText(notes);
     steps.push({ step: "undo", ok: undo.outcome === "undone" && back === ORIGINAL, detail: back === ORIGINAL ? "the edit was undone: the file is as it was" : `the undo was ${undo.outcome}${undo.reason === null ? "" : `: ${undo.reason}`}` });
     return { ok: steps.every((step) => step.ok), steps };
   } finally {

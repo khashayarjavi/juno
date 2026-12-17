@@ -18,7 +18,7 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - Item 1: `juno install` (through `scripts/install/juno-install.sh`) sets up or upgrades everything, keeping the journal, keys, grants, anchors and checkpoints, and the JUNO before it in `/opt/juno.previous`; proven on the 68c7fa8 layout and on 68c7fa8's own journal (D-552).
 - Item 2: `juno smoke`, the install's gate: a read, an edit, a deny, a park and an undo on a scripted model, on the real OpenCode as the agent account on the operator's machine (D-553).
 - Item 3: `scripts/windows/juno.cmd` opens Windows Terminal into WSL running `juno` (D-552). Item 4's guide: `docs/operator-install.md`.
-- Parameters: `service.run.minutes`, `service.run.tool_calls`, `service.run.internet_sensitivity`, `install.service_start_seconds`. Decisions: D-549 to D-554. BACKLOG: B-187 to B-201.
+- Parameters: `service.run.minutes`, `service.run.tool_calls`, `service.run.internet_sensitivity`, `install.service_start_seconds`. Decisions: D-549 to D-555. BACKLOG: B-187 to B-210. Review round 1: DO NOT MERGE (root acted inside the service account's folders); fixed by D-555; the other findings are B-202 to B-210.
 
 **Remaining:** CI on the PR's head; review; the merge gate.
 

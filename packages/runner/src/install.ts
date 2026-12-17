@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fchmodSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -88,16 +89,47 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     must("/usr/sbin/runuser", ["-u", user, "--", "/usr/bin/env", "-i", `HOME=${home}`, `PATH=${PATH}`, `XDG_RUNTIME_DIR=/run/user/${String(uid)}`, `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${String(uid)}/bus`, `DOCKER_HOST=unix:///run/user/${String(uid)}/docker.sock`, program, ...argv]);
   const userctl = (argv: readonly string[]): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> => io.run(L.serviceManager, ["--user", "-M", `${L.runner}@`, ...argv]);
   const userMust = (argv: readonly string[]): Promise<string> => must(L.serviceManager, ["--user", "-M", `${L.runner}@`, ...argv]);
+  // Root makes folders only where root alone can make an entry (/var/lib, /srv, /etc): never inside a folder the
+  // service's account or the agent account owns, which either could fill with a link (review round 1 of PR #116, D-555).
   const folder = (path: string, owner: string, group: string, mode: string): Promise<string> => must("/usr/bin/install", ["-d", "-o", owner, "-g", group, "-m", mode, p(path)]);
-  const writeOwned = async (path: string, text: string, owner: string, group: string, mode: string): Promise<void> => {
+  // Inside the service account's own folders, everything is made as that account, with its powers only (D-226, D-555).
+  const asRunner = (program: string, argv: readonly string[]): Promise<string> => must("/usr/sbin/runuser", ["-u", L.runner, "--", program, ...argv]);
+  const runnerFolder = (path: string, mode: string): Promise<string> => asRunner("/usr/bin/install", ["-d", "-m", mode, p(path)]);
+  const runnerFile = async (path: string, text: string, mode: string): Promise<void> => {
+    // Root stages the text (never a secret) in a folder of its own that only lets others through, and the account copies it.
+    const staging = mkdtempSync(join(tmpdir(), "juno-install-"));
+    try {
+      chmodSync(staging, 0o711);
+      const staged = join(staging, "file");
+      writeFileSync(staged, text, { flag: "wx", mode: 0o644 });
+      await asRunner("/usr/bin/install", ["-m", mode, "-T", staged, p(path)]);
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
+  };
+  const runnerText = async (path: string): Promise<string | null> => {
+    const read = await io.run("/usr/sbin/runuser", ["-u", L.runner, "--", "/usr/bin/cat", "--", p(path)]);
+    return read.code === 0 ? read.stdout : null;
+  };
+  // Root's own files, only in folders root owns: made new (never through a link), given their mode on the descriptor,
+  // and renamed into place.
+  const rootFile = async (path: string, text: string, mode: number): Promise<void> => {
+    const parent = io.owned(dirname(path));
+    if (parent !== null && parent.uid !== 0) throw new InstallRefusal(`${dirname(path)} is not root's, so JUNO does not write ${path} in it`);
     const next = `${p(path)}.juno-install`;
     mkdirSync(dirname(next), { recursive: true });
     rmSync(next, { force: true });
-    writeFileSync(next, text, { flag: "wx", mode: 0o600 });
-    await must("/usr/bin/chown", [`${owner}:${group}`, next]);
-    await must("/usr/bin/chmod", [mode, next]);
+    const fd = openSync(next, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    try {
+      writeFileSync(fd, text);
+      fchmodSync(fd, mode);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(next, p(path));
   };
+  // The service's unit is restarted when the install stops after it was stopped, so a failed upgrade leaves JUNO running.
+  let stopped = false;
 
   try {
     // 1. What must be there first.
@@ -141,8 +173,10 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     if (unitThere) {
       await userctl(["stop", HOOK_SERVICE_UNIT]);
       await userctl(["disable", HOOK_SERVICE_UNIT]);
+      stopped = true;
     }
-    const existingUnit = unitThere ? readFileSync(p(L.serviceUnit), "utf8") : null;
+    // Read as the service's account: the file is in its home, where a link could point anywhere (D-555).
+    const existingUnit = unitThere ? await runnerText(L.serviceUnit) : null;
 
     // 4. JUNO's code: the new build becomes /opt/juno; the one before it is kept as /opt/juno.previous.
     say(`JUNO's code in ${L.code} (the copy before it kept in ${L.previousCode})`);
@@ -159,12 +193,12 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
       }
     }
     await must(L.node, [p(join(L.code, "dist", "runner", "src", "juno-build-check.js"))]);
-    await writeOwned(L.command, `#!/bin/sh\n# The juno command (juno install writes it, D-552).\nexec ${L.node} ${L.code}/dist/runner/src/juno.js "$@"\n`, "root", "root", "0755");
+    await rootFile(L.command, `#!/bin/sh\n# The juno command (juno install writes it, D-552).\nexec ${L.node} ${L.code}/dist/runner/src/juno.js "$@"\n`, 0o755);
 
     // 5. The folders: made when missing, with their owners and modes; nothing in them is ever removed.
     say("JUNO's folders (your journal, keys and grants stay as they are)");
     await folder(L.state, L.runner, L.runner, "0700");
-    for (const path of [L.grants, L.checkpoints, dirname(L.providers), L.providerKeys]) await folder(path, L.runner, L.runner, "0700");
+    for (const path of [L.grants, L.checkpoints, dirname(L.providers), L.providerKeys]) await runnerFolder(path, "0700");
     await folder(L.hookFolder, L.runner, L.hookGroup, "2750");
     await folder(L.exchange, L.runner, L.agent, "2750");
     await folder(L.agentHomes, L.agent, L.agent, "0700");
@@ -172,7 +206,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     // The workspace is the agent account's: its access list is set as that account, never as root (D-226).
     await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-m", `u:${L.runner}:rwx,u:${L.agent}:rwx`, p(L.workspace)]);
     await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-d", "-m", `u:${L.runner}:rwx,u:${L.agent}:rwx`, p(L.workspace)]);
-    if (!existsSync(p(L.models))) await writeOwned(L.models, '// Your model catalogue (D-540): `juno provider add` adds its entries here.\n{ "schema": 1, "models": {} }\n', L.runner, L.runner, "0600");
+    if (!existsSync(p(L.models))) await runnerFile(L.models, '// Your model catalogue (D-540): `juno provider add` adds its entries here.\n{ "schema": 1, "models": {} }\n', "0600");
 
     // 6. OpenCode at its pinned version, root's (R1, D-501).
     const pin = readOpenCodePin(p(L.code));
@@ -180,16 +214,16 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     if (pin !== null) {
       say(`OpenCode ${pin} in ${L.openCodePrefix}`);
       openCode = join(L.openCodePrefix, "bin", "opencode");
-      const version = existsSync(p(openCode)) ? (await io.run(openCode, ["--version"])).stdout.trim() : "";
-      if (!version.includes(pin)) await must(join(NODE_BIN, "npm"), ["install", "--global", "--prefix", p(L.openCodePrefix), "--no-fund", "--no-audit", `@opencode/cli@${pin}`]);
+      const version = existsSync(p(openCode)) ? (await io.run("/usr/bin/env", [`PATH=${PATH}`, openCode, "--version"])).stdout.trim() : "";
+      if (!version.includes(pin)) await must("/usr/bin/env", [`PATH=${PATH}`, join(NODE_BIN, "npm"), "install", "--global", "--prefix", p(L.openCodePrefix), "--no-fund", "--no-audit", `@opencode/cli@${pin}`]);
       await must("/usr/bin/chmod", ["-R", "go-w", p(L.openCodePrefix)]);
     } else say("engine open is not part of this copy of JUNO: OpenCode is not installed (R1)");
 
     // 7. The agent account's launcher (R2, D-511): every AI program is started through it, as that account.
     say(`the launcher that starts every AI program as ${L.agent}`);
     const programs = [...(openCode === null ? [] : [openCode]), ...(options.claude === undefined ? [] : [options.claude])];
-    await writeOwned(L.launcherConfig, `${JSON.stringify({ socket: L.launcherSocket, homes: L.agentHomes, programs }, null, 2)}\n`, "root", "root", "0644");
-    await writeOwned(L.launcherUnit, launcherUnit(), "root", "root", "0644");
+    await rootFile(L.launcherConfig, `${JSON.stringify({ socket: L.launcherSocket, homes: L.agentHomes, programs }, null, 2)}\n`, 0o644);
+    await rootFile(L.launcherUnit, launcherUnit(), 0o644);
     await must(L.serviceManager, ["daemon-reload"]);
     await must(L.serviceManager, ["enable", "juno-agent-launcher.service"]);
     await must(L.serviceManager, ["restart", "juno-agent-launcher.service"]);
@@ -200,8 +234,8 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     if (openCode !== null) engines["open"] = { program: openCode, providers: L.providers };
     if (options.claudeSdk !== undefined && options.claude !== undefined) engines["claude-sdk"] = { sdk: options.claudeSdk, program: options.claude };
     const enginesFile = { schema: 1, launcher: { socket: L.launcherSocket, account: agent.uid }, exchange: L.exchange, scratch: `/run/user/${String(runner.uid)}`, engines };
-    await writeOwned(L.engines, `// JUNO's engines (juno install writes this file, D-549, D-552).\n${JSON.stringify(enginesFile, null, 2)}\n`, "root", "root", "0644");
-    if (openCode !== null && !existsSync(p(L.providers))) await writeOwned(L.providers, '// Your providers (`juno provider add` writes this file, D-551).\n{ "schema": 1, "providers": {}, "keys": {} }\n', L.runner, L.runner, "0600");
+    await rootFile(L.engines, `// JUNO's engines (juno install writes this file, D-549, D-552).\n${JSON.stringify(enginesFile, null, 2)}\n`, 0o644);
+    if (openCode !== null && !existsSync(p(L.providers))) await runnerFile(L.providers, '// Your providers (`juno provider add` writes this file, D-551).\n{ "schema": 1, "providers": {}, "keys": {} }\n', "0600");
 
     // 9. Rootless Docker for the service's account, and the sealed image its undo runs in (D-228).
     say("rootless Docker for JUNO's service, and the sealed container it copies and undoes your files in");
@@ -212,15 +246,16 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     // 10. The service: its unit, with the Service API and the engines; the terminal app's settings.
     say("JUNO's service, with the Service API and its engines");
     const template = readFileSync(p(join(L.code, "docs", "examples", HOOK_SERVICE_UNIT)), "utf8");
-    await folder(dirname(L.serviceUnit), L.runner, L.runner, "0755");
-    await writeOwned(L.serviceUnit, serviceUnit(template, existingUnit), L.runner, L.runner, "0644");
+    await runnerFolder(dirname(L.serviceUnit), "0755");
+    await runnerFile(L.serviceUnit, serviceUnit(template, existingUnit), "0644");
     if (!existsSync(p(L.terminalSettings))) {
-      await folder(dirname(L.terminalSettings), L.runner, L.runner, "0700");
-      await writeOwned(L.terminalSettings, `${JSON.stringify({ schema: 1, socket: L.apiSocket })}\n`, L.runner, L.runner, "0600");
+      await runnerFolder(dirname(L.terminalSettings), "0700");
+      await runnerFile(L.terminalSettings, `${JSON.stringify({ schema: 1, socket: L.apiSocket })}\n`, "0600");
     }
     await userMust(["daemon-reload"]);
     await userMust(["enable", HOOK_SERVICE_UNIT]);
     await userMust(["start", HOOK_SERVICE_UNIT]);
+    stopped = false;
     const seconds = EffectiveParameters.defaults(new ParameterRegistry(INSTALL_PARAMETERS)).read(INSTALL_SERVICE_START);
     const answered = await io.waitFor(() => isSocket(p(L.apiSocket)), seconds);
     if (!answered) throw new InstallRefusal(`JUNO's service did not start within ${String(seconds)} s. In the JUNO terminal, ${commandText(serviceLogCommand())} says why; your journal, keys and grants are untouched`);
@@ -237,6 +272,12 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     return 0;
   } catch (error: unknown) {
     io.err(`juno install: stopped: ${error instanceof Error ? error.message : String(error)}\n`);
+    if (stopped) {
+      // JUNO's service was stopped for the upgrade: it is started again, on whichever copy is now in place.
+      await userctl(["enable", HOOK_SERVICE_UNIT]);
+      const again = await userctl(["start", HOOK_SERVICE_UNIT]);
+      io.err(again.code === 0 ? "juno install: JUNO's service was started again as it was\n" : `juno install: JUNO's service could not be started again: ${commandText(serviceLogCommand())} says why\n`);
+    }
     return 1;
   }
 }
