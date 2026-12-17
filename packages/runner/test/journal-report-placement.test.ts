@@ -80,6 +80,7 @@ const COUNTED_EXAMPLES: Readonly<Record<string, () => { entry: TrajectoryEntry; 
   "note:gateway_error": () => entry("note", { type: "gateway_error", method: "tools/call", error: "x" }),
   "note:updated_input": () => entry("note", { type: "updated_input", call_seq: 1, tool_use_id: "t", command: "/usr/bin/cat 'x'", reads: "internal" }),
   "note:lock_denied": () => entry("note", { type: "lock_denied", call_seq: 1, tool: "Write", resources: [{ kind: "path", path: "/work/a" }], held_by: ["runner:1/task-1"] }),
+  "note:change_refused": () => entry("note", { type: "change_refused", call_seq: 1, tool: "Write", why: "the file holds more than 8388608 bytes" }),
 };
 
 describe("every entry JUNO writes is placed in the report (D-266, operator ruling 2)", () => {

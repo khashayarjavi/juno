@@ -8,7 +8,7 @@ import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type DraftAnswer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { runTui } from "../src/index.js";
 
@@ -29,6 +29,35 @@ let socket: string;
 let layer: SessionLayer;
 let server: ServiceApiServer;
 
+/**
+ * Increment 1.7: a kernel's record of changes, scripted (the kernel's own undo is proven in
+ * packages/mediated/test/undo.test.ts): its changes (whatever the run), and each undo marks the newest not undone.
+ */
+class ScriptedChanges implements ChangeKeeper {
+  readonly kept: { session: string; call_seq: number; tool: string; files: { path: string; undone: boolean; made: boolean }[] }[] = [];
+
+  changes(runs: readonly string[]): ReturnType<ChangeKeeper["changes"]> {
+    void runs;
+    return this.kept.map((change) => ({ ...change, files: change.files.map(({ path, undone }) => ({ path, undone })) }));
+  }
+
+  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null }): ReturnType<ChangeKeeper["undo"]> {
+    const restored: { path: string; to: string | null }[] = [];
+    void runs;
+    for (const change of this.kept.toReversed()) {
+      if (restored.length >= ask.count) break;
+      for (const file of change.files) {
+        if (file.undone || (ask.file !== null && file.path !== ask.file)) continue;
+        file.undone = true;
+        restored.push({ path: file.path, to: file.made ? null : "0".repeat(64) });
+      }
+    }
+    return Promise.resolve(restored.length === 0 ? { outcome: "refused", reason: "there is no change left to undo in this session", restored } : { outcome: "undone", reason: null, restored });
+  }
+}
+
+let keeper: ScriptedChanges;
+
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-tui-"));
   work = join(dir, "work");
@@ -40,6 +69,7 @@ beforeEach(async () => {
   const base = [{ layer: "operator" as const, source: "operator.jsonc", values: {}, profiles: { careful: {} } }];
   const store = new ParameterStore(REGISTRY, base);
   let next = 0;
+  keeper = new ScriptedChanges();
   const manager = SessionManager.open({
     journal: layerJournal(layer),
     engines: await scriptRegistry(new ScriptEngine()),
@@ -50,6 +80,7 @@ beforeEach(async () => {
     trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal },
     clock: () => T0,
     models: scriptModels(),
+    changes: keeper,
   });
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
@@ -104,11 +135,24 @@ describe("Increment 1.5: the terminal app `juno`, against a scripted session (sn
   });
 
   // proves item 3: the commands /help, /grant, /profile, /model, /params (a free one set, an operator one refused), /sessions,
-  // /new, /undo (not offered before Increment 1.7) and an unknown one
+  // /new, /undo (Increment 1.7: here with nothing to undo) and an unknown one
   it("answers its commands", async () => {
     const { code, screen } = await juno(["/help", "/grant", "/profile", "/model", "/model script script-model", "/profile careful", "/params", "/params set service.view.diff_lines 2", "edit /work/app/a.txt", "/params set service.api.history_page 9", "/sessions", "/new", "/undo", "/nope"]);
     expect(code).toBe(0);
     await expect(screen).toMatchFileSnapshot("__snapshots__/commands.txt");
+  });
+
+  // proves Increment 1.7 item 2 (D-547): /changes lists the session's changes; /undo undoes the last one, /undo <n>
+  // the last n, /undo <file> one file's; each outcome is the service's journalled entry, streamed; nothing left refuses
+  it("lists changes and undoes the last, the last n, and one file", async () => {
+    keeper.kept.push(
+      { session: "r1", call_seq: 3, tool: "Write", files: [{ path: "/work/app/a.txt", undone: false, made: true }] },
+      { session: "r1", call_seq: 7, tool: "Patch", files: [{ path: "/work/app/a.txt", undone: false, made: false }, { path: "/work/app/src/b.ts", undone: false, made: false }] },
+      { session: "r1", call_seq: 9, tool: "Edit", files: [{ path: "/work/app/c.txt", undone: false, made: false }] },
+    );
+    const { code, screen } = await juno(["/undo", "/model script script-model", "/changes", "/undo", "/changes", "/undo src/b.ts", "/undo 2", "/undo", "/undo 1 2 3"]);
+    expect(code).toBe(0);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/undo.txt");
   });
 
   // proves item 4: the theme, keys and words are the operator's configuration, over the shipped file

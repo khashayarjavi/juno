@@ -42,7 +42,7 @@ export const SEALED_IMAGE = "juno-workload:local";
 
 /** One run of the sealed program: the operation, the service's host folder, the workspace root, and its identity. */
 export type SealedRequest = {
-  readonly op: "checkpoint" | "check" | "restore";
+  readonly op: "checkpoint" | "check" | "restore" | "files" | "put";
   /** The service's `--workspace`, a real path, standing for /work. */
   readonly workspace: string;
   readonly root: string;
@@ -79,7 +79,7 @@ export function sealedDockerArgs(request: SealedRequest, options: { readonly roo
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--read-only",
     "--user", user,
     "--cpus", "1", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "64",
-    "--mount", ["type=bind", `source=${request.workspace}`, "target=/work", ...(request.op === "checkpoint" ? ["readonly"] : [])].join(","),
+    "--mount", ["type=bind", `source=${request.workspace}`, "target=/work", ...(request.op === "checkpoint" || request.op === "files" ? ["readonly"] : [])].join(","),
     "--entrypoint", WORKLOAD_NODE,
     options.image ?? SEALED_IMAGE,
     "--input-type=module", "-e", program, "--",
@@ -232,6 +232,7 @@ export function workspaceRefusals(workspace: string, uid: number = process.geteu
   return refusals;
 }
 
+const Hash = z.string().regex(/^[0-9a-f]{64}$/);
 const SealedEntrySchema = z.discriminatedUnion("type", [
   z.strictObject({ path: z.string(), type: z.literal("directory"), mode: z.literal(DIR_MODE) }),
   z.strictObject({ path: z.string(), type: z.literal("file"), mode: z.literal(FILE_MODE), sha256: z.string().regex(/^[0-9a-f]{64}$/) }),
@@ -245,6 +246,11 @@ const SealedAnswer = z.union([
   z.strictObject({ refused: z.array(z.string()), bits: Bits }),
   z.strictObject({ failed: z.string(), kept: z.string().nullable(), bits: Bits }),
   z.strictObject({ restored: z.array(SealedEntrySchema), kept: z.string().nullable(), bits: Bits }),
+  // D-546: one change's files (a null hash: the file did not exist), and an undo's files put back with what each replaced.
+  z.strictObject({ files: z.array(z.strictObject({ path: z.string(), sha256: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
+  z.strictObject({ put: z.array(z.strictObject({ path: z.string(), replaced: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
+  // An undo that stopped part way: the files put back so far, and the bytes of every file it moved out of the way (D-547).
+  z.strictObject({ stopped: z.string(), put: z.array(z.strictObject({ path: z.string(), replaced: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
 ]);
 type SealedAnswer = z.infer<typeof SealedAnswer>;
 
@@ -265,6 +271,11 @@ export class SealedWorkspace {
   constructor(workspace: string, launch: SealedLauncher) {
     this.workspace = workspace;
     this.#launch = launch;
+  }
+
+  /** The sealed program's answer to `op` (D-546's change operations use it through `SealedChanges`). */
+  run(op: SealedRequest["op"], root: string, input: string | null): Promise<SealedAnswer | { notLaunched: string }> {
+    return this.#run(op, root, input);
   }
 
   /** The program's answer; `{ notLaunched }` when JUNO refused before starting the sealed context, so nothing could change. */
@@ -312,7 +323,7 @@ export class SealedWorkspace {
     // D-249: every text of the sealed program's can hold names the agent chose (its own words name entries only through
     // JSON, which escapes line breaks but not backticks or every character a terminal acts on): each is escaped whole, as
     // a name is, before JUNO adds a word of its own.
-    const rest = ("error" in raw ? { error: shownName(raw.error) } : "refusals" in raw ? { refusals: raw.refusals.map(shownName) } : "refused" in raw ? { refused: raw.refused.map(shownName) } : "failed" in raw ? { failed: shownName(raw.failed), kept: raw.kept } : raw) as SealedAnswer;
+    const rest = ("error" in raw ? { error: shownName(raw.error) } : "refusals" in raw ? { refusals: raw.refusals.map(shownName) } : "refused" in raw ? { refused: raw.refused.map(shownName) } : "failed" in raw ? { failed: shownName(raw.failed), kept: raw.kept } : "stopped" in raw ? { ...raw, stopped: shownName(raw.stopped) } : raw) as SealedAnswer;
     if (bits === undefined || bits.length === 0) return rest;
     const base = operatorPath(join(this.workspace, root.slice("/work".length)));
     const seen = [...new Set(bits)].some((rel) => {
@@ -333,6 +344,7 @@ export class SealedWorkspace {
     if ("refusals" in rest) return { refusals: [...rest.refusals, line] };
     if ("refused" in rest) return { refused: [...rest.refused, line] };
     if ("failed" in rest) return { failed: `${rest.failed}; ${line}`, kept: rest.kept };
+    if ("stopped" in rest) return { ...rest, stopped: `${rest.stopped}; ${line}` };
     return rest;
   }
 
@@ -393,6 +405,76 @@ export class SealedWorkspace {
     if ("failed" in answer) return { ok: false, changed: true, reason: answer.failed, kept: answer.kept };
     if (!("restored" in answer)) return { ok: false, changed: true, reason: "the sealed copy context gave no answer" };
     return sameManifest(answer.restored, manifest) ? { ok: true, kept: answer.kept } : { ok: false, changed: true, reason: "the folder after the restore differs from the checkpoint", kept: answer.kept };
+  }
+}
+
+/** One file of a change (D-546): its path below the session's folder, and its content hash, or null when it did not exist. */
+export type KeptFile = { readonly path: string; readonly sha256: string | null };
+
+/** The bytes of every content hash in a sealed answer, each checked against its hash; null when one does not match. */
+function decoded(contents: Readonly<Record<string, string>>): Map<string, Buffer> | null {
+  const map = new Map<string, Buffer>();
+  for (const [hash, encoded] of Object.entries(contents)) {
+    const bytes = Buffer.from(encoded, "base64");
+    if (createHash("sha256").update(bytes).digest("hex") !== hash) return null;
+    map.set(hash, bytes);
+  }
+  return map;
+}
+
+/**
+ * Phase 1 Increment 1.7 (D-546): a change's files, kept before the change runs, and put back by an undo, in the sealed
+ * context, as a folder's checkpoint and restore are (D-228), by the very program and launcher of that workspace.
+ */
+export class SealedChanges {
+  readonly #sealed: SealedWorkspace;
+
+  constructor(sealed: SealedWorkspace) {
+    this.#sealed = sealed;
+  }
+
+  get workspace(): string {
+    return this.#sealed.workspace;
+  }
+
+  /** The files `paths` (relative to `root`) as they are now, with their bytes; on a read-only mount. */
+  async files(root: string, paths: readonly string[]): Promise<{ readonly ok: true; readonly files: readonly KeptFile[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly reason: string }> {
+    const answer = await this.#sealed.run("files", root, JSON.stringify({ paths }));
+    if ("notLaunched" in answer) return { ok: false, reason: answer.notLaunched };
+    if ("error" in answer) return { ok: false, reason: answer.error };
+    if (!("files" in answer)) return { ok: false, reason: "the sealed copy context kept no file" };
+    const contents = decoded(answer.contents);
+    if (contents === null) return { ok: false, reason: "a file's content does not match its hash" };
+    const wanted = new Set(paths);
+    if (answer.files.length !== paths.length || !answer.files.every((file) => wanted.has(file.path) && (file.sha256 === null || contents.has(file.sha256)))) return { ok: false, reason: "the sealed copy context kept other files than it was asked for" };
+    return { ok: true, files: answer.files, contents };
+  }
+
+  /**
+   * Puts `files` back under `root`, each file's bytes from `content` (a null hash removes the file), and answers what each
+   * replaced, with its bytes. `changed` on a failure: whether the folder may differ from before (D-230's reading).
+   */
+  async put(root: string, files: readonly KeptFile[], content: (hash: string) => Buffer): Promise<{ readonly ok: true; readonly put: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly changed: boolean; readonly reason: string; readonly put?: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents?: ReadonlyMap<string, Buffer> }> {
+    const contents: Record<string, string> = {};
+    try {
+      for (const file of files) if (file.sha256 !== null) contents[file.sha256] = content(file.sha256).toString("base64");
+    } catch (error: unknown) {
+      return { ok: false, changed: false, reason: `${operatorText(error instanceof Error ? error.message : String(error))}; nothing was changed` };
+    }
+    const answer = await this.#sealed.run("put", root, JSON.stringify({ files, contents }));
+    if ("notLaunched" in answer) return { ok: false, changed: false, reason: answer.notLaunched };
+    if ("refused" in answer) return { ok: false, changed: false, reason: answer.refused.join("; ") };
+    if ("error" in answer) return { ok: false, changed: true, reason: `${answer.error} (the files may be part put back)` };
+    if ("stopped" in answer) {
+      const moved = decoded(answer.contents);
+      if (moved === null) return { ok: false, changed: true, reason: `${answer.stopped}; the content it answered does not match its hash` };
+      return { ok: false, changed: true, reason: answer.stopped, put: answer.put.filter((entry) => entry.replaced === null || moved.has(entry.replaced)), contents: moved };
+    }
+    if ("failed" in answer) return { ok: false, changed: true, reason: answer.failed };
+    if (!("put" in answer)) return { ok: false, changed: true, reason: "the sealed copy context gave no answer" };
+    const replaced = decoded(answer.contents);
+    if (replaced === null || !answer.put.every((entry) => entry.replaced === null || replaced.has(entry.replaced))) return { ok: false, changed: true, reason: "the sealed copy context answered content that does not match its hash" };
+    return { ok: true, put: answer.put, contents: replaced };
   }
 }
 

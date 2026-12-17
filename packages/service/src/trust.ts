@@ -113,6 +113,13 @@ export function workPathOf(workspace: string, folder: string): string | null {
   return rest === "" || rest === "/" ? "/work" : `/work${rest}`;
 }
 
+/** The host path of a path under /work (`workPathOf`'s inverse, Increment 1.7), or null for one outside /work. */
+export function hostPathOf(workspace: string, work: string): string | null {
+  if (work !== "/work" && !work.startsWith("/work/")) return null;
+  const root = workspace === "/" ? "" : workspace.replace(/\/+$/, "");
+  return work === "/work" ? root || "/" : `${root}${work.slice("/work".length)}`;
+}
+
 /** The grant's principal and issuer: the operator, as every Service API connection is (spec §3.6, D-277). */
 export const GRANT_PRINCIPAL = "operator";
 

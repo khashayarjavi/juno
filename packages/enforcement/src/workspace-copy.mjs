@@ -614,6 +614,216 @@ export function restoreTree(rootFd, manifest, content, options = {}) {
   }
 }
 
+// Phase 1 Increment 1.7 (D-546): the files of one change, kept before it runs, and put back by an undo. The same rules
+// as a folder's checkpoint: every step from the session's folder down to a file is taken through a folder handle that
+// never follows a link; a file is taken only when it is a regular file with one name and no special bit; a folder on
+// the way must be on the session's folder's file system with no special bit. A file that does not exist yet is kept as
+// absent, so its undo removes it.
+
+/** A path below the session's folder, as its parts, or null when it is not plain. */
+const relParts = (path) => {
+  if (typeof path !== "string" || path === "" || path.length > 4096) return null;
+  const parts = path.split("/");
+  return parts.every(plain) ? parts : null;
+};
+
+/**
+ * Opens the folder that holds the last of `parts`, below the folder at `rootFd`, never following a link. `make`: a
+ * missing folder on the way is made (DIR_MODE); otherwise a missing one answers `{ absent: true }`. Answers `{ fd }`,
+ * which the caller closes, and throws a Refusal for anything else on the way.
+ */
+function openParent(rootFd, parts, top, make) {
+  let fd = openSync(at(rootFd, "."), DIR_FLAGS);
+  try {
+    for (const [index, part] of parts.slice(0, -1).entries()) {
+      const here = parts.slice(0, index + 1).join("/");
+      let next;
+      try {
+        next = openSync(at(fd, part), DIR_FLAGS);
+      } catch (error) {
+        if (code(error) !== "ENOENT") throw new Refusal(`${JSON.stringify(here)} is not a folder reached without a symbolic link (${code(error)})`);
+        if (!make) {
+          closeSync(fd);
+          fd = -1;
+          return { absent: true };
+        }
+        mkdirSync(at(fd, part), 0o700);
+        next = openSync(at(fd, part), DIR_FLAGS);
+        fchmodSync(next, DIR_MODE);
+      }
+      closeSync(fd);
+      fd = next;
+      const stats = fstatSync(fd);
+      if (stats.dev !== top.dev) throw new Refusal(`${JSON.stringify(here)} is on another file system (a mount inside the workspace)`);
+      if ((stats.mode & 0o7000) !== 0) throw new Refusal(bitsRefusal(here, stats.mode));
+    }
+    const held = fd;
+    fd = -1;
+    return { fd: held };
+  } finally {
+    if (fd !== -1) closeSync(fd);
+  }
+}
+
+/** The bytes of the file `name` in the folder `dirFd` (its path `path`), or null when there is none; a Refusal for anything else. */
+function readOne(dirFd, name, path) {
+  let seen;
+  try {
+    seen = lstatSync(at(dirFd, name));
+  } catch (error) {
+    if (code(error) === "ENOENT") return null;
+    throw new Refusal(`${JSON.stringify(path)} cannot be read (${code(error)})`);
+  }
+  if (!seen.isFile()) throw new Refusal(`${JSON.stringify(path)} is a ${kindOf(seen)}: JUNO keeps only regular files (D-228, D-546)`);
+  if ((seen.mode & 0o7000) !== 0) throw new Refusal(bitsRefusal(path, seen.mode));
+  let fd;
+  try {
+    fd = openSync(at(dirFd, name), FILE_FLAGS);
+  } catch (error) {
+    throw new Refusal(`${JSON.stringify(path)} changed while it was read (${code(error)})`);
+  }
+  try {
+    const held = fstatSync(fd);
+    if (held.dev !== seen.dev || held.ino !== seen.ino || !held.isFile() || held.nlink === 0) throw new Refusal(`${JSON.stringify(path)} changed while it was read`);
+    if (held.nlink !== 1) throw new Refusal(`${JSON.stringify(path)} has ${String(held.nlink)} names (a hard link): JUNO keeps a file only when it has one name (D-157, D-546)`);
+    if (held.size > MAX_BYTES) throw new Refusal(`${JSON.stringify(path)} holds more than ${String(MAX_BYTES)} bytes`);
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Every path of `paths` as its parts, each plain and named once; a Refusal otherwise. */
+function plainPaths(paths) {
+  if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_ENTRIES) throw new Refusal("the request names no file, or too many");
+  const seen = new Set();
+  return paths.map((path) => {
+    const parts = relParts(path);
+    if (parts === null) throw new Refusal(`${JSON.stringify(path)} is not a plain path inside the session's folder`);
+    if (seen.has(path)) throw new Refusal(`${JSON.stringify(path)} is named twice`);
+    seen.add(path);
+    return { path, parts };
+  });
+}
+
+/**
+ * The files `paths` (relative to the folder at `rootFd`) as they are now: each one's content hash and bytes, or a null
+ * hash for a file that does not exist. At most MAX_BYTES in all. Throws a Refusal for anything it will not keep.
+ */
+export function readFiles(rootFd, paths) {
+  const top = fstatSync(rootFd);
+  const files = [];
+  const contents = new Map();
+  let bytes = 0;
+  for (const { path, parts } of plainPaths(paths)) {
+    const parent = openParent(rootFd, parts, top, false);
+    if ("absent" in parent) {
+      files.push({ path, sha256: null });
+      continue;
+    }
+    try {
+      const data = readOne(parent.fd, parts.at(-1), path);
+      if (data === null) {
+        files.push({ path, sha256: null });
+        continue;
+      }
+      bytes += data.length;
+      if (bytes > MAX_BYTES) throw new Refusal(`the change's files hold more than ${String(MAX_BYTES)} bytes`);
+      const sha256 = createHash("sha256").update(data).digest("hex");
+      contents.set(sha256, data);
+      files.push({ path, sha256 });
+    } finally {
+      closeSync(parent.fd);
+    }
+  }
+  return { files, contents };
+}
+
+/**
+ * Puts the files `items` (`{ path, sha256 }`, a null hash for "absent") back below the folder at `rootFd`, each file's
+ * bytes from `content`. Every check first, changing nothing (`{ refused }` when one fails): the paths, every byte
+ * against its hash, and every file there now a regular file with one name in a folder the runner may change. Then each
+ * file as it stands is read (its bytes are answered, so nothing is lost) and replaced: removed, and made again with
+ * O_CREAT | O_EXCL | O_NOFOLLOW and FILE_MODE (or only removed, for "absent"). Answers `{ put, contents }`.
+ */
+export function putFiles(rootFd, items, content, options = {}) {
+  const mayChange = options.mayChange ?? kernelMayChange;
+  const top = fstatSync(rootFd);
+  if (!Array.isArray(items)) throw new Refusal("the request names no file");
+  const named = plainPaths(items.map((item) => (item !== null && typeof item === "object" ? item.path : null)));
+  const bytes = new Map();
+  for (const item of items) {
+    if (item.sha256 === null) continue;
+    if (typeof item.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(item.sha256)) throw new Refusal(`${JSON.stringify(item.path)} has no content hash`);
+    const data = content(item.sha256);
+    if (!Buffer.isBuffer(data) || createHash("sha256").update(data).digest("hex") !== item.sha256) throw new Refusal(`the kept content for ${JSON.stringify(item.path)} does not match its hash`);
+    bytes.set(item.sha256, data);
+  }
+  // 1. Every check, changing nothing.
+  for (const { path, parts } of named) {
+    const parent = openParent(rootFd, parts, top, false);
+    if ("absent" in parent) continue;
+    try {
+      if (!mayChange(self(parent.fd))) throw new Refusal(`juno-runner cannot change the folder holding ${JSON.stringify(path)}: give it the guide's access list on the workspace (D-221)`);
+      readOne(parent.fd, parts.at(-1), path);
+    } finally {
+      closeSync(parent.fd);
+    }
+  }
+  return {
+    change: () => {
+      const put = [];
+      const replaced = new Map();
+      try {
+        putEach(put, replaced);
+      } catch (error) {
+        // Stopped part way: what was put back so far, and the bytes of every file already moved out of the way (the one
+        // being put back when it stopped included), so the undo journals them and loses none (D-547).
+        throw Object.assign(error instanceof Error ? error : new Error(String(error)), { partial: { put, contents: replaced } });
+      }
+      return { put, contents: replaced };
+    },
+  };
+
+  function putEach(put, replaced) {
+      for (const [index, { path, parts }] of named.entries()) {
+        const want = items[index].sha256;
+        const parent = openParent(rootFd, parts, top, want !== null);
+        if ("absent" in parent) {
+          put.push({ path, replaced: null });
+          continue;
+        }
+        try {
+          const name = parts.at(-1);
+          const now = readOne(parent.fd, name, path);
+          let was = null;
+          if (now !== null) {
+            was = createHash("sha256").update(now).digest("hex");
+            replaced.set(was, now);
+            unlinkSync(at(parent.fd, name));
+          }
+          if (want !== null) {
+            const data = bytes.get(want);
+            const fd = openSync(at(parent.fd, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+            try {
+              for (let offset = 0; offset < data.length; ) offset += writeSync(fd, data, offset, data.length - offset);
+              fchmodSync(fd, FILE_MODE);
+            } finally {
+              closeSync(fd);
+            }
+          }
+          put.push({ path, replaced: was });
+        } catch (error) {
+          throw error instanceof Refusal ? error : new Refusal(`${JSON.stringify(path)} could not be put back (${code(error)})`);
+        } finally {
+          closeSync(parent.fd);
+        }
+      }
+  }
+}
+
+const base64Of = (contents) => Object.fromEntries([...contents].map(([hash, data]) => [hash, data.toString("base64")]));
+
 /**
  * The sealed program's entry. `argv`: `<checkpoint|check|restore> <base> <root> <dev> <ino>`, where `base` is the folder
  * standing for /work (the mount, in the sealed context) and `dev`/`ino` are what JUNO's own handle on the workspace
@@ -626,7 +836,7 @@ export async function main(argv, input) {
   const answer = (value) => process.stdout.write(JSON.stringify(bitEntries.size === 0 ? value : { ...value, bits: [...bitEntries] }));
   // What is said before anything could have changed. For a restore that is `refused`: the one answer JUNO reads as
   // "nothing was changed"; any other end of a restore run (an error later, no answer at all) counts as changed (D-230).
-  const early = (reason) => answer(op === "restore" ? { refused: [reason] } : { error: reason });
+  const early = (reason) => answer(op === "restore" || op === "put" ? { refused: [reason] } : { error: reason });
   let baseFd;
   try {
     baseFd = openSync(base, DIR_FLAGS);
@@ -637,7 +847,7 @@ export async function main(argv, input) {
     const identity = fstatSync(baseFd, { bigint: true });
     if (String(identity.dev) !== dev || String(identity.ino) !== ino) return early("the folder mounted for the workspace is not the one JUNO opened (it was replaced); nothing was read or changed");
     let request = null;
-    if (op === "check" || op === "restore") {
+    if (op === "check" || op === "restore" || op === "files" || op === "put") {
       try {
         request = JSON.parse(await input());
       } catch {
@@ -657,6 +867,37 @@ export async function main(argv, input) {
     }
     const opened = openRootAt(baseFd, root);
     if (!opened.ok) return early(opened.reason);
+    // D-546: one change's files, kept before it runs (a read-only mount), and put back by an undo (a writable one).
+    if (op === "files") {
+      try {
+        const read = readFiles(opened.fd, request?.paths);
+        return answer({ files: read.files, contents: base64Of(read.contents) });
+      } catch (error) {
+        return answer({ error: said(error) });
+      } finally {
+        closeSync(opened.fd);
+      }
+    }
+    if (op === "put") {
+      try {
+        const contents = request?.contents !== null && typeof request?.contents === "object" ? request.contents : {};
+        let planned;
+        try {
+          planned = putFiles(opened.fd, request?.files, (hash) => (typeof contents[hash] === "string" ? Buffer.from(contents[hash], "base64") : Buffer.alloc(0)));
+        } catch (error) {
+          return answer({ refused: [`${said(error)}; nothing was changed`] });
+        }
+        try {
+          const done = planned.change();
+          return answer({ put: done.put, contents: base64Of(done.contents) });
+        } catch (error) {
+          const partial = error !== null && typeof error === "object" && "partial" in error ? error.partial : { put: [], contents: new Map() };
+          return answer({ stopped: `the undo stopped part way: ${said(error)}`, put: partial.put, contents: base64Of(partial.contents) });
+        }
+      } finally {
+        closeSync(opened.fd);
+      }
+    }
     try {
       // The copy's mount is read-only, where the kernel answers every write test "no": whether the runner could undo
       // the folder is judged by the `check` run, on a writable mount, which reads no file (D-228).

@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { CheckpointStore, DIR_MODE, FILE_MODE, type ManifestEntry, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, probeContainerRuntime, removeEntry, runProgram, sealedDockerArgs } from "../../packages/enforcement/src/index.js";
+import { CheckpointStore, DIR_MODE, FILE_MODE, type ManifestEntry, SealedChanges, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, probeContainerRuntime, removeEntry, runProgram, sealedDockerArgs } from "../../packages/enforcement/src/index.js";
 import { startRacer } from "../support/racer.js";
 
 // Operator ruling of 2026-11-20 on PR #60 (DECISIONS.md D-228), against the real container runtime (the root-run
@@ -86,7 +86,7 @@ async function checkpoint(): Promise<readonly ManifestEntry[]> {
 }
 
 /** Runs `program` in the sealed context exactly as JUNO runs its own, for `op` (so with that op's mount). */
-async function probe(op: "checkpoint" | "restore", program: string): Promise<Record<string, unknown>> {
+async function probe(op: "checkpoint" | "restore" | "files" | "put", program: string): Promise<Record<string, unknown>> {
   const identity = statSync(work, { bigint: true });
   const args = sealedDockerArgs({ op, workspace: work, root: "/work/project", dev: String(identity.dev), ino: String(identity.ino), input: null }, { rootless }, program);
   const result = await runProgram("docker", args, null, 120_000);
@@ -225,6 +225,43 @@ describe("the sealed copy context can reach nothing of the runner's (D-228)", ()
     expect(existsSync(join(work, "project", "sticky"))).toBe(false);
     expect(readFileSync(join(host(outcome.ok ? outcome.kept : ""), "sticky", "own.txt"), "utf8")).toBe("own\n");
     expect(lstatSync(join(host(outcome.ok ? outcome.kept : ""), "sticky")).mode & 0o7777).toBe(0o1777);
+  }, 60_000);
+
+  // proves D-546 and D-547 against the real runtime: a change's files are kept on a read-only mount (a probe there cannot
+  // write), and an undo's put-back mount is the one place it writes; a link planted where a kept file was, to the
+  // runner's key, refuses the undo and changes nothing; a folder swapped for a link to the runner's state is never
+  // followed; and a file the change made is removed
+  it("keeps a change's files read-only, and puts them back without following a planted link", async () => {
+    const program = PROBE.replaceAll("KEY_PATH", JSON.stringify(key)).replaceAll("STATE_PATH", JSON.stringify(state));
+    expect((await probe("files", program))["writeWork"]).toEqual({ code: "EROFS" });
+    expect((await probe("put", program))["writeWork"]).toEqual({ value: "written" });
+    const changes = new SealedChanges(sealed());
+    const kept = await changes.files("/work/project", ["notes.txt", "docs/new.md"]);
+    if (!kept.ok) throw new Error(kept.reason);
+    for (const bytes of kept.contents.values()) store.put(bytes);
+    expect(kept.files).toEqual([{ path: "notes.txt", sha256: expect.stringMatching(/^[0-9a-f]{64}$/) }, { path: "docs/new.md", sha256: null }]);
+    // The change, as the agent made it, then its traps.
+    writeFileSync(join(work, "project", "docs", "new.md"), "made\n");
+    rmSync(join(work, "project", "notes.txt"));
+    symlinkSync(key, join(work, "project", "notes.txt"));
+    const before = readdirSync(state).sort();
+    expect(await changes.put("/work/project", kept.files, (hash) => store.get(hash))).toMatchObject({ ok: false, changed: false, reason: expect.stringContaining("symbolic link") });
+    expect(readFileSync(key, "utf8")).toBe(SECRET);
+    rmSync(join(work, "project", "notes.txt"));
+    writeFileSync(join(work, "project", "notes.txt"), "changed\n");
+    rmSync(join(work, "project", "docs"), { recursive: true });
+    symlinkSync(state, join(work, "project", "docs"));
+    expect(await changes.put("/work/project", kept.files, (hash) => store.get(hash))).toMatchObject({ ok: false, changed: false, reason: expect.stringContaining("symbolic link") });
+    expect(readdirSync(state).sort()).toEqual(before);
+    rmSync(join(work, "project", "docs"));
+    mkdirSync(join(work, "project", "docs"));
+    writeFileSync(join(work, "project", "docs", "new.md"), "made\n");
+    const put = await changes.put("/work/project", kept.files, (hash) => store.get(hash));
+    expect(put).toMatchObject({ ok: true, put: [{ path: "notes.txt", replaced: expect.stringMatching(/^[0-9a-f]{64}$/) }, { path: "docs/new.md", replaced: expect.stringMatching(/^[0-9a-f]{64}$/) }] });
+    expect(readFileSync(join(work, "project", "notes.txt"), "utf8")).toBe("notes\n");
+    expect(lstatSync(join(work, "project", "notes.txt")).mode & 0o7777).toBe(FILE_MODE);
+    expect(existsSync(join(work, "project", "docs", "new.md"))).toBe(false);
+    expect(readFileSync(key, "utf8")).toBe(SECRET);
   }, 60_000);
 
   // proves D-228 against round 4's trap (D-226): links planted to send a change elsewhere (a folder swapped for a link

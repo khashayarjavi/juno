@@ -1,0 +1,28 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+There is no session yet: type a message, or /new.
+Session s1 started: engine script, model script-model, profile -.
+The engine started a run (created).
+  Write (run r1, call 3):
+    a.txt
+  Patch (run r1, call 7):
+    a.txt
+    src/b.ts
+  Edit (run r1, call 9):
+    c.txt
+Undone:
+  c.txt is back as it was.
+  Write (run r1, call 3):
+    a.txt
+  Patch (run r1, call 7):
+    a.txt
+    src/b.ts
+  Edit (run r1, call 9):
+    c.txt (undone)
+Undone:
+  src/b.ts is back as it was.
+Undone:
+  a.txt is back as it was.
+  a.txt is removed (the change had made it).
+Nothing was undone: there is no change left to undo in this session
+Usage: /undo [<n>] [<file>]
+The session goes on in the service; `juno` comes back to it.

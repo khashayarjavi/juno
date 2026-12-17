@@ -12,7 +12,7 @@ import { parseJsonc } from "../../config/src/index.js";
 export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.url);
 
 /** The app's actions, each a command may name. */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "grant", "new", "quit"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -72,6 +72,15 @@ const Words = z.strictObject({
   grant_line: z.string(),
   help_line: z.string(),
   not_offered: z.string(),
+  undo_done: z.string(),
+  undo_file: z.string(),
+  undo_removed: z.string(),
+  undo_refused: z.string(),
+  undo_failed: z.string(),
+  changes_none: z.string(),
+  change_line: z.string(),
+  change_file: z.string(),
+  change_undone: z.string(),
   unknown_command: z.string(),
   usage_of: z.string(),
   refused: z.string(),
