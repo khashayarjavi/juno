@@ -7,5 +7,5 @@ export { OPENCODE_VERSION, OPEN_ENGINE_VERSION, OPEN_FIXED_CONFIG, OPEN_HIDDEN_V
 export { GatewayError, type GatewayRoute, ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
 export { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
 export { type OpenCodeHost, type OpenCodeLaunch, OpenCodeError, type OpenCodeServer, type OpenMessage, openCodeAgentLaunch, openCodeHost } from "./opencode.js";
-export { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE } from "./parameters.js";
+export { OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_REASONING_EFFORT, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, withSampling } from "./parameters.js";
 export { TRANSLATIONS, UNTRANSLATED, fromKernel, toKernel } from "./translate.js";

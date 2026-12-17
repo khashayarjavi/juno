@@ -64,6 +64,20 @@
                   ],
                   "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
                   "default": "sonnet"
+                },
+                "thinking": {
+                  "enum": [
+                    "default",
+                    "adaptive",
+                    "disabled"
+                  ],
+                  "description": "Whether Claude thinks before it answers in the claude-sdk engine: adaptive, disabled, or default to leave it to the SDK. Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": "default"
+                },
+                "unattended_allowed": {
+                  "type": "boolean",
+                  "description": "Whether a session the operator is not attending (later, a Bot) may run on the claude-sdk engine, which draws on the operator's plan. Governance: operator. Layers: operator.",
+                  "default": false
                 }
               }
             },
@@ -71,6 +85,13 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "max_output_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000,
+                  "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                  "default": 0
+                },
                 "max_turns": {
                   "type": "integer",
                   "minimum": 1,
@@ -78,12 +99,38 @@
                   "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                   "default": 50
                 },
+                "reasoning_effort": {
+                  "enum": [
+                    "provider",
+                    "none",
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": "provider"
+                },
                 "start_deadline": {
                   "type": "integer",
                   "minimum": 1000,
                   "maximum": 600000,
                   "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
                   "default": 60000
+                },
+                "temperature": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 2,
+                  "description": "The sampling temperature the open engine asks the model for, from 0 to 2; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": -1
+                },
+                "top_p": {
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1,
+                  "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+                  "default": -1
                 }
               }
             }
@@ -121,6 +168,27 @@
           "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
           "default": "sonnet"
         },
+        "engine.claude_sdk.thinking": {
+          "enum": [
+            "default",
+            "adaptive",
+            "disabled"
+          ],
+          "description": "Whether Claude thinks before it answers in the claude-sdk engine: adaptive, disabled, or default to leave it to the SDK. Governance: free. Layers: operator, project, agent, session, request.",
+          "default": "default"
+        },
+        "engine.claude_sdk.unattended_allowed": {
+          "type": "boolean",
+          "description": "Whether a session the operator is not attending (later, a Bot) may run on the claude-sdk engine, which draws on the operator's plan. Governance: operator. Layers: operator.",
+          "default": false
+        },
+        "engine.open.max_output_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+          "default": 0
+        },
         "engine.open.max_turns": {
           "type": "integer",
           "minimum": 1,
@@ -128,12 +196,38 @@
           "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
           "default": 50
         },
+        "engine.open.reasoning_effort": {
+          "enum": [
+            "provider",
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ],
+          "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+          "default": "provider"
+        },
         "engine.open.start_deadline": {
           "type": "integer",
           "minimum": 1000,
           "maximum": 600000,
           "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
           "default": 60000
+        },
+        "engine.open.temperature": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 2,
+          "description": "The sampling temperature the open engine asks the model for, from 0 to 2; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+          "default": -1
+        },
+        "engine.open.top_p": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1,
+          "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+          "default": -1
         },
         "kernel": {
           "type": "object",
@@ -247,6 +341,108 @@
           "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
           "default": 3
         },
+        "router": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "engine": {
+                  "type": "string",
+                  "pattern": "^(|[a-z][a-z0-9-]{0,31})$",
+                  "maxLength": 32,
+                  "description": "The engine a new session runs on when the operator names none; set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+                  "default": "claude-sdk"
+                },
+                "model": {
+                  "type": "string",
+                  "pattern": "^(|[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199})$",
+                  "maxLength": 200,
+                  "description": "The model a new session runs on when the operator names none, as its engine names it; set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+                  "default": "claude"
+                },
+                "profile": {
+                  "type": "string",
+                  "pattern": "^(|[a-z][a-z0-9_-]*)$",
+                  "maxLength": 64,
+                  "description": "The profile a new session takes when the operator names none (empty for none); set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+                  "default": ""
+                }
+              }
+            },
+            "fallback": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "policy": {
+                  "enum": [
+                    "never",
+                    "listed"
+                  ],
+                  "description": "Whether the router may fall back to another model when the one asked for cannot be used: never, or only to the fallbacks the model catalogue lists for it. Governance: operator. Layers: operator.",
+                  "default": "never"
+                }
+              }
+            },
+            "model": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "unlisted_ceiling": {
+                  "enum": [
+                    "public",
+                    "internal",
+                    "confidential",
+                    "secret"
+                  ],
+                  "description": "The most sensitive data a model the model catalogue does not list may receive. Governance: operator. Layers: operator.",
+                  "default": "public"
+                }
+              }
+            }
+          }
+        },
+        "router.default.engine": {
+          "type": "string",
+          "pattern": "^(|[a-z][a-z0-9-]{0,31})$",
+          "maxLength": 32,
+          "description": "The engine a new session runs on when the operator names none; set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+          "default": "claude-sdk"
+        },
+        "router.default.model": {
+          "type": "string",
+          "pattern": "^(|[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199})$",
+          "maxLength": 200,
+          "description": "The model a new session runs on when the operator names none, as its engine names it; set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+          "default": "claude"
+        },
+        "router.default.profile": {
+          "type": "string",
+          "pattern": "^(|[a-z][a-z0-9_-]*)$",
+          "maxLength": 64,
+          "description": "The profile a new session takes when the operator names none (empty for none); set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+          "default": ""
+        },
+        "router.fallback.policy": {
+          "enum": [
+            "never",
+            "listed"
+          ],
+          "description": "Whether the router may fall back to another model when the one asked for cannot be used: never, or only to the fallbacks the model catalogue lists for it. Governance: operator. Layers: operator.",
+          "default": "never"
+        },
+        "router.model.unlisted_ceiling": {
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "secret"
+          ],
+          "description": "The most sensitive data a model the model catalogue does not list may receive. Governance: operator. Layers: operator.",
+          "default": "public"
+        },
         "service": {
           "type": "object",
           "additionalProperties": false,
@@ -281,6 +477,19 @@
                   "maximum": 4194304,
                   "description": "The most bytes of a tool call's proposed input the service keeps in the journal so that surfaces can show its diff. Governance: operator. Layers: operator. Unit: bytes.",
                   "default": 262144
+                }
+              }
+            },
+            "handoff": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "summary_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576,
+                  "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
+                  "default": 16384
                 }
               }
             },
@@ -319,6 +528,13 @@
           "maximum": 4194304,
           "description": "The most bytes of a tool call's proposed input the service keeps in the journal so that surfaces can show its diff. Governance: operator. Layers: operator. Unit: bytes.",
           "default": 262144
+        },
+        "service.handoff.summary_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576,
+          "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
+          "default": 16384
         },
         "service.view.diff_lines": {
           "type": "integer",
@@ -434,6 +650,18 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "max_output_tokens": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                },
                 "max_turns": {
                   "type": "object",
                   "additionalProperties": false,
@@ -451,6 +679,18 @@
           }
         },
         "engine.claude_sdk.max_turns": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          }
+        },
+        "engine.open.max_output_tokens": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -525,6 +765,20 @@
                     ],
                     "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
                     "default": "sonnet"
+                  },
+                  "thinking": {
+                    "enum": [
+                      "default",
+                      "adaptive",
+                      "disabled"
+                    ],
+                    "description": "Whether Claude thinks before it answers in the claude-sdk engine: adaptive, disabled, or default to leave it to the SDK. Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": "default"
+                  },
+                  "unattended_allowed": {
+                    "type": "boolean",
+                    "description": "Whether a session the operator is not attending (later, a Bot) may run on the claude-sdk engine, which draws on the operator's plan. Governance: operator. Layers: operator.",
+                    "default": false
                   }
                 }
               },
@@ -532,6 +786,13 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                  "max_output_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000,
+                    "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+                    "default": 0
+                  },
                   "max_turns": {
                     "type": "integer",
                     "minimum": 1,
@@ -539,12 +800,38 @@
                     "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                     "default": 50
                   },
+                  "reasoning_effort": {
+                    "enum": [
+                      "provider",
+                      "none",
+                      "minimal",
+                      "low",
+                      "medium",
+                      "high"
+                    ],
+                    "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": "provider"
+                  },
                   "start_deadline": {
                     "type": "integer",
                     "minimum": 1000,
                     "maximum": 600000,
                     "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
                     "default": 60000
+                  },
+                  "temperature": {
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 2,
+                    "description": "The sampling temperature the open engine asks the model for, from 0 to 2; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": -1
+                  },
+                  "top_p": {
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 1,
+                    "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+                    "default": -1
                   }
                 }
               }
@@ -582,6 +869,27 @@
             "description": "Which Claude model the claude-sdk engine asks for (it draws on the operator's plan's limits). Governance: free. Layers: operator, project, agent, session, request.",
             "default": "sonnet"
           },
+          "engine.claude_sdk.thinking": {
+            "enum": [
+              "default",
+              "adaptive",
+              "disabled"
+            ],
+            "description": "Whether Claude thinks before it answers in the claude-sdk engine: adaptive, disabled, or default to leave it to the SDK. Governance: free. Layers: operator, project, agent, session, request.",
+            "default": "default"
+          },
+          "engine.claude_sdk.unattended_allowed": {
+            "type": "boolean",
+            "description": "Whether a session the operator is not attending (later, a Bot) may run on the claude-sdk engine, which draws on the operator's plan. Governance: operator. Layers: operator.",
+            "default": false
+          },
+          "engine.open.max_output_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit. Governance: bounded. Layers: operator, project, agent, session, request. Unit: tokens.",
+            "default": 0
+          },
           "engine.open.max_turns": {
             "type": "integer",
             "minimum": 1,
@@ -589,12 +897,38 @@
             "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
             "default": 50
           },
+          "engine.open.reasoning_effort": {
+            "enum": [
+              "provider",
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high"
+            ],
+            "description": "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+            "default": "provider"
+          },
           "engine.open.start_deadline": {
             "type": "integer",
             "minimum": 1000,
             "maximum": 600000,
             "description": "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready. Governance: operator. Layers: operator. Unit: milliseconds.",
             "default": 60000
+          },
+          "engine.open.temperature": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 2,
+            "description": "The sampling temperature the open engine asks the model for, from 0 to 2; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+            "default": -1
+          },
+          "engine.open.top_p": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1,
+            "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
+            "default": -1
           },
           "kernel": {
             "type": "object",
@@ -708,6 +1042,108 @@
             "description": "How many days before a project's grant expires JUNO warns the operator and offers the one-step renewal. Governance: operator. Layers: operator. Unit: days.",
             "default": 3
           },
+          "router": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "default": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "engine": {
+                    "type": "string",
+                    "pattern": "^(|[a-z][a-z0-9-]{0,31})$",
+                    "maxLength": 32,
+                    "description": "The engine a new session runs on when the operator names none; set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+                    "default": "claude-sdk"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^(|[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199})$",
+                    "maxLength": 200,
+                    "description": "The model a new session runs on when the operator names none, as its engine names it; set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+                    "default": "claude"
+                  },
+                  "profile": {
+                    "type": "string",
+                    "pattern": "^(|[a-z][a-z0-9_-]*)$",
+                    "maxLength": 64,
+                    "description": "The profile a new session takes when the operator names none (empty for none); set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+                    "default": ""
+                  }
+                }
+              },
+              "fallback": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "policy": {
+                    "enum": [
+                      "never",
+                      "listed"
+                    ],
+                    "description": "Whether the router may fall back to another model when the one asked for cannot be used: never, or only to the fallbacks the model catalogue lists for it. Governance: operator. Layers: operator.",
+                    "default": "never"
+                  }
+                }
+              },
+              "model": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "unlisted_ceiling": {
+                    "enum": [
+                      "public",
+                      "internal",
+                      "confidential",
+                      "secret"
+                    ],
+                    "description": "The most sensitive data a model the model catalogue does not list may receive. Governance: operator. Layers: operator.",
+                    "default": "public"
+                  }
+                }
+              }
+            }
+          },
+          "router.default.engine": {
+            "type": "string",
+            "pattern": "^(|[a-z][a-z0-9-]{0,31})$",
+            "maxLength": 32,
+            "description": "The engine a new session runs on when the operator names none; set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+            "default": "claude-sdk"
+          },
+          "router.default.model": {
+            "type": "string",
+            "pattern": "^(|[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199})$",
+            "maxLength": 200,
+            "description": "The model a new session runs on when the operator names none, as its engine names it; set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+            "default": "claude"
+          },
+          "router.default.profile": {
+            "type": "string",
+            "pattern": "^(|[a-z][a-z0-9_-]*)$",
+            "maxLength": 64,
+            "description": "The profile a new session takes when the operator names none (empty for none); set it per project to give the project its own default. Governance: free. Layers: operator, project.",
+            "default": ""
+          },
+          "router.fallback.policy": {
+            "enum": [
+              "never",
+              "listed"
+            ],
+            "description": "Whether the router may fall back to another model when the one asked for cannot be used: never, or only to the fallbacks the model catalogue lists for it. Governance: operator. Layers: operator.",
+            "default": "never"
+          },
+          "router.model.unlisted_ceiling": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "secret"
+            ],
+            "description": "The most sensitive data a model the model catalogue does not list may receive. Governance: operator. Layers: operator.",
+            "default": "public"
+          },
           "service": {
             "type": "object",
             "additionalProperties": false,
@@ -742,6 +1178,19 @@
                     "maximum": 4194304,
                     "description": "The most bytes of a tool call's proposed input the service keeps in the journal so that surfaces can show its diff. Governance: operator. Layers: operator. Unit: bytes.",
                     "default": 262144
+                  }
+                }
+              },
+              "handoff": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "summary_bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1048576,
+                    "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
+                    "default": 16384
                   }
                 }
               },
@@ -780,6 +1229,13 @@
             "maximum": 4194304,
             "description": "The most bytes of a tool call's proposed input the service keeps in the journal so that surfaces can show its diff. Governance: operator. Layers: operator. Unit: bytes.",
             "default": 262144
+          },
+          "service.handoff.summary_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1048576,
+            "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
+            "default": 16384
           },
           "service.view.diff_lines": {
             "type": "integer",

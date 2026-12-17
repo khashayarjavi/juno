@@ -53,6 +53,8 @@ export class FakeOpenCode implements OpenCodeHost {
   readonly stopped: string[] = [];
   /** What happened, in order: `stopped:<shell>` when a command was stopped, `result:<call>` once a call's `execute.after` hooks returned. */
   readonly order: string[] = [];
+  /** The model each prompt ran on, in order, as `<provider>/<model>` (D-542: a switch in place takes the next prompt). */
+  readonly prompted: string[] = [];
   /** A test's OpenCode that cannot stop a shell command (`DELETE /api/shell/:id` fails). */
   stopFails = false;
   /** The agent account's launcher each server's process is started through (D-511); none: no process is started. */
@@ -118,6 +120,7 @@ class FakeServer implements OpenCodeServer {
   readonly #env: Readonly<Record<string, string>>;
   readonly #messages: OpenMessage[] = [];
   #sessions = 0;
+  #model = "";
   #running: Promise<void> = Promise.resolve();
   #interrupted = false;
   #ids = 0;
@@ -134,12 +137,20 @@ class FakeServer implements OpenCodeServer {
     this.#steps = steps;
   }
 
-  createSession(): Promise<string> {
+  createSession(_directory: string, model: { readonly providerID: string; readonly id: string }): Promise<string> {
     this.#sessions += 1;
+    this.#model = `${model.providerID}/${model.id}`;
     return Promise.resolve(`ses_fake_${String(this.#sessions)}`);
   }
 
+  /** As OpenCode 2.5.1's `POST /api/session/:id/model`: the next model call uses it. */
+  setModel(_session: string, model: { readonly providerID: string; readonly id: string }): Promise<void> {
+    this.#model = `${model.providerID}/${model.id}`;
+    return Promise.resolve();
+  }
+
   prompt(session: string): Promise<void> {
+    this.#host.prompted.push(this.#model);
     this.#interrupted = false;
     this.#running = this.#agent(session);
     return Promise.resolve();

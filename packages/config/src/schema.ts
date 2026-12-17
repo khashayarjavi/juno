@@ -26,6 +26,8 @@ function leaf(parameter: Parameter): Schema {
       return { type: "boolean", ...about };
     case "enum":
       return { enum: [...parameter.values], ...about };
+    case "string":
+      return { type: "string", pattern: parameter.pattern, maxLength: parameter.max_length, ...about };
   }
 }
 

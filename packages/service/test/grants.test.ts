@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
+import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +25,7 @@ import {
   readTrustLevels,
   sessionAccess,
 } from "../src/index.js";
-import { ScriptEngine, scriptRegistry } from "./script-engine.js";
+import { ScriptEngine, scriptModels, scriptRegistry } from "./script-engine.js";
 
 /**
  * Phase 1 Increment 1.3 (D-519 to D-523): projects and grants without hand-writing, over the real Service API socket,
@@ -32,7 +33,7 @@ import { ScriptEngine, scriptRegistry } from "./script-engine.js";
  * exactly the bytes the service hands out, as `juno project` signs them through ssh-agent. Each test names its item.
  */
 
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS]);
+const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 const T0 = new Date("2026-12-14T09:00:00.000Z");
 const DAY = 86_400_000;
 const shipped = (): TrustLevel[] => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]);
@@ -60,6 +61,7 @@ async function start(): Promise<void> {
     base: () => base,
     trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal },
     clock: () => now,
+    models: scriptModels(),
   });
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);

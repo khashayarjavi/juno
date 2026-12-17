@@ -44,7 +44,12 @@ export type IntegerDefinition = Common & { readonly type: "integer"; readonly ra
 export type NumberDefinition = Common & { readonly type: "number"; readonly range: NumericRange; readonly default: number };
 export type BooleanDefinition = Common & { readonly type: "boolean"; readonly default: boolean };
 export type EnumDefinition = Common & { readonly type: "enum"; readonly values: readonly string[]; readonly default: string };
-export type ParameterDefinition = IntegerDefinition | NumberDefinition | BooleanDefinition | EnumDefinition;
+/**
+ * A name the operator writes (Phase 1 Increment 1.6; D-538): an engine's or a model's, open-ended where an enum cannot
+ * list every value. `pattern` (a regular expression's source, anchored by the declaration) and `max_length` bound it.
+ */
+export type StringDefinition = Common & { readonly type: "string"; readonly pattern: string; readonly max_length: number; readonly default: string };
+export type ParameterDefinition = IntegerDefinition | NumberDefinition | BooleanDefinition | EnumDefinition | StringDefinition;
 
 /** The value type a definition declares. */
 export type ValueOf<D extends ParameterDefinition> = D["default"];
@@ -100,6 +105,10 @@ export function valueRefusal(definition: ParameterDefinition, value: unknown): s
       return typeof value === "boolean" ? null : "it must be true or false";
     case "enum":
       return typeof value === "string" && definition.values.includes(value) ? null : `it must be one of ${definition.values.join(", ")}`;
+    case "string":
+      if (typeof value !== "string") return "it must be text";
+      if (value.length > definition.max_length) return `it must be at most ${String(definition.max_length)} characters`;
+      return new RegExp(definition.pattern, "u").test(value) ? null : `it must match ${definition.pattern}`;
   }
 }
 
@@ -121,6 +130,17 @@ export function defineParameter<D extends ParameterDefinition>(definition: D): P
   if (definition.governance === "bounded" && !definition.scope.includes("operator")) problems.push("a bounded parameter's scope must include the operator layer, which sets its bounds");
   if ((definition.type === "integer" || definition.type === "number") && !(Number.isFinite(definition.range.min) && Number.isFinite(definition.range.max) && definition.range.min <= definition.range.max)) problems.push("its range must be finite, its minimum not above its maximum");
   if (definition.type === "enum" && (definition.values.length === 0 || new Set(definition.values).size !== definition.values.length)) problems.push("its values must be listed, each once");
+  if (definition.type === "string") {
+    if (!definition.pattern.startsWith("^") || !definition.pattern.endsWith("$")) problems.push("its pattern must be anchored: ^...$");
+    else {
+      try {
+        new RegExp(definition.pattern, "u");
+      } catch {
+        problems.push("its pattern must be a regular expression");
+      }
+    }
+    if (!Number.isSafeInteger(definition.max_length) || definition.max_length < 1 || definition.max_length > 4_096) problems.push("its max_length must be a whole number from 1 to 4096");
+  }
   if (definition.doc.trim().length === 0 || !/[.!?]$/.test(definition.doc.trim())) problems.push("its doc must be one plain sentence");
   if (definition.owner.trim().length === 0) problems.push("its owner must be named");
   if (typeof definition.hot !== "boolean") problems.push("hot must be true or false");

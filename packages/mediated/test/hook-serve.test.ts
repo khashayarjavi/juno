@@ -155,13 +155,13 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     mkdirSync(join(work, "project"), { recursive: true });
     expect(await serving(async () => {
       const client = await connectService(apiSocket);
-      expect(client.api.version).toBe("1.1.0");
+      expect(client.api.version).toBe("1.2.0");
       expect(await client.request("projects.add", { name: "project", path: join(work, "project") })).toMatchObject({ ok: true });
       expect(await client.request("engines.list")).toEqual({ id: "r2", ok: true, result: [] });
       expect(await client.request("parameters.effective", { scope: "service" })).toMatchObject({ ok: true, result: { "service.api.history_page": { value: 500 } } });
       client.close();
     }, { anchoring: testAnchoring({ sink: anchors, journalKey: key }) }, ["--api", apiSocket]), said.join("")).toBe(0);
-    expect(said.join("")).toContain(`the Service API (version 1.1.0) serves ${apiSocket}`);
+    expect(said.join("")).toContain(`the Service API (version 1.2.0) serves ${apiSocket}`);
     said.length = 0;
     expect(await serving(async () => {
       const client = await connectService(apiSocket);

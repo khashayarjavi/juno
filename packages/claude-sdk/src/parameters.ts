@@ -61,5 +61,22 @@ export const CLAUDE_SDK_API_KEY_ALLOWED = defineParameter({
   doc: "Whether the claude-sdk engine may use a paid Anthropic API key from the agent account's environment instead of the operator's plan login.",
 });
 
+/**
+ * Whether Claude thinks before it answers (Phase 1 Increment 1.6 item 4; D-543): the SDK's `Options.thinking`
+ * (`{ type: "adaptive" }` or `{ type: "disabled" }`, per `sdk.d.ts` of the SDK 0.3.346, read 2026-12-17). `default` sets
+ * nothing: the SDK's own (adaptive where the model supports it).
+ */
+export const CLAUDE_SDK_THINKING = defineParameter({
+  id: "engine.claude_sdk.thinking",
+  type: "enum",
+  values: ["default", "adaptive", "disabled"],
+  default: "default",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "free",
+  hot: false,
+  owner: "claude-sdk",
+  doc: "Whether Claude thinks before it answers in the claude-sdk engine: adaptive, disabled, or default to leave it to the SDK.",
+});
+
 /** Every parameter this package declares, for the registry of the service that hosts it. */
-export const CLAUDE_SDK_PARAMETERS = Object.freeze([CLAUDE_SDK_MODEL, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_API_KEY_ALLOWED]);
+export const CLAUDE_SDK_PARAMETERS = Object.freeze([CLAUDE_SDK_MODEL, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_THINKING]);

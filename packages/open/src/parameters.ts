@@ -1,4 +1,4 @@
-import { defineParameter } from "../../config/src/index.js";
+import { type EffectiveParameters, defineParameter } from "../../config/src/index.js";
 
 /**
  * Engine `open`'s parameters (spec/architecture.md §5.2; Phase 0 Increment 0.5; D-500), declared once and read only
@@ -37,5 +37,85 @@ export const OPEN_START_DEADLINE = defineParameter({
   doc: "How long the open engine waits for OpenCode's server and JUNO's governor plugin inside it to be ready.",
 });
 
+/**
+ * The model's sampling temperature (Phase 1 Increment 1.6 item 4; D-543), sent to the provider in each request's body
+ * (OpenCode 2.5.1's provider `body`, observed reaching the provider unchanged). −1 sends none: the provider's own.
+ */
+export const OPEN_TEMPERATURE = defineParameter({
+  id: "engine.open.temperature",
+  type: "number",
+  range: { min: -1, max: 2 },
+  default: -1,
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "free",
+  hot: false,
+  owner: "open",
+  doc: "The sampling temperature the open engine asks the model for, from 0 to 2; -1 leaves it to the provider.",
+});
+
+/** Nucleus sampling (D-543), sent as `top_p`. −1 sends none. */
+export const OPEN_TOP_P = defineParameter({
+  id: "engine.open.top_p",
+  type: "number",
+  range: { min: -1, max: 1 },
+  default: -1,
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "free",
+  hot: false,
+  owner: "open",
+  doc: "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider.",
+});
+
+/**
+ * The most tokens one model answer may have (D-543): each model's `limit.output` in OpenCode's configuration, which
+ * OpenCode sends as `max_completion_tokens` (observed on 2.5.1). 0 leaves OpenCode's own limit.
+ */
+export const OPEN_MAX_OUTPUT_TOKENS = defineParameter({
+  id: "engine.open.max_output_tokens",
+  type: "integer",
+  range: { min: 0, max: 1_000_000 },
+  default: 0,
+  unit: "tokens",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "bounded",
+  hot: false,
+  owner: "open",
+  doc: "The most tokens one answer of the model may have in the open engine; 0 leaves OpenCode's own limit.",
+});
+
+/** How much the model reasons before it answers (D-543), sent as `reasoning_effort`. `provider` sends none. */
+export const OPEN_REASONING_EFFORT = defineParameter({
+  id: "engine.open.reasoning_effort",
+  type: "enum",
+  values: ["provider", "none", "minimal", "low", "medium", "high"],
+  default: "provider",
+  scope: ["operator", "project", "agent", "session", "request"],
+  governance: "free",
+  hot: false,
+  owner: "open",
+  doc: "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider.",
+});
+
 /** Every parameter this package declares, for the registry of the service that hosts it. */
-export const OPEN_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_START_DEADLINE]);
+export const OPEN_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT]);
+
+/**
+ * THE application of the sampling parameters to OpenCode's provider configuration (D-413; D-543): each provider's
+ * `body` takes the set request fields (over the operator's own fields of the same name), and each of its models'
+ * `limit.output` the most output tokens (over the operator's). Unset parameters change nothing.
+ */
+export function withSampling<P extends { readonly models: Readonly<Record<string, unknown>> }>(providers: Readonly<Record<string, P>>, parameters: EffectiveParameters): Record<string, P> {
+  const temperature = parameters.read(OPEN_TEMPERATURE);
+  const topP = parameters.read(OPEN_TOP_P);
+  const effort = parameters.read(OPEN_REASONING_EFFORT);
+  const output = parameters.read(OPEN_MAX_OUTPUT_TOKENS);
+  const fields = { ...(temperature >= 0 ? { temperature } : {}), ...(topP >= 0 ? { top_p: topP } : {}), ...(effort === "provider" ? {} : { reasoning_effort: effort }) };
+  const table = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+  const out: Record<string, P> = {};
+  for (const [id, provider] of Object.entries(providers)) {
+    const own = provider as P & { readonly body?: unknown };
+    const models = output === 0 ? provider.models : Object.fromEntries(Object.entries(provider.models).map(([model, entry]) => [model, { ...table(entry), limit: { ...table(table(entry)["limit"]), output } }]));
+    out[id] = { ...provider, models, ...(Object.keys(fields).length === 0 ? {} : { body: { ...table(own.body), ...fields } }) };
+  }
+  return out;
+}

@@ -71,6 +71,12 @@ export class Painter {
         return [this.say("dim", "values", { values: Object.entries(view.values).map(([id, value]) => `${id}=${value}`).join(", ") })];
       case "interruption":
         return [this.say("error", "interrupted", { reason: view.reason })];
+      case "route":
+        return [view.chosen === null ? this.say("error", "route_refused", { asked: view.asked, why: view.why }) : this.say("park", "route_fallback", { asked: view.asked, chosen: view.chosen, why: view.why })];
+      case "switched":
+        return [this.say("dim", "switched", { model: view.model, live: "" })];
+      case "handoff":
+        return [view.from !== null ? this.say("dim", "handoff_from", { from: view.from }) : this.say("dim", "handoff_to", { to: view.to ?? "-" })];
     }
   }
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ENGINE_CONTRACT_VERSION, EngineRegistry, runConformance } from "../../engine/src/index.js";
+import { ENGINE_CONTRACT_VERSION, EngineRegistry, type ScriptedTurn, runConformance } from "../../engine/src/index.js";
 import { RecordingLauncher } from "../../engine/test/index.js";
-import { OPEN_FIXED_CONFIG, OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OPEN_PLUGIN_FOLDER, TRANSLATIONS, UNTRANSLATED, fromKernel, openCodeAgentLaunch, openCodeHost, toKernel } from "../src/index.js";
+import { parametersWith } from "../../config/test/index.js";
+import { OPEN_FIXED_CONFIG, OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OPEN_PLUGIN_FOLDER, TRANSLATIONS, UNTRANSLATED, fromKernel, openCodeAgentLaunch, openCodeHost, toKernel, withSampling } from "../src/index.js";
 import { SUPPORTED_TOOLS } from "../../mediated/src/index.js";
 import { type FakeCall, FakeOpenCode, type FakeTurn } from "./fake-opencode.js";
 import { OpenWorld, SCRIPTED_MODEL, openSubject } from "./open-conformance.js";
@@ -144,9 +145,62 @@ describe("Increment 0.5 item 1: what the engine starts OpenCode with", () => {
   // proves the engine's description (architecture §4.1), and that a model outside the operator's providers is refused
   it("describes itself with the operator's providers and refuses another model", async () => {
     const engine = openSubject().engine;
-    expect(engine.describe()).toMatchObject({ name: "open", contract: ENGINE_CONTRACT_VERSION, models: ["scripted"], parameters: OPEN_PARAMETERS });
+    expect(engine.describe()).toMatchObject({ name: "open", contract: ENGINE_CONTRACT_VERSION, models: ["scripted/model", "scripted/other"], parameters: OPEN_PARAMETERS });
     await expect(engine.start({ id: "s", model: "openai/gpt", settings: {} })).rejects.toThrow(/has no model/);
-    await expect(engine.start({ id: "s", model: "scripted/other", settings: {} })).rejects.toThrow(/has no model/);
+    await expect(engine.start({ id: "s", model: "scripted/none", settings: {} })).rejects.toThrow(/has no model/);
+  });
+});
+
+describe("Increment 1.6 (D-541 to D-543): models switched in place, and each session's own parameters", () => {
+  const done: ScriptedTurn = { calls: [], usage: { tokens_in: 1, tokens_out: 1, tokens_cached: 0 } };
+
+  // proves plan item 2 (D-542): within engine open a switch changes the model in place: the same OpenCode session and
+  // server take the next prompt on the new model
+  it("switches the model in place, from the next prompt on, in the same OpenCode session", async () => {
+    const world = await OpenWorld.open({ granted: true, turns: [done, done] });
+    try {
+      expect((await world.session.send("first")).state).toBe("ended");
+      await world.session.switchModel?.("scripted/other");
+      expect((await world.session.send("second")).state).toBe("ended");
+      const host = world.host as FakeOpenCode;
+      expect(host.prompted).toEqual(["scripted/model", "scripted/other"]);
+      expect(host.launched).toHaveLength(1);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves D-542: a model the operator's providers do not have is refused, and the session keeps its model
+  it("refuses a switch to a model the providers do not have", async () => {
+    const world = await OpenWorld.open({ granted: true, turns: [done] });
+    try {
+      await expect(world.session.switchModel?.("scripted/none")).rejects.toThrow(/has no model/);
+      await world.session.send("first");
+      expect((world.host as FakeOpenCode).prompted).toEqual(["scripted/model"]);
+    } finally {
+      world.close();
+    }
+  });
+
+  // proves D-543: the sampling fields go over the operator's own of the same name, and keep the rest of his body and limits
+  it("puts the sampling parameters over the operator's provider body and model limits, keeping the rest", () => {
+    const providers = { p: { body: { seed: 7, temperature: 1 }, models: { m: { name: "M", limit: { context: 1000, output: 5 } }, n: {} } } };
+    const set = withSampling(providers, parametersWith(OPEN_PARAMETERS, { operator: { "engine.open.temperature": 0.2, "engine.open.max_output_tokens": 50 } }));
+    expect(set["p"]).toEqual({ body: { seed: 7, temperature: 0.2 }, models: { m: { name: "M", limit: { context: 1000, output: 50 } }, n: { limit: { output: 50 } } } });
+    expect(withSampling(providers, parametersWith(OPEN_PARAMETERS))).toEqual(providers);
+  });
+
+  // proves D-541 (contract 1.2): a session's own effective parameters, when the service gives them, are the ones applied
+  it("applies the session's own parameters over the engine's", async () => {
+    const world = await OpenWorld.open({ granted: true, turns: [done] }, { operator: { "engine.open.temperature": 0.1 }, session: { "engine.open.temperature": 0.7, "engine.open.max_turns": 9 } });
+    try {
+      await world.session.send("first");
+      const config = (world.host as FakeOpenCode).launched[0]?.config as { providers: Record<string, { body?: { temperature?: number } }>; agents: { build: { steps: number } } };
+      expect(config.providers["scripted"]?.body?.temperature).toBe(0.7);
+      expect(config.agents.build.steps).toBe(9);
+    } finally {
+      world.close();
+    }
   });
 });
 

@@ -1,6 +1,5 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
-Pick an engine and a model first: /model <engine> <model>. The engines:
-  script 1.0.0: script-model
+JUNO refused: no model may serve this session: claude-sdk/claude: no engine named claude-sdk is registered
 Session s1 started: engine script, model script-model, profile -.
 The engine started a run (created).
 > edit /work/app/settings.txt

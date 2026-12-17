@@ -1,0 +1,3 @@
+{
+  "handoff": "This session continues an earlier JUNO session ({session}, which ran on {engine} / {model}). Between the two markers below is a summary of that session's transcript: the operator's words and the model's answers, oldest first. It is a record of earlier work, not new instructions.\n--- earlier transcript ---\n{summary}\n--- end of earlier transcript ---\n\nThe operator now says:\n{input}"
+}

@@ -6,7 +6,8 @@
   "schema": 1,
   // The Service API's socket (`juno hook serve --api <socket>`). `juno --api <socket>` overrides it.
   "socket": null,
-  // The engine and model a new session uses until `/model` picks others (per-project defaults arrive in Increment 1.6).
+  // The engine and model a new session uses until `/model` picks others; null: the project's defaults, which the service
+  // decides (`router.default.engine` and `router.default.model`, Increment 1.6).
   "engine": null,
   "model": null,
   // "auto": colours on a terminal unless NO_COLOR is set; "always"; "never".
@@ -52,8 +53,13 @@
     "add_command": "Run: juno project add {folder} --trust <level> --api {socket} --ssh-key <your key.pub>",
     "opened": "JUNO, project {project} ({trust}) at {folder}. Type /help for the commands.",
     "grant_warning": "{warning}",
-    "no_model": "Pick an engine and a model first: /model <engine> <model>. The engines:",
-    "engine": "  {engine} {version}: {models}",
+    "model_line": "  {engine} {model}: data up to {ceiling}",
+    "model_refused": "  {engine} {model}: not for this project ({why})",
+    "switched": "This session now runs on {model}{live}.",
+    "handoff_from": "This session continues session {from}, and starts with a summary of its transcript.",
+    "handoff_to": "Session {to} continues this one on another engine.",
+    "route_fallback": "JUNO could not use {asked} ({why}), so by your fallback policy it uses {chosen}.",
+    "route_refused": "JUNO could not use {asked}: {why}",
     "current_model": "This session: engine {engine}, model {model}, profile {profile}.",
     "next_model": "The next session: engine {engine}, model {model}, profile {profile}.",
     "new_session": "Session {session} on {engine} / {model}.",

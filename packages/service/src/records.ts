@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { z } from "zod";
-import { Grant, SIDE_EFFECTS, instant } from "../../contracts/src/index.js";
+import { Grant, SIDE_EFFECTS, type Sensitivity, instant } from "../../contracts/src/index.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 
 /**
@@ -57,8 +57,23 @@ export const ServiceNote = z.discriminatedUnion("type", [
       reversible: z.boolean(),
     }),
   }),
-  /** A session created, with its effective parameters (architecture §5.2: every session journals them). */
-  z.strictObject({ type: z.literal("service_session"), id: z.string().regex(ID), project: z.string().regex(ID), engine: z.string().min(1), model: z.string().min(1), profile: z.string().nullable(), effective: Values }),
+  /**
+   * A session created, with its effective parameters (architecture §5.2: every session journals them). `attended`
+   * (Increment 1.6, R3): whether the operator attends it; a record from before 1.6 has none, and was attended.
+   */
+  z.strictObject({ type: z.literal("service_session"), id: z.string().regex(ID), project: z.string().regex(ID), engine: z.string().min(1), model: z.string().min(1), profile: z.string().nullable(), effective: Values, attended: z.boolean().optional() }),
+  /**
+   * A routing decision (Increment 1.6 item 3; architecture §6: every one is journalled): in a session's record, the route
+   * that made, switched or restarted it; in the index, a refused creation's (`project` names its project then).
+   */
+  z.strictObject({ type: z.literal("service_route"), cause: z.enum(["create", "switch", "run"]), project: z.string().regex(ID).optional(), route: Values }),
+  /** The session's model changed in place (Increment 1.6 item 2; D-542): its engine stays, its model is this. */
+  z.strictObject({ type: z.literal("service_switched"), model: z.string().min(1), live: z.boolean() }),
+  /**
+   * A switch across engines (Increment 1.6 item 2; D-544): in the new session, the session it continues and the
+   * transcript summary it was seeded with; in the earlier session, the session that continues it.
+   */
+  z.strictObject({ type: z.literal("service_handoff"), from: z.string().regex(ID).optional(), to: z.string().regex(ID).optional(), summary: z.string().optional() }),
   /** An engine run started for the session (at its creation, or on a resume), or refused by the engine. */
   z.strictObject({ type: z.literal("service_run"), run: z.string().min(1), cause: z.enum(["created", "resumed"]), refused: z.string().nullable() }),
   /** The operator's input, sent to the engine. */
@@ -128,8 +143,13 @@ export type SessionView = {
   readonly id: string;
   readonly project: string;
   readonly engine: string;
+  /** The model it runs on now: its creation's, or its last switch's (D-542). */
   readonly model: string;
   readonly profile: string | null;
+  /** Whether the operator attends it (R3); true for a record from before Increment 1.6. */
+  readonly attended: boolean;
+  /** The session it continues (a switch across engines, D-544), and the one that continues it, if any. */
+  readonly handoff: { readonly from: string | null; readonly to: string | null };
   readonly state: SessionState;
   /** Why it is in that state (a park's, an end's, a stop's or a failure's reason), when there is one. */
   readonly reason: string | null;
@@ -159,6 +179,8 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
   let effective: Readonly<Record<string, unknown>> = first.effective;
   let parkedTool: string | null = null;
   let parkedTarget: { readonly field: string; readonly value: string } | null = null;
+  let model = first.model;
+  const handoff = { from: null as string | null, to: null as string | null };
   for (const { note } of entries.slice(1)) {
     if (note.type === "service_input" || note.type === "service_decision" || note.type === "service_run") [parkedTool, parkedTarget] = [null, null];
     switch (note.type) {
@@ -183,6 +205,15 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         values = { ...values, ...note.values };
         if (note.effective !== undefined) effective = note.effective;
         break;
+      case "service_route":
+        break;
+      case "service_switched":
+        model = note.model;
+        break;
+      case "service_handoff":
+        if (note.from !== undefined) handoff.from = note.from;
+        if (note.to !== undefined) handoff.to = note.to;
+        break;
       case "service_event": {
         const event = note.event;
         if (event.type === "tool_decision" && event["decision"] === "park" && typeof event["tool"] === "string") parkedTool = event["tool"];
@@ -199,7 +230,40 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
     if (state === "damaged") break;
   }
   const park = state === "parked" ? { tool: parkedTool, target: parkedTarget } : null;
-  return { id: first.id, project: first.project, engine: first.engine, model: first.model, profile: first.profile, state, reason, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
+  return { id: first.id, project: first.project, engine: first.engine, model, profile: first.profile, attended: first.attended ?? true, handoff, state, reason, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
+}
+
+/**
+ * THE sensitivity of a session's data (D-413; Increment 1.6 item 3, spec §10; D-540): the most sensitive data its
+ * project's signed grant admits (`data_class_bounds.max_sensitivity`), which is everything its tools may bring into the
+ * model's context. With no signed grant a session's tools admit nothing of the project, so its data is the operator's
+ * own words to the model he chose: `public`, the floor.
+ */
+export function sessionSensitivity(project: ProjectView): Sensitivity {
+  return project.grant?.grant.data_class_bounds.max_sensitivity ?? "public";
+}
+
+/**
+ * THE transcript summary a session hands to the session that continues it on another engine (D-413; Increment 1.6 item
+ * 2; D-544): the operator's inputs and the model's texts, in order, each a line `operator: ...` or `model: ...`, the
+ * newest kept whole up to `bytes` (UTF-8) and the oldest dropped first, with a count of what was left out.
+ */
+export function transcriptSummary(entries: readonly NoteEntry[], bytes: number): string {
+  const lines: string[] = [];
+  for (const { note } of entries) {
+    if (note.type === "service_input") lines.push(`operator: ${note.text}`);
+    if (note.type === "service_event" && note.event.type === "text" && typeof note.event["text"] === "string") lines.push(`model: ${note.event["text"]}`);
+  }
+  const kept: string[] = [];
+  let used = 0;
+  for (const line of lines.toReversed()) {
+    const size = Buffer.byteLength(line, "utf8") + 1;
+    if (used + size > bytes) break;
+    kept.unshift(line);
+    used += size;
+  }
+  const dropped = lines.length - kept.length;
+  return [...(dropped === 0 ? [] : [`(${String(dropped)} earlier line(s) left out)`]), ...kept].join("\n");
 }
 
 /** The states in which a session holds a live engine run (D-516: after a start of the service, none does). */
@@ -214,30 +278,30 @@ export function holdsRun(view: SessionView): boolean {
  * What a session may do next, with the reason for each "no": `send` input; `stop` now, or at the running turn's next
  * safe point; `resume` a park with the operator's decision, or by a new engine run.
  */
-export type Continuation = { readonly send: boolean; readonly stop: "now" | "at_safe_point" | false; readonly resume: "park" | "new_run" | false; readonly why: string };
+export type Continuation = { readonly send: boolean; readonly stop: "now" | "at_safe_point" | false; readonly resume: "park" | "new_run" | false; readonly switch: boolean; readonly why: string };
 
 /**
  * THE rule of what a session may do next (D-413; plan item 3, "whether it can continue"): send input when it is ready
  * or has ended its last turn; stop while it has a live run; resume a park (with the operator's decision), or start a new
  * run after an interruption, a stop, a failure or a refusal. A running session takes no input until its turn ends, and
- * a damaged one does nothing.
+ * a damaged one does nothing. Its model may be switched (Increment 1.6 item 2) whenever it is not running and not damaged.
  */
 export function continuation(view: SessionView): Continuation {
   switch (view.state) {
     case "ready":
     case "ended":
-      return { send: true, stop: "now", resume: false, why: `the session is ${view.state}: it takes input` };
+      return { send: true, stop: "now", resume: false, switch: true, why: `the session is ${view.state}: it takes input` };
     case "running":
-      return { send: false, stop: "at_safe_point", resume: false, why: "the session is running: it takes input once its turn ends" };
+      return { send: false, stop: "at_safe_point", resume: false, switch: false, why: "the session is running: it takes input once its turn ends" };
     case "parked":
-      return { send: false, stop: "now", resume: "park", why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
+      return { send: false, stop: "now", resume: "park", switch: true, why: `the session is parked (${view.reason ?? "no reason given"}): the operator resumes it or stops it` };
     case "interrupted":
     case "stopped":
     case "failed":
     case "refused":
-      return { send: false, stop: false, resume: "new_run", why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
+      return { send: false, stop: false, resume: "new_run", switch: true, why: `the session is ${view.state}${view.reason === null ? "" : ` (${view.reason})`}: resume starts a new engine run` };
     case "damaged":
-      return { send: false, stop: false, resume: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };
+      return { send: false, stop: false, resume: false, switch: false, why: `the session's record does not replay (${view.reason ?? "unknown"}), so it does nothing (fail closed)` };
   }
 }
 

@@ -61,6 +61,40 @@ describe("D-484: a parameter is declared once, with every field the registry nee
   });
 });
 
+describe("D-538: a string parameter holds a name the operator writes, within its pattern and length", () => {
+  const NAME = defineParameter({ id: "test.name.engine", type: "string", pattern: "^(|[a-z][a-z0-9-]*)$", max_length: 16, default: "", scope: ["operator", "project"], governance: "free", hot: false, owner: "config", doc: "A string test parameter." });
+  const NAMES = new ParameterRegistry([NAME]);
+
+  // proves D-538: a value outside the pattern, too long or not text is refused with its reason; a matching one is read
+  it("reads a matching value and refuses any other, with the reason", () => {
+    const read = resolveParameters(NAMES, [at("project", { "test.name.engine": "open" })]);
+    expect(read.ok && read.parameters.read(NAME)).toBe("open");
+    for (const [value, reason] of [
+      ["Open", /must match/],
+      ["a".repeat(17), /at most 16 characters/],
+      [3, /must be text/],
+    ] as const) {
+      const refused = resolveParameters(NAMES, [at("project", { "test.name.engine": value })]);
+      expect(refused.ok, String(value)).toBe(false);
+      if (!refused.ok) expect(refused.refusals[0]?.reason).toMatch(reason);
+    }
+  });
+
+  // proves D-538: an unanchored or broken pattern, a bad length, or a default outside the pattern stops the module loading
+  it("refuses a malformed string declaration", () => {
+    const base = { id: "test.name.other", type: "string", pattern: "^[a-z]*$", max_length: 8, default: "", scope: ["operator"], governance: "operator", hot: false, owner: "config", doc: "A test." } as const;
+    expect(() => defineParameter(base)).not.toThrow();
+    for (const [change, reason] of [
+      [{ pattern: "[a-z]*" }, /anchored/],
+      [{ pattern: "^([a-z]$" }, /regular expression/],
+      [{ max_length: 0 }, /max_length/],
+      [{ default: "ABC" }, /default is not valid/],
+    ] as const) {
+      expect(() => defineParameter({ ...base, ...change } as never), JSON.stringify(change)).toThrow(reason);
+    }
+  });
+});
+
 describe("D-484: layered configuration, lowest precedence first", () => {
   // proves architecture §5.1: defaults, then operator, project, agent, session and request, whatever order they come in
   it("lets each higher layer override the lower ones", () => {

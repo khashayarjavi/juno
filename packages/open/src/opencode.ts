@@ -42,6 +42,11 @@ export type OpenMessage = z.infer<typeof OpenMessage>;
 export interface OpenCodeServer {
   /** `POST /api/session`: a session at `directory` on `model`; answers its id. */
   createSession(directory: string, model: { readonly providerID: string; readonly id: string }): Promise<string>;
+  /**
+   * `POST /api/session/:id/model`: the model the session uses from its next model call on (OpenCode 2.5.1's API: "Change
+   * the model the session uses from its next model call on"; observed in place, D-542).
+   */
+  setModel(session: string, model: { readonly providerID: string; readonly id: string }): Promise<void>;
   /** `POST /api/session/:id/prompt`: queues the operator's input and starts the agent. */
   prompt(session: string, text: string): Promise<void>;
   /** `POST /api/experimental/session/:id/wait`: resolves once the session's agent has stopped running. */
@@ -152,6 +157,9 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
           const id = typeof created === "object" && created !== null && "id" in created ? created.id : undefined;
           if (typeof id !== "string") throw new OpenCodeError("OpenCode created a session without an id");
           return id;
+        },
+        setModel: async (session, model) => {
+          await call("POST", `/api/session/${encodeURIComponent(session)}/model`, { model: { providerID: model.providerID, id: model.id } });
         },
         prompt: async (session, text) => {
           await call("POST", `/api/session/${encodeURIComponent(session)}/prompt`, { text });

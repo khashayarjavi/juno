@@ -230,7 +230,7 @@ describe("Phase 0 Increment 0.3: the conformance suite refuses an engine that br
     expect(new EngineRegistry().register(new ToyEngine("2.0.0"), report)).toMatchObject({ registered: false, refusals: [expect.stringMatching(/^the report is for toy 1\.0\.0/)] });
     const next = await runConformance({ ...toy(), engine: new ToyEngine("1.0.0", "2.0.0") });
     expect(failed(next)).toEqual(["describes_itself"]);
-    expect(new EngineRegistry().register(new ToyEngine("1.0.0", "2.0.0"), next)).toMatchObject({ registered: false, refusals: expect.arrayContaining(["contract 2.0.0 is not this service's (1.1.0)"]) });
+    expect(new EngineRegistry().register(new ToyEngine("1.0.0", "2.0.0"), next)).toMatchObject({ registered: false, refusals: expect.arrayContaining(["contract 2.0.0 is not this service's (1.2.0)"]) });
     const registry = new EngineRegistry();
     expect(registry.register(new ToyEngine(), report)).toEqual({ registered: true });
     expect(registry.register(new ToyEngine(), report)).toMatchObject({ registered: false, refusals: ["an engine named toy is already registered"] });

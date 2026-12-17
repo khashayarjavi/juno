@@ -28,7 +28,7 @@ export type TuiIo = {
 /** The operations each action asks of the service: an action the service does not offer is said so, never faked. */
 const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   help: [],
-  model: ["engines.list", "sessions.create"],
+  model: ["models.list", "sessions.create", "sessions.switch"],
   profile: ["profiles.list", "sessions.create"],
   params: ["parameters.effective", "parameters.set"],
   sessions: ["sessions.list"],
@@ -162,14 +162,10 @@ export class TerminalApp {
     await this.#turn("queue.decide", { session: detail.id, decision, ...(grants.length === 0 ? {} : { grants }) });
   }
 
+  /** A new session: on the engine and model the operator picked, else on the project's defaults (the service's). */
   async #newSession(): Promise<boolean> {
     const { engine, model, profile } = this.#next;
-    if (engine === null || model === null) {
-      this.#print([this.#p.say("text", "no_model")]);
-      await this.#engines();
-      return false;
-    }
-    const created = await this.#call<{ id: string }>("sessions.create", { project: this.#project.id, engine, model, ...(profile === null ? {} : { profile }) });
+    const created = await this.#call<{ id: string }>("sessions.create", { project: this.#project.id, ...(engine === null || model === null ? {} : { engine, model }), ...(profile === null ? {} : { profile }) });
     await this.#open(created.id);
     return true;
   }
@@ -190,9 +186,10 @@ export class TerminalApp {
     this.#watch = (await this.#call<{ watch: string }>("sessions.watch", { session })).watch;
   }
 
-  async #engines(): Promise<void> {
-    const engines = await this.#call<{ name: string; version: string; models: string[] }[]>("engines.list");
-    this.#print(engines.map((engine) => this.#p.say("text", "engine", { engine: engine.name, version: engine.version, models: engine.models.join(", ") })));
+  /** Every model, with its ceiling and, for this project, the router's answer (the service's). */
+  async #models(): Promise<void> {
+    const models = await this.#call<{ engine: string; model: string; ceiling: string; refusal: string | null }[]>("models.list", { project: this.#project.id });
+    this.#print(models.map((listed) => (listed.refusal === null ? this.#p.say("text", "model_line", { engine: listed.engine, model: listed.model, ceiling: listed.ceiling }) : this.#p.say("dim", "model_refused", { engine: listed.engine, model: listed.model, why: listed.refusal }))));
   }
 
   async #command(text: string): Promise<boolean> {
@@ -244,13 +241,19 @@ export class TerminalApp {
     if (args.length === 0) {
       const { engine, model, profile } = this.#next;
       this.#print([this.#p.say("text", "next_model", { engine: engine ?? "-", model: model ?? "-", profile: profile ?? "-" })]);
-      await this.#engines();
+      await this.#models();
       return true;
     }
     const [engine, model] = args;
     if (engine === undefined || model === undefined || args.length !== 2) return this.#usage("/model", "<engine> <model>");
     this.#next = { ...this.#next, engine, model };
-    await this.#newSession();
+    if (this.#session === null) {
+      await this.#newSession();
+      return true;
+    }
+    // Increment 1.6 item 2: the service switches the session in place, or continues it in a new one on another engine.
+    const went = await this.#call<{ id: string }>("sessions.switch", { session: this.#session, engine, model });
+    if (went.id !== this.#session) await this.#open(went.id);
     return true;
   }
 

@@ -7230,3 +7230,60 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Ruling:** building each engine run's kernel request from `sessionAccess(project)` (B-122), with the internet declared as a source (B-136), lands where the service first registers the real engines, which is Increment 1.8 (the service and the engines' isolation set up by `juno install`), not 1.5. Increment 1.5's plan items name the terminal app only, and today the service registers no real engine (`juno hook serve`'s `engines` is given only by tests), so a composition written now would have no production caller, as `sessionAccess` has none.
 - **Effect:** the app works end to end against any registered engine (proven with the scripted one); on the operator's machine it has engines to show from 1.8 on. STATE.md and B-122 say so.
 - Reason: CLAUDE.md §2 rule 4 (work only on the current increment); D-520.
+
+## D-538 — A parameter may be text, with an anchored pattern and a length limit (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.6 item 1
+- **Ruling:** the Parameter Registry gains a fourth value type, `string`, so a per-project default engine, model and profile can be parameters at the project layer (plan item 1) rather than a second configuration path. A string definition carries a `pattern` that must be anchored (`^...$`) and must compile, and a `max_length` from 1 to 4,096; a value is refused with its reason ("it must be text", "at most N characters", "it must match <pattern>"). The published schema states both (`pattern`, `maxLength`).
+- **Why not an enum:** the engines and models an operator has are not known when the registry is built; the router decides whether a named engine and model exist (D-539), the parameter only bounds the text.
+- Reason: plan item 1; architecture §5 (every tunable a parameter); D-484.
+
+## D-539 — Router v1: one function decides which model serves a session (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.6 item 3; builds director ruling R3 (D-508)
+- **The package:** `packages/router` (core, L3): THE functions `modelRefusal` and `route`. Every session's model is decided there, on creation, on a switch and again when each run starts (the session's data or the operator's catalogue may have changed since).
+- **The rules, in order:** the engine is registered; the engine offers the model; R3: engine `claude-sdk` serves only an attended session unless `engine.claude_sdk.unattended_allowed` (governance `operator`, default `false`) is true; the model's data-class ceiling is at least the session's data (spec §10). The first rule that refuses names the reason.
+- **Defaults (plan item 1):** `router.default.engine`, `router.default.model`, `router.default.profile` (text, scope operator and project): a session created without an engine and model gets the project's defaults. Engine and model are given both or neither.
+- **Fallback (architecture §6):** only when `router.fallback.policy` (governance `operator`) is `listed`, and only to the models the asked model's catalogue entry lists, in their order, each judged by the same rules. Default `never`: a refused model is refused, never silently replaced. The route (asked, chosen or none, the policy, whether attended, the session's data, the ceiling, every refusal) is journalled as `service_route`, for a refusal in the service's index and otherwise in the session's record.
+- Reason: plan item 3; architecture §6; spec §10; D-508; D-413.
+
+## D-540 — The model catalogue is a data file; an unlisted model may see public data only (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.6 item 3
+- **The catalogue:** each model's data-class ceiling and its fallbacks are data, not code: the shipped `packages/router/models/models.jsonc` (commented, versioned `1`), then the operator's file given to `juno hook serve --api ... --models <file>`, whose entries replace the shipped ones by key (`<engine>/<model>`). A file that does not read is refused at start with its field (fail closed). A model may not list itself as its fallback.
+- **Unlisted:** a model the catalogue does not list has the ceiling `router.model.unlisted_ceiling` (governance `operator`, default `public`): a model nobody classified is trusted with nothing private until the operator says so.
+- **The session's data:** THE function `sessionSensitivity(project)`: the highest class the project's grant lets the session read (`data_class_bounds.max_sensitivity`), else `public`. A model whose ceiling is below it is refused.
+- Reason: spec §10; architecture §5 (no tunable as a constant, no data in code); P7.
+
+## D-541 — Engine contract 1.2: a session carries its own parameters (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.6 items 2 and 4
+- **Ruling:** `EngineSessionSpec.parameters` (optional, minor and additive) carries the session's effective parameters, resolved from its project's and session's layers; an engine applies them over the ones it was registered with. Without it, a per-project temperature could not reach the model. `EngineSession.switchModel?(model)` is optional (D-542). Contract version 1.2.0.
+- Reason: plan items 2 and 4; architecture §4 (every module behind its contract).
+
+## D-542 — Switching within engine `open` changes the model in place (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.6 item 2
+- **Ruling:** engine `open` lists its models as `<provider>/<model>` and implements `switchModel`: OpenCode 2.5.1's `POST /api/session/:id/model` with `{ model: { providerID, id } }` switches the model from the next request (verified against the real program with a local scripted provider and no key: the next request named the new model). A switch is refused while a turn runs and for a model the engine does not offer. The service records `service_switched`; the session, its transcript and its run stay.
+- **Across engines, or an engine without `switchModel`:** a handoff (D-544).
+- Reason: plan item 2.
+
+## D-543 — The engines' model parameters, and what each engine cannot take (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.6 item 4
+- **Engine `open`:** `engine.open.temperature` (−1 to 2, −1 = the provider's own), `engine.open.top_p` (−1 to 1, −1 = the provider's), `engine.open.max_output_tokens` (0 to 1,000,000, 0 = the provider's), `engine.open.reasoning_effort` (provider, none, minimal, low, medium, high). Applied through OpenCode's provider `body` (over the operator's same-named fields) and each model's `limit.output`: verified on the real OpenCode 2.5.1 to reach every model request (an agent's `request.body` did not, so it is not used).
+- **Engine `claude-sdk`:** `engine.claude_sdk.thinking` (default, adaptive, disabled), beside the existing maximum turns and effort. The Claude Agent SDK 0.3.346 offers no temperature and no maximum output option (read from its published types): those are not registered for it, never faked. Each engine's conformance suite proves every parameter it declares is applied.
+- Reason: plan item 4; D-413 (one place applies each value).
+
+## D-544 — A switch across engines hands off to a new session, seeded with a summary (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.6 item 2
+- **Ruling:** the service starts a new session in the same project on the new engine and model, carrying the old session's profile, attended mark and session-layer values; journals `service_handoff` on both (from, to); stops the old session's live run; and seeds the new session's first input with the old one's transcript summary and a reference to it. The summary is THE function `transcriptSummary`: the operator's inputs and the model's text, newest kept, cut to `service.handoff.summary_bytes` (default 16,384), with a count of the lines left out. The seed's wording is data (`packages/service/prompts/service.json`, `handoff`).
+- **Safety:** the seed is the operator's own and the model's earlier words, sent as the operator's input to the new run; the new run is routed (D-539) and governed like any other, so nothing in the summary can widen a grant or reach an instruction field the kernel would not already judge.
+- Reason: plan item 2; architecture §6.
+
+## D-545 — Service API 1.2: switching, the model list, defaults and attendance (autopilot ruling)
+- Date: 2026-12-17
+- Status: autopilot ruling, Phase 1 Increment 1.6
+- **Ruling (minor):** `sessions.switch { session, engine?, model }` (in place or a handoff, D-542, D-544; refused for a running or damaged session, or the same model); `models.list { project? }` (each model with its ceiling and whether the router would serve it there); `sessions.create`'s `engine` and `model` become optional (both or neither; the project's defaults) and it takes `attended` (default true). One behaviour changes: creating a session on an unregistered engine answers `refused` (the router's reason), not `not_found`, because the router decides it. The terminal app's `/model <engine> <model>` now switches the current session.
+- Reason: plan items 1 to 3; D-535.

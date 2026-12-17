@@ -24,10 +24,13 @@ import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameter
  *   and, for each watch, `{ "stream": "<watch id>", "entry": { "seq", "note" }, "view": <view> }` for every note the session
  *   journals, with its view (`view.ts`, null for a note that shows nothing; version 1.1, D-534).
  *
+ * Version 1.2 (Phase 1 Increment 1.6; D-545), additive: `sessions.create` may leave out its engine and model (the
+ * project's defaults are used) and say whether the operator attends the session; `sessions.switch`; `models.list`.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.1.0";
+export const SERVICE_API_VERSION = "1.2.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -50,7 +53,8 @@ const OPERATIONS = {
   "grants.levels": z.strictObject({}),
   "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
   "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(256) }),
-  "sessions.create": z.strictObject({ project: Id, engine: Text, model: Text, profile: Text.optional() }),
+  "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), attended: z.boolean().optional() }),
+  "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
   "sessions.show": z.strictObject({ session: Id }),
   "sessions.send": z.strictObject({ session: Id, text: z.string().min(1) }),
@@ -60,6 +64,7 @@ const OPERATIONS = {
   "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
   "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
   "engines.list": z.strictObject({}),
+  "models.list": z.strictObject({ project: Id.optional() }),
   "parameters.schema": z.strictObject({}),
   "parameters.effective": z.strictObject({ scope: z.enum(["service", ...API_LAYERS]), target: Id.optional() }),
   "parameters.set": z.strictObject({ scope: Text, target: Id, id: Text, value: z.unknown() }),
@@ -258,7 +263,15 @@ export class ServiceApiServer {
       case "grants.sign":
         return manager.signGrant(text("draft"), text("signature"));
       case "sessions.create":
-        return manager.create({ project: text("project"), engine: text("engine"), model: text("model"), ...(args["profile"] === undefined ? {} : { profile: text("profile") }) });
+        return manager.create({
+          project: text("project"),
+          ...(args["engine"] === undefined ? {} : { engine: text("engine") }),
+          ...(args["model"] === undefined ? {} : { model: text("model") }),
+          ...(args["profile"] === undefined ? {} : { profile: text("profile") }),
+          ...(args["attended"] === undefined ? {} : { attended: args["attended"] as boolean }),
+        });
+      case "sessions.switch":
+        return manager.switchModel(text("session"), { model: text("model"), ...(args["engine"] === undefined ? {} : { engine: text("engine") }) });
       case "sessions.list":
         return manager.sessions(args["project"] === undefined ? undefined : text("project"));
       case "sessions.show":
@@ -291,6 +304,8 @@ export class ServiceApiServer {
       }
       case "engines.list":
         return manager.engines();
+      case "models.list":
+        return manager.models(args["project"] === undefined ? undefined : text("project"));
       case "parameters.schema":
         return manager.schema();
       case "parameters.effective":

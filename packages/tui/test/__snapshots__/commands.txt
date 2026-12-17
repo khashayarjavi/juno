@@ -17,16 +17,23 @@ Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   It is valid from 2026-12-14T09:00:00.000Z until 2027-01-13T09:00:00.000Z; JUNO warns you before then and renews it with one signature.
   careful
 The next session: engine -, model -, profile -.
-  script 1.0.0: script-model
+  script script-model: data up to confidential
 Session s1 started: engine script, model script-model, profile -.
 The engine started a run (created).
 Session s2 started: engine script, model script-model, profile careful.
 The engine started a run (created).
+  engine.claude_sdk.unattended_allowed = false  (defaults)
   project.grant.days = 30  (defaults)
   project.grant.warn_days = 3  (defaults)
+  router.default.engine = "claude-sdk"  (defaults)
+  router.default.model = "claude"  (defaults)
+  router.default.profile = ""  (defaults)
+  router.fallback.policy = "never"  (defaults)
+  router.model.unlisted_ceiling = "public"  (defaults)
   service.api.history_page = 500  (defaults)
   service.api.max_request_bytes = 1048576  (defaults)
   service.event.input_bytes = 262144  (defaults)
+  service.handoff.summary_bytes = 16384  (defaults)
   service.view.diff_lines = 60  (defaults)
 Set for this session: service.view.diff_lines=2
 service.view.diff_lines is now 2 for this session.
