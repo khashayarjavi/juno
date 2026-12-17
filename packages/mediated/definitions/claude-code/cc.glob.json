@@ -15,6 +15,20 @@
         },
         "role": "data",
         "data_effect": "target"
+      },
+      "hidden": {
+        "type": {
+          "kind": "boolean"
+        },
+        "role": "data",
+        "data_effect": "payload"
+      },
+      "limit": {
+        "type": {
+          "kind": "integer"
+        },
+        "role": "data",
+        "data_effect": "payload"
       }
     },
     "providers": [

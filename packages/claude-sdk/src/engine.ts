@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
 import { AGENT_RESERVED_VARIABLES, type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage } from "../../engine/src/index.js";
-import { type HookDecision, SUPPORTED_TOOLS, hookEngineEvents } from "../../mediated/src/index.js";
+import { CLAUDE_CODE_TOOLS, type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
 import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS } from "./parameters.js";
 import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkSpawnOptions, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
 
@@ -21,8 +21,9 @@ import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessag
  * run as JUNO judged it (`updatedInput` for a Bash command, D-152). As a second lock, `canUseTool` allows only a call
  * the kernel allowed. Results go back to the kernel by `PostToolUse`.
  *
- * Built-in tools: the SDK is given exactly the tools the kernel's table judges (`SUPPORTED_TOOLS`: Read, Glob, Write,
- * Edit, WebFetch, Bash) as its base set; every other built-in tool is off (D-495 lists them). No settings file, MCP
+ * Built-in tools: the SDK is given exactly the tools the kernel's table judges that are Claude Code's own
+ * (`CLAUDE_CODE_TOOLS`: Read, Glob, Grep, Write, Edit, TodoWrite, WebFetch, WebSearch, Bash; Phase 1 Increment 1.4,
+ * D-530) as its base set; every other built-in tool is off (D-495 lists them). No settings file, MCP
  * server, plugin or skill of the user's or the project's is loaded (`settingSources: []`, `strictMcpConfig`).
  */
 export const CLAUDE_SDK_ENGINE_VERSION = "0.1.0";
@@ -32,7 +33,8 @@ export const CLAUDE_SDK_PROVIDER = "claude";
 
 /**
  * Built-in tools of Claude Code that are off in this engine, by name (D-495). The base set (`tools`) already leaves
- * them out; they are listed in `disallowedTools` too, so a tool Claude Code would add on its own is still off.
+ * them out; they are listed in `disallowedTools` too, so a tool Claude Code would add on its own is still off. Grep,
+ * TodoWrite and WebSearch left this list when the kernel's table took them (D-530).
  */
 export const CLAUDE_SDK_DISABLED_TOOLS = Object.freeze([
   "Agent",
@@ -41,12 +43,9 @@ export const CLAUDE_SDK_DISABLED_TOOLS = Object.freeze([
   "TaskStop",
   "KillShell",
   "BashOutput",
-  "Grep",
   "MultiEdit",
   "NotebookEdit",
   "NotebookRead",
-  "WebSearch",
-  "TodoWrite",
   "Skill",
   "SlashCommand",
   "ExitPlanMode",
@@ -256,7 +255,7 @@ class ClaudeSdkSession implements EngineSession {
       effort: parameters.read(CLAUDE_SDK_EFFORT) as SdkEffort,
       maxTurns: parameters.read(CLAUDE_SDK_MAX_TURNS),
       ...(resumed === null ? { sessionId: this.#conversation ?? "" } : { resume: resumed }),
-      tools: [...SUPPORTED_TOOLS],
+      tools: [...CLAUDE_CODE_TOOLS],
       disallowedTools: [...CLAUDE_SDK_DISABLED_TOOLS],
       settingSources: [],
       strictMcpConfig: true,

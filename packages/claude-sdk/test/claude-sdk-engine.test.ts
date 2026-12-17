@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { RecordingLauncher } from "../../engine/test/index.js";
 import { API_KEY_VARIABLES, CLAUDE_SDK_DISABLED_TOOLS, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, type ClaudeSdk, ClaudeSdkLoadError, type SdkOptions, loadClaudeSdk } from "../src/index.js";
-import { SUPPORTED_TOOLS } from "../../mediated/src/index.js";
+import { CLAUDE_CODE_TOOLS, SUPPORTED_TOOLS } from "../../mediated/src/index.js";
 import { ClaudeSdkWorld, claudeSdkSubject } from "./claude-sdk-conformance.js";
 
 /**
@@ -49,8 +49,11 @@ describe("Increment 0.4 item 1: what the engine asks the SDK for", () => {
     try {
       expect(await world.session.send("hello")).toMatchObject({ state: "ended" });
       const options: SdkOptions | undefined = world.fake.received[0];
-      expect(options?.tools).toEqual([...SUPPORTED_TOOLS]);
+      expect(options?.tools).toEqual([...CLAUDE_CODE_TOOLS]);
       expect(SUPPORTED_TOOLS.filter((tool) => CLAUDE_SDK_DISABLED_TOOLS.includes(tool))).toEqual([]);
+      // D-530 (Increment 1.4): the coding tools are in the base set; Patch is engine open's only (Claude Code has none).
+      expect(options?.tools).toEqual(expect.arrayContaining(["Grep", "TodoWrite", "WebSearch"]));
+      expect(options?.tools).not.toContain("Patch");
       expect(options?.disallowedTools).toEqual([...CLAUDE_SDK_DISABLED_TOOLS]);
       expect(options).toMatchObject({ settingSources: [], strictMcpConfig: true, mcpServers: {}, permissionMode: "default", systemPrompt: { type: "preset", preset: "claude_code" } });
       for (const event of ["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const) {

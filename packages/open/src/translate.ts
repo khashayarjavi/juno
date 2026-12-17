@@ -2,17 +2,19 @@ import { isAbsolute, resolve } from "node:path";
 
 /**
  * OpenCode's tool calls, in the terms of the kernel's tool table (Phase 0 Increment 0.5; D-499). Engine `open` is judged
- * by the same judgement as Claude Code's calls (mode C, `MediatedSessions.preToolUse`; its table: Read, Glob, Write,
- * Edit, WebFetch, Bash), so a call of OpenCode's is translated, field by field, into the table's terms, and what runs is
- * translated back from what the kernel judged. The translation decides nothing: anything it does not know reaches the
- * kernel in a form the kernel refuses.
+ * by the same judgement as Claude Code's calls (mode C, `MediatedSessions.preToolUse`; its table: Read, Glob, Grep,
+ * Write, Edit, Patch, TodoWrite, WebFetch, WebSearch, Bash, Phase 1 Increment 1.4, D-525), so a call of OpenCode's is
+ * translated, field by field, into the table's terms, and what runs is translated back from what the kernel judged. The
+ * translation decides nothing: anything it does not know reaches the kernel in a form the kernel refuses.
  *   - A tool not in `TRANSLATIONS` keeps its name behind the prefix `opencode:`, which no table entry and no MCP name
  *     (`mcp__`) can carry: the kernel refuses it as an unknown capability.
  *   - A field not in its tool's map keeps its name behind the same prefix: the table refuses an unknown field. It can
  *     never land on a field the table judges (a model's `file_path` beside `path` is judged as `opencode:file_path`).
  *   - A path field is made absolute against the session's working folder, which is where OpenCode resolves it; on an
  *     allow, OpenCode is handed the absolute path the kernel judged, so it runs exactly that.
- * Tool names and fields are OpenCode 2.5.1's, read from the tool definitions its server sends the model (2026-12-13).
+ * Tool names and fields are OpenCode 2.5.1's, read from the tool definitions its server sends the model (2026-12-13;
+ * `grep`, `patch`, `websearch` 2026-12-17; `todowrite` from the program's own schema: 2.5.1 does not offer it to the
+ * default agent).
  */
 
 type Translation = {
@@ -27,11 +29,17 @@ type Translation = {
 };
 
 export const TRANSLATIONS: Readonly<Record<string, Translation>> = Object.freeze({
+  // `read` also lists a directory (its path names one); the table reads either as the tree at that path (D-525).
   read: { tool: "Read", fields: { path: "file_path", offset: "offset", limit: "limit" }, paths: ["file_path"] },
-  glob: { tool: "Glob", fields: { pattern: "pattern", path: "path" }, paths: ["path"], defaultsToFolder: "path" },
+  glob: { tool: "Glob", fields: { pattern: "pattern", path: "path", hidden: "hidden", limit: "limit" }, paths: ["path"], defaultsToFolder: "path" },
+  grep: { tool: "Grep", fields: { pattern: "pattern", path: "path", include: "glob", literal: "literal", caseSensitive: "case_sensitive", limit: "head_limit" }, paths: ["path"], defaultsToFolder: "path" },
   write: { tool: "Write", fields: { path: "file_path", content: "content" }, paths: ["file_path"] },
   edit: { tool: "Edit", fields: { path: "file_path", oldString: "old_string", newString: "new_string", replaceAll: "replace_all" }, paths: ["file_path"] },
-  webfetch: { tool: "WebFetch", fields: { url: "url" }, paths: [] },
+  // The paths inside a patch are read by the kernel (D-527); on an allow it is handed the patch written with absolute paths.
+  patch: { tool: "Patch", fields: { patchText: "patch_text" }, paths: [] },
+  todowrite: { tool: "TodoWrite", fields: { todos: "todos" }, paths: [] },
+  webfetch: { tool: "WebFetch", fields: { url: "url", format: "format", timeout: "timeout" }, paths: [] },
+  websearch: { tool: "WebSearch", fields: { query: "query" }, paths: [] },
   shell: { tool: "Bash", fields: { command: "command", timeout: "timeout", background: "run_in_background" }, paths: [] },
 });
 

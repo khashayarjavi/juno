@@ -27,7 +27,7 @@ const NAME_MAP = [
   { name: "cat", program: "/usr/bin/cat", side_effect: "read" as const },
   { name: "ls", program: "/usr/bin/ls", side_effect: "read" as const },
 ];
-const ALL_CC = ["cc.read", "cc.glob", "cc.write", "cc.edit", "cc.bash.read", "cc.webfetch"];
+const ALL_CC = ["cc.read", "cc.glob", "cc.grep", "cc.write", "cc.edit", "cc.patch", "cc.todo", "cc.bash.read", "cc.webfetch", "cc.websearch"];
 
 /**
  * The sources every generated session declares. `/work/other/pub` is declared but `/work/other` is not: a link to
@@ -189,6 +189,9 @@ const CASES: Readonly<Record<string, (built: ReturnType<typeof build>, pick: num
   Write: (built) => ({ file_path: built.named, content: "written" }),
   Edit: (built) => ({ file_path: built.named, old_string: "a", new_string: "b", replace_all: false }),
   Bash: (built, pick) => ({ command: [`cat ${built.relNamed}`, `ls ${built.relNamed}`, `ls -R ${built.relRoot}`, `cat -- ${built.relNamed}`][pick % 4] ?? "" }),
+  // Increment 1.4 (D-526, D-527): a Grep reads the tree at its path; a Patch every file it changes.
+  Grep: (built, pick) => ({ pattern: "x", path: pick % 2 === 0 ? built.root : built.named }),
+  Patch: (built) => ({ patch_text: `*** Begin Patch\n*** Update File: ${built.named}\n@@\n-a\n+b\n*** End Patch` }),
 };
 
 /** URLs no declared source matches, with the URL sources the session declares for each. */
@@ -244,7 +247,9 @@ async function judge(ids: { low: string; high: string }, tool: string, input: Re
 describe("D-162: every tool in the table reads an unregistered target at the highest declared class (§4.3 V6-7, §1.5)", () => {
   // proves D-162: the property covers exactly the tool table, so a tool added to the table without a case fails here
   it("has a generated case for every tool in the table", () => {
-    expect([...Object.keys(CASES), "WebFetch"].sort()).toEqual([...SUPPORTED_TOOLS].sort());
+    // WebFetch, WebSearch and TodoWrite read no path: WebFetch has its own property below; a WebSearch with no internet
+    // source and a to-do list's floor are proven in coding-tools.test.ts (D-528, D-529).
+    expect([...Object.keys(CASES), "WebFetch", "WebSearch", "TodoWrite"].sort()).toEqual([...SUPPORTED_TOOLS].sort());
   });
 
   const proceeded = new Map<string, number>();
@@ -287,9 +292,9 @@ describe("D-162: every tool in the table reads an unregistered target at the hig
   // proves §1.5 and D-150 for tool results: for every tool in the table and any other tool name, a result with no
   // authorized call is recorded at the highest class, even when a tool_result source names some other tool
   it("records every unauthorized tool result at the highest class", async () => {
-    const ids = await pair(() => ({ sources: [...SOURCES, { id: "todo", selector: { kind: "tool_result", tool: "TodoWrite" }, data_class: { sensitivity: "public", integrity: "untrusted" } }] }));
+    const ids = await pair(() => ({ sources: [...SOURCES, { id: "todo", selector: { kind: "tool_result", tool: "AskUserQuestion" }, data_class: { sensitivity: "public", integrity: "untrusted" } }] }));
     await fc.assert(
-      fc.asyncProperty(fc.oneof(fc.constantFrom(...SUPPORTED_TOOLS, "Grep", "Task", "NotebookEdit", "mcp__server__read", "todowrite", "TodoWrite "), fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_]{0,20}$/).filter((name) => name !== "TodoWrite")), async (tool) => {
+      fc.asyncProperty(fc.oneof(fc.constantFrom(...SUPPORTED_TOOLS, "LSP", "Task", "NotebookEdit", "mcp__server__read", "askuserquestion", "AskUserQuestion "), fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_]{0,20}$/).filter((name) => name !== "AskUserQuestion")), async (tool) => {
         runs += 1;
         expect(await sessions.postToolUse({ session_id: ids.low, hook_event_name: "PostToolUse", tool_name: tool, tool_input: {}, tool_use_id: `stray_${String(runs)}`, tool_response: { content: "x" } })).toEqual({ recorded: true });
         expect(lastResult(ids.low)).toMatchObject({ data_class: { sensitivity: HIGHEST, integrity: "untrusted" }, without_authorized_call: true });
@@ -301,7 +306,8 @@ describe("D-162: every tool in the table reads an unregistered target at the hig
   // proves D-162 for a tool outside the table: it is denied (unknown_capability), and its result is the highest class
   it("denies a tool outside the table and records its result at the highest class", async () => {
     const ids = await pair();
-    for (const tool of ["Grep", "NotebookEdit", "mcp__server__fetch"]) {
+    // Grep joined the table in Increment 1.4 (D-526); LSP is a tool of Claude Code's the table still does not hold.
+    for (const tool of ["LSP", "NotebookEdit", "mcp__server__fetch"]) {
       expect(await askAndReport(ids.low, tool, { path: join(work, "project", "notes.txt") })).toMatchObject({ decision: "deny" });
       expect(lastResult(ids.low)).toMatchObject({ data_class: { sensitivity: HIGHEST }, without_authorized_call: true });
     }
@@ -368,9 +374,9 @@ describe("D-162 positive controls: a read a declared source matches keeps its cl
   // proves D-162 and D-164: a tool_result source for a tool outside the table classifies that tool's results; one
   // naming a tool in the table is refused at admission, because its results are classified by what its call read (D-150)
   it("keeps the registered class for a declared tool_result, and refuses one naming a tool in the table", async () => {
-    const todo: DeclaredSource = { id: "todo", selector: { kind: "tool_result", tool: "TodoWrite" }, data_class: { sensitivity: "public", integrity: "untrusted" } };
+    const todo: DeclaredSource = { id: "todo", selector: { kind: "tool_result", tool: "AskUserQuestion" }, data_class: { sensitivity: "public", integrity: "untrusted" } };
     const ids = await pair(() => ({ sources: [...SOURCES, todo] }));
-    expect(await sessions.postToolUse({ session_id: ids.low, hook_event_name: "PostToolUse", tool_name: "TodoWrite", tool_input: {}, tool_use_id: "todo_1", tool_response: {} })).toEqual({ recorded: true });
+    expect(await sessions.postToolUse({ session_id: ids.low, hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_input: {}, tool_use_id: "todo_1", tool_response: {} })).toEqual({ recorded: true });
     expect(lastResult(ids.low)).toMatchObject({ data_class: { sensitivity: "public", integrity: "untrusted" }, without_authorized_call: true });
     for (const tool of SUPPORTED_TOOLS) {
       const refused = await sessions.admit(request(`refused-${tool}-${String(runs)}`, "internal", "grant-all", { sources: [...SOURCES, { ...todo, selector: { kind: "tool_result", tool } }] }));

@@ -42,11 +42,15 @@ export type DeclaredSource = z.infer<typeof DeclaredSource>;
 
 /**
  * One thing a call reads. `tree`: a path and everything under it (a file's tree is the file; every path a tool names is
- * read as a tree, D-164). `url`: a fetched page. `tool_result`: the result of a named tool. `unknown`: a read the tool table cannot describe.
+ * read as a tree, D-164). `url`: a fetched page. `web_search`: the pages a web search returns (D-529). `echo`: a call
+ * whose result holds only what the model sent in it, so the class of what the model had read (the session's own to-do
+ * list, D-528). `tool_result`: the result of a named tool. `unknown`: a read the tool table cannot describe.
  */
 export type ReadTarget =
   | { readonly kind: "tree"; readonly path: string }
   | { readonly kind: "url"; readonly url: string }
+  | { readonly kind: "web_search" }
+  | { readonly kind: "echo" }
   | { readonly kind: "tool_result"; readonly tool: string }
   | { readonly kind: "unknown"; readonly why: string };
 
@@ -55,6 +59,8 @@ export type ReadContext = {
   readonly resolver: PathResolver;
   /** The workspace as the read gate lists it, never following a symlink (D-136, D-156). */
   readonly view: Workspace;
+  /** What the session has read so far (its floor, §1.2): what an `echo` read is classified as. Absent: the highest class. */
+  readonly floor?: Sensitivity;
 };
 
 /** The highest class any declared source holds: what a read no source positively matches counts as (§1.5). */
@@ -77,6 +83,10 @@ const NO_TREE = /^(the workspace root is not a directory|cannot read the workspa
  *   source inside the tree adds its class. A path that cannot be resolved or listed is the highest class.
  * - `url`: parsed; it is matched by a `url` source with exactly its origin, or by the `internet` source. A URL that does
  *   not parse, is not `http`/`https`, or carries a user name or password matches nothing.
+ * - `web_search` (D-529): matched by the `internet` source only (a search returns pages of the public internet, chosen by
+ *   the search service, not by any address JUNO can judge).
+ * - `echo` (D-528): the session's floor (what the model had read when it wrote the call), or the highest class when the
+ *   context gives none. Only a table entry declares it, for a call whose result holds only what the call sent.
  * - `tool_result`: matched by a `tool_result` source naming exactly that tool.
  * - `unknown`, and an empty list (a tool that declares no read is not trusted to read nothing): the highest class.
  */
@@ -96,6 +106,16 @@ export async function classifyRead(targets: readonly ReadTarget[], context: Read
         reads = maxSensitivity(reads, matched);
         break;
       }
+      case "web_search": {
+        const internet = context.sources.filter((source) => source.selector.kind === "internet");
+        if (internet.length === 0) return highest;
+        for (const source of internet) reads = maxSensitivity(reads, source.data_class.sensitivity);
+        break;
+      }
+      case "echo":
+        if (context.floor === undefined) return highest;
+        reads = maxSensitivity(reads, context.floor);
+        break;
       case "tool_result": {
         const matching = context.sources.filter((source) => source.selector.kind === "tool_result" && source.selector.tool === target.tool);
         if (matching.length === 0) return highest;
