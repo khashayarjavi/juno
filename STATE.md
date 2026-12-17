@@ -13,8 +13,10 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 
 **Done:**
 - Carry-in: PR #116's merge record below; its round 2 review notes are B-211 to B-218.
+- Item 1: Phase 1's acceptance, end to end, through the real service and its Service API, on each engine's scripted program (D-556): `packages/open/test/acceptance.test.ts`, `packages/claude-sdk/test/acceptance.test.ts`, both driving `runAcceptance` (packages/runner/test/acceptance.ts). A `build` project signed by the operator; a session reads, searches, edits and runs `npm test`; a malformed call is denied; `npm run e2e` parks, its remedy names the operator's extra level, he signs the project's grant at it and resumes the park with it, and the command runs; the edit is undone; the model is switched; the service is stopped mid-session and started again on the same journal, and the session is resumed and works on, on the switched model; the whole journal verifies against the services' anchors. Both passed on the first run against main's code: no product change was needed. Local: typecheck, lint, the full unit suite GREEN (155 files, 2,353 tests).
+- Decisions: D-556. Parameters: none. BACKLOG: none new.
 
-**Remaining:** the end-to-end acceptance test on both engines (plan 1.9 item 1); CI; review; the merge gate; then "Report for the director" and stop (item 2).
+**Remaining:** CI; review; the merge gate; then "Report for the director" and stop (item 2).
 
 **For the director (no STOP), carried from 1.8:** B-176 and B-178 stay open (D-554): a project folder over 2,000 entries or 8 MiB (any repository with `node_modules`) is refused at admission in `edit` and `build` projects; the exit gate's real work may need that fixed first. The install's real path (real OpenCode, launcher, Docker sealed copy) has run only in tests on scripted programs until the operator's first install (B-195).
 

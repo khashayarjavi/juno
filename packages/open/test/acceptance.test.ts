@@ -1,0 +1,104 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { describe, it } from "vitest";
+import type { EngineHostModule } from "../../mediated/src/index.js";
+import { type AcceptanceEngine, type AcceptanceRan, type AcceptanceStep, runAcceptance } from "../../runner/test/index.js";
+import { OPEN_PARAMETERS, OpenEngine, FakeOpenCode, type FakeCall, type FakeTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, openSubject } from "../src/index.js";
+
+/**
+ * Phase 1 Increment 1.9 item 1 (D-556): the phase's acceptance on engine `open`, hosted by the real service on the
+ * scripted OpenCode (D-002), JUNO's real governor plugin loaded into it, reaching the kernel over its real channel.
+ * The steps and what each proves are in packages/runner/test/acceptance.ts.
+ */
+
+const TOKENS = { input: 1, output: 1, cache: { read: 0, write: 0 } };
+
+/** Each step as OpenCode 2.5.1's tool call (translate.ts names its tools and fields). */
+function openCall(step: AcceptanceStep, at: number): FakeCall | null {
+  const id = `call_${String(at)}`;
+  switch (step.kind) {
+    case "read":
+      return { id, tool: "read", input: { path: step.path } };
+    case "search":
+      return { id, tool: "grep", input: { pattern: step.pattern, path: step.path } };
+    case "edit":
+      return { id, tool: "edit", input: { path: step.path, oldString: step.from, newString: step.to } };
+    case "command":
+      return { id, tool: "shell", input: { command: step.command } };
+    case "malformed":
+      // `workdir`: a field of OpenCode's shell tool the kernel's table does not have; the kernel refuses the call.
+      return { id, tool: "shell", input: { command: step.command, workdir: "/" } };
+    case "answer":
+      return null;
+  }
+}
+
+/** What OpenCode's own tool does with an allowed call, on the host's files; each run reported as the witness. */
+function effect(ran: (what: AcceptanceRan) => void): (call: FakeCall, input: Readonly<Record<string, unknown>>) => void {
+  return (call, input) => {
+    switch (call.tool) {
+      case "read":
+        ran({ kind: "read", detail: String(input["path"]) });
+        return;
+      case "grep":
+        ran({ kind: "search", detail: String(input["pattern"]) });
+        return;
+      case "edit": {
+        const path = String(input["path"]);
+        writeFileSync(path, readFileSync(path, "utf8").replace(String(input["oldString"]), String(input["newString"])));
+        ran({ kind: "edit", detail: path });
+        return;
+      }
+      case "shell":
+        ran({ kind: "command", detail: String(input["command"]) });
+        return;
+      default:
+        ran({ kind: "malformed", detail: call.tool });
+    }
+  };
+}
+
+let fake: FakeOpenCode | null = null;
+
+const open: AcceptanceEngine = {
+  name: "open",
+  model: SCRIPTED_MODEL,
+  // The scripted provider's models, at the ceiling the project's grant reads (internal), as the operator lists his own.
+  catalogue: { [`open/${SCRIPTED_MODEL}`]: { says: "The scripted model.", ceiling: "internal", fallback: [] }, "open/scripted/other": { says: "Another scripted model.", ceiling: "internal", fallback: [] } },
+  settings: { program: "/opt/opencode/bin/opencode", providers: "/etc/juno/providers.jsonc" },
+  module: (steps, ran): EngineHostModule => {
+    const turns: FakeTurn[] = steps.map((step, at) => {
+      const call = openCall(step, at);
+      return call === null ? { calls: [], tokens: TOKENS, text: step.kind === "answer" ? step.text : "" } : { calls: [call], tokens: TOKENS };
+    });
+    const host = new FakeOpenCode(turns, effect(ran));
+    fake = host;
+    return {
+      ENGINE_PARAMETERS: OPEN_PARAMETERS,
+      // As the package's own `hostEngine`, on the scripted OpenCode and the scripted provider (no program, no key).
+      hostEngine: (context) => Promise.resolve({
+        engine: new OpenEngine({ host, program: "/opt/opencode/bin/opencode", kernel: context.kernel, journal: context.journal, parameters: context.parameters, providers: SCRIPTED_PROVIDERS, exchangeFolder: context.exchange, environment: { SCRIPTED_KEY: "scripted-stand-in" } }),
+        subject: openSubject({ layers: context.layers }),
+      }),
+    };
+  },
+  // D-542: within engine open the model changes in place; the session, its transcript and its run stay.
+  switchModel: async (client, session) => {
+    const answer = await client.request("sessions.switch", { session, model: "scripted/other" });
+    if (answer["ok"] !== true) throw new Error(`sessions.switch failed: ${JSON.stringify(answer["error"])}`);
+    return session;
+  },
+  modelsAsked: () => fake?.prompted ?? [],
+  switchedTo: "scripted/other",
+};
+
+describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", () => {
+  // proves plan 1.9 item 1 on engine open: a build project; read, search, edit, the test command; a deny; a park resumed
+  // after the operator's grant; undo; a model switch; a restart mid-session and its resume; the journal verifies
+  it("works through a session end to end, across a restart of the service", async () => {
+    await runAcceptance(open);
+    // Hang guard (D-471): two service starts, each running the engine's whole conformance suite, and 12 model turns.
+    // Measured: 7.9 s with this file and its claude-sdk/open twin sharing one CPU with a busy loop (about a third of a
+    // CPU each). verify-slow holds every test process together to half of one CPU, shared by up to 4 vitest workers (an
+    // eighth each): 7.9 s x (1/3) / (1/8) = 21.1 s, about 3 times that is 63 s, rounded up to 90 s.
+  }, 90_000);
+});

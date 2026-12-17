@@ -1,0 +1,106 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { describe, it } from "vitest";
+import { RecordingLauncher } from "../../engine/src/index.js";
+import type { EngineHostModule } from "../../mediated/src/index.js";
+import { type AcceptanceEngine, type AcceptanceRan, type AcceptanceStep, runAcceptance } from "../../runner/test/index.js";
+import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
+
+/**
+ * Phase 1 Increment 1.9 item 1 (D-556): the phase's acceptance on engine `claude-sdk`, hosted by the real service on
+ * the scripted Claude Agent SDK transport (D-002), every tool use through the engine's hooks to the kernel. The steps
+ * and what each proves are in packages/runner/test/acceptance.ts.
+ */
+
+const USAGE = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+
+/** Each step as Claude Code's tool use. */
+function claudeCall(step: AcceptanceStep, at: number): FakeCall | null {
+  const id = `toolu_${String(at)}`;
+  switch (step.kind) {
+    case "read":
+      return { id, name: "Read", input: { file_path: step.path } };
+    case "search":
+      return { id, name: "Grep", input: { pattern: step.pattern, path: step.path } };
+    case "edit":
+      return { id, name: "Edit", input: { file_path: step.path, old_string: step.from, new_string: step.to } };
+    case "command":
+      return { id, name: "Bash", input: { command: step.command } };
+    case "malformed":
+      // `mode`: a field the kernel's Bash entry does not have; the kernel refuses the call.
+      return { id, name: "Bash", input: { command: step.command, mode: "fast" } };
+    case "answer":
+      return null;
+  }
+}
+
+/** What Claude Code's own tool does with an allowed call, on the host's files; each run reported as the witness. */
+function effect(ran: (what: AcceptanceRan) => void): (call: FakeCall, input: Readonly<Record<string, unknown>>) => void {
+  return (call, input) => {
+    switch (call.name) {
+      case "Read":
+        ran({ kind: "read", detail: String(input["file_path"]) });
+        return;
+      case "Grep":
+        ran({ kind: "search", detail: String(input["pattern"]) });
+        return;
+      case "Edit": {
+        const path = String(input["file_path"]);
+        writeFileSync(path, readFileSync(path, "utf8").replace(String(input["old_string"]), String(input["new_string"])));
+        ran({ kind: "edit", detail: path });
+        return;
+      }
+      case "Bash":
+        ran({ kind: "command", detail: String(input["command"]) });
+        return;
+      default:
+        ran({ kind: "malformed", detail: call.name });
+    }
+  };
+}
+
+let fake: FakeClaudeSdk | null = null;
+
+const claude: AcceptanceEngine = {
+  name: "claude-sdk",
+  model: CLAUDE_SDK_PROVIDER,
+  // The shipped catalogue lists `claude-sdk/claude` (D-540); nothing more is needed.
+  catalogue: {},
+  settings: { sdk: "/opt/claude-agent-sdk/sdk.mjs", program: "/opt/claude-code/bin/claude" },
+  module: (steps, ran): EngineHostModule => {
+    const turns: FakeTurn[] = steps.map((step, at) => {
+      const call = claudeCall(step, at);
+      return call === null ? { calls: [], usage: USAGE, text: step.kind === "answer" ? step.text : "" } : { calls: [call], usage: USAGE };
+    });
+    const sdk = new FakeClaudeSdk(turns, effect(ran));
+    fake = sdk;
+    return {
+      ENGINE_PARAMETERS: CLAUDE_SDK_PARAMETERS,
+      // As the package's own `hostEngine`, on the scripted SDK; Claude Code's process is a stand-in (no program, no login).
+      hostEngine: (context) => Promise.resolve({
+        engine: new ClaudeSdkEngine({ sdk, kernel: context.kernel, journal: context.journal, parameters: context.parameters, launcher: new RecordingLauncher(), program: "/opt/claude-code/bin/claude" }),
+        subject: claudeSdkSubject({ layers: context.layers }),
+      }),
+    };
+  },
+  // D-540, D-543: engine claude-sdk offers one model, `claude`; the Claude model is the session's parameter
+  // `engine.claude_sdk.model` (not hot: the session's next run takes it, here the run the resume starts after the restart).
+  switchModel: async (client, session) => {
+    const answer = await client.request("parameters.set", { scope: "session", target: session, id: CLAUDE_SDK_MODEL.id, value: "opus" });
+    if (answer["ok"] !== true) throw new Error(`parameters.set failed: ${JSON.stringify(answer["error"])}`);
+    return session;
+  },
+  modelsAsked: () => fake?.received.map((options) => String(options.model)) ?? [],
+  switchedTo: "opus",
+};
+
+describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556)", () => {
+  // proves plan 1.9 item 1 on engine claude-sdk: a build project; read, search, edit, the test command; a deny; a park
+  // resumed after the operator's grant; undo; a model switch; a restart mid-session and its resume; the journal verifies
+  it("works through a session end to end, across a restart of the service", async () => {
+    await runAcceptance(claude);
+    // Hang guard (D-471): two service starts, each running the engine's whole conformance suite, and 12 model turns.
+    // Measured: 7.6 s with this file and its claude-sdk/open twin sharing one CPU with a busy loop (about a third of a
+    // CPU each). verify-slow holds every test process together to half of one CPU, shared by up to 4 vitest workers (an
+    // eighth each): 7.6 s x (1/3) / (1/8) = 20.3 s, about 3 times that is 61 s, rounded up to 90 s.
+  }, 90_000);
+});
