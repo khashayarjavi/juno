@@ -1,0 +1,348 @@
+import { execFile } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
+import { INSTALL_LAYOUT } from "./layout.js";
+
+/**
+ * `juno install` (Phase 1 Increment 1.8 item 1; D-552): one command, run once as root by the operator's admin account
+ * (`sudo`), that sets up or upgrades everything JUNO runs on in WSL: the accounts; the service, the engines' isolation
+ * (the agent account's launcher, R2); OpenCode at its pinned version; the Claude Agent SDK from the operator's own install
+ * (R1); and the operator's journal, keys and grants, kept where they are and never deleted. Its last step, the gate, is
+ * the smoke check (`juno smoke`, D-553), run as the service's account.
+ *
+ * It is a plan of steps, each checked against what is there before it acts, so running it again does nothing twice and an
+ * upgrade of the existing install (68c7fa8, set up by hand from docs/operator-setup.md) finds everything in its place.
+ * Every program it runs is run with `execFile` and an argument list (CLAUDE.md rule 8). What it needs first and cannot
+ * do for the operator (WSL with systemd, Docker Engine, node 22, his grant-signing key, the anchors repository) it checks,
+ * and names the part of docs/operator-setup.md that does it.
+ */
+
+/** D-552: how long the installer waits for the service it started to answer, before the smoke check says it does not. */
+export const INSTALL_SERVICE_START = defineParameter({
+  id: "install.service_start_seconds",
+  type: "integer",
+  range: { min: 10, max: 3_600 },
+  default: 300,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "runner",
+  doc: "How long `juno install` waits for JUNO's service to answer after starting it (its start reads the anchors from GitHub and checks the engines).",
+});
+export const INSTALL_PARAMETERS = Object.freeze([INSTALL_SERVICE_START]);
+
+/** What the installer does to the machine: every program it runs, and every file it reads or writes, through here. */
+export type InstallIo = {
+  /** Runs `program` with `argv` (never a shell); its exit code and output. */
+  run(program: string, argv: readonly string[]): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }>;
+  /** The machine's path for an absolute path of the layout (the identity on the machine; a test's own root otherwise). */
+  path(absolute: string): string;
+  /** An account's uid, gid and home, or null when there is none. */
+  account(name: string): { readonly uid: number; readonly gid: number; readonly home: string } | null;
+  /** The uid the installer runs as. */
+  readonly uid: number;
+  /** Waits until `check` holds or `seconds` pass (the machine's clock); whether it held. */
+  waitFor(check: () => boolean, seconds: number): Promise<boolean>;
+  readonly out: (text: string) => void;
+  readonly err: (text: string) => void;
+};
+
+export type InstallOptions = {
+  /** The finished build of the new JUNO (`make build` done): it becomes /opt/juno. */
+  readonly from: string;
+  /** The operator's Claude Agent SDK (its `sdk.mjs`) and the Claude Code program it starts, both root's (R1). */
+  readonly claudeSdk?: string;
+  readonly claude?: string;
+};
+
+class InstallRefusal extends Error {
+  override readonly name = "InstallRefusal";
+}
+
+const L = INSTALL_LAYOUT;
+const NODE_BIN = dirname(L.node);
+/** The environment every program the installer runs as another account starts with: nothing of root's. */
+const PATH = `${NODE_BIN}:/usr/local/bin:/usr/bin:/bin`;
+
+/** The installer's steps, in order; each says what it does in plain words before it does it. */
+export async function install(options: InstallOptions, io: InstallIo): Promise<number> {
+  const p = (absolute: string): string => io.path(absolute);
+  let step = 0;
+  const say = (text: string): void => {
+    step += 1;
+    io.out(`juno install: ${String(step)}. ${text}\n`);
+  };
+  const must = async (program: string, argv: readonly string[]): Promise<string> => {
+    const ran = await io.run(program, argv);
+    if (ran.code !== 0) throw new InstallRefusal(`${program} ${argv.join(" ")} failed (exit ${String(ran.code)}): ${(ran.stderr || ran.stdout).trim().split("\n").slice(-3).join(" / ")}`);
+    return ran.stdout;
+  };
+  const asUser = (user: string, home: string, uid: number, program: string, argv: readonly string[]): Promise<string> =>
+    must("/usr/sbin/runuser", ["-u", user, "--", "/usr/bin/env", "-i", `HOME=${home}`, `PATH=${PATH}`, `XDG_RUNTIME_DIR=/run/user/${String(uid)}`, `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${String(uid)}/bus`, `DOCKER_HOST=unix:///run/user/${String(uid)}/docker.sock`, program, ...argv]);
+  const userctl = (argv: readonly string[]): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> => io.run("/usr/bin/systemctl", ["--user", "-M", `${L.runner}@`, ...argv]);
+  const folder = (path: string, owner: string, group: string, mode: string): Promise<string> => must("/usr/bin/install", ["-d", "-o", owner, "-g", group, "-m", mode, p(path)]);
+  const writeOwned = async (path: string, text: string, owner: string, group: string, mode: string): Promise<void> => {
+    const next = `${p(path)}.juno-install`;
+    mkdirSync(dirname(next), { recursive: true });
+    rmSync(next, { force: true });
+    writeFileSync(next, text, { flag: "wx", mode: 0o600 });
+    await must("/usr/bin/chown", [`${owner}:${group}`, next]);
+    await must("/usr/bin/chmod", [mode, next]);
+    renameSync(next, p(path));
+  };
+
+  try {
+    // 1. What must be there first.
+    say("checking what JUNO needs first");
+    if (io.uid !== 0) throw new InstallRefusal("run it as root, from your admin account: `sudo juno-install` (docs/operator-install.md)");
+    const needs: readonly [string, string][] = [
+      ["/run/systemd/system", "WSL with systemd switched on (docs/operator-setup.md, Part E steps 1 and 2)"],
+      [L.node, "node 22 in /opt/node22 (Part E step 7)"],
+      ["/usr/bin/dockerd-rootless-setuptool.sh", "Docker Engine with its rootless extras (Part E step 3)"],
+      ["/usr/bin/setfacl", "the acl package (Part E step 3)"],
+      [L.operatorKey, "your grant-signing key's public half in /etc/juno (Part B, then Part E step 13)"],
+      [L.anchorPin, "the anchors repository and its pin (Part D)"],
+      [join(options.from, "dist", "build-manifest.json"), `a finished build of JUNO in ${options.from}`],
+    ];
+    const missing = needs.filter(([path]) => !existsSync(p(path)));
+    if (missing.length > 0) throw new InstallRefusal(`first: ${missing.map(([, what]) => what).join("; ")}`);
+    await must(L.node, [p(join(options.from, "dist", "runner", "src", "juno-build-check.js"))]);
+    for (const [flag, path] of [["--claude-sdk", options.claudeSdk], ["--claude", options.claude]] as const) {
+      if (path === undefined) continue;
+      if (!path.startsWith("/") || !existsSync(p(path))) throw new InstallRefusal(`${flag} names ${path}, which is not there`);
+      const facts = statSync(p(path));
+      if (facts.uid !== 0 || (facts.mode & 0o022) !== 0) throw new InstallRefusal(`${flag} names ${path}, which must be root's and writable by nobody else (install it with sudo, docs/operator-install.md)`);
+    }
+    if ((options.claudeSdk === undefined) !== (options.claude === undefined)) throw new InstallRefusal("give --claude-sdk and --claude together, or neither");
+
+    // 2. The accounts (docs/operator-setup.md Part E steps 6 and 9): made when missing, never changed otherwise.
+    say(`the accounts ${L.runner} (JUNO's service) and ${L.agent} (where every AI program runs)`);
+    if ((await io.run("/usr/bin/getent", ["group", L.hookGroup])).code !== 0) await must("/usr/sbin/groupadd", ["--system", L.hookGroup]);
+    if (io.account(L.runner) === null) await must("/usr/sbin/useradd", ["--create-home", "--user-group", "--shell", "/bin/bash", L.runner]);
+    if (io.account(L.agent) === null) await must("/usr/sbin/useradd", ["--create-home", "--user-group", "--shell", "/bin/bash", L.agent]);
+    await must("/usr/sbin/usermod", ["-aG", L.hookGroup, L.agent]);
+    for (const user of [L.runner, L.agent]) await must("/usr/bin/passwd", ["-l", user]);
+    await must("/usr/bin/loginctl", ["enable-linger", L.runner]);
+    const runner = io.account(L.runner);
+    const agent = io.account(L.agent);
+    if (runner === null || agent === null) throw new InstallRefusal("the accounts could not be read back after they were made");
+
+    // 3. The service stops (and is kept from starting by itself) before its code is touched (D-244).
+    say("stopping JUNO's service while it is upgraded");
+    const unitThere = existsSync(p(L.serviceUnit));
+    if (unitThere) {
+      await userctl(["stop", "juno-hook.service"]);
+      await userctl(["disable", "juno-hook.service"]);
+    }
+    const existingUnit = unitThere ? readFileSync(p(L.serviceUnit), "utf8") : null;
+
+    // 4. JUNO's code: the new build becomes /opt/juno; the one before it is kept as /opt/juno.previous.
+    say(`JUNO's code in ${L.code} (the copy before it kept in ${L.previousCode})`);
+    if (p(options.from) !== p(L.code)) {
+      if (existsSync(p(L.code))) {
+        rmSync(p(L.previousCode), { recursive: true, force: true });
+        renameSync(p(L.code), p(L.previousCode));
+      }
+      renameSync(p(options.from), p(L.code));
+    }
+    await must(L.node, [p(join(L.code, "dist", "runner", "src", "juno-build-check.js"))]);
+    await writeOwned(L.command, `#!/bin/sh\n# The juno command (juno install writes it, D-552).\nexec ${L.node} ${L.code}/dist/runner/src/juno.js "$@"\n`, "root", "root", "0755");
+
+    // 5. The folders: made when missing, with their owners and modes; nothing in them is ever removed.
+    say("JUNO's folders (your journal, keys and grants stay as they are)");
+    await folder(L.state, L.runner, L.runner, "0700");
+    for (const path of [L.grants, L.checkpoints, dirname(L.providers), L.providerKeys]) await folder(path, L.runner, L.runner, "0700");
+    await folder(L.hookFolder, L.runner, L.hookGroup, "2750");
+    await folder(L.exchange, L.runner, L.agent, "2750");
+    await folder(L.agentHomes, L.agent, L.agent, "0700");
+    if (!existsSync(p(L.workspace))) await folder(L.workspace, L.agent, L.agent, "0755");
+    // The workspace is the agent account's: its access list is set as that account, never as root (D-226).
+    await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-m", `u:${L.runner}:rwx,u:${L.agent}:rwx`, p(L.workspace)]);
+    await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-d", "-m", `u:${L.runner}:rwx,u:${L.agent}:rwx`, p(L.workspace)]);
+    if (!existsSync(p(L.models))) await writeOwned(L.models, '// Your model catalogue (D-540): `juno provider add` adds its entries here.\n{ "schema": 1, "models": {} }\n', L.runner, L.runner, "0600");
+
+    // 6. OpenCode at its pinned version, root's (R1, D-501).
+    const pin = readOpenCodePin(p(L.code));
+    let openCode: string | null = null;
+    if (pin !== null) {
+      say(`OpenCode ${pin} in ${L.openCodePrefix}`);
+      openCode = join(L.openCodePrefix, "bin", "opencode");
+      const version = existsSync(p(openCode)) ? (await io.run(openCode, ["--version"])).stdout.trim() : "";
+      if (!version.includes(pin)) await must(join(NODE_BIN, "npm"), ["install", "--global", "--prefix", p(L.openCodePrefix), "--no-fund", "--no-audit", `@opencode/cli@${pin}`]);
+      await must("/usr/bin/chmod", ["-R", "go-w", p(L.openCodePrefix)]);
+    } else say("engine open is not part of this copy of JUNO: OpenCode is not installed (R1)");
+
+    // 7. The agent account's launcher (R2, D-511): every AI program is started through it, as that account.
+    say(`the launcher that starts every AI program as ${L.agent}`);
+    const programs = [...(openCode === null ? [] : [openCode]), ...(options.claude === undefined ? [] : [options.claude])];
+    await writeOwned(L.launcherConfig, `${JSON.stringify({ socket: L.launcherSocket, homes: L.agentHomes, programs }, null, 2)}\n`, "root", "root", "0644");
+    await writeOwned(L.launcherUnit, launcherUnit(), "root", "root", "0644");
+    await must("/usr/bin/systemctl", ["daemon-reload"]);
+    await must("/usr/bin/systemctl", ["enable", "juno-agent-launcher.service"]);
+    await must("/usr/bin/systemctl", ["restart", "juno-agent-launcher.service"]);
+
+    // 8. The engines file: which engines the service registers, and where their programs are (D-549).
+    say(`the engines file ${L.engines}${options.claudeSdk === undefined ? " (Claude through the SDK is not set up: see docs/operator-install.md)" : ""}`);
+    const engines: Record<string, unknown> = {};
+    if (openCode !== null) engines["open"] = { program: openCode, providers: L.providers };
+    if (options.claudeSdk !== undefined && options.claude !== undefined) engines["claude-sdk"] = { sdk: options.claudeSdk, program: options.claude };
+    const enginesFile = { schema: 1, launcher: { socket: L.launcherSocket, account: agent.uid }, exchange: L.exchange, scratch: `/run/user/${String(runner.uid)}`, engines };
+    await writeOwned(L.engines, `// JUNO's engines (juno install writes this file, D-549, D-552).\n${JSON.stringify(enginesFile, null, 2)}\n`, "root", "root", "0644");
+    if (openCode !== null && !existsSync(p(L.providers))) await writeOwned(L.providers, '// Your providers (`juno provider add` writes this file, D-551).\n{ "schema": 1, "providers": {}, "keys": {} }\n', L.runner, L.runner, "0600");
+
+    // 9. Rootless Docker for the service's account, and the sealed image its undo runs in (D-228).
+    say("rootless Docker for JUNO's service, and the sealed container it copies and undoes your files in");
+    if (!existsSync(p(join(runner.home, ".config", "systemd", "user", "docker.service")))) await asUser(L.runner, runner.home, runner.uid, "/usr/bin/dockerd-rootless-setuptool.sh", ["install"]);
+    await userctl(["enable", "--now", "docker.service"]);
+    await asUser(L.runner, runner.home, runner.uid, "/usr/bin/docker", ["compose", "-f", p(join(L.code, "containers", "docker-compose.yml")), "build", "workload"]);
+
+    // 10. The service: its unit, with the Service API and the engines; the terminal app's settings.
+    say("JUNO's service, with the Service API and its engines");
+    const template = readFileSync(p(join(L.code, "docs", "examples", "juno-hook.service")), "utf8");
+    await folder(dirname(L.serviceUnit), L.runner, L.runner, "0755");
+    await writeOwned(L.serviceUnit, serviceUnit(template, existingUnit), L.runner, L.runner, "0644");
+    if (!existsSync(p(L.terminalSettings))) {
+      await folder(dirname(L.terminalSettings), L.runner, L.runner, "0700");
+      await writeOwned(L.terminalSettings, `${JSON.stringify({ schema: 1, socket: L.apiSocket })}\n`, L.runner, L.runner, "0600");
+    }
+    await must("/usr/bin/systemctl", ["--user", "-M", `${L.runner}@`, "daemon-reload"]);
+    await must("/usr/bin/systemctl", ["--user", "-M", `${L.runner}@`, "enable", "juno-hook.service"]);
+    await must("/usr/bin/systemctl", ["--user", "-M", `${L.runner}@`, "start", "juno-hook.service"]);
+    const seconds = EffectiveParameters.defaults(new ParameterRegistry(INSTALL_PARAMETERS)).read(INSTALL_SERVICE_START);
+    const answered = await io.waitFor(() => isSocket(p(L.apiSocket)), seconds);
+    if (!answered) throw new InstallRefusal(`JUNO's service did not start within ${String(seconds)} s. In the JUNO terminal, \`journalctl --user -u juno-hook.service --no-pager | tail -20\` says why; your journal, keys and grants are untouched`);
+
+    // 11. The gate: the smoke check, as the service's account (D-553).
+    say("the smoke check: one session on a scripted model reads, edits, is denied, parks, and its edit is undone");
+    const smoke = await io.run("/usr/sbin/runuser", ["-u", L.runner, "--", "/usr/bin/env", "-i", `HOME=${runner.home}`, `PATH=${PATH}`, `XDG_RUNTIME_DIR=/run/user/${String(runner.uid)}`, `DOCKER_HOST=unix:///run/user/${String(runner.uid)}/docker.sock`, L.node, join(L.code, "dist", "runner", "src", "juno.js"), "smoke"]);
+    io.out(smoke.stdout);
+    if (smoke.code !== 0) {
+      io.err(smoke.stderr);
+      throw new InstallRefusal("the smoke check failed (above). JUNO is installed and running, but do not use it until the agent has seen these lines");
+    }
+    io.out("juno install: done. Open JUNO from Windows with juno.cmd, or type `juno` in the JUNO terminal.\n");
+    return 0;
+  } catch (error: unknown) {
+    io.err(`juno install: stopped: ${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+}
+
+function isSocket(path: string): boolean {
+  try {
+    return lstatSync(path).isSocket();
+  } catch {
+    return false;
+  }
+}
+
+/** OpenCode's pinned version, as engine open declares it (`OPENCODE_VERSION`), or null when engine open was removed. */
+function readOpenCodePin(code: string): string | null {
+  const engine = join(code, "dist", "open", "src", "engine.js");
+  if (!existsSync(engine)) return null;
+  const pinned = /export const OPENCODE_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"/.exec(readFileSync(engine, "utf8"));
+  if (pinned?.[1] === undefined) throw new InstallRefusal(`${engine} declares no OpenCode version`);
+  return pinned[1];
+}
+
+/** The agent account's launcher as a system service, run as that account (R2, D-511). */
+export function launcherUnit(): string {
+  return [
+    "# JUNO's agent launcher (juno install writes this file, D-552): every AI program JUNO runs is started by it, as",
+    `# ${L.agent}. Only ${L.runner} (the socket folder's group) can ask it to start one, and only a program in its root-owned list.`,
+    "[Unit]",
+    "Description=JUNO agent launcher (starts every AI program as the agent account)",
+    "",
+    "[Service]",
+    "Type=simple",
+    `User=${L.agent}`,
+    `Group=${L.agent}`,
+    `ExecStartPre=+/usr/bin/install -d -o ${L.agent} -g ${L.runner} -m 2750 ${dirname(L.launcherSocket)}`,
+    `ExecStartPre=+/usr/bin/rm -f ${L.launcherSocket}`,
+    `Environment=HOME=/home/${L.agent}`,
+    `Environment=PATH=${NODE_BIN}:/usr/bin:/bin`,
+    `ExecStart=${L.node} ${L.code}/dist/engine/src/agent-launcher.mjs ${L.launcherConfig}`,
+    "Restart=on-failure",
+    "UMask=0077",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
+    "",
+  ].join("\n");
+}
+
+/**
+ * The service's unit: the shipped example (docs/examples/juno-hook.service) with the Service API, the engines file and
+ * the model catalogue added to its start line. The operator's own journal folder, if he moved it after a recovery
+ * (docs/operator-setup.md, "When something goes wrong"), is kept.
+ */
+export function serviceUnit(template: string, existing: string | null): string {
+  const journal = existing === null ? null : (/--journal (\S+)/.exec(existing)?.[1] ?? null);
+  return template
+    .split("\n")
+    .map((line) => {
+      if (!line.startsWith("ExecStart=")) return line;
+      const kept = journal === null ? line : line.replace(/--journal \S+/, `--journal ${journal}`);
+      return `${kept} --api ${L.apiSocket} --engines ${L.engines} --models ${L.models}`;
+    })
+    .join("\n");
+}
+
+/** The machine itself. */
+export function systemInstallIo(): InstallIo {
+  return {
+    run: (program, argv) =>
+      new Promise((resolve) => {
+        execFile(program, [...argv], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+          const code = error === null ? 0 : typeof error.code === "number" ? error.code : 127;
+          resolve({ code, stdout, stderr: error !== null && stderr === "" ? error.message : stderr });
+        });
+      }),
+    path: (absolute) => absolute,
+    account: (name) => {
+      for (const line of readFileSync("/etc/passwd", "utf8").split("\n")) {
+        const [user, , uid, gid, , home] = line.split(":");
+        if (user === name && uid !== undefined && gid !== undefined && home !== undefined) return { uid: Number(uid), gid: Number(gid), home };
+      }
+      return null;
+    },
+    uid: process.getuid?.() ?? -1,
+    waitFor: async (check, seconds) => {
+      const until = Date.now() + seconds * 1000;
+      while (Date.now() < until) {
+        if (check()) return true;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      return check();
+    },
+    out: (text) => process.stdout.write(text),
+    err: (text) => process.stderr.write(text),
+  };
+}
+
+const USAGE = "usage: juno install [--from <built JUNO>] [--claude-sdk <sdk.mjs> --claude <claude program>]\n";
+
+/** The copy of JUNO this program runs from (its `dist/runner/src` is two folders under it). */
+function ownCode(): string {
+  return fileURLToPath(new URL("../../../", import.meta.url)).replace(/\/$/, "");
+}
+
+export function runInstallCli(args: readonly string[], io: InstallIo = systemInstallIo()): Promise<number> {
+  let from = ownCode();
+  let claudeSdk: string | undefined;
+  let claude: string | undefined;
+  for (let at = 0; at < args.length; at += 2) {
+    const value = args[at + 1];
+    if (value === undefined) return (io.err(USAGE), Promise.resolve(2));
+    if (args[at] === "--from") from = value;
+    else if (args[at] === "--claude-sdk") claudeSdk = value;
+    else if (args[at] === "--claude") claude = value;
+    else return (io.err(USAGE), Promise.resolve(2));
+  }
+  return install({ from, ...(claudeSdk === undefined ? {} : { claudeSdk }), ...(claude === undefined ? {} : { claude }) }, io);
+}
+

@@ -16,6 +16,7 @@ import { engineHosting } from "./engines.js";
 import { runGrantCli } from "./grant-cli.js";
 import { runProjectCli } from "./project-cli.js";
 import { runProvider, runSmokeCommand } from "./optional-commands.js";
+import { runInstallCli } from "./install.js";
 import { runTerminalApp } from "./terminal-app.js";
 import { runJournalCli } from "./journal-cli.js";
 import { runCheckpointCli } from "./restore.js";
@@ -117,6 +118,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   },
   { id: "provider", kind: "command", module: "packages/runner/src/optional-commands.ts", name: ["provider"], service: null, admits: false, why: "adds, lists or removes engine open's providers: it keeps a provider's key in a file of the service's account and names it in the providers file and the model catalogue (D-551); opens no journal, serves nothing, admits no session", implementation: runProvider, run: (args) => runProvider(args) },
   { id: "smoke", kind: "command", module: "packages/runner/src/optional-commands.ts", name: ["smoke"], service: null, admits: false, why: "the install's smoke check (D-553): asks the running service which engines it registered, then runs one session of engine open in a world of its own (a scratch journal, opened by the hook service's registered `scratchLayers`), with its own trust anchor and grant; opens none of the operator's state, serves nothing, admits nothing to the service", implementation: runSmokeCommand, run: (args) => runSmokeCommand(args) },
+  { id: "install", kind: "command", module: "packages/runner/src/install.ts", name: ["install"], service: null, admits: false, why: "sets up or upgrades JUNO on the operator's machine, as root (D-552): accounts, folders, code, OpenCode, the agent launcher and the service's unit, keeping the journal, keys and grants; it opens no journal, serves nothing and admits nothing, and its last step runs `juno smoke` as the service's account", implementation: runInstallCli, run: (args) => runInstallCli(args) },
   { id: "runtime", kind: "command", module: "packages/runner/src/entry-points.ts", name: ["runtime"], service: null, admits: false, why: "reports whether the container runtime enforces the workload's limits (D-149)", implementation: runtimeCheck, run: runtimeCheck },
   { id: "hook", kind: "command", module: "packages/mediated/src/install.ts", name: ["hook"], service: null, admits: false, why: "installs or checks Claude Code's root-owned managed settings (D-143, D-173, D-190); serves nothing, admits no session", implementation: runHookInstallCli, run: (args) => runHookInstallCli(args, out, err) },
   { id: "hook.serve", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "serve"], service: "hook", admits: true, implementation: runHookServeCli, run: (args) => runHookServe(args.slice(1)) },
