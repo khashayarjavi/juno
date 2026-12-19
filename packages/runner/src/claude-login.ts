@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import process from "node:process";
-import { accountHome, readLauncherConfig } from "../../engine/src/index.js";
+import { type LauncherConfig, accountHome, readLauncherConfig } from "../../engine/src/index.js";
 import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
@@ -21,7 +21,12 @@ const L = INSTALL_LAYOUT;
 const PATH = `${dirname(L.node)}:/usr/local/bin:/usr/bin:/bin`;
 const RUNUSER = "/usr/sbin/runuser";
 
-export type ClaudeLoginPaths = { readonly launcherConfig: string; readonly engines: string };
+/**
+ * Where the install's files are, and how the launcher's configuration is read: on the machine, as the launcher itself
+ * reads it (`readLauncherConfig`: a plain file, root's, writable by nobody else); tests, which do not run as root, read
+ * the same text without the owner check.
+ */
+export type ClaudeLoginPaths = { readonly launcherConfig: string; readonly engines: string; readonly readLauncher?: (path: string) => LauncherConfig };
 export type ClaudeLoginPlan = { readonly ok: true; readonly program: string; readonly argv: readonly string[]; readonly home: string } | { readonly ok: false; readonly reason: string };
 
 /**
@@ -33,7 +38,7 @@ export function claudeLoginPlan(paths: ClaudeLoginPaths, uid: number, term: stri
   let home: string;
   let program: string;
   try {
-    const config = readLauncherConfig(paths.launcherConfig);
+    const config = (paths.readLauncher ?? readLauncherConfig)(paths.launcherConfig);
     home = accountHome(config, () => {
       throw new Error(`the launcher's configuration ${paths.launcherConfig} names no account_home: run \`sudo juno install\` again, which writes it`);
     });

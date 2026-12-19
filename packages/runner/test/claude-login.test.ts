@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:net";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -28,7 +28,9 @@ function installed(programs: readonly string[], claude: string | null): { readon
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const socket = join(dir, "launcher.sock");
   mkdirSync(join(dir, "homes"), { mode: 0o700 });
-  const paths = { launcherConfig: join(dir, "agent-launcher.json"), engines: join(dir, "engines.jsonc") };
+  // The launcher's own parser, without its owner check: CI does not run as root, so its files are not root's (the check
+  // itself is the launcher's, proven in packages/engine/test/agent-launcher.test.ts).
+  const paths = { launcherConfig: join(dir, "agent-launcher.json"), engines: join(dir, "engines.jsonc"), readLauncher: (path: string) => parseLauncherConfig(JSON.parse(readFileSync(path, "utf8")) as unknown) };
   writeFileSync(paths.launcherConfig, JSON.stringify({ ...launcherConfig(programs), socket, homes: join(dir, "homes") }));
   writeFileSync(paths.engines, JSON.stringify({ schema: 1, launcher: { socket, account: 4242 }, exchange: dir, engines: claude === null ? {} : { "claude-sdk": { sdk: SDK, program: claude } } }));
   return { dir, paths, socket };
