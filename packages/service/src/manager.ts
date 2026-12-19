@@ -6,7 +6,7 @@ import { z } from "zod";
 import { type Grant, parseAtBoundary } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import type { EngineEvent, EngineOutcome, EngineRegistry, EngineSession } from "../../engine/src/index.js";
-import { type GrantStore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
+import { type GrantStore, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
@@ -222,7 +222,7 @@ export class SessionManager {
     const levels = this.#options.trust?.levels();
     const level = levels?.find((candidate) => candidate.name === project.trust);
     if (project.grant === null || level === undefined) return null;
-    return grantPlainWords(project.grant.grant, level, project.path);
+    return grantPlainWords(project.grant.grant, level, project.path, checkpointIgnore(this.#parameters()));
   }
 
   // Grants (Phase 1 Increment 1.3; D-519, D-520).
@@ -275,7 +275,7 @@ export class SessionManager {
     if (refusals.length > 0) throw new ServiceError("refused", `trust level ${level.name} lists commands no session could run: ${refusals.join("; ")}`);
     const id = `d${randomBytes(8).toString("hex")}`;
     this.#drafts.set(target.id, { id, project: target, isNew, grant, access });
-    return { draft: id, project: target, trust: level.name, grant, says: grantPlainWords(grant, level, target.path), signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64") };
+    return { draft: id, project: target, trust: level.name, grant, says: grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64") };
   }
 
   /**

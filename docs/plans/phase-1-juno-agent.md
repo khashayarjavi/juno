@@ -118,3 +118,20 @@ Work through the increments in order: one pull request each, through the merge g
 ## Out of scope for Phase 1
 
 Skills and plugins (Phase 2); multiple simultaneous agents, sub-agents and Bots (Phase 3); the desktop app (Phase 4); the parameter control-plane UI (Phase 5). Kernel work beyond 1.1, 1.3, 1.4 and 1.7.
+
+## Increment 1.10: real repositories, real install (layer: L1, L0, L2)
+
+Kernel freeze lifted for this increment only: the exit gate needs it (North Star P5).
+
+0. Carry-in: 1.9's merge record into STATE.md; 1.9's seven review notes into BACKLOG.md from B-219; the host-restore afterEach guard as the next B-item, sized per D-471 in this increment (never just raised).
+1. Real repositories in edit and build projects (B-194, B-176, B-178). A project the size of a real Next.js repository with node_modules (fixture: at least 50,000 files and 500 MiB, generated in the test, not committed) is admitted, and its sessions work.
+   - What the checkpoint covers is configuration: a registered ignore list (defaults: .git internals, node_modules, common build and cache folders), plus the project's .gitignore when present. Ignored paths are never checkpointed and never undone; the operator is told so in plain words at project add.
+   - Checkpoints cost in proportion to what a change touches, not to the folder's size: save each file before it is first changed (edit, write, or a shell command's effect).
+   - A shell command's changes to files that are not ignored are undoable file by file, like edits. If a command's effect on some file cannot be captured, the session says so before running it (build trust), never after.
+   - The old 2,000-entry and 8 MiB bounds become registered parameters, governance operator, defaults sized from the fixture's measurements.
+   - Tests, each failing when its fix is removed, including on the slow-disk CI shape: admission of the fixture; undo of an edit, of a write, and of a shell command's change; an ignored path left alone; admission time on the slow-disk shape recorded and guarded per D-471.
+2. The real install path, made deterministic (B-195, B-196).
+   - Claude Code's sign-in as juno-agent: the installer provides `juno claude-login`, which runs Claude Code's own login as juno-agent with exactly the home the engine launcher uses, so the engine finds it by construction. A test proves the launcher and the login use the same home.
+   - `juno doctor`: one command that checks every real piece in order (accounts and isolation, the service, OpenCode's pinned version through the agent launcher, the sealed container, the Claude Agent SDK path, Claude Code's sign-in as juno-agent, each configured provider key's reachability, the journal and anchors). Each check prints OK or the exact problem and the one command that fixes it, in plain words.
+   - docs/operator-install.md is updated to use them, step by step, written for the operator.
+3. Then post "Report for the director" and stop. The director then issues the operator's install and use steps.

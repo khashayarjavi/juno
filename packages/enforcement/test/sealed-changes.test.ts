@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CheckpointStore, DIR_MODE, FILE_MODE, SealedChanges, SealedWorkspace } from "../src/index.js";
-import { unsealedLauncher } from "./sealed.js";
+import { TEST_LIMITS, testLimits, unsealedLauncher } from "./sealed.js";
 // @ts-expect-error the sealed program is plain JavaScript, with no declarations
-import { putFiles } from "../src/workspace-copy.mjs";
+import { putFiles, setLimits } from "../src/workspace-copy.mjs";
 
 // Phase 1 Increment 1.7 (D-546, D-547): the sealed program's two change operations, `files` (a change's files kept as
 // they are before it runs) and `put` (an undo putting them back), by the very program the sealed context runs (here on
@@ -19,7 +19,7 @@ let project: string;
 let store: CheckpointStore;
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
-const changes = (): SealedChanges => new SealedChanges(new SealedWorkspace(work, unsealedLauncher));
+const changes = (): SealedChanges => new SealedChanges(new SealedWorkspace(work, unsealedLauncher, testLimits));
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "juno-changes-"));
@@ -123,6 +123,7 @@ describe("put: an undo that stops part way loses nothing (D-547)", () => {
     const kept = Buffer.from("a before\n");
     const fd = openSync(project, constants.O_RDONLY | constants.O_DIRECTORY);
     try {
+      setLimits(TEST_LIMITS);
       const planned = putFiles(fd, [{ path: "src/a.ts", sha256: sha("a before\n") }, { path: "b.txt", sha256: null }, { path: "notes.txt", sha256: null }], () => kept, { mayChange: () => true }) as { change: () => unknown };
       // Between the check and the change, notes.txt becomes a folder: the put stops there.
       rmSync(join(project, "notes.txt"));

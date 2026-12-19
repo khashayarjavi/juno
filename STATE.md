@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.9, acceptance (layers: all of Phase 1). Branch `claude/project-thread-vb6i1v`.
+**Current increment:** 1.10, real repositories, real install (layers: L1, L0, L2; the director's ruling of 2026-12-18, D-557). Branch `claude/project-thread-ylw6zp`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,24 +9,27 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.9: acceptance
+## Increment 1.10: real repositories, real install
+
+The director's ruling of 2026-12-18 (D-557): Phase 1 does not end yet; one more increment, 1.10, appended verbatim to the phase plan as this branch's first commit. The kernel's freeze is lifted for this increment only (North Star P5).
 
 **Done:**
-- Carry-in: PR #116's merge record below; its round 2 review notes are B-211 to B-218.
-- Item 1: Phase 1's acceptance, end to end, through the real service and its Service API, on each engine's scripted program (D-556): `packages/open/test/acceptance.test.ts`, `packages/claude-sdk/test/acceptance.test.ts`, both driving `runAcceptance` (packages/runner/test/acceptance.ts). A `build` project signed by the operator; a session reads, searches, edits and runs `npm test`; a malformed call is denied; `npm run e2e` parks, its remedy names the operator's extra level, he signs the project's grant at it and resumes the park with it, and the command runs; the edit is undone; the model is switched; the service is stopped mid-session and started again on the same journal, and the session is resumed and works on, on the switched model; the whole journal verifies against the services' anchors. Both passed on the first run against main's code: no product change was needed. Local: typecheck, lint, the full unit suite GREEN (155 files, 2,353 tests).
-- Decisions: D-556. Parameters: none. BACKLOG: none new.
+- First commit: Increment 1.10 appended verbatim to `docs/plans/phase-1-juno-agent.md`.
+- Carry-in (item 0): PR #117's merge record below; its seven review notes are B-219 to B-225; the host-restore `afterEach` guard is B-226, sized per D-471 at 150 s (D-562).
+- Item 1, real repositories (D-558 to D-561): every Service API session checkpoints its project file by file (`files` mode). Admission lists the project without reading a byte, outside the registered ignore list (`.git/`, `node_modules/`, build and cache folders) and the project's `.gitignore`. Writes, edits and patches keep each file before it changes; a shell command's changes are captured before and listed after, and undone file by file. Ignored paths are never kept, never undone, and judged irreversible by the kernel. A file a command's change cannot be captured for is named before the command runs. The bounds are parameters (`checkpoint.max_entries` 20,000, `checkpoint.max_bytes` 32 MiB). The operator reads the ignore list in the grant's plain words at project add. Proven on a generated 50,529-file, 515 MiB Next.js-shaped fixture (`packages/mediated/test/real-repository.test.ts`), which runs in its own `verify-slow-disk` step.
+- Item 2, the real install path (D-563, D-564): `sudo juno claude-login` runs Claude Code's own sign-in as `juno-agent` with the launcher's own account home (`/home/juno-agent`, one fact in the install layout); a test proves the launcher and the login use the same home. `juno doctor` checks the eight real pieces in order and prints OK or the problem and its one fix. `docs/operator-install.md` uses both.
 
-**Remaining:** CI; review; the merge gate; then "Report for the director" and stop (item 2).
+**Remaining:** CI; review; the merge gate; then "Report for the director" and stop (item 3).
 
-**For the director (no STOP), carried from 1.8:** B-176 and B-178 stay open (D-554): a project folder over 2,000 entries or 8 MiB (any repository with `node_modules`) is refused at admission in `edit` and `build` projects; the exit gate's real work may need that fixed first. The install's real path (real OpenCode, launcher, Docker sealed copy) has run only in tests on scripted programs until the operator's first install (B-195).
+**Status of 1.9 (merged):** Phase 1's acceptance passed on both engines on main's code (D-556). Its "For the director" items (B-176, B-178, B-194, B-195, B-196) are this increment's items 1 and 2.
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, in progress: acceptance) |
-| Days used | 4 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
-| Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.9. |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, in progress: real repositories, real install) |
+| Days used | 6 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
+| Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.10. |
 
 ## Notes for the next session
 
@@ -40,6 +43,15 @@ Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.9: Acceptance, PR #117
+- **PR:** [khashayarjavi/juno#117](https://github.com/khashayarjavi/juno/pull/117), merged 2026-12-17 as `a5a2439997c82d2853b3d1712609e8fa91d420e0`, pinned to head `1da9ca13c94bebea23fe2e91f929d9e1a5e71b5d`, from main bdd108e. Main's tree equals the head (`git diff --stat 1da9ca1 origin/main` empty).
+- **Reviewer:** round 1 MERGE on 1da9ca1 (fresh context, NS-5); no blocking finding; seven non-blocking notes in 1.9-review-notes.md (carry into BACKLOG.md from B-219).
+- **CI on the head 1da9ca1:** verify run 50086245157, all six jobs green on the first attempt (verify 154419989607, verify-rootless 154419989232, verify-rootless-operator 154419988943, verify-slow 154419988363, verify-slow-disk 154419989016, verify-removal 154419988834). North-star run 50086244792 green, and its re-run after the description edit, run 50092313877, green. The acceptance tests at half a CPU (verify-slow): claude-sdk 4,713 ms, open 5,281 ms, against their 90 s guards.
+- **CI on main for a5a2439:** verify run 50092426066. First attempt: five jobs green (verify 154441896808, verify-rootless 154441897299, verify-rootless-operator 154441896850, verify-slow 154441896335, verify-slow-disk 154441896881); `verify-removal` 154441896880 failed outside this change, in its `check-removal.sh claude-sdk` step: `packages/enforcement/test/host-restore.test.ts` "judges and undoes a workspace of 200,000 entries" (22.8 s) then its `afterEach` cleanup hit vitest's default 10 s hook limit. Re-run once: all six jobs green (verify-removal 154461234240; verify 154461310240, verify-rootless 154461238611, verify-rootless-operator 154461237502, verify-slow 154461346006, verify-slow-disk 154461236799). Add a BACKLOG item (B-226 if the review notes take B-219 to B-225): size that afterEach's guard from measured work per D-471 (removing a 200,000-entry folder), never just raise it.
+- **Local:** typecheck, lint, full unit suite GREEN (155 files, 2,353 tests); container suite GREEN (25 files, 186 tests).
+- **Rulings:** D-556. Parameters: none. BACKLOG: B-211 to B-218 (PR #116 round 2 carry-in).
+- **Result:** both engines passed the phase's acceptance on main's code as it stood: no product change was needed.
 
 ### Phase 1, Increment 1.8: Install, PR #116
 - **PR:** [khashayarjavi/juno#116](https://github.com/khashayarjavi/juno/pull/116), merged 2026-12-17 as `bdd108ea398f20e3b7fdfa0bafc4665a62683c49`, pinned to head `24626d4d7a29f3962b42165bcf220ae2c20fa7a0`, from main dd695b6. Main's tree equals the head (`git diff --stat 24626d4 origin/main` empty).

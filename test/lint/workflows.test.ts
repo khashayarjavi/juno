@@ -97,6 +97,8 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-slow-disk", "run: npx vitest run test/evidence/no-clock-waits.test.ts test/evidence/one-scan-hand-out.test.ts test/lint --reporter=verbose\n"],
       ["verify-slow-disk", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
       ["verify-slow-disk", "run: npx vitest run packages/enforcement/test/phone.test.ts --reporter=verbose\n"],
+      // D-560: the real repository's hang guards, checked on the shape they are sized for.
+      ["verify-slow-disk", "run: npx vitest run packages/mediated/test/real-repository.test.ts --reporter=verbose\n"],
       ["verify-slow-disk", "run: sudo bash scripts/slow-machine.sh disk --check"],
       // R1 (D-506, D-509): the core builds and passes its tests with each optional engine removed.
       ["verify-removal", "run: bash scripts/check-removal.sh claude-sdk\n"],

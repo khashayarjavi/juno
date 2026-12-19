@@ -25,6 +25,7 @@ import {
   type StartupSpec,
   anchoringState,
   dockerSealedLauncher,
+  checkpointLimits,
   gitAnchoring,
   parseAnchorInterval,
   probeContainerRuntime,
@@ -344,7 +345,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const grants = new GrantStore(trust);
   // D-228: the read view lists names and kinds only, never opening a file; every checkpoint and every judgement of
   // whether one could be restored runs in the sealed context, which reaches the workspace and nothing else.
-  const view = new HostReadView(workspace);
+  // D-559: the checkpoint's bounds as each listing starts: the service's effective parameters.
+  const limits = (): ReturnType<typeof checkpointLimits> => checkpointLimits(parameterStore.current);
+  const view = new HostReadView(workspace, limits);
   const gateway = options.get("--gateway");
   let sessions: MediatedSessions;
   let locks: LockStore;
@@ -358,7 +361,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       resolver: new HostPathResolver(workspace),
       view,
       filesystem: io.filesystem,
-      checkpoints: { workspace: new SealedWorkspace(workspace, io.sealed ?? dockerSealedLauncher({ rootless })), store: new CheckpointStore(checkpoints) },
+      checkpoints: { workspace: new SealedWorkspace(workspace, io.sealed ?? dockerSealedLauncher({ rootless }), limits), store: new CheckpointStore(checkpoints) },
+      parameters: () => parameterStore.current,
       ...(gateway === undefined ? {} : { gateway: { server: gateway } }),
       locks,
       ...(io.clock === undefined ? {} : { clock: io.clock }),

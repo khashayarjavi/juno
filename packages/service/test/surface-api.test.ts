@@ -8,13 +8,14 @@ import type { SessionLayer } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/index.js";
 import { type EntryView, SERVICE_EVENT_INPUT_BYTES, SERVICE_PARAMETERS, SERVICE_VIEW_DIFF_LINES, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, projectAt, toolDiff } from "../src/index.js";
 import { ScriptEngine, scriptRegistry } from "./script-engine.js";
+import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
 
 /**
  * Phase 1 Increment 1.5 (D-533 to D-535): what the Service API gives a surface so that the surface decides nothing. Each
  * test names the plan item it proves. The surfaces' own tests (the TUI's snapshots) test no logic; this file does.
  */
 
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
+const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 
 let dir: string;
 let work: string;

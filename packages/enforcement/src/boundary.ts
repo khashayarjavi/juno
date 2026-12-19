@@ -514,7 +514,7 @@ type JudgedEffect =
  * target that is not a path, or a path with no canonical form, makes it `irreversible`; so does a hard-linked file (D-158),
  * and a path whose canonical form differs from its lexical normalization (D-168).
  */
-function effectOf(entry: RegistryEntry, call: CapabilityCall, canonical: CanonicalPaths, reversible: readonly string[], unrestorable: Readonly<Record<string, string>> = {}): JudgedEffect {
+function effectOf(entry: RegistryEntry, call: CapabilityCall, canonical: CanonicalPaths, reversible: readonly string[], unrestorable: Readonly<Record<string, string>> = {}, ignored: Readonly<Record<string, string>> = {}): JudgedEffect {
   const unrestorableOf = (root: string): string | undefined => (Object.hasOwn(unrestorable, root) ? unrestorable[root] : undefined);
   const { side_effect: effect } = entry.capability;
   if (effect === "read") return { kind: "read" };
@@ -532,6 +532,8 @@ function effectOf(entry: RegistryEntry, call: CapabilityCall, canonical: Canonic
     // D-168 (operator ruling 2 of 2026-11-08): a target the kernel resolves elsewhere than its text says (a symlink in any
     // component, `..` after one) is judged at the safe default: a write through it is never reversible.
     if (answer.redirected === true) return { kind: "irreversible", not_reversible: `${raw} resolves to ${answer.canonical}, not where its text says` };
+    // D-558: a path the workspace's checkpoint leaves out is never kept and never undone.
+    if (Object.hasOwn(ignored, answer.canonical)) return { kind: "irreversible", not_reversible: `${answer.canonical} ${ignored[answer.canonical] ?? "is left out of its workspace's checkpoint"}` };
     const workspace = reversible.find((root) => pathWithin(answer.canonical, root));
     if (workspace === undefined) {
       return { kind: "irreversible", not_reversible: `${answer.canonical} lies in no reversible workspace of the task` };
@@ -840,7 +842,7 @@ export class EnforcementBoundary {
 
     // Step 4, effects (§2.2.2, §2.7.1 "Effects"; D-135): an untrusted target of an effect that cannot be undone must be
     // one the grant enumerates. Not overridable (§8.3): the operator cannot observe where such an effect lands.
-    const judgedEffect = effectOf(entry, parsedCall, canonical, context.reversible ?? [], context.unrestorable ?? {});
+    const judgedEffect = effectOf(entry, parsedCall, canonical, context.reversible ?? [], context.unrestorable ?? {}, context.ignored ?? {});
     const effects = inScope.map((grant) => ({ grant, refused: effectRefusals(entry, parsedCall, grant, integrityOf, judgedEffect, canonical) }));
     const permitted = effects.filter((candidate) => candidate.refused.length === 0).map((candidate) => candidate.grant);
     if (permitted.length === 0) {

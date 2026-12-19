@@ -11,6 +11,7 @@ import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { type ChangeKeeper, type DraftAnswer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { runTui } from "../src/index.js";
+import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
 
 /**
  * Phase 1 Increment 1.5 item 5 (D-536): snapshot tests of the terminal app against a scripted session. The app runs
@@ -20,7 +21,7 @@ import { runTui } from "../src/index.js";
  * tested at the API (packages/service/test/surface-api.test.ts).
  */
 
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
+const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 const T0 = new Date("2026-12-14T09:00:00.000Z");
 
 let dir: string;

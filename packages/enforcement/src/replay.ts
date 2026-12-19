@@ -182,6 +182,9 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:change": { not_counted: "the files a write or an edit may change, kept as they were before it was handed out (D-546)" },
   "note:change_refused": { counted: "a write or an edit JUNO judged allowed, then denied because the files it would change could not be kept (D-546): counted as denied, not allowed" },
   "note:change_undo": { not_counted: "an undo the operator asked for, with its outcome and every file it put back (D-547)" },
+  // Phase 1 Increment 1.10 (D-558): a files-mode workspace's listing at admission, and what a shell command's capture could not keep.
+  "note:files_checkpoint": { not_counted: "a reversible workspace listed outside its ignored paths at admission, keeping no byte: each file is kept before it is first changed (D-558)" },
+  "note:shell_uncaptured": { not_counted: "the files whose change by a shell command JUNO could not keep, said before the command ran (D-558)" },
   "note:locked": { not_counted: "resources locked before a write or irreversible call: by an own-loop task until it ends or parks, or on its resume (D-444); by a hook or gateway call until its result (D-445)" },
   "note:blocked": { not_counted: "an own-loop task waiting for a lock another task holds: a sub-state of running, never a park (§3.3, D-444)" },
   "note:locks_not_retaken": { not_counted: "at a start, a Claude Code call's locks that another process took while JUNO's hook service was stopped (D-445): its end is still awaited" },

@@ -7,6 +7,7 @@ import { type AbsolutePath, WorkPath, parseAtBoundary } from "../../contracts/sr
 import { WORKLOAD_NODE } from "./canonical.js";
 import { canonicalJson, operatorText, shownName } from "../../journal/src/index.js";
 import { type WorkloadTarget, WorkloadTarget as WorkloadTargetSchema } from "../../registry/src/index.js";
+import { type CheckpointLimits, checkpointLimits, enforcementDefaults } from "./parameters.js";
 
 /**
  * Reversible workspaces (spec §2.2.2, v0.6 A1; DECISIONS.md D-136).
@@ -23,12 +24,13 @@ import { type WorkloadTarget, WorkloadTarget as WorkloadTargetSchema } from "../
  *     the effects run, removing whatever the manifest lacks, then lists the result. The result is compared with the
  *     manifest, and the restore and its outcome are journalled.
  *
- * Bounds: at most `MAX_CHECKPOINT_ENTRIES` entries and `MAX_CHECKPOINT_BYTES` of file content. A larger workspace is
- * not checkpointed, and its task fails before its first turn: a scope is never treated as reversible on a partial copy.
+ * Bounds: at most `checkpoint.max_entries` entries and `checkpoint.max_bytes` of file content (registered parameters
+ * since Increment 1.10, D-559). A larger workspace is not checkpointed, and its task fails before its first turn: a scope
+ * is never treated as reversible on a partial copy.
  */
 
-export const MAX_CHECKPOINT_ENTRIES = 2000;
-export const MAX_CHECKPOINT_BYTES = 8 * 1024 * 1024;
+/** The bounds a module judges by when its host gives none: the parameters' declared defaults (D-559). */
+export const defaultCheckpointLimits = (): CheckpointLimits => checkpointLimits(enforcementDefaults());
 
 /**
  * Lists a workspace without following any symlink. Arguments: the view roots (`/work` and `/work` in the workload; a
@@ -137,12 +139,22 @@ export class Workspace {
   readonly #run: ScriptRunner;
   readonly #from: string;
   readonly #to: string;
+  readonly #limits: () => CheckpointLimits;
 
-  /** `from`/`to`: the view the scripts map (`/work` → `/work` in the workload; `/work` → a host directory in tests). */
-  constructor(run: ScriptRunner, from: AbsolutePath = "/work", to: AbsolutePath = "/work") {
+  /**
+   * `from`/`to`: the view the scripts map (`/work` → `/work` in the workload; `/work` → a host directory in tests).
+   * `limits`: the checkpoint's bounds as each listing starts (the service's effective parameters, D-559).
+   */
+  constructor(run: ScriptRunner, from: AbsolutePath = "/work", to: AbsolutePath = "/work", limits: () => CheckpointLimits = defaultCheckpointLimits) {
     this.#run = run;
     this.#from = from;
     this.#to = to;
+    this.#limits = limits;
+  }
+
+  /** The bounds a listing of this view judges by now (D-559). */
+  protected get limits(): CheckpointLimits {
+    return this.#limits();
   }
 
   /** The directory this view reads for `/work` (a host directory in hook mode, `/work` in the workload). */
@@ -154,7 +166,7 @@ export class Workspace {
   async list(root: string, content: boolean): Promise<{ ok: true; snapshot: Snapshot } | { ok: false; reason: string }> {
     const parsedRoot = WorkPath.safeParse(root);
     if (!parsedRoot.success) return { ok: false, reason: "the workspace root is not a path in the capability namespace" };
-    const args = ["-e", SNAPSHOT_SCRIPT, "--", this.#from, this.#to, parsedRoot.data, String(MAX_CHECKPOINT_ENTRIES), String(MAX_CHECKPOINT_BYTES), content ? "content" : "listing"];
+    const args = ["-e", SNAPSHOT_SCRIPT, "--", this.#from, this.#to, parsedRoot.data, String(this.limits.entries), String(this.limits.bytes), content ? "content" : "listing"];
     let output: z.infer<typeof SnapshotOutput>;
     try {
       const result = await this.#run(args, null);

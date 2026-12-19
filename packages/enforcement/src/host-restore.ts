@@ -3,12 +3,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { type Stats, closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_ENTRIES, type ManifestEntry, type Snapshot, Workspace, sameManifest } from "./checkpoint.js";
+import { type ManifestEntry, type Snapshot, Workspace, defaultCheckpointLimits, sameManifest } from "./checkpoint.js";
+import type { CheckpointLimits } from "./parameters.js";
 import { WORKLOAD_NODE } from "./canonical.js";
 import { DIR_MODE, FILE_MODE } from "./workspace-copy.mjs";
 import { commandText, guidePointer, junoCommand, operatorPath, operatorText, shownName } from "../../journal/src/index.js";
 
-export { DIR_MODE, FILE_MODE, asideName, kernelMayChange, listTree, openRoot, openRootAt, remove as removeEntry, restoreTree, undoRefusals, undoTo } from "./workspace-copy.mjs";
+export { DIR_MODE, FILE_MODE, asideName, ignoreRules, isIgnored, kernelMayChange, listTree, openRoot, openRootAt, remove as removeEntry, restoreTree, undoRefusals, undoTo } from "./workspace-copy.mjs";
+export type { IgnoreRule } from "./workspace-copy.mjs";
 
 /**
  * Hook workspaces: their checkpoints and their restores (spec §2.2.2, "restoring that checkpoint is an operator action
@@ -42,7 +44,7 @@ export const SEALED_IMAGE = "juno-workload:local";
 
 /** One run of the sealed program: the operation, the service's host folder, the workspace root, and its identity. */
 export type SealedRequest = {
-  readonly op: "checkpoint" | "check" | "restore" | "files" | "put";
+  readonly op: "checkpoint" | "check" | "restore" | "files" | "put" | "scan";
   /** The service's `--workspace`, a real path, standing for /work. */
   readonly workspace: string;
   readonly root: string;
@@ -79,7 +81,7 @@ export function sealedDockerArgs(request: SealedRequest, options: { readonly roo
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--read-only",
     "--user", user,
     "--cpus", "1", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "64",
-    "--mount", ["type=bind", `source=${request.workspace}`, "target=/work", ...(request.op === "checkpoint" || request.op === "files" ? ["readonly"] : [])].join(","),
+    "--mount", ["type=bind", `source=${request.workspace}`, "target=/work", ...(request.op === "checkpoint" || request.op === "files" || request.op === "scan" ? ["readonly"] : [])].join(","),
     "--entrypoint", WORKLOAD_NODE,
     options.image ?? SEALED_IMAGE,
     "--input-type=module", "-e", program, "--",
@@ -238,7 +240,8 @@ const SealedEntrySchema = z.discriminatedUnion("type", [
   z.strictObject({ path: z.string(), type: z.literal("file"), mode: z.literal(FILE_MODE), sha256: z.string().regex(/^[0-9a-f]{64}$/) }),
 ]);
 /** The entries the sealed program refused for a set-user-ID, set-group-ID or sticky bit, by path from the workspace root (D-248). */
-const Bits = z.array(z.string()).max(MAX_CHECKPOINT_ENTRIES).optional();
+// Never more than the entries the run listed, which its bounds limit (D-559).
+const Bits = z.array(z.string()).optional();
 const SealedAnswer = z.union([
   z.strictObject({ error: z.string(), bits: Bits }),
   z.strictObject({ manifest: z.array(SealedEntrySchema), contents: z.record(z.string(), z.string()), bits: Bits }),
@@ -251,6 +254,8 @@ const SealedAnswer = z.union([
   z.strictObject({ put: z.array(z.strictObject({ path: z.string(), replaced: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
   // An undo that stopped part way: the files put back so far, and the bytes of every file it moved out of the way (D-547).
   z.strictObject({ stopped: z.string(), put: z.array(z.strictObject({ path: z.string(), replaced: Hash.nullable() })), contents: z.record(z.string(), z.string()), bits: Bits }),
+  // D-558: what a project holds outside its ignored paths, with the bytes asked for, and what JUNO could not keep.
+  z.strictObject({ scanned: z.strictObject({ rules: z.array(z.string()), files: z.array(z.strictObject({ path: z.string(), fp: z.string(), sha256: Hash.optional() })), uncaptured: z.array(z.strictObject({ path: z.string(), why: z.string() })) }), contents: z.record(z.string(), z.string()), bits: Bits }),
 ]);
 type SealedAnswer = z.infer<typeof SealedAnswer>;
 
@@ -267,19 +272,24 @@ export type SealedRestore = { readonly ok: true; readonly kept: string | null } 
 export class SealedWorkspace {
   readonly workspace: string;
   readonly #launch: SealedLauncher;
+  readonly #limits: () => CheckpointLimits;
 
-  constructor(workspace: string, launch: SealedLauncher) {
+  /** `limits`: the checkpoint's bounds as each run starts, sent with its request (the service's effective parameters, D-559). */
+  constructor(workspace: string, launch: SealedLauncher, limits: () => CheckpointLimits = defaultCheckpointLimits) {
     this.workspace = workspace;
     this.#launch = launch;
+    this.#limits = limits;
   }
 
   /** The sealed program's answer to `op` (D-546's change operations use it through `SealedChanges`). */
-  run(op: SealedRequest["op"], root: string, input: string | null): Promise<SealedAnswer | { notLaunched: string }> {
-    return this.#run(op, root, input);
+  run(op: SealedRequest["op"], root: string, request: Readonly<Record<string, unknown>>): Promise<SealedAnswer | { notLaunched: string }> {
+    return this.#run(op, root, request);
   }
 
   /** The program's answer; `{ notLaunched }` when JUNO refused before starting the sealed context, so nothing could change. */
-  async #run(op: SealedRequest["op"], root: string, input: string | null): Promise<SealedAnswer | { notLaunched: string }> {
+  async #run(op: SealedRequest["op"], root: string, request: Readonly<Record<string, unknown>>): Promise<SealedAnswer | { notLaunched: string }> {
+    // D-559: every request carries the bounds the program judges by; it holds none of its own.
+    const input = JSON.stringify({ ...request, limits: this.#limits() });
     const refusals = workspaceRefusals(this.workspace);
     if (refusals.length > 0) return { notLaunched: `${refusals.join("; ")}; nothing was read or changed` };
     let fd: number;
@@ -323,7 +333,7 @@ export class SealedWorkspace {
     // D-249: every text of the sealed program's can hold names the agent chose (its own words name entries only through
     // JSON, which escapes line breaks but not backticks or every character a terminal acts on): each is escaped whole, as
     // a name is, before JUNO adds a word of its own.
-    const rest = ("error" in raw ? { error: shownName(raw.error) } : "refusals" in raw ? { refusals: raw.refusals.map(shownName) } : "refused" in raw ? { refused: raw.refused.map(shownName) } : "failed" in raw ? { failed: shownName(raw.failed), kept: raw.kept } : "stopped" in raw ? { ...raw, stopped: shownName(raw.stopped) } : raw) as SealedAnswer;
+    const rest = ("error" in raw ? { error: shownName(raw.error) } : "scanned" in raw ? { ...raw, scanned: { ...raw.scanned, uncaptured: raw.scanned.uncaptured.map((item) => ({ path: item.path, why: shownName(item.why) })) } } : "refusals" in raw ? { refusals: raw.refusals.map(shownName) } : "refused" in raw ? { refused: raw.refused.map(shownName) } : "failed" in raw ? { failed: shownName(raw.failed), kept: raw.kept } : "stopped" in raw ? { ...raw, stopped: shownName(raw.stopped) } : raw) as SealedAnswer;
     if (bits === undefined || bits.length === 0) return rest;
     const base = operatorPath(join(this.workspace, root.slice("/work".length)));
     const seen = [...new Set(bits)].some((rel) => {
@@ -361,7 +371,7 @@ export class SealedWorkspace {
   }
 
   async #copy(root: string): Promise<{ ok: true; snapshot: Snapshot } | { ok: false; reason: string }> {
-    const answer = await this.#run("checkpoint", root, null);
+    const answer = await this.#run("checkpoint", root, {});
     if ("notLaunched" in answer) return { ok: false, reason: answer.notLaunched };
     if ("error" in answer) return { ok: false, reason: answer.error };
     if (!("manifest" in answer)) return { ok: false, reason: "the sealed copy context gave no checkpoint" };
@@ -380,7 +390,7 @@ export class SealedWorkspace {
    * reads no file: the undo moves the folder aside whole (D-234), so only the way to it is judged.
    */
   async check(root: string, manifest: readonly ManifestEntry[]): Promise<readonly string[]> {
-    const answer = await this.#run("check", root, JSON.stringify({ manifest }));
+    const answer = await this.#run("check", root, { manifest });
     if ("refusals" in answer) return answer.refusals;
     return ["notLaunched" in answer ? answer.notLaunched : "error" in answer ? answer.error : "the sealed copy context gave no answer"];
   }
@@ -394,7 +404,7 @@ export class SealedWorkspace {
       // D-247: a Node error names the descriptor path it opened; the operator is given the folder it holds.
       return { ok: false, changed: false, reason: `${operatorText(error instanceof Error ? error.message : String(error))}; nothing was changed` };
     }
-    const answer = await this.#run("restore", root, JSON.stringify({ manifest, contents }));
+    const answer = await this.#run("restore", root, { manifest, contents });
     const unchanged = (reason: string): string => (/nothing was (read or )?changed$/.test(reason) ? reason : `${reason}; nothing was changed`);
     // D-230 (review round 6 on PR #61): only a refusal before the sealed context started, or the program's own
     // `refused` (said before its first change), means nothing was changed. Any other end of a restore run (the program's
@@ -407,6 +417,9 @@ export class SealedWorkspace {
     return sameManifest(answer.restored, manifest) ? { ok: true, kept: answer.kept } : { ok: false, changed: true, reason: "the folder after the restore differs from the checkpoint", kept: answer.kept };
   }
 }
+
+/** One file a capture lists (D-558): its path below the project's folder, its fingerprint, and its hash when it was read. */
+export type ScannedFile = { readonly path: string; readonly fp: string; readonly sha256?: string | undefined };
 
 /** One file of a change (D-546): its path below the session's folder, and its content hash, or null when it did not exist. */
 export type KeptFile = { readonly path: string; readonly sha256: string | null };
@@ -439,7 +452,7 @@ export class SealedChanges {
 
   /** The files `paths` (relative to `root`) as they are now, with their bytes; on a read-only mount. */
   async files(root: string, paths: readonly string[]): Promise<{ readonly ok: true; readonly files: readonly KeptFile[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly reason: string }> {
-    const answer = await this.#sealed.run("files", root, JSON.stringify({ paths }));
+    const answer = await this.#sealed.run("files", root, { paths });
     if ("notLaunched" in answer) return { ok: false, reason: answer.notLaunched };
     if ("error" in answer) return { ok: false, reason: answer.error };
     if (!("files" in answer)) return { ok: false, reason: "the sealed copy context kept no file" };
@@ -448,6 +461,22 @@ export class SealedChanges {
     const wanted = new Set(paths);
     if (answer.files.length !== paths.length || !answer.files.every((file) => wanted.has(file.path) && (file.sha256 === null || contents.has(file.sha256)))) return { ok: false, reason: "the sealed copy context kept other files than it was asked for" };
     return { ok: true, files: answer.files, contents };
+  }
+
+  /**
+   * Increment 1.10 (D-558): what `root` holds outside its ignored paths (`ignore`, and the project's .gitignore when
+   * `gitignore`), each file with its fingerprint; with `content`, the bytes of every file whose fingerprint differs from
+   * `known` (path → fingerprint). On a read-only mount. `uncaptured`: the files JUNO could not keep, each with why.
+   */
+  async scan(root: string, request: { readonly ignore: readonly string[]; readonly gitignore: boolean; readonly known: Readonly<Record<string, string>>; readonly content: boolean }): Promise<{ readonly ok: true; readonly rules: readonly string[]; readonly files: readonly ScannedFile[]; readonly uncaptured: readonly { readonly path: string; readonly why: string }[]; readonly contents: ReadonlyMap<string, Buffer> } | { readonly ok: false; readonly reason: string }> {
+    const answer = await this.#sealed.run("scan", root, request);
+    if ("notLaunched" in answer) return { ok: false, reason: answer.notLaunched };
+    if ("error" in answer) return { ok: false, reason: answer.error };
+    if (!("scanned" in answer)) return { ok: false, reason: "the sealed copy context listed nothing" };
+    const contents = decoded(answer.contents);
+    if (contents === null || !answer.scanned.files.every((file) => file.sha256 === undefined || contents.has(file.sha256))) return { ok: false, reason: "a file's content does not match its hash" };
+    if (!request.content && answer.scanned.files.some((file) => file.sha256 !== undefined)) return { ok: false, reason: "the sealed copy context read files it was not asked to" };
+    return { ok: true, rules: answer.scanned.rules, files: answer.scanned.files, uncaptured: answer.scanned.uncaptured, contents };
   }
 
   /**
@@ -461,7 +490,7 @@ export class SealedChanges {
     } catch (error: unknown) {
       return { ok: false, changed: false, reason: `${operatorText(error instanceof Error ? error.message : String(error))}; nothing was changed` };
     }
-    const answer = await this.#sealed.run("put", root, JSON.stringify({ files, contents }));
+    const answer = await this.#sealed.run("put", root, { files, contents });
     if ("notLaunched" in answer) return { ok: false, changed: false, reason: answer.notLaunched };
     if ("refused" in answer) return { ok: false, changed: false, reason: answer.refused.join("; ") };
     if ("error" in answer) return { ok: false, changed: true, reason: `${answer.error} (the files may be part put back)` };
@@ -488,15 +517,15 @@ export const NOT_READ = "0".repeat(64);
 export class HostReadView extends Workspace {
   readonly #workspace: string;
 
-  /** `workspace`: the service's host folder, standing for `/work`. */
-  constructor(workspace: string) {
-    super(() => Promise.reject(new Error("the read view runs no script")), "/work", workspace as never);
+  /** `workspace`: the service's host folder, standing for `/work`; `limits`: the bounds of a tree it lists (D-231, D-559). */
+  constructor(workspace: string, limits: () => CheckpointLimits = defaultCheckpointLimits) {
+    super(() => Promise.reject(new Error("the read view runs no script")), "/work", workspace as never, limits);
     this.#workspace = workspace;
   }
 
   override list(root: string, content: boolean): Promise<{ ok: true; snapshot: Snapshot } | { ok: false; reason: string }> {
     if (content) return Promise.resolve({ ok: false, reason: "the read view never reads a file's bytes (D-228)" });
-    return Promise.resolve(listNames(this.#workspace, root));
+    return Promise.resolve(listNames(this.#workspace, root, this.limits));
   }
 
   override restore(): Promise<{ ok: false; reason: string }> {
@@ -509,7 +538,7 @@ const at = (fd: number, name: string): string => `/proc/self/fd/${String(fd)}/${
 const errorCode = (error: unknown): string => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error");
 
 /** Names, kinds, modes and link targets under `root`, never opening a file and never following a link; reasons as SNAPSHOT_SCRIPT's. */
-function listNames(workspace: string, root: string): { ok: true; snapshot: Snapshot } | { ok: false; reason: string } {
+function listNames(workspace: string, root: string, limits: CheckpointLimits): { ok: true; snapshot: Snapshot } | { ok: false; reason: string } {
   if (root !== "/work" && !root.startsWith("/work/")) return { ok: false, reason: "the workspace root is outside the view" };
   const parts = root === "/work" ? [] : root.slice("/work/".length).split("/");
   if (parts.some((part) => part === "" || part === "." || part === "..")) return { ok: false, reason: "the workspace root is not a plain path" };
@@ -547,13 +576,13 @@ function listNames(workspace: string, root: string): { ok: true; snapshot: Snaps
       const names = readdirSync(`/proc/self/fd/${String(dirFd)}`).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
       for (const name of names) {
         const path = rel === "" ? name : `${rel}/${name}`;
-        if (manifest.length >= MAX_CHECKPOINT_ENTRIES) return `the workspace has more than ${String(MAX_CHECKPOINT_ENTRIES)} entries`;
+        if (manifest.length >= limits.entries) return `the workspace has more than ${String(limits.entries)} entries`;
         const seen = lstatSync(at(dirFd, name));
         const mode = seen.mode & 0o7777;
         if (seen.isSymbolicLink()) manifest.push({ path, type: "symlink", mode, target: readlinkSync(at(dirFd, name)) });
         else if (seen.isFile()) {
           bytes += seen.size;
-          if (bytes > MAX_CHECKPOINT_BYTES) return `the workspace holds more than ${String(MAX_CHECKPOINT_BYTES)} bytes`;
+          if (bytes > limits.bytes) return `the workspace holds more than ${String(limits.bytes)} bytes`;
           if (seen.nlink > 1) hardLinks.push(path);
           manifest.push({ path, type: "file", mode, sha256: NOT_READ });
         } else if (seen.isDirectory()) {

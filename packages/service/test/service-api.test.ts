@@ -10,6 +10,7 @@ import { openTestLayer } from "../../enforcement/test/index.js";
 import { ENTRY_PLACEMENT } from "../../enforcement/src/index.js";
 import { SERVICE_OPERATIONS, SERVICE_PARAMETERS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, sessionRecord } from "../src/index.js";
 import { ScriptEngine, scriptRegistry } from "./script-engine.js";
+import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
 
 /**
  * Phase 1 Increment 1.2 (D-514 to D-517): the Service API's conformance tests. Every operation is exercised over the
@@ -20,7 +21,7 @@ import { ScriptEngine, scriptRegistry } from "./script-engine.js";
 const FREE = defineParameter({ id: "test.service.temperature", type: "number", range: { min: 0, max: 2 }, default: 1, scope: ["operator", "project", "session", "request"], governance: "free", hot: true, owner: "service", doc: "A free test parameter." });
 const OPERATOR = defineParameter({ id: "test.service.budget", type: "integer", range: { min: 1, max: 100 }, default: 5, scope: ["operator"], governance: "operator", hot: false, owner: "service", doc: "An operator test parameter." });
 const KERNEL = defineParameter({ id: "test.service.limit", type: "integer", range: { min: 1, max: 100 }, default: 50, scope: ["kernel"], governance: "kernel", hot: false, owner: "service", doc: "A kernel test parameter." });
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS, FREE, OPERATOR, KERNEL]);
+const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS, FREE, OPERATOR, KERNEL]);
 const BASE: readonly LayerInput[] = [{ layer: "operator", source: "operator.jsonc", values: { [FREE.id]: 0.5 }, profiles: { careful: { [FREE.id]: 0.2 } } }];
 
 let dir: string;

@@ -36,7 +36,10 @@ import {
   readCommandString,
   readFixedCommand,
   stoppedCallText,
+  checkpointIgnore,
+  enforcementDefaults,
 } from "../../enforcement/src/index.js";
+import type { EffectiveParameters } from "../../config/src/index.js";
 import { LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { JournalIntegrityError } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
@@ -47,6 +50,7 @@ import { patchPaths, readPatch, writePatch } from "./patch.js";
 import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
+import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange } from "./captures.js";
 
 /**
  * Mediated mode C: a Claude Code session governed through its hooks (spec §4.3, §2.3.2, §2.2.2, §7.8; build plan Slice
@@ -167,6 +171,13 @@ export const SessionRequest = z.strictObject({
   rejection_limit: z.int().min(1).max(10).default(3),
   /** §2.2.2 (plan Increment 4 item 9): workspaces checkpointed at admission, before the session's first effect (D-136). */
   reversible_workspaces: z.array(WorkPath).max(16).default([]),
+  /**
+   * Increment 1.10 (D-558): how the reversible workspaces are kept. `folder` (the default, as before): the whole folder is
+   * copied at admission, within the checkpoint's bounds, and `juno checkpoint restore` puts it back. `files`: admission
+   * lists the folder outside its ignored paths and keeps nothing; each file is kept before it is first changed (a write,
+   * an edit, a shell command's effect), and undone file by file.
+   */
+  checkpoint: z.enum(["folder", "files"]).default("folder"),
 });
 export type SessionRequest = z.input<typeof SessionRequest>;
 
@@ -255,11 +266,17 @@ type Session = {
   undo: Map<string, readonly string[]>;
   /** Increment 1.7 (D-546, D-547): every change the session's writes and edits made, kept before each ran, by THE fold. */
   readonly changes: Change[];
+  /** Increment 1.10 (D-558): the session's files-mode workspaces, by root: their ignore rules and what was last kept. */
+  readonly files: Map<string, FilesRoot>;
+  /** D-558: each shell command handed out and not yet reported, by its tool_use_id: what each workspace held before it ran. */
+  readonly shells: Map<string, { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }>;
 };
 
 /**
  * Increment 1.7 (D-546): the tools whose every target file is kept before the call is handed out, so an undo can put it
- * back. A shell command's changes are not known before it runs; the session's folder checkpoint covers them (D-546).
+ * back. A shell command's changes are not known before it runs: in a folder checkpoint the session's folder copy covers
+ * them (D-546); in a files checkpoint (D-558) the files it may change are kept before it runs and its change is listed
+ * after, file by file.
  */
 export const KEPT_TOOLS: ReadonlySet<string> = new Set(["Write", "Edit", "Patch"]);
 
@@ -321,6 +338,11 @@ export type MediatedOptions = {
    * no call to notice it (a TTL passed, a stop for good from elsewhere), to release their locks. Default 1000 ms.
    */
   readonly lockSweepMs?: number;
+  /**
+   * The service's effective parameters as each is read (D-485): the checkpoint's ignore list (D-558). The parameters'
+   * declared defaults when none is given.
+   */
+  readonly parameters?: () => EffectiveParameters;
 };
 
 export class MediatedError extends Error {
@@ -434,6 +456,7 @@ export class MediatedSessions {
   readonly #sessions = new Map<string, Session>();
   readonly #locks: LockTable;
   readonly #lockSweepMs: number;
+  readonly #parameters: () => EffectiveParameters;
   /** The timer that releases ended sessions' locks, running only while a lock is held (D-445). */
   #sweep: ReturnType<typeof setInterval> | null = null;
   #closed = false;
@@ -480,6 +503,7 @@ export class MediatedSessions {
     if (options.locks instanceof LockStore) this.#layer.requireState("the lock folder", options.locks.folder);
     this.#locks = options.locks ?? new MemoryLockTable("hook");
     this.#lockSweepMs = options.lockSweepMs ?? 1000;
+    this.#parameters = options.parameters ?? enforcementDefaults;
     // D-201: every session the journal admitted is reopened exactly as its journal leaves it, before any call is judged.
     for (const record of this.#layer.recovered()) {
       if (!record.id.startsWith("session-")) continue;
@@ -608,6 +632,7 @@ export class MediatedSessions {
     if (malformed !== undefined) throw new MediatedError(malformed);
     const pending: Session["pending"] = new Map([...record.replay.pending].map(([key, call]) => [key, call.gateway ? { call_seq: null, reads: call.reads, gateway: true as const } : { call_seq: call.call_seq, reads: call.reads }]));
     const checkpointed: Record<string, unknown>[] = [];
+    const filesNotes: FilesCheckpointNote[] = [];
     const changes: Change[] = [];
     if (request.reversible_workspaces.length > 0 && this.#checkpoints === undefined) throw new MediatedError("the session has reversible workspaces and this service has no checkpoint store (D-136)");
     for (const { entry, payload } of record.entries) {
@@ -624,6 +649,10 @@ export class MediatedSessions {
       // D-494: the grants the operator brought in after admission, in the order they were added.
       else if (entry.kind === "note" && type === "grants_added") task = Task.parse({ ...task, grants: [...task.grants, ...z.array(z.string()).parse(body.data["grants"]).filter((grantId) => !task.grants.includes(grantId))] });
       else if (entry.kind === "note" && type === "checkpoint") checkpointed.push(body.data);
+      else if (entry.kind === "note" && type === "files_checkpoint") {
+        const note = FilesCheckpointNote.safeParse(body.data);
+        if (note.success) filesNotes.push(note.data);
+      }
       // D-546, D-547: the session's changes and undos, by THE fold.
       else if (entry.kind === "note" && (type === "change" || type === "change_undo")) foldChange(changes, body.data);
     }
@@ -639,11 +668,20 @@ export class MediatedSessions {
       if (note.success && note.data.workspace === this.#view.viewRoot) candidates.push({ root, manifest: note.data.manifest });
     }
     if (candidates.length > 0) this.#unconfirmed.set(record.id, candidates);
-    const reversible: string[] = [];
+    // D-558: a files-mode workspace is reversible again when its journal holds its admission's listing, taken in this
+    // service's own folder by the sealed context: each change carries its own kept files, so no folder copy is confirmed.
+    const files = new Map<string, FilesRoot>();
+    if (request.checkpoint === "files") {
+      for (const root of request.reversible_workspaces) {
+        const note = filesNotes.findLast((item) => item.root === root);
+        if (note !== undefined && note.workspace === this.#view.viewRoot) files.set(root, filesRoot(note.rules));
+      }
+    }
+    const reversible: string[] = [...files.keys()];
     const resumed = this.#layer.resume(record.id, hookLimits(request, task.budget), { now: () => this.#clock().getTime() });
     if (resumed === null) throw new MediatedError(`the journal holds no admission of ${record.id}`);
     this.#registries.set(record.id, built);
-    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, reversible, undo: new Map(candidates.map(({ root, manifest }) => [root, contentHashes(manifest)])), changes });
+    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, reversible, undo: new Map([...candidates.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest)]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes, files, shells: new Map() });
   }
 
   /**
@@ -795,7 +833,20 @@ export class MediatedSessions {
     // §2.2.2: each reversible workspace is checkpointed now, before the session's first effect; one that cannot be is refused.
     const reversible: string[] = [];
     const checkpoints: { root: string; checkpoint: string; manifest: unknown; workspace: string; taken_by: "sealed" }[] = [];
-    for (const root of request.reversible_workspaces) {
+    // D-558: in files mode each workspace is listed outside its ignored paths, keeping no byte, by the sealed context.
+    const listings: FilesCheckpointNote[] = [];
+    const files = new Map<string, FilesRoot>();
+    for (const root of request.checkpoint === "files" ? request.reversible_workspaces : []) {
+      const resolved = (await this.#resolver.resolve([root])).get(root);
+      if (resolved?.ok !== true || resolved.canonical !== root || this.#kept === undefined) return { admitted: false, failures: [`reversible workspace ${root} could not be listed: it is not a folder reached without a link, or this service keeps no change`] };
+      const ignore = checkpointIgnore(this.#parameters());
+      const listed = await this.#kept.scan(root, { ignore: ignore.patterns, gitignore: ignore.gitignore, known: {}, content: false });
+      if (!listed.ok) return { admitted: false, failures: [`reversible workspace ${root} could not be listed, so its changes could not be kept: ${listed.reason}`] };
+      listings.push({ type: "files_checkpoint", root, workspace: this.#view.viewRoot, rules: [...listed.rules], entries: listed.files.length, uncaptured: listed.uncaptured.map((item) => ({ path: item.path, why: item.why })), taken_by: "sealed" });
+      files.set(root, filesRoot(listed.rules));
+      reversible.push(root);
+    }
+    for (const root of request.checkpoint === "folder" ? request.reversible_workspaces : []) {
       const resolved = (await this.#resolver.resolve([root])).get(root);
       // D-228: the sealed context takes the checkpoint, then judges that the runner could restore it (D-221: §2.2.2
       // counts the workspace reversible only if restoring the checkpoint is possible); one that holds anything but files
@@ -827,9 +878,10 @@ export class MediatedSessions {
         ...(origin.grantFiles === undefined ? {} : { grant_files: [...origin.grantFiles] }),
       },
     });
-    const session: Session = { task, request, governed, floor: "public", pending: new Map(), reversible, undo: new Map(checkpoints.map(({ root, manifest }) => [root, contentHashes(manifest as readonly ManifestEntry[])])), changes: [] };
+    const session: Session = { task, request, governed, floor: "public", pending: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map() };
     this.#sessions.set(id, session);
     for (const checkpoint of checkpoints) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, { type: "checkpoint", ...checkpoint });
+    for (const listing of listings) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, listing);
     // §3.4.1 (D-198): the shared layer records the interval and anchors the admitted session's head before its first
     // call; a session whose head cannot be anchored is never run.
     if (!(await governed.anchor(this.#class(session), { force: true }))) {
@@ -923,7 +975,8 @@ export class MediatedSessions {
     const constants = mapped.constants;
     const base: TaskContext = { task: { ...session.task, sensitivity_floor: session.floor }, constants, synthesis: { sensitivity: session.floor }, reversible: session.reversible, unrestorable: await this.#unrestorable(session), readGate: { reads, clearance: session.request.provider_clearance } };
     const canonical: CanonicalPaths = await this.#resolver.resolve(built.boundary.pathsToResolve(base, mapped.proposal));
-    const verdict: Verdict = built.boundary.authorize({ ...base, canonical }, mapped.proposal);
+    const ignored = this.#ignored(session, canonical);
+    const verdict: Verdict = built.boundary.authorize({ ...base, canonical, ...(Object.keys(ignored).length === 0 ? {} : { ignored }) }, mapped.proposal);
     if (verdict.outcome === "proceed") {
       session.governed.clearRejections();
       // §3.3, D-289 (D-445): the call's resources are locked from its allow until its result; one another task holds
@@ -963,6 +1016,9 @@ export class MediatedSessions {
         }
         if (note.files.length > 0) this.#noteChange(session, note);
       }
+      // Increment 1.10 (D-558): a shell command in a files-mode session has the folder captured before it runs; what it
+      // could not capture is said now, before it runs.
+      if (input.tool_name === "Bash" && session.files.size > 0) await this.#captureBefore(session, verdict.call_seq, input.tool_use_id ?? null);
       session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads });
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
       // id and the class of what it reads) is journalled with the decision, before the decision is handed out.
@@ -991,6 +1047,9 @@ export class MediatedSessions {
       if (resource.kind !== "path") continue;
       const root = session.reversible.find((candidate) => pathWithin(resource.path, candidate) && resource.path !== candidate);
       if (root === undefined) continue;
+      // D-558: an ignored path is never kept (its write was judged irreversible).
+      const files = session.files.get(root);
+      if (files !== undefined && ignoredReason(root, files, resource.path) !== null) continue;
       const paths = byRoot.get(root) ?? [];
       if (!paths.includes(resource.path)) paths.push(resource.path);
       byRoot.set(root, paths);
@@ -1005,6 +1064,78 @@ export class MediatedSessions {
       for (const file of answer.files) files.push({ root, path: `${root}/${file.path}`, before: file.sha256 });
     }
     return { ok: true, files };
+  }
+
+  /**
+   * D-558: the paths among `canonical` that a files-mode workspace's checkpoint leaves out, each with why, for the
+   * boundary to judge a write there irreversible.
+   */
+  #ignored(session: Session, canonical: CanonicalPaths): Record<string, string> {
+    const found: Record<string, string> = {};
+    if (session.files.size === 0) return found;
+    for (const answer of canonical.values()) {
+      if (!answer.ok) continue;
+      for (const [root, files] of session.files) {
+        const why = ignoredReason(root, files, answer.canonical);
+        if (why !== null) found[answer.canonical] = why;
+      }
+    }
+    return found;
+  }
+
+  /**
+   * D-558: before a shell command is handed out, each files-mode workspace is captured: every file not ignored whose
+   * fingerprint differs from the one last kept is read into the checkpoint store (its bytes kept before the command can
+   * change it). Whatever could not be captured (a file JUNO cannot keep, or a whole folder it could not list) is said in
+   * a `shell_uncaptured` note now, before the command runs. What each workspace held is kept for its result.
+   */
+  async #captureBefore(session: Session, callSeq: number, toolUseId: string | null): Promise<void> {
+    const before = new Map<string, Before>();
+    const uncaptured: { path: string; why: string }[] = [];
+    for (const [root, files] of session.files) {
+      const known = Object.fromEntries([...files.known].map(([path, kept]) => [path, kept.fp]));
+      const scanned = this.#kept === undefined || this.#checkpoints === undefined ? null : await this.#kept.scan(root, { ignore: files.rules, gitignore: false, known, content: true });
+      if (scanned === null || !scanned.ok) {
+        uncaptured.push({ path: root, why: `JUNO could not capture this folder, so none of the command's changes in it can be undone: ${scanned === null ? "this service keeps no change" : scanned.reason}` });
+        continue;
+      }
+      for (const bytes of scanned.contents.values()) this.#checkpoints?.store.put(bytes);
+      const kept = new Map<string, { fp: string; sha256: string }>();
+      for (const file of scanned.files) {
+        const sha256 = file.sha256 ?? files.known.get(file.path)?.sha256;
+        if (sha256 !== undefined) kept.set(file.path, { fp: file.fp, sha256 });
+      }
+      files.known.clear();
+      for (const [path, entry] of kept) files.known.set(path, entry);
+      for (const item of scanned.uncaptured) uncaptured.push({ path: `${root}/${item.path}`, why: item.why });
+      before.set(root, { files: kept, uncaptured: new Set(scanned.uncaptured.map((item) => item.path)) });
+    }
+    if (uncaptured.length > 0) this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "shell_uncaptured", call_seq: callSeq, tool_use_id: toolUseId, files: uncaptured });
+    session.shells.set(toolUseId ?? `call-${String(callSeq)}`, { call_seq: callSeq, tool_use_id: toolUseId, before });
+  }
+
+  /**
+   * D-558: after a shell command's result, each workspace captured before it is listed again (no byte read), and THE
+   * change (`shellChange`) is journalled as the command's `change`, undoable file by file like an edit's.
+   */
+  async #captureAfter(session: Session, shell: { readonly call_seq: number; readonly tool_use_id: string | null; readonly before: ReadonlyMap<string, Before> }): Promise<void> {
+    const changed: ChangeFile[] = [];
+    const failed: { path: string; why: string }[] = [];
+    for (const [root, before] of shell.before) {
+      const files = session.files.get(root);
+      const listed = files === undefined || this.#kept === undefined ? null : await this.#kept.scan(root, { ignore: files.rules, gitignore: false, known: {}, content: false });
+      if (listed === null || !listed.ok) {
+        failed.push({ path: root, why: `JUNO could not list this folder after the command, so its changes there are not undoable: ${listed === null ? "this service keeps no change" : listed.reason}` });
+        continue;
+      }
+      const change = shellChange(root, before, listed.files);
+      // A file the command changed is kept again at the next capture: its fingerprint is no longer the one kept.
+      for (const file of change) files?.known.delete(file.path.slice(root.length + 1));
+      changed.push(...change);
+    }
+    if (failed.length > 0) this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "shell_uncaptured", call_seq: shell.call_seq, tool_use_id: shell.tool_use_id, files: failed });
+    const note = { type: "change", call_seq: shell.call_seq, tool_use_id: shell.tool_use_id, tool: "Bash", files: changed };
+    if (changed.length > 0 && ChangeNote.safeParse(note).success) this.#noteChange(session, note);
   }
 
   /** Journals a change or an undo, and follows it with THE fold (D-546, D-547). */
@@ -1094,6 +1225,12 @@ export class MediatedSessions {
     const session = this.#sessions.get(id);
     if (session === undefined) return { recorded: false };
     const key = input.tool_use_id ?? "";
+    // D-558: a shell command's change is listed before its call stops counting as running, so no undo slips between.
+    const shell = session.shells.get(key);
+    if (shell !== undefined) {
+      session.shells.delete(key);
+      await this.#captureAfter(session, shell);
+    }
     const call = session.pending.get(key);
     session.pending.delete(key);
     // §4.3: a tool result is untrusted content; it raises the session's floor by what it read (§1.2).

@@ -84,17 +84,30 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /**
  * The launcher's configuration: `socket`, the path it listens on (its folder made by the installer); `programs`, the
  * absolute paths of the only programs it starts; `homes`, a folder of the account's own (mode 0700) where each private
- * home is made. Answers the configuration, or throws with the reason.
+ * home is made; `account_home` (optional, D-563), the account's own home, which a launch with `home: "account"` gets
+ * (the account's home in the password database when it is not given). Answers the configuration, or throws with the
+ * reason.
  */
 export function parseConfig(value) {
   if (!isRecord(value)) throw new Error("the launcher's configuration is a JSON object");
   const { socket, programs, homes } = value;
+  const accountHome = value["account_home"];
   if (typeof socket !== "string" || !isAbsolute(socket)) throw new Error("the launcher's `socket` is an absolute path");
   if (typeof homes !== "string" || !isAbsolute(homes)) throw new Error("the launcher's `homes` is an absolute path");
+  if (accountHome !== undefined && (typeof accountHome !== "string" || !isAbsolute(accountHome))) throw new Error("the launcher's `account_home` is an absolute path");
   if (!isStrings(programs) || programs.length === 0 || !programs.every((program) => isAbsolute(program))) throw new Error("the launcher's `programs` are absolute paths, at least one");
-  const extra = Object.keys(value).filter((key) => !["socket", "programs", "homes"].includes(key));
+  const extra = Object.keys(value).filter((key) => !["socket", "programs", "homes", "account_home"].includes(key));
   if (extra.length > 0) throw new Error(`the launcher's configuration has no field ${extra.join(", ")}`);
-  return Object.freeze({ socket, homes, programs: Object.freeze([...programs]) });
+  return Object.freeze({ socket, homes, programs: Object.freeze([...programs]), ...(accountHome === undefined ? {} : { account_home: accountHome }) });
+}
+
+/**
+ * THE home a launch with `home: "account"` runs with (D-413, D-563): the configuration's `account_home`, or, when it
+ * names none, the home the password database gives the account the launcher runs as. `juno claude-login` signs Claude
+ * Code in with this same function's answer, so the engine finds the sign-in by construction.
+ */
+export function accountHome(config, account = () => userInfo().homedir) {
+  return config.account_home ?? account();
 }
 
 /**
@@ -249,7 +262,7 @@ function handle(config, socket, log) {
         const { launch } = checked;
         mark = randomBytes(16).toString("hex");
         try {
-          home = launch.home === "account" ? { path: userInfo().homedir, private: false } : { path: mkdtempSync(join(config.homes, "home-")), private: true };
+          home = launch.home === "account" ? { path: accountHome(config), private: false } : { path: mkdtempSync(join(config.homes, "home-")), private: true };
           if (home.private) for (const sub of ["config", "data", "state", "cache"]) mkdirSync(join(home.path, sub), { mode: 0o700 });
         } catch (error) {
           return refuse(`the launcher could not make the program's home: ${error.message}`);

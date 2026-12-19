@@ -7,7 +7,8 @@ to type it:
 - **PowerShell**: a normal Windows PowerShell window.
 - **Admin terminal**: Ubuntu, signed in as your own admin user (the one with `sudo`).
 - **JUNO terminal**: the window `juno.cmd` opens (step 5), signed in as `juno-runner`, JUNO's own account.
-- **Governed terminal**: Ubuntu as `juno-agent` (Start menu, **Ubuntu 24.04**), where AI programs sign in.
+- **Governed terminal**: Ubuntu as `juno-agent` (Start menu, **Ubuntu 24.04**), for putting your projects' folders in
+  place.
 
 `juno install` **never deletes your journal, your journal key, your grants, your checkpoints or your anchors.** It keeps
 them where they are (`/var/lib/juno-runner`, `/etc/juno`) and keeps the JUNO it replaces in `/opt/juno.previous`.
@@ -29,6 +30,10 @@ In one run, as root, it:
 9. starts JUNO's service with its terminal app's connection, its engines and your model list;
 10. runs the **smoke check**: one AI session on a scripted model (no key, no internet) reads a file, edits it, is denied
     one command and paused on another, and the edit is undone. It takes under 2 minutes.
+
+It also installs two commands you use below: `sudo juno claude-login` (step 3), which signs Claude Code in where JUNO
+looks for it, and `juno doctor` (step 7), which checks every piece JUNO runs on and tells you how to fix anything that
+is not right.
 
 ## Before you start
 
@@ -86,10 +91,20 @@ sudo chmod -R go-w /opt/claude-agent-sdk /opt/claude-code
 sudo bash /opt/juno/scripts/install/juno-install.sh --claude-sdk /opt/claude-agent-sdk/lib/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs --claude /opt/claude-code/bin/claude
 ```
 
-Then sign Claude Code in **as `juno-agent`**, the account every AI program runs as. **Governed terminal:**
-`claude auth login`. It prints a web address: open it in your Windows browser, sign in to your Claude account, and
-paste the code it shows back into the governed terminal. Never copy a sign-in file from Windows (see Part E step 14).
-**Check:** `claude auth status` says you are logged in.
+Then sign Claude Code in **as `juno-agent`**, the account every AI program runs as. **Admin terminal:**
+
+```
+sudo juno claude-login
+```
+
+It runs Claude Code's own sign-in as `juno-agent`, in exactly the home JUNO starts Claude Code with
+(`/home/juno-agent`), so JUNO finds the sign-in without anything else to set. It prints a web address: open it in your
+Windows browser, sign in to your Claude account, and paste the code it shows back into the admin terminal. JUNO never
+sees, keeps or prints your sign-in: Claude Code writes it into that home itself. Never copy a sign-in file from Windows
+(see Part E step 14). **Check:** step 7's `juno doctor` says `Claude Code's sign-in as the agent account: OK`.
+
+If it says `run it with sudo`, you typed it without `sudo`. If it says Claude is `not set up`, run the four lines above
+first.
 
 The SDK version (0.3.346) is the one JUNO was tested with. If npm says it is not found, stop and tell the agent.
 
@@ -141,6 +156,31 @@ desktop and double-click it. It opens Windows Terminal into WSL, as `juno-runner
 Put the project's folder under `/srv/juno-work` (in the governed terminal, for example
 `git clone <your repository> /srv/juno-work/myapp`). Then in JUNO (step 5) add it with a trust level, and sign its grant
 with your key when JUNO asks (`docs/terminal-app.md`). Your key's agent must be running on Windows, as for every grant.
+
+A real project of any size works, `node_modules` and all. Before you sign, JUNO's plain words list the folders it leaves
+out of its checkpoints: `.git` internals, `node_modules`, and the usual build and cache folders (`.next`, `dist`,
+`build`, `coverage` and others), plus whatever your project's `.gitignore` lists. Everything else is kept file by file
+just before it is first changed, whether by an edit, a write or a command such as `npm run build`, so each change can be
+undone file by file. What JUNO leaves out is never kept and never undone: a change there is one JUNO cannot undo, and
+JUNO treats it that way (it asks you, or refuses, as the trust level says). If a command could change a file JUNO cannot
+keep (a link to somewhere else, for example), JUNO says so before the command runs, never after.
+
+## 7. Check everything: `juno doctor`
+
+**JUNO terminal:**
+
+```
+juno doctor
+```
+
+It checks, in order: JUNO's accounts and the separation between them; JUNO's service; OpenCode's version, started as
+`juno-agent`; the sealed container your undo runs in; the Claude Agent SDK (step 3); Claude Code's sign-in as
+`juno-agent`; each provider key you added (step 4), by asking the provider's own address whether it accepts the key (this
+uses no tokens); and your journal against its anchors. Each line says `OK`, or `PROBLEM`, what is wrong, and on the next
+line the one command that fixes it. Fix problems in order, from the first, and run `juno doctor` again. It ends with
+`juno doctor: everything JUNO runs on is in place.` when all is well. It changes nothing on your PC.
+
+If you did not set up Claude (step 3), checks 5 and 6 say so; that is fine if you only use OpenCode.
 
 ## Going back to the JUNO before
 

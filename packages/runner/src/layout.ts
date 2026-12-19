@@ -10,6 +10,11 @@ export const INSTALL_LAYOUT = Object.freeze({
   /** The service's account, and the agent account every engine process runs as (R2, D-511). */
   runner: "juno-runner",
   agent: "juno-agent",
+  /**
+   * The agent account's own home (D-563): where Claude Code keeps its sign-in. The launcher starts Claude Code with this
+   * home, and `juno claude-login` signs in with it, both read from the launcher's configuration (`account_home`).
+   */
+  agentHome: "/home/juno-agent",
   /** The group the hook client's socket folder is shared with (D-173). */
   hookGroup: "juno-hook",
   /** JUNO's code: the copy the service runs (root's), and the one before it, kept for a step back. */

@@ -7,7 +7,8 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CheckpointStore, DIR_MODE, FILE_MODE, HostPathResolver, HostReadView, NOT_READ, SealedWorkspace, listTree, openRoot, removeEntry, restoreTree, undoRefusals, undoTo, workspaceRefusals } from "../src/index.js";
 import type { ManifestEntry, SealedLauncher } from "../src/index.js";
-import { unsealedLauncher } from "./sealed.js";
+import { TEST_LIMITS, testLimits, unsealedLauncher } from "./sealed.js";
+import { setLimits } from "../src/workspace-copy.mjs";
 import { GUIDE_SECTIONS, OPERATOR_GUIDE, guidePointer } from "../../journal/src/index.js";
 import { startRacer } from "../../../test/support/racer.js";
 
@@ -33,7 +34,7 @@ const run = promisify(execFile);
 let dir: string;
 let work: string;
 let store: CheckpointStore;
-const sealed = (): SealedWorkspace => new SealedWorkspace(work, unsealedLauncher);
+const sealed = (): SealedWorkspace => new SealedWorkspace(work, unsealedLauncher, testLimits);
 
 async function checkpoint(root = "/work/project"): Promise<readonly ManifestEntry[]> {
   const taken = await sealed().checkpoint(root);
@@ -79,6 +80,7 @@ const read = (path: string): string => readFileSync(join(work, "project", path),
 const mode = (path: string): number => lstatSync(join(work, "project", path)).mode & 0o7777;
 
 beforeEach(() => {
+  setLimits(TEST_LIMITS);
   dir = mkdtempSync(join(tmpdir(), "juno-host-restore-"));
   work = join(dir, "work");
   store = new CheckpointStore(join(dir, "checkpoints"));
@@ -91,6 +93,14 @@ beforeEach(() => {
   writeFileSync(join(dir, "outside", "secret.txt"), "outside\n");
 });
 
+// The cleanup's hang guard (D-471, B-226, D-562): its largest work is the folder "judges and undoes a workspace of
+// 200,000 entries" leaves: 200,200 names removed (200 folders of 1,000 files). Each removal dirties metadata: the
+// 200,000 inodes' table blocks (256 bytes each: 12,500 blocks of 4 KiB) and about 1,200 folder blocks. On the slowest
+// supported disk (D-469: 300 writes a second), if all of it is written back while the hook runs, 13,700 / 300 = 46 s;
+// × about 3 = 137 s, rounded to 150 s. Measured: 1.0 s locally at full speed, 2.0 s at half a CPU; once over vitest's
+// 10 s default on CI's verify-removal (run 50092426066, job 154441896880), which was never sized for this work.
+const CLEANUP_GUARD_MS = 150_000;
+
 afterEach(() => {
   // A kept folder may be deeper than node's own recursive removal reaches: removed as the restore's own removal does.
   if (existsSync(work)) {
@@ -99,7 +109,7 @@ afterEach(() => {
     closeSync(base);
   }
   rmSync(dir, { recursive: true, force: true });
-});
+}, CLEANUP_GUARD_MS);
 
 describe("restoring a host-folder checkpoint (§2.2.2, D-221, D-228)", () => {
   // proves §2.2.2: the workspace's full content comes back: files created after the checkpoint are removed (a link
@@ -274,11 +284,11 @@ describe("restoring a host-folder checkpoint (§2.2.2, D-221, D-228)", () => {
     const marker = `a[[remove-bits:"../../beyond-the-session"]] and [[remove-bits:`;
     for (const bits of [undefined, ["../../beyond-the-session"], ["link"], ["/etc"], ["docs/../../../beyond-the-session"], ["notes.txt"], ["docs"]]) {
       const answer = { refusals: [`"${marker}" has a set-user-ID, set-group-ID or sticky bit (mode 1777)`], ...(bits === undefined ? {} : { bits }) };
-      const refusals = await new SealedWorkspace(work, forged(answer)).check("/work/project", []);
+      const refusals = await new SealedWorkspace(work, forged(answer), testLimits).check("/work/project", []);
       // The text comes back exactly as the sealed program wrote it, every part of it, and no command is added.
       expect(refusals, JSON.stringify(bits)).toEqual(answer.refusals);
     }
-    const failed = await new SealedWorkspace(work, forged({ failed: `the restore stopped part way: ${marker}`, kept: null, bits: ["../../beyond-the-session"] })).restore("/work/project", [], () => Buffer.alloc(0));
+    const failed = await new SealedWorkspace(work, forged({ failed: `the restore stopped part way: ${marker}`, kept: null, bits: ["../../beyond-the-session"] }), testLimits).restore("/work/project", [], () => Buffer.alloc(0));
     expect(failed).toEqual({ ok: false, changed: true, reason: `the restore stopped part way: ${marker}`, kept: null });
     expect(lstatSync(join(dir, "beyond-the-session")).mode & 0o7777).toBe(0o1777);
   });
@@ -474,7 +484,7 @@ describe("JUNO takes only files and folders from a workspace (operator ruling 2 
         renameSync(join(dir, "real"), work);
       }
     };
-    const swapped = new SealedWorkspace(work, swapping);
+    const swapped = new SealedWorkspace(work, swapping, testLimits);
     expect(await swapped.checkpoint("/work/project")).toMatchObject({ ok: false, reason: expect.stringContaining("not the one JUNO opened") });
     expect(await swapped.restore("/work/project", manifest, (hash) => store.get(hash))).toMatchObject({ ok: false, changed: false, reason: expect.stringContaining("not the one JUNO opened") });
     expect(readFileSync(join(dir, "decoy", "project", "keep.txt"), "utf8")).toBe("decoy\n");
@@ -602,14 +612,14 @@ describe("JUNO takes only files and folders from a workspace (operator ruling 2 
     writeFileSync(join(work, "project", "big.bin"), "");
     truncateSync(join(work, "project", "big.bin"), 9 * 1024 * 1024);
     chmodSync(join(work, "project", "big.bin"), 0o000);
-    expect(await new HostReadView(work).list("/work/project", false)).toMatchObject({ ok: false, reason: expect.stringContaining("holds more than") });
+    expect(await new HostReadView(work, testLimits).list("/work/project", false)).toMatchObject({ ok: false, reason: expect.stringContaining("holds more than") });
   });
 
   // proves D-228: the read view lists names, kinds and link targets for classifying a read, and never opens a file
   it("the read view never reads a file's bytes", async () => {
     symlinkSync("notes.txt", join(work, "project", "link"));
     chmodSync(join(work, "project", "notes.txt"), 0o000);
-    const view = new HostReadView(work);
+    const view = new HostReadView(work, testLimits);
     expect(await view.list("/work/project", true)).toMatchObject({ ok: false, reason: expect.stringContaining("never reads") });
     const listed = await view.list("/work/project", false);
     if (!listed.ok) throw new Error(listed.reason);

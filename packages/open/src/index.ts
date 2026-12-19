@@ -14,4 +14,5 @@ export { type FakeCall, type FakeFlaw, FakeOpenCode, type FakeRun, type FakeRunC
 export { ScriptedModel } from "./scripted-model.js";
 export { ENGINE_PARAMETERS, OpenHostSettings, OpenProvidersFile, hostEngine, providerKeys, readOpenProviders } from "./host.js";
 export { type ProviderCliIo, type ProviderPaths, type ProviderPreset, SHIPPED_PRESETS, providerKeyName, readPresets, runProviderCli } from "./provider-cli.js";
+export { type ProviderReach, type ReachFetch, machineReachFetch, providerReach } from "./reach.js";
 export { type SmokeOptions, type SmokeReport, type SmokeStep, runInstalledSmoke, runSmoke } from "./smoke.js";

@@ -59,7 +59,8 @@ function io(uid = 0): InstallIo {
           return Promise.resolve(ok);
         case "/usr/sbin/useradd": {
           const name = argv.at(-1) ?? "";
-          accounts.set(name, { uid: 1001 + accounts.size, gid: 1001 + accounts.size, home: `/home/${name}` });
+          const home = argv.includes("--home-dir") ? (argv[argv.indexOf("--home-dir") + 1] ?? "") : `/home/${name}`;
+          accounts.set(name, { uid: 1001 + accounts.size, gid: 1001 + accounts.size, home });
           return Promise.resolve(ok);
         }
         case join(dirname(L.node), "npm"):
@@ -180,7 +181,7 @@ describe("Increment 1.8 item 1: juno install upgrades the existing install in pl
     expect(ran).toContainEqual(expect.stringMatching(/npm install --global --prefix .*\/opt\/opencode --no-fund --no-audit @opencode\/cli@2\.5\.1$/));
     const engines = JSON.parse(read(L.engines).split("\n").slice(1).join("\n")) as Record<string, unknown>;
     expect(engines).toEqual({ schema: 1, launcher: { socket: L.launcherSocket, account: 1002 }, exchange: L.exchange, scratch: "/run/user/1001", engines: { open: { program: "/opt/opencode/bin/opencode", providers: L.providers } } });
-    expect(JSON.parse(read(L.launcherConfig))).toEqual({ socket: L.launcherSocket, homes: L.agentHomes, programs: ["/opt/opencode/bin/opencode"] });
+    expect(JSON.parse(read(L.launcherConfig))).toEqual({ socket: L.launcherSocket, homes: L.agentHomes, account_home: L.agentHome, programs: ["/opt/opencode/bin/opencode"] });
     expect(read(L.launcherUnit)).toBe(launcherUnit());
     expect(launcherUnit()).toMatch(/^User=juno-agent$/m);
     // A second run finds OpenCode at its pin and does not install it again.
@@ -260,7 +261,7 @@ describe("Increment 1.8 item 1: juno install on a fresh machine (D-552)", () => 
   // group, both locked; the folders are made; the terminal app is pointed at the Service API
   it("makes the accounts and folders, and points the terminal app at the service", async () => {
     expect(await install({ from: "/opt/juno.next" }, io()), ran.join("\n")).toBe(0);
-    expect(ran).toEqual(expect.arrayContaining(["/usr/sbin/groupadd --system juno-hook", "/usr/sbin/useradd --create-home --user-group --shell /bin/bash juno-runner", "/usr/sbin/useradd --create-home --user-group --shell /bin/bash juno-agent", "/usr/sbin/usermod -aG juno-hook juno-agent", "/usr/bin/passwd -l juno-agent", "/usr/bin/loginctl enable-linger juno-runner"]));
+    expect(ran).toEqual(expect.arrayContaining(["/usr/sbin/groupadd --system juno-hook", "/usr/sbin/useradd --create-home --user-group --shell /bin/bash juno-runner", "/usr/sbin/useradd --create-home --home-dir /home/juno-agent --user-group --shell /bin/bash juno-agent", "/usr/sbin/usermod -aG juno-hook juno-agent", "/usr/bin/passwd -l juno-agent", "/usr/bin/loginctl enable-linger juno-runner"]));
     for (const folder of [L.state, L.grants, L.checkpoints, L.providerKeys, L.hookFolder, L.exchange, L.agentHomes, L.workspace]) expect(existsSync(at(folder)), folder).toBe(true);
     expect(JSON.parse(read(L.terminalSettings))).toEqual({ schema: 1, socket: L.apiSocket });
     expect(read(L.command)).toContain(`exec ${L.node} /opt/juno/dist/runner/src/juno.js "$@"`);

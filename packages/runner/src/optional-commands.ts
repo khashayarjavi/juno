@@ -1,13 +1,19 @@
-import { statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { tmpdir } from "node:os";
-import { agentAccountLauncher } from "../../engine/src/index.js";
+import { join } from "node:path";
+import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
+import { agentAccountLauncher, readLauncherConfig } from "../../engine/src/index.js";
 import type { AgentLauncher } from "../../engine/src/index.js";
-import { type SealedLauncher, dockerSealedLauncher, systemHostIo } from "../../enforcement/src/index.js";
+import { type SealedLauncher, SealedWorkspace, dockerSealedLauncher, systemHostIo } from "../../enforcement/src/index.js";
 import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { commandText, serviceLogCommand } from "../../journal/src/index.js";
+import { DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type ProviderReach, runDoctor } from "./doctor.js";
 import { readEnginesFile } from "./engines.js";
+import { FILE_IO } from "./grant-cli.js";
+import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
+import { runJournalCli } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
 /**
@@ -22,6 +28,8 @@ type SmokeStep = { readonly step: string; readonly ok: boolean; readonly detail:
 type OpenCommands = {
   readonly runInstalledSmoke: (options: { readonly layers: ScratchLayers; readonly sealed: SealedLauncher; readonly exchange: string; readonly settings: unknown; readonly launcher: AgentLauncher }) => Promise<{ readonly ok: boolean; readonly steps: readonly SmokeStep[] }>;
   readonly runProviderCli: (args: readonly string[], io: { readonly paths: { readonly providers: string; readonly keys: string; readonly models: string }; readonly readSecret: (prompt: string) => Promise<string>; readonly out: (text: string) => void; readonly err: (text: string) => void }) => Promise<number>;
+  readonly providerReach: (providersPath: string, call: (url: string, headers: Readonly<Record<string, string>>) => Promise<{ readonly status: number }>) => Promise<readonly ProviderReach[]>;
+  readonly machineReachFetch: (url: string, headers: Readonly<Record<string, string>>) => Promise<{ readonly status: number }>;
 };
 
 async function loadOpen(): Promise<OpenCommands | null> {
@@ -144,4 +152,84 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
   for (const step of report.steps) say(step.ok, `${step.step}: ${step.detail}`);
   out(`juno smoke: ${report.ok ? "PASSED" : "FAILED"} in ${String(Math.round((Date.now() - started) / 1000))} s\n`);
   return report.ok ? 0 : 1;
+}
+
+/** The doctor's sealed check (D-564): one sealed container keeps a scratch folder of one file, as an undo's checkpoint does. */
+async function sealedOnce(): Promise<string | null> {
+  const dir = mkdtempSync(join(tmpdir(), "juno-doctor-"));
+  try {
+    mkdirSync(join(dir, "project"));
+    writeFileSync(join(dir, "project", "a.txt"), "juno doctor\n");
+    const kept = await new SealedWorkspace(dir, dockerSealedLauncher({ rootless: true })).checkpoint("/work/project");
+    if (!kept.ok) return kept.reason;
+    return kept.snapshot.manifest.some((entry) => entry.path.endsWith("a.txt")) ? null : "it ran, but did not keep the scratch file";
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The doctor's journal check (D-564): `juno journal report` on the install's journal and anchors; null when it verifies. */
+async function journalVerifies(paths: { readonly journal: string; readonly anchors: string; readonly key: string }): Promise<string | null> {
+  let said = "";
+  const code = await runJournalCli(["report", "--journal", paths.journal, "--anchors", paths.anchors, "--key", paths.key], { readFile: FILE_IO.readFile, out: (text) => (said += text), err: (text) => (said += text) });
+  if (code === 0) return null;
+  const lines = said.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
+  return lines.slice(-2).join(" ") || `it exited ${String(code)}`;
+}
+
+/** The machine as `juno doctor` reads it (D-564). */
+export function systemDoctorIo(): DoctorIo {
+  const machine = systemInstallIo();
+  return {
+    uid: process.getuid?.() ?? -1,
+    account: (name) => machine.account(name),
+    owned: (path) => machine.owned(path),
+    isSocket: (path) => lstatSync(path, { throwIfNoEntry: false })?.isSocket() === true,
+    launcherConfig: () => readLauncherConfig(INSTALL_LAYOUT.launcherConfig),
+    enginesFile: () => readEnginesFile(INSTALL_LAYOUT.engines),
+    openCodePin: () => readOpenCodePin(ownCode()),
+    service: async () => {
+      const client = await connectService(INSTALL_LAYOUT.apiSocket);
+      try {
+        const listed = await client.request("engines.list");
+        if (listed["ok"] !== true) throw new Error("it refused to list its engines");
+        return (listed["result"] as { name: string }[]).map((engine) => engine.name);
+      } finally {
+        client.close();
+      }
+    },
+    launcher: (socket, account) => agentAccountLauncher({ socket, account }),
+    sealed: sealedOnce,
+    providers: async () => {
+      const open = await loadOpen();
+      if (open === null) return null;
+      const settings = readEnginesFile(INSTALL_LAYOUT.engines).engines["open"] as { readonly providers?: unknown } | undefined;
+      const path = typeof settings?.providers === "string" ? settings.providers : INSTALL_LAYOUT.providers;
+      return existsSync(path) ? open.providerReach(path, open.machineReachFetch) : [];
+    },
+    journal: journalVerifies,
+    within: (work, seconds) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          resolve(null);
+        }, seconds * 1000);
+        work.then(
+          (value) => {
+            clearTimeout(timer);
+            resolve(value);
+          },
+          (error: unknown) => {
+            clearTimeout(timer);
+            reject(error instanceof Error ? error : new Error(String(error)));
+          },
+        );
+      }),
+    seconds: EffectiveParameters.defaults(new ParameterRegistry(DOCTOR_PARAMETERS)).read(DOCTOR_CHECK_SECONDS),
+    out,
+  };
+}
+
+/** `juno doctor` (D-564): every real piece JUNO runs on, checked in order, in plain words. */
+export function runDoctorCommand(args: readonly string[]): Promise<number> {
+  return runDoctor(args, systemDoctorIo());
 }
