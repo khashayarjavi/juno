@@ -2,7 +2,7 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, rea
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CheckpointStore, MAX_CHECKPOINT_ENTRIES, Workspace, checkpointId, execFileScript, sameManifest } from "../src/checkpoint.js";
+import { CheckpointStore, Workspace, checkpointId, execFileScript, sameManifest } from "../src/checkpoint.js";
 
 // §2.2.2 (v0.6, A1) "Reversible workspace": a checkpoint of the scope's full content, and a restore that brings it
 // back (D-136). These run the same operator-fixed scripts the workload runs, by this host's node over a directory
@@ -58,11 +58,14 @@ describe("checkpoint of a reversible workspace (§2.2.2, D-136)", () => {
     expect(await workspace.list("/work/alias", true)).toMatchObject({ ok: false, reason: expect.stringContaining("symlink is refused") });
   });
 
-  // proves D-136: a workspace larger than the bound is not checkpointed (never a partial copy)
-  it("refuses a workspace with more entries than the bound", async () => {
+  // proves D-136 with D-559: a workspace larger than the bound is not checkpointed (never a partial copy), and the bound
+  // is the one the view is given (the parameter `checkpoint.max_entries`), not a constant
+  it("refuses a workspace with more entries than the bound it is given", async () => {
     mkdirSync(join(work, "big"));
-    for (let index = 0; index <= MAX_CHECKPOINT_ENTRIES; index += 1) writeFileSync(join(work, "big", `f${String(index)}`), "");
-    expect(await workspace.list("/work/big", true)).toMatchObject({ ok: false, reason: expect.stringContaining("more than") });
+    for (let index = 0; index <= 100; index += 1) writeFileSync(join(work, "big", `f${String(index)}`), "");
+    const bounded = new Workspace(execFileScript(process.execPath, []), "/work", work, () => ({ entries: 100, bytes: 1_048_576 }));
+    expect(await bounded.list("/work/big", true)).toMatchObject({ ok: false, reason: "the workspace has more than 100 entries" });
+    expect(await new Workspace(execFileScript(process.execPath, []), "/work", work, () => ({ entries: 200, bytes: 1_048_576 })).list("/work/big", true)).toMatchObject({ ok: true });
   });
 
   // proves D-136: the checkpoint's id is fixed by its content, so the same content gives the same id and any change another

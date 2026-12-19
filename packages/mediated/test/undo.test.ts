@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, replaySession } from "../../enforcement/src/index.js";
+import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, checkpointLimits, enforcementDefaults, replaySession } from "../../enforcement/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, openTestLayer, signed, unsealedLauncher } from "../../enforcement/test/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
@@ -148,10 +148,10 @@ describe("Increment 1.7: writes and edits are kept before they run (D-546)", () 
     ]);
   });
 
-  // proves D-546 (fail closed): a change whose files cannot be kept (here a file past the bound) is denied, journalled,
-  // its locks released, and the journal report counts it denied, not allowed
+  // proves D-546 (fail closed): a change whose files cannot be kept (here a file past the bound, the parameter
+  // checkpoint.max_bytes, D-559) is denied, journalled, its locks released, and the journal report counts it denied, not allowed
   it("denies a change whose files cannot be kept, and counts it denied", async () => {
-    writeFileSync(join(project, "big.bin"), Buffer.alloc(8 * 1024 * 1024 + 1));
+    writeFileSync(join(project, "big.bin"), Buffer.alloc(checkpointLimits(enforcementDefaults()).bytes + 1));
     const decision = await call("Edit", { file_path: join(project, "big.bin"), old_string: "a", new_string: "b" }, () => undefined);
     expect(decision).toMatchObject({ decision: "deny", reason: expect.stringContaining("could not be kept") });
     expect(ofType("change_refused")).toEqual([expect.objectContaining({ tool: "Edit", why: expect.stringContaining("bytes") })]);

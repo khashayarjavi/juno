@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type LayerInput, ParameterRegistry, ParameterStore } from "../../config/src/index.js";
+import { EffectiveParameters, type LayerInput, ParameterRegistry, ParameterStore } from "../../config/src/index.js";
 import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { SessionRequest, fixedCommandRefusal } from "../../mediated/src/index.js";
@@ -27,6 +27,7 @@ import {
   sessionAccess,
 } from "../src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "./script-engine.js";
+import { ENFORCEMENT_PARAMETERS, checkpointIgnore } from "../../enforcement/src/index.js";
 
 /**
  * Phase 1 Increment 1.3 (D-519 to D-523): projects and grants without hand-writing, over the real Service API socket,
@@ -34,7 +35,7 @@ import { ScriptEngine, scriptModels, scriptRegistry } from "./script-engine.js";
  * exactly the bytes the service hands out, as `juno project` signs them through ssh-agent. Each test names its item.
  */
 
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
+const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 const T0 = new Date("2026-12-14T09:00:00.000Z");
 const DAY = 86_400_000;
 const shipped = (): TrustLevel[] => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]);
@@ -186,7 +187,8 @@ describe("Increment 1.3 items 1 and 2: `project add` drafts a grant from a level
     expect(sessionAccess(((await ok<{ project: never }>("projects.show", { project: "app" })).project))).toMatchObject({ grants: [id], reversible_workspaces: ["/work/app"], fixed_programs: [] });
     // Increment 1.5 item 3 (`/grant`, D-535): the project's grant in the plain words the operator read before he signed.
     const shown = await ok<{ grant_says: string[] }>("projects.show", { project: "app" });
-    expect(shown.grant_says).toEqual(grantPlainWords(project?.grant.grant as never, levels.find((level) => level.name === "edit") as never, join(work, "app")));
+    expect(shown.grant_says).toEqual(grantPlainWords(project?.grant.grant as never, levels.find((level) => level.name === "edit") as never, join(work, "app"), checkpointIgnore(EffectiveParameters.defaults(REGISTRY))));
+    expect(shown.grant_says.join(" ")).toContain(".git/ node_modules/");
     expect(shown.grant_says.join(" ")).toContain(join(work, "app"));
   });
 

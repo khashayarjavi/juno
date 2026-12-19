@@ -87,6 +87,7 @@ export {
   junoCommand,
   junoEntry,
   junoProgramText,
+  launcherServiceCommand,
   livenessPipeOf,
   lockFileOf,
   noJunoProcessCommand,

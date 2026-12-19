@@ -18,6 +18,11 @@ export function hookEngineEvents(entry: TrajectoryEntry, bytes: Uint8Array): { r
     if (judgement?.kind === "call") events.push({ type: "tool_decision", tool, decision: kernelDecisionOf(judgement.outcome), reason: typeof verdict["reason"] === "string" ? verdict["reason"] : null });
     else if (judgement?.kind === "rejection") events.push({ type: "tool_decision", tool, decision: "deny", reason: typeof body["reason"] === "string" ? body["reason"] : null });
     else if (judgement?.kind === "park" && !judgement.judged) events.push({ type: "tool_decision", tool, decision: "park", reason: typeof judgement.reason === "string" ? judgement.reason : null });
+    // Increment 1.10 (D-558): what a shell command's capture could not keep, said before the command runs.
+    if (entry.kind === "note" && body["type"] === "shell_uncaptured" && Array.isArray(body["files"])) {
+      const files = (body["files"] as unknown[]).flatMap((item) => (typeof item === "object" && item !== null && typeof (item as Record<string, unknown>)["path"] === "string" ? [`${String((item as Record<string, unknown>)["path"])} (${String((item as Record<string, unknown>)["why"])})`] : []));
+      events.push({ type: "tool_decision", tool: "Bash", decision: "allow", reason: `JUNO cannot undo this command's changes to: ${files.join("; ")}` });
+    }
     let parked: string | null = null;
     if (entry.kind === "park") {
       parked = typeof body["reason"] === "string" ? body["reason"] : "parked";

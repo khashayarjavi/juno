@@ -25,6 +25,84 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "checkpoint": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gitignore": {
+              "type": "boolean",
+              "description": "Whether what a project's own .gitignore lists is also left out of its checkpoint. Governance: operator. Layers: operator.",
+              "default": true
+            },
+            "ignore": {
+              "type": "string",
+              "pattern": "^[^\\s]+( [^\\s]+)*$",
+              "maxLength": 4096,
+              "description": "Folders and files JUNO never keeps copies of and never undoes, written as .gitignore lines separated by spaces. Governance: operator. Layers: operator.",
+              "default": ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/"
+            },
+            "max_bytes": {
+              "type": "integer",
+              "minimum": 1048576,
+              "maximum": 33554432,
+              "description": "The most file bytes JUNO keeps at once to make changes undoable; a file larger than this is never kept, so a change to it cannot be undone. Governance: operator. Layers: operator. Unit: bytes.",
+              "default": 33554432
+            },
+            "max_entries": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 1000000,
+              "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
+              "default": 20000
+            }
+          }
+        },
+        "checkpoint.gitignore": {
+          "type": "boolean",
+          "description": "Whether what a project's own .gitignore lists is also left out of its checkpoint. Governance: operator. Layers: operator.",
+          "default": true
+        },
+        "checkpoint.ignore": {
+          "type": "string",
+          "pattern": "^[^\\s]+( [^\\s]+)*$",
+          "maxLength": 4096,
+          "description": "Folders and files JUNO never keeps copies of and never undoes, written as .gitignore lines separated by spaces. Governance: operator. Layers: operator.",
+          "default": ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/"
+        },
+        "checkpoint.max_bytes": {
+          "type": "integer",
+          "minimum": 1048576,
+          "maximum": 33554432,
+          "description": "The most file bytes JUNO keeps at once to make changes undoable; a file larger than this is never kept, so a change to it cannot be undone. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 33554432
+        },
+        "checkpoint.max_entries": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 1000000,
+          "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
+          "default": 20000
+        },
+        "doctor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "check_seconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 3600,
+              "description": "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 120
+            }
+          }
+        },
+        "doctor.check_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600,
+          "description": "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 120
+        },
         "engine": {
           "type": "object",
           "additionalProperties": false,
@@ -800,6 +878,84 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "checkpoint": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "gitignore": {
+                "type": "boolean",
+                "description": "Whether what a project's own .gitignore lists is also left out of its checkpoint. Governance: operator. Layers: operator.",
+                "default": true
+              },
+              "ignore": {
+                "type": "string",
+                "pattern": "^[^\\s]+( [^\\s]+)*$",
+                "maxLength": 4096,
+                "description": "Folders and files JUNO never keeps copies of and never undoes, written as .gitignore lines separated by spaces. Governance: operator. Layers: operator.",
+                "default": ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/"
+              },
+              "max_bytes": {
+                "type": "integer",
+                "minimum": 1048576,
+                "maximum": 33554432,
+                "description": "The most file bytes JUNO keeps at once to make changes undoable; a file larger than this is never kept, so a change to it cannot be undone. Governance: operator. Layers: operator. Unit: bytes.",
+                "default": 33554432
+              },
+              "max_entries": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 1000000,
+                "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
+                "default": 20000
+              }
+            }
+          },
+          "checkpoint.gitignore": {
+            "type": "boolean",
+            "description": "Whether what a project's own .gitignore lists is also left out of its checkpoint. Governance: operator. Layers: operator.",
+            "default": true
+          },
+          "checkpoint.ignore": {
+            "type": "string",
+            "pattern": "^[^\\s]+( [^\\s]+)*$",
+            "maxLength": 4096,
+            "description": "Folders and files JUNO never keeps copies of and never undoes, written as .gitignore lines separated by spaces. Governance: operator. Layers: operator.",
+            "default": ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/"
+          },
+          "checkpoint.max_bytes": {
+            "type": "integer",
+            "minimum": 1048576,
+            "maximum": 33554432,
+            "description": "The most file bytes JUNO keeps at once to make changes undoable; a file larger than this is never kept, so a change to it cannot be undone. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 33554432
+          },
+          "checkpoint.max_entries": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 1000000,
+            "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
+            "default": 20000
+          },
+          "doctor": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "check_seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600,
+                "description": "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 120
+              }
+            }
+          },
+          "doctor.check_seconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 3600,
+            "description": "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 120
+          },
           "engine": {
             "type": "object",
             "additionalProperties": false,

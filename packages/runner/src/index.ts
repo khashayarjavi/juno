@@ -11,3 +11,5 @@ export { NATIVE_ENGINE_VERSION, NativeEngine, type NativeEngineOptions } from ".
 export { EnginesFile, type EngineHosting, engineHosting, readEnginesFile } from "./engines.js";
 export { INSTALL_LAYOUT } from "./layout.js";
 export { INSTALL_PARAMETERS, INSTALL_SERVICE_START, type InstallIo, type InstallOptions, install, launcherUnit, serviceUnit } from "./install.js";
+export { DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type Verdict, doctorChecks, runDoctor } from "./doctor.js";
+export { type ClaudeLoginPlan, claudeLoginPlan, runClaudeLoginCli } from "./claude-login.js";

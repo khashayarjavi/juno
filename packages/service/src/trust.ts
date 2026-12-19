@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
 import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, pathWithin } from "../../contracts/src/index.js";
+import type { CheckpointIgnore } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
 import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity } from "./records.js";
 
@@ -194,13 +195,18 @@ export function accessMatches(grantId: string, access: TrustAccess): boolean {
  * THE plain words a grant is shown in before the operator signs it (D-413; plan item 2): the level's own words, the
  * folder, the allowlist and web addresses it names, and when it expires.
  */
-export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLevel, folder: string): string[] {
+export function grantPlainWords(grant: Omit<Grant, "signature">, level: TrustLevel, folder: string, ignore: CheckpointIgnore): string[] {
   return [
     `Trust level "${level.name}" for the folder ${folder} (and everything under it), and nothing outside it.`,
     ...level.says,
     ...(level.commands.length === 0 ? [] : [`The allowed commands, exactly as written: ${level.commands.join(" | ")}.`]),
     ...(level.web.length === 0 ? [] : [`The allowed web addresses: ${level.web.join(" ")}.`]),
-    ...(level.reversible ? ["Changes are checkpointed before they are made, so you can undo them."] : ["It changes no file."]),
+    ...(level.reversible
+      ? [
+          "Each file is checkpointed before it is first changed (by an edit, a write or a command), so you can undo the changes file by file.",
+          `These are left out of the checkpoint, never kept and never undone: ${ignore.patterns.join(" ")}${ignore.gitignore ? ", and whatever the project's .gitignore lists" : ""}. JUNO treats a change there as one it cannot undo.`,
+        ]
+      : ["It changes no file."]),
     `It is valid from ${grant.issued_at} until ${grant.expires_at}; JUNO warns you before then and renews it with one signature.`,
   ];
 }
@@ -283,6 +289,8 @@ export function runRequest(project: ProjectView, session: Pick<SessionView, "att
       name_map: [...access.name_map],
       fixed_programs: [...access.fixed_programs],
       reversible_workspaces: [...access.reversible_workspaces],
+      // Increment 1.10 (D-558): the project's files are kept as each is first changed, its ignored paths never.
+      checkpoint: "files",
     },
   };
 }

@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+import { RecordingLauncher, type StandInProcess } from "../../engine/src/index.js";
+import type { AgentLauncher, LauncherConfig } from "../../engine/src/index.js";
+import { type DoctorIo, doctorChecks, runDoctor } from "../src/doctor.js";
+import type { EnginesFile } from "../src/engines.js";
+import { launcherConfig } from "../src/install.js";
+import { INSTALL_LAYOUT } from "../src/layout.js";
+
+// Phase 1 Increment 1.10 item 2 (D-564): `juno doctor` checks every real piece in order, and prints OK or the exact
+// problem and the one command that fixes it. Each piece is shown on a stand-in machine: all in place, then each broken.
+
+const L = INSTALL_LAYOUT;
+const OPENCODE = "/opt/opencode/bin/opencode";
+const CLAUDE = "/usr/local/lib/claude/cli.js";
+const SDK = "/usr/local/lib/claude/sdk.mjs";
+const NAMES = [
+  "The accounts and their isolation",
+  "JUNO's service",
+  "OpenCode, through the agent launcher",
+  "The sealed container",
+  "The Claude Agent SDK",
+  "Claude Code's sign-in as the agent account",
+  "Your provider keys",
+  "The journal and its anchors",
+];
+
+/** A launcher whose programs print and exit as `answers` says (OpenCode's version, Claude Code's sign-in status). */
+class AnsweringLauncher extends RecordingLauncher {
+  constructor(private readonly answers: (program: string, args: readonly string[]) => { readonly code: number; readonly output: string }) {
+    super();
+  }
+  override launch(spec: Parameters<AgentLauncher["launch"]>[0]): ReturnType<AgentLauncher["launch"]> {
+    const started = super.launch(spec) as StandInProcess;
+    // This program ends when it has answered, not when its input closes (the stand-in's own rule).
+    started.stdin.removeAllListeners("finish");
+    const answer = this.answers(spec.program, spec.args);
+    void started.started.then(() => {
+      started.stdout.write(answer.output);
+      started.stdout.end();
+      started.emit("exit", answer.code, null);
+    });
+    return started;
+  }
+}
+
+type Machine = { -readonly [K in keyof DoctorIo]: DoctorIo[K] } & { launched: AnsweringLauncher };
+
+/** Everything in place, as `juno install` and `juno claude-login` leave it. */
+function machine(): Machine {
+  const launched = new AnsweringLauncher((program, args) => (program === OPENCODE ? { code: 0, output: "2.5.1\n" } : args.join(" ") === "auth status" ? { code: 0, output: '{"loggedIn":true,"email":"someone@example.com"}\n' } : { code: 1, output: "" }));
+  const engines: EnginesFile = { schema: 1, launcher: { socket: L.launcherSocket, account: 4242 }, exchange: L.exchange, engines: { open: { program: OPENCODE, providers: L.providers }, "claude-sdk": { sdk: SDK, program: CLAUDE } } };
+  return {
+    launched,
+    uid: 1001,
+    account: (name) => (name === L.runner ? { uid: 1001, home: "/home/juno-runner" } : name === L.agent ? { uid: 4242, home: L.agentHome } : null),
+    owned: (path) => ([SDK, CLAUDE].includes(path) ? { uid: 0, mode: 0o100755 } : null),
+    isSocket: (path) => path === L.launcherSocket,
+    launcherConfig: (): LauncherConfig => launcherConfig([OPENCODE, CLAUDE]),
+    enginesFile: () => engines,
+    openCodePin: () => "2.5.1",
+    service: () => Promise.resolve(["open", "claude-sdk"]),
+    launcher: () => launched,
+    sealed: () => Promise.resolve(null),
+    providers: () => Promise.resolve([{ name: "groq", ok: true, detail: "its address answered your key" }]),
+    journal: () => Promise.resolve(null),
+    within: (work) => work,
+    seconds: 120,
+    out: () => undefined,
+  };
+}
+
+async function report(io: DoctorIo): Promise<{ readonly code: number; readonly text: string }> {
+  let text = "";
+  const code = await runDoctor([], { ...io, out: (said) => (text += said) });
+  return { code, text };
+}
+
+describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
+  // proves item 2: every real piece is checked, in the ruling's order, and each prints OK; exit 0
+  it("checks every piece in order, and says OK for each when all is in place", async () => {
+    const io = machine();
+    const { code, text } = await report(io);
+    expect(code).toBe(0);
+    const lines = text.split("\n").filter((line) => /^\d+\. /.test(line));
+    expect(lines.map((line) => line.replace(/^\d+\. /, "").split(": ")[0])).toEqual(NAMES);
+    expect(lines.every((line) => line.includes(": OK. "))).toBe(true);
+    expect(text).toContain("everything JUNO runs on is in place");
+    // Both programs ran as the agent account through the launcher: OpenCode in a private home, Claude Code in the
+    // account's own home (where its sign-in is); what `auth status` printed (the account's details) is never shown.
+    expect(io.launched.launches.map((launch) => [launch.program, launch.args.join(" "), launch.home])).toEqual([
+      [OPENCODE, "--version", "private"],
+      [CLAUDE, "auth status", "account"],
+    ]);
+    expect(text).not.toContain("example.com");
+  });
+
+  // proves item 2 (each check prints the exact problem and the one command that fixes it): each piece broken in turn
+  it("names the problem and its fix for each broken piece", async () => {
+    const broken: [string, (io: Machine) => void, RegExp, RegExp][] = [
+      ["not the service's account", (io) => (io.uid = 1000), /this is not juno-runner/, /open the JUNO terminal/],
+      ["the agent account's home", (io) => (io.account = (name) => (name === L.runner ? { uid: 1001, home: "/home/juno-runner" } : { uid: 4242, home: "/var/lib/juno-agent" })), /home is \/var\/lib\/juno-agent/, /usermod --home \/home\/juno-agent/],
+      ["the launcher stopped", (io) => (io.isSocket = () => false), /agent launcher is not running/, /systemctl restart juno-agent-launcher.service/],
+      ["the service", (io) => (io.service = () => Promise.reject(new Error("connect ENOENT"))), /does not answer/, /systemctl --user restart juno-hook.service/],
+      ["OpenCode's version", (io) => (io.openCodePin = () => "2.6.0"), /is not version 2.6.0/, /sudo juno install/],
+      ["the sealed container", (io) => (io.sealed = () => Promise.resolve("docker: permission denied")), /sealed container did not run: docker: permission denied/, /rootless Docker/],
+      ["the SDK not set up", (io) => (io.enginesFile = () => ({ ...machine().enginesFile(), engines: { open: { program: OPENCODE, providers: L.providers } } })), /not set up/, /--claude-sdk/],
+      ["the SDK writable by others", (io) => (io.owned = () => ({ uid: 0, mode: 0o100777 })), /not root's alone/, /install it with sudo/],
+      ["Claude Code signed out", (io) => (io.launcher = () => new AnsweringLauncher((program) => (program === OPENCODE ? { code: 0, output: "2.5.1\n" } : { code: 1, output: "" }))), /not signed in as juno-agent/, /sudo juno claude-login/],
+      ["a refused key", (io) => (io.providers = () => Promise.resolve([{ name: "groq", ok: false, detail: "it refused your key (HTTP 401)" }])), /groq: it refused your key/, /juno provider add groq/],
+      ["the journal", (io) => (io.journal = () => Promise.resolve("a record does not verify")), /journal does not verify/, /juno journal report/],
+      ["a check that hangs", (io) => (io.within = () => Promise.resolve(null)), /did not answer within 120 s/, /juno doctor/],
+    ];
+    for (const [what, breakIt, problem, fix] of broken) {
+      const io = machine();
+      breakIt(io);
+      const { code, text } = await report(io);
+      expect(code, what).toBe(1);
+      const line = text.split("\n").findIndex((said) => said.includes("PROBLEM."));
+      expect(text.split("\n")[line], what).toMatch(problem);
+      expect(text.split("\n")[line + 1], what).toMatch(/^ {3}To fix it: /);
+      expect(text.split("\n")[line + 1], what).toMatch(fix);
+    }
+  });
+
+  // proves item 2 (in order): a check that needs an earlier one says so instead of running it
+  it("says a later check waits on an earlier one", async () => {
+    const io = machine();
+    io.enginesFile = () => ({ ...machine().enginesFile(), engines: {} });
+    const results = await doctorChecks(io);
+    expect(results[5]?.verdict).toMatchObject({ ok: false, problem: expect.stringContaining("check 5"), fix: "fix check 5 first" });
+    expect(io.launched.launches.map((launch) => launch.args.join(" "))).not.toContain("auth status");
+  });
+
+  // proves R1: with engine open removed, OpenCode and the provider keys are not part of this copy, and say so as OK
+  it("passes OpenCode and the providers when engine open is not part of this copy", async () => {
+    const io = machine();
+    io.openCodePin = () => null;
+    io.providers = () => Promise.resolve(null);
+    const results = await doctorChecks(io);
+    expect(results[2]?.verdict).toMatchObject({ ok: true, says: expect.stringContaining("not part of this copy") });
+    expect(results[6]?.verdict).toMatchObject({ ok: true, says: expect.stringContaining("not part of this copy") });
+  });
+});

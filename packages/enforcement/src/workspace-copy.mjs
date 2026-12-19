@@ -18,7 +18,7 @@
 // How it undoes (operator ruling 2 of 2026-11-20 on D-233, DECISIONS.md D-234): it never walks or deletes what the
 // session made. One rename moves the session's folder as it stands aside, whole, to a name beside it (kept for the
 // operator, never removed by JUNO), and the folder is made again from the checkpoint. So the undo's cost is the
-// checkpoint's (at most MAX_ENTRIES entries and MAX_BYTES bytes), and nothing the folder holds (its size, its depth, a
+// checkpoint's (at most its `limits`), and nothing the folder holds (its size, its depth, a
 // mount, a link, a locked or sticky folder) can stop it; `undoRefusals` judges the only things that can.
 //
 // Even in the container every step is taken relative to an open folder handle and never follows a link (D-221, D-227):
@@ -36,9 +36,23 @@ import process from "node:process";
 export const FILE_MODE = 0o660;
 /** The mode every folder a restore owns gets: read, write and enter for the runner and, through the mask, for juno-agent. */
 export const DIR_MODE = 0o770;
-/** The bounds of a checkpoint (as D-136's): a larger workspace is not checkpointed, so not reversible. */
-export const MAX_ENTRIES = 2000;
-export const MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * The bounds of a checkpoint (D-136's, registered parameters since Increment 1.10, D-559): `entries`, the most files and
+ * folders one checkpoint or capture lists; `bytes`, the most file bytes one keeps. Every request JUNO sends names them
+ * (`limits`), from the parameters `checkpoint.max_entries` and `checkpoint.max_bytes`; this program holds no value of
+ * its own, so a request that names none is refused before anything is read.
+ */
+let limits = null;
+/** Sets the bounds this run judges by (the request's `limits`; tests set them directly). Throws when they are not two positive whole numbers. */
+export function setLimits(value) {
+  const ok = (n) => Number.isSafeInteger(n) && n > 0;
+  if (value === null || typeof value !== "object" || !ok(value.entries) || !ok(value.bytes)) throw new Refusal("the request names no checkpoint bounds (limits: entries and bytes)");
+  limits = { entries: value.entries, bytes: value.bytes };
+}
+const bound = () => {
+  if (limits === null) throw new Refusal("no checkpoint bounds were given");
+  return limits;
+};
 
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_NOCTTY;
@@ -175,7 +189,7 @@ export function listTree(rootFd, options = {}) {
       const name = utf8(raw);
       if (name === null) fail(`${shown(rel)} holds a name that is not valid UTF-8 (${nameOf(raw)}): JUNO takes from a workspace only names it can record exactly; rename it (D-231)`);
       const path = rel === "" ? name : `${rel}/${name}`;
-      if (manifest.length >= MAX_ENTRIES) fail(`the workspace has more than ${String(MAX_ENTRIES)} entries`);
+      if (manifest.length >= bound().entries) fail(`the workspace has more than ${String(bound().entries)} entries`);
       let seen;
       try {
         seen = lstatSync(at(fd, name));
@@ -203,10 +217,10 @@ export function listTree(rootFd, options = {}) {
         if (held.nlink === 0) fail(`${JSON.stringify(path)} changed while it was listed`);
         if (held.nlink !== 1) fail(`${JSON.stringify(path)} has ${String(held.nlink)} names (a hard link): JUNO takes a file from a workspace only when it has one name there and nowhere else; copy it so it has one (D-157, D-228)`);
         if (options.strict === true && (held.uid !== uid || (held.mode & 0o7777) !== FILE_MODE)) fail(`${JSON.stringify(path)} is not the runner's own file with mode ${octal(FILE_MODE)}`);
-        if (held.size + bytes > MAX_BYTES) fail(`the workspace holds more than ${String(MAX_BYTES)} bytes`);
+        if (held.size + bytes > bound().bytes) fail(`the workspace holds more than ${String(bound().bytes)} bytes`);
         const data = readFileSync(child);
         bytes += data.length;
-        if (bytes > MAX_BYTES) fail(`the workspace holds more than ${String(MAX_BYTES)} bytes`);
+        if (bytes > bound().bytes) fail(`the workspace holds more than ${String(bound().bytes)} bytes`);
         const sha256 = createHash("sha256").update(data).digest("hex");
         if (options.content === true) contents.set(sha256, data);
         manifest.push({ path, type: "file", mode: FILE_MODE, sha256 });
@@ -482,7 +496,7 @@ function sameBytes(dirFd, name, sha256) {
   }
   try {
     const stats = fstatSync(fd);
-    if (!stats.isFile() || stats.size > MAX_BYTES) return false;
+    if (!stats.isFile() || stats.size > bound().bytes) return false;
     return createHash("sha256").update(readFileSync(fd)).digest("hex") === sha256;
   } catch {
     return false;
@@ -686,7 +700,7 @@ function readOne(dirFd, name, path) {
     const held = fstatSync(fd);
     if (held.dev !== seen.dev || held.ino !== seen.ino || !held.isFile() || held.nlink === 0) throw new Refusal(`${JSON.stringify(path)} changed while it was read`);
     if (held.nlink !== 1) throw new Refusal(`${JSON.stringify(path)} has ${String(held.nlink)} names (a hard link): JUNO keeps a file only when it has one name (D-157, D-546)`);
-    if (held.size > MAX_BYTES) throw new Refusal(`${JSON.stringify(path)} holds more than ${String(MAX_BYTES)} bytes`);
+    if (held.size > bound().bytes) throw new Refusal(`${JSON.stringify(path)} holds more than ${String(bound().bytes)} bytes`);
     return readFileSync(fd);
   } finally {
     closeSync(fd);
@@ -695,7 +709,7 @@ function readOne(dirFd, name, path) {
 
 /** Every path of `paths` as its parts, each plain and named once; a Refusal otherwise. */
 function plainPaths(paths) {
-  if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_ENTRIES) throw new Refusal("the request names no file, or too many");
+  if (!Array.isArray(paths) || paths.length === 0 || paths.length > bound().entries) throw new Refusal("the request names no file, or too many");
   const seen = new Set();
   return paths.map((path) => {
     const parts = relParts(path);
@@ -708,7 +722,7 @@ function plainPaths(paths) {
 
 /**
  * The files `paths` (relative to the folder at `rootFd`) as they are now: each one's content hash and bytes, or a null
- * hash for a file that does not exist. At most MAX_BYTES in all. Throws a Refusal for anything it will not keep.
+ * hash for a file that does not exist. At most `limits.bytes` in all. Throws a Refusal for anything it will not keep.
  */
 export function readFiles(rootFd, paths) {
   const top = fstatSync(rootFd);
@@ -728,7 +742,7 @@ export function readFiles(rootFd, paths) {
         continue;
       }
       bytes += data.length;
-      if (bytes > MAX_BYTES) throw new Refusal(`the change's files hold more than ${String(MAX_BYTES)} bytes`);
+      if (bytes > bound().bytes) throw new Refusal(`the change's files hold more than ${String(bound().bytes)} bytes`);
       const sha256 = createHash("sha256").update(data).digest("hex");
       contents.set(sha256, data);
       files.push({ path, sha256 });
@@ -822,13 +836,220 @@ export function putFiles(rootFd, items, content, options = {}) {
   }
 }
 
+/**
+ * Increment 1.10 (D-558): which paths a project's checkpoint leaves out. `patterns` are lines in the .gitignore syntax
+ * (the registered list `checkpoint.ignore`, then the project's own .gitignore): a blank line or one starting with `#` is
+ * none; `!` re-includes; a trailing `/` matches folders only; a pattern with a `/` before its end is anchored at the
+ * project's folder, otherwise it matches a name at any depth; `*`, `?`, `[...]` and `**` as git reads them. The last
+ * pattern that matches decides. A folder left out is never entered, so nothing beneath it is listed or read.
+ */
+export function ignoreRules(patterns) {
+  const rules = [];
+  for (const raw of Array.isArray(patterns) ? patterns : []) {
+    if (typeof raw !== "string") continue;
+    let line = raw.replace(/(?<!\\)\s+$/, "");
+    if (line === "" || line.startsWith("#")) continue;
+    let negate = false;
+    if (line.startsWith("!")) {
+      negate = true;
+      line = line.slice(1);
+    } else if (line.startsWith("\\!") || line.startsWith("\\#")) line = line.slice(1);
+    let dirOnly = false;
+    if (line.endsWith("/")) {
+      dirOnly = true;
+      line = line.replace(/\/+$/, "");
+    }
+    if (line === "") continue;
+    const anchored = line.includes("/");
+    if (line.startsWith("/")) line = line.slice(1);
+    rules.push({ negate, dirOnly, regex: new RegExp(`^${anchored ? "" : "(?:.*/)?"}${globSource(line)}$`, "s") });
+  }
+  return rules;
+}
+
+/** A glob's regular expression source: `**` crosses folders, `*` and `?` stay within a name, `[...]` is a class. */
+function globSource(glob) {
+  let out = "";
+  for (let index = 0; index < glob.length; index += 1) {
+    const char = glob[index];
+    if (char === "*" && glob[index + 1] === "*") {
+      const before = index === 0 || glob[index - 1] === "/";
+      const after = glob[index + 2] === undefined || glob[index + 2] === "/";
+      if (before && after) {
+        if (glob[index + 2] === "/") {
+          out += "(?:.*/)?";
+          index += 2;
+        } else {
+          out += ".*";
+          index += 1;
+        }
+        continue;
+      }
+      out += "[^/]*";
+      index += 1;
+    } else if (char === "*") out += "[^/]*";
+    else if (char === "?") out += "[^/]";
+    else if (char === "\\" && index + 1 < glob.length) {
+      out += glob[index + 1].replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+      index += 1;
+    } else if (char === "[") {
+      const end = glob.indexOf("]", index + 2);
+      if (end === -1) out += "\\[";
+      else {
+        let body = glob.slice(index + 1, end);
+        if (body.startsWith("!")) body = `^${body.slice(1)}`;
+        out += `[${body.replace(/\\/g, "\\\\").replace(/\//g, "")}]`;
+        index = end;
+      }
+    } else out += char.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+  }
+  return out;
+}
+
+/** Whether `rules` leave out the path `rel` (relative to the project's folder), a folder when `folder`. */
+export function isIgnored(rules, rel, folder) {
+  let out = false;
+  for (const rule of rules) {
+    if (rule.dirOnly && !folder) continue;
+    if (rule.regex.test(rel)) out = !rule.negate;
+  }
+  return out;
+}
+
+/** A file's identity as the capture compares it: size, change and modification times (ns), inode. */
+const fingerprint = (stats) => `${String(stats.size)}:${String(stats.mtimeNs)}:${String(stats.ctimeNs)}:${String(stats.ino)}`;
+
+/** The project's own .gitignore lines, or null with why when it cannot be read as one plain file. */
+function gitignoreLines(rootFd) {
+  try {
+    const data = readOne(rootFd, ".gitignore", ".gitignore");
+    return data === null ? { lines: [] } : { lines: data.toString("utf8").split(/\r?\n/) };
+  } catch (error) {
+    return { lines: [], why: said(error) };
+  }
+}
+
+/**
+ * Increment 1.10 (D-558): what a project's folder holds outside its ignored paths, as a capture takes it before a
+ * shell command (and lists it at admission). `request`: `{ ignore, gitignore, known, content }`. Walks the folder at
+ * `rootFd`, never entering an ignored folder; each file is named with its fingerprint, and, when `content` is asked and
+ * its fingerprint differs from `known[path]`, read through its own handle (its hash and bytes answered). A file JUNO
+ * cannot keep (a link, a device, a FIFO or socket, a special bit, a second name, a name that is not UTF-8, a folder on
+ * another file system, more bytes than the bound) is named in `uncaptured` with why; it is never a refusal of the
+ * whole capture. More than `limits.entries` files and folders not ignored refuses the capture (a Refusal).
+ */
+export function scanTree(rootFd, request) {
+  const { entries, bytes: maxBytes } = bound();
+  const known = request !== null && typeof request === "object" && request.known !== null && typeof request.known === "object" ? request.known : {};
+  const content = request?.content === true;
+  const given = Array.isArray(request?.ignore) ? request.ignore.filter((line) => typeof line === "string") : [];
+  const uncaptured = [];
+  const project = request?.gitignore === true ? gitignoreLines(rootFd) : { lines: [] };
+  if (project.why !== undefined) uncaptured.push({ path: ".gitignore", why: `the project's .gitignore was not read: ${project.why}` });
+  const patterns = [...given, ...project.lines.map((line) => line.replace(/\r$/, "")).filter((line) => line.trim() !== "" && !line.startsWith("#"))];
+  const rules = ignoreRules(patterns);
+  const top = fstatSync(rootFd, { bigint: true });
+  const files = [];
+  const contents = new Map();
+  let listed = 0;
+  let read = 0;
+  const walk = (fd, rel) => {
+    let names;
+    try {
+      names = namesIn(fd);
+    } catch (error) {
+      uncaptured.push({ path: rel, why: `the folder cannot be listed (${code(error)})` });
+      return;
+    }
+    for (const raw of names) {
+      const name = utf8(raw);
+      const shownPath = rel === "" ? nameOf(raw) : `${rel}/${nameOf(raw)}`;
+      let seen;
+      try {
+        seen = lstatSync(at(fd, name ?? raw), { bigint: true });
+      } catch (error) {
+        uncaptured.push({ path: shownPath, why: `it changed while it was listed (${code(error)})` });
+        continue;
+      }
+      const path = rel === "" ? (name ?? "") : `${rel}/${name ?? ""}`;
+      if (name !== null && isIgnored(rules, path, seen.isDirectory())) continue;
+      listed += 1;
+      if (listed > entries) throw new Refusal(`the project holds more than ${String(entries)} files and folders that the checkpoint does not ignore (the parameter checkpoint.max_entries)`);
+      if (name === null) {
+        uncaptured.push({ path: shownPath, why: "its name is not valid UTF-8, so JUNO cannot record it exactly (D-231)" });
+        continue;
+      }
+      if ((Number(seen.mode) & 0o7000) !== 0) {
+        uncaptured.push({ path, why: bitsText(path, Number(seen.mode)) });
+        continue;
+      }
+      if (seen.isDirectory()) {
+        if (seen.dev !== top.dev) {
+          uncaptured.push({ path, why: "it is on another file system (a mount inside the project)" });
+          continue;
+        }
+        let child;
+        try {
+          child = openSync(at(fd, name), DIR_FLAGS);
+        } catch (error) {
+          uncaptured.push({ path, why: `the folder cannot be opened without following a link (${code(error)})` });
+          continue;
+        }
+        try {
+          walk(child, path);
+        } finally {
+          closeSync(child);
+        }
+        continue;
+      }
+      if (!seen.isFile()) {
+        uncaptured.push({ path, why: `it is a ${kindOf(seen)}: JUNO keeps only regular files` });
+        continue;
+      }
+      if (seen.nlink !== 1n) {
+        uncaptured.push({ path, why: `it has ${String(seen.nlink)} names (a hard link): JUNO keeps a file only when it has one name (D-157)` });
+        continue;
+      }
+      if (seen.size > BigInt(maxBytes)) {
+        uncaptured.push({ path, why: `it holds more than ${String(maxBytes)} bytes (the parameter checkpoint.max_bytes)` });
+        continue;
+      }
+      const fp = fingerprint(seen);
+      if (!content || known[path] === fp) {
+        files.push({ path, fp });
+        continue;
+      }
+      if (read + Number(seen.size) > maxBytes) {
+        uncaptured.push({ path, why: `this capture already keeps ${String(maxBytes)} bytes (the parameter checkpoint.max_bytes)` });
+        continue;
+      }
+      let data;
+      try {
+        data = readOne(fd, name, path);
+      } catch (error) {
+        uncaptured.push({ path, why: said(error) });
+        continue;
+      }
+      if (data === null) continue;
+      read += data.length;
+      const sha256 = createHash("sha256").update(data).digest("hex");
+      contents.set(sha256, data);
+      files.push({ path, fp, sha256 });
+    }
+  };
+  walk(rootFd, "");
+  return { rules: patterns, files, uncaptured, contents };
+}
+
 const base64Of = (contents) => Object.fromEntries([...contents].map(([hash, data]) => [hash, data.toString("base64")]));
 
 /**
- * The sealed program's entry. `argv`: `<checkpoint|check|restore> <base> <root> <dev> <ino>`, where `base` is the folder
+ * The sealed program's entry. `argv`: `<checkpoint|check|restore|files|put|scan> <base> <root> <dev> <ino>`, where `base` is the folder
  * standing for /work (the mount, in the sealed context) and `dev`/`ino` are what JUNO's own handle on the workspace
  * reads: a different folder (one put in its place before the mount) is refused before anything is read or changed.
- * `check` and `restore` read `{ manifest, contents? }` (contents: hash → base64) as JSON from `input`. Prints one JSON object.
+ * Every operation reads its request as JSON from `input`, with the bounds (`limits`, D-559); `check` and `restore` read
+ * `{ manifest, contents? }` (contents: hash → base64), `files` `{ paths }`, `put` `{ files, contents }`, `scan` the
+ * capture's request (D-558). Prints one JSON object.
  */
 export async function main(argv, input) {
   const [op, base, root, dev, ino] = argv;
@@ -847,13 +1068,18 @@ export async function main(argv, input) {
     const identity = fstatSync(baseFd, { bigint: true });
     if (String(identity.dev) !== dev || String(identity.ino) !== ino) return early("the folder mounted for the workspace is not the one JUNO opened (it was replaced); nothing was read or changed");
     let request = null;
-    if (op === "check" || op === "restore" || op === "files" || op === "put") {
-      try {
-        request = JSON.parse(await input());
-      } catch {
-        return early("the request is not JSON; nothing was changed");
-      }
-    } else if (op !== "checkpoint") return answer({ error: `unknown operation ${String(op)}` });
+    if (!["checkpoint", "check", "restore", "files", "put", "scan"].includes(op)) return answer({ error: `unknown operation ${String(op)}` });
+    try {
+      request = JSON.parse(await input());
+    } catch {
+      return early("the request is not JSON; nothing was changed");
+    }
+    // D-559: the bounds come with every request, from the registered parameters; none, and nothing is read or changed.
+    try {
+      setLimits(request?.limits);
+    } catch (error) {
+      return early(`${said(error)}; nothing was read or changed`);
+    }
     // The undo never opens the folder as it stands (D-234): it judges the way to it, moves it aside and makes it again.
     if (op === "check") return answer({ refusals: [...(typeof wanted(request?.manifest) === "string" ? [wanted(request?.manifest)] : []), ...undoRefusals(baseFd, root)] });
     if (op === "restore") {
@@ -872,6 +1098,17 @@ export async function main(argv, input) {
       try {
         const read = readFiles(opened.fd, request?.paths);
         return answer({ files: read.files, contents: base64Of(read.contents) });
+      } catch (error) {
+        return answer({ error: said(error) });
+      } finally {
+        closeSync(opened.fd);
+      }
+    }
+    // D-558: what the project holds outside its ignored paths (a read-only mount), with the bytes asked for.
+    if (op === "scan") {
+      try {
+        const scanned = scanTree(opened.fd, request);
+        return answer({ scanned: { rules: scanned.rules, files: scanned.files, uncaptured: scanned.uncaptured }, contents: base64Of(scanned.contents) });
       } catch (error) {
         return answer({ error: said(error) });
       } finally {

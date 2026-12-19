@@ -147,7 +147,9 @@ describe("the one host (D-072, D-073)", () => {
  * configured for his providers, the calls OpenCode itself made before the keys were kept from it.
  */
 // Phase 1 Increment 1.8 (D-549): the scripted model, which the install's smoke check runs, held to the loopback there too.
-const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts", "open/gateway.ts", "open/scripted-model.ts"]);
+// Phase 1 Increment 1.10 (D-564): `juno doctor`'s provider check (`reach.ts`), which asks only the https addresses the
+// operator configured for his providers, follows no redirect, and is held to that by packages/open/test/reach.test.ts.
+const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "open/governor.ts", "open/gateway.ts", "open/scripted-model.ts", "open/reach.ts"]);
 // Their own checks, stricter than this guard, are engine open's (packages/open/test/connections.test.ts), so they go
 // with the package (D-509).
 

@@ -159,7 +159,10 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     say(`the accounts ${L.runner} (JUNO's service) and ${L.agent} (where every AI program runs)`);
     if ((await io.run("/usr/bin/getent", ["group", L.hookGroup])).code !== 0) await must("/usr/sbin/groupadd", ["--system", L.hookGroup]);
     if (io.account(L.runner) === null) await must("/usr/sbin/useradd", ["--create-home", "--user-group", "--shell", "/bin/bash", L.runner]);
-    if (io.account(L.agent) === null) await must("/usr/sbin/useradd", ["--create-home", "--user-group", "--shell", "/bin/bash", L.agent]);
+    if (io.account(L.agent) === null) await must("/usr/sbin/useradd", ["--create-home", "--home-dir", L.agentHome, "--user-group", "--shell", "/bin/bash", L.agent]);
+    // Claude Code keeps its sign-in in the agent account's home, which the launcher and `juno claude-login` both name (D-563).
+    const agentHome = io.account(L.agent)?.home;
+    if (agentHome !== undefined && agentHome !== L.agentHome) throw new InstallRefusal(`the account ${L.agent} has the home ${agentHome}, not ${L.agentHome}: JUNO does not change an existing account. Set it with \`sudo usermod --home ${L.agentHome} --move-home ${L.agent}\`, then run the install again`);
     await must("/usr/sbin/usermod", ["-aG", L.hookGroup, L.agent]);
     for (const user of [L.runner, L.agent]) await must("/usr/bin/passwd", ["-l", user]);
     await must("/usr/bin/loginctl", ["enable-linger", L.runner]);
@@ -222,7 +225,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     // 7. The agent account's launcher (R2, D-511): every AI program is started through it, as that account.
     say(`the launcher that starts every AI program as ${L.agent}`);
     const programs = [...(openCode === null ? [] : [openCode]), ...(options.claude === undefined ? [] : [options.claude])];
-    await rootFile(L.launcherConfig, `${JSON.stringify({ socket: L.launcherSocket, homes: L.agentHomes, programs }, null, 2)}\n`, 0o644);
+    await rootFile(L.launcherConfig, `${JSON.stringify(launcherConfig(programs), null, 2)}\n`, 0o644);
     await rootFile(L.launcherUnit, launcherUnit(), 0o644);
     await must(L.serviceManager, ["daemon-reload"]);
     await must(L.serviceManager, ["enable", "juno-agent-launcher.service"]);
@@ -291,12 +294,21 @@ function isSocket(path: string): boolean {
 }
 
 /** OpenCode's pinned version, as engine open declares it (`OPENCODE_VERSION`), or null when engine open was removed. */
-function readOpenCodePin(code: string): string | null {
+export function readOpenCodePin(code: string): string | null {
   const engine = join(code, "dist", "open", "src", "engine.js");
   if (!existsSync(engine)) return null;
   const pinned = /export const OPENCODE_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"/.exec(readFileSync(engine, "utf8"));
   if (pinned?.[1] === undefined) throw new InstallRefusal(`${engine} declares no OpenCode version`);
   return pinned[1];
+}
+
+/**
+ * THE launcher's configuration the install writes (R2, D-511; D-563): its socket, the folder of private homes, the agent
+ * account's own home (where Claude Code keeps its sign-in, and where `juno claude-login` puts it), and the programs it
+ * may start.
+ */
+export function launcherConfig(programs: readonly string[]): { readonly socket: string; readonly homes: string; readonly account_home: string; readonly programs: readonly string[] } {
+  return { socket: L.launcherSocket, homes: L.agentHomes, account_home: L.agentHome, programs: [...programs] };
 }
 
 /** The agent account's launcher as a system service, run as that account (R2, D-511). */
@@ -313,7 +325,7 @@ export function launcherUnit(): string {
     `Group=${L.agent}`,
     `ExecStartPre=+/usr/bin/install -d -o ${L.agent} -g ${L.runner} -m 2750 ${dirname(L.launcherSocket)}`,
     `ExecStartPre=+/usr/bin/rm -f ${L.launcherSocket}`,
-    `Environment=HOME=/home/${L.agent}`,
+    `Environment=HOME=${L.agentHome}`,
     `Environment=PATH=${NODE_BIN}:/usr/bin:/bin`,
     `ExecStart=${L.node} ${L.code}/dist/engine/src/agent-launcher.mjs ${L.launcherConfig}`,
     "Restart=on-failure",
@@ -375,7 +387,7 @@ export function systemInstallIo(): InstallIo {
 const USAGE = "usage: juno install [--from <built JUNO>] [--claude-sdk <sdk.mjs> --claude <claude program>]\n";
 
 /** The copy of JUNO this program runs from (its `dist/runner/src` is two folders under it). */
-function ownCode(): string {
+export function ownCode(): string {
   return fileURLToPath(new URL("../../../", import.meta.url)).replace(/\/$/, "");
 }
 

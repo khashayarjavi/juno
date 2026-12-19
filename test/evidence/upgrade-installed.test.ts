@@ -13,6 +13,7 @@ import { systemFilesystemIo } from "../../packages/mediated/src/filesystem.js";
 import { runHookClient } from "../../packages/mediated/src/hook-client.js";
 import { type HookServeIo, runHookAdmitCli, runHookServeCli } from "../../packages/mediated/src/hook-serve.js";
 import { unsealedLauncher } from "../../packages/enforcement/test/sealed.js";
+import { type SealedLauncher, runProgram } from "../../packages/enforcement/src/index.js";
 
 // Phase 1 Increment 1.8 item 1 (D-552): "It must upgrade the existing 68c7fa8 install." D-222's proof, for the commit
 // on the operator's machine today (68c7fa8, the merge of PR #71), the one `juno install` upgrades: its real service
@@ -50,14 +51,22 @@ type AdmitCli = typeof runHookAdmitCli;
 
 const args = (): string[] => ["--socket", join(sockets, "hook.sock"), "--control", join(sockets, "admit.sock"), "--journal", join(dir, "state", "journal"), "--anchor", join(dir, "anchor", "operator.pub"), "--workspace", work, "--checkpoints", join(dir, "state", "checkpoints"), "--journal-key", join(dir, "state", "journal-key"), "--anchors", join(dir, "state", "juno-anchors"), "--anchor-pin", join(dir, "root-owned", "anchors.json"), "--protect", join(dir, "claude-home")];
 
-function serve(cli: ServeCli, drive: () => Promise<void>, extra: readonly string[] = []): Promise<number> {
+/**
+ * The installed commit's own sealed program without its container, as its own launcher runs it: a service is run with
+ * the program its commit ships (D-559: this commit's program takes its bounds with every request, which 68c7fa8's
+ * service does not send).
+ */
+const installedLauncher: SealedLauncher = (request) =>
+  runProgram(process.execPath, ["--input-type=module", "-e", `${readFileSync(join(old, "dist", "enforcement", "src", "workspace-copy.mjs"), "utf8")}\nawait main(process.argv.slice(1), readStdin);\n`, "--", request.op, request.workspace, request.root, request.dev, request.ino], request.input);
+
+function serve(cli: ServeCli, drive: () => Promise<void>, extra: readonly string[] = [], sealed: SealedLauncher = unsealedLauncher): Promise<number> {
   let driving: Promise<void> = Promise.resolve();
   return cli([...args(), ...extra], {
     host: ordinaryHost(),
     filesystem: systemFilesystemIo(),
     runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
     // D-228: the sealed program without its container (the installed commit has no such field and ignores it).
-    sealed: unsealedLauncher,
+    sealed,
     // The journal key and the anchors persist across the upgrade, as the key file and juno-anchors do.
     anchoring: testAnchoring({ sink: anchors, journalKey: key }),
     ready: () => {
@@ -133,7 +142,7 @@ describe("juno install upgrades the 68c7fa8 install: its journal goes on (D-552,
       expect(await installed.runHookAdmitCli(["--control", join(sockets, "admit.sock"), sessionFile(OLD_SESSION)], quiet), said.join("")).toBe(0);
       expect(await runHookClient(pre(OLD_SESSION, join(work, "project", "a.txt"), "toolu_old"), hookSocket)).toMatchObject({ exitCode: 0, stdout: "" });
       expect((await runHookClient(post(OLD_SESSION, join(work, "project", "a.txt"), "toolu_old"), hookSocket)).exitCode).toBe(0);
-    }), said.join("")).toBe(0);
+    }, [], installedLauncher), said.join("")).toBe(0);
     const journal = join(dir, "state", "journal");
     const before = readTrajectory(journal, `session-${OLD_SESSION}`).length;
     said.length = 0;

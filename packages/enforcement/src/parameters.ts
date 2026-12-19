@@ -91,8 +91,89 @@ export const SCAN_DEADLINE = defineParameter({
   doc: "How long one secret scan may run before its content is treated as secret.",
 });
 
+/**
+ * Increment 1.10 (D-559): the most files and folders one checkpoint, or one capture of a project's files, lists; and the
+ * read view's bound for a folder it classifies (was `MAX_CHECKPOINT_ENTRIES`, 2,000). Ignored paths are never counted
+ * (D-558). The default is sized from the real-repository fixture's measurement (D-559).
+ */
+export const CHECKPOINT_MAX_ENTRIES = defineParameter({
+  id: "checkpoint.max_entries",
+  type: "integer",
+  range: { min: 100, max: 1_000_000 },
+  default: 20_000,
+  unit: "files and folders",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "enforcement",
+  doc: "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions.",
+});
+
+/**
+ * Increment 1.10 (D-559): the most file bytes one checkpoint, one change, or one capture keeps, and the most one file may
+ * hold to be kept (was `MAX_CHECKPOINT_BYTES`, 8 MiB). Its maximum is what the sealed context's answer can carry:
+ * 32 MiB of bytes is about 43 MiB as base64, under that answer's 64 MiB bound (D-228).
+ */
+export const CHECKPOINT_MAX_BYTES = defineParameter({
+  id: "checkpoint.max_bytes",
+  type: "integer",
+  range: { min: 1_048_576, max: 33_554_432 },
+  default: 33_554_432,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "enforcement",
+  doc: "The most file bytes JUNO keeps at once to make changes undoable; a file larger than this is never kept, so a change to it cannot be undone.",
+});
+
+/**
+ * Increment 1.10 (D-558): the paths a project's checkpoint leaves out, as .gitignore lines separated by spaces: never
+ * kept and never undone. The defaults: git's internals, installed packages, and common build and cache folders.
+ */
+export const CHECKPOINT_IGNORE = defineParameter({
+  id: "checkpoint.ignore",
+  type: "string",
+  pattern: "^[^\\s]+( [^\\s]+)*$",
+  max_length: 4096,
+  default: ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "enforcement",
+  doc: "Folders and files JUNO never keeps copies of and never undoes, written as .gitignore lines separated by spaces.",
+});
+
+/** Increment 1.10 (D-558): whether the project's own .gitignore adds to `checkpoint.ignore`. */
+export const CHECKPOINT_GITIGNORE = defineParameter({
+  id: "checkpoint.gitignore",
+  type: "boolean",
+  default: true,
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "enforcement",
+  doc: "Whether what a project's own .gitignore lists is also left out of its checkpoint.",
+});
+
+/** The checkpoint's bounds, as the sealed program and the read view judge by them (D-559). */
+export type CheckpointLimits = { readonly entries: number; readonly bytes: number };
+
+/** THE bounds of a checkpoint from the effective parameters (D-413, D-559). */
+export function checkpointLimits(parameters: EffectiveParameters): CheckpointLimits {
+  return { entries: parameters.read(CHECKPOINT_MAX_ENTRIES), bytes: parameters.read(CHECKPOINT_MAX_BYTES) };
+}
+
+/** THE ignore list of a project's checkpoint from the effective parameters (D-413, D-558): its lines, and whether the .gitignore adds to them. */
+/** What a files checkpoint leaves out (D-558): the registered ignore list, and whether the project's .gitignore adds to it. */
+export type CheckpointIgnore = { readonly patterns: readonly string[]; readonly gitignore: boolean };
+
+export function checkpointIgnore(parameters: EffectiveParameters): CheckpointIgnore {
+  return { patterns: parameters.read(CHECKPOINT_IGNORE).split(" ").filter((line) => line !== ""), gitignore: parameters.read(CHECKPOINT_GITIGNORE) };
+}
+
 /** Every parameter this package declares, for the registry of the service that hosts it. */
-export const ENFORCEMENT_PARAMETERS = Object.freeze([INTERRUPTION_BUDGET, DIGEST_MINUTE_OF_DAY, DIGEST_MAX_BATCH, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, SCAN_DEADLINE]);
+export const ENFORCEMENT_PARAMETERS = Object.freeze([INTERRUPTION_BUDGET, DIGEST_MINUTE_OF_DAY, DIGEST_MAX_BATCH, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, SCAN_DEADLINE, CHECKPOINT_MAX_ENTRIES, CHECKPOINT_MAX_BYTES, CHECKPOINT_IGNORE, CHECKPOINT_GITIGNORE]);
 
 /** This package's parameters at their declared defaults: what a module reads when its host passes no configuration. */
 export function enforcementDefaults(): EffectiveParameters {

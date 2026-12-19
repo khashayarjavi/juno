@@ -9,13 +9,14 @@ import { openTestLayer } from "../../enforcement/test/index.js";
 import { CLAUDE_SDK_UNATTENDED_ALLOWED, ROUTER_FALLBACK_POLICY, ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
 import { INDEX_RECORD, type NoteEntry, type ProjectView, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PARAMETERS, ServiceApiServer, type ServiceClient, SessionManager, connectService, layerJournal, sessionRecord, sessionSensitivity, transcriptSummary } from "../src/index.js";
 import { ScriptEngine, scriptRegistry } from "./script-engine.js";
+import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
 
 /**
  * Phase 1 Increment 1.6 (D-539 to D-545): models, switching and routing, proven at the Service API with the scripted
  * engines (D-002). Each test names the plan item it proves.
  */
 
-const REGISTRY = new ParameterRegistry([...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
+const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 
 let dir: string;
 let work: string;

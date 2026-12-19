@@ -15,7 +15,8 @@ import { MediatedSessions } from "../../mediated/src/index.js";
 import { engineHosting } from "./engines.js";
 import { runGrantCli } from "./grant-cli.js";
 import { runProjectCli } from "./project-cli.js";
-import { runProvider, runSmokeCommand } from "./optional-commands.js";
+import { runDoctorCommand, runProvider, runSmokeCommand } from "./optional-commands.js";
+import { runClaudeLoginCli } from "./claude-login.js";
 import { runInstallCli } from "./install.js";
 import { runTerminalApp } from "./terminal-app.js";
 import { runJournalCli } from "./journal-cli.js";
@@ -119,6 +120,8 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "provider", kind: "command", module: "packages/runner/src/optional-commands.ts", name: ["provider"], service: null, admits: false, why: "adds, lists or removes engine open's providers: it keeps a provider's key in a file of the service's account and names it in the providers file and the model catalogue (D-551); opens no journal, serves nothing, admits no session", implementation: runProvider, run: (args) => runProvider(args) },
   { id: "smoke", kind: "command", module: "packages/runner/src/optional-commands.ts", name: ["smoke"], service: null, admits: false, why: "the install's smoke check (D-553): asks the running service which engines it registered, then runs one session of engine open in a world of its own (a scratch journal, opened by the hook service's registered `scratchLayers`), with its own trust anchor and grant; opens none of the operator's state, serves nothing, admits nothing to the service", implementation: runSmokeCommand, run: (args) => runSmokeCommand(args) },
   { id: "install", kind: "command", module: "packages/runner/src/install.ts", name: ["install"], service: null, admits: false, why: "sets up or upgrades JUNO on the operator's machine, as root (D-552): accounts, folders, code, OpenCode, the agent launcher and the service's unit, keeping the journal, keys and grants; it opens no journal, serves nothing and admits nothing, and its last step runs `juno smoke` as the service's account", implementation: runInstallCli, run: (args) => runInstallCli(args) },
+  { id: "doctor", kind: "command", module: "packages/runner/src/optional-commands.ts", name: ["doctor"], service: null, admits: false, why: "checks every real piece JUNO runs on, in order, and prints OK or the problem and its fix (D-564): it reads files, asks the running service over its Service API, starts OpenCode's `--version` and Claude Code's `auth status` as the agent account through its launcher, runs one sealed container on a scratch folder, and verifies the journal read-only; it opens no journal for writing, serves nothing and admits nothing", implementation: runDoctorCommand, run: (args) => runDoctorCommand(args) },
+  { id: "claude-login", kind: "command", module: "packages/runner/src/claude-login.ts", name: ["claude-login"], service: null, admits: false, why: "signs Claude Code in as the agent account, run with sudo (D-563): it replaces itself with `runuser` running Claude Code's own `auth login` as that account, with the home the agent launcher starts Claude Code with; it opens no journal, serves nothing and admits nothing", implementation: runClaudeLoginCli, run: (args) => Promise.resolve(runClaudeLoginCli(args)) },
   { id: "runtime", kind: "command", module: "packages/runner/src/entry-points.ts", name: ["runtime"], service: null, admits: false, why: "reports whether the container runtime enforces the workload's limits (D-149)", implementation: runtimeCheck, run: runtimeCheck },
   { id: "hook", kind: "command", module: "packages/mediated/src/install.ts", name: ["hook"], service: null, admits: false, why: "installs or checks Claude Code's root-owned managed settings (D-143, D-173, D-190); serves nothing, admits no session", implementation: runHookInstallCli, run: (args) => runHookInstallCli(args, out, err) },
   { id: "hook.serve", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "serve"], service: "hook", admits: true, implementation: runHookServeCli, run: (args) => runHookServe(args.slice(1)) },
@@ -147,7 +150,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "hook", admits: false, implementation: GatewayService },
 ];
 
-const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project add|trust|renew|list|levels ... | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check\n";
+const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project add|trust|renew|list|levels ... | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check | juno doctor | sudo juno claude-login\n";
 
 /** The `juno` command: runs the registered command its first word names, or prints the usage (exit 2). */
 export async function dispatch(argv: readonly string[]): Promise<number> {

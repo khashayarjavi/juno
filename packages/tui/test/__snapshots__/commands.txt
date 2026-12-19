@@ -14,7 +14,8 @@ Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
   Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to the engine's search service (for Claude, Anthropic's; for other models, the one OpenCode uses), and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).
   Also write, edit, patch and delete files inside the project folder. Every change is checkpointed first, so it can be undone.
-  Changes are checkpointed before they are made, so you can undo them.
+  Each file is checkpointed before it is first changed (by an edit, a write or a command), so you can undo the changes file by file.
+  These are left out of the checkpoint, never kept and never undone: .git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/, and whatever the project's .gitignore lists. JUNO treats a change there as one it cannot undo.
   It is valid from 2026-12-14T09:00:00.000Z until 2027-01-13T09:00:00.000Z; JUNO warns you before then and renews it with one signature.
   careful
 The next session: engine -, model -, profile -.
@@ -23,7 +24,13 @@ Session s1 started: engine script, model script-model, profile -.
 The engine started a run (created).
 Session s2 started: engine script, model script-model, profile careful.
 The engine started a run (created).
+  checkpoint.gitignore = true  (defaults)
+  checkpoint.ignore = ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/"  (defaults)
+  checkpoint.max_bytes = 33554432  (defaults)
+  checkpoint.max_entries = 20000  (defaults)
   engine.claude_sdk.unattended_allowed = false  (defaults)
+  kernel.content_scan.deadline_ms = 5000  (defaults)
+  kernel.estate.recovery_fraction = 0.5  (defaults)
   project.grant.days = 30  (defaults)
   project.grant.warn_days = 3  (defaults)
   router.default.engine = "claude-sdk"  (defaults)
@@ -39,6 +46,10 @@ The engine started a run (created).
   service.run.minutes = 480  (defaults)
   service.run.tool_calls = 500  (defaults)
   service.view.diff_lines = 60  (defaults)
+  supervision.digest.max_batch = 10  (defaults)
+  supervision.digest.minute_of_day = 1080  (defaults)
+  supervision.escalation.ttl_share = 0.1  (defaults)
+  supervision.interruption_budget = 5  (defaults)
 Set for this session: service.view.diff_lines=2
 service.view.diff_lines is now 2 for this session.
 > edit /work/app/a.txt
