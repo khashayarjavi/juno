@@ -164,10 +164,10 @@ export function checkpointLimits(parameters: EffectiveParameters): CheckpointLim
   return { entries: parameters.read(CHECKPOINT_MAX_ENTRIES), bytes: parameters.read(CHECKPOINT_MAX_BYTES) };
 }
 
-/** THE ignore list of a project's checkpoint from the effective parameters (D-413, D-558): its lines, and whether the .gitignore adds to them. */
 /** What a files checkpoint leaves out (D-558): the registered ignore list, and whether the project's .gitignore adds to it. */
 export type CheckpointIgnore = { readonly patterns: readonly string[]; readonly gitignore: boolean };
 
+/** THE ignore list of a project's checkpoint from the effective parameters (D-413, D-558): its lines, and whether the .gitignore adds to them. */
 export function checkpointIgnore(parameters: EffectiveParameters): CheckpointIgnore {
   return { patterns: parameters.read(CHECKPOINT_IGNORE).split(" ").filter((line) => line !== ""), gitignore: parameters.read(CHECKPOINT_GITIGNORE) };
 }

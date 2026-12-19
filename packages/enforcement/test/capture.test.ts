@@ -60,6 +60,27 @@ describe("Increment 1.10: the ignore list, read as git reads a .gitignore (D-558
     expect(isIgnored(rules, "src/a.ts", false)).toBe(false);
   });
 
+  // proves review round 1 of PR #118 (note 1): a pattern from the project's own .gitignore cannot stall the service. The
+  // patterns below took 107 s and 6 s as backtracking regular expressions; matched as tokens, each test is at most
+  // (tokens + 1) × (path length + 1) steps: 22 × 62 and 26 × 82, about 3,500 in all, so vitest's 5 s default is a hang
+  // guard with room of several thousand times (D-471). Classes and escapes still match as git's do.
+  it("matches a pathological pattern in time proportional to its length, never backtracking", () => {
+    const stars = ignoreRules(["/*a*a*a*a*a*a*a*a*zz"]);
+    expect(isIgnored(stars, "a".repeat(60), false)).toBe(false);
+    expect(isIgnored(stars, `${"a".repeat(58)}zz`, false)).toBe(true);
+    const deep = ignoreRules(["/**/**/**/**/**/**/**/**/zz"]);
+    expect(isIgnored(deep, Array.from({ length: 40 }, () => "d").join("/"), false)).toBe(false);
+    expect(isIgnored(deep, `${Array.from({ length: 39 }, () => "d").join("/")}/zz`, false)).toBe(true);
+    const classes = ignoreRules(["*.[oa]", "lib[!0-9].js", "\\#hash", "x\\*y"]);
+    expect(isIgnored(classes, "src/main.o", false)).toBe(true);
+    expect(isIgnored(classes, "src/main.c", false)).toBe(false);
+    expect(isIgnored(classes, "libx.js", false)).toBe(true);
+    expect(isIgnored(classes, "lib7.js", false)).toBe(false);
+    expect(isIgnored(classes, "#hash", false)).toBe(true);
+    expect(isIgnored(classes, "x*y", false)).toBe(true);
+    expect(isIgnored(classes, "xay", false)).toBe(false);
+  });
+
   // proves D-558: the registered defaults leave out git's internals, installed packages and build and cache folders
   it("leaves out .git, node_modules and the common build and cache folders by default", () => {
     const rules = ignoreRules(DEFAULT_IGNORE);

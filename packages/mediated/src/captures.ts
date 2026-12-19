@@ -54,11 +54,19 @@ export function ignoredReason(root: string, files: FilesRoot, canonical: string)
   for (let index = 0; index < parts.length; index += 1) {
     const rel = parts.slice(0, index + 1).join("/");
     const folder = index < parts.length - 1;
-    if (isIgnored(files.matcher, rel, folder) || (!folder && isIgnored(files.matcher, rel, true))) {
+    // The same judgement as the sealed walk's (workspace-copy.mjs `scanTree`): each name on the way, a folder as a folder,
+    // the last as a file; so what a write is judged and what a capture keeps never disagree (D-413).
+    if (isIgnored(files.matcher, rel, folder)) {
       return `is left out of its project's checkpoint (${folder ? `the folder ${rel}/ is ignored` : "it is ignored"}: the parameter checkpoint.ignore or the project's .gitignore), so JUNO keeps no copy of it and cannot undo a change to it (D-558)`;
     }
   }
   return null;
+}
+
+/** Whether `path`, or a folder on the way to it, was named as not capturable (a folder not walked hides what is in it). */
+function uncapturedAlong(uncaptured: ReadonlySet<string>, path: string): boolean {
+  const parts = path.split("/");
+  return parts.some((_, index) => uncaptured.has(parts.slice(0, index + 1).join("/")));
 }
 
 /** One capture of a workspace before a shell command: every file kept (path → fingerprint and hash), and every path JUNO could not keep. */
@@ -67,7 +75,8 @@ export type Before = { readonly files: ReadonlyMap<string, { readonly fp: string
 /**
  * THE change a shell command made to one workspace (D-413, D-558): every file kept before it ran whose fingerprint moved
  * or that is gone (its content before: the kept hash), and every file not there before that is there now (before:
- * null). A path JUNO could not keep before is never counted as made by the command, so an undo never removes it.
+ * null). A path JUNO could not keep before, or one under a folder it could not walk, is never counted as made by the
+ * command, so an undo never removes it.
  */
 export function shellChange(root: string, before: Before, after: readonly { readonly path: string; readonly fp: string }[]): ChangeFile[] {
   const now = new Map(after.map((file) => [file.path, file.fp]));
@@ -76,7 +85,7 @@ export function shellChange(root: string, before: Before, after: readonly { read
     if (now.get(path) !== kept.fp) files.push({ root, path: `${root}/${path}`, before: kept.sha256 });
   }
   for (const [path] of now) {
-    if (!before.files.has(path) && !before.uncaptured.has(path)) files.push({ root, path: `${root}/${path}`, before: null });
+    if (!before.files.has(path) && !uncapturedAlong(before.uncaptured, path)) files.push({ root, path: `${root}/${path}`, before: null });
   }
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }

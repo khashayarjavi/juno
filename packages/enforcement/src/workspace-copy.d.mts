@@ -9,7 +9,9 @@ export const FILE_MODE: number;
 export const DIR_MODE: number;
 /** The checkpoint's bounds this run judges by (D-559): from the request's `limits`, or set by a test. */
 export function setLimits(value: { readonly entries: number; readonly bytes: number }): void;
-export type IgnoreRule = { readonly negate: boolean; readonly dirOnly: boolean; readonly regex: RegExp };
+export type GlobToken = { readonly kind: "char"; readonly char: string } | { readonly kind: "one" | "name" | "all" | "dirs" } | { readonly kind: "class"; readonly negate: boolean; readonly ranges: readonly (readonly [number, number])[] };
+export type IgnoreRule = { readonly negate: boolean; readonly dirOnly: boolean; readonly tokens: readonly GlobToken[] };
+export function globMatch(tokens: readonly GlobToken[], text: string): boolean;
 export function ignoreRules(patterns: readonly string[]): IgnoreRule[];
 export function isIgnored(rules: readonly IgnoreRule[], rel: string, folder: boolean): boolean;
 export type ScannedFile = { readonly path: string; readonly fp: string; readonly sha256?: string };

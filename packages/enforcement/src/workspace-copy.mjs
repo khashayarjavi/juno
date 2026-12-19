@@ -862,14 +862,20 @@ export function ignoreRules(patterns) {
     if (line === "") continue;
     const anchored = line.includes("/");
     if (line.startsWith("/")) line = line.slice(1);
-    rules.push({ negate, dirOnly, regex: new RegExp(`^${anchored ? "" : "(?:.*/)?"}${globSource(line)}$`, "s") });
+    rules.push({ negate, dirOnly, tokens: [...(anchored ? [] : [{ kind: "dirs" }]), ...globTokens(line)] });
   }
   return rules;
 }
 
-/** A glob's regular expression source: `**` crosses folders, `*` and `?` stay within a name, `[...]` is a class. */
-function globSource(glob) {
-  let out = "";
+/**
+ * A glob's tokens (D-558): a literal character; `?` (one character of a name); `*` (any run within a name); `**` alone
+ * between slashes (any run, across folders); `**` followed by `/` (nothing, or any folders); a `[...]` class. Matched by
+ * `globMatch` in time proportional to the pattern's length times the path's, never by a backtracking regular expression:
+ * the project's own `.gitignore` is the project's text, and no pattern of it may stall the service (review round 1 of
+ * PR #118).
+ */
+function globTokens(glob) {
+  const tokens = [];
   for (let index = 0; index < glob.length; index += 1) {
     const char = glob[index];
     if (char === "*" && glob[index + 1] === "*") {
@@ -877,33 +883,75 @@ function globSource(glob) {
       const after = glob[index + 2] === undefined || glob[index + 2] === "/";
       if (before && after) {
         if (glob[index + 2] === "/") {
-          out += "(?:.*/)?";
+          tokens.push({ kind: "dirs" });
           index += 2;
         } else {
-          out += ".*";
+          tokens.push({ kind: "all" });
           index += 1;
         }
         continue;
       }
-      out += "[^/]*";
+      tokens.push({ kind: "name" });
       index += 1;
-    } else if (char === "*") out += "[^/]*";
-    else if (char === "?") out += "[^/]";
+    } else if (char === "*") tokens.push({ kind: "name" });
+    else if (char === "?") tokens.push({ kind: "one" });
     else if (char === "\\" && index + 1 < glob.length) {
-      out += glob[index + 1].replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+      tokens.push({ kind: "char", char: glob[index + 1] });
       index += 1;
-    } else if (char === "[") {
+    } else if (char === "[" && glob.indexOf("]", index + 2) !== -1) {
       const end = glob.indexOf("]", index + 2);
-      if (end === -1) out += "\\[";
-      else {
-        let body = glob.slice(index + 1, end);
-        if (body.startsWith("!")) body = `^${body.slice(1)}`;
-        out += `[${body.replace(/\\/g, "\\\\").replace(/\//g, "")}]`;
-        index = end;
+      let body = glob.slice(index + 1, end);
+      const negate = body.startsWith("!") || body.startsWith("^");
+      if (negate) body = body.slice(1);
+      const ranges = [];
+      for (let at = 0; at < body.length; at += 1) {
+        let low = body[at];
+        if (low === "\\" && at + 1 < body.length) low = body[(at += 1)];
+        if (body[at + 1] === "-" && at + 2 < body.length) {
+          let high = body[at + 2];
+          at += 2;
+          if (high === "\\" && at + 1 < body.length) high = body[(at += 1)];
+          ranges.push([low.codePointAt(0), high.codePointAt(0)]);
+        } else ranges.push([low.codePointAt(0), low.codePointAt(0)]);
       }
-    } else out += char.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+      tokens.push({ kind: "class", negate, ranges });
+      index = end;
+    } else tokens.push({ kind: "char", char });
   }
-  return out;
+  return tokens;
+}
+
+/** Whether one character matches a token that stands for one character. */
+function oneMatches(token, char) {
+  if (token.kind === "char") return token.char === char;
+  if (char === "/") return false;
+  if (token.kind === "one") return true;
+  const code = char.codePointAt(0);
+  const inside = token.ranges.some(([low, high]) => code >= low && code <= high);
+  return token.negate ? !inside : inside;
+}
+
+/** Whether `tokens` match all of `text`: dynamic programming over (token, position), O(tokens × length), no backtracking. */
+export function globMatch(tokens, text) {
+  const length = text.length;
+  let next = new Array(length + 1).fill(false);
+  next[length] = true;
+  for (let index = tokens.length - 1; index >= 0; index -= 1) {
+    const token = tokens[index];
+    const row = new Array(length + 1).fill(false);
+    // For "dirs": whether some slash at or after j has `next` true just after it.
+    let slashAhead = false;
+    for (let at = length; at >= 0; at -= 1) {
+      if (token.kind === "name") row[at] = next[at] || (at < length && text[at] !== "/" && row[at + 1]);
+      else if (token.kind === "all") row[at] = next[at] || (at < length && row[at + 1]);
+      else if (token.kind === "dirs") {
+        if (at < length && text[at] === "/" && next[at + 1]) slashAhead = true;
+        row[at] = next[at] || slashAhead;
+      } else row[at] = at < length && oneMatches(token, text[at]) && next[at + 1];
+    }
+    next = row;
+  }
+  return next[0];
 }
 
 /** Whether `rules` leave out the path `rel` (relative to the project's folder), a folder when `folder`. */
@@ -911,7 +959,7 @@ export function isIgnored(rules, rel, folder) {
   let out = false;
   for (const rule of rules) {
     if (rule.dirOnly && !folder) continue;
-    if (rule.regex.test(rel)) out = !rule.negate;
+    if (globMatch(rule.tokens, rel)) out = !rule.negate;
   }
   return out;
 }
