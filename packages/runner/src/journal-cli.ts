@@ -1,6 +1,7 @@
 import { anchorHistoryVerdict, checkAnchors, HISTORY_GIT, journalPublicKeyFromPem, displayLine, junoProgramText, operatorText, readAnchorDirectory, taskDigest, verifyTrajectory } from "../../journal/src/index.js";
 import { type CliIo, FILE_IO } from "./grant-cli.js";
-import { journalReport, reportJson, reportText } from "./journal-report.js";
+import type { JournalVerdict } from "./doctor.js";
+import { type LiveWindow, journalReport, reportJson, reportText } from "./journal-report.js";
 
 /**
  * `juno journal check` (spec §3.4.1, v0.6 C1; DECISIONS.md D-122, D-217).
@@ -97,6 +98,24 @@ async function report(io: CliIo, journal: string, anchors: string, key: string, 
   } catch (error: unknown) {
     io.err(`juno journal: ${displayLine(operatorText(error instanceof Error ? error.message : String(error)))}\n`);
     return 1;
+  }
+}
+
+/**
+ * The doctor's verification of the running service's journal (Increment 1.11 item 3; D-570): the same history check
+ * and the same `journalReport` as `juno journal report`, read with the anchor schedule's window, so entries the service
+ * has not anchored yet pass while they are within it. Only a disagreement is a mismatch.
+ */
+export async function liveJournalVerdict(paths: { readonly journal: string; readonly anchors: string; readonly key: string }, live: LiveWindow, io: CliIo = FILE_IO, readAnchors: (dir: string, task: string) => unknown[] = readAnchorDirectory, git = HISTORY_GIT): Promise<JournalVerdict> {
+  try {
+    const publicKey = journalPublicKeyFromPem(io.readFile(paths.key));
+    const history = await anchorHistoryVerdict(paths.anchors, git);
+    if (!history.ok) return { kind: "mismatch", why: `the anchor clone's history cannot be trusted: ${history.reason} (D-217)` };
+    const result = journalReport(paths.journal, (digest) => readAnchors(paths.anchors, digest), publicKey, "checked", live);
+    if (result.ok) return { kind: "verified", waiting: result.verified.waiting?.entries ?? 0 };
+    return { kind: result.overdue === true ? "overdue" : "mismatch", why: result.refused };
+  } catch (error: unknown) {
+    return { kind: "mismatch", why: operatorText(error instanceof Error ? error.message : String(error)) };
   }
 }
 

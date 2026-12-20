@@ -87,6 +87,13 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "anchor_wait_intervals": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "description": "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring. Governance: operator. Layers: operator. Unit: anchoring intervals.",
+              "default": 2
+            },
             "check_seconds": {
               "type": "integer",
               "minimum": 5,
@@ -95,6 +102,13 @@
               "default": 120
             }
           }
+        },
+        "doctor.anchor_wait_intervals": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "description": "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring. Governance: operator. Layers: operator. Unit: anchoring intervals.",
+          "default": 2
         },
         "doctor.check_seconds": {
           "type": "integer",
@@ -960,6 +974,13 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "anchor_wait_intervals": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "description": "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring. Governance: operator. Layers: operator. Unit: anchoring intervals.",
+                "default": 2
+              },
               "check_seconds": {
                 "type": "integer",
                 "minimum": 5,
@@ -968,6 +989,13 @@
                 "default": 120
               }
             }
+          },
+          "doctor.anchor_wait_intervals": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring. Governance: operator. Layers: operator. Unit: anchoring intervals.",
+            "default": 2
           },
           "doctor.check_seconds": {
             "type": "integer",

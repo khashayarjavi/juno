@@ -13,7 +13,7 @@ import { systemFilesystemIo } from "../../mediated/src/index.js";
 import { runHookClient } from "../../mediated/src/index.js";
 import { runHookAdmitCli, runHookServeCli } from "../../mediated/src/index.js";
 import { executeOutbound } from "../../registry/src/index.js";
-import { runJournalCli } from "../src/journal-cli.js";
+import { liveJournalVerdict, runJournalCli } from "../src/journal-cli.js";
 import { type SessionReport, reportText } from "../src/journal-report.js";
 
 // Queue item 2 of the operator's instructions of 2026-11-25 (D-251), built as D-254: `juno journal report`, a read-only
@@ -772,3 +772,48 @@ describe("juno journal report (D-251 queue item 2, D-254)", () => {
     }
   });
 });
+
+describe("Increment 1.11 item 3: a running service's journal, read with the anchor window (D-570)", () => {
+  /** The timestamp of the first entry of `id` after its latest anchor left in the clone (or its first entry). */
+  function firstWaiting(copy: { journal: string }, id: string, anchored: number): number {
+    const lines = readFileSync(join(copy.journal, "tasks", taskDigest(id), "entries.jsonl"), "utf8").trim().split("\n");
+    return Date.parse((JSON.parse(lines[anchored + 1] ?? "") as { timestamp: string }).timestamp);
+  }
+
+  // proves item 3: entries after the latest anchor, or a record not yet anchored at all, are normal while the oldest is
+  // within the window (counted as waiting), and overdue past it; without the window (the operator's offline copy) they
+  // still refuse, as `juno journal report` always has
+  it("passes entries waiting for their anchor within the window, counts them, and calls them overdue past it", async () => {
+    await twoSessions();
+    const id = `session-${SESSIONS[1] ?? ""}`;
+    const digest = taskDigest(id);
+    const stored = [...sink.stored.keys()].filter((path) => path.startsWith(`${digest}/`)).sort((a, b) => (sink.stored.get(a) as { seq: number }).seq - (sink.stored.get(b) as { seq: number }).seq);
+    const latest = stored[stored.length - 1] ?? "";
+    const previous = sink.stored.get(stored[stored.length - 2] ?? "") as { seq: number };
+    const last = sink.stored.get(latest) as { seq: number };
+    sink.stored.delete(latest);
+    const copy = await adminCopy();
+    const since = firstWaiting(copy, id, previous.seq);
+    const windowMs = 120_000;
+    const within = await liveJournalVerdict(copy, { now: new Date(since + windowMs), windowMs });
+    expect(within).toEqual({ kind: "verified", waiting: last.seq - previous.seq });
+    const past = await liveJournalVerdict(copy, { now: new Date(since + windowMs + 1), windowMs });
+    expect(past).toMatchObject({ kind: "overdue", why: expect.stringContaining(`journal record "${id}" has ${String(last.seq - previous.seq)} entries waiting for their anchor since ${new Date(since).toISOString()}, longer than the anchor schedule's window of 120 s allows`) });
+    expect((await report(copy)).code).toBe(1);
+    // A record no anchor covers yet: every entry waits.
+    for (const path of stored) sink.stored.delete(path);
+    const unanchored = await adminCopy();
+    const first = firstWaiting(unanchored, id, -1);
+    expect(await liveJournalVerdict(unanchored, { now: new Date(Math.max(first, since) + 1_000), windowMs })).toEqual({ kind: "verified", waiting: last.seq + 1 });
+  }, 120_000);
+
+  // proves item 3: a real mismatch is a mismatch with the window too, never "waiting"
+  it("calls a changed entry a mismatch, whatever the window", async () => {
+    await twoSessions();
+    const copy = await adminCopy();
+    const entries = join(copy.journal, "tasks", taskDigest(`session-${SESSIONS[0] ?? ""}`), "entries.jsonl");
+    writeFileSync(entries, readFileSync(entries, "utf8").replace('"kind":"park"', '"kind":"note"'));
+    expect(await liveJournalVerdict(copy, { now: new Date(), windowMs: 3_600_000 })).toMatchObject({ kind: "mismatch", why: expect.stringContaining("does not verify") });
+  }, 120_000);
+});
+

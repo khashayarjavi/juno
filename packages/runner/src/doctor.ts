@@ -31,7 +31,30 @@ export const DOCTOR_CHECK_SECONDS = defineParameter({
   owner: "runner",
   doc: "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer.",
 });
-export const DOCTOR_PARAMETERS = Object.freeze([DOCTOR_CHECK_SECONDS]);
+/**
+ * Increment 1.11 item 3 (D-570): the anchor schedule's window, in anchoring intervals: how long a running service's
+ * journal entries may wait for their anchor before the doctor reports that the service is not anchoring.
+ */
+export const DOCTOR_ANCHOR_WAIT_INTERVALS = defineParameter({
+  id: "doctor.anchor_wait_intervals",
+  type: "integer",
+  range: { min: 1, max: 60 },
+  default: 2,
+  unit: "anchoring intervals",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "runner",
+  doc: "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring.",
+});
+export const DOCTOR_PARAMETERS = Object.freeze([DOCTOR_CHECK_SECONDS, DOCTOR_ANCHOR_WAIT_INTERVALS]);
+
+/**
+ * What the doctor's journal check found (D-570): every record verifies and agrees with its anchors, with `waiting`
+ * entries still within the anchor schedule's window; entries waiting longer (`overdue`: the service is not anchoring);
+ * or a real disagreement (`mismatch`), the only one that says to stop using JUNO.
+ */
+export type JournalVerdict = { readonly kind: "verified"; readonly waiting: number } | { readonly kind: "overdue" | "mismatch"; readonly why: string };
 
 const L = INSTALL_LAYOUT;
 
@@ -63,8 +86,8 @@ export type DoctorIo = {
   sealed(): Promise<string | null>;
   /** Each configured provider key's reachability; null when engine open is not part of this copy. */
   providers(): Promise<readonly ProviderReach[] | null>;
-  /** The journal verified against its anchors (`juno journal report`); null when it verifies, or the reason. */
-  journal(paths: { readonly journal: string; readonly anchors: string; readonly key: string }): Promise<string | null>;
+  /** The live journal verified against its anchors (`juno journal report`'s verification), within the anchor window. */
+  journal(paths: { readonly journal: string; readonly anchors: string; readonly key: string }): Promise<JournalVerdict>;
   /** Waits for `work`, at most `seconds`; null when it did not finish in time. */
   within<T>(work: Promise<T>, seconds: number): Promise<T | null>;
   readonly seconds: number;
@@ -200,10 +223,11 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
 
   // 8. The journal, verified against its anchors.
   await check("The journal and its anchors", async () => {
-    const refused = await io.journal({ journal: L.journal, anchors: L.anchors, key: join(L.journalKey, JOURNAL_KEY_PUBLIC_FILE) });
-    return refused === null
-      ? { ok: true, says: "every record verifies, and agrees with its anchors" }
-      : { ok: false, problem: `the journal does not verify: ${refused}`, fix: `stop using JUNO and send the agent what ${commandText(JOURNAL_REPORT)} prints (docs/operator-setup.md, "When something goes wrong")` };
+    const found = await io.journal({ journal: L.journal, anchors: L.anchors, key: join(L.journalKey, JOURNAL_KEY_PUBLIC_FILE) });
+    // D-570: entries waiting for their anchor within the window are normal; only a real mismatch says to stop.
+    if (found.kind === "verified") return { ok: true, says: found.waiting === 0 ? "every record verifies, and agrees with its anchors" : `every record verifies and agrees with its anchors; ${String(found.waiting)} entries waiting for their anchor; normal` };
+    if (found.kind === "overdue") return { ok: false, problem: `the journal verifies, but ${found.why}`, fix: `check this PC's internet connection (the anchors go to your juno-anchors repository on GitHub); ${commandText(serviceLogCommand())} shows why anchoring fails. Nothing is wrong with what is written, and JUNO anchors it once it can` };
+    return { ok: false, problem: `the journal does not verify: ${found.why}`, fix: `stop using JUNO and send the agent what ${commandText(JOURNAL_REPORT)} prints (docs/operator-setup.md, "When something goes wrong")` };
   });
   return results;
 }

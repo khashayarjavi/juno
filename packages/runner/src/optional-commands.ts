@@ -1,19 +1,19 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
 import { agentAccountLauncher, readLauncherConfig } from "../../engine/src/index.js";
 import type { AgentLauncher } from "../../engine/src/index.js";
-import { type SealedLauncher, SealedWorkspace, dockerSealedLauncher, systemHostIo } from "../../enforcement/src/index.js";
+import { DEFAULT_ANCHOR_INTERVAL_MS, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, parseAnchorInterval, systemHostIo } from "../../enforcement/src/index.js";
 import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { commandText, serviceLogCommand } from "../../journal/src/index.js";
-import { DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type ProviderReach, runDoctor } from "./doctor.js";
+import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type JournalVerdict, type ProviderReach, runDoctor } from "./doctor.js";
 import { readEnginesFile } from "./engines.js";
 import { FILE_IO } from "./grant-cli.js";
 import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
-import { runJournalCli } from "./journal-cli.js";
+import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
 /**
@@ -168,13 +168,21 @@ async function sealedOnce(): Promise<string | null> {
   }
 }
 
-/** The doctor's journal check (D-564): `juno journal report` on the install's journal and anchors; null when it verifies. */
-async function journalVerifies(paths: { readonly journal: string; readonly anchors: string; readonly key: string }): Promise<string | null> {
-  let said = "";
-  const code = await runJournalCli(["report", "--journal", paths.journal, "--anchors", paths.anchors, "--key", paths.key], { readFile: FILE_IO.readFile, out: (text) => (said += text), err: (text) => (said += text) });
-  if (code === 0) return null;
-  const lines = said.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
-  return lines.slice(-2).join(" ") || `it exited ${String(code)}`;
+/**
+ * The anchor schedule's window for the doctor's journal check (D-570): the running service's anchoring interval, read
+ * from its own unit's `--anchor-interval` (the service's default when the unit names none) by the service's own parser,
+ * times `doctor.anchor_wait_intervals`.
+ */
+export function anchorWindowMs(unitText: string | null, intervals: number): number {
+  const named = unitText === null ? undefined : /--anchor-interval\s+(\S+)/.exec(unitText)?.[1];
+  return (parseAnchorInterval(named) ?? DEFAULT_ANCHOR_INTERVAL_MS) * intervals;
+}
+
+/** The doctor's journal check (D-564, D-570): the live journal against its anchors, within the anchor window. */
+function journalVerdict(paths: { readonly journal: string; readonly anchors: string; readonly key: string }): Promise<JournalVerdict> {
+  const unit = existsSync(INSTALL_LAYOUT.serviceUnit) ? readFileSync(INSTALL_LAYOUT.serviceUnit, "utf8") : null;
+  const intervals = EffectiveParameters.defaults(new ParameterRegistry(DOCTOR_PARAMETERS)).read(DOCTOR_ANCHOR_WAIT_INTERVALS);
+  return liveJournalVerdict(paths, { now: new Date(), windowMs: anchorWindowMs(unit, intervals) });
 }
 
 /** The machine as `juno doctor` reads it (D-564). */
@@ -207,7 +215,7 @@ export function systemDoctorIo(): DoctorIo {
       const path = typeof settings?.providers === "string" ? settings.providers : INSTALL_LAYOUT.providers;
       return existsSync(path) ? open.providerReach(path, open.machineReachFetch) : [];
     },
-    journal: journalVerifies,
+    journal: journalVerdict,
     within: (work, seconds) =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
