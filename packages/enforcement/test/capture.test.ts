@@ -81,6 +81,20 @@ describe("Increment 1.10: the ignore list, read as git reads a .gitignore (D-558
     expect(isIgnored(classes, "xay", false)).toBe(false);
   });
 
+  // proves D-566 (review round 2 of PR #118, note 1): a malformed pattern matches nothing, as in git (checked with `git
+  // check-ignore` on these three lines: none of the paths is ignored), so no path git keeps is judged left out and
+  // irreversible. Before the fix each was read as a literal ("a[b", "foo\", "build/") and left its path out.
+  it("leaves out nothing for an unclosed class, a lone trailing backslash or a doubled trailing slash, as git does", () => {
+    const rules = ignoreRules(["a[b", "foo\\", "build//", "[]"]);
+    expect(rules).toEqual([]);
+    for (const [path, folder] of [["a[b", false], ["foo\\", false], ["foo", false], ["build", true], ["build/x", false], ["[]", false]] as const) expect(isIgnored(rules, path, folder), path).toBe(false);
+    // The well-formed neighbours still match: a closed class, an escaped backslash, one trailing slash.
+    const good = ignoreRules(["a[b]", "foo\\\\", "build/"]);
+    expect(isIgnored(good, "ab", false)).toBe(true);
+    expect(isIgnored(good, "foo\\", false)).toBe(true);
+    expect(isIgnored(good, "build", true)).toBe(true);
+  });
+
   // proves D-558: the registered defaults leave out git's internals, installed packages and build and cache folders
   it("leaves out .git, node_modules and the common build and cache folders by default", () => {
     const rules = ignoreRules(DEFAULT_IGNORE);

@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.10, real repositories, real install (layers: L1, L0, L2; the director's ruling of 2026-12-18, D-557). Branch `claude/project-thread-ylw6zp`.
+**Current increment:** the housekeeping change before 1.11 (D-565: D-563 ratified, rule 8 amended, the execve structural test, the ignore-pattern fix), then 1.11, the operator's real path (layers L0, L8; the director's ruling of 2026-12-20). Branch `claude/project-thread-ubxpsk`.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,25 +9,25 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.10: real repositories, real install
+## Housekeeping before 1.11 (D-565)
 
-The director's ruling of 2026-12-18 (D-557): Phase 1 does not end yet; one more increment, 1.10, appended verbatim to the phase plan as this branch's first commit. The kernel's freeze is lifted for this increment only (North Star P5).
+The director's ruling of 2026-12-20 (D-565): JUNO is installed on the operator's PC at 0ff5955; Phase 1 does not end yet. First the housekeeping pull request the ruling names (no such pull request existed, so it is made now), then Increment 1.11.
 
 **Done:**
-- First commit: Increment 1.10 appended verbatim to `docs/plans/phase-1-juno-agent.md`.
-- Carry-in (item 0): PR #117's merge record below; its seven review notes are B-219 to B-225; the host-restore `afterEach` guard is B-226, sized per D-471 at 150 s (D-562).
-- Item 1, real repositories (D-558 to D-561): every Service API session checkpoints its project file by file (`files` mode). Admission lists the project without reading a byte, outside the registered ignore list (`.git/`, `node_modules/`, build and cache folders) and the project's `.gitignore`. Writes, edits and patches keep each file before it changes; a shell command's changes are captured before and listed after, and undone file by file. Ignored paths are never kept, never undone, and judged irreversible by the kernel. A file a command's change cannot be captured for is named before the command runs. The bounds are parameters (`checkpoint.max_entries` 20,000, `checkpoint.max_bytes` 32 MiB). The operator reads the ignore list in the grant's plain words at project add. Proven on a generated 50,529-file, 515 MiB Next.js-shaped fixture (`packages/mediated/test/real-repository.test.ts`), which runs in its own `verify-slow-disk` step.
-- Item 2, the real install path (D-563, D-564): `sudo juno claude-login` runs Claude Code's own sign-in as `juno-agent` with the launcher's own account home (`/home/juno-agent`, one fact in the install layout); a test proves the launcher and the login use the same home. `juno doctor` checks the eight real pieces in order and prints OK or the problem and its one fix. `docs/operator-install.md` uses both.
+- 1.10's merge record below; rounds 2 and 3 of its review notes are B-241 to B-248.
+- D-563 ratified; CLAUDE.md §2 rule 8 amended to allow `process.execve(program, argv[], env)` only where a command hands over the terminal, and only where `test/evidence/execve.test.ts` allows it.
+- The execve structural test (also closes B-248).
+- The ignore-pattern fix (D-566, B-241): a malformed pattern matches nothing, as in git.
 
-**Remaining:** CI; review; the merge gate; then "Report for the director" and stop (item 3).
+**Remaining:** CI; review; the merge gate. Then 1.11 on a new branch, its first commit the ruling's text appended to the phase plan.
 
-**Status of 1.9 (merged):** Phase 1's acceptance passed on both engines on main's code (D-556). Its "For the director" items (B-176, B-178, B-194, B-195, B-196) are this increment's items 1 and 2.
+**Status of 1.10 (merged, PR #118):** real repositories and the real install path; "Report for the director" posted 2026-12-19.
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, in progress: real repositories, real install) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, merged: real repositories, real install) |
 | Days used | 6 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.10. |
 
@@ -43,6 +43,16 @@ The director's ruling of 2026-12-18 (D-557): Phase 1 does not end yet; one more 
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.10: real repositories, real install, PR #118
+- **PR:** [khashayarjavi/juno#118](https://github.com/khashayarjavi/juno/pull/118), merged 2026-12-19 as `0ff59555ab64d1392c150ee4e8e9c393f4fd3b77`, pinned to head `6ca615047976c7051914e5bd8fb2edf341b10246`, from main a5a2439.
+- **Reviewer:** round 1 MERGE on c351db3 (notes 1, 2, 4, 5, 12 fixed in 99ca88e; notes 3, 6, 8, 9, 10, 11 are B-235 to B-240); round 2 MERGE on 99ca88e; round 3 MERGE on 6ca6150 (after a test-only fix: claude-login's test read the launcher configuration through the launcher's root-owner check, and CI is not root). Rounds 2 and 3's notes: 1.10-review-notes.md (carry into BACKLOG.md from B-241).
+- **CI on 99ca88e:** verify run 50419596776: verify and verify-removal red (claude-login.test.ts, the root-owner check above); four jobs green.
+- **CI on the head 6ca6150:** verify run 50421608554, all six jobs green on the first attempt (verify 155573134771, verify-rootless 155573134798, verify-rootless-operator 155573134666, verify-slow 155573134538, verify-slow-disk 155573134191, verify-removal 155573134678). North-star run 50421608650 green, and its re-run after the description edit, run 50424784088, green.
+- **D-560 on CI:** fixture written 1,183 ms, admitted 429 ms, removed 959 ms on the operator-disk shape; 1,059 / 588 / 817 ms at half a CPU. Guards: 600 s, 240 s, 600 s.
+- **CI on main for 0ff5955:** verify run 50424984147, all six jobs green on the first attempt (verify 155584218543, verify-rootless 155584218196, verify-rootless-operator 155584218661, verify-slow 155584218489, verify-slow-disk 155584218677, verify-removal 155584218698).
+- **Local:** typecheck, lint, full unit suite GREEN (161 files, 2,379 tests); make build GREEN; check-removal open GREEN; new tests also run as a non-root user.
+- **Rulings:** D-557 to D-564. Parameters: checkpoint.max_entries, checkpoint.max_bytes, checkpoint.ignore, checkpoint.gitignore, doctor.check_seconds. BACKLOG: B-219 to B-240 (B-226 done by D-562).
 
 ### Phase 1, Increment 1.9: Acceptance, PR #117
 - **PR:** [khashayarjavi/juno#117](https://github.com/khashayarjavi/juno/pull/117), merged 2026-12-17 as `a5a2439997c82d2853b3d1712609e8fa91d420e0`, pinned to head `1da9ca13c94bebea23fe2e91f929d9e1a5e71b5d`, from main bdd108e. Main's tree equals the head (`git diff --stat 1da9ca1 origin/main` empty).
