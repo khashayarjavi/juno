@@ -232,7 +232,7 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
     const found = await io.journal({ journal: L.journal, anchors: L.anchors, key: join(L.journalKey, JOURNAL_KEY_PUBLIC_FILE) });
     // D-570: entries waiting for their anchor within the window are normal; only a real mismatch says to stop.
     if (found.kind === "verified") return { ok: true, says: found.waiting === 0 ? "every record verifies, and agrees with its anchors" : `every record verifies and agrees with its anchors; ${String(found.waiting)} entries waiting for their anchor; normal` };
-    if (found.kind === "overdue") return { ok: false, problem: `the journal verifies, but ${found.why}`, fix: `check this PC's internet connection (the anchors go to your juno-anchors repository on GitHub); ${commandText(serviceLogCommand())} shows why anchoring fails. Nothing is wrong with what is written, and JUNO anchors it once it can` };
+    if (found.kind === "overdue") return { ok: false, problem: `the journal verifies, but ${found.why}`, fix: `check this PC's internet connection (the anchors go to your juno-anchors repository on GitHub); ${commandText(serviceLogCommand())} shows why anchoring fails. nothing written so far contradicts its anchors, and JUNO anchors the rest once it can` };
     return { ok: false, problem: `the journal does not verify: ${found.why}`, fix: `stop using JUNO and send the agent what ${commandText(JOURNAL_REPORT)} prints (docs/operator-setup.md, "When something goes wrong")` };
   });
   // 9. JUNO stays up while the operator is logged in to Windows (Increment 1.11 item 2; D-569).

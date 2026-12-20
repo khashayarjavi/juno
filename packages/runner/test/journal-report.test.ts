@@ -8,7 +8,7 @@ import { ordinaryHost } from "../../enforcement/test/index.js";
 import { unsealedLauncher } from "../../enforcement/test/index.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
 import { recoveredRecord } from "../../enforcement/src/index.js";
-import { listRecords, readPayload, taskDigest } from "../../journal/src/index.js";
+import { canonicalJson, contentAddress, listRecords, readPayload, taskDigest } from "../../journal/src/index.js";
 import { systemFilesystemIo } from "../../mediated/src/index.js";
 import { runHookClient } from "../../mediated/src/index.js";
 import { runHookAdmitCli, runHookServeCli } from "../../mediated/src/index.js";
@@ -805,6 +805,29 @@ describe("Increment 1.11 item 3: a running service's journal, read with the anch
     const unanchored = await adminCopy();
     const first = firstWaiting(unanchored, id, -1);
     expect(await liveJournalVerdict(unanchored, { now: new Date(Math.max(first, since) + 1_000), windowMs })).toEqual({ kind: "verified", waiting: last.seq + 1 });
+  }, 120_000);
+
+  // proves item 3 (review round 1 of PR #120): with one record waiting past the window and another whose entries were
+  // cut short of what its anchor covers, the verdict is the mismatch, whichever record is read first
+  it("reports a mismatch in any record over another record's overdue anchoring", async () => {
+    await twoSessions();
+    const ids = SESSIONS.map((session) => `session-${session}`).sort();
+    const [first, second] = [ids[0] ?? "", ids[1] ?? ""];
+    // The record read first waits past the window: its latest anchor is gone.
+    const digest = taskDigest(first);
+    const stored = [...sink.stored.keys()].filter((path) => path.startsWith(`${digest}/`)).sort((a, b) => (sink.stored.get(a) as { seq: number }).seq - (sink.stored.get(b) as { seq: number }).seq);
+    sink.stored.delete(stored[stored.length - 1] ?? "");
+    const copy = await adminCopy();
+    // The record read after it lost its last entry, which its anchor covers.
+    const entries = join(copy.journal, "tasks", taskDigest(second), "entries.jsonl");
+    const lines = readFileSync(entries, "utf8").trim().split("\n");
+    const kept = lines.slice(0, -1);
+    writeFileSync(entries, `${kept.join("\n")}\n`);
+    // Its head is rewritten to match, so the chain itself verifies: only the anchor can tell.
+    const last = kept[kept.length - 1] ?? "";
+    writeFileSync(join(copy.journal, "tasks", taskDigest(second), "head.json"), `${canonicalJson({ task_id: second, seq: (JSON.parse(last) as { seq: number }).seq, hash: contentAddress(last) })}\n`);
+    const verdict = await liveJournalVerdict(copy, { now: new Date(Date.now() + 86_400_000), windowMs: 120_000 });
+    expect(verdict).toMatchObject({ kind: "mismatch", why: expect.stringContaining(`journal record "${second}" does not agree with its anchors`) });
   }, 120_000);
 
   // proves item 3: a real mismatch is a mismatch with the window too, never "waiting"

@@ -7500,7 +7500,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-20
 - Status: autopilot ruling, Phase 1 Increment 1.11 item 3
 - **Ruling:** `journalReport` takes an optional live window. Entries after the latest anchor (all of them when there is none yet) pass while the oldest of them is younger than the window, and are counted as waiting; past it the verdict is "overdue" (the service is not anchoring), never a mismatch. The window is `doctor.anchor_wait_intervals` (registered, operator, 1 to 60, default 2) × the service unit's `--anchor-interval` (60 s on the install). Check 8 says OK with "N entries waiting for their anchor; normal"; overdue is a PROBLEM whose fix is the internet connection and the service log, with no "stop using JUNO"; only a real mismatch says to stop.
-- **Tests:** `journal-report.test.ts` (waiting within the window verifies, past it is overdue, and a changed entry is still a mismatch) and `doctor.test.ts`; each fails with its fix removed.
+- **A mismatch always wins** (review round 1 of PR #120): "overdue" is reported only after every record and the replay pass found no mismatch, so stalled anchoring in one record never hides a record that contradicts its anchors.
+- **Tests:** `journal-report.test.ts` (waiting within the window verifies, past it is overdue, a changed entry is still a mismatch, and a record cut short of its anchor is a mismatch even when another record is overdue) and `doctor.test.ts`; each fails with its fix removed.
 - Reason: plan 1.11 item 3; core semantic model §3.4.1.
 
 ## D-571 — The JUNO command prompt, and the install guide walked against the shipped files (autopilot ruling, 1.11 item 4)

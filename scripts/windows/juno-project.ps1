@@ -87,7 +87,11 @@ if ($reply.Trim() -notmatch '^(y|yes)$') {
 
 # 3. The key must be in the agent, or nothing is started (D-271).
 $wanted = ((Get-Content -LiteralPath $key -Raw).Trim() -split '\s+')[0..1] -join ' '
+# ssh-add writes to its error stream when the agent is not running; under 'Stop' Windows PowerShell 5.1 would end the
+# script there with its own error, so this one call continues and the refusal below says what to do.
+$ErrorActionPreference = 'Continue'
 $listed = & $SshAdd -L 2>$null
+$ErrorActionPreference = 'Stop'
 $held = $false
 if ($LASTEXITCODE -eq 0) {
   foreach ($line in @($listed)) { if (((([string]$line).Trim() -split '\s+')[0..1] -join ' ') -eq $wanted) { $held = $true } }

@@ -282,6 +282,9 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
   // anchor; they pass while the oldest is within the window, and are counted. Without one, as before, they refuse.
   let waitingEntries = 0;
   let oldestWaiting: number | null = null;
+  // The first record waiting past the window. It is reported only after every record and the replay pass found no
+  // mismatch, so a real mismatch anywhere always wins over "overdue" (review round 1 of PR #120).
+  let overdue: string | null = null;
   for (const id of [ownId, ...[...named].sort()]) {
     const entries = verified.get(id);
     const held = anchorsOf(taskDigest(id));
@@ -295,7 +298,7 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
       const since = instant((entries[waitsFrom] as TrajectoryEntry).timestamp);
       const count = entries.length - waitsFrom;
       if (live.now.getTime() - since > live.windowMs) {
-        return { ok: false, overdue: true, refused: `journal record ${quoted(id)} has ${String(count)} entries waiting for their anchor since ${new Date(since).toISOString()}, longer than the anchor schedule's window of ${String(Math.round(live.windowMs / 1000))} s allows: the service is not anchoring (§3.4.1, D-570)` };
+        overdue ??= `journal record ${quoted(id)} has ${String(count)} entries waiting for their anchor since ${new Date(since).toISOString()}, longer than the anchor schedule's window of ${String(Math.round(live.windowMs / 1000))} s allows: the service is not anchoring (§3.4.1, D-570)`;
       }
       waitingEntries += count;
       oldestWaiting = oldestWaiting === null ? since : Math.min(oldestWaiting, since);
@@ -344,6 +347,7 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
     });
   }
   sessions.sort((a, b) => (a.first_entry ?? "").localeCompare(b.first_entry ?? "") || a.id.localeCompare(b.id));
+  if (overdue !== null) return { ok: false, overdue: true, refused: overdue };
   const waiting: Waiting | undefined = live === undefined ? undefined : { entries: waitingEntries, oldest_at: oldestWaiting === null ? null : new Date(oldestWaiting).toISOString() };
   return { ok: true, verified: { records: verified.size, history, never_written: neverWritten, empty_folders: emptyFolders.sort(), not_summarised: notSummarised.sort((a, b) => a.id.localeCompare(b.id)), ...(waiting === undefined ? {} : { waiting }) }, sessions, total: sum(sessions) };
 }
