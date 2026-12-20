@@ -8,13 +8,14 @@ import type { AgentLauncher } from "../../engine/src/index.js";
 import { DEFAULT_ANCHOR_INTERVAL_MS, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, parseAnchorInterval, systemHostIo } from "../../enforcement/src/index.js";
 import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
-import { commandText, serviceLogCommand } from "../../journal/src/index.js";
+import { executeOutbound } from "../../registry/src/index.js";
+import { HOOK_SERVICE_UNIT, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
 import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type JournalVerdict, type ProviderReach, runDoctor } from "./doctor.js";
 import { readEnginesFile } from "./engines.js";
-import { FILE_IO } from "./grant-cli.js";
 import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
 import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
+import { type KeepUpRecord, SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
 
 /**
  * The `juno` commands an optional engine package carries (Phase 1 Increment 1.8; D-551, R1): the package is loaded here
@@ -216,6 +217,21 @@ export function systemDoctorIo(): DoctorIo {
       return existsSync(path) ? open.providerReach(path, open.machineReachFetch) : [];
     },
     journal: journalVerdict,
+    keepUp: () => {
+      const runner = machine.account(INSTALL_LAYOUT.runner);
+      let record: KeepUpRecord | null = null;
+      try {
+        const parsed = JSON.parse(readFileSync(INSTALL_LAYOUT.keepUp, "utf8")) as Partial<KeepUpRecord>;
+        if (typeof parsed.logon_at === "string" && typeof parsed.idle_timeout === "string") record = { logon_at: parsed.logon_at, idle_timeout: parsed.idle_timeout };
+      } catch {
+        record = null;
+      }
+      return {
+        linger: existsSync(join("/var/lib/systemd/linger", INSTALL_LAYOUT.runner)),
+        enabled: runner !== null && existsSync(join(runner.home, ".config", "systemd", "user", "default.target.wants", HOOK_SERVICE_UNIT)),
+        record,
+      };
+    },
     within: (work, seconds) =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -241,3 +257,46 @@ export function systemDoctorIo(): DoctorIo {
 export function runDoctorCommand(args: readonly string[]): Promise<number> {
   return runDoctor(args, systemDoctorIo());
 }
+
+/** The machine as `juno up` reads it (D-569): the service's socket, juno-runner's own service manager, a one-second tick. */
+export function systemUpIo(): UpIo {
+  const uid = process.getuid?.() ?? -1;
+  return {
+    answers: async () => {
+      try {
+        const client = await connectService(INSTALL_LAYOUT.apiSocket);
+        try {
+          return (await client.request("engines.list"))["ok"] === true;
+        } finally {
+          client.close();
+        }
+      } catch {
+        return false;
+      }
+    },
+    start: async () => {
+      // `systemctl --user start juno-hook.service`, the installer's own service manager program (one fact, the layout's).
+      const argv = serviceCommand("start").slice(1);
+      // wsl.exe gives juno-runner no session environment: name its own runtime folder and bus, as the installer does.
+      const result = await executeOutbound({ file: INSTALL_LAYOUT.serviceManager, args: argv }, { env: { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: `/run/user/${String(uid)}`, DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${String(uid)}/bus` } });
+      return result.exitCode ?? -1;
+    },
+    tick: () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 1_000);
+      }),
+    record: (value) => {
+      writeFileSync(INSTALL_LAYOUT.keepUp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+    },
+    now: () => new Date(),
+    seconds: EffectiveParameters.defaults(new ParameterRegistry(UP_PARAMETERS)).read(SERVICE_COLD_START_SECONDS),
+    out,
+    err: (text) => process.stderr.write(text),
+  };
+}
+
+/** `juno up` (D-569): the service answers, or is started and waited for. */
+export function runUpCommand(args: readonly string[]): Promise<number> {
+  return runUp(args, systemUpIo());
+}
+

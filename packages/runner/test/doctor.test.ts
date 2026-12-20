@@ -22,6 +22,7 @@ const NAMES = [
   "Claude Code's sign-in as the agent account",
   "Your provider keys",
   "The journal and its anchors",
+  "JUNO stays up while you are logged in to Windows",
 ];
 
 /** A launcher whose programs print and exit as `answers` says (OpenCode's version, Claude Code's sign-in status). */
@@ -63,6 +64,7 @@ function machine(): Machine {
     sealed: () => Promise.resolve(null),
     providers: () => Promise.resolve([{ name: "groq", ok: true, detail: "its address answered your key" }]),
     journal: () => Promise.resolve({ kind: "verified" as const, waiting: 0 }),
+    keepUp: () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "-1" } }),
     within: (work) => work,
     seconds: 120,
     out: () => undefined,
@@ -109,6 +111,9 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
       ["a refused key", (io) => (io.providers = () => Promise.resolve([{ name: "groq", ok: false, detail: "it refused your key (HTTP 401)" }])), /groq: it refused your key/, /juno provider add groq/],
       ["the journal", (io) => (io.journal = () => Promise.resolve({ kind: "mismatch" as const, why: "a record does not verify" })), /journal does not verify/, /stop using JUNO and send the agent what .*juno journal report/],
       ["anchoring stalled", (io) => (io.journal = () => Promise.resolve({ kind: "overdue" as const, why: "journal record \"x\" has 4 entries waiting for their anchor since 2026-12-20T00:00:00.000Z, longer than the anchor schedule's window of 120 s allows" })), /journal verifies, but journal record "x" has 4 entries waiting/, /check this PC's internet connection/],
+      ["no linger", (io) => (io.keepUp = () => ({ linger: false, enabled: true, record: null })), /services do not run without a login/, /loginctl enable-linger juno-runner/],
+      ["the logon task never ran", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: null })), /logon task that starts JUNO has never run/, /juno-keepup\.cmd/],
+      ["the idle timeout", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "15000" } })), /instanceIdleTimeout to 15000, so WSL stops JUNO/, /juno-keepup\.cmd/],
       ["a check that hangs", (io) => (io.within = () => Promise.resolve(null)), /did not answer within 120 s/, /juno doctor/],
     ];
     for (const [what, breakIt, problem, fix] of broken) {

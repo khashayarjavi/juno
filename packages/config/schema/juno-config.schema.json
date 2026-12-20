@@ -599,6 +599,13 @@
                 }
               }
             },
+            "cold_start_seconds": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 3600,
+              "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 180
+            },
             "event": {
               "type": "object",
               "additionalProperties": false,
@@ -683,6 +690,13 @@
           "maximum": 16777216,
           "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
           "default": 1048576
+        },
+        "service.cold_start_seconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600,
+          "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 180
         },
         "service.event.input_bytes": {
           "type": "integer",
@@ -1486,6 +1500,13 @@
                   }
                 }
               },
+              "cold_start_seconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 3600,
+                "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 180
+              },
               "event": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1570,6 +1591,13 @@
             "maximum": 16777216,
             "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
             "default": 1048576
+          },
+          "service.cold_start_seconds": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 3600,
+            "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 180
           },
           "service.event.input_bytes": {
             "type": "integer",

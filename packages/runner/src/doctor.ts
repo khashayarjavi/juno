@@ -1,9 +1,10 @@
 import { join } from "node:path";
 import { defineParameter } from "../../config/src/index.js";
 import { type AgentLauncher, type LauncherConfig, accountHome } from "../../engine/src/index.js";
-import { JOURNAL_KEY_PUBLIC_FILE, commandText, launcherServiceCommand, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
+import { HOOK_SERVICE_UNIT, JOURNAL_KEY_PUBLIC_FILE, commandText, launcherServiceCommand, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
 import type { EnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
+import type { KeepUpRecord } from "./up.js";
 
 /**
  * `juno doctor` (Phase 1 Increment 1.10 item 2; D-564): one command that checks every real piece JUNO runs on, in order,
@@ -88,6 +89,11 @@ export type DoctorIo = {
   providers(): Promise<readonly ProviderReach[] | null>;
   /** The live journal verified against its anchors (`juno journal report`'s verification), within the anchor window. */
   journal(paths: { readonly journal: string; readonly anchors: string; readonly key: string }): Promise<JournalVerdict>;
+  /**
+   * What keeps JUNO up while the operator is logged in to Windows (D-569): juno-runner's user services run without a
+   * login (linger), JUNO's service starts with them (enabled), and what the Windows logon task last recorded.
+   */
+  keepUp(): { readonly linger: boolean; readonly enabled: boolean; readonly record: KeepUpRecord | null };
   /** Waits for `work`, at most `seconds`; null when it did not finish in time. */
   within<T>(work: Promise<T>, seconds: number): Promise<T | null>;
   readonly seconds: number;
@@ -228,6 +234,16 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
     if (found.kind === "verified") return { ok: true, says: found.waiting === 0 ? "every record verifies, and agrees with its anchors" : `every record verifies and agrees with its anchors; ${String(found.waiting)} entries waiting for their anchor; normal` };
     if (found.kind === "overdue") return { ok: false, problem: `the journal verifies, but ${found.why}`, fix: `check this PC's internet connection (the anchors go to your juno-anchors repository on GitHub); ${commandText(serviceLogCommand())} shows why anchoring fails. Nothing is wrong with what is written, and JUNO anchors it once it can` };
     return { ok: false, problem: `the journal does not verify: ${found.why}`, fix: `stop using JUNO and send the agent what ${commandText(JOURNAL_REPORT)} prints (docs/operator-setup.md, "When something goes wrong")` };
+  });
+  // 9. JUNO stays up while the operator is logged in to Windows (Increment 1.11 item 2; D-569).
+  await check("JUNO stays up while you are logged in to Windows", () => {
+    const keep = io.keepUp();
+    const setup = `in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows: .\\juno-keepup.cmd (docs/operator-install.md, step 5)`;
+    if (!keep.linger) return { ok: false, problem: `${L.runner}'s services do not run without a login, so JUNO's service does not start with WSL`, fix: `\`sudo loginctl enable-linger ${L.runner}\` (from your admin account), or ${REINSTALL}` };
+    if (!keep.enabled) return { ok: false, problem: "JUNO's service is not set to start with WSL", fix: `${commandText(["systemctl", "--user", "enable", HOOK_SERVICE_UNIT])}` };
+    if (keep.record === null) return { ok: false, problem: "the Windows logon task that starts JUNO has never run", fix: setup };
+    if (keep.record.idle_timeout !== "-1") return { ok: false, problem: `Windows' .wslconfig sets instanceIdleTimeout to ${keep.record.idle_timeout}, so WSL stops JUNO when nothing is open`, fix: setup };
+    return { ok: true, says: `started by the Windows logon task at ${keep.record.logon_at}; WSL keeps it running until you log off (instanceIdleTimeout -1)` };
   });
   return results;
 }
