@@ -99,7 +99,7 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
   // proves item 2 (each check prints the exact problem and the one command that fixes it): each piece broken in turn
   it("names the problem and its fix for each broken piece", async () => {
     const broken: [string, (io: Machine) => void, RegExp, RegExp][] = [
-      ["not the service's account", (io) => (io.uid = 1000), /this is not juno-runner/, /open the JUNO terminal/],
+      ["not the service's account", (io) => (io.uid = 1000), /this is not juno-runner/, /open the JUNO command prompt \(double-click juno-prompt\.cmd/],
       ["the agent account's home", (io) => (io.account = (name) => (name === L.runner ? { uid: 1001, home: "/home/juno-runner" } : { uid: 4242, home: "/var/lib/juno-agent" })), /home is \/var\/lib\/juno-agent/, /usermod --home \/home\/juno-agent/],
       ["the launcher stopped", (io) => (io.isSocket = () => false), /agent launcher is not running/, /systemctl restart juno-agent-launcher.service/],
       ["the service", (io) => (io.service = () => Promise.reject(new Error("connect ENOENT"))), /does not answer/, /systemctl --user restart juno-hook.service/],

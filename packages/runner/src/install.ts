@@ -261,7 +261,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     stopped = false;
     const seconds = EffectiveParameters.defaults(new ParameterRegistry(INSTALL_PARAMETERS)).read(INSTALL_SERVICE_START);
     const answered = await io.waitFor(() => isSocket(p(L.apiSocket)), seconds);
-    if (!answered) throw new InstallRefusal(`JUNO's service did not start within ${String(seconds)} s. In the JUNO terminal, ${commandText(serviceLogCommand())} says why; your journal, keys and grants are untouched`);
+    if (!answered) throw new InstallRefusal(`JUNO's service did not start within ${String(seconds)} s. In the JUNO command prompt (juno-prompt.cmd on Windows), ${commandText(serviceLogCommand())} says why; your journal, keys and grants are untouched`);
 
     // 11. The gate: the smoke check, as the service's account (D-553).
     say("the smoke check: one session on a scripted model reads, edits, is denied, parks, and its edit is undone");
@@ -271,7 +271,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
       io.err(smoke.stderr);
       throw new InstallRefusal("the smoke check failed (above). JUNO is installed and running, but do not use it until the agent has seen these lines");
     }
-    io.out("juno install: done. Open JUNO from Windows with juno.cmd, or type `juno` in the JUNO terminal.\n");
+    io.out("juno install: done. Open JUNO from Windows with juno.cmd, or type `juno` in the JUNO command prompt (juno-prompt.cmd).\n");
     return 0;
   } catch (error: unknown) {
     io.err(`juno install: stopped: ${error instanceof Error ? error.message : String(error)}\n`);

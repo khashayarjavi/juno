@@ -4,11 +4,16 @@ This guide is for you, the operator. It replaces the long by-hand setup and upgr
 command, `juno install`. It runs on your PC, inside WSL (Ubuntu 24.04), and needs no code reading. Each step says where
 to type it:
 
-- **PowerShell**: a normal Windows PowerShell window.
-- **Admin terminal**: Ubuntu, signed in as your own admin user (the one with `sudo`).
-- **JUNO terminal**: the window `juno.cmd` opens (step 5), signed in as `juno-runner`, JUNO's own account.
+- **PowerShell**: a normal Windows PowerShell window (Windows key, type `PowerShell`, Enter).
+- **Admin terminal**: Ubuntu, signed in as your own admin user (the one with `sudo`). In PowerShell, type
+  `wsl -d Ubuntu-24.04 -u <your admin name>` and press Enter.
+- **JUNO command prompt**: double-click `juno-prompt.cmd` (step 5 puts it on your desktop). It opens Windows Terminal
+  into Ubuntu as `juno-runner`, JUNO's own account, in your projects folder (`/srv/juno-work`), at a prompt where you
+  type `juno` commands. The prompt starts with `juno-runner@`.
 - **Governed terminal**: Ubuntu as `juno-agent` (Start menu, **Ubuntu 24.04**), for putting your projects' folders in
   place.
+
+`juno.cmd` (step 5) is different: it opens JUNO's own app, where you work with the AIs, not a prompt for commands.
 
 `juno install` **never deletes your journal, your journal key, your grants, your checkpoints or your anchors.** It keeps
 them where they are (`/var/lib/juno-runner`, `/etc/juno`) and keeps the JUNO it replaces in `/opt/juno.previous`.
@@ -33,11 +38,13 @@ In one run, as root, it:
 
 It also installs two commands you use below: `sudo juno claude-login` (step 3), which signs Claude Code in where JUNO
 looks for it, and `juno doctor` (step 7), which checks every piece JUNO runs on and tells you how to fix anything that
-is not right.
+is not right. The Windows side is in your Windows JUNO folder, `%USERPROFILE%\juno\scripts\windows`, which step 1
+brings up to date: `juno.cmd`, `juno-prompt.cmd`, `juno-keepup.cmd` (step 5) and `juno-project.cmd` (step 6).
 
 ## Before you start
 
-**Upgrading the JUNO already on your PC (commit 68c7fa8):** everything is already there. Go to step 1.
+**Upgrading the JUNO already on your PC (commit 0ff5955, or 68c7fa8 before it):** everything is already there. Go to
+step 1, and after step 2 do step 5's keep-up once and use step 6's Windows command for projects.
 
 **A new PC:** do these parts of `docs/operator-setup.md` first, in its order: Part A, Part B, Part E steps 1 to 5 and 7,
 Part E step 13, and Part D. `juno install` does the rest of Parts E and G for you.
@@ -122,7 +129,8 @@ Then pick the model. Each provider lists its models, and which are free, on its 
 OpenRouter pick a free one for you), Gemini (https://ai.google.dev/gemini-api/docs/models). Copy the model's name exactly
 as the page writes it.
 
-**JUNO terminal** (step 5 opens it), with your provider and model:
+**JUNO command prompt** (double-click `juno-prompt.cmd` in `%USERPROFILE%\juno\scripts\windows`; step 5 also puts
+it on your desktop), with your provider and model:
 
 ```
 juno provider add groq --model <model name> --ceiling internal
@@ -145,17 +153,55 @@ from it altogether.
 
 `juno provider list` shows your providers (never a key); `juno provider remove groq` removes one and deletes its key.
 
-## 5. Open JUNO from Windows
+## 5. Open JUNO from Windows, and keep it up
 
-Copy `scripts\windows\juno.cmd` from your Windows JUNO folder (`%USERPROFILE%\juno\scripts\windows\juno.cmd`) to your
-desktop and double-click it. It opens Windows Terminal into WSL, as `juno-runner`, in your projects folder
-(`/srv/juno-work`), running `juno`. This is the **JUNO terminal**.
+**Shortcuts.** Copy `juno.cmd` and `juno-prompt.cmd` from `%USERPROFILE%\juno\scripts\windows` to your desktop.
+`juno.cmd` opens JUNO's app: it first starts JUNO if it is not running, showing `starting JUNO… (N s)` while it waits,
+then opens Windows Terminal into Ubuntu as `juno-runner`, in `/srv/juno-work`, running `juno`. `juno-prompt.cmd` opens
+the **JUNO command prompt** (above).
+
+**Keep JUNO up while you are logged in (once).** Without this, Windows stops Ubuntu, and JUNO with it, a few seconds
+after its last window closes, and the next start takes about a minute. **PowerShell:**
+
+```
+cd $env:USERPROFILE\juno\scripts\windows
+.\juno-keepup.cmd
+```
+
+It does three things and says each: it sets `instanceIdleTimeout=-1` in the `[general]` part of your
+`%USERPROFILE%\.wslconfig` (Microsoft's setting that stops WSL shutting Ubuntu down when idle; anything else in that
+file is kept); it adds a task to Windows' Task Scheduler, **JUNO keep up**, that starts JUNO each time you log on to
+Windows; and it asks `Restart WSL now so this applies at once?`. Type `y` (any open JUNO window closes) or press Enter
+to have it apply at your next logon. It changes no network setting and nothing about JUNO's accounts. If it says
+Windows did not register the task, run the same two lines in a PowerShell window opened with **Run as administrator**.
+
+**Check:** step 7's `juno doctor` says `JUNO stays up while you are logged in to Windows: OK` (after the restart, or
+after you next log on).
 
 ## 6. Your first project
 
 Put the project's folder under `/srv/juno-work` (in the governed terminal, for example
-`git clone <your repository> /srv/juno-work/myapp`). Then in JUNO (step 5) add it with a trust level, and sign its grant
-with your key when JUNO asks (`docs/terminal-app.md`). Your key's agent must be running on Windows, as for every grant.
+`git clone <your repository> /srv/juno-work/myapp`). Then add it **from Windows**, where your key is. JUNO never signs
+in Ubuntu: your key only ever goes into Windows' key agent, from its USB stick.
+
+1. Plug in the USB stick and load the key (docs/operator-setup.md, Part B step 6.1). **PowerShell:**
+   `ssh-add <backup path>` (for example `ssh-add E:\juno_grant`), and type the passphrase there.
+2. **PowerShell**, with your folder's name and a trust level (`read`, `edit` or `build`; `juno project levels` in the
+   JUNO command prompt describes each):
+   ```
+   cd $env:USERPROFILE\juno\scripts\windows
+   .\juno-project.cmd add myapp --trust build
+   ```
+   It asks JUNO for the project's grant, shows you in plain words what it allows, and asks `Sign this grant with your
+   key? [y/N]`. Type `y`. It checks that Windows' agent holds your key (if not, it refuses at once and signs nothing),
+   signs, and hands only the signature to JUNO, which checks it. It ends with
+   `Signed. Project myapp is at trust level "build" until <date>.` The draft waits 10 minutes for your answer (the
+   parameter `project.draft.minutes`); after that, run the command again.
+3. Straight after: `ssh-add -D`, then `ssh-add -l` must print `The agent has no identities.` Unplug the USB stick.
+
+Later, `.\juno-project.cmd trust myapp <level>` changes a project's trust level and `.\juno-project.cmd renew myapp`
+renews its grant before it expires, the same way (load the key first, remove it after). JUNO's app names these
+commands when a project needs one.
 
 A real project of any size works, `node_modules` and all. Before you sign, JUNO's plain words list the folders it leaves
 out of its checkpoints: `.git` internals, `node_modules`, and the usual build and cache folders (`.next`, `dist`,
@@ -167,7 +213,7 @@ keep (a link to somewhere else, for example), JUNO says so before the command ru
 
 ## 7. Check everything: `juno doctor`
 
-**JUNO terminal:**
+**JUNO command prompt:**
 
 ```
 juno doctor
@@ -176,7 +222,8 @@ juno doctor
 It checks, in order: JUNO's accounts and the separation between them; JUNO's service; OpenCode's version, started as
 `juno-agent`; the sealed container your undo runs in; the Claude Agent SDK (step 3); Claude Code's sign-in as
 `juno-agent`; each provider key you added (step 4), by asking the provider's own address whether it accepts the key (this
-uses no tokens); and your journal against its anchors. Each line says `OK`, or `PROBLEM`, what is wrong, and on the next
+uses no tokens); your journal against its anchors (entries waiting a little for their anchor are normal and say so);
+and that JUNO stays up while you are logged in to Windows (step 5). Each line says `OK`, or `PROBLEM`, what is wrong, and on the next
 line the one command that fixes it. Fix problems in order, from the first, and run `juno doctor` again. It ends with
 `juno doctor: everything JUNO runs on is in place.` when all is well. It changes nothing on your PC.
 
@@ -190,5 +237,5 @@ If the new JUNO does not work for you, the one before it is in `/opt/juno.previo
 sudo bash /opt/juno.previous/scripts/install/juno-install.sh
 ```
 
-works only if that JUNO had the installer. For 68c7fa8, which did not, send the agent the problem instead: your
-journal, keys and grants are untouched either way.
+works only if that JUNO had the installer: 0ff5955 has it. For 68c7fa8, which did not, send the agent the problem
+instead: your journal, keys and grants are untouched either way.

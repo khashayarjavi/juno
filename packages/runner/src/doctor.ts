@@ -8,7 +8,7 @@ import type { KeepUpRecord } from "./up.js";
 
 /**
  * `juno doctor` (Phase 1 Increment 1.10 item 2; D-564): one command that checks every real piece JUNO runs on, in order,
- * run by the operator in the JUNO terminal (as the service's account). Each check prints OK, or the exact problem and
+ * run by the operator in the JUNO command prompt (juno-prompt.cmd, as the service's account). Each check prints OK, or the exact problem and
  * the one command that fixes it, in plain words. It changes nothing: it reads, asks the running service, and starts
  * two programs as the agent account through the launcher (OpenCode's `--version`, Claude Code's `auth status`), as the
  * engines do.
@@ -150,7 +150,7 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
     const runner = io.account(L.runner);
     const agent = io.account(L.agent);
     if (runner === null || agent === null) return { ok: false, problem: `the account ${runner === null ? L.runner : L.agent} is missing`, fix: REINSTALL };
-    if (io.uid !== runner.uid) return { ok: false, problem: `this is not ${L.runner}, the account JUNO's service runs as, so the doctor cannot ask what the service can`, fix: "open the JUNO terminal (juno.cmd from Windows, which opens as that account), then type `juno doctor`" };
+    if (io.uid !== runner.uid) return { ok: false, problem: `this is not ${L.runner}, the account JUNO's service runs as, so the doctor cannot ask what the service can`, fix: "open the JUNO command prompt (double-click juno-prompt.cmd on Windows; it opens as that account), then type `juno doctor`" };
     if (agent.home !== L.agentHome) return { ok: false, problem: `the agent account's home is ${agent.home}, not ${L.agentHome}, where Claude Code's sign-in is kept`, fix: `\`sudo usermod --home ${L.agentHome} --move-home ${L.agent}\`, then ${REINSTALL}` };
     const config = io.launcherConfig();
     const home = accountHome(config, () => {
