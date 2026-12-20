@@ -7447,3 +7447,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   A check that needs an earlier one says so instead of running. Each check waits at most `doctor.check_seconds` (registered, operator, default 120 s), then says it did not answer.
 - **Tests** (`packages/runner/test/doctor.test.ts`, `packages/open/test/reach.test.ts`): all OK on a stand-in machine, in order; each piece broken in turn prints its problem and fix; a dependent check waits; engine open removed passes; the provider check never sends a key to an address that is not https and never reports it. The real pieces on the operator's machine are what the command is for (B-195, B-196).
 - Reason: plan 1.10 item 2.
+
+## D-565 — Director ruling of 2026-12-20: the housekeeping change, D-563 ratified, CLAUDE.md rule 8 amended (director ruling)
+- Date: 2026-12-20
+- Status: director ruling, relayed by the operator in the build thread on 2026-12-20 at 01:07 UTC; recorded verbatim in part
+- **Ruling (quoted):** "Director ruling on the operator's install (record as D-numbers, quoting this message). JUNO is installed on the operator's PC at 0ff5955. Phase 1 does not end yet: one more increment, 1.11. If yesterday's housekeeping PR (D-563 ratification, rule 8 amendment, execve structural test, ignore-pattern fix) is not merged, finish it first. Then append this verbatim to docs/plans/phase-1-juno-agent.md as the first commit of 1.11's branch, and build it." Increment 1.11's own text is recorded when it is appended (its branch's first commit).
+- **No such pull request existed:** the build's last pull request was #118 (1.10), and no branch held this work, so the build made it now, as one pull request before 1.11, from the four items the ruling names.
+- **D-563 ratified:** `juno claude-login`'s use of `process.execve(program, argv[], env)` to hand the operator's terminal to Claude Code's own sign-in is within CLAUDE.md §2 rule 8.
+- **Rule 8 amended** (the wording is the build's, from the ruling's item; the director may replace it): `execFile(program, argv[])` stays the only way to run a program, with one exception, `process.execve(program, argv[], env)`, where a command must hand the operator's terminal to another program, and only where `test/evidence/execve.test.ts` allows it.
+- **The execve structural test** (`test/evidence/execve.test.ts`): `execve` appears in the product's code (every package, `scripts/`, `tools/`) once, in `claude-login.ts`, as `process.execve(program, [...argv], {})`; its program is the fixed `/usr/sbin/runuser` with an argument array; the command's entry runs `runClaudeLoginCli(args)` with the install's own paths, so the launcher configuration is read with its root-owner check (review round 3 of PR #118, note 3; B-248).
+- **The carry-in of 1.10:** its merge record into STATE.md; rounds 2 and 3 of its review notes into BACKLOG.md as B-241 to B-248.
+- Reason: the director owns rulings on CLAUDE.md's rules and the phase plans (project instructions).
+
+## D-566 — A malformed ignore pattern matches nothing, as in git (autopilot ruling, B-241)
+- Date: 2026-12-20
+- Status: autopilot ruling, the housekeeping change of D-565 (the ruling's "ignore-pattern fix"; review round 2 of PR #118, note 1)
+- **Ruling:** `ignoreRules` drops a pattern git's matcher never matches: a `[` with no closing `]`, a `\` with nothing after it, and a pattern still ending with `/` once git's one trailing slash is taken off (`build//`). Before, each was read as a literal and left a path git keeps out of the checkpoint, judged irreversible. Dropping a rule that matches nothing is exact, since the last matching rule decides.
+- **Checked against git:** `git check-ignore` with the lines `a[b`, `foo\` and `build//` ignores none of `a[b`, `foo\`, `foo`, `build`, `build/x`.
+- **Test:** `packages/enforcement/test/capture.test.ts`, "leaves out nothing for an unclosed class, a lone trailing backslash or a doubled trailing slash"; it fails with the fix removed.
+- Reason: D-558; CLAUDE.md §2 rule 7.

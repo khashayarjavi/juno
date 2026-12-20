@@ -44,7 +44,7 @@ In this order, every session:
 5. **Nothing is done until CI is green.** Never describe red work as done.
 6. **Never weaken, skip or delete a test to make it pass; never raise a test's time limit to pass.** A hang guard is sized from measured work on the slowest supported machine, with the arithmetic recorded beside it (D-471). No test may depend on machine speed (D-465).
 7. **Tests prove properties**, and name what they prove (a § or a D-number).
-8. **No shell, ever.** No `exec`, `execSync`, `shell: true`, and no command strings built by concatenation or templates. Use `execFile(program, argv[])` only. The lint rule enforces this; never disable it.
+8. **No shell, ever.** No `exec`, `execSync`, `shell: true`, and no command strings built by concatenation or templates. Use `execFile(program, argv[])` only. The one exception is `process.execve(program, argv[], env)` where a command must hand the operator's terminal to another program (D-563, ratified by the director in D-565), and only where `test/evidence/execve.test.ts` allows it. The lint rule and that test enforce this; never disable either.
 9. **Every engine routes every tool call through the kernel** (architecture §4.1). An engine that cannot guarantee this is not registered.
 10. **Record every decision not already in the documents** in `DECISIONS.md`.
 11. **Extensions never widen authority** (architecture §5.4, the monotonic rule).

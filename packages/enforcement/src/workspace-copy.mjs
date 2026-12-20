@@ -856,13 +856,19 @@ export function ignoreRules(patterns) {
     } else if (line.startsWith("\\!") || line.startsWith("\\#")) line = line.slice(1);
     let dirOnly = false;
     if (line.endsWith("/")) {
+      // Git strips one trailing slash; a pattern still ending with one ("build//") matches no path (review round 2 of
+      // PR #118, note 1: never judge a path git keeps as left out).
       dirOnly = true;
-      line = line.replace(/\/+$/, "");
+      line = line.slice(0, -1);
+      if (line.endsWith("/")) continue;
     }
     if (line === "") continue;
     const anchored = line.includes("/");
     if (line.startsWith("/")) line = line.slice(1);
-    rules.push({ negate, dirOnly, tokens: [...(anchored ? [] : [{ kind: "dirs" }]), ...globTokens(line)] });
+    const tokens = globTokens(line);
+    // A malformed glob (an unclosed `[`, a lone `\` at its end) matches nothing in git: such a rule decides nothing.
+    if (tokens === null) continue;
+    rules.push({ negate, dirOnly, tokens: [...(anchored ? [] : [{ kind: "dirs" }]), ...tokens] });
   }
   return rules;
 }
@@ -872,7 +878,8 @@ export function ignoreRules(patterns) {
  * between slashes (any run, across folders); `**` followed by `/` (nothing, or any folders); a `[...]` class. Matched by
  * `globMatch` in time proportional to the pattern's length times the path's, never by a backtracking regular expression:
  * the project's own `.gitignore` is the project's text, and no pattern of it may stall the service (review round 1 of
- * PR #118).
+ * PR #118). `null` for a glob git's matcher refuses, and so never matches: a `[` with no closing `]`, or a `\` with
+ * nothing after it (review round 2 of PR #118, note 1).
  */
 function globTokens(glob) {
   const tokens = [];
@@ -895,10 +902,12 @@ function globTokens(glob) {
       index += 1;
     } else if (char === "*") tokens.push({ kind: "name" });
     else if (char === "?") tokens.push({ kind: "one" });
-    else if (char === "\\" && index + 1 < glob.length) {
+    else if (char === "\\") {
+      if (index + 1 >= glob.length) return null;
       tokens.push({ kind: "char", char: glob[index + 1] });
       index += 1;
-    } else if (char === "[" && glob.indexOf("]", index + 2) !== -1) {
+    } else if (char === "[") {
+      if (glob.indexOf("]", index + 2) === -1) return null;
       const end = glob.indexOf("]", index + 2);
       let body = glob.slice(index + 1, end);
       const negate = body.startsWith("!") || body.startsWith("^");
