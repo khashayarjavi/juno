@@ -150,6 +150,7 @@ const COMMAND_SITES: readonly { readonly file: string; readonly holds: string; r
   { file: "packages/runner/src/install.ts", holds: "commandText(serviceLogCommand())", from: "the service unit's fixed name (D-552)" },
   { file: "packages/runner/src/optional-commands.ts", holds: "commandText(serviceLogCommand())", from: "the service unit's fixed name (D-552)" },
   { file: "packages/runner/src/doctor.ts", holds: "commandText(serviceLogCommand())", from: "the service unit's fixed name (D-564)" },
+  { file: "packages/runner/src/up.ts", holds: "commandText(serviceLogCommand())", from: "the service unit's fixed name (D-569)" },
   { file: "packages/runner/src/doctor.ts", holds: 'commandText(serviceCommand("restart"))', from: "the service unit's fixed name (D-564)" },
   { file: "packages/runner/src/doctor.ts", holds: 'commandText(launcherServiceCommand("restart"))', from: "the launcher unit's fixed name (D-564)" },
   { file: "packages/runner/src/doctor.ts", holds: "commandText(JOURNAL_REPORT)", from: "the install layout's fixed journal, anchors and journal key (D-564)" },

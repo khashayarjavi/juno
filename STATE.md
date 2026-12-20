@@ -1,13 +1,25 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** the housekeeping change before 1.11 (D-565: D-563 ratified, rule 8 amended, the execve structural test, the ignore-pattern fix), then 1.11, the operator's real path (layers L0, L8; the director's ruling of 2026-12-20). Branch `claude/project-thread-ubxpsk`.
+**Current increment:** 1.11, the operator's real path (layers L0, L8; the director's ruling of 2026-12-20, D-567). Branch `claude/project-thread-ubxpsk-inc-1-11`. Phase 1's last increment: after its merge, "Report for the director", and stop.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Phase 0, Reset: done, accepted by the director (2026-12-13)
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
+
+## Increment 1.11: the operator's real path (D-567)
+
+Item 1's premise checked: 0ff5955 signed project grants in WSL only, so no STOP (D-567).
+
+**Done (on the branch):**
+- Item 1 (D-568): `scripts/windows/juno-project.cmd` signs add, trust and renew on Windows with the key in Windows' agent; WSL's `juno project` only drafts and installs; drafts expire (`project.draft.minutes`); the terminal app names the Windows command.
+- Item 2 (D-569): `juno-keepup.cmd` (instanceIdleTimeout=-1 and a logon task), `juno-up.ps1`, `juno up` (`service.cold_start_seconds`), juno.cmd starts JUNO first, doctor check 9.
+- Item 3 (D-570): waiting for an anchor within `doctor.anchor_wait_intervals` × the anchor interval is OK; only a real mismatch says to stop.
+- Item 4 (D-571): `juno-prompt.cmd`, the JUNO command prompt; docs/operator-install.md steps 4 to 7 rewritten and the guide walked.
+
+**Remaining:** CI; review; the merge gate; then "Report for the director" (item 5), and stop.
 
 ## Housekeeping before 1.11 (D-565)
 
@@ -19,7 +31,7 @@ The director's ruling of 2026-12-20 (D-565): JUNO is installed on the operator's
 - The execve structural test (also closes B-248).
 - The ignore-pattern fix (D-566, B-241): a malformed pattern matches nothing, as in git.
 
-**Remaining:** CI; review; the merge gate. Then 1.11 on a new branch, its first commit the ruling's text appended to the phase plan.
+**Status:** PR #119; reviewer round 1 MERGE on 79e9f33 (notes are B-249 to B-253). Its merge record is added below once merged.
 
 **Status of 1.10 (merged, PR #118):** real repositories and the real install path; "Report for the director" posted 2026-12-19.
 
@@ -27,8 +39,8 @@ The director's ruling of 2026-12-20 (D-565): JUNO is installed on the operator's
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, merged: real repositories, real install) |
-| Days used | 6 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, merged: real repositories, real install); L0, L8 (1.11, in progress: the operator's real path) |
+| Days used | 7 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.10. |
 
 ## Notes for the next session

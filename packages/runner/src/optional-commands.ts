@@ -8,7 +8,6 @@ import type { AgentLauncher } from "../../engine/src/index.js";
 import { DEFAULT_ANCHOR_INTERVAL_MS, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, parseAnchorInterval, systemHostIo } from "../../enforcement/src/index.js";
 import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
-import { executeOutbound } from "../../registry/src/index.js";
 import { HOOK_SERVICE_UNIT, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
 import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type JournalVerdict, type ProviderReach, runDoctor } from "./doctor.js";
 import { readEnginesFile } from "./engines.js";
@@ -278,8 +277,8 @@ export function systemUpIo(): UpIo {
       // `systemctl --user start juno-hook.service`, the installer's own service manager program (one fact, the layout's).
       const argv = serviceCommand("start").slice(1);
       // wsl.exe gives juno-runner no session environment: name its own runtime folder and bus, as the installer does.
-      const result = await executeOutbound({ file: INSTALL_LAYOUT.serviceManager, args: argv }, { env: { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: `/run/user/${String(uid)}`, DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${String(uid)}/bus` } });
-      return result.exitCode ?? -1;
+      const result = await systemInstallIo().run("/usr/bin/env", [`XDG_RUNTIME_DIR=/run/user/${String(uid)}`, `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${String(uid)}/bus`, INSTALL_LAYOUT.serviceManager, ...argv]);
+      return result.code;
     },
     tick: () =>
       new Promise((resolve) => {

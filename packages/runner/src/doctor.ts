@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { defineParameter } from "../../config/src/index.js";
 import { type AgentLauncher, type LauncherConfig, accountHome } from "../../engine/src/index.js";
-import { HOOK_SERVICE_UNIT, JOURNAL_KEY_PUBLIC_FILE, commandText, launcherServiceCommand, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
+import { JOURNAL_KEY_PUBLIC_FILE, commandText, launcherServiceCommand, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
 import type { EnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import type { KeepUpRecord } from "./up.js";
@@ -240,7 +240,7 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
     const keep = io.keepUp();
     const setup = `in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows: .\\juno-keepup.cmd (docs/operator-install.md, step 5)`;
     if (!keep.linger) return { ok: false, problem: `${L.runner}'s services do not run without a login, so JUNO's service does not start with WSL`, fix: `\`sudo loginctl enable-linger ${L.runner}\` (from your admin account), or ${REINSTALL}` };
-    if (!keep.enabled) return { ok: false, problem: "JUNO's service is not set to start with WSL", fix: `${commandText(["systemctl", "--user", "enable", HOOK_SERVICE_UNIT])}` };
+    if (!keep.enabled) return { ok: false, problem: "JUNO's service is not set to start with WSL", fix: REINSTALL };
     if (keep.record === null) return { ok: false, problem: "the Windows logon task that starts JUNO has never run", fix: setup };
     if (keep.record.idle_timeout !== "-1") return { ok: false, problem: `Windows' .wslconfig sets instanceIdleTimeout to ${keep.record.idle_timeout}, so WSL stops JUNO when nothing is open`, fix: setup };
     return { ok: true, says: `started by the Windows logon task at ${keep.record.logon_at}; WSL keeps it running until you log off (instanceIdleTimeout -1)` };
