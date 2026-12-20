@@ -7466,3 +7466,48 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Checked against git:** `git check-ignore` with the lines `a[b`, `foo\` and `build//` ignores none of `a[b`, `foo\`, `foo`, `build`, `build/x`.
 - **Test:** `packages/enforcement/test/capture.test.ts`, "leaves out nothing for an unclosed class, a lone trailing backslash or a doubled trailing slash"; it fails with the fix removed.
 - Reason: D-558; CLAUDE.md §2 rule 7.
+
+## D-567 — Director ruling of 2026-12-20: Increment 1.11, the operator's real path (director ruling)
+- Date: 2026-12-20
+- Status: director ruling, relayed by the operator in the build thread on 2026-12-20 at 01:07 UTC
+- **Ruling (quoted):** "Then append this verbatim to docs/plans/phase-1-juno-agent.md as the first commit of 1.11's branch, and build it. ## Increment 1.11: the operator's real path (layer: L0, L8). Found on the operator's machine, 2026-12-20. Check item 1's premise first: if the shipped code already signs project grants with the key in Windows' OpenSSH agent, show where, and STOP." The whole increment text is in `docs/plans/phase-1-juno-agent.md`, appended verbatim as the branch's first commit (0885816).
+- **Item 1's premise, checked:** the shipped code (0ff5955) did not sign project grants with the key in Windows' agent. `juno project add|trust|renew` (`packages/runner/src/project-cli.ts`) ran `ssh-add -L` and `ssh-keygen -Y sign` inside WSL against `SSH_AUTH_SOCK` there, and nothing on the Windows side could sign a project grant. So no STOP: the increment is built.
+- Reason: the director owns the phase plans (project instructions).
+
+## D-568 — Project grants are signed on Windows, where the key lives (autopilot ruling, 1.11 item 1)
+- Date: 2026-12-20
+- Status: autopilot ruling, Phase 1 Increment 1.11 item 1
+- **Ruling:** `scripts/windows/juno-project.cmd` (beside `juno.cmd`) runs `juno-project.ps1` with Windows PowerShell (`-NoProfile -ExecutionPolicy Bypass`, so no machine policy needs changing). For `add <folder> --trust <level> [--name]`, `trust <project> <level>` and `renew <project>` it: asks the service through `wsl -d Ubuntu-24.04 -u juno-runner --cd /srv/juno-work --exec /usr/local/bin/juno project draft ...` for the draft (one JSON line: its id, its signing bytes, its plain words, when it expires); shows the words; asks y/N; checks `ssh-add -L` lists the key (`%USERPROFILE%\.ssh\juno_grant.pub` by default, Part B step 5), refusing at once otherwise without starting ssh-keygen (D-271); signs the exact draft bytes with Windows' `ssh-keygen -Y sign -n juno-grant -O hashalg=sha512` in a fresh temporary folder it removes, within the draft's `sign_seconds`; and hands back only the signature's base64 blob through `juno project sign <draft> <blob>`, which the service verifies against its trust anchor.
+- **The WSL side** (`juno project`): `draft add|trust|renew`, `sign`, `list`, `levels`; it has no ssh code. `juno project add|trust|renew` in WSL refuse with the Windows command's words (`windowsGrantCommand`, the one place that text is made; the service's grant warnings, the park remedy and the terminal app's `add_command` use it).
+- **Drafts expire:** `project.draft.minutes` (registered, operator, 1 to 120, default 10). A signature for an expired draft is refused and the draft is dropped; a signature for another draft fails the service's verification.
+- **Windows PowerShell 5.1:** it cannot hand a process an argument list, so the script quotes each ssh-keygen argument whole and refuses one holding a quote; PowerShell 7 uses `ArgumentList`. Arguments to wsl.exe go one by one through PowerShell's own call operator.
+- **Never in WSL:** the key, its passphrase and the agent. Interop stays off for juno-agent; `wsl.exe --exec` from Windows works with interop off.
+- **Tests:** `packages/runner/test/project-cli.test.ts` (the WSL side, a real service); `packages/runner/test/windows-project.test.ts` (the script under pwsh with wsl.exe stood in, the real OpenSSH agent and ssh-keygen with a throwaway key as trust anchor; CI installs nothing new: GitHub's ubuntu image has pwsh, and the verify job sets `JUNO_PWSH_REQUIRED=1`); `test/evidence/grant-signing-place.test.ts` (the agent-signing functions are used only by `juno grant`, and nothing in project-cli names ssh-add, ssh-keygen or SSH_AUTH_SOCK; it fails on 0ff5955's project-cli).
+- Reason: plan 1.11 item 1; D-271; docs/operator-setup.md Part B.
+
+## D-569 — JUNO stays up from Windows logon to logoff (autopilot ruling, 1.11 item 2)
+- Date: 2026-12-20
+- Status: autopilot ruling, Phase 1 Increment 1.11 item 2
+- **The mechanism Microsoft documents:** https://learn.microsoft.com/en-us/windows/wsl/wsl-config (".wslconfig", `[general]`, `instanceIdleTimeout`: "The number of milliseconds that a distro is idle, before it is shut down. Set to -1 to disable auto shutdown"; read 2026-12-20, page updated 2026-10-16). WSL ends with the Windows session, so -1 keeps Ubuntu up from start to logoff.
+- **The one-time setup:** `scripts/windows/juno-keepup.cmd` sets `instanceIdleTimeout=-1` in `.wslconfig`'s `[general]` (replacing an old value, adding the section if missing, keeping every other line), registers a per-user Task Scheduler task "JUNO keep up" at logon that runs `juno-up.ps1` hidden, and offers `wsl --shutdown` to apply at once. No networking mode is touched (never mirrored); nothing about the accounts changes.
+- **Starting:** `juno-up.ps1` runs `juno up --logon --idle-timeout <the value .wslconfig has, or (none)>` as juno-runner; `juno up` starts `juno-hook.service` through the user's service manager if the service does not answer, and records the logon time and the idle timeout in `/var/lib/juno-runner/keep-up.json` for the doctor. `juno.cmd` now runs `juno up` first: while the service is cold it shows `starting JUNO… (N s)` each second, and if it does not answer in time it says why and waits for a key instead of opening the app.
+- **The guard (D-471):** `service.cold_start_seconds` (registered, operator, 30 to 3600, default 180): the operator's cold start measured about 60 s on his machine (the ruling), × 3 for a busy disk at logon.
+- **Doctor check 9,** "JUNO stays up while you are logged in to Windows": linger on for juno-runner, the service enabled, the logon task has run, and it read `instanceIdleTimeout=-1`; each failure names its fix.
+- **Tests:** `packages/runner/test/up.test.ts` (waits by ticks, never the clock, D-465); `packages/runner/test/windows-keepup.test.ts` (the setup's .wslconfig merge and task, the logon task's arguments accepted by `juno up`, and juno.cmd's order, under pwsh); `doctor.test.ts`'s broken cases.
+- Reason: plan 1.11 item 2.
+
+## D-570 — The doctor's journal check: waiting within the anchor schedule's window is normal (autopilot ruling, 1.11 item 3)
+- Date: 2026-12-20
+- Status: autopilot ruling, Phase 1 Increment 1.11 item 3
+- **Ruling:** `journalReport` takes an optional live window. Entries after the latest anchor (all of them when there is none yet) pass while the oldest of them is younger than the window, and are counted as waiting; past it the verdict is "overdue" (the service is not anchoring), never a mismatch. The window is `doctor.anchor_wait_intervals` (registered, operator, 1 to 60, default 2) × the service unit's `--anchor-interval` (60 s on the install). Check 8 says OK with "N entries waiting for their anchor; normal"; overdue is a PROBLEM whose fix is the internet connection and the service log, with no "stop using JUNO"; only a real mismatch says to stop.
+- **A mismatch always wins** (review round 1 of PR #120): "overdue" is reported only after every record and the replay pass found no mismatch, so stalled anchoring in one record never hides a record that contradicts its anchors.
+- **Tests:** `journal-report.test.ts` (waiting within the window verifies, past it is overdue, a changed entry is still a mismatch, and a record cut short of its anchor is a mismatch even when another record is overdue) and `doctor.test.ts`; each fails with its fix removed.
+- Reason: plan 1.11 item 3; core semantic model §3.4.1.
+
+## D-571 — The JUNO command prompt, and the install guide walked against the shipped files (autopilot ruling, 1.11 item 4)
+- Date: 2026-12-20
+- Status: autopilot ruling, Phase 1 Increment 1.11 item 4
+- **Ruling:** `scripts/windows/juno-prompt.cmd` opens Windows Terminal (or the console when there is none) into `wsl -d Ubuntu-24.04 -u juno-runner --cd /srv/juno-work --exec /bin/bash --login`, a login shell, so juno-runner's own settings apply. `docs/operator-install.md` names it the **JUNO command prompt**; steps 4 and 7 use it, step 5 adds the keep-up (D-569) and both desktop shortcuts, and step 6 adds a project with `.\juno-project.cmd` in PowerShell with the key loaded and removed as Part B says.
+- **The walk:** "JUNO terminal" (the app juno.cmd opens, which takes no commands) was named in four steps and in four messages of the code (`juno doctor`, `juno provider`, `juno install`); all now name the command prompt. The admin terminal now says how to open it. The upgrade note names 0ff5955. `docs/terminal-app.md` names the Windows command.
+- **Test:** `test/evidence/operator-install-guide.test.ts`: the prompt's launcher; every `.cmd` the guide names is shipped; no step names a window that does not exist.
+- Reason: plan 1.11 item 4.

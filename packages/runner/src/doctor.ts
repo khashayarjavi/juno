@@ -4,10 +4,11 @@ import { type AgentLauncher, type LauncherConfig, accountHome } from "../../engi
 import { JOURNAL_KEY_PUBLIC_FILE, commandText, launcherServiceCommand, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
 import type { EnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
+import type { KeepUpRecord } from "./up.js";
 
 /**
  * `juno doctor` (Phase 1 Increment 1.10 item 2; D-564): one command that checks every real piece JUNO runs on, in order,
- * run by the operator in the JUNO terminal (as the service's account). Each check prints OK, or the exact problem and
+ * run by the operator in the JUNO command prompt (juno-prompt.cmd, as the service's account). Each check prints OK, or the exact problem and
  * the one command that fixes it, in plain words. It changes nothing: it reads, asks the running service, and starts
  * two programs as the agent account through the launcher (OpenCode's `--version`, Claude Code's `auth status`), as the
  * engines do.
@@ -31,7 +32,30 @@ export const DOCTOR_CHECK_SECONDS = defineParameter({
   owner: "runner",
   doc: "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer.",
 });
-export const DOCTOR_PARAMETERS = Object.freeze([DOCTOR_CHECK_SECONDS]);
+/**
+ * Increment 1.11 item 3 (D-570): the anchor schedule's window, in anchoring intervals: how long a running service's
+ * journal entries may wait for their anchor before the doctor reports that the service is not anchoring.
+ */
+export const DOCTOR_ANCHOR_WAIT_INTERVALS = defineParameter({
+  id: "doctor.anchor_wait_intervals",
+  type: "integer",
+  range: { min: 1, max: 60 },
+  default: 2,
+  unit: "anchoring intervals",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "runner",
+  doc: "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring.",
+});
+export const DOCTOR_PARAMETERS = Object.freeze([DOCTOR_CHECK_SECONDS, DOCTOR_ANCHOR_WAIT_INTERVALS]);
+
+/**
+ * What the doctor's journal check found (D-570): every record verifies and agrees with its anchors, with `waiting`
+ * entries still within the anchor schedule's window; entries waiting longer (`overdue`: the service is not anchoring);
+ * or a real disagreement (`mismatch`), the only one that says to stop using JUNO.
+ */
+export type JournalVerdict = { readonly kind: "verified"; readonly waiting: number } | { readonly kind: "overdue" | "mismatch"; readonly why: string };
 
 const L = INSTALL_LAYOUT;
 
@@ -63,8 +87,13 @@ export type DoctorIo = {
   sealed(): Promise<string | null>;
   /** Each configured provider key's reachability; null when engine open is not part of this copy. */
   providers(): Promise<readonly ProviderReach[] | null>;
-  /** The journal verified against its anchors (`juno journal report`); null when it verifies, or the reason. */
-  journal(paths: { readonly journal: string; readonly anchors: string; readonly key: string }): Promise<string | null>;
+  /** The live journal verified against its anchors (`juno journal report`'s verification), within the anchor window. */
+  journal(paths: { readonly journal: string; readonly anchors: string; readonly key: string }): Promise<JournalVerdict>;
+  /**
+   * What keeps JUNO up while the operator is logged in to Windows (D-569): juno-runner's user services run without a
+   * login (linger), JUNO's service starts with them (enabled), and what the Windows logon task last recorded.
+   */
+  keepUp(): { readonly linger: boolean; readonly enabled: boolean; readonly record: KeepUpRecord | null };
   /** Waits for `work`, at most `seconds`; null when it did not finish in time. */
   within<T>(work: Promise<T>, seconds: number): Promise<T | null>;
   readonly seconds: number;
@@ -121,7 +150,7 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
     const runner = io.account(L.runner);
     const agent = io.account(L.agent);
     if (runner === null || agent === null) return { ok: false, problem: `the account ${runner === null ? L.runner : L.agent} is missing`, fix: REINSTALL };
-    if (io.uid !== runner.uid) return { ok: false, problem: `this is not ${L.runner}, the account JUNO's service runs as, so the doctor cannot ask what the service can`, fix: "open the JUNO terminal (juno.cmd from Windows, which opens as that account), then type `juno doctor`" };
+    if (io.uid !== runner.uid) return { ok: false, problem: `this is not ${L.runner}, the account JUNO's service runs as, so the doctor cannot ask what the service can`, fix: "open the JUNO command prompt (double-click juno-prompt.cmd on Windows; it opens as that account), then type `juno doctor`" };
     if (agent.home !== L.agentHome) return { ok: false, problem: `the agent account's home is ${agent.home}, not ${L.agentHome}, where Claude Code's sign-in is kept`, fix: `\`sudo usermod --home ${L.agentHome} --move-home ${L.agent}\`, then ${REINSTALL}` };
     const config = io.launcherConfig();
     const home = accountHome(config, () => {
@@ -200,10 +229,21 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
 
   // 8. The journal, verified against its anchors.
   await check("The journal and its anchors", async () => {
-    const refused = await io.journal({ journal: L.journal, anchors: L.anchors, key: join(L.journalKey, JOURNAL_KEY_PUBLIC_FILE) });
-    return refused === null
-      ? { ok: true, says: "every record verifies, and agrees with its anchors" }
-      : { ok: false, problem: `the journal does not verify: ${refused}`, fix: `stop using JUNO and send the agent what ${commandText(JOURNAL_REPORT)} prints (docs/operator-setup.md, "When something goes wrong")` };
+    const found = await io.journal({ journal: L.journal, anchors: L.anchors, key: join(L.journalKey, JOURNAL_KEY_PUBLIC_FILE) });
+    // D-570: entries waiting for their anchor within the window are normal; only a real mismatch says to stop.
+    if (found.kind === "verified") return { ok: true, says: found.waiting === 0 ? "every record verifies, and agrees with its anchors" : `every record verifies and agrees with its anchors; ${String(found.waiting)} entries waiting for their anchor; normal` };
+    if (found.kind === "overdue") return { ok: false, problem: `the journal verifies, but ${found.why}`, fix: `check this PC's internet connection (the anchors go to your juno-anchors repository on GitHub); ${commandText(serviceLogCommand())} shows why anchoring fails. nothing written so far contradicts its anchors, and JUNO anchors the rest once it can` };
+    return { ok: false, problem: `the journal does not verify: ${found.why}`, fix: `stop using JUNO and send the agent what ${commandText(JOURNAL_REPORT)} prints (docs/operator-setup.md, "When something goes wrong")` };
+  });
+  // 9. JUNO stays up while the operator is logged in to Windows (Increment 1.11 item 2; D-569).
+  await check("JUNO stays up while you are logged in to Windows", () => {
+    const keep = io.keepUp();
+    const setup = `in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows: .\\juno-keepup.cmd (docs/operator-install.md, step 5)`;
+    if (!keep.linger) return { ok: false, problem: `${L.runner}'s services do not run without a login, so JUNO's service does not start with WSL`, fix: `\`sudo loginctl enable-linger ${L.runner}\` (from your admin account), or ${REINSTALL}` };
+    if (!keep.enabled) return { ok: false, problem: "JUNO's service is not set to start with WSL", fix: REINSTALL };
+    if (keep.record === null) return { ok: false, problem: "the Windows logon task that starts JUNO has never run", fix: setup };
+    if (keep.record.idle_timeout !== "-1") return { ok: false, problem: `Windows' .wslconfig sets instanceIdleTimeout to ${keep.record.idle_timeout}, so WSL stops JUNO when nothing is open`, fix: setup };
+    return { ok: true, says: `started by the Windows logon task at ${keep.record.logon_at}; WSL keeps it running until you log off (instanceIdleTimeout -1)` };
   });
   return results;
 }

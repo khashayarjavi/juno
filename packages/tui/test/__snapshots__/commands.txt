@@ -31,6 +31,7 @@ The engine started a run (created).
   engine.claude_sdk.unattended_allowed = false  (defaults)
   kernel.content_scan.deadline_ms = 5000  (defaults)
   kernel.estate.recovery_fraction = 0.5  (defaults)
+  project.draft.minutes = 10  (defaults)
   project.grant.days = 30  (defaults)
   project.grant.warn_days = 3  (defaults)
   router.default.engine = "claude-sdk"  (defaults)

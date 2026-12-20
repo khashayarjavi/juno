@@ -8,7 +8,7 @@ import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DE
 import type { EngineEvent, EngineOutcome, EngineRegistry, EngineSession } from "../../engine/src/index.js";
 import { type GrantStore, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
 import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
@@ -111,7 +111,7 @@ export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; read
 type Draft = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly isNew: boolean; readonly grant: Omit<Grant, "signature">; readonly access: TrustAccess };
 
 /** What `grants.draft` answers: the draft's id, what it is for, the grant to sign and the plain words to show first. */
-export type DraftAnswer = { readonly draft: string; readonly project: Draft["project"]; readonly trust: string; readonly grant: Omit<Grant, "signature">; readonly says: readonly string[]; readonly signing_bytes: string };
+export type DraftAnswer = { readonly draft: string; readonly project: Draft["project"]; readonly trust: string; readonly grant: Omit<Grant, "signature">; readonly says: readonly string[]; readonly signing_bytes: string; readonly expires_at: string };
 
 /** A parameter, as the API describes it (the future control plane renders this; architecture §5.2). */
 export function describeParameter(parameter: Parameter): Record<string, unknown> {
@@ -129,7 +129,7 @@ export class SessionManager {
   readonly #stopAsked = new Set<string>();
   readonly #watchers = new Map<string, Set<Watcher>>();
   /** Drafts waiting for the operator's signature, one per project id; held in memory only (sign again after a restart). */
-  readonly #drafts = new Map<string, Draft & { readonly id: string }>();
+  readonly #drafts = new Map<string, Draft & { readonly id: string; readonly expiresAt: Date }>();
 
   private constructor(options: ManagerOptions) {
     this.#options = options;
@@ -274,8 +274,10 @@ export class SessionManager {
     const refusals = level.commands.map((command) => trust.checkCommand(command, access.fixed_programs)).filter((why): why is string => why !== null);
     if (refusals.length > 0) throw new ServiceError("refused", `trust level ${level.name} lists commands no session could run: ${refusals.join("; ")}`);
     const id = `d${randomBytes(8).toString("hex")}`;
-    this.#drafts.set(target.id, { id, project: target, isNew, grant, access });
-    return { draft: id, project: target, trust: level.name, grant, says: grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64") };
+    // D-568: a draft waits `project.draft.minutes` for its signature, then a signature for it is refused.
+    const expiresAt = new Date(this.#now().getTime() + this.#parameters().read(PROJECT_DRAFT_MINUTES) * 60_000);
+    this.#drafts.set(target.id, { id, project: target, isNew, grant, access, expiresAt });
+    return { draft: id, project: target, trust: level.name, grant, says: grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString() };
   }
 
   /**
@@ -286,7 +288,12 @@ export class SessionManager {
   signGrant(draftId: string, signature: string): { readonly project: ProjectView; readonly status: GrantStatus } {
     const trust = this.#trust();
     const draft = [...this.#drafts.values()].find((candidate) => candidate.id === draftId);
-    if (draft === undefined) throw new ServiceError("not_found", `no draft ${draftId} is waiting (a draft lasts until the service restarts or the project is drafted again)`);
+    if (draft === undefined) throw new ServiceError("not_found", `no draft ${draftId} is waiting (a draft lasts until it expires, the service restarts or the project is drafted again)`);
+    if (this.#now().getTime() >= draft.expiresAt.getTime()) {
+      this.#drafts.delete(draft.project.id);
+      throw new ServiceError("refused", `draft ${draftId} expired at ${draft.expiresAt.toISOString()}, before its signature came back, so nothing was signed or changed; draft it again`);
+    }
+    // A signature over any other draft's bytes does not verify over this draft's: it is refused below (D-568).
     const grant = { ...draft.grant, signature };
     if (!grantSignatureValid(grant, trust.grants.trustAnchor)) throw new ServiceError("refused", "the signature does not verify against the operator's key that this service trusts, so nothing was changed");
     if (trust.grants.get(grant.id) !== undefined) throw new ServiceError("refused", `a grant ${grant.id} is already held, so nothing was changed; draft again`);

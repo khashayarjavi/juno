@@ -345,13 +345,22 @@ export type GrantStatus = {
   readonly warning: string | null;
 };
 
+/**
+ * THE words naming the Windows command that signs a project's grant (D-413; Increment 1.11 item 1; D-568): the
+ * operator's key lives only in Windows' OpenSSH agent, so add, trust and renew run in PowerShell, from his Windows copy
+ * of JUNO, never in WSL. Every message that tells him to sign a grant names it through this function.
+ */
+export function windowsGrantCommand(words: string): string {
+  return `.\\juno-project.cmd ${words} (in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows)`;
+}
+
 /** THE status of a project's grant at `now` (D-413; plan item 3): expiring once fewer than `warnDays` days are left. */
 export function grantStatus(project: ProjectView, now: Date, warnDays: number): GrantStatus {
-  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: juno project trust ${project.id} <level>` };
+  if (project.grant === null) return { state: "none", trust: null, grant: null, expires_at: null, days_left: null, warning: `Project ${project.id} has no signed grant, so every call its sessions make waits for you. Sign one: ${windowsGrantCommand(`trust ${project.id} <level>`)}` };
   const { grant } = project.grant;
   const left = instant(grant.expires_at) - now.getTime();
   const days = Math.max(0, Math.floor(left / 86_400_000));
-  const renew = `juno project renew ${project.id}`;
+  const renew = windowsGrantCommand(`renew ${project.id}`);
   if (left <= 0) return { state: "expired", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: 0, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expired at ${grant.expires_at}; its sessions can do nothing until you renew it: ${renew}` };
   if (left <= warnDays * 86_400_000) return { state: "expiring", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: `Project ${project.id}'s grant (${project.trust ?? "?"}) expires at ${grant.expires_at}, in ${String(days)} day(s). Renew it in one step: ${renew}` };
   return { state: "valid", trust: project.trust, grant: grant.id, expires_at: grant.expires_at, days_left: days, warning: null };

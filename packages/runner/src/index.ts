@@ -12,4 +12,5 @@ export { EnginesFile, type EngineHosting, engineHosting, readEnginesFile } from 
 export { INSTALL_LAYOUT } from "./layout.js";
 export { INSTALL_PARAMETERS, INSTALL_SERVICE_START, type InstallIo, type InstallOptions, install, launcherUnit, serviceUnit } from "./install.js";
 export { DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type Verdict, doctorChecks, runDoctor } from "./doctor.js";
+export { SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp, startingLine } from "./up.js";
 export { type ClaudeLoginPlan, claudeLoginPlan, runClaudeLoginCli } from "./claude-login.js";

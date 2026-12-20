@@ -7,9 +7,9 @@ cc.bash.fixed
 Parked: awaiting_grant
   It needs command = make deploy.
 [parked: awaiting_grant]
-  What would allow it: No trust level lists the command `make deploy`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: juno project renew app
+  What would allow it: No trust level lists the command `make deploy`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: .\juno-project.cmd renew app (in PowerShell, in %USERPROFILE%\juno\scripts\windows)
 Type r to resume or s to stop.
-  What would allow it: No trust level lists the command `make deploy`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: juno project renew app
+  What would allow it: No trust level lists the command `make deploy`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: .\juno-project.cmd renew app (in PowerShell, in %USERPROFILE%\juno\scripts\windows)
 Type r to resume or s to stop.
 You decided: stop
 [stopped: stopped]

@@ -87,6 +87,13 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "anchor_wait_intervals": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "description": "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring. Governance: operator. Layers: operator. Unit: anchoring intervals.",
+              "default": 2
+            },
             "check_seconds": {
               "type": "integer",
               "minimum": 5,
@@ -95,6 +102,13 @@
               "default": 120
             }
           }
+        },
+        "doctor.anchor_wait_intervals": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "description": "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring. Governance: operator. Layers: operator. Unit: anchoring intervals.",
+          "default": 2
         },
         "doctor.check_seconds": {
           "type": "integer",
@@ -403,6 +417,19 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "draft": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 120,
+                  "description": "How many minutes a drafted project grant waits for the operator's signature before a signature for it is refused. Governance: operator. Layers: operator. Unit: minutes.",
+                  "default": 10
+                }
+              }
+            },
             "grant": {
               "type": "object",
               "additionalProperties": false,
@@ -424,6 +451,13 @@
               }
             }
           }
+        },
+        "project.draft.minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120,
+          "description": "How many minutes a drafted project grant waits for the operator's signature before a signature for it is refused. Governance: operator. Layers: operator. Unit: minutes.",
+          "default": 10
         },
         "project.grant.days": {
           "type": "integer",
@@ -565,6 +599,13 @@
                 }
               }
             },
+            "cold_start_seconds": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 3600,
+              "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 180
+            },
             "event": {
               "type": "object",
               "additionalProperties": false,
@@ -649,6 +690,13 @@
           "maximum": 16777216,
           "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
           "default": 1048576
+        },
+        "service.cold_start_seconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600,
+          "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 180
         },
         "service.event.input_bytes": {
           "type": "integer",
@@ -940,6 +988,13 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "anchor_wait_intervals": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60,
+                "description": "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring. Governance: operator. Layers: operator. Unit: anchoring intervals.",
+                "default": 2
+              },
               "check_seconds": {
                 "type": "integer",
                 "minimum": 5,
@@ -948,6 +1003,13 @@
                 "default": 120
               }
             }
+          },
+          "doctor.anchor_wait_intervals": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "How many of the service's anchoring intervals a journal entry may wait for its anchor before `juno doctor` reports that the service is not anchoring. Governance: operator. Layers: operator. Unit: anchoring intervals.",
+            "default": 2
           },
           "doctor.check_seconds": {
             "type": "integer",
@@ -1256,6 +1318,19 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "draft": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 120,
+                    "description": "How many minutes a drafted project grant waits for the operator's signature before a signature for it is refused. Governance: operator. Layers: operator. Unit: minutes.",
+                    "default": 10
+                  }
+                }
+              },
               "grant": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1277,6 +1352,13 @@
                 }
               }
             }
+          },
+          "project.draft.minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120,
+            "description": "How many minutes a drafted project grant waits for the operator's signature before a signature for it is refused. Governance: operator. Layers: operator. Unit: minutes.",
+            "default": 10
           },
           "project.grant.days": {
             "type": "integer",
@@ -1418,6 +1500,13 @@
                   }
                 }
               },
+              "cold_start_seconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 3600,
+                "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 180
+              },
               "event": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1502,6 +1591,13 @@
             "maximum": 16777216,
             "description": "The longest single request a Service API client may send before the service ends its connection. Governance: operator. Layers: operator. Unit: bytes.",
             "default": 1048576
+          },
+          "service.cold_start_seconds": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 3600,
+            "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 180
           },
           "service.event.input_bytes": {
             "type": "integer",

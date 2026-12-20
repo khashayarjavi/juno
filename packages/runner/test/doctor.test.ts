@@ -22,6 +22,7 @@ const NAMES = [
   "Claude Code's sign-in as the agent account",
   "Your provider keys",
   "The journal and its anchors",
+  "JUNO stays up while you are logged in to Windows",
 ];
 
 /** A launcher whose programs print and exit as `answers` says (OpenCode's version, Claude Code's sign-in status). */
@@ -62,7 +63,8 @@ function machine(): Machine {
     launcher: () => launched,
     sealed: () => Promise.resolve(null),
     providers: () => Promise.resolve([{ name: "groq", ok: true, detail: "its address answered your key" }]),
-    journal: () => Promise.resolve(null),
+    journal: () => Promise.resolve({ kind: "verified" as const, waiting: 0 }),
+    keepUp: () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "-1" } }),
     within: (work) => work,
     seconds: 120,
     out: () => undefined,
@@ -97,7 +99,7 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
   // proves item 2 (each check prints the exact problem and the one command that fixes it): each piece broken in turn
   it("names the problem and its fix for each broken piece", async () => {
     const broken: [string, (io: Machine) => void, RegExp, RegExp][] = [
-      ["not the service's account", (io) => (io.uid = 1000), /this is not juno-runner/, /open the JUNO terminal/],
+      ["not the service's account", (io) => (io.uid = 1000), /this is not juno-runner/, /open the JUNO command prompt \(double-click juno-prompt\.cmd/],
       ["the agent account's home", (io) => (io.account = (name) => (name === L.runner ? { uid: 1001, home: "/home/juno-runner" } : { uid: 4242, home: "/var/lib/juno-agent" })), /home is \/var\/lib\/juno-agent/, /usermod --home \/home\/juno-agent/],
       ["the launcher stopped", (io) => (io.isSocket = () => false), /agent launcher is not running/, /systemctl restart juno-agent-launcher.service/],
       ["the service", (io) => (io.service = () => Promise.reject(new Error("connect ENOENT"))), /does not answer/, /systemctl --user restart juno-hook.service/],
@@ -107,7 +109,11 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
       ["the SDK writable by others", (io) => (io.owned = () => ({ uid: 0, mode: 0o100777 })), /not root's alone/, /install it with sudo/],
       ["Claude Code signed out", (io) => (io.launcher = () => new AnsweringLauncher((program) => (program === OPENCODE ? { code: 0, output: "2.5.1\n" } : { code: 1, output: "" }))), /not signed in as juno-agent/, /sudo juno claude-login/],
       ["a refused key", (io) => (io.providers = () => Promise.resolve([{ name: "groq", ok: false, detail: "it refused your key (HTTP 401)" }])), /groq: it refused your key/, /juno provider add groq/],
-      ["the journal", (io) => (io.journal = () => Promise.resolve("a record does not verify")), /journal does not verify/, /juno journal report/],
+      ["the journal", (io) => (io.journal = () => Promise.resolve({ kind: "mismatch" as const, why: "a record does not verify" })), /journal does not verify/, /stop using JUNO and send the agent what .*juno journal report/],
+      ["anchoring stalled", (io) => (io.journal = () => Promise.resolve({ kind: "overdue" as const, why: "journal record \"x\" has 4 entries waiting for their anchor since 2026-12-20T00:00:00.000Z, longer than the anchor schedule's window of 120 s allows" })), /journal verifies, but journal record "x" has 4 entries waiting/, /check this PC's internet connection/],
+      ["no linger", (io) => (io.keepUp = () => ({ linger: false, enabled: true, record: null })), /services do not run without a login/, /loginctl enable-linger juno-runner/],
+      ["the logon task never ran", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: null })), /logon task that starts JUNO has never run/, /juno-keepup\.cmd/],
+      ["the idle timeout", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "15000" } })), /instanceIdleTimeout to 15000, so WSL stops JUNO/, /juno-keepup\.cmd/],
       ["a check that hangs", (io) => (io.within = () => Promise.resolve(null)), /did not answer within 120 s/, /juno doctor/],
     ];
     for (const [what, breakIt, problem, fix] of broken) {
@@ -141,3 +147,28 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
     expect(results[6]?.verdict).toMatchObject({ ok: true, says: expect.stringContaining("not part of this copy") });
   });
 });
+
+describe("Increment 1.11 item 3: the doctor's journal check, with entries waiting for their anchor (D-570)", () => {
+  // proves item 3: entries waiting for their anchor within the window are OK, with their count, and "normal"
+  it("says OK, with the count and normal, for entries waiting within the anchor window", async () => {
+    const io = machine();
+    io.journal = () => Promise.resolve({ kind: "verified" as const, waiting: 3 });
+    const { code, text } = await report(io);
+    expect(code).toBe(0);
+    expect(text).toContain("8. The journal and its anchors: OK. every record verifies and agrees with its anchors; 3 entries waiting for their anchor; normal.");
+  });
+
+  // proves item 3: "stop using JUNO" only for a real mismatch; entries waiting too long are a PROBLEM without it
+  it("says to stop using JUNO only for a real mismatch", async () => {
+    const overdue = machine();
+    overdue.journal = () => Promise.resolve({ kind: "overdue" as const, why: "4 entries waited too long" });
+    const late = await report(overdue);
+    expect(late.code).toBe(1);
+    expect(late.text).toContain("PROBLEM. the journal verifies, but 4 entries waited too long.");
+    expect(late.text).not.toContain("stop using JUNO");
+    const mismatch = machine();
+    mismatch.journal = () => Promise.resolve({ kind: "mismatch" as const, why: "rewritten" });
+    expect((await report(mismatch)).text).toContain("stop using JUNO");
+  });
+});
+

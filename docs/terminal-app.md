@@ -11,7 +11,7 @@ This page is for the operator. It says what `juno` does today and how to start i
    { "schema": 1, "socket": "/path/to/api.sock" }
    ```
 
-3. If the folder is not in a project yet, `juno` lists the trust levels (`read`, `edit`, `build`) in plain words and prints the one command that adds the folder. You sign the project's grant once, with your own SSH key.
+3. If the folder is not in a project yet, `juno` lists the trust levels (`read`, `edit`, `build`) in plain words and prints the one command that adds the folder: `.\juno-project.cmd add <folder> --trust <level>`, in PowerShell on Windows, where your key is (docs/operator-install.md, step 6). You sign the project's grant once, with your own SSH key.
 
 ## Working in it
 

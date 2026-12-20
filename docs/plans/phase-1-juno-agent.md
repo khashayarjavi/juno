@@ -135,3 +135,20 @@ Kernel freeze lifted for this increment only: the exit gate needs it (North Star
    - `juno doctor`: one command that checks every real piece in order (accounts and isolation, the service, OpenCode's pinned version through the agent launcher, the sealed container, the Claude Agent SDK path, Claude Code's sign-in as juno-agent, each configured provider key's reachability, the journal and anchors). Each check prints OK or the exact problem and the one command that fixes it, in plain words.
    - docs/operator-install.md is updated to use them, step by step, written for the operator.
 3. Then post "Report for the director" and stop. The director then issues the operator's install and use steps.
+
+## Increment 1.11: the operator's real path (layer: L0, L8)
+
+Found on the operator's machine, 2026-12-20. Check item 1's premise first: if the shipped code already signs project grants with the key in Windows' OpenSSH agent, show where, and STOP.
+
+1. Grant signing where the key lives. `juno project add|trust|renew` runs as juno-runner in WSL and calls ssh-add/ssh-keygen there; the operator's key is only ever loaded into Windows' agent from a USB stick (docs/operator-setup.md Part B), which WSL cannot reach, by design. So no project can be added on his PC.
+   - Ship a Windows command (scripts/windows, beside juno.cmd) that does add, trust and renew from PowerShell. It asks the service, through WSL as juno-runner, for the draft and its plain words; shows the words; asks yes/no; checks that Windows' agent holds the key (refusing at once otherwise, D-271); signs the exact draft bytes with Windows' ssh-keygen; and hands the signature back for the service to verify.
+   - The key, its passphrase and the agent never enter WSL in any form; interop stays off for juno-agent. A signature for any other draft, or for an expired draft, is refused.
+   - The terminal app's "add a project" text names this Windows command.
+   - Tests for the WSL side as usual; the Windows script under pwsh in CI where possible, with the agent and ssh-keygen faked; a structural test that nothing on the WSL side calls ssh-add for project grants any more.
+2. JUNO stays up while the operator is logged in to Windows. The service stops today when Ubuntu goes idle; after a cold start it took about 60 s to answer.
+   - Keep the distro and the service up from Windows logon to logoff with no action from him, by a mechanism Microsoft's current WSL documentation supports (cite the page in the decision). Never mirrored networking; nothing that weakens the account separation.
+   - juno.cmd starts it when it is down and shows "starting JUNO… (N s)", within a guard sized per D-471 from the cold start measured on his machine, instead of failing.
+   - Add a doctor check for it.
+3. Doctor's journal check: entries waiting for their anchor within the anchor schedule's window are OK ("N entries waiting for their anchor; normal"). PROBLEM, and any "stop using JUNO", only for a real mismatch, or for entries waiting longer than the window allows. Tests for both, each failing when its fix is removed.
+4. A JUNO command prompt. Ship a launcher (scripts/windows) that opens Windows Terminal into WSL as juno-runner, in /srv/juno-work, at a shell. Rewrite docs/operator-install.md steps 4, 6 and 7 to use it and item 1's command. Then walk the whole guide as written against the shipped files and fix any other step that names a window or command that does not exist.
+5. Then post "Report for the director" and stop. The director then issues the operator's first-project steps.

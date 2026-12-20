@@ -1,5 +1,5 @@
 import type { KeyObject } from "node:crypto";
-import type { TrajectoryEntry } from "../../contracts/src/index.js";
+import { type TrajectoryEntry, instant } from "../../contracts/src/index.js";
 import { type CallCounts, ENTRY_PLACEMENT, JOURNAL_RECORD_PREFIX, type SessionReplay, ownRecordEntry, recordMode, recoveredRecord } from "../../enforcement/src/index.js";
 import { checkAnchors, listRecords, readPayload, shownName, taskDigest } from "../../journal/src/index.js";
 
@@ -90,8 +90,17 @@ export type SessionReport = Summary & {
 };
 
 export type Report =
-  | { readonly ok: true; readonly verified: { readonly records: number; readonly history: "checked" | "not_checked"; readonly never_written: readonly string[]; readonly empty_folders: readonly string[]; readonly not_summarised: readonly { readonly id: string; readonly entries: number }[] }; readonly sessions: readonly SessionReport[]; readonly total: Summary }
-  | { readonly ok: false; readonly refused: string };
+  | { readonly ok: true; readonly verified: { readonly records: number; readonly history: "checked" | "not_checked"; readonly never_written: readonly string[]; readonly empty_folders: readonly string[]; readonly not_summarised: readonly { readonly id: string; readonly entries: number }[]; readonly waiting?: Waiting }; readonly sessions: readonly SessionReport[]; readonly total: Summary }
+  /** `overdue`: refused only because entries waited for their anchor longer than the window allows, not a mismatch. */
+  | { readonly ok: false; readonly refused: string; readonly overdue?: true };
+
+/**
+ * A running service's journal (Increment 1.11 item 3; D-570): entries written after a record's latest anchor are
+ * normal for up to the anchor schedule's window (`windowMs`), the time the service takes to anchor them; read at `now`.
+ */
+export type LiveWindow = { readonly now: Date; readonly windowMs: number };
+/** The entries a live journal holds that still wait for their anchor, all within the window, and the oldest's time. */
+export type Waiting = { readonly entries: number; readonly oldest_at: string | null };
 
 type Payload = Record<string, unknown>;
 type Read = { readonly entry: TrajectoryEntry; readonly payload: Payload };
@@ -228,7 +237,7 @@ function sum(parts: readonly Summary[]): Summary {
  * Verifies the journal against the anchors (`anchorsOf` reads the operator's clone), then summarises it. `history` says
  * whether the clone's history was checked by the caller (it refuses before calling this when it was not sound).
  */
-export function journalReport(journal: string, anchorsOf: (digest: string) => unknown[], publicKey: KeyObject, history: "checked" | "not_checked"): Report {
+export function journalReport(journal: string, anchorsOf: (digest: string) => unknown[], publicKey: KeyObject, history: "checked" | "not_checked", live?: LiveWindow): Report {
   const refuse = (why: string): Report => ({ ok: false, refused: `${why}; nothing is reported for a journal that does not verify` });
   const records = listRecords(journal);
   if (records.length === 0) return refuse("the journal holds no record");
@@ -269,6 +278,13 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
   // Named with no folder and no anchor, it is a record never written (its name is journalled before its first entry);
   // the report lists it as such, never silently.
   const neverWritten: string[] = [];
+  // D-570: with a live window, entries after the latest anchor (or a record not yet anchored at all) wait for their
+  // anchor; they pass while the oldest is within the window, and are counted. Without one, as before, they refuse.
+  let waitingEntries = 0;
+  let oldestWaiting: number | null = null;
+  // The first record waiting past the window. It is reported only after every record and the replay pass found no
+  // mismatch, so a real mismatch anywhere always wins over "overdue" (review round 1 of PR #120).
+  let overdue: string | null = null;
   for (const id of [ownId, ...[...named].sort()]) {
     const entries = verified.get(id);
     const held = anchorsOf(taskDigest(id));
@@ -277,6 +293,17 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
       continue;
     }
     const check = checkAnchors(id, { ok: true, entries: entries ?? [], head: null }, held, publicKey);
+    const waitsFrom = check.ok ? (check.unanchored > 0 ? check.anchored_seq + 1 : null) : check.failure.code === "no_anchor" && entries !== undefined && entries.length > 0 ? 0 : null;
+    if (live !== undefined && waitsFrom !== null && entries !== undefined) {
+      const since = instant((entries[waitsFrom] as TrajectoryEntry).timestamp);
+      const count = entries.length - waitsFrom;
+      if (live.now.getTime() - since > live.windowMs) {
+        overdue ??= `journal record ${quoted(id)} has ${String(count)} entries waiting for their anchor since ${new Date(since).toISOString()}, longer than the anchor schedule's window of ${String(Math.round(live.windowMs / 1000))} s allows: the service is not anchoring (§3.4.1, D-570)`;
+      }
+      waitingEntries += count;
+      oldestWaiting = oldestWaiting === null ? since : Math.min(oldestWaiting, since);
+      continue;
+    }
     if (!check.ok) return refuse(`journal record ${quoted(id)} does not agree with its anchors in the clone: ${check.failure.code}${entries === undefined ? " (the journal names it, its anchors exist, and its entries are gone: it was deleted)" : ""} (§3.4.1, D-202)`);
     if (check.unanchored > 0) return refuse(`journal record ${quoted(id)} has ${String(check.unanchored)} entries after its latest anchor: stop the service first (stopping it anchors what is pending), then copy the journal again (§3.4.1)`);
   }
@@ -320,7 +347,9 @@ export function journalReport(journal: string, anchorsOf: (digest: string) => un
     });
   }
   sessions.sort((a, b) => (a.first_entry ?? "").localeCompare(b.first_entry ?? "") || a.id.localeCompare(b.id));
-  return { ok: true, verified: { records: verified.size, history, never_written: neverWritten, empty_folders: emptyFolders.sort(), not_summarised: notSummarised.sort((a, b) => a.id.localeCompare(b.id)) }, sessions, total: sum(sessions) };
+  if (overdue !== null) return { ok: false, overdue: true, refused: overdue };
+  const waiting: Waiting | undefined = live === undefined ? undefined : { entries: waitingEntries, oldest_at: oldestWaiting === null ? null : new Date(oldestWaiting).toISOString() };
+  return { ok: true, verified: { records: verified.size, history, never_written: neverWritten, empty_folders: emptyFolders.sort(), not_summarised: notSummarised.sort((a, b) => a.id.localeCompare(b.id)), ...(waiting === undefined ? {} : { waiting }) }, sessions, total: sum(sessions) };
 }
 
 /** A value from the journal as the text form shows it: an escaped quotation (D-251), never part of a command. */

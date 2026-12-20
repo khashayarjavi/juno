@@ -267,3 +267,19 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-246 | 2026-12-20 | PR #118 review round 3 note 1 (1.10-review-notes.md) | L4 | claude-login.test.ts:26: `installed()`'s declared return type hides `readLauncher`; add it to the type. |
 | B-247 | 2026-12-20 | PR #118 review round 3 note 2 (1.10-review-notes.md) | L4 | claude-login.test.ts:33: the test's reader also skips the plain-file check; say so in the comment. |
 | B-248 | 2026-12-20 | PR #118 review round 3 note 3 (1.10-review-notes.md) | L4 | A structural test that the `claude-login` entry calls `runClaudeLoginCli(args)` with default paths. **Done** by `test/evidence/execve.test.ts` (D-565). |
+| B-249 | 2026-12-20 | PR #119 review note 1 | L0 | execve.test.ts filters comments by line and could miss `execve` reached by concatenation (`process["exec"+"ve"]`); the `juno/no-shell` lint rule does not know execve. Teach the lint rule. |
+| B-250 | 2026-12-20 | PR #119 review note 2 | L0 | An `=== undefined` exemption the reviewer found is global; narrow it to the check it was made for. |
+| B-251 | 2026-12-20 | PR #119 review note 3 | L1 | Negated malformed ignore patterns (`!a[b`) are untested; add a case beside D-566's. |
+| B-252 | 2026-12-20 | PR #119 review note 4 | L1 | D-566's `git check-ignore` comparison was run by hand; run it in CI against git itself. |
+| B-253 | 2026-12-20 | PR #119 review note 5 | L0 | CLAUDE.md rule 8's "the lint rule and that test enforce this" is loose: only the test knows execve (see B-249). Director's wording to settle. |
+| B-254 | 2026-12-20 | 1.11 item 4 (D-571) | L0 | The command prompt's `systemctl --user` needs XDG_RUNTIME_DIR, which juno-runner's ~/.bashrc sets on the operator's PC (operator-setup.md Part E step 8); a new PC set up by `juno install` alone lacks it. Have `juno install` write it, or give `juno` a restart command. |
+| B-255 | 2026-12-20 | 1.11 items 1 and 2 (D-568, D-569) | L0 | The Windows scripts run in CI under pwsh 7 on Linux; Windows PowerShell 5.1's quoting path and Register-ScheduledTask run only on a real Windows (the operator's first use). A Windows CI runner would cover them (free for public repositories only). |
+| B-256 | 2026-12-20 | PR #120 review note 2 | L8 | juno-project.ps1 shows the service's `says` and signs `signing_bytes` as WSL hands them over; decode the bytes on Windows and show the grant's own project, scope and level from them. |
+| B-257 | 2026-12-20 | PR #120 review note 4 | L8 | Windows PowerShell 5.1 drops empty arguments and mangles ones holding `"` when calling wsl.exe (folder, --name); refuse them in the script. |
+| B-258 | 2026-12-20 | PR #120 review note 5 | L0 | `juno up` bounds the wait by ticks; an `answers()` that hangs (a socket that accepts but never replies) is not bounded. Bound each call. |
+| B-259 | 2026-12-20 | PR #120 review note 6 | L8 | juno.cmd's `chcp 65001` stays in a cmd window it was run from; restore the old code page. |
+| B-260 | 2026-12-20 | PR #120 review note 7 | L0 | juno-keepup.ps1 does not see a section header with a trailing comment (`[general] # x`) and adds a second [general]. |
+| B-261 | 2026-12-20 | PR #120 review note 8 | L8 | `windowsGrantCommand` puts the folder unquoted; a folder with spaces gives a command that does not run as shown. |
+| B-262 | 2026-12-20 | PR #120 review note 9 | L8 | The Windows command's location text is in `windowsGrantCommand` and in tui.jsonc's `add_command` (D-413); make one the source. |
+| B-263 | 2026-12-20 | PR #120 review note 10 | L0 | `AGENT_SIGN_TIMEOUT_MS` (30 s) drives the Windows side's `sign_seconds`; register it as a parameter. |
+| B-264 | 2026-12-20 | PR #120 review note 11 | L0 | journal-report.test.ts's 1.11 tests use the file's 120 s limit without D-471 arithmetic beside them; add it. |
