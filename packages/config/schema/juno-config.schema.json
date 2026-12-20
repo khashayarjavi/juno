@@ -403,6 +403,19 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "draft": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 120,
+                  "description": "How many minutes a drafted project grant waits for the operator's signature before a signature for it is refused. Governance: operator. Layers: operator. Unit: minutes.",
+                  "default": 10
+                }
+              }
+            },
             "grant": {
               "type": "object",
               "additionalProperties": false,
@@ -424,6 +437,13 @@
               }
             }
           }
+        },
+        "project.draft.minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120,
+          "description": "How many minutes a drafted project grant waits for the operator's signature before a signature for it is refused. Governance: operator. Layers: operator. Unit: minutes.",
+          "default": 10
         },
         "project.grant.days": {
           "type": "integer",
@@ -1256,6 +1276,19 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "draft": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 120,
+                    "description": "How many minutes a drafted project grant waits for the operator's signature before a signature for it is refused. Governance: operator. Layers: operator. Unit: minutes.",
+                    "default": 10
+                  }
+                }
+              },
               "grant": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1277,6 +1310,13 @@
                 }
               }
             }
+          },
+          "project.draft.minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120,
+            "description": "How many minutes a drafted project grant waits for the operator's signature before a signature for it is refused. Governance: operator. Layers: operator. Unit: minutes.",
+            "default": 10
           },
           "project.grant.days": {
             "type": "integer",

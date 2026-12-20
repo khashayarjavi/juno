@@ -100,8 +100,8 @@ async function runHookServe(args: readonly string[]): Promise<number> {
 export const ENTRY_POINTS: readonly EntryPoint[] = [
   // `juno` commands.
   { id: "grant", kind: "command", module: "packages/runner/src/grant-cli.ts", name: ["grant"], service: null, admits: false, why: "signs or verifies a grant file; opens no journal, serves nothing, admits no session", implementation: runGrantCli, run: (args) => runGrantCli(args) },
-  // Phase 1 Increment 1.3 (D-524): projects and their grants, through the Service API.
-  { id: "project", kind: "command", module: "packages/runner/src/project-cli.ts", name: ["project"], service: null, admits: false, why: "a thin client of the Service API: it shows the grant the service drafted from a trust level, asks the operator's OpenSSH agent to sign it, and hands the signature back; opens no journal, serves nothing, admits no session", implementation: runProjectCli, run: (args) => runProjectCli(args) },
+  // Phase 1 Increment 1.3 (D-524), 1.11 item 1 (D-568): projects and their grants, through the Service API.
+  { id: "project", kind: "command", module: "packages/runner/src/project-cli.ts", name: ["project"], service: null, admits: false, why: "a thin client of the Service API: it prints the grant the service drafted from a trust level for the Windows command to show and sign, and hands the signature it brings back to the service to verify; it runs no ssh-add or ssh-keygen; opens no journal, serves nothing, admits no session", implementation: runProjectCli, run: (args) => runProjectCli(args) },
   // Phase 1 Increment 1.5 (D-535): the terminal app, `juno` with no command (or `juno tui`), a thin client of the Service API.
   { id: "tui", kind: "command", module: "packages/runner/src/terminal-app.ts", name: ["tui"], service: null, admits: false, why: "the terminal app: a thin client of the Service API that shows a project's sessions and sends the operator's input; loads the optional packages/tui by name; opens no journal, serves nothing, admits no session", implementation: runTerminalApp, run: (args) => runTerminalApp(args) },
   { id: "journal", kind: "command", module: "packages/runner/src/journal-cli.ts", name: ["journal"], service: null, admits: false, why: "reads and verifies a journal, and summarises a verified one (report); writes nothing", implementation: runJournalCli, run: (args) => runJournalCli(args) },
@@ -150,7 +150,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "hook", admits: false, implementation: GatewayService },
 ];
 
-const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project add|trust|renew|list|levels ... | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check | juno doctor | sudo juno claude-login\n";
+const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project draft|sign|list|levels ... (add, trust and renew: .\\juno-project.cmd on Windows) | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check | juno doctor | sudo juno claude-login\n";
 
 /** The `juno` command: runs the registered command its first word names, or prints the usage (exit 2). */
 export async function dispatch(argv: readonly string[]): Promise<number> {

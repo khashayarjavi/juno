@@ -71,6 +71,13 @@ jobs:
           echo "JUNO_CASEFOLD_ROOT=/mnt/juno-casefold" >> "$GITHUB_ENV"
           echo "JUNO_CASEFOLD_REQUIRED=1" >> "$GITHUB_ENV"
 
+      # The Windows grant-signing command runs under PowerShell in CI (Increment 1.11 item 1, D-568): the runner image
+      # ships pwsh, and JUNO_PWSH_REQUIRED makes its test fail if pwsh is missing rather than pass by absence.
+      - name: PowerShell for the Windows command's test (D-568)
+        run: |
+          pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          echo "JUNO_PWSH_REQUIRED=1" >> "$GITHUB_ENV"
+
       - name: make verify
         run: make verify
 

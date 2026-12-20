@@ -6,7 +6,7 @@ import { parseJsonc } from "../../config/src/index.js";
 import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, pathWithin } from "../../contracts/src/index.js";
 import type { CheckpointIgnore } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
-import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity } from "./records.js";
+import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, windowsGrantCommand } from "./records.js";
 
 /**
  * Trust levels (layer L1, L0; Phase 1 Increment 1.3 item 1; D-519, D-520): each a named profile in configuration, from
@@ -220,18 +220,18 @@ export function parkRemedy(view: SessionView, project: ProjectView, levels: read
   const park = view.park;
   if (park === null) return null;
   const at = (level: TrustLevel): string =>
-    level.name === project.trust ? `It is allowed at this project's own level, "${level.name}", so its grant needs renewing: juno project renew ${project.id}` : `Trust level "${level.name}" allows it: juno project trust ${project.id} ${level.name}`;
+    level.name === project.trust ? `It is allowed at this project's own level, "${level.name}", so its grant needs renewing: ${windowsGrantCommand(`renew ${project.id}`)}` : `Trust level "${level.name}" allows it: ${windowsGrantCommand(`trust ${project.id} ${level.name}`)}`;
   if (view.reason === "scope_violation") return `It reaches outside the project's folder (${project.path}); no trust level allows that.`;
   const target = park.target;
   if (target !== null && target.field === "command") {
     const level = levels.find((candidate) => candidate.commands.includes(target.value));
     if (level !== undefined) return `The command \`${target.value}\` is on the allowlist of trust level "${level.name}". ${at(level)}`;
-    return `No trust level lists the command \`${target.value}\`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: juno project renew ${project.id}`;
+    return `No trust level lists the command \`${target.value}\`. To allow it, add it exactly to the "commands" allowlist of a level in your trust-levels file (its first word must be one of that level's "programs"), then sign this project's grant again: ${windowsGrantCommand(`renew ${project.id}`)}`;
   }
   if (target !== null && target.field === "url") {
     const level = levels.find((candidate) => candidate.web.includes(target.value));
     if (level !== undefined) return `The address ${target.value} is listed by trust level "${level.name}". ${at(level)}`;
-    return `No trust level lists the address ${target.value}. To allow it, add it exactly to the "web" list of a level in your trust-levels file, then sign this project's grant again: juno project renew ${project.id}`;
+    return `No trust level lists the address ${target.value}. To allow it, add it exactly to the "web" list of a level in your trust-levels file, then sign this project's grant again: ${windowsGrantCommand(`renew ${project.id}`)}`;
   }
   if (target !== null && target.field === "cwd") return `Allowed commands run only in the project's folder itself (${project.path}).`;
   const capability = park.tool;

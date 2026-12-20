@@ -48,6 +48,23 @@ export const PROJECT_GRANT_DAYS = defineParameter({
   doc: "How many days a project's grant lasts from the moment the operator signs it.",
 });
 
+/**
+ * How long a drafted grant waits for the operator's signature (Increment 1.11 item 1; D-568): a signature handed back
+ * later is refused, and he drafts again, so a draft shown long ago is never signed blind.
+ */
+export const PROJECT_DRAFT_MINUTES = defineParameter({
+  id: "project.draft.minutes",
+  type: "integer",
+  range: { min: 1, max: 120 },
+  default: 10,
+  unit: "minutes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "How many minutes a drafted project grant waits for the operator's signature before a signature for it is refused.",
+});
+
 /** How many days before a project's grant expires JUNO starts warning and offering the renewal (item 3; D-523). */
 export const PROJECT_GRANT_WARN_DAYS = defineParameter({
   id: "project.grant.warn_days",
@@ -159,4 +176,4 @@ export const SERVICE_INTERNET_SENSITIVITY = defineParameter({
 });
 
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY]);

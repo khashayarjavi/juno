@@ -51,7 +51,7 @@
     "config_refused": "The terminal app's configuration is refused: {why}",
     "not_a_project": "{folder} is not in a JUNO project yet. Add it at one of these trust levels; you sign its grant once:",
     "level": "  {name}: {says}",
-    "add_command": "Run: juno project add {folder} --trust <level> --api {socket} --ssh-key <your key.pub>",
+    "add_command": "Add it from Windows, where your key is: .\\juno-project.cmd add {folder} --trust <level> (in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows)",
     "opened": "JUNO, project {project} ({trust}) at {folder}. Type /help for the commands.",
     "grant_warning": "{warning}",
     "model_line": "  {engine} {model}: data up to {ceiling}",
