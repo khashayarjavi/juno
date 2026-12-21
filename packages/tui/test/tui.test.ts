@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
-import { GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
+import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
@@ -23,6 +23,9 @@ import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
 
 const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
 const T0 = new Date("2026-12-14T09:00:00.000Z");
+
+/** The trust anchor's line as JUNO Setup names a device key (D-586), here on the test operator's key. */
+const ANCHOR_TEXT = `ssh-ed25519 ${sshPublicKeyBlob(TEST_OPERATOR_KEY).toString("base64")} JUNO device key\n`;
 
 let dir: string;
 let work: string;
@@ -78,7 +81,7 @@ beforeEach(async () => {
     registry: REGISTRY,
     base: () => base,
     newId: () => `s${String((next += 1))}`,
-    trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal },
+    trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal, anchorText: ANCHOR_TEXT },
     clock: () => T0,
     models: scriptModels(),
     changes: keeper,

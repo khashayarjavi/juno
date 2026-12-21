@@ -13,6 +13,7 @@ import { runHookAdmitCli, runHookServeCli, systemHookServeIo } from "../../media
 import { runHookInstallCli } from "../../mediated/src/index.js";
 import { MediatedSessions } from "../../mediated/src/index.js";
 import { engineHosting } from "./engines.js";
+import { runApprovalCli } from "./approval-cli.js";
 import { runGrantCli } from "./grant-cli.js";
 import { runProjectCli } from "./project-cli.js";
 import { runAppCommand, runAppHost } from "./app-host.js";
@@ -103,6 +104,8 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "grant", kind: "command", module: "packages/runner/src/grant-cli.ts", name: ["grant"], service: null, admits: false, why: "signs or verifies a grant file; opens no journal, serves nothing, admits no session", implementation: runGrantCli, run: (args) => runGrantCli(args) },
   // Phase 1 Increment 1.3 (D-524), 1.11 item 1 (D-568): projects and their grants, through the Service API.
   { id: "project", kind: "command", module: "packages/runner/src/project-cli.ts", name: ["project"], service: null, admits: false, why: "a thin client of the Service API: it prints the grant the service drafted from a trust level for the Windows command to show and sign, and hands the signature it brings back to the service to verify; it runs no ssh-add or ssh-keygen; it brings a project's git bundle in from Windows on its standard input (only once the project's grant is signed, leaving nothing named like a secret), and writes a bundle of a project's commits to its standard output for the Windows app (D-574, D-575); opens no journal, serves nothing, admits no session", implementation: runProjectCli, run: (args) => runProjectCli(args) },
+  // The director's ruling of 2026-12-22 (D-584): how the operator approves.
+  { id: "approval", kind: "command", module: "packages/runner/src/approval-cli.ts", name: ["approval"], service: null, admits: false, why: "says how the operator approves: the setting approval.method in his settings file, and the method JUNO Setup set up last, for him and for JUNO Setup; reads files only, opens no journal, serves nothing, admits no session", implementation: runApprovalCli, run: (args) => runApprovalCli(args) },
   // Phase 1 Increment 1.5 (D-535): the terminal app, `juno` with no command (or `juno tui`), a thin client of the Service API.
   { id: "tui", kind: "command", module: "packages/runner/src/terminal-app.ts", name: ["tui"], service: null, admits: false, why: "the terminal app: a thin client of the Service API that shows a project's sessions and sends the operator's input; loads the optional packages/tui by name; opens no journal, serves nothing, admits no session", implementation: runTerminalApp, run: (args) => runTerminalApp(args) },
   // Phase 1 Increment 1.12 item 1 (D-576): the JUNO shortcut's WSL side.
@@ -154,7 +157,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "hook", admits: false, implementation: GatewayService },
 ];
 
-const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project draft|sign|list|levels|receive|export ... (add, trust and renew: the JUNO app on Windows, with Windows Hello) | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check | juno up | juno doctor | juno app open|request | sudo juno claude-login\n";
+const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project draft|sign|list|levels|receive|export ... (add, trust and renew: the JUNO app on Windows) | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check | juno up | juno doctor | juno approval | juno app open|request | sudo juno claude-login\n";
 
 /** The `juno` command: runs the registered command its first word names, or prints the usage (exit 2). */
 export async function dispatch(argv: readonly string[]): Promise<number> {

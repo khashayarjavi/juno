@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import { z } from "zod";
 import { Grant, SIDE_EFFECTS, type Sensitivity, instant } from "../../contracts/src/index.js";
+import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 
 /**
@@ -45,6 +46,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
   /**
    * In the index (Phase 1 Increment 1.3; D-520): the operator signed a project's grant at a trust level. The access is
    * what the level gives beyond the grant (its hash is in the grant's id). A later grant for the project supersedes it.
+   * `method` (D-586): how he approved it, read from the key that signed; a record from before then has none.
    */
   z.strictObject({
     type: z.literal("service_grant"),
@@ -56,6 +58,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
       fixed_programs: z.array(z.strictObject({ name: z.string(), program: z.string() })),
       reversible: z.boolean(),
     }),
+    method: z.enum(APPROVAL_METHODS).optional(),
   }),
   /**
    * A session created, with its effective parameters (architecture §5.2: every session journals them). `attended`
@@ -101,8 +104,8 @@ export type NoteEntry = { readonly seq: number; readonly note: ServiceNote };
 /** What a project's trust level gives beyond its grant (D-520). */
 export type ProjectAccess = Extract<ServiceNote, { type: "service_grant" }>["access"];
 
-/** A project's signed grant, as the replay derives it: the grant, its access, and every grant it superseded. */
-export type ProjectGrant = { readonly grant: Grant; readonly access: ProjectAccess; readonly superseded: readonly string[] };
+/** A project's signed grant, as the replay derives it: the grant, its access, how it was approved (null when its record is from before D-586), and every grant it superseded. */
+export type ProjectGrant = { readonly grant: Grant; readonly access: ProjectAccess; readonly method: ApprovalMethod | null; readonly superseded: readonly string[] };
 
 /** A project, as the replay of the projects record derives it. */
 export type ProjectView = { readonly id: string; readonly name: string; readonly path: string; readonly values: Readonly<Record<string, unknown>>; readonly trust: string | null; readonly grant: ProjectGrant | null };
@@ -122,7 +125,7 @@ export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
       const grant = Grant.safeParse(note.grant);
       // A grant that does not parse is no grant (fail closed); the project keeps the one before it.
       if (project !== undefined && grant.success) {
-        project.grant = { grant: grant.data, access: note.access, superseded: project.grant === null ? [] : [...project.grant.superseded, project.grant.grant.id] };
+        project.grant = { grant: grant.data, access: note.access, method: note.method ?? null, superseded: project.grant === null ? [] : [...project.grant.superseded, project.grant.grant.id] };
         project.trust = note.access.level;
       }
     }

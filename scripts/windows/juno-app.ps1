@@ -8,32 +8,55 @@
 #   2. runs the health check (`juno doctor --problems`) and shows only problems, in plain words, with what to do;
 #   3. opens the app (`juno app open`) on the last project, or on the project list;
 #   4. does what the operator asked of Windows there, then opens the app again:
-#        /add        a Windows folder picker, the trust levels in plain words, Windows Hello, then the project comes in
+#        /add        a Windows folder picker, the trust levels in plain words, his approval, then the project comes in
 #                    (a git repository as a bundle: every branch, its origin address with no login; a plain folder as
 #                    its files), leaving out .env files and anything named like a secret, and saying which;
-#        /renew      a new grant at the same level, with Windows Hello;
-#        /trust L    a new grant at level L, with Windows Hello;
+#        /renew      a new grant at the same level, with his approval;
+#        /trust L    a new grant at level L, with his approval;
 #        /send-back  JUNO's commits into the Windows folder the project came from, as a new branch
 #                    juno/<project>-<date>; his checked-out branch and uncommitted work are not touched.
+#
+# He approves with the method JUNO Setup set up (approval.method, D-584): Windows Hello (D-573), or the device method,
+# JUNO's own approval window and then Windows' own question (D-585). The service names the method with each draft.
 #
 # Also, for one step only (tests, and support): juno-app.ps1 add | renew <project> | trust <project> <level> |
 # send-back <project>. juno-prompt.cmd stays, for support only: daily use never needs a command window.
 # Everything crosses into WSL through wsl.exe's standard input and output; WSL never mounts a Windows drive (D-178), and
-# no GitHub login, no key and no passphrase ever enter it: only the Hello signature and the project's files do.
+# no GitHub login, no key and no passphrase ever enter it: only the signature and the project's files do.
 
 . (Join-Path $PSScriptRoot 'juno-lib.ps1')
 
 $Today = Get-Setting 'JUNO_TODAY' (Get-Date -Format 'yyyy-MM-dd')
 
-# The draft's plain words, the question, Windows Hello, then the signature handed to the service. $true once signed.
-function Approve-Draft($draft, [string]$intro) {
+$PowerShell = Get-Setting 'JUNO_POWERSHELL' (Get-Process -Id $PID).Path
+
+# The device method (D-585): JUNO's approval window and the signature, in a process of their own (juno-approve.ps1); the
+# signature, or $null when nothing was approved (he is told).
+function Request-DeviceSignature($draft, [string]$action) {
+  $asked = @{ project = [string]$draft.project.id; action = $action; trust = [string]$draft.trust; says = @($draft.says); signing_bytes = [string]$draft.signing_bytes } | ConvertTo-Json -Depth 4 -Compress
+  $ran = Invoke-Program $PowerShell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'juno-approve.ps1')) -InputText $asked
+  if ($ran.Code -eq 0) { return $ran.Out.Trim() }
+  if ($ran.Code -eq 10) { return $null }
+  if ($ran.Code -eq 11) { Show-Info 'JUNO' 'You did not allow it in Windows'' window, so nothing was approved and nothing changed.' }
+  else { Show-Problem 'JUNO could not sign your approval' "$(Get-Said $ran)`n`nNothing was approved and nothing changed." }
+  return $null
+}
+
+# Windows Hello (D-573): the draft's plain words, the question, then his gesture; the signature, or $null.
+function Request-HelloSignature($draft, [string]$intro) {
   $words = "$intro`n`nProject $($draft.project.id), trust level `"$($draft.trust)`". If you approve, JUNO may:`n" + (($draft.says | ForEach-Object { "  - $_" }) -join "`n") + "`n`nApprove with Windows Hello?"
-  if (-not (Confirm-Step 'JUNO: approve this project''s trust level' $words 'approve')) { return $false }
+  if (-not (Confirm-Step 'JUNO: approve this project''s trust level' $words 'approve')) { return $null }
   $signature = New-HelloSignature ([Convert]::FromBase64String([string]$draft.signing_bytes))
   if ($null -eq $signature) {
     Show-Info 'JUNO' 'Windows Hello was cancelled, so nothing was approved and nothing changed.'
-    return $false
   }
+  return $signature
+}
+
+# He approves the draft with the method the service names, and the signature goes to the service. $true once signed.
+function Approve-Draft($draft, [string]$intro) {
+  $signature = if ([string]$draft.approval -eq 'device') { Request-DeviceSignature $draft $intro } else { Request-HelloSignature $draft $intro }
+  if ([string]::IsNullOrEmpty($signature)) { return $false }
   $signed = Invoke-Juno @('project', 'sign', [string]$draft.draft, $signature)
   if ($signed.Code -ne 0) {
     Show-Problem 'JUNO did not accept the approval' (Get-Said $signed)

@@ -3,9 +3,10 @@
  * session manager behind it (Phase 1 Increment 1.2; D-514 to D-517). The package's public entry point (D-481).
  */
 export { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
+export { APPROVAL_METHODS, type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
 export { type ServiceJournal, ServiceJournalError, layerJournal } from "./journal.js";
 export { API_LAYERS, type ApiLayer, type ChangeKeeper, type ChangeView, type DraftAnswer, type UndoView, ERROR_CODES, type ErrorCode, type ManagerOptions, SERVICE_PROMPTS_FILE, ServiceError, SessionManager, type SessionSettings, type Watcher, describeParameter } from "./manager.js";
-export { PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_API_MAX_REQUEST_BYTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_HISTORY_PAGE, SERVICE_INTERNET_SENSITIVITY, SERVICE_PARAMETERS, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+export { APPROVAL_METHOD, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_API_MAX_REQUEST_BYTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_HISTORY_PAGE, SERVICE_INTERNET_SENSITIVITY, SERVICE_PARAMETERS, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 export { type Continuation, type GrantStatus, ID, type ProjectAccess, type ProjectGrant, grantStatus, INDEX_RECORD, LIVE_STATES, holdsRun, type NoteEntry, type ParkOffer, type ProjectView, SESSION_RECORD_PREFIX, SESSION_STATES, ServiceNote, type SessionState, type SessionView, continuation, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary, windowsGrantCommand } from "./records.js";
 export { API_PRINCIPAL, type Operation, SERVICE_API_VERSION, SERVICE_OPERATIONS, ServiceApiServer, type ServiceApiOptions, type ServiceClient, connectService } from "./server.js";
 export { GRANT_PRINCIPAL, SHIPPED_TRUST_LEVELS, TRUST_SCHEMA_VERSION, type TrustAccess, type TrustLevel, TrustLevelError, accessHash, accessMatches, accessOf, draftGrant, grantPlainWords, loadTrustLevels, parkRemedy, readTrustLevels, type RunValues, runRequest, sessionAccess, workPathOf } from "./trust.js";

@@ -16,7 +16,7 @@ import { INSTALL_LAYOUT } from "./layout.js";
  *                                              those named like a secret (the parameter project.import.secret_names)
  *   juno project prepare <folder name>         makes the project's empty folder in /srv/juno-work, for the grant
  *                                              to name before any file arrives; prints its name and path (JSON)
- *   juno project discard <name>                removes that folder again, only while it is empty (Hello cancelled)
+ *   juno project discard <name>                removes that folder again, only while it is empty (the approval cancelled)
  *   juno project receive <name> --kind git|folder [--origin <url>]
  *                                              a git bundle on standard input becomes the project: every branch, the
  *                                              origin address kept (never one holding a login); for a plain folder,
@@ -129,8 +129,9 @@ class ImportRefusal extends Error {
   override readonly name = "ImportRefusal";
 }
 
+/** git, always started in the workspace, which is no repository: what it does never hangs on the caller's folder (D-588). */
 async function git(io: ImportIo, args: readonly string[], timeoutMs: number): Promise<string> {
-  const result = await runBoundedProgram(io.git, ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", ...args], { timeoutMs, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
+  const result = await runBoundedProgram(io.git, ["-C", io.workspace, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", ...args], { timeoutMs, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
   if (result.code !== 0) throw new ImportRefusal(`git ${args.find((arg) => !arg.startsWith("-")) ?? ""} failed${result.code === null ? ` (stopped after ${String(timeoutMs / 1000)} s, the parameter project.import.git_seconds)` : ""}: ${result.stderr.trim().split("\n").slice(-2).join(" / ")}`);
   return result.stdout;
 }
@@ -197,14 +198,17 @@ export async function runProjectImport(command: string, words: readonly string[]
       const origin = flags.get("--origin");
       if (kind !== "git" && kind !== "folder") throw new ImportRefusal("--kind is git or folder");
       if (origin !== undefined && (kind !== "git" || !cleanOrigin(origin))) throw new ImportRefusal("the origin address must be https:// or git@ with no login in it; JUNO never takes a credential into WSL");
-      // Item 3: the operator's Windows Hello comes first; nothing arrives for a project whose grant is not signed.
+      // Item 3: the operator's approval comes first; nothing arrives for a project whose grant is not signed.
       if (!project.granted) throw new ImportRefusal(`project ${name}'s grant is not signed yet, so no file of it comes in`);
       if (!emptyFolder(folder)) throw new ImportRefusal(`${folder} already holds files; JUNO brings a project in only once`);
       const scratch = mkdtempSync(join(tmpdir(), "juno-import-"));
       try {
         const bundle = join(scratch, "project.bundle");
         await receiveBytes(io, bundle, maxBytes);
-        await git(io, ["bundle", "verify", bundle], gitMs);
+        // git verifies a bundle only from inside a repository, so an empty one is made for it (D-588).
+        const empty = join(scratch, "verify.git");
+        await git(io, ["init", "--quiet", "--bare", empty], gitMs);
+        await git(io, ["-c", `safe.directory=${empty}`, "--git-dir", empty, "bundle", "verify", bundle], gitMs);
         // Checked before anything reaches the workspace (D-574): a bare copy in scratch, never checked out.
         const check = join(scratch, "check.git");
         await git(io, ["clone", "--quiet", "--bare", bundle, check], gitMs);

@@ -281,6 +281,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: JUNO Setup, the app and juno-project under Windows PowerShell 5.1 (D-581)
+      - name: JUNO Setup, the app, juno-project and approvals without Windows Hello under Windows PowerShell 5.1 (D-581, D-587)
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\runner\test\windows-native\run.ps1

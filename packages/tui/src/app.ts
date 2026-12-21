@@ -377,13 +377,14 @@ export class TerminalApp {
   }
 
   async #grant(): Promise<boolean> {
-    const shown = await this.#call<{ grant_status: { grant: string | null; trust: string | null; expires_at: string | null; days_left: number | null; warning: string | null } | null; grant_says: string[] | null }>("projects.show", { project: this.#project.id });
+    const shown = await this.#call<{ grant_status: { grant: string | null; trust: string | null; expires_at: string | null; days_left: number | null; warning: string | null } | null; grant_says: string[] | null; approval: { now: string | null; grant: string | null } }>("projects.show", { project: this.#project.id });
     const status = shown.grant_status;
+    const current = shown.approval.now === null ? [] : [this.#p.say("text", "approval_now", { method: shown.approval.now })];
     if (status === null || status.grant === null) {
-      this.#print([this.#p.say("park", "grant_none")]);
+      this.#print([this.#p.say("park", "grant_none"), ...current]);
       return true;
     }
-    this.#print([this.#p.say("heading", "grant_status", { grant: status.grant, trust: status.trust ?? "-", expires: status.expires_at ?? "-", days: status.days_left ?? 0 }), ...(shown.grant_says ?? []).map((line) => this.#p.say("text", "grant_line", { line }))]);
+    this.#print([this.#p.say("heading", "grant_status", { grant: status.grant, trust: status.trust ?? "-", expires: status.expires_at ?? "-", days: status.days_left ?? 0 }), ...(shown.grant_says ?? []).map((line) => this.#p.say("text", "grant_line", { line })), ...(shown.approval.grant === null ? [] : [this.#p.say("text", "grant_approved", { method: shown.approval.grant })]), ...current]);
     if (status.warning !== null) this.#print([this.#p.say("park", "grant_warning", { warning: status.warning })]);
     return true;
   }

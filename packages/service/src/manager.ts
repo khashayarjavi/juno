@@ -11,6 +11,7 @@ import type { ServiceJournal } from "./journal.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
+import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
 import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
 import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
 
@@ -77,6 +78,8 @@ export type ManagerOptions = {
     readonly grants: GrantStore;
     readonly workspace: string;
     readonly checkCommand: (command: string, programs: TrustAccess["fixed_programs"]) => string | null;
+    /** The trust anchor's own text, as the grant store's anchor was read from it: it names each key's approval method (D-586). */
+    readonly anchorText?: string;
   };
   /** The time now; the system clock unless a test gives its own. */
   readonly clock?: () => Date;
@@ -110,8 +113,11 @@ export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; read
 /** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
 type Draft = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly isNew: boolean; readonly grant: Omit<Grant, "signature">; readonly access: TrustAccess };
 
-/** What `grants.draft` answers: the draft's id, what it is for, the grant to sign and the plain words to show first. */
-export type DraftAnswer = { readonly draft: string; readonly project: Draft["project"]; readonly trust: string; readonly grant: Omit<Grant, "signature">; readonly says: readonly string[]; readonly signing_bytes: string; readonly expires_at: string };
+/**
+ * What `grants.draft` answers: the draft's id, what it is for, the grant to sign, the plain words to show first, and the
+ * method the operator approves with now (D-586), which the Windows side signs with.
+ */
+export type DraftAnswer = { readonly draft: string; readonly project: Draft["project"]; readonly trust: string; readonly grant: Omit<Grant, "signature">; readonly says: readonly string[]; readonly signing_bytes: string; readonly expires_at: string; readonly approval: ApprovalMethod | null };
 
 /** A parameter, as the API describes it (the future control plane renders this; architecture §5.2). */
 export function describeParameter(parameter: Parameter): Record<string, unknown> {
@@ -237,6 +243,12 @@ export class SessionManager {
     return this.#options.clock?.() ?? new Date();
   }
 
+  /** How the operator approves now, and how this project's grant was approved, in plain words (D-586); null when unknown. */
+  approval(id: string): { readonly now: string | null; readonly grant: string | null } {
+    const words = (method: ApprovalMethod | null): string | null => (method === null ? null : approvalWords(method));
+    return { now: words(currentApproval(this.#options.trust?.anchorText ?? "")), grant: words(this.project(id).grant?.method ?? null) };
+  }
+
   /** The trust levels, as configured now. */
   trustLevels(): readonly TrustLevel[] {
     return this.#trust().levels();
@@ -277,7 +289,7 @@ export class SessionManager {
     // D-568: a draft waits `project.draft.minutes` for its signature, then a signature for it is refused.
     const expiresAt = new Date(this.#now().getTime() + this.#parameters().read(PROJECT_DRAFT_MINUTES) * 60_000);
     this.#drafts.set(target.id, { id, project: target, isNew, grant, access, expiresAt });
-    return { draft: id, project: target, trust: level.name, grant, says: grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString() };
+    return { draft: id, project: target, trust: level.name, grant, says: grantPlainWords(grant, level, target.path, checkpointIgnore(this.#parameters())), signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(trust.anchorText ?? "") };
   }
 
   /**
@@ -299,7 +311,7 @@ export class SessionManager {
     if (trust.grants.get(grant.id) !== undefined) throw new ServiceError("refused", `a grant ${grant.id} is already held, so nothing was changed; draft again`);
     if (draft.isNew) this.#writeIndex({ type: "service_project", id: this.#newProjectId(draft.project.name), name: draft.project.name, path: draft.project.path });
     const previous = this.project(draft.project.id).grant;
-    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] } });
+    this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] }, method: approvedWith(signature, trust.anchorText ?? "") });
     this.#drafts.delete(draft.project.id);
     trust.grants.add(grant);
     if (previous !== null && trust.grants.get(previous.grant.id)?.revoked_at === null) trust.grants.revoke(previous.grant.id, this.#now());

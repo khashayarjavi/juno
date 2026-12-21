@@ -175,5 +175,21 @@ export const SERVICE_INTERNET_SENSITIVITY = defineParameter({
   doc: "How sensitive JUNO counts what a session reads from the public internet (web pages and search results).",
 });
 
+/**
+ * How the operator approves (the director's ruling of 2026-12-22; D-584): JUNO Setup reads it (through `juno approval`)
+ * and sets up that method. `auto` is Windows Hello when the PC has it set up, else the device method.
+ */
+export const APPROVAL_METHOD = defineParameter({
+  id: "approval.method",
+  type: "enum",
+  values: ["auto", "hello", "device"],
+  default: "auto",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "service",
+  doc: "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD]);

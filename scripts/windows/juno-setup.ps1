@@ -4,10 +4,12 @@
 #   0. brings this JUNO folder up to date: the latest merged main from GitHub, checked against the commit GitHub names
 #      for it, then runs the new JUNO Setup (D-583). You never type git;
 #   1. checks that Ubuntu answers in WSL;
-#   2. Windows Hello: makes JUNO's approval key the first time (Windows asks for your PIN, fingerprint or face), a key
-#      Windows holds and never lets out (D-573). Only its public half goes into WSL;
+#   2. how you approve (approval.method, D-584): makes JUNO's approval key the first time, a key Windows holds and never
+#      lets out. With Windows Hello set up on this PC, a Windows Hello key (D-573); without it, or when the setting says
+#      so, a key of your Windows account that Windows asks you about on each use (D-585). Setup never stops because
+#      Windows Hello is missing. Only the key's public half goes into WSL;
 #   3. Claude (optional): if Anthropic's Claude Agent SDK and Claude Code are not installed, asks whether to install them;
-#   4. installs or upgrades JUNO from this folder (root's own copy, as `juno install` needs), with your Windows Hello key
+#   4. installs or upgrades JUNO from this folder (root's own copy, as `juno install` needs), with your approval key
 #      added to JUNO's trust anchor and the engines you set up kept (D-578);
 #   5. a free model key (optional): a box to paste it into; it goes to JUNO through standard input, never a command line;
 #   6. keep-up: JUNO stays up from Windows logon to logoff (juno-keepup.ps1), then restarts WSL so it applies, and starts
@@ -54,7 +56,7 @@ function Send-File([string]$from, [string]$to) {
   if ($sent.Code -ne 0) { Stop-Setup "JUNO Setup could not copy a file into Ubuntu: $(Get-Said $sent)" }
 }
 
-if (-not $Updated -and -not (Confirm-Step $Title "JUNO Setup installs JUNO on this PC, or upgrades it, and keeps everything you have: your projects, their history, your keys and your engines.`n`nIt takes a few minutes. Windows will ask for your Windows Hello (PIN, fingerprint or face) once, to make the key you approve JUNO's work with.`n`nStart?" 'setup')) { exit 0 }
+if (-not $Updated -and -not (Confirm-Step $Title "JUNO Setup installs JUNO on this PC, or upgrades it, and keeps everything you have: your projects, their history, your keys and your engines.`n`nIt takes a few minutes. It makes the key you approve JUNO's work with: with Windows Hello (your PIN, fingerprint or face) if this PC has it, or without it if not.`n`nStart?" 'setup')) { exit 0 }
 
 # 0. This folder, brought up to date before anything is installed (D-583): GitHub names the commit its main branch is at
 # (git ls-remote); git fetches main; the copy is used only when it is exactly that commit. The folder is moved to it,
@@ -96,18 +98,55 @@ if (-not $Updated -and (Update-JunoFolder)) {
 $ubuntu = Invoke-Root @('/usr/bin/true')
 if ($ubuntu.Code -ne 0) { Stop-Setup "Ubuntu ($script:Distro) does not answer in WSL: $(Get-Said $ubuntu)`n`nJUNO needs WSL with Ubuntu 24.04 (the technical guide, docs/operator-setup.md, Part A, sets it up)." }
 
+# The operator's setting approval.method (D-584), as JUNO reads it; auto when there is no JUNO here yet, or one from
+# before the setting. A settings file JUNO refuses stops Setup, in JUNO's words (exit 3): JUNO would not start on it.
+function Get-ApprovalSetting {
+  $ran = Invoke-Juno @('approval', '--json')
+  if ($ran.Code -eq 3) { Stop-Setup "Your JUNO settings cannot be used: $(Get-Said $ran)" }
+  $state = if ($ran.Code -eq 0) { Get-Json $ran } else { $null }
+  if ($null -eq $state) { return 'auto' }
+  return [string]$state.setting
+}
+
+# The approval key for a setting: its method, its public line, and the plain words for the end. Windows Hello when the
+# setting allows it and this PC has it set up; the device key otherwise. Never stops because Windows Hello is missing.
+function New-ApprovalKey([string]$setting) {
+  $why = 'Your JUNO settings ask for this way.'
+  $switch = 'To use Windows Hello instead, set approval.method to auto (docs/operator-install.md, "How you approve"), then run JUNO Setup again.'
+  if ($setting -ne 'device') {
+    $switch = 'To switch to Windows Hello, set up a PIN in Windows Settings > Accounts > Sign-in options, then run JUNO Setup again.'
+    $why = 'Windows Hello is not set up on this PC, and JUNO does not need it.'
+    try {
+      if (Test-HelloReady) {
+        $line = Get-HelloPublicLine -Create
+        return @{ Method = 'hello'; Line = $line; Says = "You approve JUNO's work with Windows Hello (your PIN, fingerprint or face).`nTo switch to JUNO's own approval window, set approval.method to device (docs/operator-install.md, `"How you approve`"), then run JUNO Setup again." }
+      }
+    } catch {
+      $why = "Windows Hello was not used: $($_.Exception.Message)."
+      $switch = 'To use Windows Hello, run JUNO Setup again.'
+    }
+  }
+  if (-not (Test-DeviceKeyMade)) {
+    Show-Info $Title "$why You will approve JUNO's work in JUNO's own window, with a key Windows keeps for you and never lets out.`n`nTo make the key, Windows now shows its own window, `"Windows Security: This app needs to create a cryptographic key`". Clear the box `"Require a password with this key`", then choose OK.`n`n(You may keep the box and choose a password instead: Windows then asks for it at every approval. JUNO never sees it.)"
+  }
+  for (;;) {
+    $problem = 'its window was cancelled'
+    $line = $null
+    try { $line = Get-DevicePublicLine -Create } catch { $problem = $_.Exception.Message }
+    if ($null -ne $line) { return @{ Method = 'device'; Line = $line; Says = "You approve JUNO's work in JUNO's own approval window; Windows then asks you once more, and you choose Allow.`n$switch" } }
+    if (-not (Confirm-Step $Title "Windows did not make JUNO's approval key: $problem. JUNO needs the key to know that an approval is yours.`n`nTry again?" 'devicekey')) { Stop-Setup 'JUNO has no approval key yet, so nothing was installed.' }
+  }
+}
+
 $scratch = New-ScratchFolder
 try {
-  # 2. The Windows Hello key: made the first time, opened after (one gesture to make it, none to read its public half).
-  try { $publicLine = Get-HelloPublicLine -Create } catch { $publicLine = $null; $helloError = $_.Exception.Message }
-  if ([string]::IsNullOrEmpty($publicLine)) {
-    Stop-Setup "Windows Hello did not make JUNO's approval key. $helloError`n`nJUNO needs Windows Hello: Settings > Accounts > Sign-in options > PIN (Windows Hello). Set up a PIN there."
-  }
+  # 2. The approval key: made the first time, opened after (nothing is asked to read its public half).
+  $approval = New-ApprovalKey (Get-ApprovalSetting)
   $made = Invoke-Root @('/usr/bin/install', '-d', '-m', '0755', [string]$Plan.setup_folder)
   if ($made.Code -ne 0) { Stop-Setup "JUNO Setup could not make $($Plan.setup_folder): $(Get-Said $made)" }
-  $publicFile = Join-Path $scratch 'hello.pub'
-  [IO.File]::WriteAllText($publicFile, "$publicLine`n", $script:Utf8)
-  $anchor = "$($Plan.setup_folder)/hello.pub"
+  $publicFile = Join-Path $scratch 'approval.pub'
+  [IO.File]::WriteAllText($publicFile, "$($approval.Line)`n", $script:Utf8)
+  $anchor = "$($Plan.setup_folder)/$($approval.Method).pub"
   Send-File $publicFile $anchor
 
   # 3. Claude: kept when it is there; installed after a yes when it is not.
@@ -213,7 +252,7 @@ foreach ($place in $places) {
 }
 
 # 9. Done: JUNO opens.
-Show-Info $Title "JUNO is set up.`n`nFrom now on, click JUNO (Start menu or desktop) and work. To bring a project in, choose Add project in JUNO."
+Show-Info $Title "JUNO is set up.`n`n$($approval.Says)`n`nFrom now on, click JUNO (Start menu or desktop) and work. To bring a project in, choose Add project in JUNO."
 if ($null -ne $script:Answers) { Write-UiLog 'open' "$($shortcut.target) $($shortcut.arguments)" }
 else { Start-Process -FilePath $shortcut.target -ArgumentList (ConvertTo-WindowsCommandLine $appArguments) -WorkingDirectory $shortcut.folder }
 exit 0

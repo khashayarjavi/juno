@@ -2,7 +2,8 @@
 
 **For daily use, read `docs/using-juno.md` instead** (one page, no commands). Since Increment 1.12, **JUNO Setup** (one
 double-click on `JUNO Setup.cmd` in your Windows JUNO folder) does steps 1 to 5 below, and the **JUNO** shortcut and its
-**/add** replace step 6, with Windows Hello instead of the USB key (D-573 to D-579). The steps below stay for support:
+**/add** replace step 6, with Windows Hello, or a key Windows keeps for you, instead of the USB key (D-573 to D-579,
+D-584 to D-587; "How you approve" below). The steps below stay for support:
 they are what JUNO Setup does, by hand. Since the field fix of 2026-12-21 (D-583), JUNO Setup first moves the Windows
 JUNO folder to the latest merged `main` on GitHub (detached, only if the download is the commit GitHub names) and runs
 that newer Setup; step 1's `git fetch` and `git checkout --detach` below are what it does, kept for support.
@@ -230,11 +231,46 @@ It checks, in order: JUNO's accounts and the separation between them; JUNO's ser
 `juno-agent`; the sealed container your undo runs in; the Claude Agent SDK (step 3); Claude Code's sign-in as
 `juno-agent`; each provider key you added (step 4), by asking the provider's own address whether it accepts the key (this
 uses no tokens); your journal against its anchors (entries waiting a little for their anchor are normal and say so);
-and that JUNO stays up while you are logged in to Windows (step 5). Each line says `OK`, or `PROBLEM`, what is wrong, and on the next
+that JUNO stays up while you are logged in to Windows (step 5); and how you approve JUNO's work ("How you approve" below). Each line says `OK`, or `PROBLEM`, what is wrong, and on the next
 line the one command that fixes it. Fix problems in order, from the first, and run `juno doctor` again. It ends with
 `juno doctor: everything JUNO runs on is in place.` when all is well. It changes nothing on your PC.
 
 If you did not set up Claude (step 3), checks 5 and 6 say so; that is fine if you only use OpenCode.
+
+## How you approve
+
+JUNO Setup sets up one of two ways, and the setting `approval.method` chooses:
+
+- `auto` (the default): Windows Hello when this PC has it set up, else the device method.
+- `hello`: Windows Hello; the device method only while this PC has no Windows Hello.
+- `device`: always the device method.
+
+**The device method** is an RSA key that Windows keeps for your Windows account (its own key store), that Windows refuses
+to export, and that Windows asks you about each time JUNO uses it. JUNO shows its own window first, with the project, the
+action and what the grant allows. Only the key's public half and your signatures go into WSL.
+
+Windows' window for making the key has a box, "Require a password with this key", that is ticked. Clear it to approve with
+one click on **Allow**; keep it, and choose a password, to type that password at every approval instead (stronger: a
+program running as you cannot click it away). JUNO never sees that password and cannot recover it.
+
+**What it does and does not protect against.** Nothing inside WSL, no AI among them, can approve anything: the key is on
+Windows, and WSL cannot start Windows programs (`docs/operator-setup.md`, Part E, turns that off: `[interop]`
+`enabled=false`; keep it off). The key is protected by Windows' software, not by a security chip, so a harmful program already running in your
+own Windows account is the limit of what it can stop. Windows Hello is stronger there; set up a PIN when you can.
+
+**To choose the method yourself,** edit JUNO's settings. **Admin terminal:**
+
+```
+sudo nano /etc/juno/operator.jsonc
+```
+
+Make the `parameters` line read `"parameters": { "approval.method": "device" }` (or `"hello"`, or `"auto"`), keeping any
+other setting beside it. Save, then double-click **JUNO Setup**.
+
+**To switch to Windows Hello:** set up a PIN (Windows Settings, Accounts, Sign-in options), then double-click **JUNO
+Setup**. The new key is added to JUNO's trust anchor beside the old one, so the grants you approved before stay valid until
+they expire. The older key also stays usable for new approvals; JUNO has no command yet to retire one. `juno approval` says the setting and the current method; `/grant` in the app and the journal say which method approved
+each grant.
 
 ## Going back to the JUNO before
 
@@ -246,3 +282,6 @@ sudo bash /opt/juno.previous/scripts/install/juno-install.sh
 
 works only if that JUNO had the installer: 0ff5955 has it. For 68c7fa8, which did not, send the agent the problem
 instead: your journal, keys and grants are untouched either way.
+
+Once you have approved anything with this JUNO, a JUNO from before this one will not start on your journal (it does not
+know the approval method recorded there). Nothing is lost: double-click **JUNO Setup** to go forward again.

@@ -8,12 +8,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { windowsArgv } from "./windows-command-line.js";
 import { helloFakeKey } from "./windows-hello-fake.js";
 import { anchorKeys, trustAnchorFromPem } from "../../enforcement/src/index.js";
+import { currentApproval } from "../../service/src/index.js";
 
 /**
  * Phase 1 Increment 1.12 item 5 (D-579): JUNO Setup, `scripts/windows/juno-setup.ps1` (what "JUNO Setup.cmd" runs),
  * under PowerShell (pwsh) with Windows' pieces stood in for:
  *   - wsl.exe: a stand-in that records every call (its arguments and the bytes it was given) and answers as Ubuntu would
  *     for the parts not under test here (the install itself is install.test.ts's; `juno up`, juno-keepup.ps1's);
+ *   - the device key (D-585): an RSA key in the same form (JUNO_DEVICE_FAKE), its own answers and log;
  *   - Windows Hello: an RSA key in .NET's XML form (JUNO_HELLO_FAKE), whose public half Setup must send as JUNO's new anchor;
  *   - the windows: a file of answers (JUNO_UI_SCRIPT), every window's words logged (JUNO_UI_LOG);
  *   - the Start menu and desktop: a folder (JUNO_SHORTCUT_DIR) that receives each shortcut as JSON;
@@ -23,7 +25,7 @@ import { anchorKeys, trustAnchorFromPem } from "../../enforcement/src/index.js";
  * Hang guard (D-471): the longest test starts pwsh twice (Setup, and juno-up.ps1 from it: measured cold 0.9 s each
  * here, about 4 s each at half a CPU on the slow-disk shape, D-469), git twice (under 50 ms each) and the wsl stand-in
  * about 20 times (node, about 60 ms each here): about 3.5 s here, × 3 on the slowest supported machine is about 11 s, ×
- * about 3 for a busy runner, rounded to 60 s.
+ * about 3 for a busy runner, rounded to 60 s. A test that runs Setup three or four times has that many times the guard.
  */
 const GUARD_MS = 60_000;
 const runFile = promisify(execFile);
@@ -65,12 +67,13 @@ let dir: string;
 let repo: string;
 let env: NodeJS.ProcessEnv;
 let helloSecret: string;
+let devicePublic: ReturnType<typeof generateKeyPairSync>["publicKey"];
 let helloPublic: ReturnType<typeof generateKeyPairSync>["publicKey"];
 
 /** What Ubuntu answers, as the stand-in reads it for each call. */
-type Machine = { ubuntu: number; claudeInstalled: boolean; npm: number; install: number; installSays: string; problems: unknown[]; provider: number };
+type Machine = { ubuntu: number; claudeInstalled: boolean; npm: number; install: number; installSays: string; problems: unknown[]; provider: number; approval: { code: number; out: string } };
 function machine(set: Partial<Machine>): void {
-  const all: Machine = { ubuntu: 0, claudeInstalled: true, npm: 0, install: 0, installSays: "juno install: done", problems: [], provider: 0, ...set };
+  const all: Machine = { ubuntu: 0, claudeInstalled: true, npm: 0, install: 0, installSays: "juno install: done", problems: [], provider: 0, approval: { code: 0, out: '{"setting":"auto","now":null}\n' }, ...set };
   writeFileSync(join(dir, "machine.json"), JSON.stringify(all));
 }
 
@@ -104,6 +107,9 @@ beforeEach(async () => {
   helloSecret = fake.secret;
   helloPublic = hello.publicKey;
   writeFileSync(join(dir, "hello.xml"), fake.xml, { mode: 0o600 });
+  const device = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  devicePublic = device.publicKey;
+  writeFileSync(join(dir, "device.xml"), helloFakeKey(device.privateKey).xml, { mode: 0o600 });
   // The operator's Windows JUNO folder: Setup installs what it holds (its HEAD).
   repo = join(dir, "juno");
   mkdirSync(repo, { recursive: true });
@@ -128,6 +134,7 @@ process.stdin.on("end", () => {
   const say = (out, code) => { process.stdout.write(out); process.exitCode = code; };
   if (has("/usr/bin/true")) return say("", m.ubuntu);
   if (has("/usr/bin/test")) return say("", m.claudeInstalled ? 0 : 1);
+  if (has("approval")) return say(m.approval.out, m.approval.code);
   if (has("npm")) return say("added 1 package\\n", m.npm);
   if (argv.some((a) => a.endsWith("juno-install.sh"))) return say("1. ...\\n" + m.installSays + "\\n", m.install);
   if (has("doctor")) return say(JSON.stringify(m.problems) + "\\n", m.problems.length === 0 ? 0 : 1);
@@ -149,6 +156,8 @@ process.stdin.on("end", () => {
     JUNO_POWERSHELL: PWSH ?? "pwsh",
     JUNO_HELLO_FAKE: join(dir, "hello.xml"),
     JUNO_HELLO_FAKE_LOG: join(dir, "hello.log"),
+    JUNO_DEVICE_FAKE: join(dir, "device.xml"),
+    JUNO_DEVICE_FAKE_LOG: join(dir, "device.log"),
     JUNO_UI_LOG: join(dir, "ui.log"),
     JUNO_SHORTCUT_DIR: join(dir, "shortcuts"),
     JUNO_TASK_FILE: join(dir, "task.txt"),
@@ -222,6 +231,7 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
       // sign-in. The steps the operator would otherwise type, done for him.
       expect(brief()).toEqual([
         "root: /usr/bin/true",
+        "juno-runner: juno approval",
         "root: /usr/bin/install",
         "root: /usr/bin/dd",
         "root: /usr/bin/test",
@@ -288,16 +298,17 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
     GUARD_MS,
   );
 
-  // proves the refusals: no Windows Hello, nothing installed; an install that stops says why, in its own last words,
+  // proves the refusals: no approval key made (D-584: Windows Hello and Windows' own window both cancelled), nothing
+  // installed; an install that stops says why, in its own last words,
   // and no shortcut is made; Ubuntu not answering stops before anything
   it(
     "stops with what to do, and installs nothing, when a step cannot be done",
     async () => {
       if (!pwshHere()) return;
-      expect((await setup({ setup: true }, { JUNO_HELLO_FAKE_ANSWER: "cancel" })).code).toBe(1);
-      expect(ui()).toContain("problem: JUNO Setup | Windows Hello did not make JUNO's approval key.");
-      expect(ui()).toContain("Sign-in options > PIN (Windows Hello)");
-      expect(brief()).toEqual(["root: /usr/bin/true"]);
+      expect((await setup({ setup: true }, { JUNO_HELLO_FAKE_ANSWER: "cancel", JUNO_DEVICE_FAKE_ANSWER: "cancel" })).code).toBe(1);
+      expect(ui()).toContain("info: JUNO Setup | Windows Hello was not used: Windows Hello did not make JUNO's key (UserCanceled).");
+      expect(ui()).toContain("problem: JUNO Setup | JUNO has no approval key yet, so nothing was installed.");
+      expect(brief()).toEqual(["root: /usr/bin/true", "juno-runner: juno approval"]);
 
       rmSync(join(dir, "wsl.log"));
       rmSync(join(dir, "ui.log"));
@@ -320,6 +331,80 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
       expect(calls()).toEqual([]);
     },
     GUARD_MS,
+  );
+});
+
+describe("The ruling of 2026-12-22: Setup never needs Windows Hello (D-584, D-585)", () => {
+  const device = (): string[] => (existsSync(join(dir, "device.log")) ? readFileSync(join(dir, "device.log"), "utf8").split("\n").filter(Boolean) : []);
+  const anchorGiven = (): string | undefined => {
+    const argv = calls().findLast(({ argv: words }) => words.some((a) => a.endsWith("juno-install.sh")))?.argv ?? [];
+    return argv[argv.indexOf("--add-anchor") + 1];
+  };
+
+  // proves items 1 and 2 (D-584, D-585): on a PC with no Windows Hello, Setup makes the device key, sends its public
+  // half (named, so JUNO records the method), says which method and how to switch, and ends by opening JUNO; a second
+  // run asks nothing about the key, and a run after a PIN is set up switches to Windows Hello
+  it(
+    "completes without Windows Hello, opens JUNO, and switches when a PIN is there",
+    async () => {
+      if (!pwshHere()) return;
+      const done = await setup({ setup: true, freekey: false }, { JUNO_HELLO_FAKE_ANSWER: "missing" });
+      expect(done.err).toBe("");
+      expect(done.code).toBe(0);
+      expect(gestures()).toEqual([]);
+      expect(device()).toEqual(["create:ok"]);
+      const line = sentTo("/opt/juno-setup/device.pub")?.toString("utf8") ?? "";
+      expect(line).toMatch(/^ssh-rsa [A-Za-z0-9+/=]+ JUNO device key\n$/);
+      expect(currentApproval(line)).toBe("device");
+      expect(anchorKeys(trustAnchorFromPem(line))[0]?.export({ type: "spki", format: "der" })).toEqual(devicePublic.export({ type: "spki", format: "der" }));
+      expect(anchorGiven()).toBe("/opt/juno-setup/device.pub");
+      expect(ui()).toContain("Windows Hello is not set up on this PC, and JUNO does not need it.");
+      expect(ui()).toContain('Clear the box "Require a password with this key", then choose OK.');
+      expect(ui()).toContain("You approve JUNO's work in JUNO's own approval window");
+      expect(ui()).toContain("To switch to Windows Hello, set up a PIN");
+      expect(ui()).toMatch(/^open: .*juno-app\.ps1$/m);
+      expect(ui()).not.toMatch(/^problem:/m);
+
+      rmSync(join(dir, "ui.log"));
+      expect((await setup({ setup: true, freekey: false }, { JUNO_HELLO_FAKE_ANSWER: "missing" })).code).toBe(0);
+      expect(device()).toEqual(["create:ok"]);
+      expect(ui()).not.toContain("Require a password with this key");
+
+      expect((await setup({ setup: true, freekey: false })).code).toBe(0);
+      expect(gestures()).toEqual(["create:ok"]);
+      expect(anchorGiven()).toBe("/opt/juno-setup/hello.pub");
+      expect(currentApproval(sentTo("/opt/juno-setup/hello.pub")?.toString("utf8") ?? "")).toBe("hello");
+      expect(ui()).toContain("You approve JUNO's work with Windows Hello");
+    },
+    3 * GUARD_MS,
+  );
+
+  // proves item 1's setting: `device` uses the device method on a PC that has Windows Hello; `hello` without Windows
+  // Hello still completes; settings JUNO refuses stop Setup in JUNO's words; an older JUNO (no such command) means auto
+  it(
+    "follows approval.method",
+    async () => {
+      if (!pwshHere()) return;
+      machine({ approval: { code: 0, out: '{"setting":"device","now":"hello"}\n' } });
+      expect((await setup({ setup: true, freekey: false })).code).toBe(0);
+      expect(gestures()).toEqual([]);
+      expect(anchorGiven()).toBe("/opt/juno-setup/device.pub");
+
+      machine({ approval: { code: 0, out: '{"setting":"hello","now":"device"}\n' } });
+      expect((await setup({ setup: true, freekey: false }, { JUNO_HELLO_FAKE_ANSWER: "missing" })).code).toBe(0);
+      expect(anchorGiven()).toBe("/opt/juno-setup/device.pub");
+
+      machine({ approval: { code: 2, out: "usage: juno ...\n" } });
+      expect((await setup({ setup: true, freekey: false })).code).toBe(0);
+      expect(anchorGiven()).toBe("/opt/juno-setup/hello.pub");
+
+      rmSync(join(dir, "wsl.log"));
+      machine({ approval: { code: 3, out: "approval.method must be one of auto, hello, device\n" } });
+      expect((await setup({ setup: true, freekey: false })).code).toBe(1);
+      expect(ui()).toContain("Your JUNO settings cannot be used: approval.method must be one of auto, hello, device");
+      expect(brief()).toEqual(["root: /usr/bin/true", "juno-runner: juno approval"]);
+    },
+    4 * GUARD_MS,
   );
 });
 

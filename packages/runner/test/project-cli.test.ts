@@ -134,7 +134,7 @@ describe("Increment 1.11 item 1: the WSL side drafts and verifies; the signature
   // proves D-568, D-574: add, trust and renew typed in WSL sign nothing and name where it is done: the JUNO app
   it("names the JUNO app for add, trust and renew, and signs nothing", async () => {
     expect(await runProjectCli(["add", "My App", "--trust", "build", ...API()], io())).toBe(2);
-    expect(errors).toContain("grants are signed on Windows, with Windows Hello, never in WSL. Use the JUNO app's /add (Add project), from the JUNO shortcut");
+    expect(errors).toContain("you approve grants on Windows, never in WSL. Use the JUNO app's /add (Add project), from the JUNO shortcut");
     expect(await runProjectCli(["renew", "my-app"], io())).toBe(2);
     expect(errors).toContain("in the JUNO app, on project my-app, type /renew");
     expect(grants.ids()).toEqual([]);

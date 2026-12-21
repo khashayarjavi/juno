@@ -4,12 +4,16 @@
 #
 # What is real here: Windows PowerShell 5.1 and .NET Framework, Windows' command-line splitting, git for Windows,
 # Windows' OpenSSH (ssh-agent, ssh-add, ssh-keygen), Task Scheduler, the Start menu and desktop shortcuts (WScript.Shell),
-# Windows Forms and the WinRT projection (KeyCredentialManager). What is stood in for: wsl.exe (wsl-standin.cs, which
-# reads its command line exactly as wsl.exe does), Windows Hello's gesture (an RSA key, JUNO_HELLO_FAKE), the windows'
-# answers (JUNO_UI_SCRIPT) and GitHub (a local repository, JUNO_UPDATE_REPO).
+# Windows Forms and the WinRT projection (KeyCredentialManager); and, in section 6, this PC's lack of Windows Hello, the
+# device key in Windows' own key store, Windows' own windows about it, and JUNO's approval window, answered by
+# driver.ps1. What is stood in for: wsl.exe (wsl-standin.cs, which reads its command line exactly as wsl.exe does),
+# Windows Hello's gesture in sections 1 and 2 (an RSA key, JUNO_HELLO_FAKE), the other windows' answers (JUNO_UI_SCRIPT)
+# and GitHub (a local repository, JUNO_UPDATE_REPO).
 #
-# Hang guard: the job's timeout-minutes (10). Measured work: about 40 process starts of the stand-in (under 0.1 s each),
-# 8 of powershell.exe (about 1 s each), about 30 of git (under 0.2 s each), one C# compile (about 3 s): about 25 s.
+# Hang guard: the job's timeout-minutes (10). Measured work: the whole run takes 40 to 50 s on windows-latest (measured on nine
+# runs, D-587): sections 1 to 5 about 25 s (about 40 starts of the stand-in, 8 of powershell.exe, 30 of git, one C#
+# compile), section 6 about 20 s (13 script runs, each with up to two of Windows' windows, answered within 0.3 s of
+# opening). A window driver.ps1 does not know would wait for the job's timeout; its log is printed by the failed check.
 
 $ErrorActionPreference = 'Stop'
 $Failures = New-Object System.Collections.Generic.List[string]
@@ -74,6 +78,18 @@ function Test-NoShell([string]$what) {
   Test-That "${what}: every wsl.exe call has its options bare, none became a shell command (D-580)" ($bad.Count -eq 0) (($bad | ForEach-Object { "$($_.mode): $($_.raw)" }) -join "`n     ")
 }
 
+# Whether real ssh-keygen accepts a signature of the bytes 'the grant' (base64, no armour) by an OpenSSH public key line.
+function Test-Signature([string]$signature, [string]$publicLine) {
+  $sigFile = Join-Path $Work 'grant.sig'
+  [IO.File]::WriteAllText($sigFile, "-----BEGIN SSH SIGNATURE-----`n$signature`n-----END SSH SIGNATURE-----`n", $Utf8)
+  $signers = Join-Path $Work 'allowed signers'
+  [IO.File]::WriteAllText($signers, "juno " + $publicLine.Trim() + "`n", $Utf8)
+  $message = Join-Path $Work 'grant.bytes'
+  [IO.File]::WriteAllText($message, 'the grant', $Utf8)
+  $check = Start-Process -FilePath 'ssh-keygen' -ArgumentList "-Y verify -n juno-grant -I juno -f `"$signers`" -s `"$sigFile`"" -RedirectStandardInput $message -NoNewWindow -Wait -PassThru
+  return ($check.ExitCode -eq 0)
+}
+
 # The Windows Hello stand-in's key, in .NET's XML form (5.1 cannot read PEM).
 $rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider 2048
 $HelloXml = Join-Path $Work 'hello.xml'
@@ -106,6 +122,7 @@ Set-Machine @(
   (Rule @('/usr/bin/true')),
   (Rule @('/usr/bin/test')),
   (Rule @('/usr/bin/dd') -Read),
+  (Rule @('approval') -out "{`"setting`":`"auto`",`"now`":null}`n"),
   (Rule @('provider', 'add') -Read -out "juno provider: added`n"),
   (Rule @('doctor') -out "[]`n"),
   (Rule @('up') -out ''))
@@ -258,14 +275,7 @@ $sign = Find-Call @('project', 'sign', 'draft-2')
 $armour = if ($null -ne $sign) { [string]@($sign.argv)[-1] } else { '' }
 $verified = $false
 if ($armour -ne '') {
-  $sigFile = Join-Path $Work 'grant.sig'
-  [IO.File]::WriteAllText($sigFile, "-----BEGIN SSH SIGNATURE-----`n$armour`n-----END SSH SIGNATURE-----`n", $Utf8)
-  $signers = Join-Path $Work 'allowed signers'
-  [IO.File]::WriteAllText($signers, "juno " + [IO.File]::ReadAllText("$KeyFile.pub").Trim() + "`n", $Utf8)
-  $message = Join-Path $Work 'grant.bytes'
-  [IO.File]::WriteAllText($message, 'the grant', $Utf8)
-  $check = Start-Process -FilePath 'ssh-keygen' -ArgumentList "-Y verify -n juno-grant -I juno -f `"$signers`" -s `"$sigFile`"" -RedirectStandardInput $message -NoNewWindow -Wait -PassThru
-  $verified = ($check.ExitCode -eq 0)
+  $verified = Test-Signature $armour ([IO.File]::ReadAllText("$KeyFile.pub"))
 }
 Test-That 'juno-project.ps1: real ssh-keygen signs through the agent, with a key path holding a space; the signature verifies (D-568)' ($code -eq 0 -and $verified) "exit $code"
 Test-NoShell 'juno-project.ps1'
@@ -318,6 +328,157 @@ Write-Output ($said -join "`n")
 Test-That 'Windows Forms loads and the folder picker, window and progress bar are made under 5.1' ($said -contains 'forms=ok') ($said -join ' | ')
 Test-That "WinRT loads and KeyCredentialManager answers through juno-lib's AsTask under 5.1" (@($said | Where-Object { $_ -match '^supported=(True|False)$' }).Count -eq 1) ($said -join ' | ')
 Test-That 'Without Windows Hello set up, JUNO says what to do instead of failing obscurely' (@($said | Where-Object { $_ -match '^hello=(Windows Hello is not set up on this PC|JUNO''s Windows Hello key is not on this PC)' }).Count -eq 1) ($said -join ' | ')
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 6. Approvals without Windows Hello (the director's ruling of 2026-12-22; D-584 to D-587), on a PC that has none: this
+#    runner. Nothing stands in for Windows' key store, the key, or Windows' own windows; driver.ps1 answers them.
+
+Clear-JunoSettings
+Add-Type -AssemblyName System.Core
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class SilentSign {
+  [DllImport("ncrypt.dll", CharSet = CharSet.Unicode)] static extern int NCryptOpenStorageProvider(out IntPtr provider, string name, int flags);
+  [DllImport("ncrypt.dll", CharSet = CharSet.Unicode)] static extern int NCryptOpenKey(IntPtr provider, out IntPtr key, string name, int spec, int flags);
+  [DllImport("ncrypt.dll")] static extern int NCryptSignHash(IntPtr key, ref Padding padding, byte[] hash, int size, byte[] signature, int room, out int length, int flags);
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Padding { public string Algorithm; }
+  // NCRYPT_PAD_PKCS1_FLAG with NCRYPT_SILENT_FLAG: what a program that wants no window would do.
+  public static string Try(string name) {
+    IntPtr provider, key; int length; Padding padding = new Padding { Algorithm = "SHA256" };
+    NCryptOpenStorageProvider(out provider, "Microsoft Software Key Storage Provider", 0);
+    int opened = NCryptOpenKey(provider, out key, name, 0, 0);
+    if (opened != 0) return "not opened " + opened.ToString("X8");
+    return NCryptSignHash(key, ref padding, new byte[32], 32, new byte[256], 256, out length, 2 | 0x40).ToString("X8");
+  }
+}
+'@
+$KeyName = 'JUNO approvals'
+$Store = [Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider
+function Remove-DeviceKey { if ([Security.Cryptography.CngKey]::Exists($KeyName, $Store)) { [Security.Cryptography.CngKey]::Open($KeyName, $Store).Delete() } }
+$HandRules = Join-Path $Work 'hand.json'
+$HandLog = Join-Path $Work 'hand.log'
+$HandStop = Join-Path $Work 'hand.stop'
+function Set-Hand([string]$create, [string]$use, [string]$approve) {
+  [IO.File]::WriteAllText($HandRules, (@{ create = $create; use = $use; approve = $approve } | ConvertTo-Json), $Utf8)
+  [IO.File]::WriteAllText($HandLog, '', $Utf8)
+}
+function Get-Hand { return [IO.File]::ReadAllText($HandLog, $Utf8) }
+Set-Hand 'cancel' 'deny' 'cancel'
+$hand = Start-Process -FilePath $Ps -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'driver.ps1')`" -Rules `"$HandRules`" -Log `"$HandLog`" -Stop `"$HandStop`"" -WindowStyle Hidden -PassThru
+try {
+  # Setup's scenario, on this runner's own Windows Hello state (none) and key store.
+  $env:JUNO_WSL = $Wsl
+  $env:JUNO_REPO = $Folder
+  $env:JUNO_UPDATE_REPO = $Github
+  $env:JUNO_POWERSHELL = $Ps
+  $env:JUNO_UI_SCRIPT = $Answers
+  $env:JUNO_UI_LOG = $UiLog
+  $env:JUNO_WSLCONFIG = Join-Path $Work '.wslconfig'
+  $env:JUNO_SHORTCUT_DIR = Join-Path $Work 'shortcuts'
+  $env:JUNO_TASK_FILE = Join-Path $Work 'task.txt'
+  $setupRules = @((Rule @('/usr/bin/true')), (Rule @('/usr/bin/test')), (Rule @('/usr/bin/dd') -Read), (Rule @('approval') -out "{`"setting`":`"auto`",`"now`":null}`n"), (Rule @('doctor') -out "[]`n"))
+  function Invoke-DeviceSetup {
+    Set-Machine $setupRules
+    Remove-Item -LiteralPath $UiLog -ErrorAction SilentlyContinue
+    $script:SetupCode = Invoke-Script (Join-Path $Folder 'scripts\windows\juno-setup.ps1')
+    $script:SetupSaid = [IO.File]::ReadAllText($UiLog, $Utf8)
+  }
+  function Get-Installs { return @(Get-Calls | Where-Object { (@($_.argv) -join ' ') -like '*juno-install.sh*' }) }
+
+  # A key of JUNO's name that Windows would use without asking (planted by another program): never used to approve.
+  Remove-DeviceKey
+  $planted = New-Object Security.Cryptography.CngKeyCreationParameters
+  $planted.Provider = $Store
+  [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::Rsa, $KeyName, $planted).Dispose()
+  $request = Join-Path $Work 'request.json'
+  [IO.File]::WriteAllText($request, (@{ project = 'p'; action = 'a'; trust = 'edit'; says = @('edit files'); signing_bytes = [Convert]::ToBase64String($Utf8.GetBytes('the grant')) } | ConvertTo-Json), $Utf8)
+  [IO.File]::WriteAllText($Answers, (@{ approve = $true } | ConvertTo-Json), $Utf8)
+  $ranPlanted = Start-Process -FilePath $Ps -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Folder 'scripts\windows\juno-approve.ps1')`"" -RedirectStandardInput $request -RedirectStandardOutput (Join-Path $Work 'planted.out') -RedirectStandardError (Join-Path $Work 'planted.err') -NoNewWindow -Wait -PassThru
+  $plantedOut = [IO.File]::ReadAllText((Join-Path $Work 'planted.out')); $plantedErr = [IO.File]::ReadAllText((Join-Path $Work 'planted.err'))
+  Test-That 'Device: a key Windows would use without asking is never used to approve (D-585)' ($ranPlanted.ExitCode -eq 1 -and $plantedOut -eq '' -and $plantedErr.Contains('not one Windows protects')) "exit $($ranPlanted.ExitCode); $plantedErr"
+
+  # He cancels Windows' window and does not try again: nothing is installed.
+  [IO.File]::WriteAllText($Answers, (@{ setup = $true; freekey = $false; devicekey = $false } | ConvertTo-Json), $Utf8)
+  Set-Hand 'cancel' 'deny' 'cancel'
+  Invoke-DeviceSetup
+  Test-That "Setup, no Hello: cancelling Windows' key window installs nothing, and says so" ($SetupCode -eq 1 -and @(Get-Installs).Count -eq 0 -and $SetupSaid.Contains('so nothing was installed') -and (Get-Hand).Contains('create: cancel')) "exit $SetupCode; $SetupSaid; hand: $(Get-Hand)"
+
+  # He makes the key: Setup completes and opens JUNO.
+  Set-Hand 'ok' 'deny' 'cancel'
+  Invoke-DeviceSetup
+  $pub = Find-Call @('/usr/bin/dd', 'of=/opt/juno-setup/device.pub')
+  $DeviceLine = if ($null -ne $pub) { $Utf8.GetString([Convert]::FromBase64String([string]$pub.stdin)) } else { '' }
+  Test-That 'Setup on a PC without Windows Hello completes with the device method, and opens JUNO (the ruling, item 5)' ($SetupCode -eq 0 -and $SetupSaid -match '(?m)^open: ' -and $SetupSaid.Contains('Windows Hello is not set up on this PC, and JUNO does not need it')) "exit $SetupCode; $SetupSaid; hand: $(Get-Hand)"
+  Test-That "Setup, no Hello: the device key's public line is JUNO's new trust anchor (D-586)" ($DeviceLine -match '^ssh-rsa [A-Za-z0-9+/=]+ JUNO device key\n$' -and @(Get-Installs).Count -eq 1 -and (@(@(Get-Installs)[0].argv) -join ' ').Contains('--add-anchor /opt/juno-setup/device.pub')) $DeviceLine
+  Test-That 'Setup, no Hello: says how he approves and how to switch to Windows Hello' ($SetupSaid.Contains("JUNO's own approval window") -and $SetupSaid.Contains('To switch to Windows Hello, set up a PIN')) $SetupSaid
+  Test-NoShell 'Setup, no Hello'
+
+  # The key itself: Windows neither exports it nor uses it silently.
+  $key = [Security.Cryptography.CngKey]::Open($KeyName, $Store)
+  $exported = 'exported'
+  try { $null = $key.Export([Security.Cryptography.CngKeyBlobFormat]::GenericPrivateBlob) } catch { $exported = 'refused' }
+  Test-That "The device key: Windows asks before each program's use, and refuses to export it (D-585)" ($exported -eq 'refused' -and $key.ExportPolicy -eq 'None' -and $key.UIPolicy.ProtectionLevel -eq 'ProtectKey') "$exported $($key.ExportPolicy) $($key.UIPolicy.ProtectionLevel)"
+  $key.Dispose()
+  $silent = [SilentSign]::Try($KeyName)
+  Test-That 'The device key: a program that asks Windows to stay silent gets no signature (NTE_SILENT_CONTEXT)' ($silent -eq '80090022') $silent
+
+  # Setup again: the key is kept, Windows asks nothing.
+  Set-Hand 'cancel' 'deny' 'cancel'
+  Invoke-DeviceSetup
+  $pub = Find-Call @('/usr/bin/dd', 'of=/opt/juno-setup/device.pub')
+  Test-That 'Setup again, no Hello: the same key, and Windows asks nothing' ($SetupCode -eq 0 -and $null -ne $pub -and $Utf8.GetString([Convert]::FromBase64String([string]$pub.stdin)) -ceq $DeviceLine -and -not (Get-Hand).Contains('create')) "exit $SetupCode; hand: $(Get-Hand)"
+
+  # The app: /add with the device method. JUNO's windows are answered by the script here, Windows' own by the driver.
+  $env:JUNO_STATE_DIR = Join-Path $Work 'device app state'
+  $draft = @{ draft = 'draft-3'; project = @{ id = 'my-project' }; trust = 'edit'; says = @('edit files'); approval = 'device'; signing_bytes = [Convert]::ToBase64String($Utf8.GetBytes('the grant')) } | ConvertTo-Json -Depth 4 -Compress
+  $appRules = @(
+    (Rule @('project', 'levels') -out "[$levels]`n"),
+    (Rule @('project', 'secrets') -Read -out "[]`n"),
+    (Rule @('project', 'prepare') -out "{`"name`":`"my-project`",`"path`":`"/srv/juno-work/my-project`"}`n"),
+    (Rule @('project', 'draft') -out "$draft`n"),
+    (Rule @('project', 'sign')),
+    (Rule @('project', 'discard')),
+    (Rule @('project', 'receive') -Read))
+  $App = Join-Path $Folder 'scripts\windows\juno-app.ps1'
+  function Get-Signature { $signed = Find-Call @('project', 'sign', 'draft-3'); if ($null -eq $signed) { return '' }; return [string]@($signed.argv)[-1] }
+
+  foreach ($no in @(@{ name = "Cancel in JUNO's window"; approve = $false; hand = '' }, @{ name = "Don't allow in Windows' window"; approve = $true; hand = 'use: deny' })) {
+    Set-Machine $appRules
+    Set-Hand 'cancel' 'deny' 'cancel'
+    [IO.File]::WriteAllText($Answers, (@{ folder = $Project; trust = 'edit'; approve = $no.approve } | ConvertTo-Json), $Utf8)
+    $null = Invoke-Script $App @('add')
+    $asked = (Get-Hand).Contains('use:')
+    Test-That "App /add, device: $($no.name) signs nothing and adds nothing (the ruling, item 5)" ((Get-Signature) -eq '' -and $null -eq (Find-Call @('project', 'receive')) -and $null -ne (Find-Call @('project', 'discard')) -and $asked -eq ($no.hand -ne '')) "hand: $(Get-Hand)"
+  }
+
+  Set-Machine $appRules
+  Set-Hand 'cancel' 'allow' 'cancel'
+  $code = Invoke-Script $App @('add')
+  $signature = Get-Signature
+  Test-That 'App /add, device: after Allow the project is added, and real ssh-keygen verifies the signature with the anchor (the ruling, item 5)' ($code -eq 0 -and $signature -ne '' -and $DeviceLine -ne '' -and (Test-Signature $signature $DeviceLine) -and $null -ne (Find-Call @('project', 'receive', 'my-project', 'git')) -and (Get-Hand).Contains('use: allow')) "exit $code; hand: $(Get-Hand)"
+  Test-NoShell 'App /add, device'
+
+  # JUNO's real approval window, and every other window real too: the app renews a grant with nothing answered by script.
+  Remove-Item -LiteralPath env:JUNO_UI_SCRIPT, env:JUNO_UI_LOG
+  foreach ($no in @(@{ name = 'Cancel'; approve = 'cancel' }, @{ name = 'Enter, as the window opens,'; approve = 'enter' }, @{ name = 'Enter on the Approve button'; approve = 'enter-approve' })) {
+    Set-Machine $appRules
+    Set-Hand 'cancel' 'deny' $no.approve
+    $null = Invoke-Script $App @('renew', 'my-project')
+    Test-That "JUNO's approval window: $($no.name) signs nothing, and Windows is not even asked (the ruling, items 2 and 5)" ((Get-Signature) -eq '' -and (Get-Hand).Contains("approve: $($no.approve)") -and -not (Get-Hand).Contains('use:')) "hand: $(Get-Hand)"
+  }
+  Set-Machine $appRules
+  Set-Hand 'cancel' 'allow' 'approve'
+  $code = Invoke-Script $App @('renew', 'my-project')
+  $signature = Get-Signature
+  $did = Get-Hand
+  Write-Output $did
+  Test-That "JUNO's approval window: shows the project, the action and the grant's words; Approve, then Allow, signs" ($code -eq 0 -and $signature -ne '' -and (Test-Signature $signature $DeviceLine) -and $did.Contains('Project: my-project') -and $did.Contains("Action: Renew project my-project's grant") -and $did.Contains('- edit files')) "exit $code; hand: $did"
+  Test-That "Windows' question opens in front of the operator" ($did.Contains('use: allow, in front: Credential Dialog Xaml Host')) $did
+} finally {
+  [IO.File]::WriteAllText($HandStop, '', $Utf8)
+  $hand.WaitForExit()
+  Remove-DeviceKey
+}
 
 # ---------------------------------------------------------------------------------------------------------------------
 Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue
