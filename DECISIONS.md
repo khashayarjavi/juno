@@ -7511,3 +7511,65 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The walk:** "JUNO terminal" (the app juno.cmd opens, which takes no commands) was named in four steps and in four messages of the code (`juno doctor`, `juno provider`, `juno install`); all now name the command prompt. The admin terminal now says how to open it. The upgrade note names 0ff5955. `docs/terminal-app.md` names the Windows command.
 - **Test:** `test/evidence/operator-install-guide.test.ts`: the prompt's launcher; every `.cmd` the guide names is shipped; no step names a window that does not exist.
 - Reason: plan 1.11 item 4.
+
+## D-572 — The operator's decision of 2026-12-21: JUNO opens like an app (Increment 1.12)
+- Date: 2026-12-21
+- Status: director ruling, operator decision, recorded as given
+- **The ruling, quoted:** "Director ruling, operator decision of 2026-12-21 (record as D-numbers, quoting this message). The operator has no USB stick and rejects the current daily path as too complicated: "the user clicks on JUNO's shortcut and it starts, like any other app." This is the last increment before his week of use: 1.12. If the field-fixes PR (engines kept on upgrade, cold start re-sized, doctor check 9) is not merged, finish it first. Then append this verbatim to docs/plans/phase-1-juno-agent.md as the first commit of 1.12's branch, and build it." The increment's text (items 1 to 7) is appended verbatim to `docs/plans/phase-1-juno-agent.md` (commit f441fc9).
+- **The field-fixes PR:** none existed: no open or closed pull request, branch or commit after PR #120 (main 9a45b01), and no notes in the project. Its three fixes are folded into 1.12: engines kept on upgrade was a real defect (`juno install` without `--claude-sdk` dropped Claude; fixed, D-578); the cold start and doctor check 9 are met by JUNO Setup, which writes the keep-up, restarts WSL and starts JUNO through `juno-up.ps1` (the same path as a logon, so check 9's record exists). No field data on the cold start reached the build; `service.cold_start_seconds` stays 180 (D-569) and the report says so.
+- Reason: the operator's decision, through the director.
+
+## D-573 — Approvals with Windows Hello: KeyCredentialManager, RSA SSHSIG, a trust anchor of several keys (autopilot ruling, 1.12 item 2)
+- Date: 2026-12-21
+- Status: autopilot ruling, Phase 1 Increment 1.12 item 2
+- **The mechanism:** Windows' `Windows.Security.Credentials.KeyCredentialManager` (Microsoft Learn, "Windows Hello", https://learn.microsoft.com/en-us/windows/apps/develop/security/windows-hello, read 2026-12-21, page updated 2026-12-18; `KeyCredentialManager.RequestCreateAsync` and `KeyCredential.RequestSignAsync`). Its words: "Access through these APIs does require explicit validation through a user gesture, and the key material is not exposed to the requesting application"; "An application can never use the keys from another application"; "If the device does not have a TPM chip, the private key is encrypted and protected by software." The key is RSA-2048, made once by JUNO Setup (`RequestCreateAsync`, name "JUNO grant signing"), TPM-held where a TPM exists; there is no API to export it. `RequestSignAsync` asks for the operator's Hello gesture (his Windows PIN, fingerprint or face) every time and returns an RSASSA-PKCS1-v1_5 SHA-256 signature of the bytes given.
+- **The constraints, proved:** the key never enters WSL in any form (only its public half, as one `ssh-rsa` line, and each signature cross wsl.exe's standard input; windows-app.test.ts and windows-setup.test.ts check every byte sent for the private key); nothing signs without his gesture (each signature is one `RequestSignAsync`); he remembers nothing beyond his Windows PIN.
+- **The format:** the Windows side wraps the signature as OpenSSH SSHSIG (namespace `juno-grant`, hash sha512, signature `rsa-sha2-256`), which `ssh-keygen -Y verify` accepts (sshsig.test.ts runs it) and JUNO's `sshsigVerify` checks. The SSHSIG profile now admits RSA keys of 2,048 bits or more with `rsa-sha2-256` or `rsa-sha2-512` (never `ssh-rsa`, SHA-1); 2,048 is NIST SP 800-57's floor, part of the profile, not a tunable.
+- **The anchor:** `/etc/juno/operator.pub` may hold several OpenSSH key lines (or the old PEM); a grant verifies against the key its signature names. `juno install --add-anchor <file>` appends the Hello key (as root, at install); the old Ed25519 key stays valid for existing grants. A grant's signature is bounded by `GRANT_SIGNATURE_MAX` (4,096 characters; an RSA-2048 SSHSIG is about 810), one bound read by the grant contract and the Service API.
+- **Considered and not chosen:** Win32-OpenSSH's FIDO2 `ecdsa-sk` keys through Windows Hello: a regression after Windows 11 25H2 is reported (PowerShell/Win32-OpenSSH issue #2408, and #2040), and it needs ssh-agent plumbing; KeyCredentialManager is the documented API for exactly this.
+- **Trade-offs (in the report):** the scripts are unpackaged, so the key is bound to the user's Windows account, not to a signed app identity; the confirmation window is JUNO's own, so (as with the USB key) the operator trusts the words it shows; a PC without a TPM keeps the key in software; the real WinRT calls are written from the documentation and run first on the operator's PC (CI fakes Hello, D-579).
+- Reason: plan 1.12 item 2.
+
+## D-574 — Add project from the app: a git bundle or the files, secrets left on Windows (autopilot ruling, 1.12 item 3)
+- Date: 2026-12-21
+- Status: autopilot ruling, Phase 1 Increment 1.12 item 3
+- **The order:** the folder picker; the trust levels in plain words (`juno project levels --json`); the names check; `juno project prepare <folder name>` makes an empty folder under /srv/juno-work (refused if the name is taken); the grant is drafted for it and approved with Windows Hello; only then does `juno project receive <name> --kind git|folder [--origin <url>]` take one bundle on standard input. Any failure removes the empty folder (`juno project discard`).
+- **Secrets:** the rule is JUNO's (`project.import.secret_names`, registered: `.env`, `.env.*`, keys, keystores, credentials and the like); Windows asks JUNO (`juno project secrets`) and leaves such files on Windows, listing them. A git repository with such a file anywhere in its history is refused, with the names; `receive` checks the history again and refuses (and clears the folder) if one slipped in.
+- **Git:** the bundle holds HEAD, every branch and tag; the origin is kept only as `https://host/path` with no user or password, or `git@host:path`; no credential helper, hook or other protocol runs (git with `core.hooksPath=/dev/null`, `protocol.allow=never`, only file).
+- **A plain folder:** its files (minus secret names) travel in a throwaway repository made on Windows; JUNO clones it and removes `.git`.
+- **Bounds:** `project.import.max_bytes` (8 GiB) and `project.import.git_seconds` (1,800 s), registered.
+- WSL never mounts a Windows drive (D-178): everything crosses wsl.exe's standard input and output.
+- Reason: plan 1.12 item 3.
+
+## D-575 — Send back: a new branch in the Windows clone, nothing else touched (autopilot ruling, 1.12 item 4)
+- Date: 2026-12-21
+- Status: autopilot ruling, Phase 1 Increment 1.12 item 4
+- `juno project export <name>` writes a bundle of the project's HEAD to standard output; Windows fetches it into `refs/heads/juno/<project>-<date>` (a `-2`, `-3` suffix when that exists) of the clone the project came from (kept in `%LOCALAPPDATA%\JUNO\projects.json`). A fetch into a new branch never changes the checked-out branch, the working files or the index. No GitHub credential enters WSL: pushing stays the operator's, on Windows.
+- Reason: plan 1.12 item 4.
+
+## D-576 — The app opens the last project or the list; Windows actions are handed to Windows (autopilot ruling, 1.12 item 1)
+- Date: 2026-12-21
+- Status: autopilot ruling, Phase 1 Increment 1.12 item 1
+- **The app** stays the terminal app (NS-4: terminal first; a desktop app is Phase 4), opened in Windows Terminal by the shortcut. `juno app open [--project <id> | --list]` runs it with `--last` (the last project, in juno-runner's settings) and `--app-request`; with no project at the folder, it opens the named one, else the last one, else the numbered list (each project's trust level and expiry warning), where he types a number, a name, /add or /quit.
+- **/add, /send-back, /renew, /trust <level> and /projects** need Windows (its folder picker, Windows Hello, his clone): the app writes `{action, project?, level?}` to the request file and ends; `juno app request` gives it once (plain names only) and removes it; the Windows app does it and reopens the app. Outside the JUNO app they say where they work.
+- Reason: plan 1.12 items 1, 3, 4.
+
+## D-577 — The JUNO shortcut: start, check, open (autopilot ruling, 1.12 item 1)
+- Date: 2026-12-21
+- Status: autopilot ruling, Phase 1 Increment 1.12 item 1
+- `scripts/windows/juno-app.ps1`, run hidden by the shortcut: `juno up` under a progress window (seconds counting, no text terminal); `juno doctor --problems` (a JSON list of each failing check, its problem and its fix; exit 1 when there is one) under a progress window, shown only when there are problems, and JUNO opens anyway; then the app, and each request it hands over. juno-prompt.cmd stays, for support. A failed start says what to do in plain words.
+- Reason: plan 1.12 item 1.
+
+## D-578 — An upgrade keeps the engines configured (autopilot ruling, 1.12 item 5; the field fix)
+- Date: 2026-12-21
+- Status: autopilot ruling, Phase 1 Increment 1.12 item 5
+- `juno install` without `--claude-sdk` rewrote `/etc/juno/engines.jsonc` with OpenCode only, so an upgrade dropped Claude. Now, when the existing engines file has the `claude-sdk` engine and its programs are still there, root-owned and not group- or other-writable, the install keeps it (and the launcher's programs) as it was, and says so; anything less is dropped as before, never trusted.
+- Reason: plan 1.12 item 5 ("install or upgrade (keeping the engines configured)"); the field-fixes item "engines kept on upgrade".
+
+## D-579 — JUNO Setup, and the Windows parts tested under pwsh with fakes (autopilot ruling, 1.12 items 5 and 6)
+- Date: 2026-12-21
+- Status: autopilot ruling, Phase 1 Increment 1.12 items 5, 6
+- **JUNO Setup:** `JUNO Setup.cmd` (in the JUNO folder, one double-click) runs `scripts/windows/juno-setup.ps1`, whose versions and places are data (`scripts/windows/juno-setup.json`): Ubuntu answers; the Hello key (made the first time) and its public line to `/opt/juno-setup/hello.pub`; Claude kept, or installed after a yes (the SDK at the tested version, under Anthropic's terms); this folder's HEAD as a bundle, cloned by root to `/opt/juno.next`, then `juno-install.sh --add-anchor ... [--claude-sdk ... --claude ...]` under a progress window; a free key typed into a box and given to `juno provider add` on standard input (never an argument or a window's words); `juno-keepup.ps1 --no-restart` (elevated once if Windows requires it); `wsl --shutdown`; `juno-up.ps1`; Claude's sign-in (`juno claude-login`, which opens the browser) when the doctor says it is missing; the JUNO shortcut in the Start menu and on the desktop with `juno.ico`; then JUNO opens. Any stop says why in the program's own last lines and what to do; nothing is deleted.
+- **Tests:** the Windows scripts run under pwsh in CI (`JUNO_PWSH_REQUIRED=1`) with wsl.exe stood in (a recording stand-in, or one bridged to a real Service API), Windows Hello as an RSA key in a PEM file, the windows as a file of answers whose words are logged, and the Start menu as a folder: `windows-app.test.ts`, `windows-setup.test.ts`, `app-host.test.ts`; `test/evidence/using-juno-guide.test.ts` keeps the guide one page, with no commands, naming only commands the app has.
+- **Guides:** `docs/using-juno.md` (one page) is the operator's guide; `docs/operator-install.md` stays as the technical guide, for support.
+- Reason: plan 1.12 items 5 and 6.

@@ -1,8 +1,10 @@
+import { generateKeyPairSync } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sshPublicKeyBlob } from "../../enforcement/src/index.js";
 import { type InstallIo, install, launcherUnit, serviceUnit } from "../src/install.js";
 import { INSTALL_LAYOUT as L } from "../src/layout.js";
 
@@ -207,6 +209,56 @@ describe("Increment 1.8 item 1: juno install upgrades the existing install in pl
   });
 });
 
+describe("Increment 1.12 item 5: JUNO Setup's install keeps what is set up (D-578, D-573)", () => {
+  // proves D-578 (the field fix): an upgrade run without --claude-sdk keeps Claude through the SDK as configured
+  it("keeps Claude through the SDK on an upgrade that does not name it", async () => {
+    existingInstall();
+    put("/opt/claude-agent-sdk/sdk.mjs", "export function query() {}\n", 0o644);
+    put("/opt/claude-code/bin/claude", "", 0o755);
+    expect(await install({ from: "/opt/juno.next", claudeSdk: "/opt/claude-agent-sdk/sdk.mjs", claude: "/opt/claude-code/bin/claude" }, io())).toBe(0);
+    put("/opt/juno.next/dist/build-manifest.json", "{}\n");
+    put("/opt/juno.next/dist/open/src/engine.js", 'export const OPENCODE_VERSION = "2.5.1";\n');
+    put("/opt/juno.next/containers/docker-compose.yml", "services: {}\n");
+    cpSync(join(ROOT, "docs", "examples", "juno-hook.service"), at("/opt/juno.next/docs/examples/juno-hook.service"));
+    expect(await install({ from: "/opt/juno.next" }, io())).toBe(0);
+    const engines = JSON.parse(read(L.engines).split("\n").slice(1).join("\n")) as { engines: Record<string, unknown> };
+    expect(engines.engines["claude-sdk"]).toEqual({ sdk: "/opt/claude-agent-sdk/sdk.mjs", program: "/opt/claude-code/bin/claude" });
+    expect(JSON.parse(read(L.launcherConfig))).toMatchObject({ programs: ["/opt/opencode/bin/opencode", "/opt/claude-code/bin/claude"] });
+    // Once Claude Code is gone (or others could change it), the upgrade no longer names it.
+    chmodSync(at("/opt/claude-code/bin/claude"), 0o777);
+    expect(await install({ from: "/opt/juno" }, io())).toBe(0);
+    expect((JSON.parse(read(L.engines).split("\n").slice(1).join("\n")) as { engines: Record<string, unknown> }).engines["claude-sdk"]).toBeUndefined();
+  });
+
+  // proves D-573: the Windows Hello key joins the trust anchor, the first key stays, and a second run adds nothing
+  it("adds the Windows Hello key to the trust anchor, keeping the first key", async () => {
+    existingInstall();
+    const hello = `ssh-rsa ${sshPublicKeyBlob(generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey).toString("base64")} JUNO Windows Hello`;
+    put("/opt/juno-setup/hello.pub", `${hello}\n`);
+    expect(await install({ from: "/opt/juno.next", addAnchor: "/opt/juno-setup/hello.pub" }, io())).toBe(0);
+    expect(read(L.operatorKey)).toBe(`ssh-ed25519 AAAA operator\n${hello}\n`);
+    expect(await install({ from: "/opt/juno", addAnchor: "/opt/juno-setup/hello.pub" }, io())).toBe(0);
+    expect(read(L.operatorKey)).toBe(`ssh-ed25519 AAAA operator\n${hello}\n`);
+    // Anything but one public key JUNO trusts is refused, and the anchor is left as it was.
+    put("/opt/juno-setup/bad.pub", `ssh-rsa ${sshPublicKeyBlob(generateKeyPairSync("rsa", { modulusLength: 1024 }).publicKey).toString("base64")}\n`);
+    ran = [];
+    expect(await install({ from: "/opt/juno", addAnchor: "/opt/juno-setup/bad.pub" }, io())).toBe(1);
+    expect(ran.join("\n")).toContain("is not a public key JUNO trusts");
+    expect(read(L.operatorKey)).toBe(`ssh-ed25519 AAAA operator\n${hello}\n`);
+  });
+
+  // proves item 2: on a PC with no USB key, the Windows Hello key alone is enough to install
+  it("installs with only the Windows Hello key as the trust anchor", async () => {
+    rmSync(at(L.operatorKey));
+    const hello = `ssh-rsa ${sshPublicKeyBlob(generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey).toString("base64")} JUNO Windows Hello`;
+    put("/opt/juno-setup/hello.pub", `${hello}\n`);
+    expect(await install({ from: "/opt/juno.next" }, io())).toBe(1);
+    put("/opt/juno.next/dist/build-manifest.json", "{}\n");
+    expect(await install({ from: "/opt/juno.next", addAnchor: "/opt/juno-setup/hello.pub" }, io())).toBe(0);
+    expect(read(L.operatorKey)).toBe(`${hello}\n`);
+  });
+});
+
 describe("Increment 1.8 item 1: root never acts inside the service account's folders (D-226, D-555)", () => {
   // proves D-555 (review round 1 of PR #116): every program run as root names no path inside a folder juno-runner owns
   // (its state folder's contents, its home); those folders and files are made, copied and read as juno-runner
@@ -277,7 +329,7 @@ describe("Increment 1.8 item 1: what juno install refuses (D-552)", () => {
     ran = [];
     rmSync(at(L.operatorKey));
     expect(await install({ from: "/opt/juno.next" }, io())).toBe(1);
-    expect(ran.join("\n")).toMatch(/your grant-signing key's public half in \/etc\/juno \(Part B/);
+    expect(ran.join("\n")).toMatch(/your grant-signing key's public half in \/etc\/juno \(JUNO Setup puts your Windows Hello key there\)/);
     expect(ran.filter((line) => !line.startsWith("ERR"))).toEqual([]);
   });
 

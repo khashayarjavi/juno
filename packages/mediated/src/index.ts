@@ -21,4 +21,4 @@ export { runTelegramRelayCli } from "./relay-link.js";
 export { hookEngineEvents } from "./engine-events.js";
 export { CLAUDE_CODE_TOOLS, FIXED_BARRED_PROGRAMS, FIXED_COMMAND_CAPABILITY, FixedProgram, type HookDecision, MediatedSessions, PathMap, SUPPORTED_TOOLS, SessionRequest, fixedCommandRefusal, fixedProgramRefusals } from "./session.js";
 export { type EngineHostContext, type EngineHostModule, type HostedEngine } from "./engine-host.js";
-export { runMachineProgram, type ProgramResult } from "./machine-programs.js";
+export { runBoundedProgram, runMachineProgram, type ProgramResult } from "./machine-programs.js";

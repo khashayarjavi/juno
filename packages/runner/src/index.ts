@@ -14,3 +14,5 @@ export { INSTALL_PARAMETERS, INSTALL_SERVICE_START, type InstallIo, type Install
 export { DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type Verdict, doctorChecks, runDoctor } from "./doctor.js";
 export { SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp, startingLine } from "./up.js";
 export { type ClaudeLoginPlan, claudeLoginPlan, runClaudeLoginCli } from "./claude-login.js";
+export { IMPORT_GIT_SECONDS, IMPORT_MAX_BYTES, IMPORT_PARAMETERS, IMPORT_SECRET_NAMES, type ImportIo, cleanOrigin, runProjectImport, secretNamed, secretPatterns } from "./project-import.js";
+export { type AppHostIo, runAppHost } from "./app-host.js";

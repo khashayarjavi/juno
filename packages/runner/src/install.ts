@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
 import { HOOK_SERVICE_UNIT, commandText, serviceLogCommand } from "../../journal/src/index.js";
 import { runMachineProgram } from "../../mediated/src/index.js";
+import { trustAnchorFromPem } from "../../enforcement/src/index.js";
+import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
 /**
@@ -61,6 +63,11 @@ export type InstallOptions = {
   /** The operator's Claude Agent SDK (its `sdk.mjs`) and the Claude Code program it starts, both root's (R1). */
   readonly claudeSdk?: string;
   readonly claude?: string;
+  /**
+   * Increment 1.12 item 2 (D-573): a file holding one OpenSSH public key line, the operator's Windows Hello key, made by
+   * JUNO Setup. It joins the trust anchor (/etc/juno/operator.pub); every key already there stays.
+   */
+  readonly addAnchor?: string;
 };
 
 class InstallRefusal extends Error {
@@ -140,7 +147,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
       [L.node, `node 22 at ${L.node} (Part E step 7)`],
       ["/usr/bin/dockerd-rootless-setuptool.sh", "Docker Engine with its rootless extras (Part E step 3)"],
       ["/usr/bin/setfacl", "the acl package (Part E step 3)"],
-      [L.operatorKey, "your grant-signing key's public half in /etc/juno (Part B, then Part E step 13)"],
+      ...(options.addAnchor === undefined ? [[L.operatorKey, "your grant-signing key's public half in /etc/juno (JUNO Setup puts your Windows Hello key there)"] as [string, string]] : []),
       [L.anchorPin, "the anchors repository and its pin (Part D)"],
       [join(options.from, "dist", "build-manifest.json"), `a finished build of JUNO in ${options.from}`],
     ];
@@ -154,6 +161,27 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
       if (facts.uid !== 0 || (facts.mode & 0o022) !== 0) throw new InstallRefusal(`${flag} names ${path}, which must be root's and writable by nobody else (install it with sudo, docs/operator-install.md)`);
     }
     if ((options.claudeSdk === undefined) !== (options.claude === undefined)) throw new InstallRefusal("give --claude-sdk and --claude together, or neither");
+    // D-578 (the field fix "engines kept on upgrade"): an upgrade run without --claude-sdk keeps Claude through the SDK
+    // as the engines file already names it, while both its programs are still there and root's alone.
+    const claude = options.claudeSdk !== undefined && options.claude !== undefined ? { sdk: options.claudeSdk, program: options.claude } : keptClaude(io, p(L.engines));
+    // D-573: the Windows Hello key joins the trust anchor; every key already there stays valid for the grants it signed.
+    if (options.addAnchor !== undefined) {
+      let added: string;
+      try {
+        added = readFileSync(p(options.addAnchor), "utf8").trim();
+        if (added.includes("\n") || !/^ssh-(rsa|ed25519) [A-Za-z0-9+/]+={0,2}( [^\n]*)?$/.test(added)) throw new Error("it is not one OpenSSH public key line");
+        trustAnchorFromPem(added);
+      } catch (error: unknown) {
+        throw new InstallRefusal(`--add-anchor names ${options.addAnchor}, which is not a public key JUNO trusts: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      const existing = existsSync(p(L.operatorKey)) ? readFileSync(p(L.operatorKey), "utf8") : "";
+      const keyOf = (line: string): string => line.trim().split(/\s+/).slice(0, 2).join(" ");
+      const lines = existing.split(/\r?\n/).filter((line) => line.trim() !== "");
+      if (!lines.some((line) => keyOf(line) === keyOf(added))) {
+        say("your Windows Hello key joins JUNO's trust anchor (the keys already there stay valid)");
+        await rootFile(L.operatorKey, `${[...lines, added].join("\n")}\n`, 0o644);
+      }
+    }
 
     // 2. The accounts (docs/operator-setup.md Part E steps 6 and 9): made when missing, never changed otherwise.
     say(`the accounts ${L.runner} (JUNO's service) and ${L.agent} (where every AI program runs)`);
@@ -224,7 +252,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
 
     // 7. The agent account's launcher (R2, D-511): every AI program is started through it, as that account.
     say(`the launcher that starts every AI program as ${L.agent}`);
-    const programs = [...(openCode === null ? [] : [openCode]), ...(options.claude === undefined ? [] : [options.claude])];
+    const programs = [...(openCode === null ? [] : [openCode]), ...(claude === null ? [] : [claude.program])];
     await rootFile(L.launcherConfig, `${JSON.stringify(launcherConfig(programs), null, 2)}\n`, 0o644);
     await rootFile(L.launcherUnit, launcherUnit(), 0o644);
     await must(L.serviceManager, ["daemon-reload"]);
@@ -232,10 +260,10 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     await must(L.serviceManager, ["restart", "juno-agent-launcher.service"]);
 
     // 8. The engines file: which engines the service registers, and where their programs are (D-549).
-    say(`the engines file ${L.engines}${options.claudeSdk === undefined ? " (Claude through the SDK is not set up: see docs/operator-install.md)" : ""}`);
+    say(`the engines file ${L.engines}${claude === null ? " (Claude through the SDK is not set up: JUNO Setup sets it up)" : options.claudeSdk === undefined ? " (Claude through the SDK kept as it was)" : ""}`);
     const engines: Record<string, unknown> = {};
     if (openCode !== null) engines["open"] = { program: openCode, providers: L.providers };
-    if (options.claudeSdk !== undefined && options.claude !== undefined) engines["claude-sdk"] = { sdk: options.claudeSdk, program: options.claude };
+    if (claude !== null) engines["claude-sdk"] = { sdk: claude.sdk, program: claude.program };
     const enginesFile = { schema: 1, launcher: { socket: L.launcherSocket, account: agent.uid }, exchange: L.exchange, scratch: `/run/user/${String(runner.uid)}`, engines };
     await rootFile(L.engines, `// JUNO's engines (juno install writes this file, D-549, D-552).\n${JSON.stringify(enginesFile, null, 2)}\n`, 0o644);
     if (openCode !== null && !existsSync(p(L.providers))) await runnerFile(L.providers, '// Your providers (`juno provider add` writes this file, D-551).\n{ "schema": 1, "providers": {}, "keys": {} }\n', "0600");
@@ -283,6 +311,27 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     }
     return 1;
   }
+}
+
+/**
+ * D-578: Claude through the SDK as the existing engines file names it, when both its programs are still there and
+ * root's alone (as `--claude-sdk` and `--claude` must be); null otherwise, or when there is no engines file yet.
+ */
+function keptClaude(io: InstallIo, enginesPath: string): { readonly sdk: string; readonly program: string } | null {
+  let entry: unknown;
+  try {
+    entry = readEnginesFile(enginesPath).engines["claude-sdk"];
+  } catch {
+    return null;
+  }
+  if (typeof entry !== "object" || entry === null) return null;
+  const { sdk, program } = entry as { readonly sdk?: unknown; readonly program?: unknown };
+  if (typeof sdk !== "string" || typeof program !== "string" || !sdk.startsWith("/") || !program.startsWith("/")) return null;
+  for (const path of [sdk, program]) {
+    const facts = io.owned(path);
+    if (facts === null || facts.uid !== 0 || (facts.mode & 0o022) !== 0) return null;
+  }
+  return { sdk, program };
 }
 
 function isSocket(path: string): boolean {
@@ -384,7 +433,7 @@ export function systemInstallIo(): InstallIo {
   };
 }
 
-const USAGE = "usage: juno install [--from <built JUNO>] [--claude-sdk <sdk.mjs> --claude <claude program>]\n";
+const USAGE = "usage: juno install [--from <built JUNO>] [--claude-sdk <sdk.mjs> --claude <claude program>] [--add-anchor <key.pub>]\n";
 
 /** The copy of JUNO this program runs from (its `dist/runner/src` is two folders under it). */
 export function ownCode(): string {
@@ -395,14 +444,16 @@ export function runInstallCli(args: readonly string[], io: InstallIo = systemIns
   let from = ownCode();
   let claudeSdk: string | undefined;
   let claude: string | undefined;
+  let addAnchor: string | undefined;
   for (let at = 0; at < args.length; at += 2) {
     const value = args[at + 1];
     if (value === undefined) return (io.err(USAGE), Promise.resolve(2));
     if (args[at] === "--from") from = value;
     else if (args[at] === "--claude-sdk") claudeSdk = value;
     else if (args[at] === "--claude") claude = value;
+    else if (args[at] === "--add-anchor") addAnchor = value;
     else return (io.err(USAGE), Promise.resolve(2));
   }
-  return install({ from, ...(claudeSdk === undefined ? {} : { claudeSdk }), ...(claude === undefined ? {} : { claude }) }, io);
+  return install({ from, ...(claudeSdk === undefined ? {} : { claudeSdk }), ...(claude === undefined ? {} : { claude }), ...(addAnchor === undefined ? {} : { addAnchor }) }, io);
 }
 

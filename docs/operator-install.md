@@ -1,6 +1,11 @@
-# Installing and upgrading JUNO (one command)
+# Installing and upgrading JUNO (one command): the technical guide, for support
 
-This guide is for you, the operator. It replaces the long by-hand setup and upgrade in `docs/operator-setup.md` with one
+**For daily use, read `docs/using-juno.md` instead** (one page, no commands). Since Increment 1.12, **JUNO Setup** (one
+double-click on `JUNO Setup.cmd` in your Windows JUNO folder) does steps 1 to 5 below, and the **JUNO** shortcut and its
+**/add** replace step 6, with Windows Hello instead of the USB key (D-573 to D-579). The steps below stay for support:
+they are what JUNO Setup does, by hand.
+
+This guide was written for you, the operator. It replaces the long by-hand setup and upgrade in `docs/operator-setup.md` with one
 command, `juno install`. It runs on your PC, inside WSL (Ubuntu 24.04), and needs no code reading. Each step says where
 to type it:
 

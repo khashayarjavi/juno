@@ -63,4 +63,7 @@ export const INSTALL_LAYOUT = Object.freeze({
   serviceManager: "/usr/bin/systemctl",
   /** The terminal app's settings, in juno-runner's home. */
   terminalSettings: "/home/juno-runner/.config/juno/tui.jsonc",
+  /** Increment 1.12 (D-576): what the terminal app hands to the Windows app, and the project it last opened. */
+  appRequest: "/home/juno-runner/.config/juno/app-request.json",
+  lastProject: "/home/juno-runner/.config/juno/last-project",
 });

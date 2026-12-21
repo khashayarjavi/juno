@@ -16,8 +16,24 @@ import { publicKeyFromOpenSsh, sshsigSign, sshsigVerify } from "./sshsig.js";
  * Signing and verifying use Node's built-in `node:crypto` (no package).
  */
 
-/** The operator's public key: what every grant's signature is checked against. */
-export type TrustAnchor = KeyObject;
+/**
+ * The operator's public keys: what every grant's signature is checked against. One key, or several (Increment 1.12
+ * item 2, D-573): the anchor file holds one OpenSSH public key per line, so the Windows Hello key joins the first key and
+ * the first stays valid for the grants it signed.
+ */
+export type TrustAnchor = KeyObject | readonly KeyObject[];
+
+/** Every key of a trust anchor. */
+export function anchorKeys(anchor: TrustAnchor): readonly KeyObject[] {
+  return Array.isArray(anchor) ? (anchor as readonly KeyObject[]) : [anchor as KeyObject];
+}
+
+/** Whether two trust anchors hold the same keys, in the same order. */
+export function sameAnchor(a: TrustAnchor, b: TrustAnchor): boolean {
+  const left = anchorKeys(a);
+  const right = anchorKeys(b);
+  return left.length === right.length && left.every((key, index) => right[index] !== undefined && key.equals(right[index]));
+}
 
 /** The bytes a grant's signature covers: the canonical JSON of every field but `signature`. */
 export function grantSigningBytes(grant: Readonly<Record<string, unknown>>): Uint8Array {
@@ -40,11 +56,17 @@ export function grantSignatureValid(grant: Readonly<Record<string, unknown>>, an
 }
 
 /**
- * Reads a trust anchor from a PEM public key or an OpenSSH public key line (`ssh-ed25519 AAAA…`, the operator's
- * `.pub` file, D-124). Refuses anything but an Ed25519 public key.
+ * Reads a trust anchor from a PEM public key (Ed25519), or from OpenSSH public key lines, one key per line (`ssh-ed25519
+ * AAAA…`, the operator's `.pub` file, D-124; `ssh-rsa AAAA…` of at least 2,048 bits, his Windows Hello key, D-573).
+ * Blank lines and lines starting with `#` are skipped. Refuses anything else, and a file with no key.
  */
 export function trustAnchorFromPem(text: string): TrustAnchor {
-  const key = text.trimStart().startsWith("ssh-") ? publicKeyFromOpenSsh(text) : createPublicKey(text);
-  if (key.asymmetricKeyType !== "ed25519") throw new TypeError("the trust anchor must be an Ed25519 public key");
-  return key;
+  if (!text.trimStart().startsWith("ssh-") && !text.trimStart().startsWith("#")) {
+    const key = createPublicKey(text);
+    if (key.asymmetricKeyType !== "ed25519") throw new TypeError("the trust anchor must be an Ed25519 public key");
+    return key;
+  }
+  const keys = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#")).map((line) => publicKeyFromOpenSsh(line));
+  if (keys.length === 0) throw new TypeError("the trust anchor holds no public key");
+  return keys.length === 1 ? (keys[0] as KeyObject) : Object.freeze(keys);
 }

@@ -1,5 +1,5 @@
-import { generateKeyPairSync } from "node:crypto";
-import { type TrustAnchor, signGrant } from "../src/index.js";
+import { type KeyObject, generateKeyPairSync } from "node:crypto";
+import { signGrant } from "../src/index.js";
 
 /**
  * The tests' operator key (§3.2 C1, D-093, D-115): an Ed25519 pair generated fresh in memory when a test file loads,
@@ -7,7 +7,8 @@ import { type TrustAnchor, signGrant } from "../src/index.js";
  */
 const pair = generateKeyPairSync("ed25519");
 
-export const TEST_ANCHOR: TrustAnchor = pair.publicKey;
+/** A single key: a TrustAnchor (D-573 lets an anchor hold several). */
+export const TEST_ANCHOR: KeyObject = pair.publicKey;
 export const TEST_OPERATOR_KEY = pair.privateKey;
 
 /** A grant's fields, signed with the tests' operator key. */

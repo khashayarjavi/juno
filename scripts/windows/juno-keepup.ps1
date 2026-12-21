@@ -36,7 +36,9 @@ function Stop-With([string]$text, [int]$code) {
   exit $code
 }
 
-if ($args.Count -gt 0) { Stop-With 'usage: juno-keepup.cmd   (it takes no arguments)' 2 }
+# --no-restart (JUNO Setup, D-579): step 3 is not asked; Setup restarts WSL itself once everything is in place.
+$NoRestart = ($args.Count -eq 1 -and $args[0] -eq '--no-restart')
+if ($args.Count -gt 0 -and -not $NoRestart) { Stop-With 'usage: juno-keepup.cmd [--no-restart]' 2 }
 
 # 1. .wslconfig: instanceIdleTimeout=-1 in [general]; every other line kept as it was.
 $lines = New-Object System.Collections.Generic.List[string]
@@ -87,6 +89,10 @@ if ($TaskFile -ne '') {
 Write-Output "2. The task `"$TaskName`" starts JUNO each time you log on to Windows."
 
 # 3. Apply now: WSL reads .wslconfig only when it starts.
+if ($NoRestart) {
+  Write-Output '3. WSL is restarted by JUNO Setup. Done.'
+  exit 0
+}
 $answer = [Environment]::GetEnvironmentVariable('JUNO_ANSWER')
 if ($null -eq $answer) { $answer = Read-Host '3. Restart WSL now so this applies at once? Any open JUNO window closes. (y/N)' }
 if ($answer.Trim().ToLowerInvariant() -eq 'y') {

@@ -1,11 +1,11 @@
 import { type ChildProcess, execFile } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync, sign as cryptoSign } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
-import { GRANT_NAMESPACE, SshAgentRefusal, grantSignatureValid, grantSigningBytes, publicKeyFromOpenSsh, sshAgentHolds, sshAgentSign, sshKeygenSign, sshPublicKeyBlob, sshsigSign, sshsigVerify, trustAnchorFromPem } from "../src/index.js";
+import { GRANT_NAMESPACE, SshAgentRefusal, grantSignatureValid, grantSigningBytes, publicKeyFromOpenSsh, sshAgentHolds, sshAgentSign, sshKeygenSign, sshPublicKeyBlob, sshsigSign, sameAnchor, sshsigVerify, trustAnchorFromPem } from "../src/index.js";
 import { runGrantCli } from "../../runner/src/index.js";
 
 /**
@@ -41,7 +41,7 @@ describe("SSHSIG grant signatures (§3.2 C1, D-124)", () => {
     expect(sshsigVerify(message, blob, anchor)).toBe(true);
     expect(sshsigVerify(new TextEncoder().encode("changed"), blob, anchor)).toBe(false);
     expect(sshsigVerify(message, blob, generateKeyPairSync("ed25519").publicKey)).toBe(false);
-    expect(trustAnchorFromPem(pubLine).equals(anchor)).toBe(true);
+    expect(sameAnchor(trustAnchorFromPem(pubLine), anchor)).toBe(true);
   });
 
   // proves D-124: a signature under another namespace or hash is refused, even by the right key
@@ -214,5 +214,61 @@ describe("D-271 (finding 21 of the field report): juno grant sign never waits on
       expect((await run("ssh-add", ["-q", key])).code).toBe(0);
       await expect(sshAgentSign(message, `${key}.pub`, { keygen: hanging, timeoutMs: 500 })).rejects.toThrow(/ssh-keygen did not finish signing within 0.5 s, so JUNO stopped it and nothing was signed/);
     });
+  });
+});
+
+/** A Windows Hello signature's shape (D-573): KeyCredential.RequestSignAsync signs with RSASSA-PKCS1-v1_5 over SHA-256. */
+function helloSigned(data: Uint8Array, privateKey: import("node:crypto").KeyObject, algorithm = "rsa-sha2-256", hash = "sha256"): string {
+  const str = (bytes: Uint8Array | string): Buffer => {
+    const buf = typeof bytes === "string" ? Buffer.from(bytes) : Buffer.from(bytes);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(buf.length);
+    return Buffer.concat([length, buf]);
+  };
+  const signedData = Buffer.concat([Buffer.from("SSHSIG"), str(GRANT_NAMESPACE), str(""), str("sha512"), str(createHash("sha512").update(data).digest())]);
+  const version = Buffer.alloc(4);
+  version.writeUInt32BE(1);
+  const signature = cryptoSign(hash, signedData, privateKey);
+  return Buffer.concat([Buffer.from("SSHSIG"), version, str(sshPublicKeyBlob(privateKey)), str(GRANT_NAMESPACE), str(""), str("sha512"), str(Buffer.concat([str(algorithm), str(signature)]))]).toString("base64");
+}
+
+describe("the Windows Hello key beside the first key (Increment 1.12 item 2, D-573)", () => {
+  const hello = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const first = generateKeyPairSync("ed25519");
+  const helloLine = `ssh-rsa ${sshPublicKeyBlob(hello.publicKey).toString("base64")} JUNO Windows Hello`;
+  const firstLine = `ssh-ed25519 ${sshPublicKeyBlob(first.publicKey).toString("base64")} juno_grant`;
+
+  // proves D-573: an anchor file with both keys trusts a grant signed by either; the first key stays valid
+  it("trusts grants signed by the Hello key and by the first key, from one anchor file", () => {
+    const anchor = trustAnchorFromPem(`# the operator's keys\n${firstLine}\n\n${helloLine}\n`);
+    expect(sshsigVerify(message, helloSigned(message, hello.privateKey), anchor)).toBe(true);
+    expect(sshsigVerify(message, sshsigSign(message, first.privateKey), anchor)).toBe(true);
+    expect(sshsigVerify(new TextEncoder().encode("changed"), helloSigned(message, hello.privateKey), anchor)).toBe(false);
+    // Without the Hello line, the Hello signature is not trusted (the anchor decides, not the signature).
+    expect(sshsigVerify(message, helloSigned(message, hello.privateKey), trustAnchorFromPem(firstLine))).toBe(false);
+  });
+
+  // proves D-573: SHA-1 RSA signatures and RSA keys under 2,048 bits are refused, and a 1,024-bit key is no anchor
+  it("refuses ssh-rsa (SHA-1) signatures and small RSA keys", () => {
+    const anchor = trustAnchorFromPem(helloLine);
+    expect(sshsigVerify(message, helloSigned(message, hello.privateKey, "ssh-rsa", "sha1"), anchor)).toBe(false);
+    expect(sshsigVerify(message, helloSigned(message, hello.privateKey, "rsa-sha2-512", "sha512"), anchor)).toBe(true);
+    const small = generateKeyPairSync("rsa", { modulusLength: 1024 });
+    expect(() => trustAnchorFromPem(`ssh-rsa ${sshPublicKeyBlob(small.publicKey).toString("base64")}`)).toThrow(/2,048|2048/);
+    expect(() => trustAnchorFromPem("# nothing but a comment\n")).toThrow(/no public key/);
+  });
+
+  // proves D-573: the Hello-shaped signature is a standard SSHSIG that OpenSSH's own ssh-keygen -Y verify accepts
+  it("is verified by ssh-keygen", async () => {
+    const blob = helloSigned(message, hello.privateKey);
+    writeFileSync(join(dir, "hello.sig"), `-----BEGIN SSH SIGNATURE-----\n${(blob.match(/.{1,76}/g) ?? []).join("\n")}\n-----END SSH SIGNATURE-----\n`);
+    writeFileSync(join(dir, "hello_signers"), `operator ${helloLine}\n`);
+    const code = await new Promise<number | null>((resolve) => {
+      const child = execFile("ssh-keygen", ["-Y", "verify", "-f", join(dir, "hello_signers"), "-I", "operator", "-n", GRANT_NAMESPACE, "-s", join(dir, "hello.sig")], (error) => {
+        resolve(error === null ? 0 : typeof error.code === "number" ? error.code : -1);
+      });
+      child.stdin?.end(Buffer.from(message));
+    });
+    expect(code).toBe(0);
   });
 });

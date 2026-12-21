@@ -13,8 +13,11 @@ import { executeOutbound } from "../../registry/src/index.js";
  *            || string(signature)
  *   signed = "SSHSIG" || string(namespace) || string(reserved) || string(hash alg) || string(H(message))
  *
- * JUNO accepts exactly one profile, and refuses everything else: an Ed25519 key, the namespace `juno-grant`, an empty
- * reserved field, SHA-512. The `signature` field of a grant is the blob in base64 (the armour's body, unwrapped).
+ * JUNO accepts exactly two profiles, and refuses everything else: the namespace `juno-grant`, an empty reserved field,
+ * SHA-512, and either an Ed25519 key with an Ed25519 signature, or (Increment 1.12 item 2, D-573) an RSA key of at least
+ * 2,048 bits with an `rsa-sha2-256` or `rsa-sha2-512` signature: the key Windows Hello holds (KeyCredentialManager makes
+ * RSA-2048 keys and signs with RSASSA-PKCS1-v1_5 over SHA-256), which `ssh-keygen -Y verify` checks the same way. The
+ * `signature` field of a grant is the blob in base64 (the armour's body, unwrapped).
  * Ed25519 is deterministic, so this module and `ssh-keygen` produce the same bytes for the same key and message
  * (proved in `packages/enforcement/test/sshsig.test.ts` against the real program).
  */
@@ -23,6 +26,14 @@ export const GRANT_NAMESPACE = "juno-grant";
 const MAGIC = Buffer.from("SSHSIG", "ascii");
 const HASH = "sha512";
 const KEY_TYPE = "ssh-ed25519";
+const RSA_TYPE = "ssh-rsa";
+/**
+ * D-573: the smallest RSA key JUNO trusts. It is part of the signature profile, like SHA-512, not a tunable: Windows
+ * Hello's keys are 2,048 bits, and NIST SP 800-57 rates 2,048 bits as the floor for signatures in use today.
+ */
+const RSA_MIN_BITS = 2048;
+/** The RSA signature algorithms of the profile and their hashes; `ssh-rsa` (SHA-1) is refused, as OpenSSH refuses it. */
+const RSA_SIGNATURES: Readonly<Record<string, string>> = Object.freeze({ "rsa-sha2-256": "sha256", "rsa-sha2-512": "sha512" });
 
 function sshString(data: Uint8Array | string): Buffer {
   const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data);
@@ -61,16 +72,47 @@ function rawEd25519(key: KeyObject): Buffer {
   return Buffer.from(jwk.x, "base64url");
 }
 
-/** The SSH wire encoding of an Ed25519 public key. */
+/** An SSH mpint: big-endian, with a leading zero byte when the top bit is set. */
+function sshMpint(unsigned: Buffer): Buffer {
+  let bytes = unsigned;
+  while (bytes.length > 1 && bytes[0] === 0) bytes = bytes.subarray(1);
+  return sshString((bytes[0] ?? 0) & 0x80 ? Buffer.concat([Buffer.from([0]), bytes]) : bytes);
+}
+
+/** The SSH wire encoding of a public key JUNO trusts: Ed25519, or RSA (D-573). */
 export function sshPublicKeyBlob(key: KeyObject): Buffer {
+  const publicKey = key.type === "private" ? createPublicKey(key) : key;
+  if (publicKey.asymmetricKeyType === "rsa") {
+    const jwk = publicKey.export({ format: "jwk" });
+    if (typeof jwk.n !== "string" || typeof jwk.e !== "string") throw new TypeError("an RSA public key is required");
+    return Buffer.concat([sshString(RSA_TYPE), sshMpint(Buffer.from(jwk.e, "base64url")), sshMpint(Buffer.from(jwk.n, "base64url"))]);
+  }
   return Buffer.concat([sshString(KEY_TYPE), sshString(rawEd25519(key))]);
 }
 
-/** An Ed25519 public key from an OpenSSH public key line (`ssh-ed25519 AAAA... comment`). */
+/** The modulus length of an RSA key, in bits. */
+function rsaBits(key: KeyObject): number {
+  return key.asymmetricKeyDetails?.modulusLength ?? 0;
+}
+
+/**
+ * A public key from an OpenSSH public key line: `ssh-ed25519 AAAA... comment`, or (D-573) `ssh-rsa AAAA... comment` of
+ * at least 2,048 bits, the line JUNO Setup writes for the operator's Windows Hello key.
+ */
 export function publicKeyFromOpenSsh(line: string): KeyObject {
   const [type, base64, ...rest] = line.trim().split(/\s+/);
   void rest;
-  if (type !== KEY_TYPE || base64 === undefined) throw new TypeError("an OpenSSH ssh-ed25519 public key is required");
+  if (type === RSA_TYPE && base64 !== undefined) {
+    const reader = new Reader(Buffer.from(base64, "base64"));
+    if (reader.string().toString("utf8") !== RSA_TYPE) throw new TypeError("the key blob is not ssh-rsa");
+    const e = reader.string();
+    const n = reader.string();
+    reader.end();
+    const key = createPublicKey({ key: { kty: "RSA", e: e.toString("base64url"), n: n.toString("base64url") }, format: "jwk" });
+    if (rsaBits(key) < RSA_MIN_BITS) throw new TypeError(`an RSA key JUNO trusts has at least ${String(RSA_MIN_BITS)} bits`);
+    return key;
+  }
+  if (type !== KEY_TYPE || base64 === undefined) throw new TypeError("an OpenSSH ssh-ed25519 or ssh-rsa public key is required");
   const reader = new Reader(Buffer.from(base64, "base64"));
   if (reader.string().toString("utf8") !== KEY_TYPE) throw new TypeError("the key blob is not ssh-ed25519");
   const raw = reader.string();
@@ -108,26 +150,35 @@ export function sshsigFromArmored(text: string): string {
 }
 
 /**
- * Whether `blob` (base64) is a valid signature of `message` by the anchor, in JUNO's profile only: the blob's key is
- * the anchor, the namespace `juno-grant`, nothing reserved, SHA-512, an Ed25519 signature that verifies.
+ * Whether `blob` (base64) is a valid signature of `message` by one of the anchor's keys, in JUNO's profiles only: the
+ * blob's key is one of the anchor's keys, the namespace `juno-grant`, nothing reserved, SHA-512, and an Ed25519
+ * signature by an Ed25519 key, or an `rsa-sha2-256`/`rsa-sha2-512` signature by an RSA key of at least 2,048 bits
+ * (D-573). Every key of the anchor counts: the operator's first key stays valid beside his Windows Hello key.
  */
-export function sshsigVerify(message: Uint8Array, blob: string, anchor: KeyObject): boolean {
+export function sshsigVerify(message: Uint8Array, blob: string, anchor: KeyObject | readonly KeyObject[]): boolean {
   try {
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(blob)) return false;
     const reader = new Reader(Buffer.from(blob, "base64"));
     if (!reader.raw(6).equals(MAGIC)) return false;
     if (reader.uint32() !== 1) return false;
-    if (!reader.string().equals(sshPublicKeyBlob(anchor))) return false;
+    const keyBlob = reader.string();
+    const key = (Array.isArray(anchor) ? (anchor as readonly KeyObject[]) : [anchor as KeyObject]).find((candidate) => keyBlob.equals(sshPublicKeyBlob(candidate)));
+    if (key === undefined) return false;
     if (reader.string().toString("utf8") !== GRANT_NAMESPACE) return false;
     if (reader.string().length !== 0) return false;
     if (reader.string().toString("utf8") !== HASH) return false;
     const inner = new Reader(reader.string());
     reader.end();
-    if (inner.string().toString("utf8") !== KEY_TYPE) return false;
+    const algorithm = inner.string().toString("utf8");
     const signature = inner.string();
     inner.end();
-    if (signature.length !== 64) return false;
-    return verify(null, signedData(message), anchor, signature);
+    if (key.asymmetricKeyType === "rsa") {
+      const hash = RSA_SIGNATURES[algorithm];
+      if (hash === undefined || rsaBits(key) < RSA_MIN_BITS || signature.length !== rsaBits(key) / 8) return false;
+      return verify(hash, signedData(message), key, signature);
+    }
+    if (algorithm !== KEY_TYPE || signature.length !== 64) return false;
+    return verify(null, signedData(message), key, signature);
   } catch {
     return false;
   }

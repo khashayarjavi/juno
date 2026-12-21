@@ -1,5 +1,6 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
+import { type Interface, createInterface } from "node:readline";
 import type { EntryView, ServiceClient } from "../../service/src/index.js";
 import { type TuiAction, type TuiConfig, TuiConfigError, loadTuiConfig } from "./config.js";
 import { Painter } from "./render.js";
@@ -10,7 +11,11 @@ import { Painter } from "./render.js";
  * decides none of them (architecture §3, D-413). It reads the operator's lines, turns each into one or more Service API
  * requests, and prints what the service answers and streams.
  *
- *   juno [--api <socket>] [--config <file>]
+ *   juno [--api <socket>] [--config <file>] [--project <id>] [--last <file>] [--app-request <file>]
+ *
+ * Increment 1.12 (D-576): started by the JUNO shortcut (`juno app open`), it opens the project named, else the last one
+ * (`--last`, which it keeps), else the project list. /add, /send-back, /renew and /trust are the Windows app's: the app
+ * writes the request to `--app-request` and ends, and the Windows app does it and opens the app again.
  */
 
 export type TuiIo = {
@@ -23,6 +28,8 @@ export type TuiIo = {
   readonly connect: (socket: string) => Promise<ServiceClient>;
   /** Reads a configuration file (default: the file system); null when it is not there. */
   readonly read?: (path: string | URL) => string | null;
+  /** Writes the app's request and last-project files (default: the file system, mode 0600). */
+  readonly write?: (path: string, text: string) => void;
 };
 
 /** The operations each action asks of the service: an action the service does not offer is said so, never faked. */
@@ -38,6 +45,11 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   grant: ["projects.show"],
   new: ["sessions.create"],
   quit: [],
+  add: [],
+  sendback: [],
+  renew: ["projects.show"],
+  trust: ["projects.show"],
+  projects: [],
 };
 
 type Detail = { readonly id: string; readonly engine: string; readonly model: string; readonly profile: string | null; readonly next: { readonly send: boolean; readonly resume: string | false; readonly why: string }; readonly offer: { readonly remedy: string | null; readonly decisions: readonly string[] } | null };
@@ -52,6 +64,8 @@ export class TerminalApp {
   readonly #p: Painter;
   readonly #out: (line: string) => void;
   readonly #project: Project;
+  /** Where the Windows app reads what to do next (Increment 1.12, D-576); null outside the JUNO app. */
+  readonly #handoff: ((request: Readonly<Record<string, string>>) => void) | null;
   #session: string | null = null;
   #watch: string | null = null;
   #next: { engine: string | null; model: string | null; profile: string | null };
@@ -60,8 +74,9 @@ export class TerminalApp {
   /** On a terminal the operator's line is already on the screen as he typed it, so its streamed echo is not printed again. */
   readonly #typed: boolean;
 
-  constructor(client: ServiceClient, config: TuiConfig, painter: Painter, out: (line: string) => void, project: Project, typed = false) {
+  constructor(client: ServiceClient, config: TuiConfig, painter: Painter, out: (line: string) => void, project: Project, typed = false, handoff: ((request: Readonly<Record<string, string>>) => void) | null = null) {
     this.#client = client;
+    this.#handoff = handoff;
     this.#config = config;
     this.#p = painter;
     this.#out = out;
@@ -230,7 +245,25 @@ export class TerminalApp {
         return this.#undo(word, args);
       case "changes":
         return this.#changes();
+      case "add":
+      case "sendback":
+      case "renew":
+      case "trust":
+      case "projects":
+        if (command.action === "trust" && (args.length !== 1 || args[0] === undefined)) return this.#usage(word, "<level>");
+        return this.#hand(word, { action: command.action, ...(command.action === "add" || command.action === "projects" ? {} : { project: this.#project.id }), ...(command.action === "trust" ? { level: args[0] ?? "" } : {}) });
     }
+  }
+
+  /** Hands a Windows action to the Windows app and ends (D-576); outside the JUNO app, says where it works. */
+  #hand(word: string, request: Readonly<Record<string, string>>): boolean {
+    if (this.#handoff === null) {
+      this.#print([this.#p.say("dim", "windows_only", { command: word })]);
+      return true;
+    }
+    this.#handoff(request);
+    this.#print([this.#p.say("dim", "handed", { command: word })]);
+    return false;
   }
 
   #usage(word: string, usage: string): boolean {
@@ -366,7 +399,7 @@ function flags(args: readonly string[]): Map<string, string> | null {
   const out = new Map<string, string>();
   for (let index = 0; index < args.length; index += 2) {
     const [flag, value] = [args[index], args[index + 1]];
-    if ((flag !== "--api" && flag !== "--config") || value === undefined || out.has(flag)) return null;
+    if (!["--api", "--config", "--project", "--last", "--app-request"].includes(flag ?? "") || flag === undefined || value === undefined || out.has(flag)) return null;
     out.set(flag, value);
   }
   return out;
@@ -386,9 +419,13 @@ export async function runTui(args: readonly string[], io: TuiIo): Promise<number
   };
   const parsed = flags(args);
   if (parsed === null) {
-    write("usage: juno [--api <socket>] [--config <file>]");
+    write("usage: juno [--api <socket>] [--config <file>] [--project <id>] [--last <file>] [--app-request <file>]");
     return 2;
   }
+  const requestFile = parsed.get("--app-request");
+  const lastFile = parsed.get("--last");
+  const writeFile = io.write ?? ((path: string, text: string): void => writeFileSync(path, text, { mode: 0o600 }));
+  const handoff = requestFile === undefined ? null : (request: Readonly<Record<string, string>>): void => writeFile(requestFile, `${JSON.stringify(request)}\n`);
   let config: TuiConfig;
   try {
     config = loadTuiConfig(operatorConfig(parsed.get("--config"), io), io.read);
@@ -411,12 +448,37 @@ export async function runTui(args: readonly string[], io: TuiIo): Promise<number
     write(p.say("error", "cannot_connect", { socket, why: error instanceof Error ? error.message : String(error) }));
     return 1;
   }
+  // The operator's lines are read only once the app is ready for them: the input waits until then (D-576).
+  let reader: Interface | null = null;
+  const lineReader = (): Interface => {
+    if (reader === null) {
+      reader = createInterface({ input: io.input, output: io.output, terminal: io.output.isTTY === true });
+      reader.setPrompt(config.words.prompt);
+    }
+    return reader;
+  };
+  let ahead: readonly string[] = [];
+  let driving = false;
   try {
     const found = await client.request("projects.find", { path: io.cwd });
-    const project = found["ok"] === true ? (found["result"] as { project: Project | null }).project : null;
+    let project = found["ok"] === true ? (found["result"] as { project: Project | null }).project : null;
     if (found["ok"] !== true) {
       write(p.say("error", "refused", { why: String((found["error"] as { message?: unknown } | undefined)?.message ?? "no reason given") }));
       return 1;
+    }
+    // D-576: the JUNO app opens the project named, else the last one, else the list to pick from.
+    if (project === null && (parsed.has("--project") || lastFile !== undefined)) {
+      const listed = await client.request("projects.list");
+      const projects = listed["ok"] === true ? (listed["result"] as Project[]) : [];
+      const wanted = parsed.get("--project") ?? (lastFile === undefined ? undefined : (io.read ?? readText)(lastFile)?.trim());
+      project = projects.find((candidate) => candidate.id === wanted) ?? null;
+      if (project === null) {
+        const picked = await pick(projects, p, write, io, lineReader(), handoff, config);
+        if (picked.project === null) return 0;
+        project = picked.project;
+        ahead = picked.ahead;
+      }
+      if (lastFile !== undefined) writeFile(lastFile, `${project.id}\n`);
     }
     if (project === null) {
       write(p.say("heading", "not_a_project", { folder: io.cwd }));
@@ -425,20 +487,104 @@ export async function runTui(args: readonly string[], io: TuiIo): Promise<number
       write(p.say("text", "add_command", { folder: io.cwd, socket }));
       return 1;
     }
-    const app = new TerminalApp(client, config, p, write, project, io.output.isTTY === true);
+    const app = new TerminalApp(client, config, p, write, project, io.output.isTTY === true, handoff);
     app.opened();
-    return await drive(app, io, config);
+    driving = true;
+    return await drive(app, io, lineReader(), ahead);
   } finally {
+    if (!driving) (reader as Interface | null)?.close();
     client.close();
   }
 }
 
+function readText(path: string | URL): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The project list (D-576): each project with its trust level, and any expiry warning, as the service gives them; the
+ * operator types a number or a name, or /add (handed to the Windows app), or /quit. Null when he leaves.
+ */
+async function pick(projects: readonly Project[], p: Painter, write: (line: string) => void, io: TuiIo, lines: Interface, handoff: ((request: Readonly<Record<string, string>>) => void) | null, config: TuiConfig): Promise<{ readonly project: Project | null; readonly ahead: readonly string[] }> {
+  write(p.say("heading", projects.length === 0 ? "projects_none" : "projects_heading"));
+  projects.forEach((project, index) => {
+    write(p.say("text", "project_line", { number: index + 1, project: project.id, trust: project.trust ?? "-", folder: project.path }));
+    if (project.grant_status?.warning !== null && project.grant_status?.warning !== undefined) write(p.say("park", "grant_warning", { warning: project.grant_status.warning }));
+  });
+  write(p.say("text", "project_pick"));
+  // Lines the operator typed ahead are kept for the app (readline may read several at once).
+  const pending: string[] = [];
+  let closed = false;
+  const onAhead = (text: string): void => {
+    pending.push(text);
+  };
+  const onEnd = (): void => {
+    closed = true;
+  };
+  lines.on("line", onAhead);
+  lines.on("close", onEnd);
+  try {
+    for (;;) {
+      if (io.output.isTTY === true) lines.prompt();
+      const line = pending.length > 0 ? (pending.shift() ?? null) : closed ? null : await new Promise<string | null>((resolve) => {
+        const done = (value: string | null): void => {
+          lines.off("line", onLine);
+          lines.off("close", onClose);
+          resolve(value);
+        };
+        const onLine = (): void => done(pending.shift() ?? null);
+        const onClose = (): void => done(null);
+        lines.on("line", onLine);
+        lines.on("close", onClose);
+      });
+      if (line === null) return { project: null, ahead: [] };
+      const text = line.trim();
+      if (text === "") continue;
+      const command = Object.hasOwn(config.commands, text) ? config.commands[text] : undefined;
+      if (command?.action === "quit") return { project: null, ahead: [] };
+      if (command?.action === "add") {
+        if (handoff === null) {
+          write(p.say("dim", "windows_only", { command: text }));
+          continue;
+        }
+        handoff({ action: "add" });
+        write(p.say("dim", "handed", { command: text }));
+        return { project: null, ahead: [] };
+      }
+      const number = /^[0-9]+$/.test(text) ? Number(text) : NaN;
+      const found = Number.isInteger(number) ? projects[number - 1] : projects.find((project) => project.id === text);
+      if (found !== undefined) {
+        // The input may have ended already: the app then runs the lines typed ahead, and ends.
+        if (closed) pending.push("\u0000end");
+        return { project: found, ahead: [...pending.splice(0)] };
+      }
+      write(p.say("error", "project_unknown", { project: text }));
+    }
+  } finally {
+    lines.off("line", onAhead);
+    lines.off("close", onEnd);
+    if (closed) lines.close();
+  }
+}
+
 /** Reads the operator's lines one at a time, in order, until he quits or the input ends. */
-function drive(app: TerminalApp, io: TuiIo, config: TuiConfig): Promise<number> {
+function drive(app: TerminalApp, io: TuiIo, lines: Interface, ahead: readonly string[] = []): Promise<number> {
   return new Promise((resolve, reject) => {
-    const lines = createInterface({ input: io.input, output: io.output, terminal: io.output.isTTY === true });
-    lines.setPrompt(config.words.prompt);
     let queue: Promise<boolean> = Promise.resolve(true);
+    // Lines typed while the project list was open come first, in order.
+    const endedEarly = ahead.at(-1) === "\u0000end";
+    for (const line of endedEarly ? ahead.slice(0, -1) : ahead) {
+      queue = queue.then(async (going) => {
+        if (!going) return false;
+        const next = await app.line(line);
+        if (!next) lines.close();
+        return next;
+      });
+    }
     let ended = false;
     const prompt = (): void => {
       if (!ended && io.output.isTTY === true) lines.prompt();
@@ -456,13 +602,15 @@ function drive(app: TerminalApp, io: TuiIo, config: TuiConfig): Promise<number> 
       if (app.busy) void app.interrupt();
       else lines.close();
     });
-    lines.on("close", () => {
+    const finish = (): void => {
       ended = true;
       void queue
         .then(() => app.close())
         .then(() => resolve(0))
         .catch(reject);
-    });
-    prompt();
+    };
+    lines.on("close", finish);
+    if (endedEarly) finish();
+    else prompt();
   });
 }
