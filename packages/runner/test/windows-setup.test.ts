@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { windowsArgv } from "./windows-command-line.js";
+import { helloFakeKey } from "./windows-hello-fake.js";
 import { anchorKeys, trustAnchorFromPem } from "../../enforcement/src/index.js";
 
 /**
@@ -12,7 +14,7 @@ import { anchorKeys, trustAnchorFromPem } from "../../enforcement/src/index.js";
  * under PowerShell (pwsh) with Windows' pieces stood in for:
  *   - wsl.exe: a stand-in that records every call (its arguments and the bytes it was given) and answers as Ubuntu would
  *     for the parts not under test here (the install itself is install.test.ts's; `juno up`, juno-keepup.ps1's);
- *   - Windows Hello: an RSA key in a PEM file (JUNO_HELLO_FAKE), whose public half Setup must send as JUNO's new anchor;
+ *   - Windows Hello: an RSA key in .NET's XML form (JUNO_HELLO_FAKE), whose public half Setup must send as JUNO's new anchor;
  *   - the windows: a file of answers (JUNO_UI_SCRIPT), every window's words logged (JUNO_UI_LOG);
  *   - the Start menu and desktop: a folder (JUNO_SHORTCUT_DIR) that receives each shortcut as JSON;
  *   - Task Scheduler and .wslconfig: juno-keepup.ps1's own stand-ins (JUNO_TASK_FILE, JUNO_WSLCONFIG).
@@ -62,7 +64,7 @@ function run(program: string, args: readonly string[], env: NodeJS.ProcessEnv): 
 let dir: string;
 let repo: string;
 let env: NodeJS.ProcessEnv;
-let helloPem: string;
+let helloSecret: string;
 let helloPublic: ReturnType<typeof generateKeyPairSync>["publicKey"];
 
 /** What Ubuntu answers, as the stand-in reads it for each call. */
@@ -98,16 +100,19 @@ function brief(): string[] {
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-windows-setup-"));
   const hello = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  helloPem = hello.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const fake = helloFakeKey(hello.privateKey);
+  helloSecret = fake.secret;
   helloPublic = hello.publicKey;
-  writeFileSync(join(dir, "hello.pem"), helloPem, { mode: 0o600 });
+  writeFileSync(join(dir, "hello.xml"), fake.xml, { mode: 0o600 });
   // The operator's Windows JUNO folder: Setup installs what it holds (its HEAD).
   repo = join(dir, "juno");
   mkdirSync(repo, { recursive: true });
-  await runFile(GIT, ["init", "-q"], { cwd: repo });
+  await runFile(GIT, ["-c", "init.defaultBranch=main", "init", "-q"], { cwd: repo });
   writeFileSync(join(repo, "README.md"), "JUNO\n");
   await runFile(GIT, ["-c", "user.name=t", "-c", "user.email=t@example.com", "add", "-A"], { cwd: repo });
   await runFile(GIT, ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "juno"], { cwd: repo });
+  // GitHub, standing in (D-583): a repository whose main is the folder's HEAD, so Setup finds nothing newer.
+  await runFile(GIT, ["clone", "-q", "--bare", repo, join(dir, "github.git")]);
   const wsl = join(dir, "wsl");
   writeFileSync(
     wsl,
@@ -140,8 +145,9 @@ process.stdin.on("end", () => {
     JUNO_WSL: wsl,
     JUNO_GIT: GIT,
     JUNO_REPO: repo,
+    JUNO_UPDATE_REPO: join(dir, "github.git"),
     JUNO_POWERSHELL: PWSH ?? "pwsh",
-    JUNO_HELLO_FAKE: join(dir, "hello.pem"),
+    JUNO_HELLO_FAKE: join(dir, "hello.xml"),
     JUNO_HELLO_FAKE_LOG: join(dir, "hello.log"),
     JUNO_UI_LOG: join(dir, "ui.log"),
     JUNO_SHORTCUT_DIR: join(dir, "shortcuts"),
@@ -191,7 +197,7 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
       expect(line).toMatch(/^ssh-rsa [A-Za-z0-9+/=]+ JUNO Windows Hello\n$/);
       const anchor = trustAnchorFromPem(line);
       expect(anchorKeys(anchor)[0]?.export({ type: "spki", format: "der" })).toEqual(helloPublic.export({ type: "spki", format: "der" }));
-      const body = helloPem.split("\n").filter((l) => !l.startsWith("-----")).join("");
+      const body = helloSecret;
       for (const { argv, stdin } of calls()) expect(`${argv.join(" ")} ${stdin.toString("latin1")}`).not.toContain(body.slice(40, 100));
 
       // JUNO from this folder: its HEAD, as one bundle, cloned as root and installed with the Hello key and Claude.
@@ -253,12 +259,12 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
       // The shortcut, twice, with its icon: it opens the app (juno-app.ps1) with no terminal; then JUNO opens.
       for (const where of ["Start menu", "Desktop"]) {
         const made = shortcut(where);
-        expect(made?.arguments).toBe(`-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${join(WINDOWS, "juno-app.ps1")}"`);
+        expect(windowsArgv(made?.arguments ?? "")).toEqual(["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", join(WINDOWS, "juno-app.ps1")]);
         expect(made?.icon).toBe(join(WINDOWS, "juno.ico"));
         expect(existsSync(made?.icon ?? "")).toBe(true);
       }
       expect(readFileSync(join(WINDOWS, "juno.ico")).subarray(0, 4)).toEqual(Buffer.from([0, 0, 1, 0]));
-      expect(ui()).toMatch(/^open: .*juno-app\.ps1"$/m);
+      expect(ui()).toMatch(/^open: .*juno-app\.ps1$/m);
     },
     GUARD_MS,
   );
@@ -316,3 +322,109 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
     GUARD_MS,
   );
 });
+
+describe("The field fix of 2026-12-21: JUNO Setup brings its folder to the latest merged main first (D-583)", () => {
+  const gitIn = (cwd: string, ...args: string[]): Promise<string> =>
+    runFile(GIT, ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" }).then(({ stdout }) => stdout.trim());
+
+  /** "GitHub" one commit ahead of the folder; the folder holds JUNO's Windows scripts, as the operator's clone does. */
+  async function aheadOfTheFolder(): Promise<{ latest: string; old: string }> {
+    const upstream = join(dir, "github work");
+    await runFile(GIT, ["clone", "-q", join(dir, "github.git"), upstream]);
+    mkdirSync(join(upstream, "scripts"), { recursive: true });
+    cpSync(WINDOWS, join(upstream, "scripts", "windows"), { recursive: true });
+    await gitIn(upstream, "add", "-A");
+    await gitIn(upstream, "commit", "-q", "-m", "JUNO as the operator cloned it");
+    await gitIn(upstream, "push", "-q", "origin", "HEAD:main");
+    await gitIn(repo, "pull", "-q", "--ff-only", join(dir, "github.git"), "main");
+    const old = await gitIn(repo, "rev-parse", "HEAD");
+    // Merged after he cloned: the latest Setup names its shortcut differently, so its run can be told apart.
+    const plan = join(upstream, "scripts", "windows", "juno-setup.json");
+    writeFileSync(plan, readFileSync(plan, "utf8").replace('"shortcut_name": "JUNO"', '"shortcut_name": "JUNO latest"'));
+    await gitIn(upstream, "commit", "-q", "-am", "merged after the operator cloned");
+    await gitIn(upstream, "push", "-q", "origin", "HEAD:main");
+    return { latest: await gitIn(upstream, "rev-parse", "HEAD"), old };
+  }
+
+  // proves item 4: the folder moves, detached, to exactly the commit GitHub names for main; the new JUNO Setup runs
+  // from it (once: it does not ask to start again); and that commit is what is installed
+  it(
+    "updates the folder to the commit GitHub names, runs the new Setup, and installs that commit",
+    async () => {
+      if (!pwshHere()) return;
+      const { latest } = await aheadOfTheFolder();
+      const done = await setup({ setup: true, freekey: false });
+      expect(done.err).toBe("");
+      expect(done.code).toBe(0);
+      expect(await gitIn(repo, "rev-parse", "HEAD")).toBe(latest);
+      await expect(runFile(GIT, ["symbolic-ref", "-q", "HEAD"], { cwd: repo })).rejects.toThrow();
+      expect(await gitIn(repo, "rev-parse", "main")).not.toBe(latest);
+      expect(ui().match(/^confirm: JUNO Setup \| JUNO Setup installs JUNO/gm)).toHaveLength(1);
+      expect(shortcut("Desktop")).toBeNull();
+      expect(existsSync(join(dir, "shortcuts", "Desktop", "JUNO latest.lnk"))).toBe(true);
+      writeFileSync(join(dir, "sent.bundle"), sentTo("/opt/juno-setup/juno.bundle") ?? Buffer.alloc(0));
+      expect((await runFile(GIT, ["bundle", "list-heads", join(dir, "sent.bundle")], { encoding: "utf8" })).stdout).toContain(latest);
+    },
+    GUARD_MS,
+  );
+
+  // proves item 4's check: when what git downloads is not the commit GitHub named, nothing changes and nothing installs
+  it(
+    "refuses a download that is not the commit GitHub named, and changes nothing",
+    async () => {
+      if (!pwshHere()) return;
+      const { old } = await aheadOfTheFolder();
+      // git, standing in: GitHub's answer to ls-remote names another commit; every other call is the real git.
+      const named = "0123456789abcdef0123456789abcdef01234567";
+      const standIn = join(dir, "git-standin");
+      writeFileSync(
+        standIn,
+        `#!${process.execPath}
+const { execFileSync } = require("node:child_process");
+const argv = process.argv.slice(2);
+if (argv.includes("ls-remote")) { process.stdout.write(${JSON.stringify(named)} + "\\trefs/heads/main\\n"); process.exit(0); }
+try { process.stdout.write(execFileSync(${JSON.stringify(GIT)}, argv, { stdio: ["inherit", "pipe", "inherit"] })); } catch (error) { process.exit(error.status ?? 1); }
+`,
+      );
+      chmodSync(standIn, 0o755);
+      const done = await setup({ setup: true, freekey: false }, { JUNO_GIT: standIn });
+      expect(done.code).toBe(1);
+      expect(ui()).toContain(`is not the one GitHub named (GitHub named ${named}`);
+      expect(await gitIn(repo, "rev-parse", "HEAD")).toBe(old);
+      expect(calls()).toEqual([]);
+    },
+    GUARD_MS,
+  );
+
+  // proves item 4 never strands him: offline, or with changed files in the folder, Setup says so in plain words and
+  // installs the JUNO already there
+  it(
+    "offline, or with changed files, says so and installs the JUNO already in the folder",
+    async () => {
+      if (!pwshHere()) return;
+      const { old } = await aheadOfTheFolder();
+      writeFileSync(join(repo, "README.md"), "changed by hand\n");
+      expect((await setup({ setup: true, freekey: false })).code).toBe(0);
+      expect(ui()).toContain("were changed, so JUNO Setup does not replace them with the latest JUNO");
+      expect(await gitIn(repo, "rev-parse", "HEAD")).toBe(old);
+      expect(shortcut("Desktop")).not.toBeNull();
+
+      await gitIn(repo, "checkout", "-q", "--", "README.md");
+      rmSync(join(dir, "ui.log"));
+      expect((await setup({ setup: true, freekey: false }, { JUNO_UPDATE_REPO: join(dir, "no such repository.git") })).code).toBe(0);
+      expect(ui()).toContain("JUNO Setup could not reach GitHub to get the latest JUNO");
+      expect(ui()).toContain("JUNO Setup goes on with the JUNO already in this folder.");
+      expect(await gitIn(repo, "rev-parse", "HEAD")).toBe(old);
+      expect(brief()).toContain("root: bash juno-install.sh");
+    },
+    GUARD_MS,
+  );
+
+  // proves item 4's data: GitHub's address and branch are JUNO Setup's data, not code (liquidity, north-star §4)
+  it("takes GitHub's address and branch from juno-setup.json", () => {
+    const plan = JSON.parse(readFileSync(join(WINDOWS, "juno-setup.json"), "utf8")) as { update: { repository: string; branch: string } };
+    expect(plan.update).toMatchObject({ repository: "https://github.com/khashayarjavi/juno.git", branch: "main" });
+    expect(readFileSync(join(WINDOWS, "juno-setup.ps1"), "utf8")).not.toContain("github.com/khashayarjavi");
+  });
+});
+

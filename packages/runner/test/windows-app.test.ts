@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { helloFakeKey } from "./windows-hello-fake.js";
 import { ParameterRegistry, ParameterStore } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshPublicKeyBlob, trustAnchorFromPem } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/index.js";
@@ -24,7 +25,7 @@ const runFile = promisify(execFile);
  *   - wsl.exe: a stand-in that checks it is asked for JUNO's own command as juno-runner in /srv/juno-work, and hands the
  *     rest of its arguments, and its standard input byte for byte, to the real WSL side (`runProjectCli`, `runAppHost`)
  *     against a real Service API on a test journal; its standard output comes back byte for byte;
- *   - Windows Hello: an RSA key in a PEM file (JUNO_HELLO_FAKE), used only through the script's Hello functions, whose
+ *   - Windows Hello: an RSA key in .NET's XML form (JUNO_HELLO_FAKE), used only through the script's Hello functions, whose
  *     public half is the service's trust anchor, so the SSHSIG signature the script builds is verified by the service;
  *   - the folder picker, the trust-level window and the yes/no: a file of answers (JUNO_UI_SCRIPT), every window's
  *     words logged (JUNO_UI_LOG);
@@ -85,7 +86,7 @@ let socket: string;
 let wslServer: Server;
 /** Every wsl.exe call: its arguments after JUNO's prefix, and the bytes it was given. */
 let calls: { argv: string[]; stdin: Buffer }[];
-let helloPem: string;
+let helloSecret: string;
 let env: NodeJS.ProcessEnv;
 /** What the stand-in answers for `juno up`, `juno doctor --problems` and `juno app open` (the parts not under test here). */
 let machine: { up: number; problems: string; opens: number; requestOnOpen: (Record<string, string> | null)[] };
@@ -98,8 +99,9 @@ beforeEach(async () => {
   mkdirSync(join(dir, "runner-config"), { recursive: true });
   // Windows Hello's key, standing in: its public half is the service's trust anchor.
   const hello = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  helloPem = hello.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  writeFileSync(join(dir, "hello.pem"), helloPem, { mode: 0o600 });
+  const fake = helloFakeKey(hello.privateKey);
+  helloSecret = fake.secret;
+  writeFileSync(join(dir, "hello.xml"), fake.xml, { mode: 0o600 });
   socket = join(dir, "sock", "api.sock");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
   grants = new GrantStore(trustAnchorFromPem(`ssh-rsa ${sshPublicKeyBlob(hello.publicKey).toString("base64")} JUNO Windows Hello`));
@@ -159,7 +161,7 @@ beforeEach(async () => {
     `#!${process.execPath}\nconst chunks = [];\nprocess.stdin.on("data", (d) => chunks.push(d));\nprocess.stdin.on("end", () => {\n  const c = require("node:net").connect(${JSON.stringify(wslSocket)});\n  const back = [];\n  c.on("data", (d) => back.push(d));\n  c.on("end", () => { const a = JSON.parse(Buffer.concat(back).toString()); process.stdout.write(Buffer.from(a.out, "base64")); process.stderr.write(a.err); process.exitCode = a.code; });\n  c.end(JSON.stringify({ argv: process.argv.slice(2), stdin: Buffer.concat(chunks).toString("base64") }));\n});\n`,
   );
   chmodSync(wsl, 0o755);
-  env = { PATH: process.env["PATH"], HOME: join(dir, "profile"), TMPDIR: dir, JUNO_WSL: wsl, JUNO_GIT: GIT, JUNO_HELLO_FAKE: join(dir, "hello.pem"), JUNO_HELLO_FAKE_LOG: join(dir, "hello.log"), JUNO_UI_LOG: join(dir, "ui.log"), JUNO_STATE_DIR: join(dir, "state"), JUNO_TODAY: "2026-12-21", GIT_CONFIG_GLOBAL: join(dir, "gitconfig"), DOTNET_CLI_TELEMETRY_OPTOUT: "1", POWERSHELL_TELEMETRY_OPTOUT: "1" };
+  env = { PATH: process.env["PATH"], HOME: join(dir, "profile"), TMPDIR: dir, JUNO_WSL: wsl, JUNO_GIT: GIT, JUNO_HELLO_FAKE: join(dir, "hello.xml"), JUNO_HELLO_FAKE_LOG: join(dir, "hello.log"), JUNO_UI_LOG: join(dir, "ui.log"), JUNO_STATE_DIR: join(dir, "state"), JUNO_TODAY: "2026-12-21", GIT_CONFIG_GLOBAL: join(dir, "gitconfig"), DOTNET_CLI_TELEMETRY_OPTOUT: "1", POWERSHELL_TELEMETRY_OPTOUT: "1" };
   writeFileSync(join(dir, "gitconfig"), "[user]\n\tname = Operator\n\temail = op@example.com\n[init]\n\tdefaultBranch = main\n");
 });
 
@@ -198,7 +200,7 @@ async function operatorRepo(): Promise<string> {
 
 /** Nothing of Hello's private key, and no login, crossed into WSL. */
 function nothingSecretCrossed(): void {
-  const body = helloPem.split("\n").filter((line) => !line.startsWith("-----")).join("");
+  const body = helloSecret;
   for (const call of calls) {
     const text = `${call.argv.join(" ")} ${call.stdin.toString("latin1")}`;
     expect(text.includes(body.slice(0, 40))).toBe(false);
@@ -376,8 +378,8 @@ describe("Increment 1.12 item 1: one click opens JUNO (D-577)", () => {
       expect(result.err).toBe("");
       expect(result.code).toBe(0);
       const log = ui();
-      expect(log).toMatch(/^progress: Starting JUNO…$/m);
-      expect(log).toMatch(/^progress: Checking JUNO…$/m);
+      expect(log).toMatch(/^progress: Starting JUNO\.\.\.$/m);
+      expect(log).toMatch(/^progress: Checking JUNO\.\.\.$/m);
       expect(log).toContain("problem: JUNO: something needs your attention | JUNO opens anyway.");
       expect(log).toContain("- Your provider keys: groq: the key was refused.\n  What to do: add a new key.");
       // /renew, then back on the project, then /projects: the list.

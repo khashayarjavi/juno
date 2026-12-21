@@ -159,8 +159,9 @@ Test-That 'Setup step 6: juno-up.ps1 (5.1) starts `juno up --logon --idle-timeou
 Test-That 'Setup step 6: wsl --shutdown reaches wsl.exe as its option' (@(Get-Calls | Where-Object { $_.mode -eq 'shutdown' }).Count -eq 1)
 $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 $taskArgs = if ($null -ne $task) { [string]$task.Actions[0].Arguments } else { '' }
+$taskRuns = if ($null -ne $task) { [string]$task.Actions[0].Execute } else { '(no task)' }
 $upScript = Join-Path $Folder 'scripts\windows\juno-up.ps1'
-Test-That 'Setup step 6: Task Scheduler holds the logon task, running juno-up.ps1 hidden (B-255)' ($null -ne $task -and $task.Actions[0].Execute -eq 'powershell.exe' -and $taskArgs -eq "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$upScript`"" -and @($task.Triggers)[0].CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') "$($task.Actions[0].Execute) $taskArgs"
+Test-That 'Setup step 6: Task Scheduler holds the logon task, running juno-up.ps1 hidden (B-255)' ($null -ne $task -and $task.Actions[0].Execute -eq 'powershell.exe' -and $taskArgs -eq "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$upScript`"" -and @($task.Triggers)[0].CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') "$taskRuns $taskArgs"
 Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
 $shell = New-Object -ComObject WScript.Shell
 $app = Join-Path $Folder 'scripts\windows\juno-app.ps1'

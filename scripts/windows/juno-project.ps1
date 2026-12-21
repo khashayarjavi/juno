@@ -36,6 +36,9 @@ $LoadIt = 'Load the key from its backup with `ssh-add <backup path>` and type it
 # The service's words and JSON are UTF-8.
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
+# Every program start: wsl.exe's options bare, every argument whole, by the Windows rules (juno-start.ps1, D-580).
+. (Join-Path $PSScriptRoot 'juno-start.ps1')
+
 function Stop-With([string]$text, [int]$code) {
   [Console]::Error.WriteLine("juno-project: $text")
   exit $code
@@ -44,8 +47,9 @@ function Stop-With([string]$text, [int]$code) {
 # JUNO's own command in WSL, as juno-runner, in the projects folder. Arguments are passed one by one, never as a line.
 function Invoke-Juno([string[]]$arguments) {
   $all = @('-d', $Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'project') + $arguments
-  $output = & $Wsl @all
-  return @{ Code = $LASTEXITCODE; Text = (($output | ForEach-Object { "$_" }) -join "`n") }
+  $ran = Invoke-Program $Wsl $all
+  if ($ran.Err -ne '') { [Console]::Error.Write($ran.Err) }
+  return @{ Code = $ran.Code; Text = $ran.Out.TrimEnd() }
 }
 
 # The arguments: the command, its words, and the flags.
@@ -87,20 +91,17 @@ if ($reply.Trim() -notmatch '^(y|yes)$') {
 
 # 3. The key must be in the agent, or nothing is started (D-271).
 $wanted = ((Get-Content -LiteralPath $key -Raw).Trim() -split '\s+')[0..1] -join ' '
-# ssh-add writes to its error stream when the agent is not running; under 'Stop' Windows PowerShell 5.1 would end the
-# script there with its own error, so this one call continues and the refusal below says what to do.
-$ErrorActionPreference = 'Continue'
-$listed = & $SshAdd -L 2>$null
-$ErrorActionPreference = 'Stop'
+# ssh-add says on its error stream when the agent is not running; that is kept from the screen, and the refusal below
+# says what to do.
+try { $listing = Invoke-Program $SshAdd @('-L') } catch { $listing = @{ Code = -1; Out = ''; Err = $_.Exception.Message } }
 $held = $false
-if ($LASTEXITCODE -eq 0) {
-  foreach ($line in @($listed)) { if (((([string]$line).Trim() -split '\s+')[0..1] -join ' ') -eq $wanted) { $held = $true } }
+if ($listing.Code -eq 0) {
+  foreach ($line in @($listing.Out -split "`r?`n")) { if (((([string]$line).Trim() -split '\s+')[0..1] -join ' ') -eq $wanted) { $held = $true } }
 }
 if (-not $held) { Stop-With "your signing key (the private half of $key) is not loaded in Windows' OpenSSH agent, so nothing was signed and ssh-keygen was not started. $LoadIt" 1 }
 
-# 4. Sign the draft's exact bytes, through the agent, in a fresh folder that is removed afterwards. ssh-keygen gets its
-# arguments one by one where PowerShell can (7 and later); Windows PowerShell 5.1 can only hand a process one line, so
-# there each argument is quoted whole, and an argument holding a quote is refused rather than split (D-568).
+# 4. Sign the draft's exact bytes, through the agent, in a fresh folder that is removed afterwards. ssh-keygen gets each
+# argument whole, by the Windows rules (D-580), on every PowerShell.
 $folder = Join-Path ([IO.Path]::GetTempPath()) ('juno-sign-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $folder | Out-Null
 $failure = $null
@@ -108,18 +109,8 @@ $armoured = $null
 try {
   $file = Join-Path $folder 'grant.bytes'
   [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String([string]$draft.signing_bytes))
-  $start = New-Object System.Diagnostics.ProcessStartInfo
-  $start.FileName = (Get-Command $SshKeygen -CommandType Application | Select-Object -First 1).Source
-  $start.UseShellExecute = $false
-  $parts = @('-Y', 'sign', '-n', 'juno-grant', '-O', 'hashalg=sha512', '-f', $key, $file)
-  if ($null -ne $start.PSObject.Properties['ArgumentList'] -and $null -ne $start.ArgumentList) {
-    foreach ($part in $parts) { $start.ArgumentList.Add($part) }
-  } else {
-    foreach ($part in $parts) {
-      if ($part.Contains('"')) { throw "the path $part holds a quote, which Windows PowerShell 5.1 cannot pass to ssh-keygen whole; move it to a path without one" }
-    }
-    $start.Arguments = ($parts | ForEach-Object { '"' + $_ + '"' }) -join ' '
-  }
+  $start = New-StartInfo $SshKeygen @('-Y', 'sign', '-n', 'juno-grant', '-O', 'hashalg=sha512', '-f', $key, $file)
+  $start.CreateNoWindow = $false
   $process = [Diagnostics.Process]::Start($start)
   if (-not $process.WaitForExit([int]$draft.sign_seconds * 1000)) {
     $process.Kill()
