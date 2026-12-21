@@ -53,7 +53,8 @@ function Answer-Window($window, $rule) {
   } elseif ($title -eq 'JUNO: do you approve this?') {
     $buttons = @{}; $words = @()
     foreach ($part in $window.FindAll('Descendants', $All)) {
-      if ($part.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button) { $buttons[$part.Current.Name] = [IntPtr]$part.Current.NativeWindowHandle } else { $words += $part.Current.Name }
+      # UI Automation calls every Windows Forms control here a pane: the buttons are known by their names.
+      if (@('Approve', 'Cancel') -ccontains $part.Current.Name -and $part.Current.NativeWindowHandle -ne 0) { $buttons[$part.Current.Name] = [IntPtr]$part.Current.NativeWindowHandle } elseif ($part.Current.Name -ne '') { $words += $part.Current.Name }
     }
     if (-not $buttons.ContainsKey('Approve') -or -not $buttons.ContainsKey('Cancel')) { return }
     switch ($rule.approve) {
@@ -65,7 +66,7 @@ function Answer-Window($window, $rule) {
     Write-Hand "approve: $($rule.approve), it says: $(($words -join ' | ') -replace '\s+', ' ')"
   } elseif ($class -eq '#32770' -and $title -like 'JUNO*') {
     foreach ($part in $window.FindAll('Children', $All)) {
-      if ($part.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button) { Send-Click ([IntPtr]$part.Current.NativeWindowHandle) } elseif ($part.Current.Name -ne '') { Write-Hand "box: $($part.Current.Name -replace '\s+', ' ')" }
+      if ($part.Current.Name -ceq 'OK') { Send-Click ([IntPtr]$part.Current.NativeWindowHandle) } elseif ($part.Current.Name -ne '') { Write-Hand "box: $($part.Current.Name -replace '\s+', ' ')" }
     }
   }
 }
