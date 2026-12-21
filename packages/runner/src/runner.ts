@@ -66,7 +66,7 @@ import {
   routable,
   verificationScope,
 } from "./admission.js";
-import { ContentScanner, ESTATE_RECOVERY_FRACTION, type ScanTimer, type ScannedClass, type SecretPattern, loadSecretPatterns } from "../../enforcement/src/index.js";
+import { anchorKeys, ContentScanner, ESTATE_RECOVERY_FRACTION, type ScanTimer, type ScannedClass, type SecretPattern, loadSecretPatterns } from "../../enforcement/src/index.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { OWN_LOOP_MAX_TASKS, runnerDefaults } from "./parameters.js";
 import { ESTATE_AXES, type EstateAxis, type EstateConfig, type EstateSpend, automaticallyLiftable, estateExhausted, estateRemaining, estateSpent, parkFacts, queueOrder } from "../../enforcement/src/index.js";
@@ -565,7 +565,7 @@ export class Runner {
     this.#checkpoints = options.checkpoints;
     // §3.4.1 V6-4: the operator key never enters the runner, so the journal key can never be it. The layer's anchoring
     // was checked when it opened (D-198); the grant store's key is checked here too.
-    if (sameKey(this.#layer.anchoring.journalKey.publicKey, options.grants.trustAnchor)) throw new RunnerError("the journal key is the operator's grant-signing key; the runner must hold its own (§3.4.1)");
+    if (anchorKeys(options.grants.trustAnchor).some((key) => sameKey(this.#layer.anchoring.journalKey.publicKey, key))) throw new RunnerError("the journal key is the operator's grant-signing key; the runner must hold its own (§3.4.1)");
     this.#lock = acquireRunnerLock(this.#layer.root, this.#clock, undefined, { shown: this.#layer.path });
     try {
       this.#reapplyQuarantines();

@@ -42,7 +42,7 @@ import type { CapabilityRegistry } from "../../registry/src/index.js";
 import { EnforcementBoundary } from "./boundary.js";
 import type { GrantStore } from "./grants.js";
 import { type VerifiedPin, recoveryEpochOf } from "./anchor-pin.js";
-import { type TrustAnchor } from "./signature.js";
+import { type TrustAnchor, anchorKeys, sameAnchor } from "./signature.js";
 import { type HostIo, type ServiceName, type StartupSpec, StartupRefused, laterFileRefusals, socketRefusals, startupCheck, systemHostIo } from "./startup.js";
 import { type RecoveredEntry, type RejectionMark, type SessionReplay, grantUseOf, ownStopStep, replaySession } from "./replay.js";
 
@@ -479,7 +479,7 @@ export class SessionLayer {
       refuse([`the journal key or the anchor destination could not be opened: ${error instanceof Error ? error.message : String(error)} (§3.4.1, D-198)`]);
     }
     const refusals = anchoringRefusals(anchoring);
-    if (refusals.length === 0 && anchoring !== undefined && checked.ok && checked.anchor !== null && sameKey(anchoring.journalKey.publicKey, checked.anchor)) {
+    if (refusals.length === 0 && anchoring !== undefined && checked.ok && checked.anchor !== null && anchorKeys(checked.anchor).some((key) => sameKey(anchoring.journalKey.publicKey, key))) {
       refusals.push("the journal key is the operator's grant-signing key; the runner must hold its own (§3.4.1 V6-4)");
     }
     if (refusals.length > 0 || anchoring === undefined || !checked.ok) return refuse(refusals);
@@ -1090,7 +1090,7 @@ export class SessionLayer {
 
   /** A grant store must check signatures against the verified anchor, when one was configured (§3.2, D-116, D-194). */
   requireGrants(grants: GrantStore): void {
-    if (this.#anchor !== null && !this.#anchor.equals(grants.trustAnchor)) throw new SessionLayerError("the grant store does not check grants against the trust anchor the start-up check verified (§3.2, D-194)");
+    if (this.#anchor !== null && !sameAnchor(this.#anchor, grants.trustAnchor)) throw new SessionLayerError("the grant store does not check grants against the trust anchor the start-up check verified (§3.2, D-194)");
     // D-201: a store a mode brings starts from the use the journal records, never from zero. Every mode passes its
     // store here before it can get a boundary, so no mode can leave it out.
     if (this.#adopted.has(grants)) return;

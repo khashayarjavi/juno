@@ -238,7 +238,7 @@ export function verifyAnchorPin(path: string, journal: string, workspaces: reado
  * The trust anchor rule (§3.2 C1, D-116, D-194), the one implementation every entry point uses: not in the capability
  * namespace; a file, not a symbolic link, owned by root or this process and writable by no group or other; neither it
  * nor its folder writable by this process (a runner that could replace the anchor could trust a key of its own); and an
- * Ed25519 public key.
+ * Ed25519 public key, or OpenSSH public key lines (Ed25519, or RSA of at least 2,048 bits; D-573).
  */
 export function verifyTrustAnchor(path: string, host: HostIo): { readonly ok: true; readonly anchor: TrustAnchor } | { readonly ok: false; readonly refusals: readonly string[] } {
   if (!path.startsWith("/")) return { ok: false, refusals: [`the trust anchor ${path} is not an absolute path`] };
@@ -252,7 +252,7 @@ export function verifyTrustAnchor(path: string, host: HostIo): { readonly ok: tr
   try {
     return { ok: true, anchor: trustAnchorFromPem(host.readFile(path)) };
   } catch (error: unknown) {
-    return { ok: false, refusals: [`the trust anchor ${path} ${host.lstat(path) === null ? "cannot be read" : "is not an Ed25519 public key"}: ${error instanceof Error ? error.message : String(error)}`] };
+    return { ok: false, refusals: [`the trust anchor ${path} ${host.lstat(path) === null ? "cannot be read" : "is not a public key JUNO trusts (Ed25519, or RSA of 2,048 bits or more)"}: ${error instanceof Error ? error.message : String(error)}`] };
   }
 }
 
