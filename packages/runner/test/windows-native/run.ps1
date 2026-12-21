@@ -55,10 +55,10 @@ function Find-Call([string[]]$words) {
   return $null
 }
 function Rule([string[]]$has, [string]$out = '', [int]$code = 0, [switch]$Read) { return @{ has = $has; out = $out; code = $code; read = [bool]$Read } }
-function Git([string[]]$arguments) {
+function Invoke-TestGit([string[]]$arguments) {
   # git's progress words go to its error stream; under 'Stop', 5.1 would end the run on them.
   $ErrorActionPreference = 'Continue'
-  $output = & git -c user.name=Operator -c user.email=op@example.com -c init.defaultBranch=main @arguments 2>&1
+  $output = & git.exe -c user.name=Operator -c user.email=op@example.com -c init.defaultBranch=main @arguments 2>&1
   if ($LASTEXITCODE -ne 0) { throw "git $($arguments -join ' '): $output" }
   return (($output | ForEach-Object { "$_" }) -join "`n")
 }
@@ -89,18 +89,18 @@ $GithubWork = Join-Path $Work 'github work'
 New-Item -ItemType Directory -Path (Join-Path $GithubWork 'scripts') | Out-Null
 Copy-Item -Recurse -LiteralPath (Join-Path $Root 'scripts\windows') -Destination (Join-Path $GithubWork 'scripts\windows')
 Copy-Item -LiteralPath (Join-Path $Root 'JUNO Setup.cmd') -Destination $GithubWork
-Git @('-C', $GithubWork, 'init', '-q') | Out-Null
-Git @('-C', $GithubWork, 'add', '-A') | Out-Null
-Git @('-C', $GithubWork, 'commit', '-q', '-m', 'JUNO as the operator cloned it') | Out-Null
+Invoke-TestGit @('-C', $GithubWork, 'init', '-q') | Out-Null
+Invoke-TestGit @('-C', $GithubWork, 'add', '-A') | Out-Null
+Invoke-TestGit @('-C', $GithubWork, 'commit', '-q', '-m', 'JUNO as the operator cloned it') | Out-Null
 $Github = Join-Path $Work 'github.git'
-Git @('clone', '-q', '--bare', $GithubWork, $Github) | Out-Null
+Invoke-TestGit @('clone', '-q', '--bare', $GithubWork, $Github) | Out-Null
 $Folder = Join-Path $Work 'JUNO folder'
-Git @('clone', '-q', $Github, $Folder) | Out-Null
+Invoke-TestGit @('clone', '-q', $Github, $Folder) | Out-Null
 [IO.File]::WriteAllText((Join-Path $GithubWork 'MERGED.txt'), "the latest merged main`n", $Utf8)
-Git @('-C', $GithubWork, 'add', '-A') | Out-Null
-Git @('-C', $GithubWork, 'commit', '-q', '-m', 'merged after the operator cloned') | Out-Null
-Git @('-C', $GithubWork, 'push', '-q', $Github, 'HEAD:refs/heads/main') | Out-Null
-$Latest = (Git @('-C', $GithubWork, 'rev-parse', 'HEAD')).Trim()
+Invoke-TestGit @('-C', $GithubWork, 'add', '-A') | Out-Null
+Invoke-TestGit @('-C', $GithubWork, 'commit', '-q', '-m', 'merged after the operator cloned') | Out-Null
+Invoke-TestGit @('-C', $GithubWork, 'push', '-q', $Github, 'HEAD:refs/heads/main') | Out-Null
+$Latest = (Invoke-TestGit @('-C', $GithubWork, 'rev-parse', 'HEAD')).Trim()
 
 Set-Machine @(
   (Rule @('/usr/bin/true')),
@@ -133,9 +133,9 @@ Test-NoShell 'Setup'
 $first = @(Get-Calls) | Select-Object -First 1
 Test-That 'Setup: its first wsl.exe call reaches Ubuntu-24.04 as root and runs /usr/bin/true (the field failure)' ($null -ne $first -and $first.distro -eq 'Ubuntu-24.04' -and $first.user -eq 'root' -and (@($first.argv) -join ' ') -eq '/usr/bin/true') "$($first.raw)"
 # Step 0 (D-583): the folder is at the commit "GitHub" names, detached, and that commit is what was installed.
-$head = (Git @('-C', $Folder, 'rev-parse', 'HEAD')).Trim()
+$head = (Invoke-TestGit @('-C', $Folder, 'rev-parse', 'HEAD')).Trim()
 $ErrorActionPreference = 'Continue'
-$detached = (& git -C $Folder symbolic-ref -q HEAD 2>$null); $onBranch = ($LASTEXITCODE -eq 0)
+$detached = (& git.exe -C $Folder symbolic-ref -q HEAD 2>$null); $onBranch = ($LASTEXITCODE -eq 0)
 $ErrorActionPreference = 'Stop'
 Test-That 'Setup step 0: the JUNO folder is at the latest merged main, detached (D-583)' ($head -eq $Latest -and -not $onBranch) "HEAD $head, latest $Latest, branch $detached"
 $bundleCall = Find-Call @('/usr/bin/dd', 'of=/opt/juno-setup/juno.bundle')
@@ -143,7 +143,7 @@ $heads = ''
 if ($null -ne $bundleCall) {
   $bundle = Join-Path $Work 'sent.bundle'
   [IO.File]::WriteAllBytes($bundle, [Convert]::FromBase64String([string]$bundleCall.stdin))
-  $heads = Git @('bundle', 'list-heads', $bundle)
+  $heads = Invoke-TestGit @('bundle', 'list-heads', $bundle)
 }
 Test-That 'Setup step 4: the bundle sent into WSL holds the latest merged main (D-583)' ($heads -match [regex]::Escape($Latest)) $heads
 $pub = Find-Call @('/usr/bin/dd', 'of=/opt/juno-setup/hello.pub')
@@ -185,7 +185,7 @@ $env:JUNO_TASK_FILE = Join-Path $Work 'task.txt'
 Remove-Item -LiteralPath $UiLog -ErrorAction SilentlyContinue
 $code = Invoke-Script (Join-Path $Folder 'scripts\windows\juno-setup.ps1')
 $ui = if (Test-Path -LiteralPath $UiLog) { [IO.File]::ReadAllText($UiLog, $Utf8) } else { '' }
-Test-That 'Setup step 0, offline: says it could not reach GitHub, installs what is here, ends with 0 (D-583)' ($code -eq 0 -and $ui.Contains('could not reach GitHub') -and (Git @('-C', $Folder, 'rev-parse', 'HEAD')).Trim() -eq $Latest) "exit $code; $ui"
+Test-That 'Setup step 0, offline: says it could not reach GitHub, installs what is here, ends with 0 (D-583)' ($code -eq 0 -and $ui.Contains('could not reach GitHub') -and (Invoke-TestGit @('-C', $Folder, 'rev-parse', 'HEAD')).Trim() -eq $Latest) "exit $code; $ui"
 Test-NoShell 'Setup offline'
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -208,10 +208,10 @@ Test-NoShell 'App'
 
 $Project = Join-Path $Work "my project's code"
 New-Item -ItemType Directory -Path $Project | Out-Null
-Git @('-C', $Project, 'init', '-q') | Out-Null
+Invoke-TestGit @('-C', $Project, 'init', '-q') | Out-Null
 [IO.File]::WriteAllText((Join-Path $Project 'README.md'), "hello`n", $Utf8)
-Git @('-C', $Project, 'add', '-A') | Out-Null
-Git @('-C', $Project, 'commit', '-q', '-m', 'first') | Out-Null
+Invoke-TestGit @('-C', $Project, 'add', '-A') | Out-Null
+Invoke-TestGit @('-C', $Project, 'commit', '-q', '-m', 'first') | Out-Null
 $draft = @{ draft = 'draft-1'; project = @{ id = 'my-project' }; trust = 'edit'; says = @('edit files'); signing_bytes = [Convert]::ToBase64String($Utf8.GetBytes('the grant')) } | ConvertTo-Json -Depth 4 -Compress
 $levels = @(@{ name = 'edit'; says = @('edit files') }) | ConvertTo-Json -Depth 4 -Compress
 Set-Machine @(
