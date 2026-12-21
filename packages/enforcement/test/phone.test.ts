@@ -332,5 +332,9 @@ describe("Invariant 4, D-277, D-287: every update from Telegram is untrusted inp
     expect(desk.answer(pressed, now).outcome).toBe("declined");
     expect(desk.answer(pressed, now).outcome).toBe("refused:used_token");
     expect(desk.answer({ ...pressed, update_id: 1 }, now).outcome).toBe("refused:used_token");
-  });
+    // Hang guard, sized by D-471 (D-589): its work is 300 cases, each journalling one refusal: 1,575 file flushes (fsync),
+    // counted with strace; at 300 writes a second (the operator's disk shape, D-469) that is at least 5.25 s, more than
+    // vitest's 5 s default, which was never sized for it (B-157). Slowest of seven runs measured on that shape
+    // (verify-slow-disk): 7.655 s, × about 3 = 23 s, rounded up to 25 s.
+  }, 25_000);
 });

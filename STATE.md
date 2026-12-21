@@ -21,6 +21,8 @@ JUNO Setup at 7c091c0 stopped on the operator's PC because Windows Hello is not 
 - Found and fixed on the way (D-588): /add would have failed on the operator's PC after his approval, whatever the method, because git checked the incoming project from a folder that is no repository.
 - Item 5 (D-587): verify-windows section 6 runs all of it on a real Windows with no Hello; each check fails with its feature removed (run 50910046778). `docs/using-juno.md` and `docs/operator-install.md` ("How you approve") updated.
 
+- CI (D-589): an older phone test whose limit was never sized for the slow disk (B-157) failed twice there; its hang guard is now sized from its measured work, as D-510 did for its neighbour.
+
 **Remaining:** CI green on the head; review; the merge gate; then "Report for the director", and stop.
 
 ## Field fix after 1.12: JUNO Setup on Windows PowerShell 5.1 (D-580 to D-583)

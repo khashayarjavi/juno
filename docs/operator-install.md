@@ -283,5 +283,5 @@ sudo bash /opt/juno.previous/scripts/install/juno-install.sh
 works only if that JUNO had the installer: 0ff5955 has it. For 68c7fa8, which did not, send the agent the problem
 instead: your journal, keys and grants are untouched either way.
 
-Once you have approved anything with this JUNO, a JUNO from before 2026-12-22 will not start on your journal (it does not
+Once you have approved anything with this JUNO, a JUNO from before this one will not start on your journal (it does not
 know the approval method recorded there). Nothing is lost: double-click **JUNO Setup** to go forward again.

@@ -7646,3 +7646,12 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The fault:** `juno project receive` ran `git bundle verify` in whatever folder it was started from. git answers "need a repository to verify a bundle" outside a repository, and the JUNO app starts the command in `/srv/juno-work`, which is none: /add would have failed on the operator's PC after his approval, with either method. The tests passed because they run inside JUNO's own repository.
 - **The fix:** every git of the import starts in the workspace (`-C`), so the tests now run it where the app does; the bundle is verified from an empty repository made for it.
 - **Proof:** project-import.test.ts and windows-app.test.ts fail with git's words once git starts in the workspace and the empty repository is not made.
+
+## D-589 — The second phone property's hang guard, sized from its measured work (autopilot ruling, D-471; closes B-157)
+- Date: 2026-12-22
+- Status: autopilot ruling (CLAUDE.md §2 rule 6), found at PR #123's merge gate; the same remedy as D-510 for its neighbour
+- Applies to: `packages/enforcement/test/phone.test.ts` ("never acts on an update that is not a live button press..."); nothing else, and no code under test
+- **Found:** verify-slow-disk failed on it twice on PR #123 (7,655 ms on 6199848, job 157163038461; 6,941 ms on db7e0cc, job 157166452608) against vitest's default 5 s. PR #123 changes nothing it runs. It took 5,897 ms, 5,897 ms, 5,897 ms, 5,997 ms and 3,800 ms on the last five green runs of that job: over 5 s four times out of five, so those runs passed by luck of when the limit was checked.
+- **Measured:** 1,575 file flushes for its 300 cases (`strace -f -c -e trace=fsync,fdatasync`, the test alone). At the operator's disk shape (D-469, 300 writes a second) that is at least 5.25 s: the default could never hold there. It is a synchronous property with no event to wait on (D-465's other remedy does not apply); its cost is the journal's durability (D-510).
+- **The guard:** the slowest measured run, 7.655 s, × about 3 = 23 s, rounded up to 25 s, with the arithmetic beside the test. The 300 cases and every assertion stay.
+- Reason: D-471, D-465, D-510.
