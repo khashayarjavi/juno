@@ -306,3 +306,5 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-285 | 2026-12-21 | PR #121 review round 2 note 3 | L8 | The Windows history check covers `--all` (stash, notes, remote branches never sent) and can refuse a repository whose only secret-named path is in a stash; say so in the refusal. |
 | B-286 | 2026-12-21 | PR #121 review round 2 note 4 | L0 | `receive`'s bare check copy takes refs/heads and refs/tags, the same refs the checkout has; say so beside the code. |
 | B-287 | 2026-12-21 | PR #121 review round 2 note 5 | L0 | A structural test that no history listing reaching `secretNamed` is read without `-z`. |
+| B-288 | 2026-12-21 | PR #121 review round 3 note 4 | L0 | A backslash name in history (`a\b.key`) is covered by `secretNamed`'s split but not by an end-to-end receive test. |
+| B-289 | 2026-12-21 | PR #121 review round 3 note 5 | L0 | The quoted-names test asserts git quotes without -z, which holds only while `core.quotePath` keeps its default; pin it with `-c core.quotePath=true`. |

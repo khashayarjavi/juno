@@ -116,6 +116,8 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
     const patterns = secretPatterns(IMPORT_SECRET_NAMES.default);
     for (const path of [".env", "config/.env.local", "deploy/id_rsa", "certs/server.pem", "my-secrets/a.txt", "aws_credentials.json", ".npmrc", "infra/prod.tfvars"]) expect(secretNamed(path, patterns), path).toBe(true);
     for (const path of ["src/app.ts", "README.md", "environment.ts", "keyboard.ts", "package.json"]) expect(secretNamed(path, patterns), path).toBe(false);
+    // Line breaks and separators inside a name do not hide it (PR #121 review round 3), nor a backslash.
+    for (const path of ["a\nb.key", "x\u2028y.pem", ".env.\u2029x", "a\rb.key", "id_rsa\u2028", "dir\\c.pem"]) expect(secretNamed(path, patterns), JSON.stringify(path)).toBe(true);
     const ran = await juno(["secrets"], "src/app.ts\n.env\nconfig\\.env.prod\nREADME.md\n");
     expect(ran.code).toBe(0);
     expect(JSON.parse(ran.out)).toEqual([".env", "config\\.env.prod"]);
@@ -211,6 +213,8 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
     writeFileSync(join(repo, "پروژه", ".env"), "TOKEN=not-real\n");
     writeFileSync(join(repo, "کلید.pem"), "not a real key\n");
     writeFileSync(join(repo, 'a"b.key'), "not a real key\n");
+    writeFileSync(join(repo, "new\nline.pem"), "not a real key\n");
+    writeFileSync(join(repo, "sep\u2028x.key"), "not a real key\n");
     await git(repo, "add", "-A");
     await git(repo, "commit", "-q", "-m", "names");
     expect(await git(repo, "log", "-1", "--format=", "--name-only")).toContain('"');
@@ -218,7 +222,7 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
     await sign("myapp");
     const ran = await juno(["receive", "myapp", "--kind", "git"], await bundleOf(repo));
     expect(ran.code).toBe(1);
-    for (const name of ["پروژه/.env", "کلید.pem", 'a"b.key']) expect(ran.err).toContain(name);
+    for (const name of ["پروژه/.env", "کلید.pem", 'a"b.key', "new\nline.pem", "sep\u2028x.key"]) expect(ran.err).toContain(name);
     expect(readdirSync(join(work, "myapp"))).toEqual([]);
   });
 

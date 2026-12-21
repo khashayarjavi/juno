@@ -58,7 +58,7 @@ function Get-CleanOrigin([string]$folder) {
 # Which of these paths JUNO's rule names like a secret (the rule is JUNO's own, in WSL: project.import.secret_names).
 function Get-SecretNamed([string[]]$paths) {
   if ($paths.Count -eq 0) { return @() }
-  $ran = Invoke-Juno @('project', 'secrets') -InputText (($paths -join "`n") + "`n")
+  $ran = Invoke-Juno @('project', 'secrets') -InputText (($paths -join [char]0) + [char]0)
   if ($ran.Code -ne 0) { throw "JUNO could not check the file names: $(Get-Said $ran)" }
   return @(Get-Json $ran)
 }
@@ -77,7 +77,7 @@ function Add-Project {
   $leftOut = @()
   $keep = @()
   if ($isGit) {
-    $history = @((Invoke-Git @('-c', 'log.showRoot=true', '-C', $folder, 'log', '--all', '-m', '-z', '--format=', '--name-only', '--no-renames')).Out -split [char]0 | ForEach-Object { $_.TrimStart("`n") } | Where-Object { $_ -ne '' } | Sort-Object -Unique)
+    $history = @((Invoke-Git @('-c', 'log.showRoot=true', '-C', $folder, 'log', '--all', '-m', '-z', '--format=', '--name-only', '--no-renames')).Out -split [char]0 | Where-Object { $_ -ne '' } | Sort-Object -Unique)
     $inHistory = Get-SecretNamed $history
     if ($inHistory.Count -gt 0) {
       Show-Problem 'JUNO did not add this project' ("Files named like a secret are in this repository's history, so JUNO does not bring it in (a secret must never reach the AI):`n  " + (($inHistory | Select-Object -First 10) -join "`n  ") + "`n`nRemove them from the history, or add a folder without them.")

@@ -87,12 +87,15 @@ function settings(): { readonly patterns: readonly RegExp[]; readonly maxBytes: 
   return { patterns: secretPatterns(effective.read(IMPORT_SECRET_NAMES)), maxBytes: effective.read(IMPORT_MAX_BYTES), gitMs: effective.read(IMPORT_GIT_SECONDS) * 1000 };
 }
 
-/** The patterns of `project.import.secret_names` as regular expressions over a file's own name. */
+/**
+ * The patterns of `project.import.secret_names` as regular expressions over a file's own name; `*` matches any
+ * characters, line breaks included (flag s: PR #121 review round 3).
+ */
 export function secretPatterns(value: string): readonly RegExp[] {
   return value
     .split(" ")
     .filter((pattern) => pattern !== "")
-    .map((pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\/-]/g, "\\$&")).join(".*")}$`, "i"));
+    .map((pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\/-]/g, "\\$&")).join(".*")}$`, "is"));
 }
 
 /** THE secret rule (D-574): whether a path's file name, or any folder on its way, is named like a secret. */
@@ -167,7 +170,8 @@ export async function runProjectImport(command: string, words: readonly string[]
     if (command === "secrets") {
       let text = "";
       for await (const chunk of io.stdin as AsyncIterable<Buffer>) text += chunk.toString("utf8");
-      const named = text.split(/\r?\n/).filter((line) => line !== "" && secretNamed(line, patterns));
+      // Names NUL-separated (one name, one check, whatever it holds); a list without NUL is one name per line.
+      const named = text.split(text.includes("\0") ? "\0" : /\r?\n/).filter((line) => line !== "" && secretNamed(line, patterns));
       io.out(`${JSON.stringify(named)}\n`);
       return 0;
     }
@@ -216,7 +220,7 @@ export async function runProjectImport(command: string, words: readonly string[]
         // secret means the whole project stays out (D-574).
         // -z: raw names, NUL-separated (git otherwise quotes a name with non-ASCII letters, a quote or a backslash, and
         // the quoted text would not match the patterns; PR #121 review round 2).
-        const paths = (await git(io, [...bare, "log", "--all", "-m", "-z", "--format=", "--name-only", "--no-renames"], gitMs)).split("\0").map((path) => path.replace(/^\n+/, "")).filter((path) => path !== "");
+        const paths = (await git(io, ["-c", "log.showRoot=true", ...bare, "log", "--all", "-m", "-z", "--format=", "--name-only", "--no-renames"], gitMs)).split("\0").filter((path) => path !== "");
         const secrets = [...new Set(paths.filter((path) => secretNamed(path, patterns)))];
         if (secrets.length > 0) throw new ImportRefusal(`it holds files named like a secret (${secrets.slice(0, 10).join(", ")}${secrets.length > 10 ? ", ..." : ""}), so nothing of it was kept`);
         try {
