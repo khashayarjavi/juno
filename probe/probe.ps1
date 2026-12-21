@@ -34,7 +34,23 @@ function Step($tag,$a,$keys){ "=== $tag"
   $i=1; foreach($k in $keys){ if($p.HasExited){break}; "send $k"; [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep 3; Shot "$tag-$i"; if(-not $p.HasExited){Dump}; $i++ }
   if(-not $p.WaitForExit(3000)){ "still waiting; killed"; $p.Kill(); Start-Sleep 1 }
   Get-Content "out-$tag.txt" }
-Step 'c1' @('probe-ui','ProtectKey','create') @('{ENTER}')
-"after c1 silent sign: " + [N]::Sign('probe-ui',0x40)
-Step 's1' @('probe-ui','x','sign') @('{ESC}')
-Step 's2' @('probe-ui','x','sign') @('{ENTER}','{ENTER}')
+
+function Find-Id($id){ $c=New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::AutomationIdProperty),$id; $r=[System.Windows.Automation.AutomationElement]::RootElement; foreach($w in $r.FindAll('Children',[System.Windows.Automation.Condition]::TrueCondition)){ if($w.Current.ClassName -match 'Credential'){ $e=$w.FindFirst('Descendants',$c); if($e){ return $e } } } }
+function Act($what){ if($what -like '{*'){ [System.Windows.Forms.SendKeys]::SendWait($what); return }
+  $verb,$id=$what -split ':'; $e=Find-Id $id; if(-not $e){ "no $id"; return }
+  if($verb -eq 'toggle'){ $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() } else { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } }
+function Dlg($tag){ Shot $tag; Dump | Where-Object { $_ -match 'Credential|OkButton|CancelButton|Button|Text|Check|Edit' -and $_ -notmatch 'Minimize|Maximize|Tab|Vertical' } }
+function Run2($tag,$a,$acts){ "=== $tag"
+  $p=Start-Process $ps -ArgumentList (@('-NoProfile','-ExecutionPolicy','Bypass','-File','probe\create.ps1')+$a) -PassThru -NoNewWindow -RedirectStandardOutput "out-$tag.txt"
+  Start-Sleep 5; if(-not $p.HasExited){ Dlg "$tag-0" }
+  $i=1; foreach($k in $acts){ if($p.HasExited){break}; "act $k"; Act $k; Start-Sleep 3; if(-not $p.HasExited){ Dlg "$tag-$i" }; $i++ }
+  if(-not $p.WaitForExit(3000)){ "still waiting; killed"; $p.Kill(); Start-Sleep 1 }
+  Get-Content "out-$tag.txt" }
+Run2 'c0' @('probe-cancel','ProtectKey','create') @('invoke:CancelButton')
+Run2 'c1' @('probe-ui','ProtectKey','create') @('toggle:CheckBoxField_2','invoke:OkButton')
+"silent sign: " + [N]::Sign('probe-ui',0x40)
+Run2 'pub' @('probe-ui','x','public') @()
+Run2 's-cancel' @('probe-ui','x','sign') @('invoke:CancelButton')
+Run2 's-enter' @('probe-ui','x','sign') @('{ENTER}','{ENTER}')
+Run2 's-ok' @('probe-ui','x','sign') @('invoke:OkButton','invoke:OkButton')
+Run2 'f1' @('probe-force','ForceHighProtection','create') @('toggle:CheckBoxField_2')

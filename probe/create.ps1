@@ -17,6 +17,7 @@ if ($mode -eq 'create') {
   try { $null=$k.Export([System.Security.Cryptography.CngKeyBlobFormat]::GenericPrivateBlob); 'EXPORTED' } catch { "export refused: $($_.Exception.InnerException.Message) $('{0:x}' -f $_.Exception.InnerException.HResult)" }
   $r = New-Object System.Security.Cryptography.RSACng $k
   "public $($r.ExportParameters($false).Modulus.Length)"
+  if ($mode -eq 'public') { exit }
   $s = $r.SignData([byte[]](1,2,3),[System.Security.Cryptography.HashAlgorithmName]::SHA256,[System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
   "signed $($s.Length)"
   $s = $r.SignData([byte[]](1,2,3),[System.Security.Cryptography.HashAlgorithmName]::SHA256,[System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
