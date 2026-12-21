@@ -61,7 +61,8 @@ Only say yes to these windows right after you asked JUNO for something. **/grant
 
 ## Good to know
 
-- You never plug anything in to approve, and JUNO never asks you for a password.
+- You never plug anything in to approve, and JUNO never asks you for a password. (If you kept the password box when
+  the key was made, Windows asks for that password each time.)
 - JUNO stays up while you are logged in to Windows, so it opens at once.
 - If JUNO says something is wrong and its advice does not fix it, double-click JUNO Setup again: it repairs without
   losing anything.

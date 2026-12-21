@@ -254,7 +254,8 @@ one click on **Allow**; keep it, and choose a password, to type that password at
 program running as you cannot click it away). JUNO never sees that password and cannot recover it.
 
 **What it does and does not protect against.** Nothing inside WSL, no AI among them, can approve anything: the key is on
-Windows. The key is protected by Windows' software, not by a security chip, so a harmful program already running in your
+Windows, and WSL cannot start Windows programs (`docs/operator-setup.md`, Part E, turns that off: `[interop]`
+`enabled=false`; keep it off). The key is protected by Windows' software, not by a security chip, so a harmful program already running in your
 own Windows account is the limit of what it can stop. Windows Hello is stronger there; set up a PIN when you can.
 
 **To choose the method yourself,** edit JUNO's settings. **Admin terminal:**
@@ -268,7 +269,7 @@ other setting beside it. Save, then double-click **JUNO Setup**.
 
 **To switch to Windows Hello:** set up a PIN (Windows Settings, Accounts, Sign-in options), then double-click **JUNO
 Setup**. The new key is added to JUNO's trust anchor beside the old one, so the grants you approved before stay valid until
-they expire. `juno approval` says the setting and the current method; `/grant` in the app and the journal say which method approved
+they expire. The older key also stays usable for new approvals; JUNO has no command yet to retire one. `juno approval` says the setting and the current method; `/grant` in the app and the journal say which method approved
 each grant.
 
 ## Going back to the JUNO before
@@ -281,3 +282,6 @@ sudo bash /opt/juno.previous/scripts/install/juno-install.sh
 
 works only if that JUNO had the installer: 0ff5955 has it. For 68c7fa8, which did not, send the agent the problem
 instead: your journal, keys and grants are untouched either way.
+
+Once you have approved anything with this JUNO, a JUNO from before 2026-12-22 will not start on your journal (it does not
+know the approval method recorded there). Nothing is lost: double-click **JUNO Setup** to go forward again.
