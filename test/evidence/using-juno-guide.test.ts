@@ -5,12 +5,10 @@ import { ROOT } from "../support/source-tree.js";
 
 /**
  * Phase 1 Increment 1.12 item 6 (D-579): the operator's guide is one page, "Using JUNO", with no commands for daily use:
- * JUNO Setup once, then the JUNO shortcut. Every command it names inside JUNO exists; the technical guide stays, for
- * support, and points to it.
+ * JUNO Setup once, then the JUNO shortcut. The technical guide stays, for support, and points to it.
  */
 const GUIDE = readFileSync(join(ROOT, "docs", "using-juno.md"), "utf8");
 const TECHNICAL = readFileSync(join(ROOT, "docs", "operator-install.md"), "utf8");
-const TUI = readFileSync(join(ROOT, "packages", "tui", "prompts", "tui.jsonc"), "utf8");
 
 describe("Increment 1.12 item 6: one page, Using JUNO (D-579)", () => {
   // proves item 6: no command line, no terminal, no USB key or passphrase, in a page (under 70 lines)
@@ -24,12 +22,8 @@ describe("Increment 1.12 item 6: one page, Using JUNO (D-579)", () => {
     expect(existsSync(join(ROOT, "JUNO Setup.cmd"))).toBe(true);
   });
 
-  // proves item 6: every /command the guide names is one the JUNO app has
-  it("names only commands the app has", () => {
-    const named = [...new Set([...GUIDE.matchAll(/\*\*(\/[a-z-]+)\*\*/g)].map((match) => match[1] ?? ""))];
-    expect(named.sort()).toEqual(["/add", "/changes", "/help", "/projects", "/quit", "/renew", "/send-back", "/trust", "/undo"]);
-    for (const command of named) expect(TUI, command).toContain(`"${command}": {`);
-  });
+  // (every /command the guide names is one the app has: packages/tui/test/using-juno-commands.test.ts, so this test
+  // holds without the optional tui package, architecture §5.3)
 
   // proves item 6: the technical guide stays, for support, and sends daily use to this page
   it("keeps the technical guide for support, pointing here", () => {
