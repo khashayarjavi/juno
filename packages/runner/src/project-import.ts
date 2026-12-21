@@ -211,7 +211,7 @@ export async function runProjectImport(command: string, words: readonly string[]
         const bare = ["-c", `safe.directory=${check}`, "--git-dir", check];
         // Every ref names a commit (a tag pointing straight at a tree or a file would carry files no log shows).
         const refs = (await git(io, [...bare, "for-each-ref", "--format=%(objecttype) %(*objecttype) %(refname)"], gitMs)).split("\n").filter((line) => line !== "");
-        const odd = refs.filter((line) => !/^(commit  |tag commit )\S+$/.test(line));
+        const odd = refs.filter((line) => !/^(commit {2}|tag commit )\S+$/.test(line));
         if (odd.length > 0) throw new ImportRefusal(`it has refs that are not commits (${odd.slice(0, 5).map((line) => line.split(" ").at(-1) ?? "").join(", ")}), so nothing of it was kept`);
         const branches = refs.map((line) => line.split(" ").at(-1) ?? "").filter((ref) => ref.startsWith("refs/heads/")).map((ref) => ref.slice("refs/heads/".length));
         const badBranch = branches.find((branch) => !/^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,199}$/.test(branch));
