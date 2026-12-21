@@ -270,6 +270,21 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
       expect(ui()).toContain("prod.pem");
       expect(gestures()).toEqual([]);
       expect(readdirSync(work)).toEqual([]);
+      // A secret-named file added only in a merge commit is named too (PR #121 review round 1).
+      await git(repo, "rm", "-q", "--cached", "prod.pem");
+      const clean = join(dir, "windows", "Merged");
+      await git(dir, "clone", "-q", repo, clean);
+      await git(clean, "checkout", "-q", "main");
+      await git(clean, "reset", "-q", "--hard", "HEAD~1");
+      await git(clean, "merge", "-q", "--no-ff", "--no-commit", "origin/feature");
+      writeFileSync(join(clean, "deploy.env"), "TOKEN=not-real\n");
+      await git(clean, "add", "deploy.env");
+      await git(clean, "commit", "-q", "-m", "merge feature");
+      await git(clean, "remote", "remove", "origin");
+      expect((await app(["add"], { folder: clean, trust: "build", approve: true })).code).toBe(0);
+      expect(ui()).toContain("deploy.env");
+      expect(gestures()).toEqual([]);
+      expect(readdirSync(work)).toEqual([]);
     },
     GUARD_MS,
   );

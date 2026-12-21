@@ -106,7 +106,7 @@ export function secretNamed(path: string, patterns: readonly RegExp[]): boolean 
 /** An origin address the operator's clone has, with no login in it: https or ssh (scp form), never user:password@. */
 export function cleanOrigin(url: string): boolean {
   if (url.length > 2048 || [...url].some((char) => char.charCodeAt(0) < 0x20 || /\s/.test(char))) return false;
-  const https = /^https:\/\/([^/@]+@)?[A-Za-z0-9.-]+(:[0-9]+)?\/\S*$/.exec(url);
+  const https = /^https:\/\/([^/@]+@)?[A-Za-z0-9.-]+(:[0-9]+)?\/[^\s?#]*$/.exec(url);
   if (https !== null) return https[1] === undefined;
   return /^(ssh:\/\/)?git@[A-Za-z0-9.-]+[:/][A-Za-z0-9._/-]+$/.test(url);
 }
@@ -127,7 +127,7 @@ class ImportRefusal extends Error {
 }
 
 async function git(io: ImportIo, args: readonly string[], timeoutMs: number): Promise<string> {
-  const result = await runBoundedProgram(io.git, ["-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", ...args], { timeoutMs, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
+  const result = await runBoundedProgram(io.git, ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", ...args], { timeoutMs, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
   if (result.code !== 0) throw new ImportRefusal(`git ${args.find((arg) => !arg.startsWith("-")) ?? ""} failed${result.code === null ? ` (stopped after ${String(timeoutMs / 1000)} s, the parameter project.import.git_seconds)` : ""}: ${result.stderr.trim().split("\n").slice(-2).join(" / ")}`);
   return result.stdout;
 }
@@ -201,23 +201,37 @@ export async function runProjectImport(command: string, words: readonly string[]
         const bundle = join(scratch, "project.bundle");
         await receiveBytes(io, bundle, maxBytes);
         await git(io, ["bundle", "verify", bundle], gitMs);
-        await git(io, ["clone", "--quiet", bundle, folder], gitMs);
-        const safe = ["-c", `safe.directory=${folder}`, "-C", folder];
-        // Every path in every commit: one named like a secret means the whole project stays out (D-574).
-        const paths = (await git(io, [...safe, "log", "--all", "--format=", "--name-only", "--no-renames"], gitMs)).split("\n").filter((line) => line !== "");
+        // Checked before anything reaches the workspace (D-574): a bare copy in scratch, never checked out.
+        const check = join(scratch, "check.git");
+        await git(io, ["clone", "--quiet", "--bare", bundle, check], gitMs);
+        const bare = ["-c", `safe.directory=${check}`, "--git-dir", check];
+        // Every ref names a commit (a tag pointing straight at a tree or a file would carry files no log shows).
+        const refs = (await git(io, [...bare, "for-each-ref", "--format=%(objecttype) %(*objecttype) %(refname)"], gitMs)).split("\n").filter((line) => line !== "");
+        const odd = refs.filter((line) => !/^(commit  |tag commit )\S+$/.test(line));
+        if (odd.length > 0) throw new ImportRefusal(`it has refs that are not commits (${odd.slice(0, 5).map((line) => line.split(" ").at(-1) ?? "").join(", ")}), so nothing of it was kept`);
+        const branches = refs.map((line) => line.split(" ").at(-1) ?? "").filter((ref) => ref.startsWith("refs/heads/")).map((ref) => ref.slice("refs/heads/".length));
+        const badBranch = branches.find((branch) => !/^[A-Za-z0-9._/][A-Za-z0-9._/-]{0,199}$/.test(branch));
+        if (badBranch !== undefined) throw new ImportRefusal(`a branch name JUNO does not take as it is (${JSON.stringify(badBranch)}), so nothing of it was kept`);
+        // Every path in every commit, merges included (-m: a file added only in a merge is named too): one named like a
+        // secret means the whole project stays out (D-574).
+        const paths = (await git(io, [...bare, "log", "--all", "-m", "--format=", "--name-only", "--no-renames"], gitMs)).split("\n").filter((line) => line !== "");
         const secrets = [...new Set(paths.filter((path) => secretNamed(path, patterns)))];
-        if (secrets.length > 0) {
+        if (secrets.length > 0) throw new ImportRefusal(`it holds files named like a secret (${secrets.slice(0, 10).join(", ")}${secrets.length > 10 ? ", ..." : ""}), so nothing of it was kept`);
+        try {
+          await git(io, ["clone", "--quiet", check, folder], gitMs);
+          const safe = ["-c", `safe.directory=${folder}`, "-C", folder];
+          if (kind === "folder") {
+            rmSync(join(folder, ".git"), { recursive: true, force: true });
+          } else {
+            const current = (await git(io, [...safe, "branch", "--show-current"], gitMs)).trim();
+            for (const branch of branches) if (branch !== current) await git(io, [...safe, "branch", "--quiet", "--track", branch, `refs/remotes/origin/${branch}`], gitMs);
+            if (origin === undefined) await git(io, [...safe, "remote", "remove", "origin"], gitMs);
+            else await git(io, [...safe, "remote", "set-url", "origin", origin], gitMs);
+          }
+        } catch (error: unknown) {
+          // A step that failed or ran out of time leaves nothing half-imported behind.
           clear(folder);
-          throw new ImportRefusal(`it holds files named like a secret (${secrets.slice(0, 10).join(", ")}${secrets.length > 10 ? ", ..." : ""}), so nothing of it was kept`);
-        }
-        if (kind === "folder") {
-          rmSync(join(folder, ".git"), { recursive: true, force: true });
-        } else {
-          const heads = (await git(io, [...safe, "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin"], gitMs)).split("\n").filter((branch) => branch !== "" && branch !== "HEAD");
-          const current = (await git(io, [...safe, "branch", "--show-current"], gitMs)).trim();
-          for (const branch of heads) if (branch !== current) await git(io, [...safe, "branch", "--quiet", "--track", branch, `origin/${branch}`], gitMs);
-          if (origin === undefined) await git(io, [...safe, "remote", "remove", "origin"], gitMs);
-          else await git(io, [...safe, "remote", "set-url", "origin", origin], gitMs);
+          throw error;
         }
         io.out(`Project ${name} is in ${folder}.\n`);
         return 0;

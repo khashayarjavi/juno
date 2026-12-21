@@ -180,7 +180,7 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
     async () => {
       if (!pwshHere()) return;
       machine({ claudeInstalled: false, problems: [{ check: "Claude Code's sign-in as the agent account", problem: "not signed in", fix: "sign in" }] });
-      const key = "gsk_not_a_real_key_0123456789";
+      const key = "not-a-real-free-key-0123456789";
       const done = await setup({ setup: true, claude: true, freekey: true, provider: "groq", model: "llama-3.3-70b-versatile", key });
       expect(done.err).toBe("");
       expect(done.code).toBe(0);

@@ -49,7 +49,7 @@ function Get-CleanOrigin([string]$folder) {
   $url = $ran.Out.Trim()
   if ($url -match '^https://') {
     $uri = [Uri]$url
-    return $uri.GetComponents([UriComponents]::SchemeAndServer -bor [UriComponents]::PathAndQuery, [UriFormat]::UriEscaped)
+    return $uri.GetComponents([UriComponents]::SchemeAndServer -bor [UriComponents]::Path, [UriFormat]::UriEscaped)
   }
   if ($url -match '^(ssh://)?git@[A-Za-z0-9.-]+[:/]') { return $url }
   return $null
@@ -77,7 +77,7 @@ function Add-Project {
   $leftOut = @()
   $keep = @()
   if ($isGit) {
-    $history = @((Invoke-Git @('-C', $folder, 'log', '--all', '--format=', '--name-only', '--no-renames')).Out -split "`r?`n" | Where-Object { $_ -ne '' } | Sort-Object -Unique)
+    $history = @((Invoke-Git @('-C', $folder, 'log', '--all', '-m', '--format=', '--name-only', '--no-renames')).Out -split "`r?`n" | Where-Object { $_ -ne '' } | Sort-Object -Unique)
     $inHistory = Get-SecretNamed $history
     if ($inHistory.Count -gt 0) {
       Show-Problem 'JUNO did not add this project' ("Files named like a secret are in this repository's history, so JUNO does not bring it in (a secret must never reach the AI):`n  " + (($inHistory | Select-Object -First 10) -join "`n  ") + "`n`nRemove them from the history, or add a folder without them.")
@@ -120,7 +120,7 @@ function Add-Project {
       $gitDir = Join-Path $scratch 'carry.git'
       foreach ($step in @(
           @('init', '-q', '--bare', $gitDir),
-          @("--git-dir=$gitDir", "--work-tree=$folder", 'add', '-f', "--pathspec-from-file=$list", '--pathspec-file-nul'),
+          @('--literal-pathspecs', "--git-dir=$gitDir", "--work-tree=$folder", 'add', '-f', "--pathspec-from-file=$list", '--pathspec-file-nul'),
           @("--git-dir=$gitDir", "--work-tree=$folder", '-c', 'user.name=JUNO', '-c', 'user.email=juno@localhost', 'commit', '-q', '--allow-empty', '-m', "Files from $folder"),
           @("--git-dir=$gitDir", 'bundle', 'create', $bundle, 'HEAD'))) {
         $made = Invoke-Git $step

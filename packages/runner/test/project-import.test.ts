@@ -127,6 +127,7 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
     expect(cleanOrigin("git@github.com:operator/myapp.git")).toBe(true);
     expect(cleanOrigin("https://ghp_token@github.com/operator/myapp.git")).toBe(false);
     expect(cleanOrigin("https://operator:secret@github.com/operator/myapp.git")).toBe(false);
+    expect(cleanOrigin("https://gitlab.example.com/operator/myapp.git?private_token=x")).toBe(false);
   });
 
   // proves item 3 (Hello first): nothing of the project arrives before its grant is signed
@@ -183,6 +184,23 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
     const ran = await juno(["receive", "myapp", "--kind", "git"], await bundleOf(repo));
     expect(ran.code).toBe(1);
     expect(ran.err).toContain("id_ed25519");
+    expect(readdirSync(join(work, "myapp"))).toEqual([]);
+  });
+
+  // proves item 3 (PR #121 review round 1): a secret-named file that enters only in a merge commit is named too, and
+  // nothing of the project reaches the workspace
+  it("keeps nothing of a repository whose merge alone adds a secret-named file", async () => {
+    const repo = await operatorRepo();
+    await git(repo, "merge", "-q", "--no-ff", "--no-commit", "feature");
+    writeFileSync(join(repo, "deploy.env"), "TOKEN=not-real\n");
+    await git(repo, "add", "deploy.env");
+    await git(repo, "commit", "-q", "-m", "merge feature");
+    expect((await git(repo, "log", "--all", "--format=", "--name-only")).split("\n")).not.toContain("deploy.env");
+    expect((await juno(["prepare", "myapp"])).code).toBe(0);
+    await sign("myapp");
+    const ran = await juno(["receive", "myapp", "--kind", "git"], await bundleOf(repo));
+    expect(ran.code).toBe(1);
+    expect(ran.err).toContain("deploy.env");
     expect(readdirSync(join(work, "myapp"))).toEqual([]);
   });
 

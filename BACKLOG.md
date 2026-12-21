@@ -296,3 +296,9 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-275 | 2026-12-21 | 1.12 (D-575) | L8 | /send-back from a project that came from a plain folder says there is nowhere to send commits; offer copying the changed files back instead. |
 | B-276 | 2026-12-21 | 1.12 (D-576) | L8 | The terminal app says "Over to Windows for /projects…" for /projects, which is not a Windows action to the operator; give it its own words. |
 | B-277 | 2026-12-21 | 1.12 (D-574) | L8 | juno-project.cmd (the USB-key path of D-568) stays for support; retire it once the Windows Hello path has had the operator's week of use. |
+| B-278 | 2026-12-21 | PR #121 review round 1 note 7 | L0 | `install --add-anchor` appends an OpenSSH line after an anchor file that is still a PEM key; `trustAnchorFromPem` then reads only the PEM, so the Hello key is not trusted. Refuse, or convert the PEM to an OpenSSH line first. |
+| B-279 | 2026-12-21 | PR #121 review round 1 note 8 | L1 | The SSHSIG profile sets no upper RSA size, though GRANT_SIGNATURE_MAX's comment speaks of 8,192 bits; add RSA_MAX_BITS or reword. |
+| B-280 | 2026-12-21 | PR #121 review round 1 note 9 | L1 | `sshsigVerify` does not check the RSA public exponent (odd, at least 3); anchor keys are the operator's, so hardening only. |
+| B-281 | 2026-12-21 | PR #121 review round 1 note 10 | L0 | `keptClaude` checks each program's owner and mode, not its parent folders or whether it is a symlink. |
+| B-282 | 2026-12-21 | PR #121 review round 1 note 11 | L8 | juno-setup.json installs `@anthropic-ai/claude-code` unpinned (as docs/operator-install.md step 3 does); pin it to a version proven on the operator's PC. |
+| B-283 | 2026-12-21 | PR #121 review round 1 note 12 | L0 | With `--add-anchor`, the operator-key prerequisite is skipped before the file is validated (validation throws first, so this is order only); make it explicit. |
