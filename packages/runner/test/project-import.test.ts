@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +14,8 @@ import { type DraftAnswer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiS
 import { IMPORT_SECRET_NAMES, cleanOrigin, secretNamed, secretPatterns } from "../src/project-import.js";
 import { runProjectCli } from "../src/project-cli.js";
 
+
+const runFile = promisify(execFile);
 /**
  * Phase 1 Increment 1.12 items 3 and 4 (D-574, D-575): the WSL side of bringing a project in from Windows and sending
  * its commits back, against a real Service API on a test journal and the real git. The Windows side
@@ -28,8 +31,8 @@ let socket: string;
 let layer: SessionLayer;
 let server: ServiceApiServer;
 
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync(GIT, ["-c", "user.name=Operator", "-c", "user.email=op@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" });
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  return (await runFile(GIT, ["-c", "user.name=Operator", "-c", "user.email=op@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" })).stdout;
 }
 
 beforeEach(async () => {
@@ -84,26 +87,26 @@ async function sign(name: string, trust = "build"): Promise<void> {
 }
 
 /** The operator's repository on Windows: two branches, an untracked .env, an origin with no login. */
-function operatorRepo(): string {
+async function operatorRepo(): Promise<string> {
   const repo = join(dir, "windows", "myapp");
   mkdirSync(repo, { recursive: true });
-  git(repo, "init", "-q");
+  await git(repo, "init", "-q");
   writeFileSync(join(repo, "app.js"), "console.log(1);\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "-q", "-m", "first");
-  git(repo, "checkout", "-q", "-b", "feature");
+  await git(repo, "add", "-A");
+  await git(repo, "commit", "-q", "-m", "first");
+  await git(repo, "checkout", "-q", "-b", "feature");
   writeFileSync(join(repo, "feature.js"), "f();\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "-q", "-m", "feature");
-  git(repo, "checkout", "-q", "main");
+  await git(repo, "add", "-A");
+  await git(repo, "commit", "-q", "-m", "feature");
+  await git(repo, "checkout", "-q", "main");
   writeFileSync(join(repo, ".env"), "API_KEY=not-a-real-one\n");
-  git(repo, "remote", "add", "origin", "https://github.com/operator/myapp.git");
+  await git(repo, "remote", "add", "origin", "https://github.com/operator/myapp.git");
   return repo;
 }
 
-function bundleOf(repo: string): Buffer {
+async function bundleOf(repo: string): Promise<Buffer> {
   const file = join(dir, `bundle-${String(Date.now())}-${String(Math.random()).slice(2)}`);
-  git(repo, "bundle", "create", "-q", file, "HEAD", "--branches", "--tags");
+  await git(repo, "bundle", "create", "-q", file, "HEAD", "--branches", "--tags");
   return readFileSync(file);
 }
 
@@ -128,7 +131,7 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
 
   // proves item 3 (Hello first): nothing of the project arrives before its grant is signed
   it("takes no file in before the project's grant is signed", async () => {
-    const repo = operatorRepo();
+    const repo = await operatorRepo();
     const prepared = await juno(["prepare", "My App"]);
     expect(JSON.parse(prepared.out)).toEqual({ name: "my-app", path: join(work, "my-app") });
     expect(readdirSync(join(work, "my-app"))).toEqual([]);
@@ -138,7 +141,7 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
     const client = await connectService(socket);
     await client.request("grants.draft", { name: "myapp", path: join(work, "myapp"), trust: "build" });
     client.close();
-    const refused = await juno(["receive", "myapp", "--kind", "git"], bundleOf(repo));
+    const refused = await juno(["receive", "myapp", "--kind", "git"], await bundleOf(repo));
     expect(refused.code).toBe(1);
     expect(refused.err).toMatch(/JUNO has no project myapp|grant is not signed/);
     expect(readdirSync(join(work, "myapp"))).toEqual([]);
@@ -150,34 +153,34 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
   // proves item 3: a git repository comes in as a bundle, with every branch and its origin address, and nothing
   // untracked (the .env stays on Windows)
   it("brings a git repository in with every branch and its origin, and no .env", async () => {
-    const repo = operatorRepo();
+    const repo = await operatorRepo();
     expect((await juno(["prepare", "myapp"])).code).toBe(0);
     await sign("myapp");
-    const ran = await juno(["receive", "myapp", "--kind", "git", "--origin", "https://github.com/operator/myapp.git"], bundleOf(repo));
+    const ran = await juno(["receive", "myapp", "--kind", "git", "--origin", "https://github.com/operator/myapp.git"], await bundleOf(repo));
     expect(ran.err).toBe("");
     expect(ran.code).toBe(0);
     const copy = join(work, "myapp");
-    expect(git(copy, "branch", "--format=%(refname:short)").split("\n").filter(Boolean).sort()).toEqual(["feature", "main"]);
-    expect(git(copy, "remote", "get-url", "origin").trim()).toBe("https://github.com/operator/myapp.git");
+    expect((await git(copy, "branch", "--format=%(refname:short)")).split("\n").filter(Boolean).sort()).toEqual(["feature", "main"]);
+    expect((await git(copy, "remote", "get-url", "origin")).trim()).toBe("https://github.com/operator/myapp.git");
     expect(existsSync(join(copy, "app.js"))).toBe(true);
     expect(existsSync(join(copy, ".env"))).toBe(false);
     // It comes in once only.
-    expect((await juno(["receive", "myapp", "--kind", "git"], bundleOf(repo))).code).toBe(1);
+    expect((await juno(["receive", "myapp", "--kind", "git"], await bundleOf(repo))).code).toBe(1);
   });
 
   // proves item 3: a project with a file named like a secret in any commit stays out whole, and says which
   it("keeps nothing of a repository with a secret-named file in its history", async () => {
-    const repo = operatorRepo();
-    git(repo, "checkout", "-q", "feature");
+    const repo = await operatorRepo();
+    await git(repo, "checkout", "-q", "feature");
     writeFileSync(join(repo, "id_ed25519"), "not a real key\n");
-    git(repo, "add", "-A");
-    git(repo, "commit", "-q", "-m", "oops");
-    git(repo, "rm", "-q", "id_ed25519");
-    git(repo, "commit", "-q", "-m", "removed");
-    git(repo, "checkout", "-q", "main");
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-q", "-m", "oops");
+    await git(repo, "rm", "-q", "id_ed25519");
+    await git(repo, "commit", "-q", "-m", "removed");
+    await git(repo, "checkout", "-q", "main");
     expect((await juno(["prepare", "myapp"])).code).toBe(0);
     await sign("myapp");
-    const ran = await juno(["receive", "myapp", "--kind", "git"], bundleOf(repo));
+    const ran = await juno(["receive", "myapp", "--kind", "git"], await bundleOf(repo));
     expect(ran.code).toBe(1);
     expect(ran.err).toContain("id_ed25519");
     expect(readdirSync(join(work, "myapp"))).toEqual([]);
@@ -190,10 +193,10 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
     writeFileSync(join(folder, "a.md"), "# notes\n");
     writeFileSync(join(folder, "sub", "b.md"), "b\n");
     // The Windows app wraps a plain folder's files in a throwaway repository to carry them (D-574).
-    git(folder, "init", "-q");
-    git(folder, "add", "-A");
-    git(folder, "commit", "-q", "-m", "files");
-    const bundle = bundleOf(folder);
+    await git(folder, "init", "-q");
+    await git(folder, "add", "-A");
+    await git(folder, "commit", "-q", "-m", "files");
+    const bundle = await bundleOf(folder);
     expect((await juno(["prepare", "notes"])).code).toBe(0);
     await sign("notes", "edit");
     expect((await juno(["receive", "notes", "--kind", "folder"], bundle)).code).toBe(0);
@@ -206,24 +209,24 @@ describe("Increment 1.12 item 4: JUNO's commits go back to Windows (D-575)", () 
   // proves item 4: export writes a bundle of the project's current branch; fetched into the operator's clone as
   // juno/<project>-<date>, it leaves his checked-out branch and his uncommitted work as they were
   it("exports a bundle that lands as a new branch, leaving the operator's branch and work alone", async () => {
-    const repo = operatorRepo();
+    const repo = await operatorRepo();
     expect((await juno(["prepare", "myapp"])).code).toBe(0);
     await sign("myapp");
-    expect((await juno(["receive", "myapp", "--kind", "git"], bundleOf(repo))).code).toBe(0);
+    expect((await juno(["receive", "myapp", "--kind", "git"], await bundleOf(repo))).code).toBe(0);
     const copy = join(work, "myapp");
     writeFileSync(join(copy, "juno.js"), "made by JUNO\n");
-    git(copy, "add", "-A");
-    git(copy, "commit", "-q", "-m", "JUNO's work");
+    await git(copy, "add", "-A");
+    await git(copy, "commit", "-q", "-m", "JUNO's work");
     // The operator's uncommitted work on Windows meanwhile.
     writeFileSync(join(repo, "app.js"), "console.log('mine, not committed');\n");
     const ran = await juno(["export", "myapp"]);
     expect(ran.code).toBe(0);
     const bundle = join(dir, "back.bundle");
     writeFileSync(bundle, ran.bytes);
-    git(repo, "fetch", "-q", bundle, "HEAD:refs/heads/juno/myapp-2026-12-21");
-    expect(git(repo, "branch", "--show-current").trim()).toBe("main");
+    await git(repo, "fetch", "-q", bundle, "HEAD:refs/heads/juno/myapp-2026-12-21");
+    expect((await git(repo, "branch", "--show-current")).trim()).toBe("main");
     expect(readFileSync(join(repo, "app.js"), "utf8")).toBe("console.log('mine, not committed');\n");
-    expect(git(repo, "log", "-1", "--format=%s", "juno/myapp-2026-12-21").trim()).toBe("JUNO's work");
+    expect((await git(repo, "log", "-1", "--format=%s", "juno/myapp-2026-12-21")).trim()).toBe("JUNO's work");
     // A plain folder has no commits to send.
     expect((await juno(["export", "nothing"])).code).toBe(1);
   });

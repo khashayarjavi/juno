@@ -16,3 +16,18 @@ export function runMachineProgram(program: string, argv: readonly string[]): Pro
     });
   });
 }
+
+/**
+ * Runs one of the machine's programs with a time bound and its own environment, for importing and exporting a project
+ * (`juno project receive|export`, D-574): never through a shell (CLAUDE.md §2 rule 8). `code` is null when the program
+ * was stopped at `timeoutMs`.
+ */
+export function runBoundedProgram(program: string, argv: readonly string[], options: { readonly timeoutMs: number; readonly env: Readonly<Record<string, string>> }): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(program, [...argv], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, timeout: options.timeoutMs, killSignal: "SIGKILL", env: { ...options.env } }, (error, stdout, stderr) => {
+      if (error === null) return resolve({ code: 0, stdout, stderr });
+      const stopped = error.killed === true || error.signal !== null;
+      resolve({ code: stopped ? null : typeof error.code === "number" ? error.code : 127, stdout, stderr: stderr === "" ? error.message : stderr });
+    });
+  });
+}

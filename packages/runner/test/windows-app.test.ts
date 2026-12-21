@@ -1,4 +1,5 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:net";
@@ -15,6 +16,8 @@ import { SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionMana
 import { runAppHost } from "../src/app-host.js";
 import { runProjectCli } from "../src/project-cli.js";
 
+
+const runFile = promisify(execFile);
 /**
  * Phase 1 Increment 1.12 items 1 to 4 (D-573 to D-577): `scripts/windows/juno-app.ps1`, the app behind the JUNO
  * shortcut, under PowerShell (pwsh) with Windows' pieces stood in for (D-579):
@@ -69,8 +72,8 @@ function run(program: string, args: readonly string[], env: NodeJS.ProcessEnv): 
   });
 }
 
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync(GIT, ["-c", "user.name=Operator", "-c", "user.email=op@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" });
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  return (await runFile(GIT, ["-c", "user.name=Operator", "-c", "user.email=op@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" })).stdout;
 }
 
 let dir: string;
@@ -176,20 +179,20 @@ const ui = (): string => (existsSync(join(dir, "ui.log")) ? readFileSync(join(di
 const gestures = (): string[] => (existsSync(join(dir, "hello.log")) ? readFileSync(join(dir, "hello.log"), "utf8").split("\n").filter(Boolean) : []);
 
 /** The operator's repository on Windows: two branches, an untracked .env, an origin holding a login. */
-function operatorRepo(): string {
+async function operatorRepo(): Promise<string> {
   const repo = join(dir, "windows", "MyApp");
   mkdirSync(repo, { recursive: true });
-  git(repo, "init", "-q");
+  await git(repo, "init", "-q");
   writeFileSync(join(repo, "app.js"), "console.log(1);\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "-q", "-m", "first");
-  git(repo, "checkout", "-q", "-b", "feature");
+  await git(repo, "add", "-A");
+  await git(repo, "commit", "-q", "-m", "first");
+  await git(repo, "checkout", "-q", "-b", "feature");
   writeFileSync(join(repo, "feature.js"), "f();\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "-q", "-m", "feature");
-  git(repo, "checkout", "-q", "main");
+  await git(repo, "add", "-A");
+  await git(repo, "commit", "-q", "-m", "feature");
+  await git(repo, "checkout", "-q", "main");
   writeFileSync(join(repo, ".env"), "API_KEY=not-a-real-one\n");
-  git(repo, "remote", "add", "origin", "https://ghp_notreal@github.com/operator/myapp.git");
+  await git(repo, "remote", "add", "origin", "https://ghp_notreal@github.com/operator/myapp.git");
   return repo;
 }
 
@@ -212,7 +215,7 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
     "adds a git repository after Windows Hello, leaving out the .env and the login",
     async () => {
       if (!pwshHere()) return;
-      const repo = operatorRepo();
+      const repo = await operatorRepo();
       const result = await app(["add"], { folder: repo, trust: "build", approve: true });
       expect(result.err).toBe("");
       expect(result.code).toBe(0);
@@ -223,8 +226,8 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
       expect(gestures()).toEqual(["sign:ok"]);
       expect(grants.ids()).toHaveLength(1);
       const copy = join(work, "myapp");
-      expect(git(copy, "branch", "--format=%(refname:short)").split("\n").filter(Boolean).sort()).toEqual(["feature", "main"]);
-      expect(git(copy, "remote", "get-url", "origin").trim()).toBe("https://github.com/operator/myapp.git");
+      expect((await git(copy, "branch", "--format=%(refname:short)")).split("\n").filter(Boolean).sort()).toEqual(["feature", "main"]);
+      expect((await git(copy, "remote", "get-url", "origin")).trim()).toBe("https://github.com/operator/myapp.git");
       expect(existsSync(join(copy, ".env"))).toBe(false);
       nothingSecretCrossed();
       // The order: the grant is signed before any file arrives.
@@ -240,7 +243,7 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
     "approves nothing and brings nothing in when Windows Hello is cancelled",
     async () => {
       if (!pwshHere()) return;
-      const repo = operatorRepo();
+      const repo = await operatorRepo();
       const result = await app(["add"], { folder: repo, trust: "build", approve: true }, { JUNO_HELLO_FAKE_ANSWER: "cancel" });
       expect(result.code).toBe(0);
       expect(gestures()).toEqual(["sign:cancel"]);
@@ -257,10 +260,10 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
     "does not bring in a repository with a secret-named file in its history",
     async () => {
       if (!pwshHere()) return;
-      const repo = operatorRepo();
+      const repo = await operatorRepo();
       writeFileSync(join(repo, "prod.pem"), "not a real key\n");
-      git(repo, "add", "prod.pem");
-      git(repo, "commit", "-q", "-m", "oops");
+      await git(repo, "add", "prod.pem");
+      await git(repo, "commit", "-q", "-m", "oops");
       const result = await app(["add"], { folder: repo, trust: "build", approve: true });
       expect(result.code).toBe(0);
       expect(ui()).toContain("problem: JUNO did not add this project | Files named like a secret are in this repository's history");
@@ -304,7 +307,7 @@ describe("Increment 1.12 items 3 and 4: renew, change trust, and send back, from
     "renews, changes the trust level, and sends JUNO's commits back as a new branch",
     async () => {
       if (!pwshHere()) return;
-      const repo = operatorRepo();
+      const repo = await operatorRepo();
       expect((await app(["add"], { folder: repo, trust: "edit", approve: true })).code).toBe(0);
       expect((await app(["renew", "myapp"], { approve: true })).code).toBe(0);
       expect((await app(["trust", "myapp", "build"], { approve: true })).code).toBe(0);
@@ -313,15 +316,15 @@ describe("Increment 1.12 items 3 and 4: renew, change trust, and send back, from
       // JUNO's work in WSL; the operator's own, uncommitted, on Windows.
       const copy = join(work, "myapp");
       writeFileSync(join(copy, "juno.js"), "by JUNO\n");
-      git(copy, "add", "-A");
-      git(copy, "commit", "-q", "-m", "JUNO's work");
+      await git(copy, "add", "-A");
+      await git(copy, "commit", "-q", "-m", "JUNO's work");
       writeFileSync(join(repo, "app.js"), "mine, not committed\n");
       expect((await app(["send-back", "myapp"], {})).code).toBe(0);
       expect((await app(["send-back", "myapp"], {})).code).toBe(0);
-      expect(git(repo, "branch", "--show-current").trim()).toBe("main");
+      expect((await git(repo, "branch", "--show-current")).trim()).toBe("main");
       expect(readFileSync(join(repo, "app.js"), "utf8")).toBe("mine, not committed\n");
-      expect(git(repo, "log", "-1", "--format=%s", "juno/myapp-2026-12-21").trim()).toBe("JUNO's work");
-      expect(git(repo, "log", "-1", "--format=%s", "juno/myapp-2026-12-21-2").trim()).toBe("JUNO's work");
+      expect((await git(repo, "log", "-1", "--format=%s", "juno/myapp-2026-12-21")).trim()).toBe("JUNO's work");
+      expect((await git(repo, "log", "-1", "--format=%s", "juno/myapp-2026-12-21-2")).trim()).toBe("JUNO's work");
       expect(ui()).toContain(`JUNO's commits are in ${repo}, on the new branch juno/myapp-2026-12-21.`);
       expect(ui()).toContain("Your branch (main) and your uncommitted work were not touched.");
     },
@@ -336,7 +339,7 @@ describe("Increment 1.12 item 1: one click opens JUNO (D-577)", () => {
     "starts JUNO, shows only problems, opens the app and does what it hands over",
     async () => {
       if (!pwshHere()) return;
-      const repo = operatorRepo();
+      const repo = await operatorRepo();
       expect((await app(["add"], { folder: repo, trust: "edit", approve: true })).code).toBe(0);
       rmSync(join(dir, "ui.log"));
       calls = [];

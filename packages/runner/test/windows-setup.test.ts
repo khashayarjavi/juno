@@ -1,4 +1,5 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,6 +24,7 @@ import { anchorKeys, trustAnchorFromPem } from "../../enforcement/src/index.js";
  * about 3 for a busy runner, rounded to 60 s.
  */
 const GUARD_MS = 60_000;
+const runFile = promisify(execFile);
 
 const SCRIPT = new URL("../../../scripts/windows/juno-setup.ps1", import.meta.url).pathname;
 const WINDOWS = new URL("../../../scripts/windows/", import.meta.url).pathname;
@@ -93,7 +95,7 @@ function brief(): string[] {
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-windows-setup-"));
   const hello = generateKeyPairSync("rsa", { modulusLength: 2048 });
   helloPem = hello.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -102,10 +104,10 @@ beforeEach(() => {
   // The operator's Windows JUNO folder: Setup installs what it holds (its HEAD).
   repo = join(dir, "juno");
   mkdirSync(repo, { recursive: true });
-  execFileSync(GIT, ["init", "-q"], { cwd: repo });
+  await runFile(GIT, ["init", "-q"], { cwd: repo });
   writeFileSync(join(repo, "README.md"), "JUNO\n");
-  execFileSync(GIT, ["-c", "user.name=t", "-c", "user.email=t@example.com", "add", "-A"], { cwd: repo });
-  execFileSync(GIT, ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "juno"], { cwd: repo });
+  await runFile(GIT, ["-c", "user.name=t", "-c", "user.email=t@example.com", "add", "-A"], { cwd: repo });
+  await runFile(GIT, ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "juno"], { cwd: repo });
   const wsl = join(dir, "wsl");
   writeFileSync(
     wsl,
@@ -196,8 +198,8 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
       const bundle = sentTo("/opt/juno-setup/juno.bundle");
       expect(bundle?.subarray(0, 20).toString("latin1")).toMatch(/^# v[23] git bundle/);
       writeFileSync(join(dir, "sent.bundle"), bundle ?? Buffer.alloc(0));
-      const head = execFileSync(GIT, ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
-      expect(execFileSync(GIT, ["bundle", "list-heads", join(dir, "sent.bundle")], { encoding: "utf8" })).toContain(head);
+      const head = (await runFile(GIT, ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" })).stdout.trim();
+      expect((await runFile(GIT, ["bundle", "list-heads", join(dir, "sent.bundle")], { encoding: "utf8" })).stdout).toContain(head);
       const install = calls().find(({ argv }) => argv.some((a) => a.endsWith("juno-install.sh")))?.argv ?? [];
       expect(install.slice(0, 6)).toEqual(["-d", "Ubuntu-24.04", "-u", "root", "--exec", "/usr/bin/bash"]);
       expect(install.slice(6)).toEqual([

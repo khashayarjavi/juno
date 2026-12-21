@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import process from "node:process";
 import { pipeline } from "node:stream/promises";
+import { runBoundedProgram } from "../../mediated/src/index.js";
 import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
-import { executeOutbound } from "../../registry/src/index.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
 /**
@@ -105,10 +105,10 @@ export function secretNamed(path: string, patterns: readonly RegExp[]): boolean 
 
 /** An origin address the operator's clone has, with no login in it: https or ssh (scp form), never user:password@. */
 export function cleanOrigin(url: string): boolean {
-  if (url.length > 2048 || /[\s\u0000-\u001f]/.test(url)) return false;
+  if (url.length > 2048 || [...url].some((char) => char.charCodeAt(0) < 0x20 || /\s/.test(char))) return false;
   const https = /^https:\/\/([^/@]+@)?[A-Za-z0-9.-]+(:[0-9]+)?\/\S*$/.exec(url);
   if (https !== null) return https[1] === undefined;
-  return /^(ssh:\/\/)?git@[A-Za-z0-9.-]+[:/][A-Za-z0-9._\/-]+$/.test(url);
+  return /^(ssh:\/\/)?git@[A-Za-z0-9.-]+[:/][A-Za-z0-9._/-]+$/.test(url);
 }
 
 export type ImportIo = {
@@ -127,9 +127,9 @@ class ImportRefusal extends Error {
 }
 
 async function git(io: ImportIo, args: readonly string[], timeoutMs: number): Promise<string> {
-  const result = await executeOutbound({ file: io.git, args: ["-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", ...args] }, { timeoutMs, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
-  if (result.exitCode !== 0) throw new ImportRefusal(`git ${args.find((arg) => !arg.startsWith("-")) ?? ""} failed${result.exitCode === null ? ` (stopped after ${String(timeoutMs / 1000)} s, the parameter project.import.git_seconds)` : ""}: ${result.stderr.toString("utf8").trim().split("\n").slice(-2).join(" / ")}`);
-  return result.stdout.toString("utf8");
+  const result = await runBoundedProgram(io.git, ["-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", ...args], { timeoutMs, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } });
+  if (result.code !== 0) throw new ImportRefusal(`git ${args.find((arg) => !arg.startsWith("-")) ?? ""} failed${result.code === null ? ` (stopped after ${String(timeoutMs / 1000)} s, the parameter project.import.git_seconds)` : ""}: ${result.stderr.trim().split("\n").slice(-2).join(" / ")}`);
+  return result.stdout;
 }
 
 function emptyFolder(path: string): boolean {
