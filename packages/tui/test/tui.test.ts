@@ -99,7 +99,7 @@ afterEach(async () => {
 });
 
 /** Runs `juno` in `cwd` with the operator's lines; answers its exit code and everything it printed, the temporary folder named <tmp> and the grant's id <grant>. */
-async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string } = {}): Promise<{ code: number; screen: string }> {
+async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string; readonly args?: readonly string[] } = {}): Promise<{ code: number; screen: string }> {
   const input = new PassThrough();
   const output = new PassThrough();
   let screen = "";
@@ -107,7 +107,7 @@ async function juno(lines: readonly string[], options: { readonly cwd?: string; 
   input.end(lines.map((line) => `${line}\n`).join(""));
   const config = join(dir, "tui.jsonc");
   if (options.config !== undefined) writeFileSync(config, options.config);
-  const code = await runTui(["--api", socket, "--config", config], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: connectService });
+  const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: connectService });
   // A grant's id holds its signing time and a random part: shown as <grant>.
   return { code, screen: screen.split(dir).join("<tmp>").replace(/\bapp\.edit\.[a-z0-9]+\.[0-9a-f]+\b/g, "<grant>") };
 }
@@ -170,5 +170,58 @@ describe("Increment 1.5: the terminal app `juno`, against a scripted session (sn
     const { code, screen } = await juno(["hello"], { config: `{ "schema": 1, "keys": { "resume": "r", "stop": "r" }, "colour": "never" }` });
     expect(code).toBe(2);
     await expect(screen).toMatchFileSnapshot("__snapshots__/config-refused.txt");
+  });
+});
+
+describe("Increment 1.12: the app the JUNO shortcut opens (D-576)", () => {
+  // proves item 1: started by the shortcut (no project in its folder), it opens the last project it opened
+  it("opens the last project, and keeps which one it opened", async () => {
+    const last = join(dir, "last-project");
+    writeFileSync(last, "app\n");
+    const { code, screen } = await juno(["/quit"], { cwd: work, args: ["--last", last] });
+    expect(code).toBe(0);
+    expect(screen).toContain("JUNO, project app (edit)");
+    expect(readFileSync(last, "utf8")).toBe("app\n");
+  });
+
+  // proves item 1: with no last project, it shows the project list, with each trust level, and opens the one picked
+  it("shows the project list when there is no last project, and opens the one picked", async () => {
+    const last = join(dir, "last-project");
+    const { code, screen } = await juno(["nope", "1", "/quit"], { cwd: work, args: ["--last", last] });
+    expect(code).toBe(0);
+    expect(screen).toContain("Your projects:");
+    expect(screen).toContain("1. app (edit) at <tmp>/work/app");
+    expect(screen).toContain("There is no project nope.");
+    expect(screen.indexOf("There is no project nope.")).toBeLessThan(screen.indexOf("JUNO, project app (edit)"));
+    expect(readFileSync(last, "utf8")).toBe("app\n");
+  });
+
+  // proves items 3 and 4: /add, /send-back, /renew and /trust are handed to the Windows app, which reads the request
+  // and does the step (Windows' folder picker and Hello are there); the terminal app ends so the Windows app goes on
+  it("hands /add, /send-back, /renew and /trust to the Windows app, and ends", async () => {
+    const request = join(dir, "app-request.json");
+    for (const [line, expected] of [
+      ["/send-back", { action: "sendback", project: "app" }],
+      ["/renew", { action: "renew", project: "app" }],
+      ["/trust build", { action: "trust", project: "app", level: "build" }],
+      ["/add", { action: "add" }],
+    ] as const) {
+      rmSync(request, { force: true });
+      const { code, screen } = await juno([line, "this line is never read"], { args: ["--app-request", request] });
+      expect(code).toBe(0);
+      expect(JSON.parse(readFileSync(request, "utf8"))).toEqual(expected);
+      expect(screen).toContain(`Over to Windows for ${line.split(" ")[0] ?? ""}`);
+    }
+    // /add from the project list too.
+    rmSync(request, { force: true });
+    expect((await juno(["/add"], { cwd: work, args: ["--app-request", request, "--last", join(dir, "none")] })).code).toBe(0);
+    expect(JSON.parse(readFileSync(request, "utf8"))).toEqual({ action: "add" });
+  });
+
+  // proves item 3: outside the JUNO app (no request file), the Windows actions say where they work and change nothing
+  it("says the Windows actions work from the JUNO app when it was not started by it", async () => {
+    const { code, screen } = await juno(["/renew", "/quit"]);
+    expect(code).toBe(0);
+    expect(screen).toContain("/renew works from the JUNO app on Windows (the JUNO shortcut)");
   });
 });

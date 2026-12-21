@@ -41,7 +41,11 @@
     "/changes": { "action": "changes", "help": "list this session's changes, and which are undone" },
     "/grant": { "action": "grant", "help": "show what this project's grant allows" },
     "/new": { "action": "new", "help": "start a new session" },
-    "/quit": { "action": "quit", "help": "leave (the session goes on in the service)" }
+    "/quit": { "action": "quit", "help": "leave (the session goes on in the service)" },
+    "/add": { "action": "add", "help": "add a project: choose a folder on Windows, its trust level, then approve with Windows Hello" },
+    "/send-back": { "action": "sendback", "help": "put this project's commits into your Windows copy, as a new branch juno/<project>-<date>" },
+    "/renew": { "action": "renew", "help": "renew this project's grant at the same trust level (Windows Hello)" },
+    "/trust": { "action": "trust", "help": "/trust <level>: a new grant for this project at another trust level (Windows Hello)" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
   "words": {
@@ -109,7 +113,14 @@
     "unknown_command": "There is no command {command}. /help lists them.",
     "usage_of": "Usage: {usage}",
     "refused": "JUNO refused: {why}",
-    "bye": "The session goes on in the service; `juno` comes back to it."
+    "bye": "The session goes on in the service; `juno` comes back to it.",
+    "projects_heading": "Your projects:",
+    "projects_none": "No projects yet. Type /add to add one: you choose a folder on Windows, then approve with Windows Hello.",
+    "project_line": "  {number}. {project} ({trust}) at {folder}",
+    "project_pick": "Type a project's number or name to open it, /add to add a project, or /quit.",
+    "project_unknown": "There is no project {project}.",
+    "windows_only": "{command} works from the JUNO app on Windows (the JUNO shortcut), where your folders and Windows Hello are.",
+    "handed": "Over to Windows for {command}…"
   },
   // What each state of a session and each kernel decision is called on screen.
   "states": { "ready": "ready", "running": "running", "parked": "parked", "ended": "ended", "stopped": "stopped", "failed": "failed", "refused": "refused", "interrupted": "interrupted", "damaged": "damaged" },

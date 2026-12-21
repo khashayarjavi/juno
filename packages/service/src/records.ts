@@ -351,7 +351,12 @@ export type GrantStatus = {
  * of JUNO, never in WSL. Every message that tells him to sign a grant names it through this function.
  */
 export function windowsGrantCommand(words: string): string {
-  return `.\\juno-project.cmd ${words} (in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows)`;
+  // Increment 1.12 item 3 (D-574): grants are signed from the JUNO app, with Windows Hello; the PowerShell command
+  // (juno-project.cmd) stays for support only.
+  const [command, project, level] = words.split(" ");
+  if (command === "add") return "the JUNO app's /add (Add project), from the JUNO shortcut";
+  if (command === "trust") return `in the JUNO app, on project ${project ?? "<project>"}, type /trust ${level ?? "<level>"}`;
+  return `in the JUNO app, on project ${project ?? "<project>"}, type /renew`;
 }
 
 /** THE status of a project's grant at `now` (D-413; plan item 3): expiring once fewer than `warnDays` days are left. */

@@ -12,7 +12,11 @@ import { parseJsonc } from "../../config/src/index.js";
 export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.url);
 
 /** The app's actions, each a command may name. */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit"] as const;
+/**
+ * The app's actions, each a command may name. `add`, `sendback`, `renew` and `trust` (Increment 1.12 items 3 and 4;
+ * D-576) are the Windows app's: the terminal app hands them to it (the JUNO shortcut's host, juno-app.ps1) and ends.
+ */
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -85,6 +89,13 @@ const Words = z.strictObject({
   usage_of: z.string(),
   refused: z.string(),
   bye: z.string(),
+  projects_heading: z.string(),
+  projects_none: z.string(),
+  project_line: z.string(),
+  project_pick: z.string(),
+  project_unknown: z.string(),
+  windows_only: z.string(),
+  handed: z.string(),
 });
 export type Words = z.infer<typeof Words>;
 

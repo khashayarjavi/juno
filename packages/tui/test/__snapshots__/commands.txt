@@ -10,6 +10,10 @@ JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /grant  show what this project's grant allows
   /new  start a new session
   /quit  leave (the session goes on in the service)
+  /add  add a project: choose a folder on Windows, its trust level, then approve with Windows Hello
+  /send-back  put this project's commits into your Windows copy, as a new branch juno/<project>-<date>
+  /renew  renew this project's grant at the same trust level (Windows Hello)
+  /trust  /trust <level>: a new grant for this project at another trust level (Windows Hello)
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
   Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to the engine's search service (for Claude, Anthropic's; for other models, the one OpenCode uses), and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).
