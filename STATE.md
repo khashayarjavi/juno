@@ -1,13 +1,25 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.12, JUNO opens like an app (layers L8, L0, L1; the operator's decision of 2026-12-21, D-572). Branch `claude/project-thread-528as6`. Phase 1's last increment before the operator's week of use: after its merge, "Report for the director", and stop.
+**Current increment:** the field fix after 1.12 (the director's ruling of 2026-12-21, D-580 to D-583): JUNO Setup on Windows PowerShell 5.1. Branch `claude/project-thread-ylo4rz`, PR #122. After its merge: "Report for the director", and stop.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Phase 0, Reset: done, accepted by the director (2026-12-13)
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
+
+## Field fix after 1.12: JUNO Setup on Windows PowerShell 5.1 (D-580 to D-583)
+
+The director's ruling of 2026-12-21 (quoted in D-580): JUNO Setup at d67a9ba failed at its first step on the operator's PC ("Ubuntu (Ubuntu-24.04) does not answer in WSL: /bin/bash: line 1: -d: command not found"): Windows PowerShell 5.1 quoted every argument and wsl.exe ran the quoted "-d" as a shell command.
+
+**Done (on the branch, PR #122):**
+- Item 1 (D-580): `scripts/windows/juno-start.ps1`, the one place a Windows command line is made (quoted only when needed, escaped by the CommandLineToArgvW rules, wsl.exe's options bare); every program start, Start-Process, the logon task and the shortcut use it.
+- Item 2 (D-581): CI job `verify-windows` on windows-latest runs `packages/runner/test/windows-native/run.ps1` under powershell.exe 5.1 with a stand-in wsl.exe (`wsl-standin.cs`) that splits its raw line with Windows' CommandLineToArgvW and treats a quoted option as wsl.exe does. On today's code it failed with the operator's exact words (run 50874885843, job 157031257631, on 5a3ccb7).
+- Item 3 (D-582): found and fixed under 5.1: the Hello stand-in key (PEM unreadable by .NET Framework; now XML), non-ASCII "…" in the scripts, and a byte-order mark written in front of every file or key sent to a program when the console is at code page 65001 (the bundle failed on the runner until fixed). Covered on the runner: Setup end to end with a real logon task and real shortcuts, the app and /add, juno-project.ps1 with real ssh-agent/ssh-keygen, Windows Forms and WinRT loading.
+- Item 4 (D-583): JUNO Setup step 0 brings the Windows JUNO folder to the commit GitHub names for main (ls-remote, fetch, exact match, detached checkout), then runs the new Setup with `--updated`; offline or with changed files it says so and installs what is there.
+
+**Remaining:** CI green on the head; review; the merge gate; then "Report for the director", and stop.
 
 ## Increment 1.12: JUNO opens like an app (D-572)
 
@@ -21,7 +33,7 @@ The operator has no USB stick and rejected the daily path as too complicated (D-
 - Item 5 (D-578, D-579): `JUNO Setup.cmd` → `juno-setup.ps1`: Hello key, Claude (optional, installed after a yes), install or upgrade (engines kept), a free key through standard input, keep-up, WSL restart and start, Claude's sign-in in the browser, the shortcut, then JUNO opens.
 - Item 6 (D-579): pwsh tests for the app and Setup with Hello, the folder picker and wsl.exe faked; `docs/using-juno.md` (one page, no commands); `docs/operator-install.md` kept as the technical guide.
 
-**Remaining:** CI; review; the merge gate; then "Report for the director" (item 7), and stop.
+**Merged** as PR #121 (record below). "Report for the director" was due after it; the director's field-failure ruling came first.
 
 ## Increment 1.11: the operator's real path (D-567): merged, PR #120
 
@@ -31,7 +43,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, merged: real repositories, real install); L0, L8 (1.11, merged: the operator's real path); L8, L0, L1 (1.12, in progress: JUNO opens like an app) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, merged: real repositories, real install); L0, L8 (1.11, merged: the operator's real path); L8, L0, L1 (1.12, merged: JUNO opens like an app); L8, L0 (the field fix, in progress: JUNO Setup on Windows PowerShell 5.1) |
 | Days used | 8 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with JUNO, after 1.12 (run JUNO Setup, click JUNO, add a project). |
 
@@ -40,13 +52,22 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - Read `spec/north-star.md` first; it outranks everything. JUNO is the mothership harness; the old "governance layer" framing is void (NS-1).
 - Review policy is NS-5: only safety, regression and North Star findings block; everything else goes to `BACKLOG.md`.
 - One increment per thread. Increment 1.1 (engine isolation, R2) must merge before any later increment starts (the operator, 2026-12-13). No step needs the operator's PC until the director says so; 1.8's install is written and proven in CI, and runs on his PC only then.
-- The merge gate reads six verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal) and the `north-star` job.
+- The merge gate reads seven verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal, verify-windows) and the `north-star` job.
 - Engine `claude-sdk` loads the SDK from the operator's path (R1: never a dependency); its proof runs only on his machine (`packages/claude-sdk/test/proof/`, docs/evidence/phase-0-claude-sdk.md).
 - Engine `open` starts the operator's `opencode` program (2.5.1, pinned; never a dependency); `packages/open/test/proof/open.proof.ts` proves it against the real program with no key (re-run on any OpenCode upgrade).
 - Engines run as the agent account through its launcher (D-511): the real-program proofs need the launcher's variables (docs/evidence/phase-1-isolation.md).
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.12: JUNO opens like an app, PR #121
+- **PR:** [khashayarjavi/juno#121](https://github.com/khashayarjavi/juno/pull/121), merged 2026-12-21 as `d67a9ba3db5e23f918cd6fa5c5a225593a9a8f29`, pinned to head `35caf23f8ee4c43856c9a6bd829bf9716eae9437`, branch `claude/project-thread-528as6` from main 9a45b01.
+- **Reviewer:** round 1 DO NOT MERGE on 7ad8f70 (secret file added only in a merge escaped the history check); round 2 DO NOT MERGE on 7a780b2 (git-quoted non-ASCII names escaped the patterns); round 3 DO NOT MERGE on 71c13b6 (names with line breaks escaped the patterns); each fixed with tests that fail on the old code. Round 4 MERGE on 44b6d2b; round 5 MERGE on f2ae678 (lint-only regex rewrite); verify-removal on f2ae678 failed (a core guide test read the optional tui package), fixed in 35caf23 by moving that check into packages/tui/test; confirmed MERGE on 35caf23. Notes: B-278 to B-289 in the PR; round 4's seven notes are B-290 to B-296; main's timing note is B-297.
+- **CI on the head 35caf23:** verify run 50849408476, all six jobs green on the first attempt (verify 156942369729, verify-rootless 156942369569, verify-rootless-operator 156942369638, verify-slow 156942369650, verify-slow-disk 156942368942, verify-removal 156942369759). North-star run 50849408515 green, and its re-run after the description edit, run 50856450009, green.
+- **CI on f2ae678 (superseded):** verify run 50844745258: verify-removal failed (the tui read above); the rest green.
+- **CI on main for d67a9ba:** verify run 50856779608. Attempt 1: five jobs green (verify 156967699506, verify-rootless 156967699530, verify-rootless-operator 156967699567, verify-slow 156967699747, verify-slow-disk 156967699329); verify-removal 156967699544 failed on timing outside the change (sealed-kill.test.ts unconfirmed-kill wording, native-engine.test.ts 5 s timeouts; both passed on the same tree at the head). Main's tree equals the head (`git diff --stat 35caf23 origin/main` empty). Attempt 2 (failed jobs re-run once): all six green (verify-removal 156990909837).
+- **Local:** typecheck, lint, full unit suite 2,439 of 2,439 on f2ae678's tree; `check-removal.sh tui` green on 35caf23; pwsh tests under pwsh 7.4.6.
+- **Rulings:** D-572 to D-579. Parameters: project.import.secret_names, project.import.max_bytes, project.import.git_seconds. BACKLOG: B-265 to B-289.
 
 ### Phase 1, Increment 1.11: the operator's real path, PR #120
 - **PR:** [khashayarjavi/juno#120](https://github.com/khashayarjavi/juno/pull/120), merged 2026-12-20 as `9a45b011769db09f150175f0ea2ea2eb8320bd1a`, pinned to head `bddc5e6f5027de99817185ec7964efa9ff3b7281`, branch from 79e9f33 (main 08a020e at merge).

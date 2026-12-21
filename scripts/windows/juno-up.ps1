@@ -30,5 +30,6 @@ if (Test-Path -LiteralPath $WslConfig) {
   }
 }
 
-& $Wsl -d $Distro -u juno-runner --cd /srv/juno-work --exec /usr/local/bin/juno up --logon --idle-timeout $idle
-exit $LASTEXITCODE
+# wsl.exe's options bare, every argument whole: juno-start.ps1 (D-580).
+. (Join-Path $PSScriptRoot 'juno-start.ps1')
+exit (Invoke-Inherited $Wsl @('-d', $Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'up', '--logon', '--idle-timeout', $idle))

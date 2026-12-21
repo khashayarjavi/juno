@@ -3,6 +3,7 @@ import { accessSync, chmodSync, constants, existsSync, mkdtempSync, readFileSync
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { windowsArgv } from "./windows-command-line.js";
 import { INSTALL_LAYOUT } from "../src/layout.js";
 import { type KeepUpRecord, runUp } from "../src/up.js";
 
@@ -93,7 +94,7 @@ describe("Increment 1.11 item 2: JUNO stays up from Windows logon to logoff (D-5
       expect(readFileSync(join(dir, ".wslconfig"), "utf8").split(/\r?\n/)).toEqual(["# mine", "[wsl2]", "memory=8GB", "", "[general]", "instanceIdleTimeout=-1", ""]);
       const [name, program, line] = readFileSync(join(dir, "task.txt"), "utf8").split(/\r?\n/);
       expect([name, program]).toEqual(["JUNO keep up", "powershell.exe"]);
-      expect(line).toBe(`-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${UP}"`);
+      expect(windowsArgv(line ?? "")).toEqual(["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", UP]);
       expect(result.out).toContain("applies the next time you log on to Windows");
       expect(existsSync(wslArgs)).toBe(false);
     },

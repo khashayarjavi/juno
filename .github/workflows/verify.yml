@@ -266,3 +266,21 @@ jobs:
 
       - name: The limit held to the end
         run: sudo bash scripts/slow-machine.sh disk --check
+
+  # The Windows scripts on a real Windows, under Windows PowerShell 5.1 (the field fix of 2026-12-21; D-581): the
+  # PowerShell that "JUNO Setup.cmd" and the JUNO shortcut start (powershell.exe, not pwsh). JUNO Setup, the app and
+  # juno-project.ps1 run with a stand-in wsl.exe that reads its raw command line as wsl.exe does (a quoted "-d" becomes
+  # a shell command, as on the operator's PC), with real git, OpenSSH, Task Scheduler, shortcuts, Windows Forms and WinRT;
+  # Windows Hello's gesture, the windows' answers and GitHub are stood in for. No Node and no npm: it stays short.
+  verify-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: JUNO Setup, the app and juno-project under Windows PowerShell 5.1 (D-581)
+        shell: cmd
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\runner\test\windows-native\run.ps1

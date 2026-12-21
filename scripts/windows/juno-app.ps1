@@ -128,7 +128,7 @@ function Add-Project {
       }
       $receive += 'folder'
     }
-    $received = Invoke-WithProgress "Copying $folder into JUNO…" $script:Wsl (@('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno') + $receive) -InputFile $bundle
+    $received = Invoke-WithProgress "Copying $folder into JUNO..." $script:Wsl (@('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno') + $receive) -InputFile $bundle
     if ($received.Code -ne 0) { Show-Problem 'JUNO did not add this project' (Get-Said $received); return $null }
     $added = $true
   } finally {
@@ -186,9 +186,9 @@ function Open-App([string]$project, [switch]$List) {
   }
   $terminal = Get-Command 'wt.exe' -CommandType Application -ErrorAction SilentlyContinue
   if ($null -ne $terminal) {
-    Start-Process -FilePath $terminal.Source -ArgumentList (@('--window', 'new', 'new-tab', '--title', 'JUNO', $script:Wsl) + $arguments) -Wait
+    Start-Process -FilePath $terminal.Source -ArgumentList (ConvertTo-WindowsCommandLine (@('--window', 'new', 'new-tab', '--title', 'JUNO', $script:Wsl) + $arguments)) -Wait
   } else {
-    Start-Process -FilePath $script:Wsl -ArgumentList $arguments -Wait
+    Start-Process -FilePath $script:Wsl -ArgumentList (ConvertTo-WindowsCommandLine $arguments) -Wait
   }
 }
 
@@ -216,13 +216,13 @@ if ($args.Count -gt 0) {
 }
 
 # 1. Start JUNO when it is down.
-$up = Invoke-WithProgress 'Starting JUNO…' $script:Wsl @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'up')
+$up = Invoke-WithProgress 'Starting JUNO...' $script:Wsl @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'up')
 if ($up.Code -ne 0) {
   Show-Problem 'JUNO did not start' ((Get-Said $up) + "`n`nWhat to do: close this window, wait a minute and click JUNO again. If it happens again, run JUNO Setup again.")
   exit 1
 }
 # 2. The health check, silently: only problems are shown.
-$health = Invoke-WithProgress 'Checking JUNO…' $script:Wsl @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'doctor', '--problems')
+$health = Invoke-WithProgress 'Checking JUNO...' $script:Wsl @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'doctor', '--problems')
 $problems = @(Get-Json $health)
 if ($health.Code -ne 0 -and $problems.Count -gt 0) {
   $text = ($problems | ForEach-Object { "- $($_.check): $($_.problem).`n  What to do: $($_.fix)." }) -join "`n`n"

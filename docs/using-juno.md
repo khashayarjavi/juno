@@ -6,7 +6,8 @@ is all you need day to day. (For support, the technical guide is `docs/operator-
 ## Once: JUNO Setup
 
 In your JUNO folder on Windows, double-click **JUNO Setup**. It installs JUNO, or upgrades it and keeps everything you
-have. It asks you a few things, in windows:
+have. It first downloads the latest JUNO from GitHub into that folder by itself, so you never need git; without the
+internet it says so and installs the JUNO already there. It asks you a few things, in windows:
 
 - **Windows Hello** (your Windows PIN, fingerprint or face), once, to make the key you approve JUNO's work with. Windows
   keeps that key and never lets it out; nothing can use it without you.

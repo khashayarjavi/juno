@@ -24,6 +24,9 @@ function Get-Setting([string]$name, [string]$default) {
   return $value
 }
 
+# Every program start and the logon task's command line: juno-start.ps1 (D-580).
+. (Join-Path $PSScriptRoot 'juno-start.ps1')
+
 $Home0 = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
 $WslConfig = Get-Setting 'JUNO_WSLCONFIG' (Join-Path $Home0 '.wslconfig')
 $TaskFile = Get-Setting 'JUNO_TASK_FILE' ''
@@ -73,7 +76,7 @@ Write-Output "1. $WslConfig now has $Setting in [general]: WSL keeps Ubuntu runn
 # 2. The logon task: juno-up.ps1, hidden, each time you log on.
 $up = Join-Path $PSScriptRoot 'juno-up.ps1'
 $program = 'powershell.exe'
-$arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$up`""
+$arguments = ConvertTo-WindowsCommandLine @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', $up)
 if ($TaskFile -ne '') {
   [IO.File]::WriteAllLines($TaskFile, [string[]]@($TaskName, $program, $arguments), (New-Object System.Text.UTF8Encoding $false))
 } else {
@@ -96,9 +99,9 @@ if ($NoRestart) {
 $answer = [Environment]::GetEnvironmentVariable('JUNO_ANSWER')
 if ($null -eq $answer) { $answer = Read-Host '3. Restart WSL now so this applies at once? Any open JUNO window closes. (y/N)' }
 if ($answer.Trim().ToLowerInvariant() -eq 'y') {
-  & $Wsl --shutdown
-  if ($LASTEXITCODE -ne 0) { Stop-With "wsl --shutdown failed (exit $LASTEXITCODE); log off and on again instead." 1 }
-  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $up
+  $stopped = Invoke-Inherited $Wsl @('--shutdown')
+  if ($stopped -ne 0) { Stop-With "wsl --shutdown failed (exit $stopped); log off and on again instead." 1 }
+  $null = Invoke-Inherited 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $up)
   Write-Output '3. WSL restarted and JUNO started. Done.'
 } else {
   Write-Output '3. Not restarted: it applies the next time you log on to Windows. Done.'

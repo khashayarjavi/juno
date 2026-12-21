@@ -11,7 +11,7 @@
 #
 # For tests (CI runs these scripts under pwsh on Linux, D-579): JUNO_WSL, JUNO_GIT and JUNO_DISTRO name stand-ins for
 # wsl.exe, git and the distribution; JUNO_UI_SCRIPT names a JSON file of the operator's answers and JUNO_UI_LOG a file
-# that receives every window's words instead of the screen; JUNO_HELLO_FAKE names an RSA key (PEM) standing in for
+# that receives every window's words instead of the screen; JUNO_HELLO_FAKE names an RSA key (.NET XML) standing in for
 # Windows Hello, JUNO_HELLO_FAKE_ANSWER (ok or cancel) the operator's gesture and JUNO_HELLO_FAKE_LOG a file that gets
 # one line per gesture; JUNO_STATE_DIR the folder of the app's own state (default %LOCALAPPDATA%\JUNO).
 
@@ -29,63 +29,12 @@ $script:Git = Get-Setting 'JUNO_GIT' 'git'
 $script:UiScript = Get-Setting 'JUNO_UI_SCRIPT' ''
 $script:UiLog = Get-Setting 'JUNO_UI_LOG' ''
 $script:StateDir = Get-Setting 'JUNO_STATE_DIR' $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'JUNO' } else { Join-Path $HOME '.juno-windows' })
-$script:Utf8 = New-Object System.Text.UTF8Encoding $false
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Programs: started with an argument list, never a command line built from text (CLAUDE.md rule 8).
+# Programs: started with an argument list, never a command line built from text (CLAUDE.md rule 8). The one way a list
+# becomes a Windows command line is juno-start.ps1's (D-580): New-StartInfo, Invoke-Program, Invoke-Inherited.
 
-function New-StartInfo([string]$program, [string[]]$arguments) {
-  $start = New-Object System.Diagnostics.ProcessStartInfo
-  $found = Get-Command $program -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  $start.FileName = if ($null -ne $found) { $found.Source } else { $program }
-  $start.UseShellExecute = $false
-  $start.CreateNoWindow = $true
-  if ($null -ne $start.PSObject.Properties['ArgumentList'] -and $null -ne $start.ArgumentList) {
-    foreach ($part in $arguments) { $start.ArgumentList.Add($part) }
-  } else {
-    # Windows PowerShell 5.1 hands a process one line: each argument is quoted whole; one holding a quote is refused.
-    foreach ($part in $arguments) { if ($part.Contains('"')) { throw "the argument $part holds a quote, which Windows PowerShell 5.1 cannot pass whole" } }
-    $start.Arguments = ($arguments | ForEach-Object { '"' + ($_ -replace '\\+$', '$0$0') + '"' }) -join ' '
-  }
-  return $start
-}
-
-# Runs a program; its exit code, its output as text (UTF-8) or into a file, its error stream. Input from a file or text.
-function Invoke-Program([string]$program, [string[]]$arguments, [string]$InputFile = '', [string]$InputText = $null, [string]$OutputFile = '') {
-  $start = New-StartInfo $program $arguments
-  $start.RedirectStandardInput = $true
-  $start.RedirectStandardOutput = $true
-  $start.RedirectStandardError = $true
-  if ($OutputFile -eq '') { $start.StandardOutputEncoding = $script:Utf8 }
-  $start.StandardErrorEncoding = $script:Utf8
-  $process = [Diagnostics.Process]::Start($start)
-  $errors = $process.StandardError.ReadToEndAsync()
-  $sink = $null
-  if ($OutputFile -ne '') {
-    $sink = [IO.File]::Create($OutputFile)
-    $copied = $process.StandardOutput.BaseStream.CopyToAsync($sink)
-  } else {
-    $copied = $process.StandardOutput.ReadToEndAsync()
-  }
-  try {
-    if ($InputFile -ne '') {
-      $source = [IO.File]::OpenRead($InputFile)
-      try { $source.CopyTo($process.StandardInput.BaseStream) } finally { $source.Dispose() }
-    } elseif ($null -ne $InputText) {
-      $bytes = $script:Utf8.GetBytes($InputText)
-      $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-    }
-  } catch [System.IO.IOException] {
-    # The program ended without reading all of it; its exit code and words say why.
-  } finally {
-    try { $process.StandardInput.Close() } catch { }
-  }
-  $process.WaitForExit()
-  $copied.Wait()
-  if ($null -ne $sink) { $sink.Dispose() }
-  $out = if ($OutputFile -eq '') { $copied.Result } else { '' }
-  return @{ Code = $process.ExitCode; Out = $out; Err = $errors.Result }
-}
+. (Join-Path $PSScriptRoot 'juno-start.ps1')
 
 # JUNO's own command in WSL, as an account (juno-runner unless named), in the projects folder.
 function Invoke-Juno([string[]]$arguments, [string]$User = 'juno-runner', [string]$InputFile = '', [string]$InputText = $null, [string]$OutputFile = '') {
@@ -351,9 +300,11 @@ function Invoke-HelloSign([byte[]]$data) {
   return [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::ToArray($signed.Result)
 }
 
+# The stand-in key is RSA in .NET's XML form, which Windows PowerShell 5.1 (.NET Framework) and 7 both read (PEM is
+# 7's only, D-580).
 function Get-FakeHelloKey {
   $rsa = [Security.Cryptography.RSA]::Create()
-  $rsa.ImportFromPem((Get-Content -LiteralPath $script:HelloFake -Raw))
+  $rsa.FromXmlString((Get-Content -LiteralPath $script:HelloFake -Raw))
   return $rsa
 }
 

@@ -105,6 +105,9 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify-removal", "run: bash scripts/check-removal.sh open\n"],
       // Increment 1.5 (D-535): the core builds and passes its tests with the terminal app removed (architecture §5.3).
       ["verify-removal", "run: bash scripts/check-removal.sh tui\n"],
+      // D-581: the Windows scripts on a real Windows, under Windows PowerShell 5.1 (powershell.exe, never pwsh).
+      ["verify-windows", "runs-on: windows-latest\n"],
+      ["verify-windows", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\runner\\test\\windows-native\\run.ps1\n"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);
