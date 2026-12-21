@@ -11,7 +11,7 @@ export { StdioUpstream } from "./gateway-stdio.js";
 export { MCP_REVISION, McpGateway, type Upstream } from "./gateway.js";
 export { HookAdmissionService } from "./hook-admission.js";
 export { runHookClient } from "./hook-client.js";
-export { type HookServeIo, type HostedEngines, runHookAdmitCli, runHookServeCli, scratchLayers, systemHookServeIo } from "./hook-serve.js";
+export { type HookServeIo, type HostedEngines, runHookAdmitCli, runHookServeCli, scratchLayers, serviceRegistry, systemHookServeIo } from "./hook-serve.js";
 export { CONFORMANCE_MARKER, CONFORMANCE_PRINCIPAL, CONFORMANCE_T0, ConformanceKernel, type ScratchLayer, type ScratchLayers, scratchFolders, traceDecision } from "./conformance-kernel.js";
 export { HookService } from "./hook-service.js";
 export { runHookInstallCli } from "./install.js";

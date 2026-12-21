@@ -2,6 +2,8 @@ import { join } from "node:path";
 import { defineParameter } from "../../config/src/index.js";
 import { type AgentLauncher, type LauncherConfig, accountHome } from "../../engine/src/index.js";
 import { JOURNAL_KEY_PUBLIC_FILE, commandText, launcherServiceCommand, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
+import { approvalWords } from "../../service/src/index.js";
+import type { ApprovalState } from "./approval-cli.js";
 import type { EnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import type { KeepUpRecord } from "./up.js";
@@ -16,7 +18,7 @@ import type { KeepUpRecord } from "./up.js";
  * The checks, in order: (1) the accounts and their isolation; (2) the service; (3) OpenCode's pinned version, through
  * the agent launcher; (4) the sealed container; (5) the Claude Agent SDK's path; (6) Claude Code's sign-in as the agent
  * account, through the launcher with the home the engine uses; (7) each configured provider key's reachability; (8) the
- * journal and its anchors. A later check that depends on an earlier one says so instead of running.
+ * journal and its anchors; (9) JUNO stays up; (10) how the operator approves. A later check that depends on an earlier one says so instead of running.
  */
 
 /** D-564: how long one check may take before the doctor says it did not answer (a program that hangs, a slow network). */
@@ -94,6 +96,8 @@ export type DoctorIo = {
    * login (linger), JUNO's service starts with them (enabled), and what the Windows logon task last recorded.
    */
   keepUp(): { readonly linger: boolean; readonly enabled: boolean; readonly record: KeepUpRecord | null };
+  /** How the operator approves (D-586): the setting, and the method JUNO Setup set up last. */
+  approval(): Promise<ApprovalState>;
   /** Waits for `work`, at most `seconds`; null when it did not finish in time. */
   within<T>(work: Promise<T>, seconds: number): Promise<T | null>;
   readonly seconds: number;
@@ -244,6 +248,14 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
     if (keep.record === null) return { ok: false, problem: "the Windows logon task that starts JUNO has never run", fix: setup };
     if (keep.record.idle_timeout !== "-1") return { ok: false, problem: `Windows' .wslconfig sets instanceIdleTimeout to ${keep.record.idle_timeout}, so WSL stops JUNO when nothing is open`, fix: setup };
     return { ok: true, says: `started by the Windows logon task at ${keep.record.logon_at}; WSL keeps it running until you log off (instanceIdleTimeout -1)` };
+  });
+  // 10. How the operator approves (the director's ruling of 2026-12-22; D-586).
+  await check("How you approve", async () => {
+    const { setting, now } = await io.approval();
+    const again = "double-click JUNO Setup again on Windows: it makes your approval key and keeps everything you have";
+    if (now === null || now === "other") return { ok: false, problem: "JUNO Setup has not made an approval key on this PC, so you cannot approve anything from the JUNO app", fix: again };
+    const differs = setting !== "auto" && setting !== now;
+    return { ok: true, says: `with ${approvalWords(now)}${differs ? `; your setting asks for ${setting}: ${setting === "hello" ? "set up a Windows PIN if this PC has none, then " : ""}run JUNO Setup to switch` : ""}` };
   });
   return results;
 }

@@ -29,6 +29,8 @@ export const INSTALL_LAYOUT = Object.freeze({
   operatorKey: "/etc/juno/operator.pub",
   anchorPin: "/etc/juno/anchors.json",
   engines: "/etc/juno/engines.jsonc",
+  /** The operator's settings (D-584): the service's `--config`, read by JUNO Setup through `juno approval`. */
+  operatorConfig: "/etc/juno/operator.jsonc",
   launcherConfig: "/etc/juno/agent-launcher.json",
   /** The service's state (juno-runner's, 0700): never deleted by an install or an upgrade. */
   state: "/var/lib/juno-runner",

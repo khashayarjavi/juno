@@ -4,16 +4,23 @@
 #   - Invoke-Juno: JUNO's own command in WSL, as juno-runner (or root for Setup), with bytes in and out through wsl.exe's
 #     standard input and output. WSL never mounts a Windows drive (D-178): files cross only this way.
 #   - The windows the operator sees: a progress window, problems, a folder picker, the trust levels, a yes/no, a text box.
+#   - How the operator approves (approval.method, D-584): Windows Hello, or the device method (D-585).
 #   - Windows Hello (D-573): a key Windows holds, made and used through Windows' KeyCredentialManager
 #     (https://learn.microsoft.com/en-us/windows/apps/develop/security/windows-hello), turned into an OpenSSH SSHSIG
 #     signature that JUNO's service (and ssh-keygen -Y verify) checks. The key never leaves Windows; only its public half
 #     and each signature cross into WSL.
+#   - The device method (D-585), for a PC without Windows Hello: an RSA key in Windows' own key store (CNG, Microsoft
+#     Software Key Storage Provider), made for this Windows account, not exportable, and protected so that Windows itself
+#     asks before a program uses it; behind JUNO's own approval window (juno-approve.ps1). Its public half and its
+#     signatures cross into WSL, nothing else.
 #
 # For tests (CI runs these scripts under pwsh on Linux, D-579): JUNO_WSL, JUNO_GIT and JUNO_DISTRO name stand-ins for
 # wsl.exe, git and the distribution; JUNO_UI_SCRIPT names a JSON file of the operator's answers and JUNO_UI_LOG a file
 # that receives every window's words instead of the screen; JUNO_HELLO_FAKE names an RSA key (.NET XML) standing in for
-# Windows Hello, JUNO_HELLO_FAKE_ANSWER (ok or cancel) the operator's gesture and JUNO_HELLO_FAKE_LOG a file that gets
-# one line per gesture; JUNO_STATE_DIR the folder of the app's own state (default %LOCALAPPDATA%\JUNO).
+# Windows Hello, JUNO_HELLO_FAKE_ANSWER (ok, cancel, or missing: this PC has no Windows Hello) the operator's gesture and
+# JUNO_HELLO_FAKE_LOG a file that gets one line per gesture; JUNO_DEVICE_FAKE, JUNO_DEVICE_FAKE_ANSWER (ok or cancel) and
+# JUNO_DEVICE_FAKE_LOG are the same for the device key and Windows' own question about it; JUNO_STATE_DIR is the folder of
+# the app's own state (default %LOCALAPPDATA%\JUNO).
 
 $ErrorActionPreference = 'Stop'
 
@@ -133,7 +140,7 @@ function Select-Trust($levels, [string]$folder) {
   $panel = New-Object System.Windows.Forms.FlowLayoutPanel
   $panel.Dock = 'Fill'; $panel.FlowDirection = 'TopDown'; $panel.WrapContents = $false; $panel.AutoScroll = $true; $panel.Padding = 12
   $intro = New-Object System.Windows.Forms.Label
-  $intro.Text = "$folder`n`nChoose a trust level. You approve it with Windows Hello next; you can change it later (/trust in JUNO)."
+  $intro.Text = "$folder`n`nChoose a trust level. You approve it next; you can change it later (/trust in JUNO)."
   $intro.AutoSize = $true; $intro.MaximumSize = New-Object System.Drawing.Size 700, 0
   $panel.Controls.Add($intro)
   $buttons = @{}
@@ -152,6 +159,45 @@ function Select-Trust($levels, [string]$folder) {
   if ($form.ShowDialog() -ne 'OK') { return $null }
   foreach ($name in $buttons.Keys) { if ($buttons[$name].Checked) { return $name } }
   return $null
+}
+
+# JUNO's approval window (D-585): the project, the action and the grant's plain words, Approve and Cancel. $true only when
+# he chooses Approve. Cancel is the default and has the focus; Enter never approves, not even on the Approve button.
+function New-ApprovalForm([string]$project, [string]$action, [string]$trust, [string[]]$says) {
+  $form = New-Object System.Windows.Forms.Form
+  $form.Text = 'JUNO: do you approve this?'
+  $form.Width = 720; $form.Height = 560; $form.StartPosition = 'CenterScreen'; $form.TopMost = $true
+  $form.MinimizeBox = $false; $form.MaximizeBox = $false
+  $panel = New-Object System.Windows.Forms.FlowLayoutPanel
+  $panel.Dock = 'Fill'; $panel.FlowDirection = 'TopDown'; $panel.WrapContents = $false; $panel.AutoScroll = $true; $panel.Padding = 16
+  foreach ($text in @("Project: $project", "Action: $action", "Trust level: $trust", ("If you approve, JUNO may:`n" + (($says | ForEach-Object { "  - $_" }) -join "`n")), 'After Approve, Windows asks once more whether JUNO may use your key: choose Allow there. Cancel changes nothing.')) {
+    $label = New-Object System.Windows.Forms.Label
+    $label.Text = $text; $label.UseMnemonic = $false; $label.AutoSize = $true
+    $label.MaximumSize = New-Object System.Drawing.Size 650, 0
+    $label.Margin = New-Object System.Windows.Forms.Padding 0, 0, 0, 12
+    $panel.Controls.Add($label)
+  }
+  $bar = New-Object System.Windows.Forms.FlowLayoutPanel
+  $bar.Dock = 'Bottom'; $bar.FlowDirection = 'RightToLeft'; $bar.Height = 52; $bar.Padding = 8
+  $cancel = New-Object System.Windows.Forms.Button
+  $cancel.Name = 'Cancel'; $cancel.Text = 'Cancel'; $cancel.Width = 110; $cancel.Height = 32; $cancel.DialogResult = 'Cancel'; $cancel.TabIndex = 0
+  $approve = New-Object System.Windows.Forms.Button
+  $approve.Name = 'Approve'; $approve.Text = 'Approve'; $approve.Width = 110; $approve.Height = 32; $approve.DialogResult = 'OK'; $approve.TabIndex = 1
+  # A focused button takes Enter as a click; here Enter is made an ordinary key for it, which a button ignores.
+  $approve.add_PreviewKeyDown({ param($sender, $key) if ($key.KeyCode -eq [System.Windows.Forms.Keys]::Enter) { $key.IsInputKey = $true } })
+  $bar.Controls.Add($cancel); $bar.Controls.Add($approve)
+  $form.Controls.Add($panel); $form.Controls.Add($bar)
+  $form.AcceptButton = $cancel; $form.CancelButton = $cancel; $form.ActiveControl = $cancel
+  return $form
+}
+function Show-Approval([string]$project, [string]$action, [string]$trust, [string[]]$says) {
+  if ($null -ne $script:Answers) {
+    Write-UiLog 'approve' "Project: $project | Action: $action | Trust level: $trust | $($says -join ' ')"
+    return ((Get-Answer 'approve') -eq $true)
+  }
+  $form = New-ApprovalForm $project $action $trust $says
+  $form.add_Shown({ param($sender) $sender.Activate() })
+  try { return ($form.ShowDialog() -eq 'OK') } finally { $form.Dispose() }
 }
 
 # A box to type or paste into (a key is not shown); the text, or $null when he cancels.
@@ -246,11 +292,17 @@ function Wait-WinRt($operation, [Type]$type) {
   return $task.Result
 }
 
+# Whether this PC has Windows Hello set up (D-584).
+function Test-HelloReady {
+  if ($script:HelloFake -ne '') { return ((Get-Setting 'JUNO_HELLO_FAKE_ANSWER' 'ok') -ne 'missing') }
+  Initialize-WinRt
+  return (Wait-WinRt ([Windows.Security.Credentials.KeyCredentialManager]::IsSupportedAsync()) ([bool]))
+}
+
 # The key Windows holds for JUNO: opened, or made when -Create is given and there is none. Each making and each
 # signature asks for the operator's Windows Hello (PIN, fingerprint or face).
 function Get-HelloCredential([switch]$Create) {
-  Initialize-WinRt
-  if (-not (Wait-WinRt ([Windows.Security.Credentials.KeyCredentialManager]::IsSupportedAsync()) ([bool]))) {
+  if (-not (Test-HelloReady)) {
     throw 'Windows Hello is not set up on this PC: in Windows Settings, Accounts, Sign-in options, set up a PIN (Windows Hello), then run JUNO Setup again'
   }
   $opened = Wait-WinRt ([Windows.Security.Credentials.KeyCredentialManager]::OpenAsync($script:HelloName)) ([Windows.Security.Credentials.KeyCredentialRetrievalResult])
@@ -261,8 +313,18 @@ function Get-HelloCredential([switch]$Create) {
   return $made.Credential
 }
 
-# The key's public half as Windows gives it: a BCRYPT_RSAKEY_BLOB (magic, bit length, exponent and modulus sizes, then
-# the exponent and the modulus, big-endian).
+# A public key as a BCRYPT_RSAKEY_BLOB: magic, bit length, exponent and modulus sizes, two zero sizes, then the exponent
+# and the modulus, big-endian.
+function ConvertTo-BcryptRsa($parameters) {
+  $header = New-Object byte[] 24
+  [BitConverter]::GetBytes([uint32]0x31415352).CopyTo($header, 0)
+  [BitConverter]::GetBytes([uint32]($parameters.Modulus.Length * 8)).CopyTo($header, 4)
+  [BitConverter]::GetBytes([uint32]$parameters.Exponent.Length).CopyTo($header, 8)
+  [BitConverter]::GetBytes([uint32]$parameters.Modulus.Length).CopyTo($header, 12)
+  return [byte[]]($header + $parameters.Exponent + $parameters.Modulus)
+}
+
+# The Hello key's public half as Windows gives it, a BCRYPT_RSAKEY_BLOB.
 function Get-HelloPublicBcrypt([switch]$Create) {
   if ($script:HelloFake -ne '') {
     $rsa = Get-FakeHelloKey
@@ -271,13 +333,7 @@ function Get-HelloPublicBcrypt([switch]$Create) {
       Write-HelloGesture "create:$answer"
       if ($answer -ne 'ok') { throw "Windows Hello did not make JUNO's key (UserCanceled)" }
     }
-    $parameters = $rsa.ExportParameters($false)
-    $header = New-Object byte[] 24
-    [BitConverter]::GetBytes([uint32]0x31415352).CopyTo($header, 0)
-    [BitConverter]::GetBytes([uint32]($parameters.Modulus.Length * 8)).CopyTo($header, 4)
-    [BitConverter]::GetBytes([uint32]$parameters.Exponent.Length).CopyTo($header, 8)
-    [BitConverter]::GetBytes([uint32]$parameters.Modulus.Length).CopyTo($header, 12)
-    return [byte[]]($header + $parameters.Exponent + $parameters.Modulus)
+    return ConvertTo-BcryptRsa $rsa.ExportParameters($false)
   }
   $credential = Get-HelloCredential -Create:$Create
   $buffer = $credential.RetrievePublicKey([Windows.Security.Cryptography.Core.CryptographicPublicKeyBlobType]::BCryptPublicKey)
@@ -303,8 +359,11 @@ function Invoke-HelloSign([byte[]]$data) {
 # The stand-in key is RSA in .NET's XML form, which Windows PowerShell 5.1 (.NET Framework) and 7 both read (PEM is
 # 7's only, D-580).
 function Get-FakeHelloKey {
+  return Read-FakeKey $script:HelloFake
+}
+function Read-FakeKey([string]$file) {
   $rsa = [Security.Cryptography.RSA]::Create()
-  $rsa.FromXmlString((Get-Content -LiteralPath $script:HelloFake -Raw))
+  $rsa.FromXmlString((Get-Content -LiteralPath $file -Raw))
   return $rsa
 }
 
@@ -339,19 +398,147 @@ function Get-HelloPublicLine([switch]$Create) {
   return 'ssh-rsa ' + [Convert]::ToBase64String($blob) + ' JUNO Windows Hello'
 }
 
-# An SSHSIG signature (namespace juno-grant, SHA-512, rsa-sha2-256) of $message by the Hello key, as base64; $null when
-# the operator cancels. The format is OpenSSH's PROTOCOL.sshsig; JUNO's service verifies it (packages/enforcement).
-function New-HelloSignature([byte[]]$message) {
-  $publicBlob = ConvertFrom-BcryptRsa (Get-HelloPublicBcrypt)
+# An SSHSIG signature (namespace juno-grant, SHA-512, rsa-sha2-256) of $message, as base64; $null when the operator
+# cancels. $method (hello or device) names the key, whose public half is $publicBcrypt. The format is OpenSSH's
+# PROTOCOL.sshsig; JUNO's service verifies it (packages/enforcement).
+function New-Sshsig([byte[]]$message, [byte[]]$publicBcrypt, [string]$method) {
+  $publicBlob = ConvertFrom-BcryptRsa $publicBcrypt
   $sha = [Security.Cryptography.SHA512]::Create()
   $hash = $sha.ComputeHash($message)
   $magic = $script:Utf8.GetBytes('SSHSIG')
   [byte[]]$signedData = $magic + (ConvertTo-SshText 'juno-grant') + (ConvertTo-SshText '') + (ConvertTo-SshText 'sha512') + (ConvertTo-SshString $hash)
-  $signature = Invoke-HelloSign $signedData
+  $signature = if ($method -eq 'device') { Invoke-DeviceSign $signedData } else { Invoke-HelloSign $signedData }
   if ($null -eq $signature) { return $null }
   $version = [byte[]](0, 0, 0, 1)
   [byte[]]$blob = $magic + $version + (ConvertTo-SshString $publicBlob) + (ConvertTo-SshText 'juno-grant') + (ConvertTo-SshText '') + (ConvertTo-SshText 'sha512') + (ConvertTo-SshString ([byte[]]((ConvertTo-SshText 'rsa-sha2-256') + (ConvertTo-SshString $signature))))
   return [Convert]::ToBase64String($blob)
+}
+
+# The Hello key's signature of $message; $null when the operator cancels.
+function New-HelloSignature([byte[]]$message) {
+  return New-Sshsig $message (Get-HelloPublicBcrypt) 'hello'
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The device method (D-585): a key Windows holds for this account. Windows' own mechanism, with Windows Hello or without:
+#   - the key lives in Windows' key store and is used in Windows' own protected process, never in this one
+#     (https://learn.microsoft.com/en-us/windows/win32/seccng/key-storage-and-retrieval);
+#   - CngExportPolicies.None: Windows refuses to export it
+#     (https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.cngexportpolicies);
+#   - CngUIProtectionLevels.ProtectKey: Windows asks the operator the first time a process uses it, and a program that
+#     asks Windows to stay silent is refused
+#     (https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.cnguiprotectionlevels).
+
+$script:DeviceName = 'JUNO approvals'
+$script:DeviceFake = Get-Setting 'JUNO_DEVICE_FAKE' ''
+
+function Write-DeviceGesture([string]$what) {
+  $log = Get-Setting 'JUNO_DEVICE_FAKE_LOG' ''
+  if ($log -ne '') { [IO.File]::AppendAllText($log, "$what`n", $script:Utf8) }
+}
+
+# Whether JUNO's device key is already on this PC (Setup then has nothing to ask).
+function Test-DeviceKeyMade {
+  if ($script:DeviceFake -ne '') {
+    $log = Get-Setting 'JUNO_DEVICE_FAKE_LOG' ''
+    return ($log -ne '' -and (Test-Path -LiteralPath $log) -and @(Get-Content -LiteralPath $log) -contains 'create:ok')
+  }
+  try { $key = Get-DeviceKey; $key.Dispose(); return $true } catch { return $false }
+}
+
+# A small window of JUNO's that Windows' own question belongs to, so that it opens in front of the operator
+# (https://learn.microsoft.com/en-us/windows/win32/seccng/key-storage-property-identifiers, NCRYPT_WINDOW_HANDLE_PROPERTY).
+function Show-DeviceOwner {
+  if ($null -ne $script:Answers) { return $null }
+  $form = New-Object System.Windows.Forms.Form
+  $form.Text = 'JUNO'; $form.Width = 420; $form.Height = 110; $form.StartPosition = 'CenterScreen'; $form.ControlBox = $false
+  $label = New-Object System.Windows.Forms.Label
+  $label.Text = 'Windows is asking you about JUNO''s key, in its own window.'; $label.Left = 16; $label.Top = 20; $label.Width = 380
+  $form.Controls.Add($label)
+  $form.Show(); $form.Activate()
+  [System.Windows.Forms.Application]::DoEvents()
+  return $form
+}
+
+# Whether an error from Windows' key store is the operator's own no: "Access denied" (NTE_PERM), which is what Windows
+# gives when he closes or cancels its window, or one of its two "cancelled" codes.
+function Test-Declined($problem) {
+  for ($e = $problem; $null -ne $e; $e = $e.InnerException) {
+    if (@('80090010', '80090036', '800704C7') -contains ('{0:X8}' -f $e.HResult)) { return $true }
+  }
+  return $false
+}
+
+# JUNO's device key, opened, or made when -Create is given and there is none; $null when he cancels Windows' window. A
+# key of that name that Windows would use without asking, or would export, is not JUNO's: it is never used, and Setup
+# replaces it.
+function Get-DeviceKey([switch]$Create) {
+  Add-Type -AssemblyName System.Core
+  $provider = [Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider
+  if ([Security.Cryptography.CngKey]::Exists($script:DeviceName, $provider)) {
+    $key = [Security.Cryptography.CngKey]::Open($script:DeviceName, $provider)
+    if ($key.UIPolicy.ProtectionLevel -ne 'None' -and $key.ExportPolicy -eq 'None' -and $key.Algorithm.Algorithm -eq 'RSA') { return $key }
+    if (-not $Create) { $key.Dispose(); throw "the approval key on this PC is not one Windows protects, so JUNO does not use it: run JUNO Setup again" }
+    $key.Delete()
+  } elseif (-not $Create) { throw "JUNO's approval key is not on this PC: run JUNO Setup again" }
+  $made = New-Object Security.Cryptography.CngKeyCreationParameters
+  $made.Provider = $provider
+  $made.ExportPolicy = [Security.Cryptography.CngExportPolicies]::None
+  $made.KeyUsage = [Security.Cryptography.CngKeyUsages]::Signing
+  $made.Parameters.Add((New-Object Security.Cryptography.CngProperty 'Length', ([BitConverter]::GetBytes(2048)), ([Security.Cryptography.CngPropertyOptions]::None)))
+  $made.UIPolicy = New-Object Security.Cryptography.CngUIPolicy ([Security.Cryptography.CngUIProtectionLevels]::ProtectKey), $script:DeviceName, 'JUNO signs what you approved in its window'
+  $owner = Show-DeviceOwner
+  if ($null -ne $owner) { $made.ParentWindowHandle = $owner.Handle }
+  try { return [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::Rsa, $script:DeviceName, $made) }
+  catch { if (Test-Declined $_.Exception) { return $null }; throw }
+  finally { if ($null -ne $owner) { $owner.Dispose() } }
+}
+
+# Its public half; $null when he cancels the making. Reading it asks nothing of him.
+function Get-DevicePublicBcrypt([switch]$Create) {
+  if ($script:DeviceFake -ne '') {
+    if ($Create -and -not (Test-DeviceKeyMade)) {
+      $answer = Get-Setting 'JUNO_DEVICE_FAKE_ANSWER' 'ok'
+      Write-DeviceGesture "create:$answer"
+      if ($answer -ne 'ok') { return $null }
+    }
+    return ConvertTo-BcryptRsa (Read-FakeKey $script:DeviceFake).ExportParameters($false)
+  }
+  $key = Get-DeviceKey -Create:$Create
+  if ($null -eq $key) { return $null }
+  return ConvertTo-BcryptRsa (New-Object Security.Cryptography.RSACng $key).ExportParameters($false)
+}
+
+# RSASSA-PKCS1-v1_5 over SHA-256 by the device key, once he allows it in Windows' window; $null when he does not.
+function Invoke-DeviceSign([byte[]]$data) {
+  $hash = [Security.Cryptography.HashAlgorithmName]::SHA256
+  $padding = [Security.Cryptography.RSASignaturePadding]::Pkcs1
+  if ($script:DeviceFake -ne '') {
+    $answer = Get-Setting 'JUNO_DEVICE_FAKE_ANSWER' 'ok'
+    Write-DeviceGesture "sign:$answer"
+    if ($answer -ne 'ok') { return $null }
+    return (Read-FakeKey $script:DeviceFake).SignData($data, $hash, $padding)
+  }
+  $key = Get-DeviceKey
+  $owner = Show-DeviceOwner
+  if ($null -ne $owner) { $key.ParentWindowHandle = $owner.Handle }
+  try { return (New-Object Security.Cryptography.RSACng $key).SignData($data, $hash, $padding) }
+  catch { if (Test-Declined $_.Exception) { return $null }; throw }
+  finally { if ($null -ne $owner) { $owner.Dispose() } }
+}
+
+# The OpenSSH public key line of the device key; $null when he cancels its making. Its name tells JUNO's service the
+# method (packages/service/src/approval.ts).
+function Get-DevicePublicLine([switch]$Create) {
+  $public = Get-DevicePublicBcrypt -Create:$Create
+  if ($null -eq $public) { return $null }
+  return 'ssh-rsa ' + [Convert]::ToBase64String((ConvertFrom-BcryptRsa $public)) + ' JUNO device key'
+}
+
+# The device key's signature of $message; $null when he does not allow it. Only juno-approve.ps1 calls it, after JUNO's
+# approval window.
+function New-DeviceSignature([byte[]]$message) {
+  return New-Sshsig $message (Get-DevicePublicBcrypt) 'device'
 }
 
 # ---------------------------------------------------------------------------------------------------------------------

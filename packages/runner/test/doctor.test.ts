@@ -23,6 +23,7 @@ const NAMES = [
   "Your provider keys",
   "The journal and its anchors",
   "JUNO stays up while you are logged in to Windows",
+  "How you approve",
 ];
 
 /** A launcher whose programs print and exit as `answers` says (OpenCode's version, Claude Code's sign-in status). */
@@ -65,6 +66,7 @@ function machine(): Machine {
     providers: () => Promise.resolve([{ name: "groq", ok: true, detail: "its address answered your key" }]),
     journal: () => Promise.resolve({ kind: "verified" as const, waiting: 0 }),
     keepUp: () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "-1" } }),
+    approval: () => Promise.resolve({ setting: "auto", now: "device" as const }),
     within: (work) => work,
     seconds: 120,
     out: () => undefined,
@@ -96,6 +98,17 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
     expect(text).not.toContain("example.com");
   });
 
+  // proves the ruling of 2026-12-22, item 3 (D-586): the doctor names the current method, and says so when the setting
+  // asks for another one
+  it("shows how the operator approves", async () => {
+    const io = machine();
+    expect((await report(io)).text).toMatch(/How you approve: OK\. with JUNO's approval window and Windows' own confirmation/);
+    io.approval = () => Promise.resolve({ setting: "auto", now: "hello" });
+    expect((await report(io)).text).toMatch(/How you approve: OK\. with Windows Hello \(your PIN, fingerprint or face\)\.\n/);
+    io.approval = () => Promise.resolve({ setting: "hello", now: "device" });
+    expect((await report(io)).text).toMatch(/your setting asks for hello: set up a Windows PIN if this PC has none, then run JUNO Setup to switch/);
+  });
+
   // proves item 2 (each check prints the exact problem and the one command that fixes it): each piece broken in turn
   it("names the problem and its fix for each broken piece", async () => {
     const broken: [string, (io: Machine) => void, RegExp, RegExp][] = [
@@ -114,6 +127,8 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
       ["no linger", (io) => (io.keepUp = () => ({ linger: false, enabled: true, record: null })), /services do not run without a login/, /loginctl enable-linger juno-runner/],
       ["the logon task never ran", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: null })), /logon task that starts JUNO has never run/, /juno-keepup\.cmd/],
       ["the idle timeout", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "15000" } })), /instanceIdleTimeout to 15000, so WSL stops JUNO/, /juno-keepup\.cmd/],
+      ["no approval key from Setup", (io) => (io.approval = () => Promise.resolve({ setting: "auto", now: "other" as const })), /has not made an approval key/, /double-click JUNO Setup again/],
+      ["a settings file JUNO refuses", (io) => (io.approval = () => Promise.reject(new Error("approval.method: it must be one of auto, hello, device"))), /approval\.method: it must be one of/, /sudo juno install/],
       ["a check that hangs", (io) => (io.within = () => Promise.resolve(null)), /did not answer within 120 s/, /juno doctor/],
     ];
     for (const [what, breakIt, problem, fix] of broken) {

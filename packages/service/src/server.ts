@@ -32,10 +32,13 @@ import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameter
  * what is undone) and `sessions.undo` (the last change, the last `count`, or one file's); `sessions.show`'s `next` says
  * whether the session may undo now.
  *
+ * Version 1.4 (the director's ruling of 2026-12-22; D-586), additive: `grants.draft` says which approval method the
+ * operator uses now, and `projects.show` says that and how the project's grant was approved (`approval`).
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.3.0";
+export const SERVICE_API_VERSION = "1.4.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -251,7 +254,7 @@ export class ServiceApiServer {
       case "projects.list":
         return manager.projects().map((project) => ({ ...project, grant_status: this.#status(project.id) }));
       case "projects.show":
-        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")) };
+        return { project: manager.project(text("project")), effective: manager.effective("project", text("project")), grant_status: this.#status(text("project")), grant_says: manager.grantWords(text("project")), approval: manager.approval(text("project")) };
       case "projects.find": {
         const project = manager.projectFor(text("path"));
         return { project: project === null ? null : { ...project, grant_status: this.#status(project.id) } };

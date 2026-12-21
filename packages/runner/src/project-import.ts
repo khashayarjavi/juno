@@ -16,7 +16,7 @@ import { INSTALL_LAYOUT } from "./layout.js";
  *                                              those named like a secret (the parameter project.import.secret_names)
  *   juno project prepare <folder name>         makes the project's empty folder in /srv/juno-work, for the grant
  *                                              to name before any file arrives; prints its name and path (JSON)
- *   juno project discard <name>                removes that folder again, only while it is empty (Hello cancelled)
+ *   juno project discard <name>                removes that folder again, only while it is empty (the approval cancelled)
  *   juno project receive <name> --kind git|folder [--origin <url>]
  *                                              a git bundle on standard input becomes the project: every branch, the
  *                                              origin address kept (never one holding a login); for a plain folder,
@@ -197,7 +197,7 @@ export async function runProjectImport(command: string, words: readonly string[]
       const origin = flags.get("--origin");
       if (kind !== "git" && kind !== "folder") throw new ImportRefusal("--kind is git or folder");
       if (origin !== undefined && (kind !== "git" || !cleanOrigin(origin))) throw new ImportRefusal("the origin address must be https:// or git@ with no login in it; JUNO never takes a credential into WSL");
-      // Item 3: the operator's Windows Hello comes first; nothing arrives for a project whose grant is not signed.
+      // Item 3: the operator's approval comes first; nothing arrives for a project whose grant is not signed.
       if (!project.granted) throw new ImportRefusal(`project ${name}'s grant is not signed yet, so no file of it comes in`);
       if (!emptyFolder(folder)) throw new ImportRefusal(`${folder} already holds files; JUNO brings a project in only once`);
       const scratch = mkdtempSync(join(tmpdir(), "juno-import-"));

@@ -10,6 +10,7 @@ import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { HOOK_SERVICE_UNIT, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
 import { DOCTOR_ANCHOR_WAIT_INTERVALS, DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type JournalVerdict, type ProviderReach, runDoctor } from "./doctor.js";
+import { approvalState } from "./approval-cli.js";
 import { readEnginesFile } from "./engines.js";
 import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
 import { liveJournalVerdict } from "./journal-cli.js";
@@ -231,6 +232,7 @@ export function systemDoctorIo(): DoctorIo {
         record,
       };
     },
+    approval: () => approvalState(),
     within: (work, seconds) =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(() => {

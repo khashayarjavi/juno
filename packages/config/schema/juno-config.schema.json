@@ -25,6 +25,30 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "approval": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "enum": [
+                "auto",
+                "hello",
+                "device"
+              ],
+              "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+              "default": "auto"
+            }
+          }
+        },
+        "approval.method": {
+          "enum": [
+            "auto",
+            "hello",
+            "device"
+          ],
+          "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+          "default": "auto"
+        },
         "checkpoint": {
           "type": "object",
           "additionalProperties": false,
@@ -974,6 +998,30 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "approval": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "enum": [
+                  "auto",
+                  "hello",
+                  "device"
+                ],
+                "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+                "default": "auto"
+              }
+            }
+          },
+          "approval.method": {
+            "enum": [
+              "auto",
+              "hello",
+              "device"
+            ],
+            "description": "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs. Governance: operator. Layers: operator.",
+            "default": "auto"
+          },
           "checkpoint": {
             "type": "object",
             "additionalProperties": false,

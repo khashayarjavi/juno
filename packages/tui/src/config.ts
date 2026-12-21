@@ -74,6 +74,8 @@ const Words = z.strictObject({
   grant_none: z.string(),
   grant_status: z.string(),
   grant_line: z.string(),
+  grant_approved: z.string(),
+  approval_now: z.string(),
   help_line: z.string(),
   not_offered: z.string(),
   undo_done: z.string(),

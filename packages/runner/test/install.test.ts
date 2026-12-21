@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readConfigFile } from "../../config/src/index.js";
 import { sshPublicKeyBlob } from "../../enforcement/src/index.js";
+import { serviceRegistry } from "../../mediated/src/index.js";
+import { currentApproval } from "../../service/src/index.js";
 import { type InstallIo, install, launcherUnit, serviceUnit } from "../src/install.js";
 import { INSTALL_LAYOUT as L } from "../src/layout.js";
 
@@ -247,6 +250,26 @@ describe("Increment 1.12 item 5: JUNO Setup's install keeps what is set up (D-57
     expect(read(L.operatorKey)).toBe(`ssh-ed25519 AAAA operator\n${hello}\n`);
   });
 
+  // proves D-586: the key JUNO Setup set up last is the anchor's last line, the current method; a switch either way keeps
+  // every key; and the operator's settings file is made once, given to the service, and never changed (D-584)
+  it("makes the key set up last the current one, and keeps the operator's settings", async () => {
+    prerequisites();
+    const line = (name: string): string => `ssh-rsa ${sshPublicKeyBlob(generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey).toString("base64")} ${name}`;
+    const [hello, device] = [line("JUNO Windows Hello"), line("JUNO device key")];
+    put("/opt/juno-setup/hello.pub", `${hello}\n`);
+    put("/opt/juno-setup/device.pub", `${device}\n`);
+    expect(await install({ from: "/opt/juno.next", addAnchor: "/opt/juno-setup/device.pub" }, io())).toBe(0);
+    expect(currentApproval(read(L.operatorKey))).toBe("device");
+    expect(readConfigFile(at(L.operatorConfig), "operator", serviceRegistry([]))).toMatchObject({ ok: true, input: { values: {} } });
+    expect(read(L.serviceUnit)).toContain(` --config ${L.operatorConfig}`);
+    put(L.operatorConfig, '{ "schema": 1, "parameters": { "approval.method": "hello" } }\n');
+    expect(await install({ from: "/opt/juno", addAnchor: "/opt/juno-setup/hello.pub" }, io())).toBe(0);
+    expect(read(L.operatorKey)).toBe(`ssh-ed25519 AAAA operator\n${device}\n${hello}\n`);
+    expect(await install({ from: "/opt/juno", addAnchor: "/opt/juno-setup/device.pub" }, io())).toBe(0);
+    expect(read(L.operatorKey)).toBe(`ssh-ed25519 AAAA operator\n${hello}\n${device}\n`);
+    expect(read(L.operatorConfig)).toContain('"approval.method": "hello"');
+  });
+
   // proves item 2: on a PC with no USB key, the Windows Hello key alone is enough to install
   it("installs with only the Windows Hello key as the trust anchor", async () => {
     rmSync(at(L.operatorKey));
@@ -329,7 +352,7 @@ describe("Increment 1.8 item 1: what juno install refuses (D-552)", () => {
     ran = [];
     rmSync(at(L.operatorKey));
     expect(await install({ from: "/opt/juno.next" }, io())).toBe(1);
-    expect(ran.join("\n")).toMatch(/your grant-signing key's public half in \/etc\/juno \(JUNO Setup puts your Windows Hello key there\)/);
+    expect(ran.join("\n")).toMatch(/your grant-signing key's public half in \/etc\/juno \(JUNO Setup puts your approval key there\)/);
     expect(ran.filter((line) => !line.startsWith("ERR"))).toEqual([]);
   });
 
@@ -345,7 +368,7 @@ describe("Increment 1.8 item 1: what juno install refuses (D-552)", () => {
   it("writes the service's unit from the shipped example", () => {
     const template = readFileSync(join(ROOT, "docs", "examples", "juno-hook.service"), "utf8");
     const unit = serviceUnit(template, null);
-    expect(unit.split("\n").filter((line, number) => line !== template.split("\n")[number])).toEqual([expect.stringMatching(/^ExecStart=.* --api \/var\/lib\/juno-runner\/api\.sock --engines \/etc\/juno\/engines\.jsonc --models \/var\/lib\/juno-runner\/models\.jsonc$/)]);
+    expect(unit.split("\n").filter((line, number) => line !== template.split("\n")[number])).toEqual([expect.stringMatching(/^ExecStart=.* --api \/var\/lib\/juno-runner\/api\.sock --engines \/etc\/juno\/engines\.jsonc --models \/var\/lib\/juno-runner\/models\.jsonc --config \/etc\/juno\/operator\.jsonc$/)]);
   });
 });
 

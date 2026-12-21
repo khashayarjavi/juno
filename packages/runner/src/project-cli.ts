@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { AGENT_SIGN_TIMEOUT_MS } from "../../enforcement/src/index.js";
-import { type DraftAnswer, type ServiceClient, connectService, windowsGrantCommand } from "../../service/src/index.js";
+import { type ApprovalMethod, type DraftAnswer, type ServiceClient, approvalWords, connectService, windowsGrantCommand } from "../../service/src/index.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { type ImportIo, projectNameOf, runProjectImport, systemImportIo } from "./project-import.js";
 
@@ -97,7 +97,7 @@ export async function runProjectCli(args: readonly string[], io: ProjectCliIo = 
   const [command, ...words] = parsed?.words ?? [];
   // D-568: a grant is signed where the key lives, on Windows. These name the command that does it there.
   if (command === "add" || command === "trust" || command === "renew") {
-    io.err(`juno project ${command}: grants are signed on Windows, with Windows Hello, never in WSL. Use ${windowsGrantCommand(command === "add" ? `add ${words[0] ?? "<folder>"} --trust ${parsed?.flags.get("--trust") ?? "<level>"}` : command === "trust" ? `trust ${words[0] ?? "<project>"} ${words[1] ?? "<level>"}` : `renew ${words[0] ?? "<project>"}`)}\n`);
+    io.err(`juno project ${command}: you approve grants on Windows, never in WSL. Use ${windowsGrantCommand(command === "add" ? `add ${words[0] ?? "<folder>"} --trust ${parsed?.flags.get("--trust") ?? "<level>"}` : command === "trust" ? `trust ${words[0] ?? "<project>"} ${words[1] ?? "<level>"}` : `renew ${words[0] ?? "<project>"}`)}\n`);
     return 2;
   }
   if (command !== undefined && IMPORT_COMMANDS[command] !== undefined && parsed !== null) {
@@ -166,8 +166,8 @@ export async function runProjectCli(args: readonly string[], io: ProjectCliIo = 
     if (!drafting) {
       // `sign`: the service verifies the signature over that draft's own bytes, and refuses an expired draft (D-568).
       const draft = rest[0] ?? "";
-      const signed = (await call(client, "grants.sign", { draft, signature: rest[1] ?? "" })) as { project: { id: string; trust: string | null }; status: { expires_at: string } };
-      io.out(`Signed. Project ${signed.project.id} is at trust level "${signed.project.trust ?? "?"}" until ${signed.status.expires_at}.\n`);
+      const signed = (await call(client, "grants.sign", { draft, signature: rest[1] ?? "" })) as { project: { id: string; trust: string | null; grant: { method: ApprovalMethod | null } | null }; status: { expires_at: string } };
+      io.out(`Signed. Project ${signed.project.id} is at trust level "${signed.project.trust ?? "?"}" until ${signed.status.expires_at}. Approved with ${approvalWords(signed.project.grant?.method ?? "other")}.\n`);
       return 0;
     }
     const request =

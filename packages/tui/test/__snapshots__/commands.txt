@@ -7,13 +7,13 @@ JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /resume  /resume <session>: go back to a session (a stopped one starts a new run)
   /undo  undo the last change; /undo <n> the last n; /undo <file> that file's last change; /undo <n> <file>
   /changes  list this session's changes, and which are undone
-  /grant  show what this project's grant allows
+  /grant  show what this project's grant allows, and how you approve
   /new  start a new session
   /quit  leave (the session goes on in the service)
-  /add  add a project: choose a folder on Windows, its trust level, then approve with Windows Hello
+  /add  add a project: choose a folder on Windows, its trust level, then approve
   /send-back  put this project's commits into your Windows copy, as a new branch juno/<project>-<date>
-  /renew  renew this project's grant at the same trust level (Windows Hello)
-  /trust  /trust <level>: a new grant for this project at another trust level (Windows Hello)
+  /renew  renew this project's grant at the same trust level (you approve it on Windows)
+  /trust  /trust <level>: a new grant for this project at another trust level (you approve it on Windows)
   /projects  go to the project list: another project, or add one
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
@@ -22,6 +22,8 @@ Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Each file is checkpointed before it is first changed (by an edit, a write or a command), so you can undo the changes file by file.
   These are left out of the checkpoint, never kept and never undone: .git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/, and whatever the project's .gitignore lists. JUNO treats a change there as one it cannot undo.
   It is valid from 2026-12-14T09:00:00.000Z until 2027-01-13T09:00:00.000Z; JUNO warns you before then and renews it with one signature.
+Approved with JUNO's approval window and Windows' own confirmation (a key Windows keeps for you).
+You approve now with JUNO's approval window and Windows' own confirmation (a key Windows keeps for you). JUNO Setup changes it.
   careful
 The next session: engine -, model -, profile -.
   script script-model: data up to confidential
@@ -29,6 +31,7 @@ Session s1 started: engine script, model script-model, profile -.
 The engine started a run (created).
 Session s2 started: engine script, model script-model, profile careful.
 The engine started a run (created).
+  approval.method = "auto"  (defaults)
   checkpoint.gitignore = true  (defaults)
   checkpoint.ignore = ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/"  (defaults)
   checkpoint.max_bytes = 33554432  (defaults)

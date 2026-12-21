@@ -27,6 +27,8 @@ const runFile = promisify(execFile);
  *     against a real Service API on a test journal; its standard output comes back byte for byte;
  *   - Windows Hello: an RSA key in .NET's XML form (JUNO_HELLO_FAKE), used only through the script's Hello functions, whose
  *     public half is the service's trust anchor, so the SSHSIG signature the script builds is verified by the service;
+ *   - the device method (D-585): JUNO's approval process (juno-approve.ps1) itself, with an RSA key in the same form
+ *     (JUNO_DEVICE_FAKE) and a named answer for Windows' own question; its public half joins the trust anchor;
  *   - the folder picker, the trust-level window and the yes/no: a file of answers (JUNO_UI_SCRIPT), every window's
  *     words logged (JUNO_UI_LOG);
  *   - git on Windows: the real git, on the operator's repository in a test folder.
@@ -87,7 +89,10 @@ let wslServer: Server;
 /** Every wsl.exe call: its arguments after JUNO's prefix, and the bytes it was given. */
 let calls: { argv: string[]; stdin: Buffer }[];
 let helloSecret: string;
+let deviceSecret: string;
 let env: NodeJS.ProcessEnv;
+/** The trust anchor's key lines, the current one last, as `juno install` keeps them (D-586). */
+let anchorLines: string[];
 /** What the stand-in answers for `juno up`, `juno doctor --problems` and `juno app open` (the parts not under test here). */
 let machine: { up: number; problems: string; opens: number; requestOnOpen: (Record<string, string> | null)[] };
 
@@ -104,9 +109,14 @@ beforeEach(async () => {
   writeFileSync(join(dir, "hello.xml"), fake.xml, { mode: 0o600 });
   socket = join(dir, "sock", "api.sock");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
-  grants = new GrantStore(trustAnchorFromPem(`ssh-rsa ${sshPublicKeyBlob(hello.publicKey).toString("base64")} JUNO Windows Hello`));
+  const device = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const deviceFake = helloFakeKey(device.privateKey);
+  deviceSecret = deviceFake.secret;
+  writeFileSync(join(dir, "device.xml"), deviceFake.xml, { mode: 0o600 });
+  anchorLines = [`ssh-rsa ${sshPublicKeyBlob(device.publicKey).toString("base64")} JUNO device key`, `ssh-rsa ${sshPublicKeyBlob(hello.publicKey).toString("base64")} JUNO Windows Hello`];
+  grants = new GrantStore(trustAnchorFromPem(anchorLines.join("\n")));
   const levels = readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]);
-  const manager = SessionManager.open({ journal: layerJournal(layer), engines: new (await import("../../engine/src/index.js")).EngineRegistry(), settings: () => ({}), registry: REGISTRY, base: () => [], trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal } });
+  const manager = SessionManager.open({ journal: layerJournal(layer), engines: new (await import("../../engine/src/index.js")).EngineRegistry(), settings: () => ({}), registry: REGISTRY, base: () => [], trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal, get anchorText() { return anchorLines.join("\n"); } } });
   const store = new ParameterStore(REGISTRY, []);
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
@@ -161,7 +171,7 @@ beforeEach(async () => {
     `#!${process.execPath}\nconst chunks = [];\nprocess.stdin.on("data", (d) => chunks.push(d));\nprocess.stdin.on("end", () => {\n  const c = require("node:net").connect(${JSON.stringify(wslSocket)});\n  const back = [];\n  c.on("data", (d) => back.push(d));\n  c.on("end", () => { const a = JSON.parse(Buffer.concat(back).toString()); process.stdout.write(Buffer.from(a.out, "base64")); process.stderr.write(a.err); process.exitCode = a.code; });\n  c.end(JSON.stringify({ argv: process.argv.slice(2), stdin: Buffer.concat(chunks).toString("base64") }));\n});\n`,
   );
   chmodSync(wsl, 0o755);
-  env = { PATH: process.env["PATH"], HOME: join(dir, "profile"), TMPDIR: dir, JUNO_WSL: wsl, JUNO_GIT: GIT, JUNO_HELLO_FAKE: join(dir, "hello.xml"), JUNO_HELLO_FAKE_LOG: join(dir, "hello.log"), JUNO_UI_LOG: join(dir, "ui.log"), JUNO_STATE_DIR: join(dir, "state"), JUNO_TODAY: "2026-12-21", GIT_CONFIG_GLOBAL: join(dir, "gitconfig"), DOTNET_CLI_TELEMETRY_OPTOUT: "1", POWERSHELL_TELEMETRY_OPTOUT: "1" };
+  env = { PATH: process.env["PATH"], HOME: join(dir, "profile"), TMPDIR: dir, JUNO_WSL: wsl, JUNO_GIT: GIT, JUNO_HELLO_FAKE: join(dir, "hello.xml"), JUNO_HELLO_FAKE_LOG: join(dir, "hello.log"), JUNO_DEVICE_FAKE: join(dir, "device.xml"), JUNO_DEVICE_FAKE_LOG: join(dir, "device.log"), JUNO_POWERSHELL: PWSH ?? "pwsh", JUNO_UI_LOG: join(dir, "ui.log"), JUNO_STATE_DIR: join(dir, "state"), JUNO_TODAY: "2026-12-21", GIT_CONFIG_GLOBAL: join(dir, "gitconfig"), DOTNET_CLI_TELEMETRY_OPTOUT: "1", POWERSHELL_TELEMETRY_OPTOUT: "1" };
   writeFileSync(join(dir, "gitconfig"), "[user]\n\tname = Operator\n\temail = op@example.com\n[init]\n\tdefaultBranch = main\n");
 });
 
@@ -198,12 +208,11 @@ async function operatorRepo(): Promise<string> {
   return repo;
 }
 
-/** Nothing of Hello's private key, and no login, crossed into WSL. */
+/** Nothing of either private key, and no login, crossed into WSL. */
 function nothingSecretCrossed(): void {
-  const body = helloSecret;
   for (const call of calls) {
     const text = `${call.argv.join(" ")} ${call.stdin.toString("latin1")}`;
-    expect(text.includes(body.slice(0, 40))).toBe(false);
+    for (const secret of [helloSecret, deviceSecret]) expect(text.includes(secret.slice(0, 40))).toBe(false);
     expect(text.includes("ghp_notreal")).toBe(false);
     expect(text.includes("API_KEY=not-a-real-one")).toBe(false);
   }
@@ -326,6 +335,75 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
       expect(ui()).toContain("sub/my-secrets.txt");
     },
     GUARD_MS,
+  );
+});
+
+describe("The ruling of 2026-12-22: the device method, without Windows Hello (D-585, D-586)", () => {
+  const device = (): string[] => (existsSync(join(dir, "device.log")) ? readFileSync(join(dir, "device.log"), "utf8").split("\n").filter(Boolean) : []);
+  const noHello = { JUNO_HELLO_FAKE_ANSWER: "missing" };
+  const methods = async (): Promise<unknown[]> => {
+    const client = await connectService(socket);
+    try {
+      return ((await client.request("projects.list"))["result"] as { grant: { method: unknown } | null }[]).map((project) => project.grant?.method);
+    } finally {
+      client.close();
+    }
+  };
+  beforeEach(() => {
+    anchorLines.reverse();
+  });
+
+  // proves items 2 and 3: a project is added with the device method: JUNO's window names the project, the action and
+  // the grant's plain words; the key signs after Windows' own question; the service verifies and records the method;
+  // and switching to Windows Hello leaves the device key's grant valid
+  it(
+    "adds a project, records the method, and keeps its grant after a switch",
+    async () => {
+      if (!pwshHere()) return;
+      const repo = await operatorRepo();
+      const result = await app(["add"], { folder: repo, trust: "build", approve: true }, noHello);
+      expect(result.err).toBe("");
+      expect(result.code).toBe(0);
+      const shown = ui().split("\n").find((line) => line.startsWith("approve: ")) ?? "";
+      expect(shown).toContain(`Project: myapp | Action: Add ${repo} to JUNO | Trust level: build | `);
+      expect(shown).toContain('Trust level "build" for the folder');
+      expect(ui()).toMatch(/info: JUNO: project added \| Project myapp is in JUNO/);
+      expect(ui()).not.toContain("Windows Hello");
+      expect(device()).toEqual(["sign:ok"]);
+      expect(gestures()).toEqual([]);
+      expect(await methods()).toEqual(["device"]);
+      expect(existsSync(join(work, "myapp", "app.js"))).toBe(true);
+      nothingSecretCrossed();
+
+      const signed = grants.ids();
+      anchorLines.reverse();
+      expect(grants.get(signed[0] ?? "")?.revoked_at).toBeNull();
+      expect(await methods()).toEqual(["device"]);
+      expect((await app(["renew", "myapp"], { approve: true })).code).toBe(0);
+      expect(gestures()).toEqual(["sign:ok"]);
+      expect(await methods()).toEqual(["hello"]);
+    },
+    2 * GUARD_MS,
+  );
+
+  // proves item 2: Cancel in JUNO's window signs nothing, and the key is not even asked for; and a no in Windows' own
+  // window signs nothing; either way nothing comes in and the empty folder goes again
+  it(
+    "signs nothing on Cancel, in JUNO's window or in Windows' own",
+    async () => {
+      if (!pwshHere()) return;
+      const repo = await operatorRepo();
+      expect((await app(["add"], { folder: repo, trust: "build", approve: false }, noHello)).code).toBe(0);
+      expect(ui()).toMatch(/^approve: /m);
+      expect(device()).toEqual([]);
+      expect((await app(["add"], { folder: repo, trust: "build", approve: true }, { ...noHello, JUNO_DEVICE_FAKE_ANSWER: "cancel" })).code).toBe(0);
+      expect(device()).toEqual(["sign:cancel"]);
+      expect(ui()).toContain("You did not allow it in Windows' window, so nothing was approved and nothing changed.");
+      expect(grants.ids()).toEqual([]);
+      expect(readdirSync(work)).toEqual([]);
+      expect(calls.some((call) => call.argv[1] === "receive" || call.argv[1] === "sign")).toBe(false);
+    },
+    2 * GUARD_MS,
   );
 });
 

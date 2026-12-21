@@ -7,6 +7,7 @@ import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../c
 import { HOOK_SERVICE_UNIT, commandText, serviceLogCommand } from "../../journal/src/index.js";
 import { runMachineProgram } from "../../mediated/src/index.js";
 import { trustAnchorFromPem } from "../../enforcement/src/index.js";
+import { approvalWords, currentApproval } from "../../service/src/index.js";
 import { readEnginesFile } from "./engines.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 
@@ -64,11 +65,20 @@ export type InstallOptions = {
   readonly claudeSdk?: string;
   readonly claude?: string;
   /**
-   * Increment 1.12 item 2 (D-573): a file holding one OpenSSH public key line, the operator's Windows Hello key, made by
-   * JUNO Setup. It joins the trust anchor (/etc/juno/operator.pub); every key already there stays.
+   * Increment 1.12 item 2 (D-573, D-585): a file holding one OpenSSH public key line, the operator's approval key, made
+   * by JUNO Setup. It joins the trust anchor (/etc/juno/operator.pub) as its last key, the one he approves with now
+   * (D-586); every key already there stays.
    */
   readonly addAnchor?: string;
 };
+
+/** The operator's settings file as `juno install` first makes it (D-584): nothing set, so every parameter is at its default. */
+const OPERATOR_CONFIG = `// Your JUNO settings (docs/operator-install.md, "How you approve"). JUNO made this file once and never changes it.
+{
+  "schema": 1,
+  "parameters": {}
+}
+`;
 
 class InstallRefusal extends Error {
   override readonly name = "InstallRefusal";
@@ -147,7 +157,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
       [L.node, `node 22 at ${L.node} (Part E step 7)`],
       ["/usr/bin/dockerd-rootless-setuptool.sh", "Docker Engine with its rootless extras (Part E step 3)"],
       ["/usr/bin/setfacl", "the acl package (Part E step 3)"],
-      ...(options.addAnchor === undefined ? [[L.operatorKey, "your grant-signing key's public half in /etc/juno (JUNO Setup puts your Windows Hello key there)"] as [string, string]] : []),
+      ...(options.addAnchor === undefined ? [[L.operatorKey, "your grant-signing key's public half in /etc/juno (JUNO Setup puts your approval key there)"] as [string, string]] : []),
       [L.anchorPin, "the anchors repository and its pin (Part D)"],
       [join(options.from, "dist", "build-manifest.json"), `a finished build of JUNO in ${options.from}`],
     ];
@@ -164,7 +174,8 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     // D-578 (the field fix "engines kept on upgrade"): an upgrade run without --claude-sdk keeps Claude through the SDK
     // as the engines file already names it, while both its programs are still there and root's alone.
     const claude = options.claudeSdk !== undefined && options.claude !== undefined ? { sdk: options.claudeSdk, program: options.claude } : keptClaude(io, p(L.engines));
-    // D-573: the Windows Hello key joins the trust anchor; every key already there stays valid for the grants it signed.
+    // D-573, D-586: the approval key becomes the trust anchor's last key, the current one; every key already there stays
+    // valid for the grants it signed.
     if (options.addAnchor !== undefined) {
       let added: string;
       try {
@@ -177,9 +188,10 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
       const existing = existsSync(p(L.operatorKey)) ? readFileSync(p(L.operatorKey), "utf8") : "";
       const keyOf = (line: string): string => line.trim().split(/\s+/).slice(0, 2).join(" ");
       const lines = existing.split(/\r?\n/).filter((line) => line.trim() !== "");
-      if (!lines.some((line) => keyOf(line) === keyOf(added))) {
-        say("your Windows Hello key joins JUNO's trust anchor (the keys already there stay valid)");
-        await rootFile(L.operatorKey, `${[...lines, added].join("\n")}\n`, 0o644);
+      const next = `${[...lines.filter((line) => keyOf(line) !== keyOf(added)), added].join("\n")}\n`;
+      if (next !== existing) {
+        say(`your approval key joins JUNO's trust anchor (the keys already there stay valid): you approve with ${approvalWords(currentApproval(next) ?? "other")}`);
+        await rootFile(L.operatorKey, next, 0o644);
       }
     }
 
@@ -273,6 +285,9 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     if (!existsSync(p(join(runner.home, ".config", "systemd", "user", "docker.service")))) await asUser(L.runner, runner.home, runner.uid, "/usr/bin/dockerd-rootless-setuptool.sh", ["install"]);
     await userctl(["enable", "--now", "docker.service"]);
     await asUser(L.runner, runner.home, runner.uid, "/usr/bin/docker", ["compose", "-f", p(join(L.code, "containers", "docker-compose.yml")), "build", "workload"]);
+
+    // D-584: the operator's settings file, made empty once (every parameter at its default) and never changed after.
+    if (!existsSync(p(L.operatorConfig))) await rootFile(L.operatorConfig, OPERATOR_CONFIG, 0o644);
 
     // 10. The service: its unit, with the Service API and the engines; the terminal app's settings.
     say("JUNO's service, with the Service API and its engines");
@@ -387,8 +402,8 @@ export function launcherUnit(): string {
 }
 
 /**
- * The service's unit: the shipped example (docs/examples/juno-hook.service) with the Service API, the engines file and
- * the model catalogue added to its start line. The operator's own journal folder, if he moved it after a recovery
+ * The service's unit: the shipped example (docs/examples/juno-hook.service) with the Service API, the engines file, the
+ * model catalogue and the operator's settings file (D-584) added to its start line. The operator's own journal folder, if he moved it after a recovery
  * (docs/operator-setup.md, "When something goes wrong"), is kept.
  */
 export function serviceUnit(template: string, existing: string | null): string {
@@ -398,7 +413,7 @@ export function serviceUnit(template: string, existing: string | null): string {
     .map((line) => {
       if (!line.startsWith("ExecStart=")) return line;
       const kept = journal === null ? line : line.replace(/--journal \S+/, `--journal ${journal}`);
-      return `${kept} --api ${L.apiSocket} --engines ${L.engines} --models ${L.models}`;
+      return `${kept} --api ${L.apiSocket} --engines ${L.engines} --models ${L.models} --config ${L.operatorConfig}`;
     })
     .join("\n");
 }
