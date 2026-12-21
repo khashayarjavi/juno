@@ -64,7 +64,7 @@ function Invoke-TestGit([string[]]$arguments) {
 }
 # A script run as the operator's PC runs it: a new Windows PowerShell 5.1, its exit code.
 function Invoke-Script([string]$script, [string[]]$arguments = @()) {
-  & $Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script @arguments
+  & $Ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script @arguments | Out-Host
   return $LASTEXITCODE
 }
 function Clear-JunoSettings { Get-ChildItem env: | Where-Object { $_.Name -like 'JUNO_*' -and $_.Name -notlike 'JUNO_STANDIN_*' } | ForEach-Object { Remove-Item -LiteralPath "env:$($_.Name)" } }
