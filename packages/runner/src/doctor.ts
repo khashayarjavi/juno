@@ -248,13 +248,23 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
   return results;
 }
 
-/** `juno doctor`: runs the checks and prints each, in plain words; exit 0 only when every check is OK. */
+/**
+ * `juno doctor`: runs the checks and prints each, in plain words; exit 0 only when every check is OK. With `--problems`
+ * (Increment 1.12 item 1, D-577) it prints only the problems, as one JSON line (each check's name, its problem and its
+ * fix), for the JUNO shortcut to show in a window; nothing when all is well.
+ */
 export async function runDoctor(args: readonly string[], io: DoctorIo): Promise<number> {
-  if (args.length > 0) {
-    io.out("usage: juno doctor\n");
+  const problemsOnly = args.length === 1 && args[0] === "--problems";
+  if (args.length > 0 && !problemsOnly) {
+    io.out("usage: juno doctor [--problems]\n");
     return 2;
   }
   const results = await doctorChecks(io);
+  if (problemsOnly) {
+    const problems = results.flatMap(({ name, verdict }) => (verdict.ok ? [] : [{ check: name, problem: verdict.problem, fix: verdict.fix }]));
+    io.out(`${JSON.stringify(problems)}\n`);
+    return problems.length === 0 ? 0 : 1;
+  }
   results.forEach(({ name, verdict }, index) => {
     io.out(verdict.ok ? `${String(index + 1)}. ${name}: OK. ${verdict.says}.\n` : `${String(index + 1)}. ${name}: PROBLEM. ${verdict.problem}.\n   To fix it: ${verdict.fix}.\n`);
   });
