@@ -1,0 +1,176 @@
+# JUNO Setup (Phase 1 Increment 1.12 item 5; D-579). One double-click on "JUNO Setup.cmd", in your Windows JUNO folder,
+# does everything on a PC that has WSL and Ubuntu 24.04, in windows, never a terminal of text:
+#
+#   1. checks that Ubuntu answers in WSL;
+#   2. Windows Hello: makes JUNO's approval key the first time (Windows asks for your PIN, fingerprint or face), a key
+#      Windows holds and never lets out (D-573). Only its public half goes into WSL;
+#   3. Claude (optional): if Anthropic's Claude Agent SDK and Claude Code are not installed, asks whether to install them;
+#   4. installs or upgrades JUNO from this folder (root's own copy, as `juno install` needs), with your Windows Hello key
+#      added to JUNO's trust anchor and the engines you set up kept (D-578);
+#   5. a free model key (optional): a box to paste it into; it goes to JUNO through standard input, never a command line;
+#   6. keep-up: JUNO stays up from Windows logon to logoff (juno-keepup.ps1), then restarts WSL so it applies, and starts
+#      JUNO, recording the start for `juno doctor` (juno-up.ps1);
+#   7. Claude's sign-in, when Claude is set up and not yet signed in: your browser opens; you only sign in;
+#   8. the JUNO shortcut, in the Start menu and on the desktop, with its icon;
+#   9. opens JUNO.
+# Running it again upgrades JUNO and keeps everything: your journal, grants, projects, keys and engines.
+#
+# For tests (D-579), besides juno-lib.ps1's stand-ins: JUNO_REPO names the JUNO folder to install from, JUNO_SHORTCUT_DIR
+# a folder that receives the shortcuts as JSON instead of Windows' Start menu and desktop, JUNO_TASK_FILE and
+# JUNO_WSLCONFIG are passed to juno-keepup.ps1, JUNO_POWERSHELL names the PowerShell that runs juno-up.ps1 and the app.
+
+. (Join-Path $PSScriptRoot 'juno-lib.ps1')
+
+$Repo = [IO.Path]::GetFullPath((Get-Setting 'JUNO_REPO' (Join-Path $PSScriptRoot '..\..')))
+$Plan = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'juno-setup.json') -Raw) | ConvertFrom-Json
+$PowerShell = Get-Setting 'JUNO_POWERSHELL' (Get-Process -Id $PID).Path
+$ShortcutDir = Get-Setting 'JUNO_SHORTCUT_DIR' ''
+$Title = 'JUNO Setup'
+
+function Stop-Setup([string]$text) {
+  Show-Problem $Title ($text + "`n`nNothing of yours was deleted. Fix what it says, then double-click JUNO Setup again.")
+  exit 1
+}
+
+# The last lines a program said, for a window (an install says a lot; its last lines say what stopped it).
+function Get-LastLines($ran, [int]$count) {
+  $lines = @((Get-Said $ran) -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
+  return (($lines | Select-Object -Last $count) -join "`n")
+}
+
+function Invoke-Root([string[]]$arguments, [string]$InputFile = '', [string]$InputText = $null) {
+  return Invoke-InWsl 'root' $arguments -InputFile $InputFile -InputText $InputText
+}
+
+# A file from Windows into WSL, as root, through wsl.exe's standard input (WSL never mounts a Windows drive, D-178).
+function Send-File([string]$from, [string]$to) {
+  $sent = Invoke-Root @('/usr/bin/dd', "of=$to", 'status=none') -InputFile $from
+  if ($sent.Code -ne 0) { Stop-Setup "JUNO Setup could not copy a file into Ubuntu: $(Get-Said $sent)" }
+}
+
+if (-not (Confirm-Step $Title "JUNO Setup installs JUNO on this PC, or upgrades it, and keeps everything you have: your projects, their history, your keys and your engines.`n`nIt takes a few minutes. Windows will ask for your Windows Hello (PIN, fingerprint or face) once, to make the key you approve JUNO's work with.`n`nStart?" 'setup')) { exit 0 }
+
+# 1. Ubuntu in WSL.
+$ubuntu = Invoke-Root @('/usr/bin/true')
+if ($ubuntu.Code -ne 0) { Stop-Setup "Ubuntu ($script:Distro) does not answer in WSL: $(Get-Said $ubuntu)`n`nJUNO needs WSL with Ubuntu 24.04 (the technical guide, docs/operator-setup.md, Part A, sets it up)." }
+
+$scratch = New-ScratchFolder
+try {
+  # 2. The Windows Hello key: made the first time, opened after (one gesture to make it, none to read its public half).
+  try { $publicLine = Get-HelloPublicLine -Create } catch { $publicLine = $null; $helloError = $_.Exception.Message }
+  if ([string]::IsNullOrEmpty($publicLine)) {
+    Stop-Setup "Windows Hello did not make JUNO's approval key. $helloError`n`nJUNO needs Windows Hello: Settings > Accounts > Sign-in options > PIN (Windows Hello). Set up a PIN there."
+  }
+  $made = Invoke-Root @('/usr/bin/install', '-d', '-m', '0755', [string]$Plan.setup_folder)
+  if ($made.Code -ne 0) { Stop-Setup "JUNO Setup could not make $($Plan.setup_folder): $(Get-Said $made)" }
+  $publicFile = Join-Path $scratch 'hello.pub'
+  [IO.File]::WriteAllText($publicFile, "$publicLine`n", $script:Utf8)
+  $anchor = "$($Plan.setup_folder)/hello.pub"
+  Send-File $publicFile $anchor
+
+  # 3. Claude: kept when it is there; installed after a yes when it is not.
+  $claude = $Plan.claude
+  $hasClaude = ((Invoke-Root @('/usr/bin/test', '-f', [string]$claude.sdk_module)).Code -eq 0) -and ((Invoke-Root @('/usr/bin/test', '-x', [string]$claude.code_program)).Code -eq 0)
+  if (-not $hasClaude) {
+    $want = Confirm-Step $Title "Use Claude in JUNO?`n`nJUNO can run Claude on your own Claude plan, through Anthropic's Claude Agent SDK and Claude Code. They are Anthropic's, under Anthropic's own terms ($($claude.terms)). JUNO Setup installs them now (a few minutes) and then opens your browser for you to sign in to Claude.`n`nNo: JUNO uses only the free model key you give it next." 'claude'
+    if ($want) {
+      $path = "PATH=$($Plan.node_bin):/usr/bin:/bin"
+      foreach ($install in @(@([string]$claude.sdk_prefix, [string]$claude.sdk_package), @([string]$claude.code_prefix, [string]$claude.code_package))) {
+        $ran = Invoke-WithProgress "Installing $($install[1])…" $script:Wsl @('-d', $script:Distro, '-u', 'root', '--exec', '/usr/bin/env', $path, 'npm', 'install', '--global', '--no-audit', '--no-fund', '--prefix', $install[0], $install[1])
+        if ($ran.Code -ne 0) { Stop-Setup "Claude did not install:`n$(Get-LastLines $ran 12)" }
+        $locked = Invoke-Root @('/usr/bin/chmod', '-R', 'go-w', $install[0])
+        if ($locked.Code -ne 0) { Stop-Setup "JUNO Setup could not protect $($install[0]): $(Get-Said $locked)" }
+      }
+      $hasClaude = $true
+    }
+  }
+
+  # 4. JUNO itself, from this folder: one bundle in, root's own copy, then JUNO's installer.
+  $bundle = Join-Path $scratch 'juno.bundle'
+  $bundled = Invoke-Git @('-C', $Repo, 'bundle', 'create', $bundle, 'HEAD')
+  if ($bundled.Code -ne 0) { Stop-Setup "JUNO Setup could not read JUNO from $($Repo): $(Get-Said $bundled)" }
+  $inWsl = "$($Plan.setup_folder)/juno.bundle"
+  Send-File $bundle $inWsl
+  $next = [string]$Plan.next_folder
+  foreach ($step in @(@('/usr/bin/chmod', '0444', $inWsl), @('/usr/bin/rm', '-rf', $next), @('/usr/bin/git', 'clone', '--quiet', $inWsl, $next))) {
+    $ran = Invoke-Root $step
+    if ($ran.Code -ne 0) { Stop-Setup "JUNO Setup could not prepare the new JUNO: $(Get-Said $ran)" }
+  }
+  $install = @('-d', $script:Distro, '-u', 'root', '--exec', '/usr/bin/bash', "$next/scripts/install/juno-install.sh", '--add-anchor', $anchor)
+  if ($hasClaude) { $install += @('--claude-sdk', [string]$claude.sdk_module, '--claude', [string]$claude.code_program) }
+  $installed = Invoke-WithProgress 'Installing JUNO (a few minutes; it ends with a check that JUNO works)…' $script:Wsl $install
+  if ($installed.Code -ne 0) { Stop-Setup "JUNO did not install. It said:`n$(Get-LastLines $installed 15)" }
+
+  # 5. A free model key, optional: pasted into a box, handed to JUNO through standard input.
+  $free = $Plan.free_key
+  if (Confirm-Step $Title "Add a free AI model key?`n`nJUNO's OpenCode engine needs a model to talk to. A free key from $($free.providers) is enough to start. Get one (sign in, copy the key; it is shown once):`n$($free.keys)`n`nYou can skip this and add one later by running JUNO Setup again." 'freekey') {
+    $provider = Read-Text $Title "Which provider is the key from? Type $($free.providers)." 'provider'
+    $model = Read-Text $Title "Which model? Copy its name exactly as the provider's page writes it:`n$($free.models)" 'model'
+    $key = Read-Text $Title 'Paste the key (it is not shown):' 'key' -Secret
+    if (-not [string]::IsNullOrWhiteSpace($provider) -and -not [string]::IsNullOrWhiteSpace($model) -and -not [string]::IsNullOrWhiteSpace($key)) {
+      $added = Invoke-Juno @('provider', 'add', $provider.Trim(), '--model', $model.Trim(), '--ceiling', [string]$free.ceiling) -InputText ($key.Trim() + "`n")
+      $key = $null
+      if ($added.Code -ne 0) { Show-Problem $Title "JUNO did not take the key: $(Get-LastLines $added 3)`n`nSetup goes on; run JUNO Setup again to add it." }
+    }
+  }
+
+  # 6. Keep JUNO up from logon to logoff, then restart WSL so the setting (and a new provider) apply, and start JUNO.
+  $keepUp = & (Join-Path $PSScriptRoot 'juno-keepup.ps1') '--no-restart' 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    # Some PCs let only an administrator add a logon task: ask Windows for that permission, for this one step.
+    $elevated = $null
+    if ($null -eq $script:Answers) {
+      try { $elevated = Start-Process -FilePath $PowerShell -ArgumentList @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'juno-keepup.ps1')`"", '--no-restart') -Verb RunAs -Wait -PassThru } catch { $elevated = $null }
+    }
+    if ($null -eq $elevated -or $elevated.ExitCode -ne 0) { Show-Problem $Title "JUNO could not add its logon task, so JUNO may stop when no JUNO window is open (it starts again when you click JUNO):`n$(($keepUp | Out-String).Trim())" }
+  }
+  $stopped = Invoke-Program $script:Wsl @('--shutdown')
+  if ($stopped.Code -ne 0) { Stop-Setup "WSL did not restart: $(Get-Said $stopped). Restart Windows, then double-click JUNO Setup again." }
+  $up = Invoke-WithProgress 'Starting JUNO…' $PowerShell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'juno-up.ps1'))
+  if ($up.Code -ne 0) { Stop-Setup "JUNO did not start: $(Get-LastLines $up 8)" }
+
+  # 7. Claude's sign-in, when Claude is set up and JUNO's check says it is not signed in.
+  if ($hasClaude) {
+    $health = Get-Json (Invoke-Juno @('doctor', '--problems'))
+    $signIn = @($health | Where-Object { $null -ne $_ -and $_.check -eq [string]$claude.signin_check })
+    if ($signIn.Count -gt 0) {
+      Show-Info $Title "Next, sign in to Claude.`n`nA window opens and then your browser: sign in to your Claude account there. If the browser shows a code, paste it into the window and press Enter. JUNO never sees your sign-in."
+      $login = @('-d', $script:Distro, '-u', 'root', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'claude-login')
+      if ($null -ne $script:Answers) { Write-UiLog 'window' ($login -join ' '); Invoke-Program $script:Wsl $login | Out-Null }
+      else { Start-Process -FilePath $script:Wsl -ArgumentList $login -Wait }
+    }
+  }
+} finally {
+  Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# 8. The JUNO shortcut, in the Start menu and on the desktop: one click opens JUNO (juno-app.ps1), with no terminal.
+$app = Join-Path $PSScriptRoot 'juno-app.ps1'
+$shortcut = @{
+  target = $(if ($null -ne $script:Answers) { $PowerShell } else { Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe' })
+  arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$app`""
+  icon = Join-Path $PSScriptRoot 'juno.ico'
+  folder = $Repo
+}
+$places = if ($ShortcutDir -ne '') { @((Join-Path $ShortcutDir 'Start menu'), (Join-Path $ShortcutDir 'Desktop')) } else { @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) }
+foreach ($place in $places) {
+  $file = Join-Path $place "$($Plan.shortcut_name).lnk"
+  if ($ShortcutDir -ne '') {
+    New-Item -ItemType Directory -Force -Path $place | Out-Null
+    [IO.File]::WriteAllText($file, ($shortcut | ConvertTo-Json), $script:Utf8)
+  } else {
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($file)
+    $link.TargetPath = $shortcut.target
+    $link.Arguments = $shortcut.arguments
+    $link.IconLocation = "$($shortcut.icon),0"
+    $link.WorkingDirectory = $shortcut.folder
+    $link.Description = 'JUNO: your AI mothership'
+    $link.Save()
+  }
+}
+
+# 9. Done: JUNO opens.
+Show-Info $Title "JUNO is set up.`n`nFrom now on, click JUNO (Start menu or desktop) and work. To bring a project in, choose Add project in JUNO."
+if ($null -ne $script:Answers) { Write-UiLog 'open' "$($shortcut.target) $($shortcut.arguments)" }
+else { Start-Process -FilePath $shortcut.target -ArgumentList $shortcut.arguments -WorkingDirectory $shortcut.folder }
+exit 0

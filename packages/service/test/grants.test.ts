@@ -257,7 +257,7 @@ describe("Increment 1.3 item 3: grants expire after project.grant.days; JUNO war
     now = new Date(T0.getTime() + 7 * DAY + 1);
     const expiring = await ok<{ grant_status: { state: string; warning: string } }>("projects.show", { project: "app" });
     expect(expiring.grant_status).toMatchObject({ state: "expiring", days_left: 2 });
-    expect(expiring.grant_status.warning).toContain(".\\juno-project.cmd renew app");
+    expect(expiring.grant_status.warning).toContain("in the JUNO app, on project app, type /renew");
     now = new Date(T0.getTime() + 10 * DAY);
     expect((await ok<{ grant_status: { state: string } }>("projects.show", { project: "app" })).grant_status.state).toBe("expired");
     const renewal = await ok<DraftAnswer>("grants.draft", { project: "app" });
@@ -285,7 +285,7 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: the level whose allowlist holds the command, and the command that moves the project to it
   it("names the trust level whose allowlist holds a parked command", async () => {
     await addProject("edit");
-    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: .\\juno-project.cmd trust app build (in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows)');
+    expect((await parkWith("need cc.bash.fixed command=npm test")).remedy).toBe('The command `npm test` is on the allowlist of trust level "build". Trust level "build" allows it: in the JUNO app, on project app, type /trust build');
   });
 
   // proves item 4: a command no level lists names the allowlist to add it to
@@ -297,7 +297,7 @@ describe("Increment 1.3 item 4: a park for a missing permission names the trust 
   // proves item 4: a capability the project's level lacks names the first level that has it
   it("names the first trust level with a parked capability", async () => {
     await addProject("read");
-    expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: .\\juno-project.cmd trust app edit (in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows)');
+    expect((await parkWith("need cc.write")).remedy).toBe('cc.write is allowed from trust level "edit". Trust level "edit" allows it: in the JUNO app, on project app, type /trust edit');
   });
 });
 

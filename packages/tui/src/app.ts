@@ -49,6 +49,7 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   sendback: [],
   renew: ["projects.show"],
   trust: ["projects.show"],
+  projects: [],
 };
 
 type Detail = { readonly id: string; readonly engine: string; readonly model: string; readonly profile: string | null; readonly next: { readonly send: boolean; readonly resume: string | false; readonly why: string }; readonly offer: { readonly remedy: string | null; readonly decisions: readonly string[] } | null };
@@ -248,8 +249,9 @@ export class TerminalApp {
       case "sendback":
       case "renew":
       case "trust":
+      case "projects":
         if (command.action === "trust" && (args.length !== 1 || args[0] === undefined)) return this.#usage(word, "<level>");
-        return this.#hand(word, { action: command.action, ...(command.action === "add" ? {} : { project: this.#project.id }), ...(command.action === "trust" ? { level: args[0] ?? "" } : {}) });
+        return this.#hand(word, { action: command.action, ...(command.action === "add" || command.action === "projects" ? {} : { project: this.#project.id }), ...(command.action === "trust" ? { level: args[0] ?? "" } : {}) });
     }
   }
 

@@ -48,6 +48,7 @@ What does **not** work yet: you cannot open JUNO and work in it as you would in 
 | [`BACKLOG.md`](BACKLOG.md) | Every non-blocking finding and known limit |
 | [`DECISIONS.md`](DECISIONS.md) | Every decision made during the build, with its reason |
 | [`docs/evidence/slice-1.5.md`](docs/evidence/slice-1.5.md) | What the guest modes prove, what each does not protect, and every residual |
+| [`docs/using-juno.md`](docs/using-juno.md) | Using JUNO: the operator's one-page guide (JUNO Setup, then click JUNO) |
 | [`docs/operator-setup.md`](docs/operator-setup.md) | Setting up the guest modes on Windows with WSL2 |
 | [`CLAUDE.md`](CLAUDE.md) | The rules the coding agent works under |
 | [`SECURITY.md`](SECURITY.md) | How to report a vulnerability privately |

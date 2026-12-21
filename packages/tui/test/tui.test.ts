@@ -196,7 +196,7 @@ describe("Increment 1.12: the app the JUNO shortcut opens (D-576)", () => {
     expect(readFileSync(last, "utf8")).toBe("app\n");
   });
 
-  // proves items 3 and 4: /add, /send-back, /renew and /trust are handed to the Windows app, which reads the request
+  // proves items 3 and 4: /add, /send-back, /renew, /trust and /projects are handed to the Windows app, which reads the request
   // and does the step (Windows' folder picker and Hello are there); the terminal app ends so the Windows app goes on
   it("hands /add, /send-back, /renew and /trust to the Windows app, and ends", async () => {
     const request = join(dir, "app-request.json");
@@ -205,6 +205,7 @@ describe("Increment 1.12: the app the JUNO shortcut opens (D-576)", () => {
       ["/renew", { action: "renew", project: "app" }],
       ["/trust build", { action: "trust", project: "app", level: "build" }],
       ["/add", { action: "add" }],
+      ["/projects", { action: "projects" }],
     ] as const) {
       rmSync(request, { force: true });
       const { code, screen } = await juno([line, "this line is never read"], { args: ["--app-request", request] });

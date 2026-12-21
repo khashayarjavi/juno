@@ -8,7 +8,9 @@ import { runTerminalApp } from "./terminal-app.js";
  * (scripts/windows/juno-app.ps1) starts JUNO, shows any problem, then runs:
  *
  *   juno app open [--project <id>]   the terminal app, on that project, else the last one, else the project list; its
- *                                    /add, /send-back, /renew and /trust write a request and end it
+ *                                    /add, /send-back, /renew, /trust and /projects write a request and end it
+ *   juno app open --list             the terminal app on the project list (after /projects): the last project is
+ *                                    forgotten, and the one he picks becomes the last
  *   juno app request                 prints that request (one JSON line, or {} when there is none) and removes it, so
  *                                    the Windows app does each request once
  *
@@ -24,14 +26,16 @@ export type AppHostIo = {
   readonly openApp: (args: readonly string[]) => Promise<number>;
 };
 
-const USAGE = "usage: juno app open [--project <id>] | juno app request\n";
+const USAGE = "usage: juno app open [--project <id> | --list] | juno app request\n";
 
 export async function runAppHost(args: readonly string[], io: AppHostIo): Promise<number> {
   const [command, ...rest] = args;
-  if (command === "open" && (rest.length === 0 || (rest.length === 2 && rest[0] === "--project" && /^[a-z][a-z0-9-]{0,59}$/.test(rest[1] ?? "")))) {
+  const list = rest.length === 1 && rest[0] === "--list";
+  if (command === "open" && (rest.length === 0 || list || (rest.length === 2 && rest[0] === "--project" && /^[a-z][a-z0-9-]{0,59}$/.test(rest[1] ?? "")))) {
     // A request left from an app that ended some other way is not done later by surprise.
     rmSync(io.requestFile, { force: true });
-    return io.openApp([...rest, "--last", io.lastFile, "--app-request", io.requestFile]);
+    if (list) rmSync(io.lastFile, { force: true });
+    return io.openApp([...(list ? [] : rest), "--last", io.lastFile, "--app-request", io.requestFile]);
   }
   if (command === "request" && rest.length === 0) {
     let text: string;

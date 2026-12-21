@@ -16,7 +16,7 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
  * The app's actions, each a command may name. `add`, `sendback`, `renew` and `trust` (Increment 1.12 items 3 and 4;
  * D-576) are the Windows app's: the terminal app hands them to it (the JUNO shortcut's host, juno-app.ps1) and ends.
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;

@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** 1.11, the operator's real path (layers L0, L8; the director's ruling of 2026-12-20, D-567). Branch `claude/project-thread-ubxpsk-inc-1-11`. Phase 1's last increment: after its merge, "Report for the director", and stop.
+**Current increment:** 1.12, JUNO opens like an app (layers L8, L0, L1; the operator's decision of 2026-12-21, D-572). Branch `claude/project-thread-528as6`. Phase 1's last increment before the operator's week of use: after its merge, "Report for the director", and stop.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -9,39 +9,31 @@ The history before the North Star (Slices 1 to 2, every merge record up to PR #1
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
 
-## Increment 1.11: the operator's real path (D-567)
+## Increment 1.12: JUNO opens like an app (D-572)
 
-Item 1's premise checked: 0ff5955 signed project grants in WSL only, so no STOP (D-567).
+The operator has no USB stick and rejected the daily path as too complicated (D-572). The "field-fixes PR" the ruling names did not exist (no branch, PR or commit; PR #120 was the last); its three fixes are folded into 1.12: engines kept on upgrade (a real bug, D-578), cold start (Setup restarts WSL and starts JUNO through the logon path) and doctor check 9 (Setup runs the keep-up and juno-up.ps1, which records the start).
 
 **Done (on the branch):**
-- Item 1 (D-568): `scripts/windows/juno-project.cmd` signs add, trust and renew on Windows with the key in Windows' agent; WSL's `juno project` only drafts and installs; drafts expire (`project.draft.minutes`); the terminal app names the Windows command.
-- Item 2 (D-569): `juno-keepup.cmd` (instanceIdleTimeout=-1 and a logon task), `juno-up.ps1`, `juno up` (`service.cold_start_seconds`), juno.cmd starts JUNO first, doctor check 9.
-- Item 3 (D-570): waiting for an anchor within `doctor.anchor_wait_intervals` × the anchor interval is OK; only a real mismatch says to stop.
-- Item 4 (D-571): `juno-prompt.cmd`, the JUNO command prompt; docs/operator-install.md steps 4 to 7 rewritten and the guide walked.
+- Item 1 (D-576, D-577): the JUNO shortcut (Start menu and desktop, `scripts/windows/juno.ico`) runs `juno-app.ps1`: a progress window while JUNO starts, `juno doctor --problems` shown only as problems with their fixes, then the app on the last project or the project list (`juno app open|request`, `/projects`).
+- Item 2 (D-573): Windows Hello through Windows' KeyCredentialManager; RSA-2048 SSHSIG (rsa-sha2-256) joins Ed25519; the trust anchor holds several keys (the old one stays valid); `juno install --add-anchor`; a grant's signature bound is `GRANT_SIGNATURE_MAX`.
+- Item 3 (D-574): /add: folder picker, trust levels in plain words, Windows Hello, then the project comes in as a git bundle (all branches, clean origin) or as its files; secret-named files stay on Windows and are listed; a secret in history refuses the import. /renew and /trust from the app.
+- Item 4 (D-575): /send-back: JUNO's commits land in the Windows clone as `juno/<project>-<date>`; the checked-out branch and uncommitted work are untouched.
+- Item 5 (D-578, D-579): `JUNO Setup.cmd` → `juno-setup.ps1`: Hello key, Claude (optional, installed after a yes), install or upgrade (engines kept), a free key through standard input, keep-up, WSL restart and start, Claude's sign-in in the browser, the shortcut, then JUNO opens.
+- Item 6 (D-579): pwsh tests for the app and Setup with Hello, the folder picker and wsl.exe faked; `docs/using-juno.md` (one page, no commands); `docs/operator-install.md` kept as the technical guide.
 
-**Remaining:** CI; review; the merge gate; then "Report for the director" (item 5), and stop.
+**Remaining:** CI; review; the merge gate; then "Report for the director" (item 7), and stop.
 
-## Housekeeping before 1.11 (D-565)
+## Increment 1.11: the operator's real path (D-567): merged, PR #120
 
-The director's ruling of 2026-12-20 (D-565): JUNO is installed on the operator's PC at 0ff5955; Phase 1 does not end yet. First the housekeeping pull request the ruling names (no such pull request existed, so it is made now), then Increment 1.11.
-
-**Done:**
-- 1.10's merge record below; rounds 2 and 3 of its review notes are B-241 to B-248.
-- D-563 ratified; CLAUDE.md §2 rule 8 amended to allow `process.execve(program, argv[], env)` only where a command hands over the terminal, and only where `test/evidence/execve.test.ts` allows it.
-- The execve structural test (also closes B-248).
-- The ignore-pattern fix (D-566, B-241): a malformed pattern matches nothing, as in git.
-
-**Status:** PR #119; reviewer round 1 MERGE on 79e9f33 (notes are B-249 to B-253). Its merge record is added below once merged.
-
-**Status of 1.10 (merged, PR #118):** real repositories and the real install path; "Report for the director" posted 2026-12-19.
+Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge records" below. "Report for the director" was posted after it.
 
 ## North Star scorecard (Phase 1)
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, merged: real repositories, real install); L0, L8 (1.11, in progress: the operator's real path) |
-| Days used | 7 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
-| Operator use | Not yet: the exit gate is a week of his real work with `juno`, after 1.10. |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, merged: real repositories, real install); L0, L8 (1.11, merged: the operator's real path); L8, L0, L1 (1.12, in progress: JUNO opens like an app) |
+| Days used | 8 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
+| Operator use | Not yet: the exit gate is a week of his real work with JUNO, after 1.12 (run JUNO Setup, click JUNO, add a project). |
 
 ## Notes for the next session
 
@@ -55,6 +47,19 @@ The director's ruling of 2026-12-20 (D-565): JUNO is installed on the operator's
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, Increment 1.11: the operator's real path, PR #120
+- **PR:** [khashayarjavi/juno#120](https://github.com/khashayarjavi/juno/pull/120), merged 2026-12-20 as `9a45b011769db09f150175f0ea2ea2eb8320bd1a`, pinned to head `bddc5e6f5027de99817185ec7964efa9ff3b7281`, branch from 79e9f33 (main 08a020e at merge).
+- **Reviewer:** round 1 DO NOT MERGE on 38426a6 (overdue anchoring could mask a later record's mismatch; fixed in bddc5e6 with a test that fails on the old code; the rest B-256 to B-264); round 2 MERGE on bddc5e6 (its notes are B-265 to B-268).
+- **CI on the head bddc5e6:** verify run 50567067603, all six jobs green on the first attempt (verify 156030329793, verify-rootless 156030329849, verify-rootless-operator 156030329646, verify-slow 156030329828, verify-slow-disk 156030329944, verify-removal 156030329858). North-star run 50567067598 green, and its re-run after the description edit, run 50570415771, green.
+- **CI on main for 9a45b01:** verify run 50570501099, all six jobs green on the first attempt (verify 156041096764, verify-rootless 156041096727, verify-rootless-operator 156041096784, verify-slow 156041096798, verify-slow-disk 156041096863, verify-removal 156041096543).
+- **Rulings:** D-567 to D-571. Parameters: project.draft.minutes, service.cold_start_seconds, doctor.anchor_wait_intervals. BACKLOG: B-249 to B-268.
+
+### Housekeeping before 1.11 (D-565), PR #119
+- **PR:** [khashayarjavi/juno#119](https://github.com/khashayarjavi/juno/pull/119), merged 2026-12-20 as `08a020e5f7d020e5460eceda762ed2ca0e252d9e`, pinned to head `79e9f3306e7f65cd9f02c77d33df4d97807b3a23`, from main 0ff5955.
+- **Reviewer:** round 1 MERGE on 79e9f33; five non-blocking notes (B-249 to B-253).
+- **CI on the head:** verify run 50563544735, all six jobs green on the first attempt (verify 156019295446, verify-rootless 156019295443, verify-rootless-operator 156019295486, verify-slow 156019295220, verify-slow-disk 156019295424, verify-removal 156019295459). North-star run 50563544724 green.
+- **CI on main for 08a020e:** verify run 50567190724, all six jobs green (verify 156030636349, verify-rootless 156030636207, verify-rootless-operator 156030636385, verify-slow 156030636258, verify-slow-disk 156030636347, verify-removal 156030636345).
 
 ### Phase 1, Increment 1.10: real repositories, real install, PR #118
 - **PR:** [khashayarjavi/juno#118](https://github.com/khashayarjavi/juno/pull/118), merged 2026-12-19 as `0ff59555ab64d1392c150ee4e8e9c393f4fd3b77`, pinned to head `6ca615047976c7051914e5bd8fb2edf341b10246`, from main a5a2439.

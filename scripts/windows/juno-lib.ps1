@@ -103,6 +103,18 @@ function Invoke-Git([string[]]$arguments, [string]$OutputFile = '') {
   return Invoke-Program $script:Git (@('-c', 'core.hooksPath=NUL', '-c', 'commit.gpgsign=false') + $arguments) -OutputFile $OutputFile
 }
 
+# THE words for a refusal from JUNO's side: its own words, else the exit code.
+function Get-Said($ran) {
+  $said = ($ran.Err + "`n" + $ran.Out).Trim()
+  if ($said -eq '') { return "exit code $($ran.Code)" }
+  return $said
+}
+
+# A program's output read as JSON; null when it is not JSON.
+function Get-Json($ran) {
+  try { return ($ran.Out.Trim() | ConvertFrom-Json) } catch { return $null }
+}
+
 function New-ScratchFolder {
   $folder = Join-Path ([IO.Path]::GetTempPath()) ('juno-' + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $folder | Out-Null
@@ -305,7 +317,11 @@ function Get-HelloCredential([switch]$Create) {
 function Get-HelloPublicBcrypt([switch]$Create) {
   if ($script:HelloFake -ne '') {
     $rsa = Get-FakeHelloKey
-    if ($Create) { Write-HelloGesture 'create' }
+    if ($Create) {
+      $answer = Get-Setting 'JUNO_HELLO_FAKE_ANSWER' 'ok'
+      Write-HelloGesture "create:$answer"
+      if ($answer -ne 'ok') { throw "Windows Hello did not make JUNO's key (UserCanceled)" }
+    }
     $parameters = $rsa.ExportParameters($false)
     $header = New-Object byte[] 24
     [BitConverter]::GetBytes([uint32]0x31415352).CopyTo($header, 0)

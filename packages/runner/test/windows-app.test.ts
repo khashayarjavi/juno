@@ -341,7 +341,7 @@ describe("Increment 1.12 item 1: one click opens JUNO (D-577)", () => {
       rmSync(join(dir, "ui.log"));
       calls = [];
       machine.problems = JSON.stringify([{ check: "Your provider keys", problem: "groq: the key was refused", fix: "add a new key" }]);
-      machine.requestOnOpen = [{ action: "renew", project: "myapp" }, null];
+      machine.requestOnOpen = [{ action: "renew", project: "myapp" }, { action: "projects" }, null];
       const result = await app([], { approve: true });
       expect(result.err).toBe("");
       expect(result.code).toBe(0);
@@ -350,10 +350,10 @@ describe("Increment 1.12 item 1: one click opens JUNO (D-577)", () => {
       expect(log).toMatch(/^progress: Checking JUNO…$/m);
       expect(log).toContain("problem: JUNO: something needs your attention | JUNO opens anyway.");
       expect(log).toContain("- Your provider keys: groq: the key was refused.\n  What to do: add a new key.");
-      expect(log.match(/^app: .* app open/gm)).toHaveLength(2);
-      expect(log).toMatch(/^app: .* app open --project myapp$/m);
-      expect(machine.opens).toBe(2);
-      expect(calls.map((call) => call.argv.slice(0, 2).join(" "))).toEqual(["up", "doctor --problems", "app open", "app request", "project draft", "project sign", "app open", "app request"]);
+      // /renew, then back on the project, then /projects: the list.
+      expect(log.match(/^app: .* app open.*$/gm)?.map((line) => line.replace(/^.* app open/, "open"))).toEqual(["open", "open --project myapp", "open --list"]);
+      expect(machine.opens).toBe(3);
+      expect(calls.map((call) => call.argv.slice(0, 2).join(" "))).toEqual(["up", "doctor --problems", "app open", "app request", "project draft", "project sign", "app open", "app request", "app open", "app request"]);
     },
     GUARD_MS,
   );

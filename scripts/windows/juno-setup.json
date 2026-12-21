@@ -1,0 +1,23 @@
+{
+  "comment": "What JUNO Setup (juno-setup.ps1) installs and where (Phase 1 Increment 1.12 item 5, D-579). Data, not code: change a version here, not in the script.",
+  "node_bin": "/opt/node22/bin",
+  "setup_folder": "/opt/juno-setup",
+  "next_folder": "/opt/juno.next",
+  "claude": {
+    "sdk_package": "@anthropic-ai/claude-agent-sdk@0.3.346",
+    "sdk_prefix": "/opt/claude-agent-sdk",
+    "sdk_module": "/opt/claude-agent-sdk/lib/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs",
+    "code_package": "@anthropic-ai/claude-code",
+    "code_prefix": "/opt/claude-code",
+    "code_program": "/opt/claude-code/bin/claude",
+    "terms": "https://www.anthropic.com/legal/consumer-terms",
+    "signin_check": "Claude Code's sign-in as the agent account"
+  },
+  "free_key": {
+    "providers": "groq, openrouter or gemini",
+    "keys": "Groq: https://console.groq.com/keys\nOpenRouter: https://openrouter.ai/settings/keys\nGoogle Gemini: https://aistudio.google.com/apikey",
+    "models": "Groq: https://console.groq.com/docs/models\nOpenRouter: https://openrouter.ai/models?max_price=0 (openrouter/free lets OpenRouter pick)\nGoogle Gemini: https://ai.google.dev/gemini-api/docs/models",
+    "ceiling": "internal"
+  },
+  "shortcut_name": "JUNO"
+}

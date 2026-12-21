@@ -45,7 +45,8 @@
     "/add": { "action": "add", "help": "add a project: choose a folder on Windows, its trust level, then approve with Windows Hello" },
     "/send-back": { "action": "sendback", "help": "put this project's commits into your Windows copy, as a new branch juno/<project>-<date>" },
     "/renew": { "action": "renew", "help": "renew this project's grant at the same trust level (Windows Hello)" },
-    "/trust": { "action": "trust", "help": "/trust <level>: a new grant for this project at another trust level (Windows Hello)" }
+    "/trust": { "action": "trust", "help": "/trust <level>: a new grant for this project at another trust level (Windows Hello)" },
+    "/projects": { "action": "projects", "help": "go to the project list: another project, or add one" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
   "words": {

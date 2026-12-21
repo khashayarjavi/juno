@@ -25,17 +25,6 @@
 
 $Today = Get-Setting 'JUNO_TODAY' (Get-Date -Format 'yyyy-MM-dd')
 
-# THE words for a refusal from JUNO's side: its own words, else the exit code.
-function Get-Said($ran) {
-  $said = ($ran.Err + "`n" + $ran.Out).Trim()
-  if ($said -eq '') { return "exit code $($ran.Code)" }
-  return $said
-}
-
-function Get-Json($ran) {
-  try { return ($ran.Out.Trim() | ConvertFrom-Json) } catch { return $null }
-}
-
 # The draft's plain words, the question, Windows Hello, then the signature handed to the service. $true once signed.
 function Approve-Draft($draft, [string]$intro) {
   $words = "$intro`n`nProject $($draft.project.id), trust level `"$($draft.trust)`". If you approve, JUNO may:`n" + (($draft.says | ForEach-Object { "  - $_" }) -join "`n") + "`n`nApprove with Windows Hello?"
@@ -187,9 +176,9 @@ function Send-Back([string]$project) {
 }
 
 # The app itself, in its own window; it returns when the operator leaves it or asks Windows for something.
-function Open-App([string]$project) {
+function Open-App([string]$project, [switch]$List) {
   $arguments = @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'app', 'open')
-  if ($project -ne '') { $arguments += @('--project', $project) }
+  if ($List) { $arguments += '--list' } elseif ($project -ne '') { $arguments += @('--project', $project) }
   if ($null -ne $script:Answers) {
     Write-UiLog 'app' ($arguments -join ' ')
     Invoke-Program $script:Wsl $arguments | Out-Null
@@ -241,10 +230,14 @@ if ($health.Code -ne 0 -and $problems.Count -gt 0) {
 }
 # 3 and 4. The app, and what it asks of Windows, until he leaves it.
 $project = ''
+$list = $false
 for (;;) {
-  Open-App $project
+  Open-App $project -List:$list
+  $list = $false
   $request = Get-Json (Invoke-Juno @('app', 'request'))
   if ($null -eq $request -or $null -eq $request.PSObject.Properties['action']) { break }
+  # /projects: back to the project list, where he picks another project or adds one.
+  if ([string]$request.action -eq 'projects') { $project = ''; $list = $true; continue }
   $next = Invoke-Request $request
   if (-not [string]::IsNullOrEmpty($next)) { $project = $next }
 }

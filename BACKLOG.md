@@ -283,3 +283,16 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-262 | 2026-12-20 | PR #120 review note 9 | L8 | The Windows command's location text is in `windowsGrantCommand` and in tui.jsonc's `add_command` (D-413); make one the source. |
 | B-263 | 2026-12-20 | PR #120 review note 10 | L0 | `AGENT_SIGN_TIMEOUT_MS` (30 s) drives the Windows side's `sign_seconds`; register it as a parameter. |
 | B-264 | 2026-12-20 | PR #120 review note 11 | L0 | journal-report.test.ts's 1.11 tests use the file's 120 s limit without D-471 arithmetic beside them; add it. |
+| B-265 | 2026-12-20 | PR #120 review round 2 note 1 | L0 | doctor.ts: the overdue fix text's second sentence starts lower-case after "fails.". |
+| B-266 | 2026-12-20 | PR #120 review round 2 note 2 | L0 | The overdue verdict keeps only the first overdue record; waiting counts are not shown on that path. |
+| B-267 | 2026-12-20 | PR #120 review round 2 note 3 | L1 | Anchors deleted from the clone read as waiting/overdue, not a mismatch (as before; the clone-history check D-217 guards it). |
+| B-268 | 2026-12-20 | PR #120 review round 2 note 4 | L0 | B-264 covers the new journal-report test's 120 s limit too. |
+| B-269 | 2026-12-21 | 1.12 (D-573) | L8 | The real Windows Hello path (KeyCredentialManager through Windows PowerShell 5.1's WinRT support) is written from Microsoft's documentation and faked in CI; it runs first on the operator's PC. Add a Windows CI runner check if one becomes free. |
+| B-270 | 2026-12-21 | 1.12 (D-573) | L8 | The Hello key belongs to the operator's Windows account, not to a packaged app identity; any program running as him can ask Windows for a signature (each still needs his gesture). A packaged (MSIX) JUNO app would bind the key to JUNO. |
+| B-271 | 2026-12-21 | 1.12 (D-579) | L0 | JUNO Setup assumes JUNO's prerequisites inside Ubuntu (node 22 in /opt/node22, rootless Docker's packages); on a PC without them it stops with the install's own words. Automate those parts of docs/operator-setup.md. |
+| B-272 | 2026-12-21 | 1.12 (D-577) | L8 | The doctor's fixes still name commands (`juno ...`, `sudo ...`); the JUNO shortcut now shows them to the operator. Word each fix for the app ("run JUNO Setup again") and keep the command for support. |
+| B-273 | 2026-12-21 | 1.12 (D-579) | L8 | Claude's sign-in (`juno claude-login`) relies on Claude Code opening the Windows browser from WSL; where it cannot, its window shows a link to open. Prove on the operator's PC. |
+| B-274 | 2026-12-21 | 1.12 (D-579) | L8 | juno-setup.json names the free-key providers and their pages, which packages/open/providers/presets.jsonc also holds; have Setup read them from JUNO (one source). |
+| B-275 | 2026-12-21 | 1.12 (D-575) | L8 | /send-back from a project that came from a plain folder says there is nowhere to send commits; offer copying the changed files back instead. |
+| B-276 | 2026-12-21 | 1.12 (D-576) | L8 | The terminal app says "Over to Windows for /projects…" for /projects, which is not a Windows action to the operator; give it its own words. |
+| B-277 | 2026-12-21 | 1.12 (D-574) | L8 | juno-project.cmd (the USB-key path of D-568) stays for support; retire it once the Windows Hello path has had the operator's week of use. |
