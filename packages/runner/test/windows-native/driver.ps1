@@ -76,7 +76,7 @@ while (-not (Test-Path -LiteralPath $Stop)) {
     $rule = [IO.File]::ReadAllText($Rules) | ConvertFrom-Json
     foreach ($window in $A::RootElement.FindAll('Children', $All)) {
       # A window can close while it is being read; the next pass sees what is there then.
-      try { Answer-Window $window $rule } catch { }
+      try { Answer-Window $window $rule } catch { Write-Hand "passed over: $($_.Exception.Message)" }
     }
   } catch { }
   Start-Sleep -Milliseconds 300

@@ -7,10 +7,13 @@ permissions:
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\runner\test\windows-native\run.ps1
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "'Windows PowerShell 5'; & probe\p.ps1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }

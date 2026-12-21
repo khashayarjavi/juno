@@ -398,7 +398,7 @@ try {
   [IO.File]::WriteAllText($Answers, (@{ setup = $true; freekey = $false; devicekey = $false } | ConvertTo-Json), $Utf8)
   Set-Hand 'cancel' 'deny' 'cancel'
   Invoke-DeviceSetup
-  Test-That "Setup, no Hello: cancelling Windows' key window installs nothing, and says so" ($SetupCode -eq 1 -and (Get-Installs).Count -eq 0 -and $SetupSaid.Contains('so nothing was installed') -and (Get-Hand).Contains('create: cancel')) "exit $SetupCode; $SetupSaid; hand: $(Get-Hand)"
+  Test-That "Setup, no Hello: cancelling Windows' key window installs nothing, and says so" ($SetupCode -eq 1 -and @(Get-Installs).Count -eq 0 -and $SetupSaid.Contains('so nothing was installed') -and (Get-Hand).Contains('create: cancel')) "exit $SetupCode; $SetupSaid; hand: $(Get-Hand)"
 
   # He makes the key: Setup completes and opens JUNO.
   Set-Hand 'ok' 'deny' 'cancel'
@@ -406,7 +406,7 @@ try {
   $pub = Find-Call @('/usr/bin/dd', 'of=/opt/juno-setup/device.pub')
   $DeviceLine = if ($null -ne $pub) { $Utf8.GetString([Convert]::FromBase64String([string]$pub.stdin)) } else { '' }
   Test-That 'Setup on a PC without Windows Hello completes with the device method, and opens JUNO (the ruling, item 5)' ($SetupCode -eq 0 -and $SetupSaid -match '(?m)^open: ' -and $SetupSaid.Contains('Windows Hello is not set up on this PC, and JUNO does not need it')) "exit $SetupCode; $SetupSaid; hand: $(Get-Hand)"
-  Test-That "Setup, no Hello: the device key's public line is JUNO's new trust anchor (D-586)" ($DeviceLine -match '^ssh-rsa [A-Za-z0-9+/=]+ JUNO device key\n$' -and (Get-Installs).Count -eq 1 -and (@((Get-Installs)[0].argv) -join ' ').Contains('--add-anchor /opt/juno-setup/device.pub')) $DeviceLine
+  Test-That "Setup, no Hello: the device key's public line is JUNO's new trust anchor (D-586)" ($DeviceLine -match '^ssh-rsa [A-Za-z0-9+/=]+ JUNO device key\n$' -and @(Get-Installs).Count -eq 1 -and (@(@(Get-Installs)[0].argv) -join ' ').Contains('--add-anchor /opt/juno-setup/device.pub')) $DeviceLine
   Test-That 'Setup, no Hello: says how he approves and how to switch to Windows Hello' ($SetupSaid.Contains("JUNO's own approval window") -and $SetupSaid.Contains('To switch to Windows Hello, set up a PIN')) $SetupSaid
   Test-NoShell 'Setup, no Hello'
 
