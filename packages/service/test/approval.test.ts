@@ -54,7 +54,7 @@ describe("How the operator approves (the ruling of 2026-12-22, item 3; D-586)", 
     expect(currentApproval(`${HAND.line}\n${HELLO.line}\n${DEVICE.line}\n\n`)).toBe("device");
     expect(currentApproval(`${DEVICE.line}\n${HELLO.line}`)).toBe("hello");
     expect(currentApproval(HAND.line)).toBe("other");
-    expect(currentApproval("-----BEGIN PUBLIC KEY-----\nMCow\n-----END PUBLIC KEY-----\n")).toBeNull();
+    expect(currentApproval(String(generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" })))).toBeNull();
     const anchor = [HAND.line, DEVICE.line, HELLO.line].join("\n");
     const message = new Uint8Array([1, 2, 3]);
     expect([HAND, DEVICE, HELLO].map(({ key }) => approvedWith(sshsigSign(message, key), anchor))).toEqual(["other", "device", "hello"]);

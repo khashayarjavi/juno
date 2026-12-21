@@ -10,7 +10,10 @@
 # Windows Hello's gesture in sections 1 and 2 (an RSA key, JUNO_HELLO_FAKE), the other windows' answers (JUNO_UI_SCRIPT)
 # and GitHub (a local repository, JUNO_UPDATE_REPO).
 #
-# Hang guard: the job's timeout-minutes (10). Measured work: @@MEASURED@@
+# Hang guard: the job's timeout-minutes (10). Measured work: the whole run takes 40 to 50 s on windows-latest (measured on nine
+# runs, D-587): sections 1 to 5 about 25 s (about 40 starts of the stand-in, 8 of powershell.exe, 30 of git, one C#
+# compile), section 6 about 20 s (13 script runs, each with up to two of Windows' windows, answered within 0.3 s of
+# opening). A window driver.ps1 does not know would wait for the job's timeout; its log is printed by the failed check.
 
 $ErrorActionPreference = 'Stop'
 $Failures = New-Object System.Collections.Generic.List[string]

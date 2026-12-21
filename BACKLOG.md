@@ -323,3 +323,6 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-302 | 2026-12-21 | PR #122 review round 1 note 5 | L8 | When main moves between ls-remote and fetch, Setup stops ("wait a minute"); one retry would be kinder. |
 | B-303 | 2026-12-21 | PR #122 review round 1 note 6 | L0 | That real wsl.exe splits the arguments after `--exec` by CommandLineToArgvW is modelled by the stand-in, not proven; the operator's run is the proof (with B-298). |
 | B-304 | 2026-12-21 | PR #122 review round 1 notes 7, 8 | L0 | `\s` also quotes Unicode spaces (harmless); `refs/juno-setup/latest` stays in the operator's repository (harmless; could be deleted after the checkout). |
+| B-305 | 2026-12-22 | D-587 | L8 | The device method is proven on Windows Server 2025; the operator's Windows 11 is the first client Windows to run it. His Setup run is the proof (with B-298). |
+| B-306 | 2026-12-22 | D-585 | L8 | The device key is a software key. Where the PC has a security chip (TPM), Windows' Platform Crypto Provider could hold it; look at whether its keys take the same Windows question. |
+| B-307 | 2026-12-22 | D-585 | L8 | A harmful program in the operator's Windows account could change JUNO's scripts. Signed scripts, or an approval program with its own signature, would close that for both methods. |

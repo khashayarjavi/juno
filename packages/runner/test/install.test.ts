@@ -253,7 +253,6 @@ describe("Increment 1.12 item 5: JUNO Setup's install keeps what is set up (D-57
   // proves D-586: the key JUNO Setup set up last is the anchor's last line, the current method; a switch either way keeps
   // every key; and the operator's settings file is made once, given to the service, and never changed (D-584)
   it("makes the key set up last the current one, and keeps the operator's settings", async () => {
-    prerequisites();
     const line = (name: string): string => `ssh-rsa ${sshPublicKeyBlob(generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey).toString("base64")} ${name}`;
     const [hello, device] = [line("JUNO Windows Hello"), line("JUNO device key")];
     put("/opt/juno-setup/hello.pub", `${hello}\n`);
