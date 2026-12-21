@@ -285,6 +285,18 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
       expect(ui()).toContain("deploy.env");
       expect(gestures()).toEqual([]);
       expect(readdirSync(work)).toEqual([]);
+      // Names git would quote are checked as they are (PR #121 review round 2).
+      const named = join(dir, "windows", "Named");
+      mkdirSync(join(named, "پروژه"), { recursive: true });
+      await git(named, "init", "-q");
+      writeFileSync(join(named, "app.js"), "x();\n");
+      writeFileSync(join(named, "پروژه", ".env"), "TOKEN=not-real\n");
+      await git(named, "add", "-A");
+      await git(named, "commit", "-q", "-m", "names");
+      expect((await app(["add"], { folder: named, trust: "build", approve: true })).code).toBe(0);
+      expect(ui()).toContain("پروژه/.env");
+      expect(gestures()).toEqual([]);
+      expect(readdirSync(work)).toEqual([]);
     },
     GUARD_MS,
   );

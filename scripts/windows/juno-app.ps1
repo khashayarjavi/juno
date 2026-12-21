@@ -77,13 +77,13 @@ function Add-Project {
   $leftOut = @()
   $keep = @()
   if ($isGit) {
-    $history = @((Invoke-Git @('-C', $folder, 'log', '--all', '-m', '--format=', '--name-only', '--no-renames')).Out -split "`r?`n" | Where-Object { $_ -ne '' } | Sort-Object -Unique)
+    $history = @((Invoke-Git @('-c', 'log.showRoot=true', '-C', $folder, 'log', '--all', '-m', '-z', '--format=', '--name-only', '--no-renames')).Out -split [char]0 | ForEach-Object { $_.TrimStart("`n") } | Where-Object { $_ -ne '' } | Sort-Object -Unique)
     $inHistory = Get-SecretNamed $history
     if ($inHistory.Count -gt 0) {
       Show-Problem 'JUNO did not add this project' ("Files named like a secret are in this repository's history, so JUNO does not bring it in (a secret must never reach the AI):`n  " + (($inHistory | Select-Object -First 10) -join "`n  ") + "`n`nRemove them from the history, or add a folder without them.")
       return $null
     }
-    $untracked = @((Invoke-Git @('-C', $folder, 'ls-files', '--others')).Out -split "`r?`n" | Where-Object { $_ -ne '' })
+    $untracked = @((Invoke-Git @('-C', $folder, 'ls-files', '--others', '-z')).Out -split [char]0 | Where-Object { $_ -ne '' })
     $leftOut = Get-SecretNamed $untracked
   } else {
     $root = [IO.Path]::GetFullPath($folder).TrimEnd('\', '/')

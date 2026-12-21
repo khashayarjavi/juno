@@ -302,3 +302,7 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-281 | 2026-12-21 | PR #121 review round 1 note 10 | L0 | `keptClaude` checks each program's owner and mode, not its parent folders or whether it is a symlink. |
 | B-282 | 2026-12-21 | PR #121 review round 1 note 11 | L8 | juno-setup.json installs `@anthropic-ai/claude-code` unpinned (as docs/operator-install.md step 3 does); pin it to a version proven on the operator's PC. |
 | B-283 | 2026-12-21 | PR #121 review round 1 note 12 | L0 | With `--add-anchor`, the operator-key prerequisite is skipped before the file is validated (validation throws first, so this is order only); make it explicit. |
+| B-284 | 2026-12-21 | PR #121 review round 2 note 2 | L0 | `juno project secrets` splits its input on newlines (Windows names hold none); say so in its comment, or take NUL-separated input. |
+| B-285 | 2026-12-21 | PR #121 review round 2 note 3 | L8 | The Windows history check covers `--all` (stash, notes, remote branches never sent) and can refuse a repository whose only secret-named path is in a stash; say so in the refusal. |
+| B-286 | 2026-12-21 | PR #121 review round 2 note 4 | L0 | `receive`'s bare check copy takes refs/heads and refs/tags, the same refs the checkout has; say so beside the code. |
+| B-287 | 2026-12-21 | PR #121 review round 2 note 5 | L0 | A structural test that no history listing reaching `secretNamed` is read without `-z`. |

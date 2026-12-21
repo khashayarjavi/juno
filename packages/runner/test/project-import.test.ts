@@ -204,6 +204,24 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
     expect(readdirSync(join(work, "myapp"))).toEqual([]);
   });
 
+  // proves item 3 (PR #121 review round 2): names git would quote (non-ASCII letters, a quote) are checked as they are
+  it("keeps nothing of a repository whose secret-named files have names git quotes", async () => {
+    const repo = await operatorRepo();
+    mkdirSync(join(repo, "پروژه"));
+    writeFileSync(join(repo, "پروژه", ".env"), "TOKEN=not-real\n");
+    writeFileSync(join(repo, "کلید.pem"), "not a real key\n");
+    writeFileSync(join(repo, 'a"b.key'), "not a real key\n");
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-q", "-m", "names");
+    expect(await git(repo, "log", "-1", "--format=", "--name-only")).toContain('"');
+    expect((await juno(["prepare", "myapp"])).code).toBe(0);
+    await sign("myapp");
+    const ran = await juno(["receive", "myapp", "--kind", "git"], await bundleOf(repo));
+    expect(ran.code).toBe(1);
+    for (const name of ["پروژه/.env", "کلید.pem", 'a"b.key']) expect(ran.err).toContain(name);
+    expect(readdirSync(join(work, "myapp"))).toEqual([]);
+  });
+
   // proves item 3: a plain folder comes in as its files, with no git history
   it("brings a plain folder in as its files only", async () => {
     const folder = join(dir, "windows", "notes");

@@ -214,7 +214,9 @@ export async function runProjectImport(command: string, words: readonly string[]
         if (badBranch !== undefined) throw new ImportRefusal(`a branch name JUNO does not take as it is (${JSON.stringify(badBranch)}), so nothing of it was kept`);
         // Every path in every commit, merges included (-m: a file added only in a merge is named too): one named like a
         // secret means the whole project stays out (D-574).
-        const paths = (await git(io, [...bare, "log", "--all", "-m", "--format=", "--name-only", "--no-renames"], gitMs)).split("\n").filter((line) => line !== "");
+        // -z: raw names, NUL-separated (git otherwise quotes a name with non-ASCII letters, a quote or a backslash, and
+        // the quoted text would not match the patterns; PR #121 review round 2).
+        const paths = (await git(io, [...bare, "log", "--all", "-m", "-z", "--format=", "--name-only", "--no-renames"], gitMs)).split("\0").map((path) => path.replace(/^\n+/, "")).filter((path) => path !== "");
         const secrets = [...new Set(paths.filter((path) => secretNamed(path, patterns)))];
         if (secrets.length > 0) throw new ImportRefusal(`it holds files named like a secret (${secrets.slice(0, 10).join(", ")}${secrets.length > 10 ? ", ..." : ""}), so nothing of it was kept`);
         try {
