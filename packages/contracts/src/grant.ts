@@ -96,6 +96,14 @@ export const EnumeratedTarget = z.strictObject({
 });
 export type EnumeratedTarget = z.infer<typeof EnumeratedTarget>;
 
+/**
+ * The longest signature a grant may carry, in base64 characters (D-573). Not a tunable: it is the format's size. An
+ * Ed25519 SSHSIG blob is about 200 characters; an RSA SSHSIG blob grows with the key, about 810 for the 2,048-bit
+ * Windows Hello key and about 1,500 for 4,096 bits. 4,096 holds every key the trust anchor accepts up to 8,192 bits
+ * (about 2,900) and still bounds what a client may send.
+ */
+export const GRANT_SIGNATURE_MAX = 4096;
+
 export const Grant = z
   .strictObject({
     id: Ref,
@@ -118,10 +126,11 @@ export const Grant = z
     attenuation_parent: Ref.nullable(),
     revoked_at: Timestamp.nullable(),
     /**
-     * Mandatory (§3.2, v0.6 C1): the operator's Ed25519 signature, in OpenSSH's SSHSIG format (blob in base64, D-124), over the canonical form of every other field.
+     * Mandatory (§3.2, v0.6 C1): the operator's signature (Ed25519, or since D-573 an RSA Windows Hello key), in OpenSSH's
+     * SSHSIG format (blob in base64, D-124), over the canonical form of every other field.
      * A grant stated without one is read with an empty signature, which never verifies: it does not exist at lookup.
      */
-    signature: z.string().max(256).default(""),
+    signature: z.string().max(GRANT_SIGNATURE_MAX).default(""),
   })
   .refine((grant) => instant(grant.expires_at) > instant(grant.issued_at), {
     path: ["expires_at"],

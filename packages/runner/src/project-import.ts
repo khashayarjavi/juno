@@ -14,8 +14,8 @@ import { INSTALL_LAYOUT } from "./layout.js";
  *
  *   juno project secrets                       file names on standard input, one per line; prints, as one JSON line,
  *                                              those named like a secret (the parameter project.import.secret_names)
- *   juno project prepare <name>                makes the project's empty folder in /srv/juno-work, for the grant
- *                                              to name before any file arrives; prints its path
+ *   juno project prepare <folder name>         makes the project's empty folder in /srv/juno-work, for the grant
+ *                                              to name before any file arrives; prints its name and path (JSON)
  *   juno project discard <name>                removes that folder again, only while it is empty (Hello cancelled)
  *   juno project receive <name> --kind git|folder [--origin <url>]
  *                                              a git bundle on standard input becomes the project: every branch, the
@@ -75,6 +75,12 @@ export const IMPORT_GIT_SECONDS = defineParameter({
 export const IMPORT_PARAMETERS = Object.freeze([IMPORT_SECRET_NAMES, IMPORT_MAX_BYTES, IMPORT_GIT_SECONDS]);
 
 const NAME = /^[a-z][a-z0-9-]{0,59}$/;
+
+/** THE name of a project from its folder's name: lower-case letters, digits and -, starting with a letter (D-413). */
+export function projectNameOf(folder: string): string {
+  const name = basename(folder.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return /^[a-z]/.test(name) ? name : `p-${name || "project"}`.slice(0, 60);
+}
 
 function settings(): { readonly patterns: readonly RegExp[]; readonly maxBytes: number; readonly gitMs: number } {
   const effective = EffectiveParameters.defaults(new ParameterRegistry(IMPORT_PARAMETERS));
@@ -165,14 +171,16 @@ export async function runProjectImport(command: string, words: readonly string[]
       io.out(`${JSON.stringify(named)}\n`);
       return 0;
     }
-    if (!NAME.test(name)) throw new ImportRefusal("a project's name is lower-case letters, digits and -, starting with a letter");
-    const folder = join(io.workspace, name);
     if (command === "prepare") {
-      if (existsSync(folder) && !emptyFolder(folder)) throw new ImportRefusal(`${folder} is already there and not empty: choose another name`);
-      mkdirSync(folder, { recursive: false, mode: 0o770 });
-      io.out(`${folder}\n`);
+      const named = projectNameOf(name);
+      const target = join(io.workspace, named);
+      if (existsSync(target)) throw new ImportRefusal(`JUNO already has a folder named ${named}; rename your folder on Windows, or remove the project first`);
+      mkdirSync(target, { recursive: false, mode: 0o770 });
+      io.out(`${JSON.stringify({ name: named, path: target })}\n`);
       return 0;
     }
+    if (!NAME.test(name)) throw new ImportRefusal("a project's name is lower-case letters, digits and -, starting with a letter");
+    const folder = join(io.workspace, name);
     if (command === "discard") {
       if (!emptyFolder(folder)) throw new ImportRefusal(`${folder} is not an empty folder, so JUNO leaves it as it is`);
       rmdirSync(folder);

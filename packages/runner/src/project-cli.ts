@@ -1,9 +1,11 @@
 import { realpathSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { AGENT_SIGN_TIMEOUT_MS } from "../../enforcement/src/index.js";
 import { type DraftAnswer, type ServiceClient, connectService, windowsGrantCommand } from "../../service/src/index.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import { type ImportIo, runProjectImport, systemImportIo } from "./project-import.js";
+import { type ImportIo, projectNameOf, runProjectImport, systemImportIo } from "./project-import.js";
+
+export { projectNameOf };
 
 /**
  * `juno project` (layer L1, L0; Phase 1 Increment 1.3 items 1 to 3, D-519, D-524; Increment 1.11 item 1, D-568): the
@@ -55,11 +57,6 @@ const IMPORT_COMMANDS: Readonly<Record<string, number>> = Object.freeze({ secret
 /** What the draft line carries beyond the service's answer: how long the Windows side may let ssh-keygen sign (D-271). */
 export type DraftLine = DraftAnswer & { readonly sign_seconds: number };
 
-/** A project's name from its folder: lower-case letters, digits and -, starting with a letter. */
-export function projectNameOf(folder: string): string {
-  const name = basename(folder).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
-  return /^[a-z]/.test(name) ? name : `p-${name || "project"}`;
-}
 
 type Parsed = { readonly words: readonly string[]; readonly flags: ReadonlyMap<string, string> };
 
@@ -100,7 +97,7 @@ export async function runProjectCli(args: readonly string[], io: ProjectCliIo = 
   const [command, ...words] = parsed?.words ?? [];
   // D-568: a grant is signed where the key lives, on Windows. These name the command that does it there.
   if (command === "add" || command === "trust" || command === "renew") {
-    io.err(`juno project ${command}: grants are signed on Windows, where your key is loaded, never in WSL. Run: ${windowsGrantCommand(command === "add" ? `add ${words[0] ?? "<folder>"} --trust ${parsed?.flags.get("--trust") ?? "<level>"}` : command === "trust" ? `trust ${words[0] ?? "<project>"} ${words[1] ?? "<level>"}` : `renew ${words[0] ?? "<project>"}`)}\n`);
+    io.err(`juno project ${command}: grants are signed on Windows, with Windows Hello, never in WSL. Use ${windowsGrantCommand(command === "add" ? `add ${words[0] ?? "<folder>"} --trust ${parsed?.flags.get("--trust") ?? "<level>"}` : command === "trust" ? `trust ${words[0] ?? "<project>"} ${words[1] ?? "<level>"}` : `renew ${words[0] ?? "<project>"}`)}\n`);
     return 2;
   }
   if (command !== undefined && IMPORT_COMMANDS[command] !== undefined && parsed !== null) {

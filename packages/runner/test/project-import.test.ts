@@ -129,8 +129,12 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
   // proves item 3 (Hello first): nothing of the project arrives before its grant is signed
   it("takes no file in before the project's grant is signed", async () => {
     const repo = operatorRepo();
+    const prepared = await juno(["prepare", "My App"]);
+    expect(JSON.parse(prepared.out)).toEqual({ name: "my-app", path: join(work, "my-app") });
+    expect(readdirSync(join(work, "my-app"))).toEqual([]);
+    expect((await juno(["prepare", "my-app"])).code).toBe(1);
+    expect((await juno(["discard", "my-app"])).code).toBe(0);
     expect((await juno(["prepare", "myapp"])).code).toBe(0);
-    expect(readdirSync(join(work, "myapp"))).toEqual([]);
     const client = await connectService(socket);
     await client.request("grants.draft", { name: "myapp", path: join(work, "myapp"), trust: "build" });
     client.close();

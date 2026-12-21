@@ -131,12 +131,12 @@ describe("Increment 1.11 item 1: the WSL side drafts and verifies; the signature
     expect(output).toContain("trust: edit");
   });
 
-  // proves D-568: add, trust and renew typed in WSL sign nothing and name the Windows command that does it
-  it("names the Windows command for add, trust and renew, and signs nothing", async () => {
+  // proves D-568, D-574: add, trust and renew typed in WSL sign nothing and name where it is done: the JUNO app
+  it("names the JUNO app for add, trust and renew, and signs nothing", async () => {
     expect(await runProjectCli(["add", "My App", "--trust", "build", ...API()], io())).toBe(2);
-    expect(errors).toContain("grants are signed on Windows, where your key is loaded, never in WSL. Run: .\\juno-project.cmd add My App --trust build (in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows)");
+    expect(errors).toContain("grants are signed on Windows, with Windows Hello, never in WSL. Use the JUNO app's /add (Add project), from the JUNO shortcut");
     expect(await runProjectCli(["renew", "my-app"], io())).toBe(2);
-    expect(errors).toContain(".\\juno-project.cmd renew my-app");
+    expect(errors).toContain("in the JUNO app, on project my-app, type /renew");
     expect(grants.ids()).toEqual([]);
   });
 

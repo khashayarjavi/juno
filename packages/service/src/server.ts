@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { type Server, type Socket, connect, createServer } from "node:net";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
+import { GRANT_SIGNATURE_MAX } from "../../contracts/src/index.js";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
@@ -56,7 +57,7 @@ const OPERATIONS = {
   "profiles.list": z.strictObject({}),
   "grants.levels": z.strictObject({}),
   "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
-  "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(256) }),
+  "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(GRANT_SIGNATURE_MAX) }),
   "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), attended: z.boolean().optional() }),
   "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
