@@ -15,6 +15,14 @@
 
 $script:Utf8 = New-Object System.Text.UTF8Encoding $false
 
+# Windows PowerShell 5.1's .NET Framework opens a program's redirected standard input with the console's input encoding
+# and writes that encoding's byte-order mark first: with the console at code page 65001 (UTF-8), every file and key sent
+# to a program would start with three stray bytes (D-582). The input encoding is set to UTF-8 without a mark, once.
+# (.NET on PowerShell 7 drops the mark itself; with no console there is no code page, and nothing to change.)
+try {
+  if ([Console]::InputEncoding.GetPreamble().Length -gt 0) { [Console]::InputEncoding = $script:Utf8 }
+} catch { }
+
 # One argument, as the rules above read it back unchanged.
 function ConvertTo-WindowsArgument([string]$argument) {
   if ($argument.IndexOf([char]0) -ge 0) { throw 'an argument holds a NUL character, which no Windows command line can carry' }

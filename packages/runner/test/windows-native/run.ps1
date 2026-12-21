@@ -143,7 +143,9 @@ $heads = ''
 if ($null -ne $bundleCall) {
   $bundle = Join-Path $Work 'sent.bundle'
   [IO.File]::WriteAllBytes($bundle, [Convert]::FromBase64String([string]$bundleCall.stdin))
-  $heads = Invoke-TestGit @('bundle', 'list-heads', $bundle)
+  try { $heads = Invoke-TestGit @('bundle', 'list-heads', $bundle) } catch { $heads = $_.Exception.Message }
+  $bytes = [IO.File]::ReadAllBytes($bundle)
+  $heads += "`n     ($($bytes.Length) bytes, starting " + (($bytes | Select-Object -First 8 | ForEach-Object { $_.ToString('x2') }) -join ' ') + ')'
 }
 Test-That 'Setup step 4: the bundle sent into WSL holds the latest merged main (D-583)' ($heads -match [regex]::Escape($Latest)) $heads
 $pub = Find-Call @('/usr/bin/dd', 'of=/opt/juno-setup/hello.pub')
@@ -303,6 +305,7 @@ $probe = Join-Path $Work 'probe.ps1'
 `$form.Controls.Add(`$bar)
 `$form.Dispose()
 'forms=ok'
+"input=`$([Console]::InputEncoding.WebName) preamble=`$([Console]::InputEncoding.GetPreamble().Length)"
 Initialize-WinRt
 `$supported = Wait-WinRt ([Windows.Security.Credentials.KeyCredentialManager]::IsSupportedAsync()) ([bool])
 "supported=`$supported"
