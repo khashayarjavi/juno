@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.4, MCP servers (layers L5, L1, L2). Branch `claude/project-thread-7z3cup`, started from 2.3's (PR #128, `claude/project-thread-7h0x9q`), which started from 2.2's (PR #127). They merge in that order. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
+**Current increment:** 2.4, MCP servers (layers L5, L1, L2). Branch `claude/project-thread-7z3cup`, PR #129, started from 2.3's (PR #128), which started from 2.2's (PR #127). Both are merged, and main is merged in. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -30,13 +30,15 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - `verify-windows-app` installs a server, gives its key, corrects a class, approves it and one call, with no scripted answers.
 - His actions: install and turn on a server 3; then, with one key and every class right, 4 (paste the key, the number that approves, Approve, Windows' own Allow); a class corrected 2 more; one call that cannot be undone 3 (/approve, Approve, Allow).
 
-**Remaining:** CI green on the head; review; PR #127 and #128 merged first; the merge gate.
+**Review:** round 1 DO NOT MERGE on 494ae6e: an approval also covered another server under the same package name. Fixed: the capability holds the server's address or program, and a package's removal ends its approvals (`packages/service/test/tools.test.ts`).
+
+**Remaining:** CI green on the head; review round 2; the merge gate.
 
 ## Phase 2, Increment 2.3: agents and profiles as packages (D-622 to D-625)
 
 **NOT PROVEN:** nothing was tried on the operator's PC. No real AI model has worked as an agent: both engines are proven with scripted models (D-002).
 
-**Done (on the branch):**
+**Done:**
 - Item 1 (D-622, D-623): an agent is `agent.jsonc` and `agent.md`. The tools it names are a limit the kernel keeps beside the grant (`tools` in the session's request); naming one gives nothing.
 - Item 2 (D-624): `/agent`; the session's record holds the agent whole at its version. Service API 1.8.0 (`agents.list`, `sessions.create` with `agent`, `profiles.list` of a project).
 - Item 3 (D-622, D-625): a profile package's values are judged at install by the rule every layer has; `/profile` lists it by number.
@@ -44,20 +46,20 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - `verify-windows-app` installs an agent through the folder picker and starts a session as it.
 - His actions: start as an agent 2 (/agent, its number); install and turn on one 3, as any package; a profile 2 (/profile, then /profile and its number).
 
-**Remaining:** CI green on the head; review; PR #127 merged first; the merge gate.
+Merged as PR #128. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.2: skills (D-615 to D-621)
 
 **NOT PROVEN:** nothing was tried on the operator's PC. No real AI model has used a skill: both engines are proven with scripted models (D-002). That OpenCode loads nothing by itself is proven on the real OpenCode 2.5.1; the same for Claude Code rests on its options (`settingSources` empty, `strictMcpConfig` on), which tests check, not on the real program, because it needs a sign-in.
 
-**Done (on the branch):**
+**Done:**
 - Items 1 to 4 (D-615, D-616, D-618): a session's model starts with a list of the skills that are on, opens one with its ordinary Read tool, and the kernel judges and journals each file with the skill's hash. The same package, with a script and a reference file, works on `claude-sdk` and on `open` (`packages/runner/test/skill-acceptance.ts`); its `allowed-tools` gives it nothing.
 - Item 3: `/skill` in a project. Item 5 (D-617): skills in a project's folder are offered, never loaded unasked; a changed one waits.
 - P2-R1 (D-619): `docs/evidence/phase-2-skills.md`. Service API 1.7.0 (`skills.*`), Engine contract 1.3.
 - `verify-windows-app` turns on a project's own skill and uses one by its number, with no scripted answers.
 - His actions: use a skill 3 (/skill, its number, what to do); turn on one from the project's folder 3 (/skill, its number, a number).
 
-**Remaining:** CI green on the head; review; the merge gate.
+Merged as PR #127. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.1: packages and the store (D-608 to D-614)
 
@@ -167,13 +169,32 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 2, Increment 2.3: agents and profiles as packages, PR #128
+- **PR:** [khashayarjavi/juno#128](https://github.com/khashayarjavi/juno/pull/128), merged 2026-12-22 as `d159d5f809200d3e444d89d22bae3d60dbb6f387`, pinned to head `c772350ef990ebc006c797d2e331e28b557a1067`, branch `claude/project-thread-7h0x9q`, built on PR #127's head 208d0ef. Main's tree equals the head (`git diff --stat` empty).
+- Decisions D-622 to D-625. Service API 1.8.0. Parameters: `extensions.max_agent_prompt_bytes`; `service.skills.list_bytes` may now be set by an agent.
+- **Reviewer (fresh context each round):** round 1 MERGE on e590379; round 2 MERGE on b7eaea3; round 3 MERGE on c772350. No blocking finding.
+- **CI on the head c772350:** verify run 50989590902, all eight jobs green on the first attempt (verify 157416850442, verify-rootless 157416850426, verify-rootless-operator 157416850681, verify-slow 157416850454, verify-slow-disk 157416849869, verify-removal 157416850437, verify-windows 157416850634, verify-windows-app 157416850195). North-star jobs 157416708621 and, after the description edit, 157431360956 green.
+- **CI on superseded heads:** e590379 and b7eaea3 were cancelled by the next push; what had finished was green on e590379.
+- **CI on main for d159d5f:** still running when this was written (07:15Z); its result goes in with 2.4's merge record.
+- BACKLOG: B-361 to B-374. Round 3's notes: the first is done on 2.4's branch, the second is in B-388.
+
+### Phase 2, Increment 2.2: skills, PR #127
+- **PR:** [khashayarjavi/juno#127](https://github.com/khashayarjavi/juno/pull/127), merged 2026-12-22 as `a746ce66a3f87b942a4f63eb180bb6df82de58e4`, pinned to head `208d0ef26655cb263a2dab9f2df262c368373b4c`, branch `claude/project-thread-ur8bny` from 2.1's branch, with main e446acc merged in. Main's tree equals the head (`git diff --stat` empty).
+- Decisions D-615 to D-621. Service API 1.7.0, Engine contract 1.3. Parameters: `service.skills.list_bytes`, `service.skills.sensitivity`, `extensions.project_skills`.
+- **Reviewer (fresh context each round):** round 1 MERGE on 5cdf7a5; round 2 MERGE on c71df18; round 3 MERGE on 9075c00; round 4 MERGE on 208d0ef. No blocking finding.
+- **CI on the head 208d0ef:** verify run 50989532466, all eight jobs green on the first attempt (verify 157416685175, verify-rootless 157416685283, verify-rootless-operator 157416684837, verify-slow 157416685737, verify-slow-disk 157416685425, verify-removal 157416685505, verify-windows 157416685164, verify-windows-app 157416685503). North-star runs 50989532276 and, after the description edit, 50996180196 green.
+- **CI on superseded heads:** verify-windows-app failed on 5cdf7a5 (the check expected version 1.0.0 of a skill that states none), 7d57676 (157406790685: a model's list of skills was not in `/skill`'s order, fixed; the check also expected a line a terminal does not show), c71df18 (157411345970: the file picker lost the first letter typed, D-621) and 9075c00 (157414493056: the check misread the picker's field).
+- **CI on main for e446acc (2.1):** verify run 50987728038, all eight jobs green (verify 157410627734, verify-rootless 157410627630, verify-rootless-operator 157410627451, verify-slow 157410627056, verify-slow-disk 157410627514, verify-removal 157410627653, verify-windows 157410627627, verify-windows-app 157410627862).
+- **CI on main for a746ce6:** verify run 50996255135, still running when this was written (07:15Z); its result goes in with 2.4's merge record.
+- BACKLOG: B-346 to B-360. Rounds 3 and 4's notes: B-387 to B-389.
+
 ### Phase 2, Increment 2.1: packages and the store, PR #126
 - **PR:** [khashayarjavi/juno#126](https://github.com/khashayarjavi/juno/pull/126), merged 2026-12-22 as `e446acc0f6a75e4a575858b2f01e85e3cf29d5ab`, pinned to head `f0e40bcdb3dd7b0e2ecc8601c605042090b55a9c`, branch `claude/project-thread-9ruk2i` from main 5e2e0e7. Main's tree equals the head (`git diff --stat` empty).
 - Decisions D-608 to D-614. Service API 1.6.0. Parameters: `extensions.max_bytes`, `extensions.max_file_bytes`, `extensions.max_files`, `extensions.max_source_bytes`, `extensions.max_source_files`, `extensions.max_choices`, `extensions.fetch_seconds`.
 - **Reviewer (fresh context each round):** round 1 MERGE on ebc0c11; round 2 MERGE on 82bff4a; round 3 MERGE on f0e40bc. No blocking finding; the stronger notes of rounds 1 and 2 were fixed.
 - **CI on the head f0e40bc:** verify run 50982974338, all eight jobs green on the first attempt (verify 157395395389, verify-rootless 157395395759, verify-rootless-operator 157395395564, verify-slow 157395395672, verify-slow-disk 157395395651, verify-removal 157395395631, verify-windows 157395395727, verify-windows-app 157395395777). North-star runs 50982975776, 50982974251 and 50987440237 green (the last two on a re-run: one had cancelled the other).
 - **CI on superseded heads:** verify failed on ebc0c11 (157388560224): two tests left read-only folders an ordinary user could not clear; the tests now remove their packages.
-- **CI on main for e446acc:** verify run 50987728038, still running when this was written (06:15Z); its result goes in with 2.2's merge record.
+- **CI on main for e446acc:** verify run 50987728038, all eight jobs green; the job ids are in 2.2's record.
 - BACKLOG: B-330 to B-345; B-327 widened. Round 3's notes: B-350 to B-354; the third was done here (D-620).
 
 ### Phase 2, Increment 2.0: adoption and carry-in, PR #125

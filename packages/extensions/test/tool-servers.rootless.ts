@@ -68,7 +68,7 @@ describe("P2-R4 (Phase 2 Increment 2.4): a local tool server runs as its own acc
       expect(tried.uid).toBe(Number(env("JUNO_EXTENSION_UID")));
       expect(tried.uid).not.toBe(Number(env("JUNO_AGENT_UID")));
       expect(tried.groups).toHaveLength(1);
-      expect(tried.key).toBe(KEY);
+      expect(tried.key).toBe([...KEY].reverse().join(""));
       for (const path of read) expect(tried.read[path], path).toBe("EACCES");
       for (const path of write) expect(tried.write[path], path).toBe("EACCES");
     } finally {

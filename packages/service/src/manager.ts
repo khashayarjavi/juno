@@ -430,7 +430,7 @@ export class SessionManager {
     const approved = this.#approvedOf(project, server);
     const listed = tools.map((tool): ToolLook["listed"][number] => {
       const had = approved?.tools.find(({ name }) => name === tool.name);
-      const stands = approved === null ? "new" : had === undefined ? "off" : isApproved(server, had, tool) ? "on" : "changed";
+      const stands = approved === null ? "new" : had === undefined ? "off" : isApproved(loaded, had, tool) ? "on" : "changed";
       return { name: tool.name, description: tool.description, input_schema: tool.input_schema, proposed: tool.proposed, class: stands === "on" && had !== undefined ? had.class : stands === "off" ? "off" : tool.proposed, state: stands };
     });
     return { ...this.#serverView(project, loaded), seen: seenHash(tools), listed, refused, gone: (approved?.tools ?? []).filter(({ name }) => !tools.some((tool) => tool.name === name)).map(({ name }) => name), classes: CLASS_WORDS };
@@ -459,7 +459,7 @@ export class SessionManager {
     if (seenHash(tools) !== seen) throw new ServiceError("refused", `the tools of ${loaded.title} changed since you were shown them; look at them again`);
     const unknown = Object.keys(classes).find((name) => !tools.some((tool) => tool.name === name));
     if (unknown !== undefined) throw new ServiceError("bad_request", `${loaded.title} has no tool ${unknown}`);
-    const approved = approvedTools(server, tools, classes);
+    const approved = approvedTools(loaded, tools, classes);
     if (approved.length === 0) throw new ServiceError("refused", `none of the tools of ${loaded.title} would be on; to use none, turn it off`);
     if (new Set(approved.map(({ offered }) => offered)).size !== approved.length) throw new ServiceError("refused", `${loaded.title} has two tools JUNO cannot tell apart by name`);
     const parameters = this.#parameters();
@@ -507,6 +507,11 @@ export class SessionManager {
       this.#toolDrafts.delete(draftId);
       throw new ServiceError("refused", `draft ${draftId} expired before its signature came back, so nothing was signed or changed; ask for it again`);
     }
+    const drawn = approval === null ? null : this.#options.extensions?.servers(id).find(({ name }) => name === approval.package);
+    if (approval !== null && drawn?.hash !== approval.hash) {
+      this.#toolDrafts.delete(draftId);
+      throw new ServiceError("refused", `${approval.package} is not on in ${id} as it was when you were asked, so nothing was approved; look at its tools again`);
+    }
     const grant = this.#signed(draft.grant, signature);
     if (approval !== null) {
       const previous = this.project(id).tools.find((tools) => tools.package === approval.package);
@@ -516,6 +521,15 @@ export class SessionManager {
     this.#toolDrafts.delete(draftId);
     trust.grants.add(grant);
     return { project: this.project(id), status: this.grantStatus(id) };
+  }
+
+  /** Ends every approval of a server's tools: its package is being removed, and another of its name starts with none. */
+  endTools(server: string): void {
+    const ended = this.projects().flatMap(({ tools }) => tools.filter((approved) => approved.package === server));
+    if (ended.length === 0) return;
+    this.#writeIndex({ type: "service_tools_ended", package: server });
+    const { grants } = this.#trust();
+    for (const { grant } of ended) if (grants.get(grant.id)?.revoked_at === null) grants.revoke(grant.id, this.#now());
   }
 
   /** The most sensitive session a tool server may be used from, as the operator set it. */

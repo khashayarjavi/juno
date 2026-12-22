@@ -80,13 +80,14 @@ export function runTool(tool: ApprovedTool, sensitivity: Sensitivity): RunTool {
 const short = (text: string, length: number): string => createHash("sha256").update(text).digest("hex").slice(0, length);
 
 /**
- * THE capability of a tool at a class (D-413; plan item 4): it carries the hash of the server's package, the tool's name,
- * its description, its inputs and the class, so a grant for it covers that tool as he saw it and no other. A tool whose
- * words or inputs changed has another capability, which no grant of his names.
+ * THE capability of a tool at a class (D-413; plan item 4): it carries the hash of the server (its package's name, and
+ * its address or how its program is started), the tool's name, its description, its inputs and the class, so a grant for
+ * it covers that tool of that server as he saw it and no other. A tool whose words or inputs changed, and every tool of a
+ * server at another address, has another capability, which no grant of his names.
  */
-export function toolCapability(server: string, tool: Pick<ServerTool, "name" | "description" | "input_schema">, as: ToolClass): string {
+export function toolCapability({ name: server, server: at }: Pick<LoadedServer, "name" | "server">, tool: Pick<ServerTool, "name" | "description" | "input_schema">, as: ToolClass): string {
   const slug = tool.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 20);
-  return `mcp.${server.replaceAll("-", "_").slice(0, 40)}.t_${slug}.h${short(canonicalJson({ server, name: tool.name, description: tool.description, input_schema: tool.input_schema, class: as }), 32)}`;
+  return `mcp.${server.replaceAll("-", "_").slice(0, 40)}.t_${slug}.h${short(canonicalJson({ server, at: "url" in at ? { url: at.url } : { run: at.run }, name: tool.name, description: tool.description, input_schema: tool.input_schema, class: as }), 32)}`;
 }
 
 /** The names a model calls a server's tools by: the package's and the tool's, shortened with a hash when they must be. */
@@ -97,10 +98,10 @@ export function offeredName(server: string, tool: string): string {
 }
 
 /** THE approval of tools as he decides it: each tool listed now, at the class he gave it; one left off is not there. */
-export function approvedTools(server: string, tools: readonly ServerTool[], classes: Readonly<Record<string, ToolClass | "off">>): ApprovedTool[] {
+export function approvedTools(server: Pick<LoadedServer, "name" | "server">, tools: readonly ServerTool[], classes: Readonly<Record<string, ToolClass | "off">>): ApprovedTool[] {
   return tools.flatMap((tool) => {
     const as = Object.hasOwn(classes, tool.name) ? classes[tool.name] : tool.proposed;
-    return as === undefined || as === "off" ? [] : [{ name: tool.name, offered: offeredName(server, tool.name), class: as, capability: toolCapability(server, tool, as) }];
+    return as === undefined || as === "off" ? [] : [{ name: tool.name, offered: offeredName(server.name, tool.name), class: as, capability: toolCapability(server, tool, as) }];
   });
 }
 
@@ -115,7 +116,7 @@ export function shownInput(input: string): string {
 }
 
 /** THE judgement whether a tool, as its server lists it now, is the one he approved (plan item 4). */
-export function isApproved(server: string, approved: ApprovedTool, now: ServerTool | undefined): boolean {
+export function isApproved(server: Pick<LoadedServer, "name" | "server">, approved: ApprovedTool, now: ServerTool | undefined): boolean {
   return now !== undefined && now.name === approved.name && toolCapability(server, now, approved.class) === approved.capability;
 }
 

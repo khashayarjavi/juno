@@ -7974,8 +7974,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-630 — A tool that changed is another tool (item 4) (autopilot ruling)
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.4
-- A tool's capability holds the hash of its server, name, description, inputs and class, so the grant covers it as he saw it. JUNO lists the server's tools again before each call.
-- A new version of the package that changes no tool keeps his approval. A running session gets new approvals only in its next run.
+- A tool's capability holds the hash of its server (name, and address or how it is started), its name, description, inputs and class, so the grant covers it as he saw it and at that server only. JUNO lists the server's tools again before each call.
+- A new version of the package that changes none of these keeps his approval. Removing the package ends its approvals, so another of the same name starts with none. A running session gets new approvals only in its next run.
 
 ## D-631 — A tool server's key reaches that server only (item 6) (autopilot ruling)
 - Date: 2026-12-22
