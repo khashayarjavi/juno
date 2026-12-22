@@ -495,7 +495,12 @@ function Test-DeviceKeyMade {
 function Show-DeviceOwner {
   if ($null -ne $script:Answers) { return $null }
   $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'JUNO'; $form.Width = 420; $form.Height = 110; $form.StartPosition = 'CenterScreen'; $form.ControlBox = $false; $form.TopMost = $true
+  $form.Text = 'JUNO'; $form.Width = 420; $form.Height = 110; $form.ControlBox = $false
+  # At the top of the screen and never "always on top": Windows' own window opens in the middle, and must be the one in
+  # front, with nothing of JUNO's over it (D-593; seen on a real Windows by the end-to-end check, D-598).
+  $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $form.StartPosition = 'Manual'
+  $form.Location = New-Object System.Drawing.Point ($area.Left + [int](($area.Width - $form.Width) / 2)), $area.Top
   $label = New-Object System.Windows.Forms.Label
   $label.Text = 'Windows is asking you about JUNO''s key, in its own window.'; $label.Left = 16; $label.Top = 20; $label.Width = 380
   $form.Controls.Add($label)
