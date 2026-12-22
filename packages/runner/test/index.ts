@@ -7,4 +7,5 @@ export { runAgentAcceptance } from "./agent-acceptance.js";
 export { PlainLauncher, type ToolEngine, runToolAcceptance } from "./tool-acceptance.js";
 export { runPluginAcceptance } from "./plugin-acceptance.js";
 export { handbook, runSystemAcceptance } from "./system-acceptance.js";
+export { runPhase2Acceptance } from "./phase-2-acceptance.js";
 export { type SkillEngine, runSkillAcceptance } from "./skill-acceptance.js";

@@ -4,25 +4,18 @@ JUNO is your AI mothership: it runs AIs on your projects, and nothing they do go
 
 ## Once: JUNO Setup
 
-In your JUNO folder on Windows, double-click **JUNO Setup**. It downloads the latest JUNO, then installs it, or upgrades
-yours and keeps everything you have. It asks you a few things, in windows:
+In your JUNO folder on Windows, double-click **JUNO Setup**. It downloads the latest JUNO, then installs it, or upgrades yours and keeps everything you have. It asks you a few things, in windows:
 
-- **How you approve JUNO's work.** Setup makes a key that Windows keeps and never lets out. If this PC has Windows Hello
-  (your PIN, fingerprint or face), Setup uses it. If not, Windows shows a window, "This app needs to create a
-  cryptographic key": clear the box "Require a password with this key", then choose **OK**. If you set up a Windows PIN
-  later, run JUNO Setup again and it switches; what you approved before stays valid.
+- **How you approve JUNO's work.** Setup makes a key that Windows keeps and never lets out. If this PC has Windows Hello (your PIN, fingerprint or face), Setup uses it. If not, Windows shows a window, "This app needs to create a cryptographic key": clear the box "Require a password with this key", then choose **OK**. If you set up a Windows PIN later, run JUNO Setup again and it switches; what you approved before stays valid.
 - **Use Claude?** Say yes to use Claude on your own Claude plan. Your browser opens: sign in to Claude there.
 
-Setup never asks for an API key; you add those inside JUNO (see "AI models and keys"). It ends by opening JUNO, and puts
-**JUNO** in your Start menu and on your desktop.
+Setup never asks for an API key; you add those inside JUNO (see "AI models and keys"). It ends by opening JUNO, and puts **JUNO** in your Start menu and on your desktop.
 
 ## Every day: click JUNO
 
-Click **JUNO**. It starts JUNO if needed, checks that all is well, and opens on your last project, or on your list of
-projects. If something needs your attention, a window says what, and what to do; JUNO opens anyway.
+Click **JUNO**. It starts JUNO if needed, checks that all is well, and opens on your last project, or on your list of projects. If something needs your attention, a window says what, and what to do; JUNO opens anyway.
 
-Type what you want done, in plain words, and press Enter. JUNO's AIs work on the project's copy in JUNO, never on
-your Windows files. When an AI wants to do more than its trust level allows, JUNO pauses and asks you.
+Type what you want done, in plain words, and press Enter. JUNO's AIs work on the project's copy in JUNO, never on your Windows files. When an AI wants to do more than its trust level allows, JUNO pauses and asks you.
 
 ## Add a project
 
@@ -32,29 +25,30 @@ Type **/add**. JUNO's window stays open and says what it is waiting for, while W
 2. Choose how much JUNO may do there. Each trust level is described in plain words; you can change it later.
 3. Read what you are approving, and approve it (see "Approving" below). JUNO then opens the project.
 
-JUNO copies the project; your folder stays exactly as it was. A git project comes in with all its branches and history,
-but never your logins. Secrets (such as `.env`) stay on Windows, and JUNO tells you which files it left out. If the
-history holds one, JUNO offers to bring in the current files without the history and without the secrets.
+JUNO copies the project; your folder stays exactly as it was. A git project comes in with all its branches and history, but never your logins. Secrets (such as `.env`) stay on Windows, and JUNO tells you which files it left out. If the history holds one, JUNO offers to bring in the current files without the history and without the secrets.
 
 ## AI models and keys
 
-Type **/keys** to add, replace, test or remove an API key. Pick the provider by its number, paste the key (it is not
-shown), and JUNO checks it with the provider; then pick models from the provider's own list. It works at once:
-**/model** in a project chooses which one works there. JUNO never shows a key again, and no AI ever sees it. Groq, OpenRouter and Google Gemini give free keys.
+Type **/keys** to add, replace, test or remove an API key. Pick the provider by its number, paste the key (it is not shown), and JUNO checks it with the provider; then pick models from the provider's own list. It works at once: **/model** in a project chooses which one works there. JUNO never shows a key again, and no AI ever sees it. Groq, OpenRouter and Google Gemini give free keys.
 
-## Skills and other packages
+## Installing and removing
 
-**/install** takes a folder (/install zip: a zip file; /install and an https address: a git project); nothing in it runs, and it stays off until you turn it on. **/extensions** lists what is installed: on, off, back a version, remove. **/skill** uses a skill you pick by number
-(the AI also opens a fitting one itself), and offers the skills in the project's own folder. **/agent** starts a session as an agent. Neither gives permission. A **tool server** gives the AI new tools. Turned on, JUNO lists each tool: only reads, changes something, or cannot
-be undone. Correct one by its number, then approve them on Windows. A tool that changes later is off until you look again; a call that cannot be undone waits for **/approve**. A **plugin** can watch a session, add to the AI's instructions, and stop or hold a call; it can never allow one. If a plugin that checks calls fails, those calls are denied until you turn it off in **/extensions**. JUNO does not control what a server's or a plugin's own program does on your PC: install only ones you trust.
+- **Install:** type **/install** and pick a folder (or **/install zip** for a zip file, or **/install** and an https address for a git project). JUNO shows what it asks for. Nothing in it runs, and it stays off until you type **1**.
+- **Turn off, go back a version, remove:** type **/extensions**, the package's number, then the number of what you want. After "remove it", only JUNO's record that it was there stays.
 
-A **system** brings several of these in one package: you install it, turn it on, upgrade it and remove it once. It may bring a long reference document. The AI gets all of it when it needs it, or none of it: if it does not fit the model, JUNO says so and names a model it fits (**/model** changes it). An upgrade keeps where the system is on and shows what changed. A part JUNO cannot use yet is listed as "not active yet".
+What a package can be:
+
+- A **skill** is instructions for the AI. **/skill** lets you pick one, and lists the skills in the project's own folder; the AI also opens a fitting one itself. An **agent** is a role to start a session as (**/agent**). Neither gives permission.
+- A **tool server** gives the AI new tools. JUNO lists each: only reads, changes something, or cannot be undone. Correct one by its number, then approve them on Windows. A tool that changes later is off until you look again; a call that cannot be undone waits for **/approve**.
+- A **plugin** can watch a session, add to the AI's instructions, and stop or hold a call; it can never allow one. If one that checks calls fails, those calls are denied until you turn it off.
+- A **system** brings several of these at once, and perhaps a long document. The AI gets all of it or none: if it does not fit the model, JUNO names one it fits (**/model** changes it). What JUNO cannot use yet is listed as "not active yet".
+
+JUNO does not control what a server's or a plugin's own program does on your PC: install only ones you trust.
 
 ## Approving
 
 - **With Windows Hello:** your PIN, fingerprint or face.
-- **Without it:** JUNO's own window shows the project, the action and what JUNO may do. Choose **Approve**, then **Allow**
-  in the window Windows shows next. **Cancel**, or the Enter key, approves nothing.
+- **Without it:** JUNO's own window shows the project, the action and what JUNO may do. Choose **Approve**, then **Allow** in the window Windows shows next. **Cancel**, or the Enter key, approves nothing.
 - Only say yes to these windows right after you asked JUNO for something. **/grant** shows how you approve now.
 
 ## The commands inside JUNO

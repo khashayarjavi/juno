@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import type { EngineHostModule } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
 import { OPEN_PARAMETERS, OpenEngine, FakeOpenCode, type FakeCall, type FakeTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, openSubject } from "../src/index.js";
 
 /**
@@ -142,4 +142,14 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
     await runSystemAcceptance(open);
     // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
   }, 90_000);
+
+  // proves Phase 2 Increment 2.7 item 1 on engine open: a skill, a tool server, a restricting plugin and a system in one
+  // session, across a restart, an upgrade and a step back, and nothing of them left (the steps are in
+  // packages/runner/test/phase-2-acceptance.ts)
+  it("uses all four kinds in one session across a restart, and is as it was once they are removed", async () => {
+    await runPhase2Acceptance(open);
+    // Hang guard (D-471): four service starts, each with the engine's conformance suite. Measured: 11.7 s on
+    // claude-sdk and the like on open, this file and its twin sharing one CPU with a busy loop (a third of a CPU each).
+    // At an eighth, as verify-slow gives each worker: 11.7 s x (1/3) / (1/8) = 31.2 s; 3 times that is 94 s, rounded up to 120 s.
+  }, 120_000);
 });
