@@ -7989,3 +7989,11 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - A second launcher, with its own account, socket, configuration and homes, starts them. `juno install` makes it on a fresh install and on an upgrade; doctor check 11 checks it. The workspace refuses that account by an access list.
 - All local servers share the account, so one could read another's key while both run. The enable screen says so (B-375).
 - A step back to a copy of JUNO without tool servers leaves them out of the engines file, so that copy still starts.
+
+## D-650 — The rootless run makes its accounts before the disk settles (autopilot ruling, D-513)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2, fix after Increment 2.4
+- **Found:** `verify-slow-disk` failed on f950323 (157441980403) and on main at cda41cd (157700370991): both engines' conformance under isolation and `engine-isolation.test.ts` passed their guards. Since 2.4 every run on this shape lost seconds there, 9.9 s to 11.9 s for engine `open` where 2.3 took 2.2 s: a stall between two worlds with no launch in flight, as in D-513.
+- **Cause:** D-513 settles the disk after the copy, but the accounts and their launchers were made after that, and 2.4 added a second of each. The first tests' journal flushes waited behind those writes.
+- **The fix:** `run-verify.sh` makes the accounts first, then copies and settles. No test, limit or count changes.
+- **Measured (run 51083583165, eight machines at once):** the five that had finished took 2.2 s to 2.4 s (`open`) and 2.1 s to 2.6 s (`claude-sdk`).
