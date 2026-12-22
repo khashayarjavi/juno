@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** the field failures at ad2a68d (the director's ruling of 2026-12-22, D-590 to D-598). Branch `claude/project-thread-jqqme2`, PR #PRNUM. After its merge: "Report for the director", and stop.
+**Current increment:** the field failures at ad2a68d (the director's ruling of 2026-12-22, D-590 to D-598). Branch `claude/project-thread-jqqme2`, PR #124. After its merge: "Report for the director", and stop.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 

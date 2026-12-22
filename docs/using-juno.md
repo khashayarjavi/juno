@@ -14,7 +14,8 @@ yours and keeps everything you have. It asks you a few things, in windows:
   later, run JUNO Setup again and it switches; what you approved before stays valid.
 - **Use Claude?** Say yes to use Claude on your own Claude plan. Your browser opens: sign in to Claude there.
 
-Setup never asks for an API key; you add those inside JUNO (see "AI models and keys"). It ends by opening JUNO, and puts **JUNO** in your Start menu and on your desktop.
+Setup never asks for an API key; you add those inside JUNO (see "AI models and keys"). It ends by opening JUNO, and puts
+**JUNO** in your Start menu and on your desktop.
 
 ## Every day: click JUNO
 

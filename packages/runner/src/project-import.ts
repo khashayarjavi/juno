@@ -200,8 +200,8 @@ export function checkHistory(log: string, rules: NameRules): Named {
 async function holdsSecret(scanner: ContentScanner, content: Buffer): Promise<boolean> {
   const text = content.toString("utf8");
   // Without its NULs too: a file saved as UTF-16 has one beside every letter.
-  const { dataClass } = await scanner.scan({ sensitivity: "internal", integrity: "untrusted" }, text.includes("\0") ? [text, text.replaceAll("\0", "")] : text);
-  return dataClass.sensitivity === "secret";
+  const scanned = await scanner.scan({ sensitivity: "internal", integrity: "untrusted" }, text.includes("\0") ? [text, text.replaceAll("\0", "")] : text);
+  return scanned.raised;
 }
 
 /** Reads `git cat-file --batch` output and answers the oids of the files that hold a secret, or are too large to read. */
