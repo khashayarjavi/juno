@@ -7824,5 +7824,53 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **c8809fc** (job 157347220414): Windows' own key window was there with its words, but not yet its OK button, and the check pressed nothing ("a null-valued expression").
   - **1f16984** (job 157348414995): Windows Terminal pastes in its own time, and Enter overtook the key: JUNO took an empty line, went back to its list, and the key arrived at the next prompt.
 - **Fix:** `Get-Part` waits until the part is there and can be pressed. After Ctrl+V the check waits until JUNO's window has read at least the key's length, by the kernel's count for that process (`/proc/<pid>/io`), and only then presses Enter. No limit is raised, no fixed wait is added, and no check is removed.
-- **Proof:** the fixed check passed seven times out of seven on 32b8204 (six repeats in run 50969494050, and job 157351325188).
-- **The second race can meet a person too**, if he presses Enter at once after Ctrl+V: recorded as B-327.
+- **Proof:** the fixed check passed seven times out of seven on 32b8204 (six repeats in run 50969494050, from a temporary workflow since removed, and job 157351325188).
+- **The second race is in the check, and it can meet a person too**, if he presses Enter at once after Ctrl+V: recorded as B-327.
+
+## D-608 — The package format (item 1) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.1
+- A package is a folder with `juno-package.jsonc` (format 1) against `packages/extensions/schema/juno-package.schema.json`; its fields are architecture §7's. `packages/extensions/src/manifest.ts` holds THE table of extension points with the hook kinds each takes, and the contract versions JUNO has.
+- A plain Agent Skills folder needs no manifest: JUNO writes one from its front matter (no version there reads as 0.0.0; `allowed-tools` becomes what it asks for).
+- A package's own parameters are named `package.<name>.` and are whole numbers, numbers, yes/no or a choice; free text is refused, because its pattern would run inside the service.
+
+## D-609 — The store and the content hash (item 3) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.1
+- `/var/lib/juno-extensions` belongs to `juno-runner`, files 0444 and folders read-only to every other account. A package lies under the SHA-256 of its index: its manifest and every file's own hash.
+- It is checked against that hash each time it is listed for use and at every start. One that does not match is not loaded; the operator is told as JUNO opens and in `/extensions`, and it is journalled. Installing it again repairs it.
+- A store that cannot be used leaves the service running without packages, and says why.
+
+## D-610 — Where packages come from (item 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.1
+- Folder and zip: Windows sends one zip file to `juno extensions receive`, the way `/add` sends a project. JUNO reads it itself and never unpacks it to look. A link travels as a link, so JUNO judges where it leads.
+- Git: https only, no login in the address. A branch or no name is resolved to a commit first, and that commit is what is fetched, shown and journalled. The download runs git under a size bound and a time bound, with no hooks and no config of the operator's.
+- A place with several packages gives a numbered choice.
+
+## D-611 — What is refused at install (item 4) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.1
+- Every refusal of the plan's item 4 is one function with its reason in plain words. A link to a file inside the package becomes a copy; a link to a folder, or out of the package, is refused.
+- Hidden characters are refused in text files; allowed are the joiners Persian and Indic scripts and emoji need, where they need them, and a mark at a file's start. A file with NUL bytes under a text name is refused; other binary files are not read for hidden characters.
+- A secret is found by the project import's content rule (D-596). A file's name alone does not refuse a package (B-333).
+
+## D-612 — The life cycle (item 5) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.1
+- Everything installs turned off. Turning on names the content hash he was shown, so a version that changed meanwhile is not turned on.
+- An upgrade waits when the package is on somewhere and the new version asks for more than he ever approved for it; otherwise it takes the old one's place. A package that is off upgrades at once. A new source is shown, and does not make it wait. A change of kind is refused.
+- One version before is kept. Going back drops the newer one, and is refused while the package is on if the older one asks for more.
+
+## D-613 — Packages on the Service API and in the journal (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.1
+- Service API 1.6.0 adds `extensions.*` (list, show, install, enable, disable, decide, back, remove). The state is replayed from the `juno.service.extensions` record; the store only holds content.
+- `packages/extensions` is optional: the core loads it by name, and works without it (`verify-removal`).
+- `/extensions` says of each kind what JUNO does not do with it yet; the increment that brings the kind takes its line out.
+
+## D-614 — One reading of the operator's settings by commands beside the service (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.1
+- `operatorSettings` (`packages/runner/src/settings.ts`) reads `/etc/juno/operator.jsonc` with the parameters of the service, the engines and the packages. `juno approval` and `juno extensions` both use it; before, a package bound set there would have made `juno approval`, and so JUNO Setup, refuse the file.
+- `definitionRefusal` is THE check of a parameter's declaration, JUNO's own or a package's (D-413).

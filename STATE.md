@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.0, adoption and carry-in (layer L0, process). Branch `claude/project-thread-cleb6h`. After its merge: Increment 2.1, packages and the store.
+**Current increment:** 2.1, packages and the store (layers L5, L0). Branch `claude/project-thread-9ruk2i`. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -17,17 +17,21 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
-## Phase 2, Increment 2.0: adoption and carry-in (D-599 to D-607)
+## Phase 2, Increment 2.1: packages and the store (D-608 to D-614)
+
+**NOT PROVEN:** nothing was tried on the operator's PC. A git address is proven with the real git against a local repository standing at the https address, not against GitHub. No AI uses an installed package yet (2.2 to 2.6).
 
 **Done (on the branch):**
-- Item 1 (D-599): the director's patch applied word for word with `git am` (NS-7, NS-8, the roadmap, architecture 1.0.1, the Phase 2 plan).
-- Item 2: PR #124's merge record is below; its two round-3 notes are B-324 and B-325; Phase 1 is marked done above.
-- Item 3: P2-R1 to P2-R6 are D-600 to D-605.
-- Item 4: the README says what works today.
-- Item 5 (D-606): no live document names Phase 3 or Phase 4 by its old meaning.
-- Found by CI (D-607): two races in the Windows end-to-end check, fixed by waiting for the event itself.
+- Items 1 to 6 (D-608 to D-613): `packages/extensions`, the store `/var/lib/juno-extensions`, Service API 1.6.0 (`extensions.*`), `juno hook serve --extensions`, `juno extensions`.
+- Item 7: `/install` (folder picker, `zip`, or an https address) and `/extensions`, in a project and in the project list. The Windows pickers, and the copy into JUNO, are in `verify-windows-app` with no scripted answers.
+- Item 8: `runPackageConformance`; all six kinds pass it as fixtures.
+- His actions: install a folder 3 (type /install, pick the folder, a number to turn it on), a zip 3, an address 2; turn off, go back or decide 3 (/extensions, the package's number, the action's number); remove 4 (one number more).
 
 **Remaining:** CI green on the head; review; the merge gate.
+
+## Phase 2, Increment 2.0: adoption and carry-in (D-599 to D-607)
+
+Merged as PR #125 (record below).
 
 ## Field fix after 1.12: /add, keys in JUNO, ordinary repositories (D-590 to D-598)
 
@@ -94,7 +98,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (2.0, in progress: adoption and carry-in) |
+| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, on its branch: packages and the store) |
 | Days used | 0 of 21 (3 weeks from 2026-12-23); work began 2026-12-22 |
 | Operator use | Not yet: a try of about 10 minutes on his PC after 2.7 (NS-7), when the director says so. |
 
@@ -120,6 +124,15 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 2, Increment 2.0: adoption and carry-in, PR #125
+- **PR:** [khashayarjavi/juno#125](https://github.com/khashayarjavi/juno/pull/125), merged 2026-12-22 as `5e2e0e7c11b3d1a818567f6cdca14af6170790b5`, pinned to head `b2259c4ec28b731f67e55f3954846079fb8009d9`, branch `claude/project-thread-cleb6h` from main 779df61. Main's tree equals the head (`git diff --stat` empty).
+- **Director's patch:** SHA-256 `4df3d1d1b4672fa03068f1c8c80c0773d740a2180d6e6086489cd06de28569bd`, applied with `git am` as 6d63653. Decisions D-599 to D-607. Parameters: none.
+- **Reviewer (fresh context each round):** round 1 MERGE on c8809fc; round 2 MERGE on 1f16984; round 3 MERGE on b2259c4. No blocking finding.
+- **CI on the head b2259c4:** verify run 50969998288, all eight jobs green on the first attempt (verify 157352932888, verify-rootless 157352933176, verify-rootless-operator 157352932420, verify-slow 157352933120, verify-slow-disk 157352933207, verify-removal 157352933137, verify-windows 157352932907, verify-windows-app 157352932943). North-star runs 50969998350 and, after the description edit, 50976061198 green; 50969998245 was cancelled by the first and is green on its re-run.
+- **CI on superseded heads:** verify-windows-app failed on c8809fc (157347220414) and 1f16984 (157348414995), two races in the check, fixed by D-607 (seven of seven green on 32b8204: run 50969494050, job 157351325188). On 32b8204 verify-windows failed once (157351325445, review notes item 4) and verify-slow-disk (157351325080) refused the temporary repeat workflow, since removed.
+- **CI on main for 5e2e0e7:** verify run 50976229381, PENDING.
+- BACKLOG: B-324 to B-329; B-108 widened.
 
 ### Phase 1, field fix after 1.12: /add, keys in JUNO, ordinary repositories, PR #124
 - **PR:** [khashayarjavi/juno#124](https://github.com/khashayarjavi/juno/pull/124), merged 2026-12-22 as `779df614e05af0840aeba03ddd3f8620bfbcb98d`, pinned to head `a6fedceb0a7196e44a0d2de5de8a598a020e54a0`, branch `claude/project-thread-jqqme2` from main ad2a68d. Main's tree equals the head (`git diff --stat` empty).

@@ -1,7 +1,6 @@
 # Using JUNO
 
-JUNO is your AI mothership: it runs AIs on your projects, and nothing they do goes beyond what you approved. This page
-is all you need day to day (for support: `docs/operator-install.md`).
+JUNO is your AI mothership: it runs AIs on your projects, and nothing they do goes beyond what you approved.
 
 ## Once: JUNO Setup
 
@@ -41,26 +40,27 @@ history holds one, JUNO offers to bring in the current files without the history
 
 Type **/keys** to add, replace, test or remove an API key. Pick the provider by its number, paste the key (it is not
 shown), and JUNO checks it with the provider; then pick models from the provider's own list. It works at once:
-**/model** in a project chooses which one works there. JUNO never shows a key again, and no AI ever sees it. Free
-keys come from Groq, OpenRouter or Google Gemini.
+**/model** in a project chooses which one works there. JUNO never shows a key again, and no AI ever sees it. Groq, OpenRouter and Google Gemini give free keys.
+
+## Skills and other packages
+
+**/install** opens Windows' folder picker (/install zip: a zip file; /install and an https address: a git project). JUNO
+checks the package, runs nothing in it, shows what it asks for, and leaves it off until you turn it on. **/extensions**
+lists what is installed: turn on or off, go back a version, remove. JUNO's AIs do not use installed skills yet.
 
 ## Approving
 
 - **With Windows Hello:** your PIN, fingerprint or face.
 - **Without it:** JUNO's own window shows the project, the action and what JUNO may do. Choose **Approve**, then **Allow**
   in the window Windows shows next. **Cancel**, or the Enter key, approves nothing.
-
-Only say yes to these windows right after you asked JUNO for something. **/grant** shows how you approve now.
+- Only say yes to these windows right after you asked JUNO for something. **/grant** shows how you approve now.
 
 ## The commands inside JUNO
 
-- **/send-back**: puts JUNO's commits into your Windows folder, on a new branch `juno/<project>-<date>`. Your own
-  branch and your unsaved work are not touched.
+- **/send-back**: puts JUNO's commits into your Windows folder, on a new branch; your own work there is not touched.
 - **/trust** followed by a level: change how much JUNO may do in this project (you approve again).
-- **/renew**: a project's approval lasts a set time (30 days as JUNO comes); JUNO warns you before it ends. /renew
-  extends it, once you approve.
-- **/undo**: takes back the last change (**/changes** lists them). **/projects**: your list of projects. **/help**:
-  every command. **/quit**: leave.
+- **/renew**: extends a project's approval, which lasts 30 days as JUNO comes (JUNO warns you before it ends).
+- **/undo**: takes back the last change (**/changes** lists them). **/projects**: your projects. **/help**, **/quit**.
 
 ## Good to know
 
