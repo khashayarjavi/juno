@@ -6,15 +6,21 @@
 # One click:
 #   1. starts JUNO when it is down, in a progress window (not a terminal of text);
 #   2. runs the health check (`juno doctor --problems`) and shows only problems, in plain words, with what to do;
-#   3. opens the app (`juno app open`) on the last project, or on the project list;
-#   4. does what the operator asked of Windows there, then opens the app again:
+#   3. opens JUNO's window (`juno app open`) on the last project, or on the project list;
+#   4. while that window is open, does what the operator asks of Windows there and gives the result back to it, so the
+#      window stays open, says what it waits for, and shows what came of it (D-591, D-592):
 #        /add        a Windows folder picker, the trust levels in plain words, his approval, then the project comes in
 #                    (a git repository as a bundle: every branch, its origin address with no login; a plain folder as
-#                    its files), leaving out .env files and anything named like a secret, and saying which;
+#                    its files), leaving out .env files and anything that is a secret, and saying which. When the
+#                    history holds one, he is offered the current files without the history and without it (D-597);
 #        /renew      a new grant at the same level, with his approval;
 #        /trust L    a new grant at level L, with his approval;
 #        /send-back  JUNO's commits into the Windows folder the project came from, as a new branch
 #                    juno/<project>-<date>; his checked-out branch and uncommitted work are not touched.
+#
+# Whether JUNO's window is open is asked of JUNO's own side (`juno app wait`), never of a terminal program: wt.exe hands
+# the window to WindowsTerminal.exe and returns at once (D-591). This script never ends silently: any problem is shown in
+# plain words, and written to juno.log in the app's own folder (Get-LogFile), which the message names.
 #
 # He approves with the method JUNO Setup set up (approval.method, D-584): Windows Hello (D-573), or the device method,
 # JUNO's own approval window and then Windows' own question (D-585). The service names the method with each draft.
@@ -30,39 +36,40 @@ $Today = Get-Setting 'JUNO_TODAY' (Get-Date -Format 'yyyy-MM-dd')
 
 $PowerShell = Get-Setting 'JUNO_POWERSHELL' (Get-Process -Id $PID).Path
 
-# The device method (D-585): JUNO's approval window and the signature, in a process of their own (juno-approve.ps1); the
-# signature, or $null when nothing was approved (he is told).
-function Request-DeviceSignature($draft, [string]$action) {
-  $asked = @{ project = [string]$draft.project.id; action = $action; trust = [string]$draft.trust; says = @($draft.says); signing_bytes = [string]$draft.signing_bytes } | ConvertTo-Json -Depth 4 -Compress
-  $ran = Invoke-Program $PowerShell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'juno-approve.ps1')) -InputText $asked
-  if ($ran.Code -eq 0) { return $ran.Out.Trim() }
-  if ($ran.Code -eq 10) { return $null }
-  if ($ran.Code -eq 11) { Show-Info 'JUNO' 'You did not allow it in Windows'' window, so nothing was approved and nothing changed.' }
-  else { Show-Problem 'JUNO could not sign your approval' "$(Get-Said $ran)`n`nNothing was approved and nothing changed." }
-  return $null
+# What came of an action: done, cancelled or problem, its title and words, and the project JUNO's window opens (none: it
+# stays where it is).
+function New-Result([string]$status, [string]$title, [string]$text, [string]$project = '') {
+  return [pscustomobject]@{ Status = $status; Title = $title; Text = $text; Project = $project }
 }
 
-# Windows Hello (D-573): the draft's plain words, the question, then his gesture; the signature, or $null.
-function Request-HelloSignature($draft, [string]$intro) {
-  $words = "$intro`n`nProject $($draft.project.id), trust level `"$($draft.trust)`". If you approve, JUNO may:`n" + (($draft.says | ForEach-Object { "  - $_" }) -join "`n") + "`n`nApprove with Windows Hello?"
-  if (-not (Confirm-Step 'JUNO: approve this project''s trust level' $words 'approve')) { return $null }
-  $signature = New-HelloSignature ([Convert]::FromBase64String([string]$draft.signing_bytes))
-  if ($null -eq $signature) {
-    Show-Info 'JUNO' 'Windows Hello was cancelled, so nothing was approved and nothing changed.'
-  }
-  return $signature
+# The result in a window of its own: one step run alone, or JUNO's window no longer there to show it.
+function Show-Result($result) {
+  if ($result.Status -eq 'problem') { Show-Problem $result.Title $result.Text }
+  elseif ($result.Text -ne '') { Show-Info $result.Title $result.Text }
 }
 
-# He approves the draft with the method the service names, and the signature goes to the service. $true once signed.
+# He approves the draft with the method the service names, and the signature goes to the service. $null once signed; else
+# the result that says why not.
 function Approve-Draft($draft, [string]$intro) {
-  $signature = if ([string]$draft.approval -eq 'device') { Request-DeviceSignature $draft $intro } else { Request-HelloSignature $draft $intro }
-  if ([string]::IsNullOrEmpty($signature)) { return $false }
-  $signed = Invoke-Juno @('project', 'sign', [string]$draft.draft, $signature)
-  if ($signed.Code -ne 0) {
-    Show-Problem 'JUNO did not accept the approval' (Get-Said $signed)
-    return $false
+  $nothing = 'so nothing was approved and nothing changed.'
+  if ([string]$draft.approval -eq 'device') {
+    # The device method (D-585): JUNO's approval window and the signature, in a process of their own (juno-approve.ps1).
+    $asked = @{ project = [string]$draft.project.id; action = $intro; trust = [string]$draft.trust; says = @($draft.says); signing_bytes = [string]$draft.signing_bytes } | ConvertTo-Json -Depth 4 -Compress
+    $ran = Invoke-Program $PowerShell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'juno-approve.ps1')) -InputText $asked
+    if ($ran.Code -eq 10) { return (New-Result 'cancelled' 'JUNO' "You chose Cancel, $nothing") }
+    if ($ran.Code -eq 11) { return (New-Result 'cancelled' 'JUNO' "You did not allow it in Windows' window, $nothing") }
+    if ($ran.Code -ne 0) { return (New-Result 'problem' 'JUNO could not sign your approval' "$(Get-Said $ran)`n`nNothing was approved and nothing changed.") }
+    $signature = $ran.Out.Trim()
+  } else {
+    # Windows Hello (D-573): the draft's plain words, the question, then his gesture.
+    $words = "$intro`n`nProject $($draft.project.id), trust level `"$($draft.trust)`". If you approve, JUNO may:`n" + (($draft.says | ForEach-Object { "  - $_" }) -join "`n") + "`n`nApprove with Windows Hello?"
+    if (-not (Confirm-Step 'JUNO: approve this project''s trust level' $words 'approve')) { return (New-Result 'cancelled' 'JUNO' "You chose No, $nothing") }
+    $signature = New-HelloSignature ([Convert]::FromBase64String([string]$draft.signing_bytes))
+    if ([string]::IsNullOrEmpty($signature)) { return (New-Result 'cancelled' 'JUNO' "Windows Hello was cancelled, $nothing") }
   }
-  return $true
+  $signed = Invoke-Juno @('project', 'sign', [string]$draft.draft, $signature)
+  if ($signed.Code -ne 0) { return (New-Result 'problem' 'JUNO did not accept the approval' (Get-Said $signed)) }
+  return $null
 }
 
 # An origin address with any login taken out (https://user:token@host/... becomes https://host/...); $null when none.
@@ -86,143 +93,297 @@ function Get-SecretNamed([string[]]$paths) {
   return @(Get-Json $ran)
 }
 
+# A git step that must work; what it wrote. Its own words are the problem when it does not.
+function Invoke-GitStep([string[]]$arguments, [string]$InputText = $null, [string]$OutputFile = '') {
+  $ran = Invoke-Git $arguments -InputText $InputText -OutputFile $OutputFile
+  if ($ran.Code -ne 0) { throw "git: $(Get-Said $ran)" }
+  return $ran.Out
+}
+
+# The changes `git log --raw -z` or `git diff-tree --raw -z` wrote into a file: the mode, oid and path of each file.
+function Read-Changes([string]$file) {
+  $parts = [IO.File]::ReadAllText($file, $script:Utf8).Split([char]0)
+  for ($i = 0; $i + 1 -lt $parts.Length; $i += 2) {
+    $change = $parts[$i].TrimStart("`n").Split(' ')
+    [pscustomobject]@{ mode = $change[1]; oid = $change[3]; path = $parts[$i + 1] }
+  }
+}
+
+# Which files of these changes are secrets (D-596): by name, or, for a template or a source file with such a name, by what
+# is in it. Both rules are JUNO's own, in WSL (`juno project check` and `scan`). Named: paths; Held: the oids that hold one.
+function Get-Secrets([string[]]$repository, [string[]]$changes, [string]$scratch) {
+  $list = Join-Path $scratch 'changes'
+  Invoke-GitStep ($repository + $changes) -OutputFile $list | Out-Null
+  $checked = Invoke-WithProgress 'Looking for secrets in this project...' $script:Wsl ($script:JunoCall + @('project', 'check')) -InputFile $list
+  $judged = Get-Json $checked
+  if ($checked.Code -ne 0 -or $null -eq $judged) { throw "JUNO could not check the project's files: $(Get-Said $checked)" }
+  $named = @($judged.named)
+  $held = @()
+  $read = @($judged.scan)
+  if ($read.Count -gt 0) {
+    $contents = Join-Path $scratch 'contents'
+    $oids = @($read | ForEach-Object { [string]$_.oid } | Sort-Object -Unique)
+    Invoke-GitStep ($repository + @('cat-file', '--batch')) -InputText (($oids -join "`n") + "`n") -OutputFile $contents | Out-Null
+    $scanned = Invoke-WithProgress 'Looking for secrets in this project...' $script:Wsl ($script:JunoCall + @('project', 'scan')) -InputFile $contents
+    Remove-Item -LiteralPath $contents -Force -ErrorAction SilentlyContinue
+    if ($scanned.Code -ne 0) { throw "JUNO could not read the project's files: $(Get-Said $scanned)" }
+    $held = @(Get-Json $scanned)
+  }
+  $paths = @($named) + @($read | Where-Object { $held -contains $_.oid } | ForEach-Object { $_.path })
+  return [pscustomobject]@{ List = $list; Held = $held; Named = $named; Paths = @($paths | Sort-Object -Unique -CaseSensitive) }
+}
+
+# A list of paths for the operator, the first ones only.
+function Get-PathWords([string[]]$paths) {
+  $shown = @($paths | Select-Object -First 20)
+  return "`n  " + ($shown -join "`n  ") + $(if ($paths.Count -gt $shown.Count) { "`n  and $($paths.Count - $shown.Count) more" } else { '' })
+}
+
+# A throwaway repository beside the operator's, reading his objects and writing only its own (git's alternates).
+function New-SideRepository([string]$folder, [string]$scratch) {
+  $side = Join-Path $scratch 'side.git'
+  $format = (Invoke-GitStep @('-C', $folder, 'rev-parse', '--show-object-format')).Trim()
+  Invoke-GitStep @('init', '-q', '--bare', "--object-format=$format", $side) | Out-Null
+  $common = (Invoke-GitStep @('-C', $folder, 'rev-parse', '--git-common-dir')).Trim()
+  $objects = [IO.Path]::GetFullPath([IO.Path]::Combine([IO.Path]::GetFullPath($folder), $common, 'objects')) -replace '\\', '/'
+  [IO.File]::WriteAllText((Join-Path $side 'objects/info/alternates'), "$objects`n", $script:Utf8)
+  return $side
+}
+
+$AsJuno = @('-c', 'user.name=JUNO', '-c', 'user.email=juno@localhost')
+
+# The operator's last commit as one new commit with no history, without the files that are secrets (D-597): the throwaway
+# repository it is in, the commit it starts JUNO's copy with, his own commit it stands for, and the entries left out.
+function New-CurrentCopy([string]$folder, [string]$scratch) {
+  $side = New-SideRepository $folder $scratch
+  $repository = @("--git-dir=$side")
+  $base = (Invoke-GitStep @('-C', $folder, 'rev-parse', '--verify', 'HEAD^{commit}')).Trim()
+  $empty = (Invoke-GitStep ($repository + @('hash-object', '-t', 'tree', '-w', '--stdin')) -InputText '').Trim()
+  $secrets = Get-Secrets $repository @('diff-tree', '-r', '--raw', '-z', '--no-abbrev', '--no-renames', $empty, $base) $scratch
+  $leave = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+  foreach ($path in $secrets.Paths) { [void]$leave.Add($path) }
+  $left = @(Read-Changes $secrets.List | Where-Object { $leave.Contains($_.path) })
+  Invoke-GitStep ($repository + @('read-tree', $base)) | Out-Null
+  if ($left.Count -gt 0) {
+    $nothing = '0' * $base.Length
+    Invoke-GitStep ($repository + @('update-index', '-z', '--index-info')) -InputText (($left | ForEach-Object { "0 $nothing`t$($_.path)" + [char]0 }) -join '') | Out-Null
+  }
+  $tree = (Invoke-GitStep ($repository + @('write-tree'))).Trim()
+  $start = (Invoke-GitStep ($AsJuno + $repository + @('commit-tree', $tree, '-m', "The current files, as of $($base.Substring(0, 12))"))).Trim()
+  $branch = (Invoke-Git @('-C', $folder, 'branch', '--show-current')).Out.Trim()
+  if ($branch -eq '') { $branch = 'main' }
+  Invoke-GitStep ($repository + @('update-ref', "refs/heads/$branch", $start)) | Out-Null
+  Invoke-GitStep ($repository + @('symbolic-ref', 'HEAD', "refs/heads/$branch")) | Out-Null
+  return [pscustomobject]@{ Repository = $repository; Start = $start; Base = $base; LeftOut = $left }
+}
+
+# A plain folder's files in a throwaway repository, which carries them into JUNO (D-574): those named like a secret, or
+# holding one where the name alone does not say, stay behind (D-596).
+function New-FolderCopy([string]$folder, [string]$scratch) {
+  $root = [IO.Path]::GetFullPath($folder).TrimEnd('\', '/')
+  $files = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($root.Length + 1) -replace '\\', '/' })
+  $leftOut = @(Get-SecretNamed $files)
+  $keep = @($files | Where-Object { $leftOut -cnotcontains $_ })
+  $side = Join-Path $scratch 'side.git'
+  $repository = @("--git-dir=$side", "--work-tree=$folder")
+  $list = Join-Path $scratch 'files'
+  [IO.File]::WriteAllText($list, (($keep | ForEach-Object { $_ + [char]0 }) -join ''), $script:Utf8)
+  Invoke-GitStep @('init', '-q', '--bare', $side) | Out-Null
+  Invoke-GitStep (@('--literal-pathspecs') + $repository + @('add', '-f', "--pathspec-from-file=$list", '--pathspec-file-nul')) | Out-Null
+  $empty = (Invoke-GitStep ($repository + @('hash-object', '-t', 'tree', '-w', '--stdin')) -InputText '').Trim()
+  $secrets = Get-Secrets $repository @('diff-index', '--cached', '--raw', '-z', '--no-abbrev', '--no-renames', $empty) $scratch
+  if ($secrets.Paths.Count -gt 0) {
+    Invoke-GitStep ($repository + @('update-index', '-z', '--index-info')) -InputText (($secrets.Paths | ForEach-Object { "0 $('0' * $empty.Length)`t$_" + [char]0 }) -join '') | Out-Null
+  }
+  Invoke-GitStep ($AsJuno + $repository + @('commit', '-q', '--allow-empty', '-m', "Files from $folder")) | Out-Null
+  return [pscustomobject]@{ Repository = @("--git-dir=$side"); LeftOut = @($leftOut + $secrets.Paths) }
+}
+
 function Add-Project {
   $folder = Select-Folder 'Choose the project folder JUNO should work on. JUNO copies it into its own workspace; your folder stays as it is.'
-  if ([string]::IsNullOrEmpty($folder)) { return $null }
-  $levels = Get-Json (Invoke-Juno @('project', 'levels', '--json'))
-  if ($null -eq $levels) { Show-Problem 'JUNO' 'JUNO did not list its trust levels. Close JUNO and open it again.'; return $null }
-  $trust = Select-Trust $levels $folder
-  if ([string]::IsNullOrEmpty($trust)) { return $null }
-
-  # What stays on Windows: secret-named files. A git repository with one in any commit is not brought in at all.
-  $top = Invoke-Git @('-C', $folder, 'rev-parse', '--show-toplevel')
-  $isGit = ($top.Code -eq 0) -and ([IO.Path]::GetFullPath($top.Out.Trim()).TrimEnd('\', '/') -eq [IO.Path]::GetFullPath($folder).TrimEnd('\', '/'))
-  $leftOut = @()
-  $keep = @()
-  if ($isGit) {
-    $history = @((Invoke-Git @('-c', 'log.showRoot=true', '-C', $folder, 'log', '--all', '-m', '-z', '--format=', '--name-only', '--no-renames')).Out -split [char]0 | Where-Object { $_ -ne '' } | Sort-Object -Unique)
-    $inHistory = Get-SecretNamed $history
-    if ($inHistory.Count -gt 0) {
-      Show-Problem 'JUNO did not add this project' ("Files named like a secret are in this repository's history, so JUNO does not bring it in (a secret must never reach the AI):`n  " + (($inHistory | Select-Object -First 10) -join "`n  ") + "`n`nRemove them from the history, or add a folder without them.")
-      return $null
-    }
-    $untracked = @((Invoke-Git @('-C', $folder, 'ls-files', '--others', '-z')).Out -split [char]0 | Where-Object { $_ -ne '' })
-    $leftOut = Get-SecretNamed $untracked
-  } else {
-    $root = [IO.Path]::GetFullPath($folder).TrimEnd('\', '/')
-    $files = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($root.Length + 1) -replace '\\', '/' })
-    $leftOut = Get-SecretNamed $files
-    $keep = @($files | Where-Object { $leftOut -notcontains $_ })
-  }
-
-  $prepared = Invoke-Juno @('project', 'prepare', (Split-Path -Leaf ([IO.Path]::GetFullPath($folder).TrimEnd('\', '/'))))
-  $place = Get-Json $prepared
-  if ($prepared.Code -ne 0 -or $null -eq $place) { Show-Problem 'JUNO did not add this project' (Get-Said $prepared); return $null }
-  $name = [string]$place.name
-  $added = $false
+  if ([string]::IsNullOrEmpty($folder)) { return (New-Result 'cancelled' 'JUNO' 'You chose no folder, so nothing was added.') }
+  $refused = 'JUNO did not add this project'
   $scratch = New-ScratchFolder
+  $name = ''
+  $added = $false
   try {
+    # What stays on Windows: secrets. A git repository with one in its history comes in without that history, if he agrees.
+    $top = Invoke-Git @('-C', $folder, 'rev-parse', '--show-toplevel')
+    $isGit = ($top.Code -eq 0) -and ([IO.Path]::GetFullPath($top.Out.Trim()).TrimEnd('\', '/') -eq [IO.Path]::GetFullPath($folder).TrimEnd('\', '/'))
+    $copy = $null
+    $leftOut = @()
+    if ($isGit) {
+      if ((Invoke-Git @('-C', $folder, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}')).Code -ne 0) { return (New-Result 'problem' $refused 'This git repository has no commits yet, so there is nothing for JUNO to bring in. Make a first commit, then add it again.') }
+      # What the bundle below carries, and nothing else: every branch and every tag.
+      $secrets = Get-Secrets @('-c', 'log.showRoot=true', '-C', $folder) @('log', 'HEAD', '--branches', '--tags', '-m', '-z', '--format=', '--raw', '--no-abbrev', '--no-renames') $scratch
+      if ($secrets.Paths.Count -gt 0) {
+        $offer = "This project's git history holds files that are, or look like, secrets:$(Get-PathWords $secrets.Paths)`n`nA secret must never reach the AI, so JUNO does not take that history.`n`nJUNO can bring in the current files instead, as of your last commit, without the history and without the secret files. Your folder stays as it is, and /send-back still works.`n`nBring in the current files?"
+        if (-not (Confirm-Step 'JUNO: this project holds secrets' $offer 'current_files')) { return (New-Result 'cancelled' 'JUNO' 'You chose No, so the project was not added.') }
+        $copy = New-CurrentCopy $folder $scratch
+        $leftOut = @($copy.LeftOut | ForEach-Object { $_.path })
+      }
+      $untracked = @((Invoke-Git @('-C', $folder, 'ls-files', '--others', '-z')).Out -split [char]0 | Where-Object { $_ -ne '' })
+      $leftOut += @(Get-SecretNamed $untracked)
+    } else {
+      $copy = New-FolderCopy $folder $scratch
+      $leftOut = @($copy.LeftOut)
+    }
+
+    $levels = Get-Json (Invoke-Juno @('project', 'levels', '--json'))
+    if ($null -eq $levels) { return (New-Result 'problem' $refused 'JUNO did not list its trust levels. Close JUNO and open it again.') }
+    $trust = Select-Trust $levels $folder
+    if ([string]::IsNullOrEmpty($trust)) { return (New-Result 'cancelled' 'JUNO' 'You chose no trust level, so nothing was added.') }
+
+    $prepared = Invoke-Juno @('project', 'prepare', (Split-Path -Leaf ([IO.Path]::GetFullPath($folder).TrimEnd('\', '/'))))
+    $place = Get-Json $prepared
+    if ($prepared.Code -ne 0 -or $null -eq $place) { return (New-Result 'problem' $refused (Get-Said $prepared)) }
+    $name = [string]$place.name
     $draftRan = Invoke-Juno @('project', 'draft', 'add', [string]$place.path, '--trust', $trust, '--name', $name)
     $draft = Get-Json $draftRan
-    if ($draftRan.Code -ne 0 -or $null -eq $draft) { Show-Problem 'JUNO did not add this project' (Get-Said $draftRan); return $null }
-    if (-not (Approve-Draft $draft "Add $folder to JUNO")) { return $null }
+    if ($draftRan.Code -ne 0 -or $null -eq $draft) { return (New-Result 'problem' $refused (Get-Said $draftRan)) }
+    $declined = Approve-Draft $draft "Add $folder to JUNO"
+    if ($null -ne $declined) { return $declined }
 
     # Approved: the project comes in, as one bundle through wsl.exe's standard input.
     $bundle = Join-Path $scratch 'project.bundle'
-    $receive = @('project', 'receive', $name, '--kind')
-    if ($isGit) {
-      $made = Invoke-Git @('-C', $folder, 'bundle', 'create', $bundle, 'HEAD', '--branches', '--tags')
-      if ($made.Code -ne 0) { Show-Problem 'JUNO could not copy this repository' (Get-Said $made); return $null }
-      $receive += 'git'
-      $origin = Get-CleanOrigin $folder
-      if ($null -ne $origin) { $receive += @('--origin', $origin) }
-    } else {
-      # A plain folder's files travel in a throwaway repository, made here and removed after (D-574).
-      $list = Join-Path $scratch 'files'
-      [IO.File]::WriteAllText($list, (($keep | ForEach-Object { $_ + [char]0 }) -join ''), $script:Utf8)
-      $gitDir = Join-Path $scratch 'carry.git'
-      foreach ($step in @(
-          @('init', '-q', '--bare', $gitDir),
-          @('--literal-pathspecs', "--git-dir=$gitDir", "--work-tree=$folder", 'add', '-f', "--pathspec-from-file=$list", '--pathspec-file-nul'),
-          @("--git-dir=$gitDir", "--work-tree=$folder", '-c', 'user.name=JUNO', '-c', 'user.email=juno@localhost', 'commit', '-q', '--allow-empty', '-m', "Files from $folder"),
-          @("--git-dir=$gitDir", 'bundle', 'create', $bundle, 'HEAD'))) {
-        $made = Invoke-Git $step
-        if ($made.Code -ne 0) { Show-Problem 'JUNO could not copy this folder' (Get-Said $made); return $null }
-      }
-      $receive += 'folder'
-    }
-    $received = Invoke-WithProgress "Copying $folder into JUNO..." $script:Wsl (@('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno') + $receive) -InputFile $bundle
-    if ($received.Code -ne 0) { Show-Problem 'JUNO did not add this project' (Get-Said $received); return $null }
+    $from = @(if ($null -ne $copy) { $copy.Repository } else { '-C'; $folder })
+    Invoke-GitStep ($from + @('bundle', 'create', '-q', $bundle, 'HEAD', '--branches', '--tags')) | Out-Null
+    $receive = @('project', 'receive', $name, '--kind', $(if ($isGit) { 'git' } else { 'folder' }))
+    $origin = if ($isGit) { Get-CleanOrigin $folder } else { $null }
+    if ($null -ne $origin) { $receive += @('--origin', $origin) }
+    $received = Invoke-WithProgress "Copying $folder into JUNO..." $script:Wsl ($script:JunoCall + $receive) -InputFile $bundle
+    if ($received.Code -ne 0) { return (New-Result 'problem' $refused (Get-Said $received)) }
     $added = $true
   } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
-    if (-not $added) { Invoke-Juno @('project', 'discard', $name) | Out-Null }
+    if ($name -ne '' -and -not $added) { Invoke-Juno @('project', 'discard', $name) | Out-Null }
   }
   $map = Get-ProjectMap
-  $map[$name] = @{ windows = [IO.Path]::GetFullPath($folder); kind = $(if ($isGit) { 'git' } else { 'folder' }) }
+  $entry = @{ windows = [IO.Path]::GetFullPath($folder); kind = $(if ($isGit) { 'git' } else { 'folder' }) }
+  # Without its history: what /send-back needs to put JUNO's commits on top of his own (D-597).
+  if ($isGit -and $null -ne $copy) { $entry.start = $copy.Start; $entry.base = $copy.Base; $entry.left_out = @($copy.LeftOut) }
+  $map[$name] = $entry
   Save-ProjectMap $map
-  $note = if ($leftOut.Count -gt 0) { "`n`nLeft out, because they are named like a secret (they stay only on Windows):`n  " + (($leftOut | Select-Object -First 20) -join "`n  ") } else { "`n`nNothing was left out." }
-  Show-Info 'JUNO: project added' ("Project $name is in JUNO, at trust level `"$trust`"." + $note)
-  return $name
+  $note = if ($isGit -and $null -ne $copy) { "`n`nIt holds the current files, as of your last commit, without the history." } else { '' }
+  $note += if ($leftOut.Count -gt 0) { "`n`nLeft out, because they are, or look like, secrets (they stay only on Windows):$(Get-PathWords $leftOut)" } else { "`n`nNothing was left out." }
+  return (New-Result 'done' 'JUNO: project added' ("Project $name is in JUNO, at trust level `"$trust`"." + $note) $name)
 }
 
 function Update-Grant([string]$project, [string]$level) {
   $arguments = if ($level -eq '') { @('project', 'draft', 'renew', $project) } else { @('project', 'draft', 'trust', $project, $level) }
   $ran = Invoke-Juno $arguments
   $draft = Get-Json $ran
-  if ($ran.Code -ne 0 -or $null -eq $draft) { Show-Problem 'JUNO' (Get-Said $ran); return }
+  if ($ran.Code -ne 0 -or $null -eq $draft) { return (New-Result 'problem' 'JUNO' (Get-Said $ran)) }
   $intro = if ($level -eq '') { "Renew project $project's grant" } else { "Change project $project's trust level to `"$level`"" }
-  if (Approve-Draft $draft $intro) { Show-Info 'JUNO' "Done: project $project is at trust level `"$($draft.trust)`"." }
+  $declined = Approve-Draft $draft $intro
+  if ($null -ne $declined) { return $declined }
+  return (New-Result 'done' 'JUNO' "Done: project $project is at trust level `"$($draft.trust)`"." $project)
+}
+
+# JUNO's commits, made on a copy without the history, put on top of the operator's own commit (D-597): each commit after
+# the copy's first one again, in order, with the files that were left out put back as they are in his commit, and with
+# its words, author and dates unchanged. The commit the new branch starts at.
+function Convert-Commits($from, [string[]]$repository, [string]$scratch) {
+  $start = [string]$from.start
+  if ((Invoke-Git ($repository + @('merge-base', '--is-ancestor', $start, 'refs/juno/back'))).Code -ne 0) { throw 'JUNO''s branch no longer starts from the files this project came in with, so its commits cannot be put on top of yours.' }
+  $latin = [Text.Encoding]::GetEncoding(28591)
+  $made = @{ $start = [string]$from.base }
+  $last = [string]$from.base
+  $left = @($from.left_out | Where-Object { $null -ne $_ })
+  $object = Join-Path $scratch 'commit'
+  foreach ($commit in @((Invoke-GitStep ($repository + @('rev-list', '--reverse', '--topo-order', "$start..refs/juno/back"))) -split "`n" | Where-Object { $_ -ne '' })) {
+    Invoke-GitStep ($repository + @('read-tree', $commit)) | Out-Null
+    foreach ($entry in $left) {
+      # A file JUNO made itself at that place is JUNO's work, and stays.
+      if ((Invoke-GitStep (@('--literal-pathspecs') + $repository + @('ls-files', '--cached', '-z', '--', [string]$entry.path))) -ne '') { continue }
+      Invoke-GitStep ($repository + @('update-index', '-z', '--index-info')) -InputText ("$($entry.mode) $($entry.oid)`t$($entry.path)" + [char]0) | Out-Null
+    }
+    $tree = (Invoke-GitStep ($repository + @('write-tree'))).Trim()
+    # The commit's own bytes, with only its tree and parents changed (and its signature, which no longer fits, dropped).
+    Invoke-GitStep ($repository + @('cat-file', 'commit', $commit)) -OutputFile $object | Out-Null
+    $whole = $latin.GetString([IO.File]::ReadAllBytes($object))
+    $end = $whole.IndexOf("`n`n")
+    $dropping = $false
+    $head = foreach ($line in $whole.Substring(0, $end).Split("`n")) {
+      if ($line.StartsWith(' ')) { if (-not $dropping) { $line }; continue }
+      $dropping = $line -match '^(gpgsig|gpgsig-sha256|mergetag) '
+      if ($dropping) { continue }
+      if ($line.StartsWith('tree ')) { "tree $tree" }
+      elseif ($line.StartsWith('parent ')) { "parent $($made[$line.Substring(7)])" }
+      else { $line }
+    }
+    [IO.File]::WriteAllBytes($object, $latin.GetBytes(($head -join "`n") + $whole.Substring($end)))
+    $last = (Invoke-GitStep ($repository + @('hash-object', '-t', 'commit', '-w', $object))).Trim()
+    $made[$commit] = $last
+  }
+  return $last
 }
 
 function Send-Back([string]$project) {
+  $title = 'JUNO could not send its commits back'
   $map = Get-ProjectMap
   $from = $map[$project]
-  if ($null -eq $from -or $from.kind -ne 'git') { Show-Problem 'JUNO: send back' "Project $project did not come from a git repository on this PC, so there is nowhere to send its commits."; return }
+  if ($null -eq $from -or $from.kind -ne 'git') { return (New-Result 'problem' $title "Project $project did not come from a git repository on this PC, so there is nowhere to send its commits.") }
   $windows = [string]$from.windows
+  if (-not (Test-Path -LiteralPath $windows)) { return (New-Result 'problem' $title "The folder project $project came from, $windows, is no longer there.") }
   $scratch = New-ScratchFolder
   try {
     $bundle = Join-Path $scratch 'back.bundle'
     $ran = Invoke-Juno @('project', 'export', $project) -OutputFile $bundle
-    if ($ran.Code -ne 0) { Show-Problem 'JUNO: send back' (Get-Said $ran); return }
+    if ($ran.Code -ne 0) { return (New-Result 'problem' $title (Get-Said $ran)) }
     $branch = "juno/$project-$Today"
     $n = 2
     while ((Invoke-Git @('-C', $windows, 'show-ref', '--verify', '--quiet', "refs/heads/$branch")).Code -eq 0) { $branch = "juno/$project-$Today-$n"; $n++ }
     $current = (Invoke-Git @('-C', $windows, 'branch', '--show-current')).Out.Trim()
+    $source = $bundle
+    $what = 'HEAD'
+    if ($null -ne $from.PSObject.Properties['base'] -and [string]$from.base -ne '') {
+      $side = New-SideRepository $windows $scratch
+      $repository = @("--git-dir=$side")
+      if ((Invoke-Git ($repository + @('cat-file', '-e', "$($from.base)^{commit}"))).Code -ne 0) { return (New-Result 'problem' $title "Your commit $($from.base), which this project came in from, is no longer in $windows.") }
+      Invoke-GitStep ($repository + @('fetch', '--no-tags', '--quiet', $bundle, 'HEAD:refs/juno/back')) | Out-Null
+      Invoke-GitStep ($repository + @('update-ref', 'refs/juno/out', (Convert-Commits $from $repository $scratch))) | Out-Null
+      $source = $side
+      $what = 'refs/juno/out'
+    }
     # A fetch into a new branch: the checked-out branch, its files and any uncommitted work stay as they are.
-    $fetched = Invoke-Git @('-C', $windows, 'fetch', '--no-tags', '--quiet', $bundle, "HEAD:refs/heads/$branch")
-    if ($fetched.Code -ne 0) { Show-Problem 'JUNO: send back' (Get-Said $fetched); return }
-    Show-Info 'JUNO: sent back' "JUNO's commits are in $windows, on the new branch $branch.`nYour branch ($current) and your uncommitted work were not touched."
+    Invoke-GitStep @('-C', $windows, 'fetch', '--no-tags', '--quiet', $source, "${what}:refs/heads/$branch") | Out-Null
+    return (New-Result 'done' 'JUNO: sent back' "JUNO's commits are in $windows, on the new branch $branch.`nYour branch ($current) and your uncommitted work were not touched.")
   } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
 
-# The app itself, in its own window; it returns when the operator leaves it or asks Windows for something.
-function Open-App([string]$project, [switch]$List) {
-  $arguments = @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'app', 'open')
-  if ($List) { $arguments += '--list' } elseif ($project -ne '') { $arguments += @('--project', $project) }
-  if ($null -ne $script:Answers) {
-    Write-UiLog 'app' ($arguments -join ' ')
-    Invoke-Program $script:Wsl $arguments | Out-Null
-    return
-  }
-  $terminal = Get-Command 'wt.exe' -CommandType Application -ErrorAction SilentlyContinue
+# JUNO's window, in Windows Terminal, or in a plain console window where there is none; it is not waited for (D-591).
+function Open-App([string]$token) {
+  $arguments = $script:JunoCall + @('app', 'open', '--window', $token)
+  $terminal = Get-Command 'wt.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($null -ne $terminal) {
-    Start-Process -FilePath $terminal.Source -ArgumentList (ConvertTo-WindowsCommandLine (@('--window', 'new', 'new-tab', '--title', 'JUNO', $script:Wsl) + $arguments)) -Wait
-  } else {
-    Start-Process -FilePath $script:Wsl -ArgumentList (ConvertTo-WindowsCommandLine $arguments) -Wait
+    try {
+      Start-Process -FilePath $terminal.Source -ArgumentList (ConvertTo-WindowsCommandLine (@('--window', 'new', 'new-tab', '--title', 'JUNO', $script:Wsl) + $arguments))
+      return
+    } catch { Write-JunoLog "Windows Terminal did not start, so JUNO opens in a plain window: $($_.Exception.Message)" }
   }
+  Start-Process -FilePath $script:Wsl -ArgumentList (ConvertTo-WindowsCommandLine $arguments)
 }
 
+# One action, whatever happens in it: its result, and never an error that ends this script.
 function Invoke-Request($request) {
-  switch ([string]$request.action) {
-    'add' { return (Add-Project) }
-    'renew' { Update-Grant ([string]$request.project) ''; return [string]$request.project }
-    'trust' { Update-Grant ([string]$request.project) ([string]$request.level); return [string]$request.project }
-    'sendback' { Send-Back ([string]$request.project); return [string]$request.project }
+  try {
+    $made = @(switch ([string]$request.action) {
+      'add' { Add-Project }
+      'renew' { Update-Grant ([string]$request.project) '' }
+      'trust' { Update-Grant ([string]$request.project) ([string]$request.level) }
+      'sendback' { Send-Back ([string]$request.project) }
+      default { New-Result 'problem' 'JUNO' 'JUNO asked Windows for something this version does not know. Run JUNO Setup again.' }
+    })
+    $result = $made[-1]
+    if ($result.Status -eq 'problem') { Write-JunoLog "$($result.Title): $($result.Text)" }
+    return $result
+  } catch {
+    Write-JunoLog "$($_.Exception.Message)`n$($_.ScriptStackTrace)"
+    return (New-Result 'problem' 'JUNO met a problem' "$($_.Exception.Message)`n`nWhat happened is written in $(Get-LogFile).")
   }
-  return $null
 }
 
 # One step, for tests and support.
@@ -234,34 +395,51 @@ if ($args.Count -gt 0) {
     'send-back' { @{ action = 'sendback'; project = [string]$args[1] } }
     default { [Console]::Error.WriteLine('usage: juno-app.ps1 [add | renew <project> | trust <project> <level> | send-back <project>]'); exit 2 }
   }
-  Invoke-Request ([pscustomobject]$request) | Out-Null
+  Show-Result (Invoke-Request ([pscustomobject]$request))
   exit 0
 }
 
-# 1. Start JUNO when it is down.
-$up = Invoke-WithProgress 'Starting JUNO...' $script:Wsl @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'up')
-if ($up.Code -ne 0) {
-  Show-Problem 'JUNO did not start' ((Get-Said $up) + "`n`nWhat to do: close this window, wait a minute and click JUNO again. If it happens again, run JUNO Setup again.")
+try {
+  # 1. Start JUNO when it is down.
+  $up = Invoke-WithProgress 'Starting JUNO...' $script:Wsl ($script:JunoCall + @('up'))
+  if ($up.Code -ne 0) {
+    Show-Problem 'JUNO did not start' ((Get-Said $up) + "`n`nWhat to do: close this window, wait a minute and click JUNO again. If it happens again, run JUNO Setup again.")
+    exit 1
+  }
+  # 2. The health check, silently: only problems are shown.
+  $health = Invoke-WithProgress 'Checking JUNO...' $script:Wsl ($script:JunoCall + @('doctor', '--problems'))
+  $problems = @(Get-Json $health)
+  if ($health.Code -ne 0 -and $problems.Count -gt 0) {
+    $text = ($problems | ForEach-Object { "- $($_.check): $($_.problem).`n  What to do: $($_.fix)." }) -join "`n`n"
+    Show-Problem 'JUNO: something needs your attention' ("JUNO opens anyway.`n`n" + $text)
+  }
+  # 3 and 4. JUNO's window, and what it asks of Windows, until JUNO's own side says that window is gone.
+  $token = [Guid]::NewGuid().ToString('N')
+  Open-App $token
+  $opened = @()
+  for (;;) {
+    $waited = Invoke-Juno (@('app', 'wait', $token) + $opened)
+    $news = Get-Json $waited
+    if ($waited.Code -ne 0 -or $null -eq $news) {
+      Show-Problem 'JUNO''s window lost its link to Windows' ("$(Get-Said $waited)`n`nJUNO's window may still work, but /add, /renew, /trust and /send-back will not. Close it and click JUNO again. If it happens again, run JUNO Setup again.")
+      exit 1
+    }
+    if ($null -ne $news.PSObject.Properties['ended']) { exit 0 }
+    if ($null -ne $news.PSObject.Properties['missing']) {
+      Show-Problem 'JUNO''s window did not open' 'What to do: click JUNO again. If it happens again, run JUNO Setup again.'
+      exit 1
+    }
+    $opened = @('--opened')
+    $result = Invoke-Request $news
+    $words = if ($result.Status -eq 'problem' -and $result.Title -ne 'JUNO') { "$($result.Title).`n$($result.Text)" } else { $result.Text }
+    $answer = @{ status = $result.Status; text = $words; project = $(if ($result.Project -ne '') { $result.Project } else { $null }) } | ConvertTo-Json -Compress
+    $told = Invoke-Juno @('app', 'answer', $token, [string]$news.id) -InputText $answer
+    $heard = Get-Json $told
+    # JUNO's window no longer waits for it (he left it, or stopped waiting): the result gets a window of its own.
+    if ($told.Code -ne 0 -or $null -eq $heard -or $heard.heard -ne $true) { Show-Result $result }
+  }
+} catch {
+  Write-JunoLog "$($_.Exception.Message)`n$($_.ScriptStackTrace)"
+  Show-Problem 'JUNO met a problem' "$($_.Exception.Message)`n`nWhat to do: click JUNO again. If it happens again, run JUNO Setup again."
   exit 1
 }
-# 2. The health check, silently: only problems are shown.
-$health = Invoke-WithProgress 'Checking JUNO...' $script:Wsl @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno', 'doctor', '--problems')
-$problems = @(Get-Json $health)
-if ($health.Code -ne 0 -and $problems.Count -gt 0) {
-  $text = ($problems | ForEach-Object { "- $($_.check): $($_.problem).`n  What to do: $($_.fix)." }) -join "`n`n"
-  Show-Problem 'JUNO: something needs your attention' ("JUNO opens anyway.`n`n" + $text)
-}
-# 3 and 4. The app, and what it asks of Windows, until he leaves it.
-$project = ''
-$list = $false
-for (;;) {
-  Open-App $project -List:$list
-  $list = $false
-  $request = Get-Json (Invoke-Juno @('app', 'request'))
-  if ($null -eq $request -or $null -eq $request.PSObject.Properties['action']) { break }
-  # /projects: back to the project list, where he picks another project or adds one.
-  if ([string]$request.action -eq 'projects') { $project = ''; $list = $true; continue }
-  $next = Invoke-Request $request
-  if (-not [string]::IsNullOrEmpty($next)) { $project = $next }
-}
-exit 0

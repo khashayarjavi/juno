@@ -123,43 +123,22 @@ first.
 
 The SDK version (0.3.346) is the one JUNO was tested with. If npm says it is not found, stop and tell the agent.
 
-## 4. A free AI provider key (for OpenCode)
+## 4. AI model keys (for OpenCode)
 
-OpenCode needs a model to talk to. A free key from one of these providers is enough to start. Get one (each site asks
-you to sign in; the key is shown once, so copy it):
+OpenCode needs a model to talk to. You add its key inside JUNO, after step 5: open JUNO and type **/keys**. JUNO shows
+the providers it knows and where each gives out keys; you paste the key (it is not shown), JUNO checks it with the
+provider, and you pick models from the provider's own list. A free key from Groq, OpenRouter or Google Gemini is enough to
+start. It works at once; nothing is restarted.
 
-- **Groq:** https://console.groq.com/keys
-- **OpenRouter:** https://openrouter.ai/settings/keys
-- **Google Gemini:** https://aistudio.google.com/apikey
+**Where the key goes:** into its own file in `/var/lib/juno-runner/providers/keys`, which only `juno-runner` can read.
+The AI programs run as `juno-agent` and cannot read it; JUNO hands the key to the provider itself. It is never in JUNO's
+repository, its journal, its logs or a message.
 
-Then pick the model. Each provider lists its models, and which are free, on its own page: Groq
-(https://console.groq.com/docs/models), OpenRouter (https://openrouter.ai/models?max_price=0; `openrouter/free` lets
-OpenRouter pick a free one for you), Gemini (https://ai.google.dev/gemini-api/docs/models). Copy the model's name exactly
-as the page writes it.
+**What these models may see:** at most your projects' docs and code (`internal`), never anything more sensitive.
 
-**JUNO command prompt** (double-click `juno-prompt.cmd` in `%USERPROFILE%\juno\scripts\windows`; step 5 also puts
-it on your desktop), with your provider and model:
-
-```
-juno provider add groq --model <model name> --ceiling internal
-```
-
-It asks for the key. Paste it and press Enter: it is not shown. Then restart JUNO so it reads the new provider:
-
-```
-systemctl --user restart juno-hook.service
-```
-
-**Where the key goes:** into its own file, `/var/lib/juno-runner/providers/keys/groq.key`, which only `juno-runner`
-can read. The AI programs run as `juno-agent` and cannot read it; JUNO hands the key to the provider itself. It is never
-in JUNO's repository, its logs or a message.
-
-**What `--ceiling` means:** the most sensitive data JUNO lets reach this model. `internal` lets it see your projects'
-files (every project's trust level reads at that level), so pick `internal` to use it on your projects. Free tiers may
-keep what they are sent, so JUNO never lets a free provider go above `internal`. `public` keeps your project files away
-from it altogether.
-
-`juno provider list` shows your providers (never a key); `juno provider remove groq` removes one and deletes its key.
+For support, `juno provider add <name> --model <id> --ceiling public|internal`, `juno provider list` and
+`juno provider remove <name>` do the same from the JUNO command prompt; JUNO reads a change made that way when it next
+starts.
 
 ## 5. Open JUNO from Windows, and keep it up
 
