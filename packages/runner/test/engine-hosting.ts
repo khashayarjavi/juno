@@ -15,6 +15,8 @@ import { extensionsHosting } from "../src/extensions.js";
  */
 export class HostingWorld {
   readonly dir: string;
+  /** How tool servers are reached (Phase 2 Increment 2.4): a test's own launcher and call. */
+  servers: NonNullable<Parameters<typeof extensionsHosting>[1]> = {};
   readonly said: string[] = [];
   /**
    * The world's anchor destination and journal key, kept across its services' starts (Phase 1 Increment 1.9): a service
@@ -34,6 +36,8 @@ export class HostingWorld {
     writeFileSync(join(this.dir, "anchor", "operator.pub"), TEST_ANCHOR.export({ type: "spki", format: "pem" }), { mode: 0o444 });
     chmodSync(join(this.dir, "anchor", "operator.pub"), 0o444);
     chmodSync(join(this.dir, "anchor"), 0o555);
+    // Stands in for the built `juno-mcp.js`, whose own source packages/mediated/test/gateway-service.test.ts runs.
+    writeFileSync(join(this.dir, "etc", "relay.mjs"), 'import { connect } from "node:net";\nconst socket = connect(process.argv[3]);\nprocess.stdin.pipe(socket).pipe(process.stdout);\n');
   }
 
   close(): void {
@@ -69,7 +73,7 @@ export class HostingWorld {
    */
   async serving(engines: string, drive: (client: ServiceClient) => Promise<void>, modules?: (name: string) => Promise<EngineHostModule | null>, extra: readonly string[] = []): Promise<number> {
     const hosting = await engineHosting(engines, { host: ordinaryHost(), ...(modules === undefined ? {} : { modules }) });
-    const packages = await extensionsHosting();
+    const packages = await extensionsHosting(undefined, this.servers);
     const api = join(this.dir, "sock", "api.sock");
     let driving: Promise<void> = Promise.resolve();
     const io: HookServeIo = {
@@ -92,6 +96,7 @@ export class HostingWorld {
       hostedParameters: [...hosting.parameters, ...packages.parameters],
       extensions: packages.extensions,
       engines: hosting.engines,
+      toolShim: { command: process.execPath, file: join(this.dir, "etc", "relay.mjs") },
       out: (text: string) => this.said.push(text),
       err: (text: string) => this.said.push(text),
     };

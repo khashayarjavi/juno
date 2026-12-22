@@ -146,6 +146,7 @@ export class OpenEngine implements Engine {
       interceptToolCall: "OpenCode's execute.before plugin hook hands every tool call (the main agent's, a sub-agent's and Code Mode's) to JUNO's governor plugin, which blocks it unless JUNO's kernel (mode C's judgement, through the tool table) allowed it",
       parameters: OPEN_PARAMETERS,
       instructions: true,
+      tools: true,
     };
   }
 
@@ -154,7 +155,7 @@ export class OpenEngine implements Engine {
     if (model === null) return Promise.reject(new EngineError(this.#noModel(session.model)));
     const settings = Settings.safeParse(session.settings);
     if (!settings.success) return Promise.reject(new EngineError(`engine open takes the settings { cwd, session }: ${settings.error.message}`));
-    return Promise.resolve(new OpenSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, model, settings.data, this, session.instructions));
+    return Promise.resolve(new OpenSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, model, settings.data, this, session.instructions, session.tools));
   }
 
   /** THE reading of a session's model, `<provider>/<model>` of the operator's providers, in OpenCode's terms; or null. */
@@ -214,10 +215,13 @@ class OpenSession implements EngineSession {
   #currency = 0;
   #unobserve: (() => void) | null = null;
   readonly #instructions: () => string;
+  /** Contract 1.4: JUNO's own tool server, when this session has one. */
+  readonly #tools: EngineSessionSpec["tools"];
   /** The instructions OpenCode's session holds now. */
   #instructed = "";
 
-  constructor(options: LiveOptions, id: string, model: { readonly providerID: string; readonly id: string }, settings: z.output<typeof Settings>, engine: OpenEngine, instructions: () => string = () => "") {
+  constructor(options: LiveOptions, id: string, model: { readonly providerID: string; readonly id: string }, settings: z.output<typeof Settings>, engine: OpenEngine, instructions: () => string = () => "", tools?: EngineSessionSpec["tools"]) {
+    this.#tools = tools;
     this.id = id;
     this.#instructions = instructions;
     this.#options = options;
@@ -344,6 +348,9 @@ class OpenSession implements EngineSession {
         providers: withSampling(gatewayProviders(providers, routes, gateway.address), parameters),
         plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden(providers) } }],
         agents: { build: { steps: parameters.read(OPEN_MAX_TURNS) } },
+        // Contract 1.4: JUNO's own tool server alone; each of its tools is one the model calls (`codemode` off), so the
+        // governor plugin sees every call by its name.
+        ...(this.#tools === undefined ? {} : { mcp: { servers: { [this.#tools.name]: { type: "local", command: [this.#tools.command, ...this.#tools.args], codemode: false } } } }),
       };
       opencode = await this.#options.host.launch({ program: this.#options.program, cwd: this.#settings.cwd, config, password: randomBytes(24).toString("hex"), deadline });
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -450,7 +457,7 @@ class OpenSession implements EngineSession {
     if (this.#stopping) return deny("the operator stopped this session, so no call runs");
     if (this.#parked !== null) return deny("this session is parked, waiting for the operator, so no call runs");
     if (this.#state !== "running") return deny(`this session is ${this.#state}, so no call runs`);
-    const translated = toKernel(call, this.#settings.cwd);
+    const translated = toKernel(call, this.#settings.cwd, this.#tools?.name);
     // D-533: the call as the kernel's tool table reads it (OpenCode's names translated), as proposed.
     this.#report({ type: "tool_call", call: call.id, tool: call.tool, input: { tool: translated.tool_name, fields: translated.tool_input } });
     let decision: HookDecision;
@@ -468,7 +475,7 @@ class OpenSession implements EngineSession {
     if (this.#stopping) return deny("the operator stopped this session, so no call runs");
     if (decision.decision === "deny") return deny(decision.reason);
     // `none`: the kernel proceeded with the call as translated; `allow`: as the kernel rebuilt it (a Bash command, D-152).
-    const input = fromKernel(call.tool, decision.decision === "allow" ? decision.updatedInput : translated.tool_input);
+    const input = fromKernel(call.tool, decision.decision === "allow" ? decision.updatedInput : translated.tool_input, this.#tools?.name);
     if (input === null) return deny("JUNO could not hand this call back to OpenCode as it judged it, so it is blocked");
     const answer: PluginAnswer = { decision: "allow", input };
     this.#allowedId.set(answer, call.id);
@@ -497,7 +504,7 @@ class OpenSession implements EngineSession {
   }
 
   async #result(result: PluginResult): Promise<void> {
-    const translated = toKernel({ tool: result.tool, input: result.input }, this.#settings.cwd);
+    const translated = toKernel({ tool: result.tool, input: result.input }, this.#settings.cwd, this.#tools?.name);
     const done = result.status === "completed";
     await this.#options.kernel.postToolUse({ session_id: this.id, hook_event_name: done ? "PostToolUse" : "PostToolUseFailure", tool_name: translated.tool_name, tool_input: translated.tool_input, tool_use_id: result.id, cwd: this.#settings.cwd, ...(done ? { tool_response: result.output ?? null } : { error: result.output ?? null }) });
     // Its `tool_result` event comes from the journal's record of it (`hookEngineEvents`), as every decision's does.

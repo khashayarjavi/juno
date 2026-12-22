@@ -36,7 +36,7 @@ const NOT_JOURNAL: Readonly<Record<string, { readonly files: readonly string[]; 
   tool_use: { files: ["packages/claude-sdk/src/sdk.ts", "packages/claude-sdk/src/scripted-sdk.ts"], why: "a Claude Agent SDK message's content block (D-495)" },
   assistant: { files: ["packages/claude-sdk/src/sdk.ts", "packages/claude-sdk/src/scripted-sdk.ts", "packages/open/src/scripted-opencode.ts"], why: "a Claude Agent SDK message's kind (D-495)" },
   result: { files: ["packages/claude-sdk/src/sdk.ts", "packages/claude-sdk/src/scripted-sdk.ts"], why: "a Claude Agent SDK message's kind (D-495)" },
-  text: { files: ["packages/mediated/src/gateway.ts", "packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/claude-sdk/src/engine.ts", "packages/claude-sdk/src/sdk.ts", "packages/open/src/engine.ts", "packages/claude-sdk/src/scripted-sdk.ts", "packages/open/src/scripted-opencode.ts"], why: "an MCP content item's type, and an engine session's event (D-489)" },
+  text: { files: ["packages/mediated/src/tool-door.ts", "packages/mediated/src/gateway.ts", "packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/claude-sdk/src/engine.ts", "packages/claude-sdk/src/sdk.ts", "packages/open/src/engine.ts", "packages/claude-sdk/src/scripted-sdk.ts", "packages/open/src/scripted-opencode.ts"], why: "an MCP content item's type, and an engine session's event (D-489)" },
   tool_call: { files: ["packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/claude-sdk/src/engine.ts", "packages/open/src/engine.ts"], why: "an engine session's event (D-489, D-499)" },
   skill: { files: ["packages/engine/src/contract.ts", "packages/mediated/src/engine-events.ts"], why: "an engine session's event: the kernel gave it a skill's file (its journal entry is `skill_read`)" },
   tool_decision: { files: ["packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/mediated/src/engine-events.ts"], why: "an engine session's event (D-489, D-499)" },
@@ -44,7 +44,8 @@ const NOT_JOURNAL: Readonly<Record<string, { readonly files: readonly string[]; 
   usage: { files: ["packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/claude-sdk/src/engine.ts", "packages/open/src/engine.ts"], why: "an engine session's event (D-489, D-499)" },
   parked: { files: ["packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/mediated/src/engine-events.ts"], why: "an engine session's event (D-489, D-499)" },
   done: { files: ["packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/claude-sdk/src/engine.ts", "packages/open/src/engine.ts"], why: "an engine session's event (D-489, D-499)" },
-  stdio: { files: ["packages/mediated/src/install.ts"], why: "an MCP server's transport in Claude Code's settings" },
+  stdio: { files: ["packages/mediated/src/install.ts", "packages/claude-sdk/src/engine.ts", "packages/claude-sdk/src/sdk.ts"], why: "an MCP server's transport in Claude Code's settings" },
+  local: { files: ["packages/open/src/engine.ts"], why: "an MCP server's transport in OpenCode's settings" },
   command: { files: ["packages/mediated/src/install.ts"], why: "a Claude Code hook's type in its settings" },
   recovery_pending: { files: ["packages/journal/src/repair.ts"], why: "the unfinished-repair file beside the journal, not a journal entry (D-213)" },
 };

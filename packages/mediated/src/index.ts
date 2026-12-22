@@ -16,6 +16,7 @@ export { CONFORMANCE_MARKER, CONFORMANCE_PRINCIPAL, CONFORMANCE_T0, ConformanceK
 export { HookService } from "./hook-service.js";
 export { runHookInstallCli } from "./install.js";
 export { relay } from "./mcp-shim.js";
+export { type ToolDoorOptions, ToolDoorService } from "./tool-door.js";
 export { PhoneService } from "./phone-service.js";
 export { runTelegramRelayCli } from "./relay-link.js";
 export { hookEngineEvents } from "./engine-events.js";

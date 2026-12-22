@@ -52,7 +52,8 @@ export type SdkOptions = {
   /** `[]`: no settings file is read, so no hook, permission or MCP server of the user's or the project's applies. */
   readonly settingSources: readonly [];
   readonly strictMcpConfig: true;
-  readonly mcpServers: Readonly<Record<string, never>>;
+  /** `McpStdioServerConfig` (0.3.346): JUNO's own tool server, when the session has one; never another. */
+  readonly mcpServers: Readonly<Record<string, { readonly type: "stdio"; readonly command: string; readonly args: string[] }>>;
   readonly permissionMode: "default";
   readonly canUseTool: SdkCanUseTool;
   readonly hooks: { readonly PreToolUse: readonly SdkHookMatcher[]; readonly PostToolUse: readonly SdkHookMatcher[]; readonly PostToolUseFailure: readonly SdkHookMatcher[] };

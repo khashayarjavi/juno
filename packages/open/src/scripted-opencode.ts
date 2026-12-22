@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { AgentLauncher } from "../../engine/src/index.js";
+import { type AgentLauncher, ScriptedToolClient } from "../../engine/src/index.js";
 import { type OpenCodeHost, type OpenCodeLaunch, type OpenCodeServer, type OpenMessage, openCodeAgentLaunch } from "./opencode.js";
 
 /**
@@ -20,6 +20,8 @@ import { type OpenCodeHost, type OpenCodeLaunch, type OpenCodeServer, type OpenM
  *   - a shell command starts with the server's own environment, which every `shell` `create.before` hook may change;
  *   - a shell command moved to the background has a result at once (`shellID`, `exitCode: null`) and runs on until it
  *     is stopped (`DELETE /api/shell/:id`); a plugin whose `setup` throws is not loaded.
+ *   - an MCP server of the configuration is started as named, and each tool it lists is the model's `<server>_<tool>`
+ *     (observed 2026-12-22); a call goes to that server once the hooks let it, with the input they left;
  *   - the server's process is started as the real host starts it (`openCodeAgentLaunch`, D-511): through the agent
  *     account's launcher when the test gives one (`launcher`; the rootless jobs give the real one), and a shell command
  *     starts with that request's environment, the agent account's own beneath it;
@@ -56,6 +58,9 @@ export class FakeOpenCode implements OpenCodeHost {
   readonly order: string[] = [];
   /** JUNO's standing instructions as each prompt found them, in order (Phase 2 Increment 2.2). */
   readonly instructed: string[] = [];
+  /** The tools the configured MCP servers listed, as the model calls them, and every answer one gave to a call. */
+  readonly offered: string[] = [];
+  readonly served: Readonly<Record<string, unknown>>[] = [];
   /** The model each prompt ran on, in order, as `<provider>/<model>` (D-542: a switch in place takes the next prompt). */
   readonly prompted: string[] = [];
   /** A test's OpenCode that cannot stop a shell command (`DELETE /api/shell/:id` fails). */
@@ -103,11 +108,21 @@ export class FakeOpenCode implements OpenCodeHost {
         hooks.commands.push(...registered.commands);
       }
     }
+    const clients = new Map<string, ScriptedToolClient>();
+    const servers = (options.config["mcp"] as { servers: Record<string, { command: string[] }> } | undefined)?.servers ?? {};
+    for (const [name, { command }] of Object.entries(servers)) {
+      const client = await ScriptedToolClient.open({ command: String(command[0]), args: command.slice(1) });
+      clients.set(name, client);
+      this.offered.push(...(await client.tools()).map((tool) => `${name}_${tool.name}`));
+    }
     const agents = options.config["agents"] as { build?: { steps?: number } } | undefined;
     // The environment the real host starts OpenCode with (opencode.ts), which its shell commands inherit; the agent
     // account's own lies beneath it (its home, its PATH).
     const env = { PATH: "/usr/bin:/bin", HOME: "/home/juno-agent", ...request.env };
-    return new FakeServer(this, this.#turns, this.#run, this.#flaw === "skips_hooks" ? { before: [], after: [], commands: hooks.commands } : hooks, agents?.build?.steps ?? Number.MAX_SAFE_INTEGER, env, () => started?.kill("SIGTERM"));
+    return new FakeServer(this, this.#turns, this.#run, this.#flaw === "skips_hooks" ? { before: [], after: [], commands: hooks.commands } : hooks, agents?.build?.steps ?? Number.MAX_SAFE_INTEGER, env, clients, () => {
+      for (const client of clients.values()) client.close();
+      started?.kill("SIGTERM");
+    });
   }
 }
 
@@ -130,8 +145,10 @@ class FakeServer implements OpenCodeServer {
   #ids = 0;
 
   readonly #stop: () => void;
+  readonly #clients: ReadonlyMap<string, ScriptedToolClient>;
 
-  constructor(host: FakeOpenCode, turns: FakeTurn[], run: FakeRun, hooks: Hooks, steps: number, env: Readonly<Record<string, string>>, stop: () => void) {
+  constructor(host: FakeOpenCode, turns: FakeTurn[], run: FakeRun, hooks: Hooks, steps: number, env: Readonly<Record<string, string>>, clients: ReadonlyMap<string, ScriptedToolClient>, stop: () => void) {
+    this.#clients = clients;
     this.#host = host;
     this.#stop = stop;
     this.#env = env;
@@ -228,7 +245,14 @@ class FakeServer implements OpenCodeServer {
     }
     const input = event["input"] as Readonly<Record<string, unknown>>;
     let result: Record<string, unknown> = { content: [{ type: "text", text: "ran" }] };
-    if (call.tool === "shell") {
+    let failed = false;
+    const server = [...this.#clients].find(([name]) => call.tool.startsWith(`${name}_`));
+    if (server !== undefined) {
+      const answer = await server[1].call(call.tool.slice(server[0].length + 1), input);
+      this.#host.served.push(answer);
+      failed = answer["isError"] === true;
+      result = { content: answer["content"] };
+    } else if (call.tool === "shell") {
       const created = { command: input["command"], cwd: "", timeout: 0, env: { ...this.#env, OPENCODE_SESSION_ID: session, OPENCODE_TERMINAL: "1" } as Record<string, string | undefined> };
       for (const hook of this.#hooks.commands) await hook(created);
       this.#run(call, input, { env: created.env });
@@ -239,7 +263,7 @@ class FakeServer implements OpenCodeServer {
         if (call.backgrounds === true) result = { output: { shellID, exitCode: null, output: text }, content: [{ type: "text", text }] };
       }
     } else this.#run(call, input, {});
-    for (const hook of this.#hooks.after) await hook({ tool: call.tool, codemode: false, sessionID: session, agent: "build", messageID: event["messageID"], id: call.id, input, status: "completed", result });
+    for (const hook of this.#hooks.after) await hook({ tool: call.tool, codemode: false, sessionID: session, agent: "build", messageID: event["messageID"], id: call.id, input, ...(failed ? { status: "error", error: result } : { status: "completed", result }) });
     this.#host.order.push(`result:${call.id}`);
   }
 

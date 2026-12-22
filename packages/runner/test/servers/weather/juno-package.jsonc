@@ -1,0 +1,11 @@
+// The remote tool server of the acceptance on both engines (Phase 2 Increment 2.4).
+{
+  "format": 1,
+  "name": "weather",
+  "title": "Weather",
+  "description": "Says what the weather will be.",
+  "kind": "mcp-server",
+  "version": "1.0.0",
+  "extension_points": [{ "point": "tools", "hook": "provide" }],
+  "needs": { "package": "1.0", "engine": "1.4" }
+}

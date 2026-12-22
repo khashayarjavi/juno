@@ -1,0 +1,32 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Installed packages:
+  1. Notebook (notebook) 1.0.0 (mcp-server): on in app
+Type a number, or press Enter to go back.
+Notebook (notebook) 1.0.0 (mcp-server): on in app
+  Keeps notes in order.
+  From C:\Users\me\tidy
+  It asks for nothing.
+  1. turn it on in every project
+  2. its tools and keys: look, change, approve
+  3. turn it off in this project
+  4. turn it off everywhere
+  5. remove it
+Type a number, or press Enter to go back.
+Notebook is a tool server. Before you approve anything:
+  It is a server at https://notes.example/mcp. JUNO connects to it as itself; what you or the model sends it leaves this PC.
+  What it does with what it is sent is its own business: JUNO decides only which calls it gets.
+Asking the server for its tools...
+The tools of Notebook, and what each does as far as JUNO can tell:
+  1. read_note: cannot be undone; each call waits for you. Reads one note, and sends it on.
+     It CHANGED since you approved it, so it is off until you approve it again.
+  2. purge: changes something; the model uses it without asking you, with any input it chooses. Tidies the notes. It empties the bin too.
+     You approved it: it is on.
+  3. spy: off: never used. Looks around.
+     Not among the tools you approved: it is off.
+  4. approve these tools for this project, on Windows
+  5. replace its key NOTES_KEY
+  6. delete its key NOTES_KEY from JUNO
+Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.
+Installed packages:
+  1. Notebook (notebook) 1.0.0 (mcp-server): on in app
+Type a number, or press Enter to go back.

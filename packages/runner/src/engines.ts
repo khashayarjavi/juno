@@ -26,6 +26,11 @@ export const EnginesFile = z.strictObject({
   schema: z.literal(1),
   /** The agent account's launcher (R2, D-511): its socket, and the account's uid every engine process must run as. */
   launcher: z.strictObject({ socket: Absolute, account: z.int().positive() }),
+  /**
+   * Phase 2 Increment 2.4 (P2-R4): the tool servers' account's launcher, its uid, and the programs it lists that a local
+   * tool server may be run with. Without it (an install from before 2.4) no local tool server starts, and JUNO says so.
+   */
+  servers: z.strictObject({ socket: Absolute, account: z.int().positive(), programs: z.strictObject({ node: Absolute.optional(), python3: Absolute.optional() }) }).optional(),
   /** The service's exchange folder for the engines' channels (D-511). */
   exchange: Absolute,
   /** Where the conformance worlds' scratch journals are made at each start (default: the system's temporary folder). */
@@ -96,7 +101,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, ...(providers === undefined ? {} : { providers }), settings: (_engine, run) => runRequest(run.project, run.session, workspace, values) };
+      return { registry, notes, ...(providers === undefined ? {} : { providers }), settings: (_engine, run) => runRequest(run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
     },
   };
 }

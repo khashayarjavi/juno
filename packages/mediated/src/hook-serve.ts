@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { SIDE_EFFECTS, type SideEffect } from "../../contracts/src/index.js";
 import {
@@ -44,6 +44,7 @@ import { HookAdmissionService, askAdmission, tellRefusedStart } from "./hook-adm
 import { McpGateway } from "./gateway.js";
 import { GatewaySessionFile } from "./gateway-cli.js";
 import { GatewayService } from "./gateway-service.js";
+import { type ToolDoorOptions, ToolDoorService } from "./tool-door.js";
 import { StdioUpstream } from "./gateway-stdio.js";
 import { HookService } from "./hook-service.js";
 import { CONSOLE_PRINCIPAL, ConsoleService, type HostedOwnLoop } from "./console-service.js";
@@ -115,7 +116,9 @@ export type HookServeIo = {
    * Phase 2 Increment 2.1: the installed packages, from the store `--extensions` names. Unset, or null when this copy of
    * JUNO has no extensions package: the Service API says it has none.
    */
-  readonly extensions?: (host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[] }) => Promise<ExtensionControl | null>;
+  readonly extensions?: (host: { readonly root: string; /** Where the tool servers' keys are kept: beside the journal, in the service's own state. */ readonly keys: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[] }) => Promise<ExtensionControl | null>;
+  /** Tests only: the program an engine starts to reach its tools, in place of this copy's built `juno-mcp.js`. */
+  readonly toolShim?: NonNullable<ToolDoorOptions["shim"]>;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   /**
@@ -132,7 +135,7 @@ export type HookServeIo = {
  * each with its conformance report, the settings each engine's run takes, and a line for the operator on each engine the
  * service could not register (it starts without that one).
  */
-export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[]; readonly providers?: ProviderControl };
+export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[]; readonly providers?: ProviderControl; /** The folder the engines share with the service (D-511), where a run's tools are served. */ readonly exchange?: string };
 
 const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock> [--trust-levels <levels.jsonc>] [--models <models.jsonc>] [--engines <engines.jsonc>] [--extensions <dir>]] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
@@ -388,6 +391,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       checkpoints: { workspace: sealed, store: new CheckpointStore(checkpoints) },
       parameters: () => parameterStore.current,
       skills: (session, path) => manager?.skillRead(session, path) ?? null,
+      serverTool: async (session, tool) => (manager === null ? "JUNO is still starting" : manager.toolRefusal(session, tool)),
       ...(gateway === undefined ? {} : { gateway: { server: gateway } }),
       locks,
       ...(io.clock === undefined ? {} : { clock: io.clock }),
@@ -451,7 +455,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
     // Phase 2 Increment 2.1: the installed packages. A store that cannot be used leaves the service without packages, and says so.
     if (extensionsDir !== undefined && io.extensions !== undefined) {
       try {
-        extensions = await io.extensions({ root: extensionsDir, journal: layerJournal(layer), parameters: () => parameterStore.current, base });
+        extensions = await io.extensions({ root: extensionsDir, keys: join(dirname(journal), "tool-keys"), journal: layerJournal(layer), parameters: () => parameterStore.current, base });
         if (extensions === null) io.err("juno hook: packages cannot be installed: this copy of JUNO has no extensions part\n");
       } catch (error: unknown) {
         io.err(`juno hook: packages are off until the next start: ${displayLine(operatorText(error instanceof Error ? error.message : String(error)))}\n`);
@@ -473,6 +477,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // and the operator's undo of them.
         changes: sessions,
         ...(extensions === null ? {} : { extensions, readFolder: projectFolderReader(sealed) }),
+        // Phase 2 Increment 2.4: the tool servers' calls, passed on only as the kernel allowed them.
+        ...(hosted.exchange === undefined ? {} : { doors: new ToolDoorService(layer, { exchange: hosted.exchange, ...(io.toolShim === undefined ? {} : { shim: io.toolShim }), take: (run, tool, input) => sessions.takeServerCall(run, tool, input) }) }),
         clock: () => new Date(layer.now()),
       });
       apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(extensions === null ? {} : { extensions }) });
@@ -525,6 +531,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   await queueRunner.stop();
   ownLoop?.close();
   stopParameterJournal();
+  manager?.closeTools();
   await extensions?.close();
   // D-278: every console surface closes when the service stops, journalled before the last anchors.
   await Promise.all([hook.close(), admission.close(), consoleService?.close(), phoneService?.close(), gatewayService?.close(), apiService?.close()]);

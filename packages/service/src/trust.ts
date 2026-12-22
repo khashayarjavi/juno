@@ -7,6 +7,7 @@ import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, pathWithin } from "../../c
 import type { CheckpointIgnore } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
 import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, windowsGrantCommand } from "./records.js";
+import type { RunTool } from "./tools.js";
 
 /**
  * Trust levels (layer L1, L0; Phase 1 Increment 1.3 item 1; D-519, D-520): each a named profile in configuration, from
@@ -223,6 +224,7 @@ export function parkRemedy(view: SessionView, project: ProjectView, levels: read
     level.name === project.trust ? `It is allowed at this project's own level, "${level.name}", so its grant needs renewing: ${windowsGrantCommand(`renew ${project.id}`)}` : `Trust level "${level.name}" allows it: ${windowsGrantCommand(`trust ${project.id} ${level.name}`)}`;
   if (view.reason === "scope_violation") return `It reaches outside the project's folder (${project.path}); no trust level allows that.`;
   const target = park.target;
+  if (target !== null && target.field === "input") return "That tool's call cannot be undone, so each one waits for you. In the JUNO app, type /approve to look at this call and approve it once.";
   if (target !== null && target.field === "command") {
     const level = levels.find((candidate) => candidate.commands.includes(target.value));
     if (level !== undefined) return `The command \`${target.value}\` is on the allowlist of trust level "${level.name}". ${at(level)}`;
@@ -236,6 +238,7 @@ export function parkRemedy(view: SessionView, project: ProjectView, levels: read
   if (target !== null && target.field === "cwd") return `Allowed commands run only in the project's folder itself (${project.path}).`;
   const capability = park.tool;
   if (capability === null || !capability.includes(".")) return null;
+  if (capability.startsWith("mcp.")) return "Your approval of that server's tools ended, or you changed it. Look at it in the JUNO app with /extensions, then start a new session.";
   const level = levels.find((candidate) => candidate.capabilities.includes(capability));
   return level === undefined ? `No trust level allows ${capability}.` : `${capability} is allowed from trust level "${level.name}". ${at(level)}`;
 }
@@ -267,7 +270,7 @@ export type RunValues = { readonly minutes: number; readonly toolCalls: number; 
  * (`service.run.internet_sensitivity`). It lasts `service.run.minutes` and makes at most `service.run.tool_calls` calls.
  * A project with no grant brings none, so every call parks.
  */
-export function runRequest(project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, workspace: string, values: RunValues): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
+export function runRequest(project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, workspace: string, values: RunValues, tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } = { grants: [], offered: [] }): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
   const access = sessionAccess(project);
   const sensitivity = sessionSensitivity(project);
   const work = workPathOf(workspace, project.path);
@@ -278,7 +281,7 @@ export function runRequest(project: ProjectView, session: Pick<SessionView, "att
       principal: GRANT_PRINCIPAL,
       attendance: session.attended ? "gated" : "autonomous",
       ttl,
-      grants: [...access.grants],
+      grants: [...access.grants, ...tools.grants],
       budget: { tool_calls: values.toolCalls, wall_clock_ms: ttl },
       unmetered_accepted: true,
       provider_clearance: sensitivity,
@@ -293,6 +296,8 @@ export function runRequest(project: ProjectView, session: Pick<SessionView, "att
       checkpoint: "files",
       // Phase 2 Increment 2.3: the tools its agent names limit the run, beside its grants.
       ...(session.agent?.tools == null ? {} : { tools: [...session.agent.tools] }),
+      // Phase 2 Increment 2.4: the tool servers' tools he approved in this project, each with its capability.
+      ...(tools.offered.length === 0 ? {} : { server_tools: [...tools.offered] }),
     },
   };
 }

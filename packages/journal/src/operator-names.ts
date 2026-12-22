@@ -204,9 +204,9 @@ export function serviceLogCommand(): readonly string[] {
   return ["journalctl", "--user", "--unit", HOOK_SERVICE_UNIT, "--no-pager", "--lines", "20"];
 }
 
-/** The agent account's launcher unit (a system unit, D-511): restarted from the operator's admin account (D-564). */
-export function launcherServiceCommand(verb: "restart" | "status"): readonly string[] {
-  return ["sudo", "systemctl", verb, "juno-agent-launcher.service"];
+/** The agent account's launcher unit, or the tool servers' (system units, D-511, P2-R4): restarted from the operator's admin account (D-564). */
+export function launcherServiceCommand(verb: "restart" | "status", which: "agent" | "extension" = "agent"): readonly string[] {
+  return ["sudo", "systemctl", verb, `juno-${which}-launcher.service`];
 }
 
 /** `.` as `[.]`, so the pattern matches the file name but never `pgrep`'s own command line, which holds the pattern. */

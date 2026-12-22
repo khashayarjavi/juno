@@ -35,6 +35,8 @@ export type AcceptanceStep =
   | { readonly kind: "command"; readonly command: string }
   /** A call the kernel cannot judge (a field its tool table does not have): denied. */
   | { readonly kind: "malformed"; readonly command: string }
+  /** A call of a tool server's tool, by the name JUNO offers it under (Phase 2 Increment 2.4). */
+  | { readonly kind: "tool"; readonly tool: string; readonly input: Readonly<Record<string, unknown>> }
   /** A turn with no call: the model answers in words, and the input's work ends. */
   | { readonly kind: "answer"; readonly text: string };
 

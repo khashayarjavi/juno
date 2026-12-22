@@ -8,7 +8,7 @@ import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.3.0";
+export const ENGINE_CONTRACT_VERSION = "1.4.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -54,6 +54,8 @@ export type EngineDescription = {
    * Read tool reads absolute paths. JUNO offers skills only on an engine that says so.
    */
   readonly instructions?: true;
+  /** Optional (contract 1.4, Phase 2 Increment 2.4): the engine offers its model a session's `tools`, and no other tool server's. */
+  readonly tools?: true;
 };
 
 /** `start(session, config)`: one session's request. */
@@ -79,6 +81,12 @@ export type EngineSessionSpec = {
    * when there is nothing to say.
    */
   readonly instructions?: () => string;
+  /**
+   * Optional (contract 1.4): the one MCP server the engine starts for the session, over standard input and output. It is
+   * JUNO's own: it offers the tools the operator approved, and runs a call only after the kernel allowed that call. The
+   * engine calls its tools `mcp__<name>__<tool>` to the kernel, whatever it calls them to its model.
+   */
+  readonly tools?: { readonly name: string; readonly command: string; readonly args: readonly string[] };
 };
 
 /**

@@ -15,7 +15,7 @@ import { type JournalKey, JournalWriter, anchorOf, anchorPath, checkAnchors, lis
 import { blobFile, entriesFile, taskDir } from "../../journal/src/index.js";
 import { systemFilesystemIo } from "../../mediated/src/index.js";
 import { MCP_REVISION, McpGateway, type Upstream } from "../../mediated/src/index.js";
-import { GatewayService } from "../../mediated/src/index.js";
+import { GatewayService, ToolDoorService } from "../../mediated/src/index.js";
 import { HookService } from "../../mediated/src/index.js";
 import { ConsoleService } from "../../mediated/src/index.js";
 import { EngineRegistry } from "../../engine/src/index.js";
@@ -490,6 +490,8 @@ type ClassProbe = {
   readonly build: (layer: unknown, socket?: string) => Promise<unknown>;
   /** The state a layer for it must judge (its socket, for a service). */
   readonly state: readonly { what: string; path: string; kind: "socket" }[];
+  /** Why the start-up check cannot judge the place this class serves, and which test holds it instead. None for a class it judges. */
+  readonly unjudged?: string;
 };
 
 function sessionsOn(layer: unknown, work = fx.work): MediatedSessions {
@@ -558,6 +560,18 @@ const CLASS_PROBES: Readonly<Record<string, ClassProbe>> = {
       return service;
     },
     state: [{ what: "the socket", path: join("<dir>", "sock", "service.sock"), kind: "socket" }],
+  },
+  // Phase 2 Increment 2.4: the door of a run's tool servers, one socket per run in the exchange folder.
+  "class.ToolDoorService": {
+    build: async (layer) => {
+      const service = new ToolDoorService(layer, { exchange: fx.dir, take: () => false });
+      (await service.open("probe", { list: () => Promise.resolve([]), call: () => Promise.reject(new Error("no call")) })).close();
+      return service;
+    },
+    state: [],
+    // One new folder for each engine run, in the exchange folder (as the engines' own channels, D-511), so none is there
+    // when the service starts; packages/mediated/test/tool-door.test.ts holds who may enter it and that it goes.
+    unjudged: "a new folder for each engine run",
   },
   "class.GatewayService": {
     build: async (layer, socket = fx.socket) => {
@@ -630,6 +644,13 @@ describe("D-194 C: every registered class runs only on a layer the shared check 
         const other = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], state: stateOf(probe) });
         await expect(probe.build(other)).rejects.toThrow(/was opened for the .* service, not the/);
       });
+    }
+
+    if (probe.unjudged !== undefined) {
+      it(`${entry.id}: is the only class whose place the start-up check cannot judge (${probe.unjudged})`, () => {
+        expect(Object.entries(CLASS_PROBES).filter(([, { unjudged }]) => unjudged !== undefined).map(([id]) => id)).toEqual(["class.ToolDoorService"]);
+      });
+      continue;
     }
 
     // proves D-148 / D-194: a layer whose check did not judge the workspace (or socket) this class uses is refused

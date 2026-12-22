@@ -218,5 +218,32 @@ export const SERVICE_SKILLS_SENSITIVITY = defineParameter({
   doc: "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on.",
 });
 
+/** What a tool server may be sent (Phase 2 Increment 2.4): a session that read something more sensitive sends it nothing. */
+export const SERVICE_TOOLS_SENSITIVITY = defineParameter({
+  id: "service.tools.sensitivity",
+  type: "enum",
+  values: [...SENSITIVITY_LEVELS],
+  default: "internal",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The most sensitive session a tool server may be used from. A session that has read anything above it gets no call through to a tool server.",
+});
+
+/** How long his approval of one call of a tool that cannot be undone lasts (Phase 2 Increment 2.4). */
+export const SERVICE_TOOLS_CALL_MINUTES = defineParameter({
+  id: "service.tools.call_minutes",
+  type: "integer",
+  range: { min: 1, max: 1_440 },
+  default: 15,
+  unit: "minutes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "How long your approval of one call of a tool that cannot be undone lasts, from when JUNO asks you for it.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES]);

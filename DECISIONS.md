@@ -7860,7 +7860,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.1
 - Everything installs turned off. Turning on names the content hash he was shown, so a version that changed meanwhile is not turned on.
-- An upgrade waits when the package is on somewhere and the new version asks for more than he ever approved for it; otherwise it takes the old one's place. A package that is off upgrades at once. A new source is shown, and does not make it wait. A change of kind is refused.
+- An upgrade waits when the package is on somewhere and the new version asks for more than he ever approved for it; otherwise it takes the old one's place. A package that is off upgrades at once. A new source is shown, and does not make it wait (for tool servers, see D-630). A change of kind is refused.
 - One version before is kept. Going back drops the newer one, and is refused while the package is on if the older one asks for more.
 
 ## D-613 — Packages on the Service API and in the journal (autopilot ruling)
@@ -7944,3 +7944,48 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling, Phase 2 Increment 2.3
 - It is offered only in projects where its package is on, with the session's authority and never the operator's (D-488). The operator's own profile keeps its name when a package brings the same one.
 - The session's record holds its values, so it works on when the package changes or goes.
+
+## D-626 — JUNO's MCP client speaks revision 2026-07-28 (item 1) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.4
+- Written from the published specification (modelcontextprotocol.io, revision 2026-07-28), with that revision's own fallback to servers of the `initialize` era (2025-11-25 to 2024-11-05). No dependency is added.
+- JUNO reads only tools. It offers a server no capability: a request for the user's input, a model's answer or a folder is refused. A remote server is one https address, and no redirect is followed.
+
+## D-627 — A tool server as a package (items 1 and 3) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.4
+- `server.jsonc` holds `run` (`node` or `python3`, a file of the package, arguments) or `url`, and the `keys` it needs. The package holds all of its own code: JUNO downloads nothing for it and runs no `npx` (B-376).
+- Nothing runs and no address is asked before the operator turns it on and JUNO looks at its tools for him (P2-R3).
+
+## D-628 — Every tool call is the kernel's to judge, on both engines (item 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.4
+- An engine gets one MCP server, JUNO's own door (`packages/mediated/src/tool-door.ts`), and through it only approved tools, as `<package>__<tool>`. The door passes on a call only when the kernel has just allowed exactly that tool and input, once.
+- What a class means to the kernel: reads is `read`; changes something is `external`, with the input as payload, so the model may choose it; cannot be undone is `irreversible`, with the input as its target, so each call waits.
+- The door serves a new folder for each run, which the start-up check cannot judge, as the engines' own channels (D-511). `service.tools.sensitivity` is the most sensitive session that may call one.
+
+## D-629 — His approval is a grant of its own for each server and project (item 3) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.4
+- It is signed on Windows in the approval window that exists, which shows the service's words and no trust level. JUNO's window names only the draft (`grants.held`), so it cannot change what he approves. Renewing or changing a trust level leaves it alone.
+- An unclear tool is proposed as cannot be undone. He corrects a class by its number, or leaves a tool off.
+- A call that cannot be undone parks with its exact input. `/approve` signs a grant for that input, for one call, within `service.tools.call_minutes`.
+
+## D-630 — A tool that changed is another tool (item 4) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.4
+- A tool's capability holds the hash of its server's identity (the package's name, where it came from, and its address or how it is started), its name, description, inputs and class, so the grant covers it as he saw it and at that server only. JUNO lists the server's tools again before each call.
+- A new version of a tool server that is on waits until he accepts it, whatever it asks for (it is other code; this narrows D-612). One that changes none of the above keeps his approval. Removing the package ends its approvals, so another of the same name starts with none. A running session gets new approvals only in its next run.
+
+## D-631 — A tool server's key reaches that server only (item 6) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.4
+- Each key is a file beside the journal that only `juno-runner` reads, kept for one server identity (D-630): a package of the same name from another place, or at another address, does not get it. It goes in the program's environment or in a header, never on a command line.
+- JUNO takes the key out of whatever the server sends back, as it was given. A key a server encodes or alters is not recognised.
+
+## D-632 — Local tool servers run as `juno-extension` (items 7 and 8; P2-R4) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.4
+- A second launcher, with its own account, socket, configuration and homes, starts them. `juno install` makes it on a fresh install and on an upgrade; doctor check 11 checks it. The workspace refuses that account by an access list.
+- All local servers share the account, so one could read another's key while both run. The enable screen says so (B-375).
+- A step back to a copy of JUNO without tool servers leaves them out of the engines file, so that copy still starts.

@@ -124,7 +124,60 @@ export const EXTENSIONS_PROJECT_SKILLS = defineParameter({
   doc: "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere.",
 });
 
-export const EXTENSIONS_PARAMETERS = Object.freeze([EXTENSIONS_MAX_BYTES, EXTENSIONS_MAX_FILE_BYTES, EXTENSIONS_MAX_FILES, EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_MAX_SOURCE_FILES, EXTENSIONS_MAX_CHOICES, EXTENSIONS_FETCH_SECONDS, EXTENSIONS_MAX_AGENT_PROMPT_BYTES, EXTENSIONS_PROJECT_SKILLS]);
+/** The bounds of a tool server (Phase 2 Increment 2.4). */
+export const EXTENSIONS_SERVER_START_SECONDS = defineParameter({
+  id: "extensions.server_start_seconds",
+  type: "integer",
+  range: { min: 1, max: 600 },
+  default: 30,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "How long a tool server may take to start, or to say which tools it has the first time.",
+});
+
+export const EXTENSIONS_SERVER_CALL_SECONDS = defineParameter({
+  id: "extensions.server_call_seconds",
+  type: "integer",
+  range: { min: 1, max: 3_600 },
+  default: 120,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "How long a tool server may take to answer one call.",
+});
+
+export const EXTENSIONS_SERVER_MAX_TOOLS = defineParameter({
+  id: "extensions.server_max_tools",
+  type: "integer",
+  range: { min: 1, max: 1_000 },
+  default: 100,
+  unit: "tools",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The most tools one tool server may have. JUNO uses none of a server that lists more.",
+});
+
+export const EXTENSIONS_SERVER_MAX_ANSWER_BYTES = defineParameter({
+  id: "extensions.server_max_answer_bytes",
+  type: "integer",
+  range: { min: 1_024, max: 16_777_216 },
+  default: 4_194_304,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The longest answer JUNO takes from a tool server. It stops a server that sends a longer one.",
+});
+
+export const EXTENSIONS_PARAMETERS = Object.freeze([EXTENSIONS_MAX_BYTES, EXTENSIONS_MAX_FILE_BYTES, EXTENSIONS_MAX_FILES, EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_MAX_SOURCE_FILES, EXTENSIONS_MAX_CHOICES, EXTENSIONS_FETCH_SECONDS, EXTENSIONS_MAX_AGENT_PROMPT_BYTES, EXTENSIONS_PROJECT_SKILLS, EXTENSIONS_SERVER_START_SECONDS, EXTENSIONS_SERVER_CALL_SECONDS, EXTENSIONS_SERVER_MAX_TOOLS, EXTENSIONS_SERVER_MAX_ANSWER_BYTES]);
 
 /** The bounds in force now. */
 export type PackageLimits = { readonly bytes: number; readonly fileBytes: number; readonly files: number; readonly sourceBytes: number; readonly sourceFiles: number; readonly choices: number; readonly fetchMs: number; readonly promptBytes: number };
@@ -140,4 +193,9 @@ export function packageLimits(parameters: EffectiveParameters): PackageLimits {
     fetchMs: parameters.read(EXTENSIONS_FETCH_SECONDS) * 1000,
     promptBytes: parameters.read(EXTENSIONS_MAX_AGENT_PROMPT_BYTES),
   };
+}
+
+/** The bounds of a tool server in force now. */
+export function serverLimits(parameters: EffectiveParameters): { readonly startMs: number; readonly callMs: number; readonly bytes: number; readonly tools: number } {
+  return { startMs: parameters.read(EXTENSIONS_SERVER_START_SECONDS) * 1000, callMs: parameters.read(EXTENSIONS_SERVER_CALL_SECONDS) * 1000, bytes: parameters.read(EXTENSIONS_SERVER_MAX_ANSWER_BYTES), tools: parameters.read(EXTENSIONS_SERVER_MAX_TOOLS) };
 }

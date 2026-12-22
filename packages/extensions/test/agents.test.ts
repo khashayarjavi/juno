@@ -32,7 +32,7 @@ const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq:
 const open = (): ExtensionControl => {
   const resolution = resolveParameters(REGISTRY, BASE);
   if (!resolution.ok) throw new Error("the test's configuration is refused");
-  return hostExtensions({ root, journal, parameters: () => resolution.parameters, base: () => BASE, secret });
+  return hostExtensions({ keys: `${root}-keys`, local: null, root, journal, parameters: () => resolution.parameters, base: () => BASE, secret });
 };
 
 beforeEach(() => {

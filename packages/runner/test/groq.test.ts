@@ -123,7 +123,7 @@ describe("the one host (D-072, D-073)", () => {
       const unixSocketOnly = UNIX_SOCKET_FILES.has(name) && !/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket/.test(source);
       // Slice 2 Increment 5 (plan §2, D-286): the guard gains exactly one more network file, the Telegram relay's.
       // Phase 0 Increment 0.5 (D-503): engine open's two files, held to the loopback and to a Unix socket below.
-      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name)) offenders.push(name);
+      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name) && !TOOL_SERVER_FILES.has(name)) offenders.push(name);
     }
     expect(offenders).toEqual([]);
   });
@@ -153,8 +153,11 @@ const OPEN_ENGINE_FILES: ReadonlySet<string> = new Set(["open/opencode.ts", "ope
 // Their own checks, stricter than this guard, are engine open's (packages/open/test/connections.test.ts), so they go
 // with the package (D-509).
 
+/** Phase 2 Increment 2.4: the remote tool servers' client, which reaches only the https address its package names, on the request function its host gives it; held to that by packages/extensions/test/mcp-http.test.ts. */
+const TOOL_SERVER_FILES: ReadonlySet<string> = new Set(["extensions/mcp/http.ts", "extensions/host.ts"]);
+
 /** The Unix-domain socket files: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
-const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts", "engine/agent-account.ts", "service/server.ts", "service/challenge.ts"]);
+const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["mediated/tool-door.ts", "mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts", "engine/agent-account.ts", "service/server.ts", "service/challenge.ts"]);
 
 describe("the profile (§13.1, D-073)", () => {
   // proves §13.1 / D-072: the Groq profile is a valid Provider Capability Profile for openai/gpt-oss-120b, with its settings captured

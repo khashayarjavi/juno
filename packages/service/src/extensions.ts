@@ -6,6 +6,7 @@
  */
 
 import type { LoadedAgent, LoadedProfile } from "./agents.js";
+import type { LoadedServer, ToolConnection } from "./tools.js";
 
 /** The kinds of package this phase knows (architecture §7). */
 export const PACKAGE_KINDS = ["skill", "agent", "profile", "mcp-server", "plugin", "system"] as const;
@@ -106,6 +107,14 @@ export interface ExtensionControl {
   /** THE agents, and the profiles, of the packages on in a project, each read from its checked content. */
   agents(project: string): readonly LoadedAgent[];
   profiles(project: string): readonly LoadedProfile[];
+  /** THE tool servers of the packages on in a project (Phase 2 Increment 2.4), read as `agents` are. */
+  servers(project: string): readonly LoadedServer[];
+  /** A connection to the server of `loaded`, which starts it on its first use. Throws when its program cannot be started here. */
+  connect(loaded: LoadedServer): ToolConnection;
+  /** The keys a server asks for, each with whether he gave it; never a key itself. */
+  keys(name: string): readonly { readonly name: string; readonly says: string; readonly set: boolean }[];
+  /** Keeps a server's key, or (null) deletes it. */
+  setKey(name: string, key: string, value: string | null): void;
   /** What a path is to the skills on in a project now; null for one outside the store. */
   skillAt(project: string, path: string): { readonly ok: true; readonly skill: string; readonly version: string; readonly hash: string; readonly file: string } | { readonly ok: false; readonly reason: string } | null;
   /** The skills in a project's own folder that he has not turned on as they are now. Finding one loads nothing. */

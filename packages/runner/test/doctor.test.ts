@@ -24,6 +24,7 @@ const NAMES = [
   "The journal and its anchors",
   "JUNO stays up while you are logged in to Windows",
   "How you approve",
+  "The account your tool servers run as",
 ];
 
 /** A launcher whose programs print and exit as `answers` says (OpenCode's version, Claude Code's sign-in status). */
@@ -49,14 +50,14 @@ type Machine = { -readonly [K in keyof DoctorIo]: DoctorIo[K] } & { launched: An
 
 /** Everything in place, as `juno install` and `juno claude-login` leave it. */
 function machine(): Machine {
-  const launched = new AnsweringLauncher((program, args) => (program === OPENCODE ? { code: 0, output: "2.5.1\n" } : args.join(" ") === "auth status" ? { code: 0, output: '{"loggedIn":true,"email":"someone@example.com"}\n' } : { code: 1, output: "" }));
-  const engines: EnginesFile = { schema: 1, launcher: { socket: L.launcherSocket, account: 4242 }, exchange: L.exchange, engines: { open: { program: OPENCODE, providers: L.providers }, "claude-sdk": { sdk: SDK, program: CLAUDE } } };
+  const launched = new AnsweringLauncher((program, args) => (program === OPENCODE ? { code: 0, output: "2.5.1\n" } : program === L.node ? { code: 0, output: "v22\n" } : args.join(" ") === "auth status" ? { code: 0, output: '{"loggedIn":true,"email":"someone@example.com"}\n' } : { code: 1, output: "" }));
+  const engines: EnginesFile = { schema: 1, launcher: { socket: L.launcherSocket, account: 4242 }, servers: { socket: L.extensionLauncherSocket, account: 4343, programs: { node: L.node } }, exchange: L.exchange, engines: { open: { program: OPENCODE, providers: L.providers }, "claude-sdk": { sdk: SDK, program: CLAUDE } } };
   return {
     launched,
     uid: 1001,
-    account: (name) => (name === L.runner ? { uid: 1001, home: "/home/juno-runner" } : name === L.agent ? { uid: 4242, home: L.agentHome } : null),
+    account: (name) => (name === L.runner ? { uid: 1001, home: "/home/juno-runner" } : name === L.agent ? { uid: 4242, home: L.agentHome } : name === L.extension ? { uid: 4343, home: L.extensionHome } : null),
     owned: (path) => ([SDK, CLAUDE].includes(path) ? { uid: 0, mode: 0o100755 } : null),
-    isSocket: (path) => path === L.launcherSocket,
+    isSocket: (path) => path === L.launcherSocket || path === L.extensionLauncherSocket,
     launcherConfig: (): LauncherConfig => launcherConfig([OPENCODE, CLAUDE]),
     enginesFile: () => engines,
     openCodePin: () => "2.5.1",
@@ -94,6 +95,7 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
     expect(io.launched.launches.map((launch) => [launch.program, launch.args.join(" "), launch.home])).toEqual([
       [OPENCODE, "--version", "private"],
       [CLAUDE, "auth status", "account"],
+      [L.node, "--version", "private"],
     ]);
     expect(text).not.toContain("example.com");
   });
@@ -127,6 +129,11 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
       ["no linger", (io) => (io.keepUp = () => ({ linger: false, enabled: true, record: null })), /services do not run without a login/, /loginctl enable-linger juno-runner/],
       ["the logon task never ran", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: null })), /logon task that starts JUNO has never run/, /juno-keepup\.cmd/],
       ["the idle timeout", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "15000" } })), /instanceIdleTimeout to 15000, so WSL stops JUNO/, /juno-keepup\.cmd/],
+      // Phase 2 Increment 2.4 item 8: the tool servers' account, and an install from before it.
+      ["the tool servers' account missing", (io) => (io.account = (name) => (name === L.extension ? null : machine().account(name))), /juno-extension is missing/, /sudo juno install/],
+      ["an engines file from before tool servers", (io) => (io.enginesFile = () => ({ ...machine().enginesFile(), servers: undefined })), /names no launcher for juno-extension/, /sudo juno install/],
+      ["tool servers as the engines' account", (io) => (io.enginesFile = () => ({ ...machine().enginesFile(), servers: { socket: L.extensionLauncherSocket, account: 4242, programs: { node: L.node } } })), /names uid 4242 for tool servers/, /sudo juno install/],
+      ["the tool servers' launcher stopped", (io) => (io.isSocket = (path) => path === L.launcherSocket), /tool servers' launcher is not running/, /systemctl restart juno-extension-launcher.service/],
       ["no approval key from Setup", (io) => (io.approval = () => Promise.resolve({ setting: "auto", now: "other" as const })), /has not made an approval key/, /double-click JUNO Setup again/],
       ["a settings file JUNO refuses", (io) => (io.approval = () => Promise.reject(new Error("approval.method: it must be one of auto, hello, device"))), /approval\.method: it must be one of/, /sudo juno install/],
       ["a check that hangs", (io) => (io.within = () => Promise.resolve(null)), /did not answer within 120 s/, /juno doctor/],

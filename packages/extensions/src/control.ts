@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
+import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type LoadedServer, type ToolConnection, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
 import { type Definition, readDefinition } from "./definition.js";
 import { type GitPrograms, fetchPackage } from "./git.js";
 import { type Manifest, asksOf, notYet } from "./manifest.js";
 import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, packageFolders, sha256 } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
 import { inProject, projectPlace, readingTree } from "./project.js";
+import { type ServerHost, connectServer } from "./mcp/servers.js";
 import { PackageRefusal } from "./refusal.js";
 import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, namedHashes } from "./replay.js";
 import { PackageStore } from "./store.js";
@@ -31,6 +32,8 @@ export type ExtensionsOptions = {
   readonly values: (layer: "agent" | "session", source: string, values: Readonly<Record<string, unknown>>) => readonly string[];
   readonly secret: SecretCheck;
   readonly git: GitPrograms;
+  /** What starts and reaches tool servers, and keeps their keys (Phase 2 Increment 2.4). */
+  readonly servers: ServerHost;
 };
 
 /**
@@ -54,6 +57,7 @@ export class Extensions implements ExtensionControl {
     this.#store = new PackageStore(options.root);
     this.#packages = installedPackages(options.journal.read(EXTENSIONS_RECORD));
     this.#store.sweep(namedHashes(this.#packages), true);
+    options.servers.keys.sweep(new Set(this.#packages.keys()));
   }
 
   list(project: string | null = null): readonly PackageView[] {
@@ -159,6 +163,7 @@ export class Extensions implements ExtensionControl {
     return this.#change(() => {
       this.#installed(name);
       this.#record({ type: "service_package_removed", package: name });
+      this.#options.servers.keys.forget(name);
     });
   }
 
@@ -184,6 +189,31 @@ export class Extensions implements ExtensionControl {
       const definition = this.#defined(loaded);
       return definition?.kind === "profile" ? [{ ...loaded, values: definition.values }] : [];
     });
+  }
+
+  servers(project: string): readonly LoadedServer[] {
+    return this.loaded(project).flatMap((loaded) => {
+      const definition = this.#defined(loaded);
+      return definition?.kind === "mcp-server" ? [{ ...loaded, server: definition.server, source: this.#installed(loaded.name).current.source }] : [];
+    });
+  }
+
+  connect(loaded: LoadedServer): ToolConnection {
+    return connectServer(loaded, this.#options.servers);
+  }
+
+  keys(name: string): ReturnType<ExtensionControl["keys"]> {
+    const { current } = this.#installed(name);
+    const definition = this.#defined(current);
+    return definition?.kind === "mcp-server" ? definition.server.keys.map(({ name: key, says = "" }) => ({ name: key, says, set: this.#options.servers.keys.has({ name, server: definition.server, source: current.source }, key) })) : [];
+  }
+
+  setKey(name: string, key: string, value: string | null): void {
+    const { current } = this.#installed(name);
+    const definition = this.#defined(current);
+    if (definition?.kind !== "mcp-server" || !definition.server.keys.some((asked) => asked.name === key)) throw new PackageRefusal(`${name} asks for no key named ${key}`);
+    if (value === null) this.#options.servers.keys.drop(name, key);
+    else this.#options.servers.keys.keep({ name, server: definition.server, source: current.source }, key, value);
   }
 
   /** What a stored version defines, or null for a kind that defines nothing and a version from before JUNO read them. */
@@ -357,7 +387,7 @@ export class Extensions implements ExtensionControl {
     const judged = await judgePackage(opened.tree, folder, { limits: this.#options.limits(), secret: this.#options.secret, fallback: opened.fallback });
     if (opened.source.kind === "project" && judged.manifest.kind !== "skill") throw new PackageRefusal(`it is a ${judged.manifest.kind}, and only skills are taken from a project's own folder`);
     const { definition } = judged;
-    if (definition !== null) {
+    if (definition !== null && definition.kind !== "mcp-server") {
       const refusals = definition.kind === "agent" ? this.#options.values("agent", "the agent", definition.agent.parameters) : this.#options.values("session", "the profile", definition.values);
       if (refusals.length > 0) throw new PackageRefusal(`it sets parameters it may not set: ${refusals.join("; ")}`);
     }
@@ -379,7 +409,8 @@ export class Extensions implements ExtensionControl {
     const made: InstalledVersion = { hash, kind, version, source, asks: asksOf(judged.manifest, judged.definition) };
     if (had?.current.hash === hash && !wasDamaged) throw new PackageRefusal(`${name} ${version} is installed already, with this very content`);
     const same = had?.current.hash === hash;
-    const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || asksBeyond(had, made).length > 0);
+    // A tool server's new version is other code that would run with his key: it waits, whatever it asks for (P2-R3).
+    const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || kind === "mcp-server" || asksBeyond(had, made).length > 0);
     const changes = had === undefined || same ? null : this.#changes(had.current, made);
     try {
       this.#record({ type: "service_package_installed", package: name, ...made, asks: [...made.asks], waits });

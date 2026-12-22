@@ -15,6 +15,12 @@ export const INSTALL_LAYOUT = Object.freeze({
    * home, and `juno claude-login` signs in with it, both read from the launcher's configuration (`account_home`).
    */
   agentHome: "/home/juno-agent",
+  /**
+   * The account local tool servers run as (P2-R4, Phase 2 Increment 2.4): neither the service's nor the engines', so what
+   * runs there reads neither JUNO's keys nor Claude Code's sign-in, and may not enter the workspace.
+   */
+  extension: "juno-extension",
+  extensionHome: "/home/juno-extension",
   /** The group the hook client's socket folder is shared with (D-173). */
   hookGroup: "juno-hook",
   /** JUNO's code: the copy the service runs (root's), and the one before it, kept for a step back. */
@@ -32,6 +38,7 @@ export const INSTALL_LAYOUT = Object.freeze({
   /** The operator's settings (D-584): the service's `--config`, read by JUNO Setup through `juno approval`. */
   operatorConfig: "/etc/juno/operator.jsonc",
   launcherConfig: "/etc/juno/agent-launcher.json",
+  extensionLauncherConfig: "/etc/juno/extension-launcher.json",
   /** The service's state (juno-runner's, 0700): never deleted by an install or an upgrade. */
   state: "/var/lib/juno-runner",
   journal: "/var/lib/juno-runner/journal",
@@ -59,6 +66,12 @@ export const INSTALL_LAYOUT = Object.freeze({
   /** The agent account's launcher: its socket folder and its daemon's unit (R2, D-511). */
   launcherSocket: "/run/juno-agent-launcher/launcher.sock",
   launcherUnit: "/etc/systemd/system/juno-agent-launcher.service",
+  /** The tool servers' account's own launcher: the same code, another account, its own list of programs (P2-R4). */
+  extensionLauncherSocket: "/run/juno-extension-launcher/launcher.sock",
+  extensionLauncherUnit: "/etc/systemd/system/juno-extension-launcher.service",
+  extensionHomes: "/var/lib/juno-extension-homes",
+  /** The Python a local tool server may be run with, when this machine has it. */
+  python: "/usr/bin/python3",
   /** OpenCode, installed root-owned at its pinned version (R1). */
   openCodePrefix: "/opt/opencode",
   /** The service's own unit, in juno-runner's user units (docs/examples/juno-hook.service). */

@@ -51,12 +51,13 @@ function Show-Result($result) {
 }
 
 # He approves the draft with the method the service names, and the signature goes to the service. $null once signed; else
-# the result that says why not.
-function Approve-Draft($draft, [string]$intro) {
+# the result that says why not. A draft for a tool server's tools, or for one call (Phase 2 Increment 2.4), is at no trust
+# level, so none is named.
+function Approve-Draft($draft, [string]$intro, [bool]$atLevel = $true) {
   $nothing = 'so nothing was approved and nothing changed.'
   if ([string]$draft.approval -eq 'device') {
     # The device method (D-585): JUNO's approval window and the signature, in a process of their own (juno-approve.ps1).
-    $asked = @{ project = [string]$draft.project.id; action = $intro; trust = [string]$draft.trust; says = @($draft.says); signing_bytes = [string]$draft.signing_bytes } | ConvertTo-Json -Depth 4 -Compress
+    $asked = @{ project = [string]$draft.project.id; action = $intro; trust = $(if ($atLevel) { [string]$draft.trust } else { '' }); says = @($draft.says); signing_bytes = [string]$draft.signing_bytes } | ConvertTo-Json -Depth 4 -Compress
     $ran = Invoke-Program $PowerShell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'juno-approve.ps1')) -InputText $asked
     if ($ran.Code -eq 10) { return (New-Result 'cancelled' 'JUNO' "You chose Cancel, $nothing") }
     if ($ran.Code -eq 11) { return (New-Result 'cancelled' 'JUNO' "You did not allow it in Windows' window, $nothing") }
@@ -64,8 +65,10 @@ function Approve-Draft($draft, [string]$intro) {
     $signature = $ran.Out.Trim()
   } else {
     # Windows Hello (D-573): the draft's plain words, the question, then his gesture.
-    $words = "$intro`n`nProject $($draft.project.id), trust level `"$($draft.trust)`". If you approve, JUNO may:`n" + (($draft.says | ForEach-Object { "  - $_" }) -join "`n") + "`n`nApprove with Windows Hello?"
-    if (-not (Confirm-Step 'JUNO: approve this project''s trust level' $words 'approve')) { return (New-Result 'cancelled' 'JUNO' "You chose No, $nothing") }
+    $level = if ($atLevel) { ", trust level `"$($draft.trust)`"" } else { '' }
+    $title = if ($atLevel) { 'JUNO: approve this project''s trust level' } else { 'JUNO: do you approve this?' }
+    $words = "$intro`n`nProject $($draft.project.id)$level. $(Get-ApprovalLead $level)`n" + (($draft.says | ForEach-Object { "  - $_" }) -join "`n") + "`n`nApprove with Windows Hello?"
+    if (-not (Confirm-Step $title $words 'approve')) { return (New-Result 'cancelled' 'JUNO' "You chose No, $nothing") }
     $signature = New-HelloSignature ([Convert]::FromBase64String([string]$draft.signing_bytes))
     if ([string]::IsNullOrEmpty($signature)) { return (New-Result 'cancelled' 'JUNO' "Windows Hello was cancelled, $nothing") }
   }
@@ -282,6 +285,17 @@ function Update-Grant([string]$project, [string]$level) {
   return (New-Result 'done' 'JUNO' "Done: project $project is at trust level `"$($draft.trust)`"." $project)
 }
 
+# What JUNO's window asked him to approve (Phase 2 Increment 2.4): a tool server's tools, or one call that cannot be undone.
+# The service holds the draft and its words; JUNO's window named only its id.
+function Approve-Held([string]$id) {
+  $ran = Invoke-Juno @('project', 'draft', 'held', $id)
+  $draft = Get-Json $ran
+  if ($ran.Code -ne 0 -or $null -eq $draft) { return (New-Result 'problem' 'JUNO' (Get-Said $ran)) }
+  $declined = Approve-Draft $draft "Approve what JUNO's window asked for" $false
+  if ($null -ne $declined) { return $declined }
+  return (New-Result 'done' 'JUNO' 'You approved it.' ([string]$draft.project.id))
+}
+
 # JUNO's commits, made on a copy without the history, put on top of the operator's own commit (D-597): each commit after
 # the copy's first one again, in order, with the files that were left out put back as they are in his commit, and with
 # its words, author and dates unchanged. The commit the new branch starts at.
@@ -443,6 +457,7 @@ function Invoke-Request($request) {
       'trust' { Update-Grant ([string]$request.project) ([string]$request.level) }
       'sendback' { Send-Back ([string]$request.project) }
       'install' { Send-Package ([string]$request.kind) }
+      'approve' { Approve-Held ([string]$request.draft) }
       default { New-Result 'problem' 'JUNO' 'JUNO asked Windows for something this version does not know. Run JUNO Setup again.' }
     })
     $result = $made[-1]
@@ -462,7 +477,8 @@ if ($args.Count -gt 0) {
     'trust' { @{ action = 'trust'; project = [string]$args[1]; level = [string]$args[2] } }
     'send-back' { @{ action = 'sendback'; project = [string]$args[1] } }
     'install' { @{ action = 'install'; kind = [string]$args[1] } }
-    default { [Console]::Error.WriteLine('usage: juno-app.ps1 [add | renew <project> | trust <project> <level> | send-back <project> | install <folder|zip>]'); exit 2 }
+    'approve' { @{ action = 'approve'; draft = [string]$args[1] } }
+    default { [Console]::Error.WriteLine('usage: juno-app.ps1 [add | renew <project> | trust <project> <level> | send-back <project> | install <folder|zip> | approve <draft>]'); exit 2 }
   }
   Show-Result (Invoke-Request ([pscustomobject]$request))
   exit 0
@@ -490,7 +506,7 @@ try {
     $waited = Invoke-Juno (@('app', 'wait', $token) + $opened)
     $news = Get-Json $waited
     if ($waited.Code -ne 0 -or $null -eq $news) {
-      Show-Problem 'JUNO''s window lost its link to Windows' ("$(Get-Said $waited)`n`nJUNO's window may still work, but /add, /renew, /trust, /send-back and /install will not. Close it and click JUNO again. If it happens again, run JUNO Setup again.")
+      Show-Problem 'JUNO''s window lost its link to Windows' ("$(Get-Said $waited)`n`nJUNO's window may still work, but /add, /renew, /trust, /send-back, /install and approving tools will not. Close it and click JUNO again. If it happens again, run JUNO Setup again.")
       exit 1
     }
     if ($null -ne $news.PSObject.Properties['ended']) { exit 0 }

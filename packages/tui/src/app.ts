@@ -1,9 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
-import type { EntryView, ServiceClient } from "../../service/src/index.js";
-import { type TuiAction, type TuiConfig, TuiConfigError, fill, loadTuiConfig } from "./config.js";
-import { installPackage, manageExtensions, pickAgent, pickSkill, sayPackages } from "./extensions.js";
+import type { DraftAnswer, EntryView, ServiceClient } from "../../service/src/index.js";
+import { type TuiAction, type TuiConfig, TuiConfigError, commandFor, fill, loadTuiConfig } from "./config.js";
+import { type At, installPackage, manageExtensions, pickAgent, pickSkill, sayPackages } from "./extensions.js";
 import { manageKeys } from "./keys.js";
 import { Lines, type TerminalOutput } from "./lines.js";
 import { Painter, shown } from "./render.js";
@@ -20,7 +20,7 @@ import { Painter, shown } from "./render.js";
  * (`--last`, which it keeps), else the project list. /add, /send-back, /renew and /trust are the Windows app's: this app
  * stays open, says what it is waiting for, and then shows the result and opens the project (the director's ruling of
  * 2026-12-22, D-592). /projects goes to the list and /keys to the providers and their keys (D-594), all in this window. /install and
- * /extensions (Phase 2 Increment 2.1) are in extensions.ts.
+ * /extensions (Phase 2 Increment 2.1) are in extensions.ts, a tool server's tools (Increment 2.4) in tools.ts.
  */
 
 /** What came of a Windows action (the JUNO shortcut's side, packages/runner/src/windows-link.ts). */
@@ -66,6 +66,7 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   extensions: ["extensions.list", "extensions.enable", "extensions.disable", "extensions.decide", "extensions.back", "extensions.remove"],
   skill: ["skills.list", "skills.found", "extensions.install", "extensions.enable", "sessions.create", "sessions.send"],
   agent: ["agents.list", "sessions.create"],
+  approve: ["tools.draft_call", "queue.decide"],
 };
 
 /** Where the operator goes after a line: on in this project, out of the app, to the project list, or to a project. */
@@ -282,19 +283,21 @@ export class TerminalApp {
         await manageKeys(this.#client, this.#config, this.#p, this.#out, this.#lines);
         return "on";
       case "extensions":
-        await manageExtensions({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id });
+        await manageExtensions(this.#at());
         return "on";
       case "skill": {
-        const picked = await pickSkill({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id }, this.#project.id);
+        const picked = await pickSkill(this.#at(), this.#project.id);
         if (picked !== null) await this.#say(picked.text, picked.skill);
         return "on";
       }
       case "agent":
         return this.#agent();
+      case "approve":
+        return this.#approveCall();
       case "install": {
         const stop = new AbortController();
         this.#waiting = stop;
-        await installPackage({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id }, word, args, (kind) => askWindows(this.#windows, word, { action: "install", kind }, stop.signal, this.#lines, this.#config, this.#p, this.#out)).finally(() => {
+        await installPackage(this.#at(), word, args, (kind) => askWindows(this.#windows, word, { action: "install", kind }, stop.signal, this.#lines, this.#config, this.#p, this.#out)).finally(() => {
           this.#waiting = null;
         });
         return "on";
@@ -323,6 +326,35 @@ export class TerminalApp {
     const shown = await this.#call<{ project: Project; grant_status: Project["grant_status"] }>("projects.show", { project });
     this.#project = { ...shown.project, grant_status: shown.grant_status };
     this.opened();
+    return "on";
+  }
+
+  /** What the packages' screens need of this window. */
+  #at(): At {
+    return { client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id, approve: (draft) => this.#approve(draft) };
+  }
+
+  /** Asks him to approve a draft of the service on Windows (Phase 2 Increment 2.4); null when he did not. */
+  async #approve(draft: string): Promise<WindowsResult | null> {
+    this.#waiting = new AbortController();
+    try {
+      return await askWindows(this.#windows, commandFor(this.#config, "approve"), { action: "approve", draft }, this.#waiting.signal, this.#lines, this.#config, this.#p, this.#out);
+    } finally {
+      this.#waiting = null;
+    }
+  }
+
+  /** `/approve`: the one call this session waits on, allowed once with exactly its input; then the session goes on. */
+  async #approveCall(): Promise<Going> {
+    if (this.#session === null) {
+      this.#print([this.#p.say("error", "no_session")]);
+      return "on";
+    }
+    const session = this.#session;
+    const { draft, grant } = await this.#call<DraftAnswer>("tools.draft_call", { session });
+    if ((await this.#approve(draft)) === null) return "on";
+    this.#print([this.#p.say("allow", "call_approved")]);
+    await this.#turn("queue.decide", { session, decision: "resume", grants: [grant.id] });
     return "on";
   }
 
@@ -400,7 +432,7 @@ export class TerminalApp {
 
   /** `/agent`: a new session as the agent he picks, on that agent's own model when it names one; or without an agent. */
   async #agent(): Promise<Going> {
-    const picked = await pickAgent({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id }, this.#project.id, this.#next.agent);
+    const picked = await pickAgent(this.#at(), this.#project.id, this.#next.agent);
     if (picked === null) return "on";
     this.#next = { ...this.#next, agent: picked.agent, agents_model: picked.model };
     await this.#newSession();
@@ -649,7 +681,7 @@ async function pick(client: ServiceClient, listProjects: () => Promise<Project[]
       });
     };
     if (action === "extensions" || action === "install") {
-      const at = { client, config, painter: p, write, lines, project: null };
+      const at = { client, config, painter: p, write, lines, project: null, approve: (draft: string) => onWindows({ action: "approve", draft }) };
       if (action === "extensions") await manageExtensions(at);
       else await installPackage(at, word, args, (kind) => onWindows({ action, kind }));
       await show();

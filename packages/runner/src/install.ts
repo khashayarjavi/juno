@@ -196,7 +196,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     }
 
     // 2. The accounts (docs/operator-setup.md Part E steps 6 and 9): made when missing, never changed otherwise.
-    say(`the accounts ${L.runner} (JUNO's service) and ${L.agent} (where every AI program runs)`);
+    say(`the accounts ${L.runner} (JUNO's service), ${L.agent} (where every AI program runs) and ${L.extension} (where tool servers run)`);
     if ((await io.run("/usr/bin/getent", ["group", L.hookGroup])).code !== 0) await must("/usr/sbin/groupadd", ["--system", L.hookGroup]);
     if (io.account(L.runner) === null) await must("/usr/sbin/useradd", ["--create-home", "--user-group", "--shell", "/bin/bash", L.runner]);
     if (io.account(L.agent) === null) await must("/usr/sbin/useradd", ["--create-home", "--home-dir", L.agentHome, "--user-group", "--shell", "/bin/bash", L.agent]);
@@ -204,11 +204,15 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     const agentHome = io.account(L.agent)?.home;
     if (agentHome !== undefined && agentHome !== L.agentHome) throw new InstallRefusal(`the account ${L.agent} has the home ${agentHome}, not ${L.agentHome}: JUNO does not change an existing account. Set it with \`sudo usermod --home ${L.agentHome} --move-home ${L.agent}\`, then run the install again`);
     await must("/usr/sbin/usermod", ["-aG", L.hookGroup, L.agent]);
-    for (const user of [L.runner, L.agent]) await must("/usr/bin/passwd", ["-l", user]);
+    // P2-R4: made on an upgrade as well. It is in no group but its own, and no one signs in as it.
+    if (io.account(L.extension) === null) await must("/usr/sbin/useradd", ["--create-home", "--home-dir", L.extensionHome, "--user-group", "--shell", "/usr/sbin/nologin", L.extension]);
+    await must("/usr/sbin/usermod", ["-G", "", L.extension]);
+    for (const user of [L.runner, L.agent, L.extension]) await must("/usr/bin/passwd", ["-l", user]);
     await must("/usr/bin/loginctl", ["enable-linger", L.runner]);
     const runner = io.account(L.runner);
     const agent = io.account(L.agent);
-    if (runner === null || agent === null) throw new InstallRefusal("the accounts could not be read back after they were made");
+    const extension = io.account(L.extension);
+    if (runner === null || agent === null || extension === null) throw new InstallRefusal("the accounts could not be read back after they were made");
 
     // 3. The service stops (and is kept from starting by itself) before its code is touched (D-244).
     say("stopping JUNO's service while it is upgraded");
@@ -245,11 +249,14 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     await folder(L.hookFolder, L.runner, L.hookGroup, "2750");
     await folder(L.exchange, L.runner, L.agent, "2750");
     await folder(L.agentHomes, L.agent, L.agent, "0700");
+    await folder(L.extensionHomes, L.extension, L.extension, "0700");
     await folder(L.extensions, L.runner, L.runner, "0755");
     if (!existsSync(p(L.workspace))) await folder(L.workspace, L.agent, L.agent, "0755");
     // The workspace is the agent account's: its access list is set as that account, never as root (D-226).
     await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-m", `u:${L.runner}:rwx,u:${L.agent}:rwx`, p(L.workspace)]);
     await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-d", "-m", `u:${L.runner}:rwx,u:${L.agent}:rwx`, p(L.workspace)]);
+    // P2-R4: tool servers' account may not enter the workspace, whatever the folders in it let others do.
+    await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-m", `u:${L.extension}:---`, p(L.workspace)]);
     if (!existsSync(p(L.models))) await runnerFile(L.models, '// Your model catalogue (D-540): `/keys` in JUNO adds its entries here.\n{ "schema": 1, "models": {} }\n', "0600");
 
     // 6. OpenCode at its pinned version, root's (R1, D-501).
@@ -272,12 +279,25 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     await must(L.serviceManager, ["enable", "juno-agent-launcher.service"]);
     await must(L.serviceManager, ["restart", "juno-agent-launcher.service"]);
 
+    // P2-R4: the tool servers' own launcher. A step back to a copy from before tool servers leaves it out of the engines
+    // file, which that copy would refuse.
+    const serves = existsSync(p(join(L.code, "dist", "mediated", "src", "tool-door.js")));
+    const serverPrograms = { node: L.node, ...(existsSync(p(L.python)) ? { python3: L.python } : {}) };
+    if (serves) {
+      say(`the launcher that starts your tool servers as ${L.extension}`);
+      await rootFile(L.extensionLauncherConfig, `${JSON.stringify(launcherConfig(Object.values(serverPrograms), "extension"), null, 2)}\n`, 0o644);
+      await rootFile(L.extensionLauncherUnit, launcherUnit("extension"), 0o644);
+      await must(L.serviceManager, ["daemon-reload"]);
+      await must(L.serviceManager, ["enable", "juno-extension-launcher.service"]);
+      await must(L.serviceManager, ["restart", "juno-extension-launcher.service"]);
+    }
+
     // 8. The engines file: which engines the service registers, and where their programs are (D-549).
     say(`the engines file ${L.engines}${claude === null ? " (Claude through the SDK is not set up: JUNO Setup sets it up)" : options.claudeSdk === undefined ? " (Claude through the SDK kept as it was)" : ""}`);
     const engines: Record<string, unknown> = {};
     if (openCode !== null) engines["open"] = { program: openCode, providers: L.providers };
     if (claude !== null) engines["claude-sdk"] = { sdk: claude.sdk, program: claude.program };
-    const enginesFile = { schema: 1, launcher: { socket: L.launcherSocket, account: agent.uid }, exchange: L.exchange, scratch: `/run/user/${String(runner.uid)}`, engines };
+    const enginesFile = { schema: 1, launcher: { socket: L.launcherSocket, account: agent.uid }, ...(serves ? { servers: { socket: L.extensionLauncherSocket, account: extension.uid, programs: serverPrograms } } : {}), exchange: L.exchange, scratch: `/run/user/${String(runner.uid)}`, engines };
     await rootFile(L.engines, `// JUNO's engines (juno install writes this file, D-549, D-552).\n${JSON.stringify(enginesFile, null, 2)}\n`, 0o644);
     if (openCode !== null && !existsSync(p(L.providers))) await runnerFile(L.providers, '// Your providers (`/keys` in JUNO writes this file, D-551, D-594).\n{ "schema": 1, "providers": {}, "keys": {} }\n', "0600");
 
@@ -372,27 +392,38 @@ export function readOpenCodePin(code: string): string | null {
  * account's own home (where Claude Code keeps its sign-in, and where `juno claude-login` puts it), and the programs it
  * may start.
  */
-export function launcherConfig(programs: readonly string[]): { readonly socket: string; readonly homes: string; readonly account_home: string; readonly programs: readonly string[] } {
-  return { socket: L.launcherSocket, homes: L.agentHomes, account_home: L.agentHome, programs: [...programs] };
+export function launcherConfig(programs: readonly string[], which: Launched = "agent"): { readonly socket: string; readonly homes: string; readonly account_home: string; readonly programs: readonly string[] } {
+  const { socket, homes, home } = LAUNCHERS[which];
+  return { socket, homes, account_home: home, programs: [...programs] };
 }
 
-/** The agent account's launcher as a system service, run as that account (R2, D-511). */
-export function launcherUnit(): string {
+/** The two launchers: the engines' account's (R2), and the tool servers' (P2-R4). */
+type Launched = "agent" | "extension";
+const LAUNCHERS = {
+  agent: { account: L.agent, home: L.agentHome, homes: L.agentHomes, socket: L.launcherSocket, config: L.launcherConfig, what: "AI program JUNO runs", as: "the agent account", limits: [] },
+  // No program there gains an account's rights another way (a set-user-ID program, sudo).
+  extension: { account: L.extension, home: L.extensionHome, homes: L.extensionHomes, socket: L.extensionLauncherSocket, config: L.extensionLauncherConfig, what: "local tool server JUNO runs", as: "the tool servers' account", limits: ["NoNewPrivileges=yes"] },
+} as const;
+
+/** An account's launcher as a system service, run as that account (R2, D-511; P2-R4). */
+export function launcherUnit(which: Launched = "agent"): string {
+  const { account, home, socket, config, what, as, limits } = LAUNCHERS[which];
   return [
-    "# JUNO's agent launcher (juno install writes this file, D-552): every AI program JUNO runs is started by it, as",
-    `# ${L.agent}. Only ${L.runner} (the socket folder's group) can ask it to start one, and only a program in its root-owned list.`,
+    `# JUNO's ${which} launcher (juno install writes this file, D-552): every ${what} is started by it, as`,
+    `# ${account}. Only ${L.runner} (the socket folder's group) can ask it to start one, and only a program in its root-owned list.`,
     "[Unit]",
-    "Description=JUNO agent launcher (starts every AI program as the agent account)",
+    `Description=JUNO ${which} launcher (starts every ${what} as ${as})`,
     "",
     "[Service]",
     "Type=simple",
-    `User=${L.agent}`,
-    `Group=${L.agent}`,
-    `ExecStartPre=+/usr/bin/install -d -o ${L.agent} -g ${L.runner} -m 2750 ${dirname(L.launcherSocket)}`,
-    `ExecStartPre=+/usr/bin/rm -f ${L.launcherSocket}`,
-    `Environment=HOME=${L.agentHome}`,
+    `User=${account}`,
+    `Group=${account}`,
+    `ExecStartPre=+/usr/bin/install -d -o ${account} -g ${L.runner} -m 2750 ${dirname(socket)}`,
+    `ExecStartPre=+/usr/bin/rm -f ${socket}`,
+    `Environment=HOME=${home}`,
     `Environment=PATH=${NODE_BIN}:/usr/bin:/bin`,
-    `ExecStart=${L.node} ${L.code}/dist/engine/src/agent-launcher.mjs ${L.launcherConfig}`,
+    ...limits,
+    `ExecStart=${L.node} ${L.code}/dist/engine/src/agent-launcher.mjs ${config}`,
     "Restart=on-failure",
     "UMask=0077",
     "",

@@ -49,8 +49,10 @@ done
 # R2 (D-511): the agent account and its launcher, so the engines' isolation proofs run across two accounts.
 bash "$repo/scripts/rootless/agent-launcher.sh" "$node_bin"
 # The launcher's own record of every launch, kill and exit (with times), printed after the run for the record.
-launcher_log() { echo "run-verify: the agent launcher's log"; cat /tmp/juno-agent-launcher.log || true; }
+launcher_log() { echo "run-verify: the agent launcher's log"; cat /tmp/juno-agent-launcher.log || true; echo "run-verify: the tool servers' launcher's log"; cat /tmp/juno-extension-launcher.log || true; }
 pass+=("JUNO_AGENT_LAUNCHER_SOCKET=/run/juno-agent-launcher/launcher.sock" "JUNO_AGENT_UID=$(id -u juno-agent)" "JUNO_ENGINE_EXCHANGE=/var/lib/juno-engines" "JUNO_AGENT_STAND_IN=/opt/juno-agent/stand-in.mjs")
+# P2-R4 (Phase 2 Increment 2.4): the tool servers' account and its launcher.
+pass+=("JUNO_EXTENSION_LAUNCHER_SOCKET=/run/juno-extension-launcher/launcher.sock" "JUNO_EXTENSION_UID=$(id -u juno-extension)" "JUNO_EXTENSION_NODE=$node_bin/node" "JUNO_AGENT_HOME=$(getent passwd juno-agent | cut -d: -f6)")
 if [ -n "${NODE_EXTRA_CA_CERTS:-}" ] && [ -r "$NODE_EXTRA_CA_CERTS" ]; then
   install -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0644 "$NODE_EXTRA_CA_CERTS" "$RUNNER_HOME/.ca-bundle.crt"
   pass+=("NODE_EXTRA_CA_CERTS=$RUNNER_HOME/.ca-bundle.crt" "npm_config_cafile=$RUNNER_HOME/.ca-bundle.crt")

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { RecordingLauncher } from "../../engine/src/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type SkillEngine, runAcceptance, runAgentAcceptance, runSkillAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runSkillAcceptance, runToolAcceptance } from "../../runner/test/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
 
 /**
@@ -28,6 +28,8 @@ function claudeCall(step: AcceptanceStep, at: number): FakeCall | null {
     case "malformed":
       // `mode`: a field the kernel's Bash entry does not have; the kernel refuses the call.
       return { id, name: "Bash", input: { command: step.command, mode: "fast" } };
+    case "tool":
+      return { id, name: `mcp__juno__${step.tool}`, input: step.input };
     case "answer":
       return null;
   }
@@ -60,7 +62,7 @@ function effect(ran: (what: AcceptanceRan) => void): (call: FakeCall, input: Rea
 
 let fake: FakeClaudeSdk | null = null;
 
-const claude: SkillEngine = {
+const claude: ToolEngine = {
   name: "claude-sdk",
   model: CLAUDE_SDK_PROVIDER,
   // The shipped catalogue lists `claude-sdk/claude` (D-540); nothing more is needed.
@@ -90,6 +92,10 @@ const claude: SkillEngine = {
     return session;
   },
   instructed: () => fake?.received.map((options) => options.systemPrompt.append ?? "") ?? [],
+  offered: () => [...new Set(fake?.offered.flat().map((name) => `mcp__juno__${name}`) ?? [])],
+  calls: (offered) => `mcp__juno__${offered}`,
+  answers: () => fake?.served.map(({ content }) => (content as { text: string }[])[0]?.text ?? "") ?? [],
+  given: () => JSON.stringify(fake?.received ?? []),
   modelsAsked: () => fake?.received.map((options) => String(options.model)) ?? [],
   switchedTo: "opus",
 };
@@ -116,5 +122,12 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
   it("works as an agent from a package, which gains nothing by asking for more than the grant", async () => {
     await runAgentAcceptance(claude);
     // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
+  }, 90_000);
+
+  // proves Phase 2 Increment 2.4, done when, and its items 1 to 4 and 6, on engine claude-sdk (the steps are in
+  // packages/runner/test/tool-acceptance.ts)
+  it("uses a local and a remote tool server, each call through the kernel, each key only at its server", async () => {
+    await runToolAcceptance(claude);
+    // Hang guard (D-471): as the skill's above: one service start with the engine's conformance suite, fewer model turns.
   }, 90_000);
 });

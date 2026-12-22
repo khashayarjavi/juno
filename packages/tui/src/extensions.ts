@@ -2,11 +2,13 @@ import type { AgentView, Found, InstallResult, PackageChanges, PackageView, Serv
 import { type TuiConfig, type Words, commandFor } from "./config.js";
 import type { Lines } from "./lines.js";
 import { type Painter, shown } from "./render.js";
+import { approveTools, isToolServer } from "./tools.js";
 
 /**
  * `/install` and `/extensions` (Phase 2 Increment 2.1 item 7), from the project list and inside a project. Numbered
  * lists only: no package's name is ever typed. Everything it shows and does is the service's (`extensions.*`). `/skill`
- * (Increment 2.2) names a skill for the model, and offers the ones in the project's own folder.
+ * (Increment 2.2) names a skill for the model, and offers the ones in the project's own folder. A tool server's tools
+ * (Increment 2.4) are tools.ts's.
  */
 
 export type At = {
@@ -17,17 +19,19 @@ export type At = {
   readonly lines: Lines;
   /** The project he is in, or null at the project list. */
   readonly project: string | null;
+  /** Asks him to approve a draft on Windows; null when he did not. */
+  readonly approve: (draft: string) => Promise<unknown>;
 };
 type Role = Parameters<Painter["say"]>[0];
 type Values = Readonly<Record<string, string | number>>;
 /** One thing he may do now: its words, and what doing it asks of the service. */
 type Choice = { readonly word: keyof Words; readonly values?: Values; readonly op: string; readonly args: Record<string, unknown>; readonly done: keyof Words };
 
-class Refused extends Error {}
+export class Refused extends Error {}
 
-const saying = (at: At) => (role: Role, word: keyof Words, values: Values = {}): void => at.write(at.painter.say(role, word, values));
+export const saying = (at: At) => (role: Role, word: keyof Words, values: Values = {}): void => at.write(at.painter.say(role, word, values));
 
-async function call<T>(at: At, op: string, args: Record<string, unknown>): Promise<T> {
+export async function call<T>(at: At, op: string, args: Record<string, unknown>): Promise<T> {
   const answer = await at.client.request(op, args);
   if (answer["ok"] === true) return answer["result"] as T;
   const error = answer["error"] as { message?: unknown } | undefined;
@@ -36,7 +40,7 @@ async function call<T>(at: At, op: string, args: Record<string, unknown>): Promi
 }
 
 /** One of `count` numbers, or null to go back. */
-async function pick(at: At, count: number): Promise<number | null> {
+export async function pick(at: At, count: number): Promise<number | null> {
   for (;;) {
     const typed = ((await at.lines.next()) ?? "").trim();
     if (typed === "") return null;
@@ -54,6 +58,10 @@ async function choose(at: At, view: PackageView, choices: readonly Choice[]): Pr
   const chosen = await pick(at, choices.length);
   const choice = chosen === null ? undefined : choices[chosen];
   if (choice === undefined) return false;
+  if (choice.op === "tools.look") {
+    await approveTools(at, view.name);
+    return true;
+  }
   if (choice.op === "extensions.remove") {
     say("park", "ext_remove_sure", { package: shown(view) });
     if ((await pick(at, 1)) === null) {
@@ -63,6 +71,8 @@ async function choose(at: At, view: PackageView, choices: readonly Choice[]): Pr
   }
   await call(at, choice.op, { package: view.name, ...choice.args });
   say("allow", choice.done, { package: shown(view), ...choice.values });
+  // What he turned on may be a tool server: its tools need his approval in this project (Increment 2.4 item 3).
+  if (view.kind === "mcp-server" && (choice.op === "extensions.enable" || (choice.op === "extensions.decide" && choice.args["decision"] === "accept"))) await approveTools(at, view.name);
   return true;
 }
 
@@ -260,6 +270,7 @@ async function one(at: At, view: PackageView): Promise<void> {
   await choose(at, view, [
     ...decideWaiting(view),
     ...(view.damaged === null ? turnOn(at, view) : []),
+    ...((await isToolServer(at, view.name)) ? [{ word: "ext_do_tools", op: "tools.look", args: {}, done: "ext_do_tools" } as const] : []),
     ...(view.on.here === true ? [{ word: "ext_do_off_here", op: "extensions.disable", args: { project: at.project }, done: "ext_done_off_here" } as const] : []),
     ...(view.on.anywhere ? [{ word: "ext_do_off", op: "extensions.disable", args: {}, done: "ext_done_off" } as const] : []),
     ...(view.before === null ? [] : [{ word: "ext_do_back", values: { version: view.before }, op: "extensions.back", args: {}, done: "ext_done_back" } as const]),

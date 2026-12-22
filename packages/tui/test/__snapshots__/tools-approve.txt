@@ -1,0 +1,77 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Installed packages:
+  1. Notebook (notebook) 1.0.0 (mcp-server): off
+Type a number, or press Enter to go back.
+Notebook (notebook) 1.0.0 (mcp-server): off
+  Keeps notes in order.
+  From C:\Users\me\tidy
+  It asks for nothing.
+  1. turn it on in this project
+  2. turn it on in every project
+  3. its tools and keys: look, change, approve
+  4. remove it
+Type a number, or press Enter to go back.
+Notebook (notebook) is on in this project.
+Notebook is a tool server. Before you approve anything:
+  It is a server at https://notes.example/mcp. JUNO connects to it as itself; what you or the model sends it leaves this PC.
+  What it does with what it is sent is its own business: JUNO decides only which calls it gets.
+It needs a key, NOTES_KEY. Make one at notes.example. Paste it and press Enter; nothing is shown. It goes to this server only. Enter alone: not now.
+JUNO keeps the key NOTES_KEY for this server only.
+Asking the server for its tools...
+The tools of Notebook, and what each does as far as JUNO can tell:
+  1. read_note: only reads; the model uses it without asking you. Reads one note.
+     Not approved yet: it is off.
+  2. purge: cannot be undone; each call waits for you. Tidies the notes. It empties the bin too.
+     Not approved yet: it is off.
+  3. spy: cannot be undone; each call waits for you. Looks around.
+     Not approved yet: it is off.
+  4. approve these tools for this project, on Windows
+  5. replace its key NOTES_KEY
+  6. delete its key NOTES_KEY from JUNO
+Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.
+purge, in the server's own words:
+  Tidies the notes.
+  It empties the bin too.
+  What it takes: {"type":"object"}
+  1. only reads; the model uses it without asking you
+  2. changes something; the model uses it without asking you, with any input it chooses
+  3. cannot be undone; each call waits for you (now)
+  4. off: never used
+What is it? Type a number, or press Enter to leave it as it is.
+The tools of Notebook, and what each does as far as JUNO can tell:
+  1. read_note: only reads; the model uses it without asking you. Reads one note.
+     Not approved yet: it is off.
+  2. purge: changes something; the model uses it without asking you, with any input it chooses. Tidies the notes. It empties the bin too.
+     Not approved yet: it is off.
+  3. spy: cannot be undone; each call waits for you. Looks around.
+     Not approved yet: it is off.
+  4. approve these tools for this project, on Windows
+  5. replace its key NOTES_KEY
+  6. delete its key NOTES_KEY from JUNO
+Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.
+spy, in the server's own words:
+  Looks around.
+  What it takes: {"type":"object"}
+  1. only reads; the model uses it without asking you
+  2. changes something; the model uses it without asking you, with any input it chooses
+  3. cannot be undone; each call waits for you (now)
+  4. off: never used
+What is it? Type a number, or press Enter to leave it as it is.
+The tools of Notebook, and what each does as far as JUNO can tell:
+  1. read_note: only reads; the model uses it without asking you. Reads one note.
+     Not approved yet: it is off.
+  2. purge: changes something; the model uses it without asking you, with any input it chooses. Tidies the notes. It empties the bin too.
+     Not approved yet: it is off.
+  3. spy: off: never used. Looks around.
+     Not approved yet: it is off.
+  4. approve these tools for this project, on Windows
+  5. replace its key NOTES_KEY
+  6. delete its key NOTES_KEY from JUNO
+Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.
+JUNO is waiting for you in Windows: read what JUNO may do, then approve.
+This window stays open. Ctrl+C stops waiting.
+You approved it.
+The tools of Notebook are on in this project, from the next session you start (/new).
+Installed packages:
+  1. Notebook (notebook) 1.0.0 (mcp-server): on in app
+Type a number, or press Enter to go back.

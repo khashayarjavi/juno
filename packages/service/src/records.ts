@@ -6,6 +6,7 @@ import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
 import { ID, PACKAGE_HASH } from "./ids.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
+import { type ProjectTools, ToolsApproval, approvalHash } from "./tools.js";
 
 /**
  * The session manager's journal records and THE replay of them (Phase 1 Increment 1.2 items 2 and 3; D-516).
@@ -134,6 +135,13 @@ export const ServiceNote = z.discriminatedUnion("type", [
   /** Its stored content is not what was installed: it is not loaded, and the operator is told. */
   packageNote({ type: "service_package_damaged" }, { package: Package, hash: PackageHash, reason: z.string() }),
   packageNote({ type: "service_package_removed" }, { package: Package }),
+  /**
+   * In the index (Phase 2 Increment 2.4): the operator approved a tool server's tools in a project, each at the class he
+   * gave it. The grant's id carries the approval's hash. A later approval for the same server supersedes it.
+   */
+  packageNote({ type: "service_tools" }, { project: z.string().regex(ID), approval: ToolsApproval, grant: z.record(z.string(), z.unknown()), method: z.enum(APPROVAL_METHODS) }),
+  /** In the index: every approval of a server's tools, in every project, ended with its package. */
+  packageNote({ type: "service_tools_ended" }, { package: Package }),
 ]);
 export type ServiceNote = z.infer<typeof ServiceNote>;
 
@@ -147,7 +155,7 @@ export type ProjectAccess = Extract<ServiceNote, { type: "service_grant" }>["acc
 export type ProjectGrant = { readonly grant: Grant; readonly access: ProjectAccess; readonly method: ApprovalMethod | null; readonly superseded: readonly string[] };
 
 /** A project, as the replay of the projects record derives it. */
-export type ProjectView = { readonly id: string; readonly name: string; readonly path: string; readonly values: Readonly<Record<string, unknown>>; readonly trust: string | null; readonly grant: ProjectGrant | null };
+export type ProjectView = { readonly id: string; readonly name: string; readonly path: string; readonly values: Readonly<Record<string, unknown>>; readonly trust: string | null; readonly grant: ProjectGrant | null; /** The tool servers' tools he approved here, by package (Phase 2 Increment 2.4). */ readonly tools: readonly ProjectTools[] };
 
 /** THE sessions the index names (D-413), in the order they were created. */
 export function sessionsOf(entries: readonly NoteEntry[]): string[] {
@@ -156,9 +164,19 @@ export function sessionsOf(entries: readonly NoteEntry[]): string[] {
 
 /** THE projects (D-413): the replay of the index, in the order they were added. */
 export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
-  const projects = new Map<string, { id: string; name: string; path: string; values: Record<string, unknown>; trust: string | null; grant: ProjectGrant | null }>();
+  const projects = new Map<string, { id: string; name: string; path: string; values: Record<string, unknown>; trust: string | null; grant: ProjectGrant | null; tools: ProjectTools[] }>();
   for (const { note } of entries) {
-    if (note.type === "service_project" && !projects.has(note.id)) projects.set(note.id, { id: note.id, name: note.name, path: note.path, values: {}, trust: null, grant: null });
+    if (note.type === "service_project" && !projects.has(note.id)) projects.set(note.id, { id: note.id, name: note.name, path: note.path, values: {}, trust: null, grant: null, tools: [] });
+    if (note.type === "service_tools") {
+      const project = projects.get(note.project);
+      const grant = Grant.safeParse(note.grant);
+      // The approval is what he signed only when the grant's id carries its hash (as D-520); otherwise it is none.
+      if (project !== undefined && grant.success && grant.data.id.endsWith(`.${approvalHash(note.approval)}`)) {
+        const had = project.tools.find((tools) => tools.package === note.approval.package);
+        project.tools = [...project.tools.filter((tools) => tools !== had), { ...note.approval, grant: grant.data, superseded: had === undefined ? [] : [...had.superseded, had.grant.id] }];
+      }
+    }
+    if (note.type === "service_tools_ended") for (const project of projects.values()) project.tools = project.tools.filter((tools) => tools.package !== note.package);
     if (note.type === "service_grant") {
       const project = projects.get(note.project);
       const grant = Grant.safeParse(note.grant);

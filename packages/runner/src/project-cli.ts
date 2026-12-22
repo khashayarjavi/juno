@@ -20,6 +20,7 @@ export { projectNameOf };
  *   juno project draft add <folder> --trust <level> [--name <name>] [--api <api.sock>]   the draft, as one JSON line
  *   juno project draft trust <project> <level> [--api <api.sock>]                         a new grant at another level
  *   juno project draft renew <project> [--api <api.sock>]                                 a new grant at the same level
+ *   juno project draft held <draft> [--api <api.sock>]                                 a draft JUNO's window asked for (tools, one call; 2.4)
  *   juno project sign <draft> <signature> [--api <api.sock>]          the SSH signature's blob (base64); the service verifies it
  *   juno project list [--api <api.sock>]                                                  projects, levels and expiry warnings
  *   juno project levels [--api <api.sock>]                                                the trust levels and what each allows
@@ -49,7 +50,7 @@ export function systemProjectIo(): ProjectCliIo {
 }
 
 const USAGE =
-  "usage: juno project draft add <folder> --trust <level> [--name <name>] | juno project draft trust <project> <level> | juno project draft renew <project> | juno project sign <draft> <signature> | juno project list [--json] | juno project levels [--json] | juno project secrets|check|scan | juno project prepare|discard|export <name> | juno project receive <name> --kind git|folder [--origin <url>]  (each takes --api <api.sock>; the service's own socket by default)\n";
+  "usage: juno project draft add <folder> --trust <level> [--name <name>] | juno project draft trust <project> <level> | juno project draft renew <project> | juno project draft held <draft> | juno project sign <draft> <signature> | juno project list [--json] | juno project levels [--json] | juno project secrets|check|scan | juno project prepare|discard|export <name> | juno project receive <name> --kind git|folder [--origin <url>]  (each takes --api <api.sock>; the service's own socket by default)\n";
 
 /** Increment 1.12 (D-574, D-575): the import commands and how many words each takes. */
 const IMPORT_COMMANDS: Readonly<Record<string, number>> = Object.freeze({ secrets: 0, check: 0, scan: 0, prepare: 1, discard: 1, receive: 1, export: 1 });
@@ -122,7 +123,7 @@ export async function runProjectCli(args: readonly string[], io: ProjectCliIo = 
   }
   const drafting = command === "draft";
   const [kind, ...rest] = drafting ? words : [command, ...words];
-  const shape: Record<string, number> = drafting ? { add: 1, trust: 2, renew: 1 } : { sign: 2, list: 0, levels: 0 };
+  const shape: Record<string, number> = drafting ? { add: 1, trust: 2, renew: 1, held: 1 } : { sign: 2, list: 0, levels: 0 };
   const json = parsed?.flags.has("--json") === true;
   if (parsed === null || kind === undefined || shape[kind] === undefined || shape[kind] !== rest.length || (!(drafting && kind === "add") && (parsed.flags.has("--trust") || parsed.flags.has("--name"))) || (drafting && kind === "add" && !parsed.flags.has("--trust")) || parsed.flags.has("--kind") || parsed.flags.has("--origin") || (json && kind !== "list" && kind !== "levels")) {
     io.err(USAGE);
@@ -178,8 +179,10 @@ export async function runProjectCli(args: readonly string[], io: ProjectCliIo = 
           })()
         : kind === "trust"
           ? { project: rest[0], trust: rest[1] }
-          : { project: rest[0] };
-    const draft = (await call(client, "grants.draft", request)) as DraftAnswer;
+          : kind === "held"
+            ? { draft: rest[0] }
+            : { project: rest[0] };
+    const draft = (await call(client, kind === "held" ? "grants.held" : "grants.draft", request)) as DraftAnswer;
     const line: DraftLine = { ...draft, sign_seconds: AGENT_SIGN_TIMEOUT_MS / 1000 };
     io.out(`${JSON.stringify(line)}\n`);
     return 0;

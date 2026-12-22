@@ -15,6 +15,9 @@
 #     socket, nobody else does), the private homes (the agent account's, 0700), and the service's exchange folder for the
 #     engines' channels (the runner's, group juno-agent, 2750);
 #  4. the launcher, started as juno-agent (a previous one is stopped first), and waited for.
+#  5. the tool servers' account, juno-extension (P2-R4, Phase 2 Increment 2.4), and its own launcher: the same code, its
+#     own configuration (node alone in its list), socket folder and homes; and, in the agent account's home, a file where
+#     Claude Code keeps its sign-in (a planted word, no sign-in), for the proof that a tool server cannot read it.
 # Every step fails closed (set -euo pipefail).
 set -euo pipefail
 
@@ -25,6 +28,10 @@ CONFIG=/etc/juno/agent-launcher.json
 SOCKET_DIR=/run/juno-agent-launcher
 HOMES=/var/lib/juno-agent-homes
 EXCHANGE=/var/lib/juno-engines
+EXTENSION_USER=juno-extension
+EXTENSION_CONFIG=/etc/juno/extension-launcher.json
+EXTENSION_SOCKET_DIR=/run/juno-extension-launcher
+EXTENSION_HOMES=/var/lib/juno-extension-homes
 
 [ "$(id -u)" = 0 ] || { echo "agent-launcher: run as root" >&2; exit 1; }
 [ "$#" -ge 1 ] || { echo "usage: agent-launcher.sh <node bin folder> [<program> ...]" >&2; exit 2; }
@@ -77,3 +84,26 @@ for _ in $(seq 1 30); do [ -S "$SOCKET_DIR/launcher.sock" ] && break; sleep 1; d
 [ -S "$SOCKET_DIR/launcher.sock" ] || { echo "agent-launcher: the launcher did not start" >&2; cat /tmp/juno-agent-launcher.log >&2; exit 1; }
 stat -c 'agent-launcher:    %n %U:%G %a' "$SOCKET_DIR" "$SOCKET_DIR/launcher.sock" "$EXCHANGE" "$HOMES"
 echo "agent-launcher: listening as uid $AGENT_UID"
+
+echo "agent-launcher: 5. user $EXTENSION_USER and its launcher"
+if ! id "$EXTENSION_USER" >/dev/null 2>&1; then
+  useradd --create-home --user-group --shell /usr/sbin/nologin "$EXTENSION_USER"
+fi
+usermod -G "" "$EXTENSION_USER"
+passwd -l "$EXTENSION_USER" >/dev/null
+EXTENSION_HOME="$(getent passwd "$EXTENSION_USER" | cut -d: -f6)"
+printf '{ "socket": "%s/launcher.sock", "homes": "%s", "programs": ["%s/node"] }\n' "$EXTENSION_SOCKET_DIR" "$EXTENSION_HOMES" "$node_bin" > "$EXTENSION_CONFIG"
+chown root:root "$EXTENSION_CONFIG"
+chmod 0644 "$EXTENSION_CONFIG"
+install -d -o "$EXTENSION_USER" -g "$RUNNER_USER" -m 2750 "$EXTENSION_SOCKET_DIR"
+install -d -o "$EXTENSION_USER" -g "$EXTENSION_USER" -m 0700 "$EXTENSION_HOMES"
+runuser -u "$AGENT_USER" -- install -d -m 0700 "$AGENT_HOME/.claude"
+printf 'planted for a test\n' | runuser -u "$AGENT_USER" -- tee "$AGENT_HOME/.claude/.credentials.json" >/dev/null
+runuser -u "$AGENT_USER" -- chmod 0600 "$AGENT_HOME/.claude/.credentials.json"
+pkill -u "$EXTENSION_USER" -f "$CODE/agent-launcher.mjs" || true
+rm -f "$EXTENSION_SOCKET_DIR/launcher.sock"
+setsid -f runuser -u "$EXTENSION_USER" -- env -i HOME="$EXTENSION_HOME" PATH="$node_bin:/usr/bin:/bin" \
+  "$node_bin/node" "$CODE/agent-launcher.mjs" "$EXTENSION_CONFIG" </dev/null >/tmp/juno-extension-launcher.log 2>&1
+for _ in $(seq 1 30); do [ -S "$EXTENSION_SOCKET_DIR/launcher.sock" ] && break; sleep 1; done
+[ -S "$EXTENSION_SOCKET_DIR/launcher.sock" ] || { echo "agent-launcher: the tool servers' launcher did not start" >&2; cat /tmp/juno-extension-launcher.log >&2; exit 1; }
+echo "agent-launcher: the tool servers' launcher is listening as uid $(id -u "$EXTENSION_USER")"

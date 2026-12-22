@@ -2,6 +2,7 @@
  * Engines (layer L2; spec/architecture.md §4): the Engine contract, its conformance suite and the engine registry
  * (Phase 0 Increment 0.3; D-489 to D-491). The package's public entry point (D-481).
  */
+export { type ScriptedTool, ScriptedToolClient } from "./scripted-tools.js";
 export {
   ENGINE_CONTRACT_VERSION,
   ENGINE_STATES,

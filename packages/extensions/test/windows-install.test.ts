@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ServiceJournal } from "../../service/src/index.js";
 import { Extensions, SYSTEM_GIT, packZip, runExtensionsCli } from "../src/index.js";
+import { noServers } from "../src/conformance.js";
 import { DEFAULTS, LIMITS, fixture, secret, values, writeFiles } from "./support.js";
 
 /**
@@ -67,7 +68,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "juno-win-install-"));
   mkdirSync(join(dir, "scratch"));
   const entries: ReturnType<ServiceJournal["read"]>[number][] = [];
-  extensions = new Extensions({ root: join(dir, "store"), journal: { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries }, limits: () => LIMITS, values, secret, git: SYSTEM_GIT });
+  extensions = new Extensions({ root: join(dir, "store"), journal: { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries }, limits: () => LIMITS, values, secret, git: SYSTEM_GIT, servers: noServers(dir) });
 });
 
 afterEach(async () => {
