@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [whole, with-new-setup]
+        variant: [as-far-as-add]
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
@@ -24,7 +24,18 @@ jobs:
           new=$(git rev-parse HEAD)
           git checkout -q -f ad2a68d
           git checkout -q $new -- packages/open/test/windows-real
-          if [ "${{ matrix.variant }}" = with-new-setup ]; then git checkout -q $new -- scripts/windows/juno-setup.ps1 scripts/windows/juno-setup.json; fi
+          git checkout -q $new -- scripts/windows/juno-setup.ps1 scripts/windows/juno-setup.json
+          # Past what else fails on ad2a68d: Windows' key window given the front, and the words for "no model".
+          python - <<'PY'
+          p='scripts/windows/juno-lib.ps1'; s=open(p,encoding='utf-8').read()
+          a="  $form.Show(); $form.Activate()\n"
+          assert a in s, [l for l in s.split('\n') if 'form.Show()' in l]
+          s=s.replace(a, a+"  Add-Type -Namespace X -Name F -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool AllowSetForegroundWindow(int p);'\n  [void][X.F]::AllowSetForegroundWindow(-1)\n",1)
+          open(p,'w',encoding='utf-8',newline='\n').write(s)
+          p='packages/open/test/windows-real/run.ps1'; s=open(p,encoding='utf-8').read()
+          s=s.replace("Wait-Terminal 'JUNO has no AI model it can use yet. Type /keys'","Wait-Terminal 'Type /add to add one'")
+          open(p,'w',encoding='utf-8',newline='\n').write(s)
+          PY
           sed -i 's#^npx tsc -p .*#npx tsc -p packages/open/test/windows-real/tsconfig.json || true#' packages/open/test/windows-real/far-install.sh
           git add -A; git -c user.name=x -c user.email=x@example.com commit -qm overlay; git log --oneline -2; git diff --stat HEAD~1 | tail -12
       - shell: cmd
