@@ -66,10 +66,10 @@ function Send-Keys([string]$keys) { [System.Windows.Forms.SendKeys]::SendWait($k
 
 # A file name typed into Windows' own file picker. The picker has the keyboard before its file name field does, and keys
 # typed in between are lost; so this waits for the field, and presses Enter only when the field holds the whole name (D-621).
-function Send-FileName([string]$path) {
+function Send-FileName($picker, [string]$path) {
   Wait-Until "the picker's file name field has the keyboard" { $Element::FocusedElement.Current.ClassName -eq 'Edit' } | Out-Null
   Send-Keys $path
-  Wait-Until 'the field holds the whole name' { $Element::FocusedElement.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $path } | Out-Null
+  Wait-Until 'the field holds the whole name' { @((Get-Words $picker) -split "`n") -ccontains $path } | Out-Null
   Send-Keys '{ENTER}'
 }
 
