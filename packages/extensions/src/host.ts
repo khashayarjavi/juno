@@ -1,0 +1,42 @@
+import type { EffectiveParameters } from "../../config/src/index.js";
+import type { ExtensionControl, ServiceJournal } from "../../service/src/index.js";
+import { Extensions } from "./control.js";
+import { type GitPrograms, SYSTEM_GIT } from "./git.js";
+import { EXTENSIONS_MAX_SOURCE_BYTES, packageLimits } from "./parameters.js";
+import type { SecretCheck } from "./package.js";
+import { PackageStore } from "./store.js";
+import { receiveUpload } from "./upload.js";
+
+/** The packages of the store at `root`, for the service that hosts them; its parameters are read on every use. */
+export function hostExtensions(host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly secret: SecretCheck; readonly git?: GitPrograms }): ExtensionControl {
+  return new Extensions({ root: host.root, journal: host.journal, limits: () => packageLimits(host.parameters()), secret: host.secret, git: host.git ?? SYSTEM_GIT });
+}
+
+export type ExtensionsCliIo = { readonly root: string; readonly parameters: EffectiveParameters; readonly stdin: AsyncIterable<Buffer>; readonly out: (text: string) => void; readonly err: (text: string) => void };
+
+const USAGE = "usage: juno extensions bounds | juno extensions receive --kind folder|zip --place <where it was on Windows>  (a zip file on standard input; the JUNO app runs this)\n";
+
+/**
+ * `juno extensions bounds` prints the most bytes `receive` takes (JSON), for the Windows app to stop at before it copies.
+ * `juno extensions receive`: takes the operator's picked folder or zip file into the store's inbox; prints its id (JSON).
+ * Neither installs anything.
+ */
+export async function runExtensionsCli(args: readonly string[], io: ExtensionsCliIo): Promise<number> {
+  const [command, kindFlag, kind, placeFlag, place] = args;
+  if (args.length === 1 && command === "bounds") {
+    io.out(`${JSON.stringify({ source_bytes: io.parameters.read(EXTENSIONS_MAX_SOURCE_BYTES) })}\n`);
+    return 0;
+  }
+  if (args.length !== 5 || command !== "receive" || kindFlag !== "--kind" || kind === undefined || placeFlag !== "--place" || place === undefined) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const upload = await receiveUpload(io.stdin, new PackageStore(io.root).inbox, { kind, place }, io.parameters.read(EXTENSIONS_MAX_SOURCE_BYTES));
+    io.out(`${JSON.stringify({ upload })}\n`);
+    return 0;
+  } catch (error: unknown) {
+    io.err(`juno extensions receive: ${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+}

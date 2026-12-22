@@ -23,11 +23,11 @@ export function runMachineProgram(program: string, argv: readonly string[]): Pro
  * was stopped at `timeoutMs`. `input` is given on its standard input; `encoding` latin1 keeps every byte of its output;
  * `maxOutput` bounds that output.
  */
-export function runBoundedProgram(program: string, argv: readonly string[], options: { readonly timeoutMs: number; readonly env: Readonly<Record<string, string>>; readonly input?: string; readonly encoding?: "utf8" | "latin1"; readonly maxOutput?: number }): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
+export function runBoundedProgram(program: string, argv: readonly string[], options: { readonly timeoutMs: number; readonly env: Readonly<Record<string, string>>; readonly input?: string; readonly encoding?: "utf8" | "latin1"; readonly maxOutput?: number; readonly signal?: AbortSignal }): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
   return new Promise((resolve) => {
-    const child = execFile(program, [...argv], { encoding: options.encoding ?? "utf8", maxBuffer: options.maxOutput ?? 256 * 1024 * 1024, timeout: options.timeoutMs, killSignal: "SIGKILL", env: { ...options.env } }, (error, stdout, stderr) => {
+    const child = execFile(program, [...argv], { encoding: options.encoding ?? "utf8", maxBuffer: options.maxOutput ?? 256 * 1024 * 1024, timeout: options.timeoutMs, killSignal: "SIGKILL", env: { ...options.env }, ...(options.signal === undefined ? {} : { signal: options.signal }) }, (error, stdout, stderr) => {
       if (error === null) return resolve({ code: 0, stdout, stderr });
-      const stopped = error.killed === true || error.signal !== null;
+      const stopped = error.killed === true || error.signal !== null || options.signal?.aborted === true;
       resolve({ code: stopped ? null : typeof error.code === "number" ? error.code : 127, stdout, stderr: stderr === "" ? error.message : stderr });
     });
     if (options.input === undefined) return;

@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { z } from "zod";
 import { Grant, SIDE_EFFECTS, type Sensitivity, instant } from "../../contracts/src/index.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
+import { PACKAGE_KINDS } from "./extensions.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 
 /**
@@ -19,6 +20,8 @@ import { ENGINE_STATES } from "../../engine/src/index.js";
  */
 export const INDEX_RECORD = "juno.service.index";
 export const SESSION_RECORD_PREFIX = "juno.service.session.";
+/** The installed packages' own record (Phase 2 Increment 2.1): their state is its replay (`packages/extensions`). */
+export const EXTENSIONS_RECORD = "juno.service.extensions";
 
 /** The record of a session. */
 export function sessionRecord(id: string): string {
@@ -27,6 +30,13 @@ export function sessionRecord(id: string): string {
 
 /** A session or project id: lower-case letters, digits and `-`, starting with a letter (never `juno`, D-202). */
 export const ID = /^[a-z][a-z0-9-]{0,62}$/;
+
+/** A package's content hash: SHA-256, in lower-case hex. */
+export const PACKAGE_HASH = /^[0-9a-f]{64}$/;
+const Package = z.string().regex(ID);
+const PackageHash = z.string().regex(PACKAGE_HASH);
+/** One note of the packages' record. */
+const packageNote = <T extends string, F extends z.ZodRawShape>({ type }: { readonly type: T }, fields: F) => z.strictObject({ type: z.literal(type), ...fields });
 
 const Values = z.record(z.string(), z.unknown());
 const EngineEventNote = z.record(z.string(), z.unknown()).and(z.object({ type: z.string() }));
@@ -95,6 +105,29 @@ export const ServiceNote = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("service_undo"), asked: z.strictObject({ count: z.number().int().min(1), file: z.string().nullable() }), outcome: z.enum(["undone", "refused", "failed"]), reason: z.string().nullable(), files: z.array(z.strictObject({ path: z.string(), removed: z.boolean() })) }),
   /** The service started again while the session had an engine run: the run is gone, and the session waits for a resume. */
   z.strictObject({ type: z.literal("service_interrupted"), reason: z.string() }),
+  /**
+   * In the packages' record (Phase 2 Increment 2.1): a package installed, or a new version of one, with where it came
+   * from and its content hash. `waits`: it asks for more than the operator turned on, so the version before stays.
+   */
+  packageNote({ type: "service_package_installed" }, {
+    package: Package,
+    kind: z.enum(PACKAGE_KINDS),
+    version: z.string().min(1).max(100),
+    hash: PackageHash,
+    source: z.strictObject({ kind: z.enum(["folder", "zip", "git"]), place: z.string().max(4096), commit: z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/).nullable() }),
+    asks: z.array(z.string().min(1).max(2000)),
+    waits: z.boolean(),
+  }),
+  /** The operator's decision on a version that waited. */
+  packageNote({ type: "service_package_decided" }, { package: Package, hash: PackageHash, accepted: z.boolean() }),
+  /** He went back to the version before. */
+  packageNote({ type: "service_package_back" }, { package: Package, hash: PackageHash }),
+  /** He turned a version on, having seen what it asks for: in one project, or (null) in every project. */
+  packageNote({ type: "service_package_enabled" }, { package: Package, hash: PackageHash, project: z.string().regex(ID).nullable(), asks: z.array(z.string().min(1).max(2000)) }),
+  packageNote({ type: "service_package_disabled" }, { package: Package, project: z.string().regex(ID).nullable() }),
+  /** Its stored content is not what was installed: it is not loaded, and the operator is told. */
+  packageNote({ type: "service_package_damaged" }, { package: Package, hash: PackageHash, reason: z.string() }),
+  packageNote({ type: "service_package_removed" }, { package: Package }),
 ]);
 export type ServiceNote = z.infer<typeof ServiceNote>;
 

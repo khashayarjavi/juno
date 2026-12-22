@@ -1,0 +1,19 @@
+// A fixture of the conformance suite.
+{
+  "format": 1,
+  "name": "small-studio",
+  "title": "Small studio",
+  "description": "A writer and a reviewer that work together.",
+  "kind": "system",
+  "version": "1.1.0",
+  "extension_points": [
+    {
+      "point": "packages",
+      "hook": "provide"
+    }
+  ],
+  "capabilities": [],
+  "needs": {
+    "package": "1.0"
+  }
+}

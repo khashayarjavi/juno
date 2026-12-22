@@ -192,6 +192,17 @@ function Select-Folder([string]$text) {
   return $null
 }
 
+# A Windows file picker for one zip file; the file, or $null when he cancels.
+function Select-ZipFile([string]$text) {
+  if ($null -ne $script:Answers) { Write-UiLog 'zip' $text; return (Get-Answer 'zip') }
+  $dialog = New-Object System.Windows.Forms.OpenFileDialog
+  $dialog.Title = $text
+  $dialog.Filter = 'Zip files (*.zip)|*.zip'
+  $owner = New-FrontOwner
+  try { if ($dialog.ShowDialog($owner) -eq 'OK') { return $dialog.FileName } } finally { $dialog.Dispose(); $owner.Dispose() }
+  return $null
+}
+
 # The trust levels in plain words, one to choose; its name, or $null when he cancels.
 function Select-Trust($levels, [string]$folder) {
   if ($null -ne $script:Answers) {

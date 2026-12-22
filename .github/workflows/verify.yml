@@ -214,6 +214,9 @@ jobs:
       - name: The core without the terminal app (Increment 1.5, D-535)
         run: bash scripts/check-removal.sh tui
 
+      - name: The core without the packages' part (Phase 2 Increment 2.1)
+        run: bash scripts/check-removal.sh extensions
+
   verify-slow-disk:
     runs-on: ubuntu-24.04
     timeout-minutes: 180

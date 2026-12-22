@@ -1,0 +1,432 @@
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { deflateRawSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal } from "../../service/src/index.js";
+import type { FixtureFile } from "../src/conformance.js";
+import { Extensions, type GitPrograms, SYSTEM_GIT, asksOf, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
+import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret, writeFiles } from "./support.js";
+
+/** Phase 2 Increment 2.1: packages and the store. */
+
+let dir: string;
+let root: string;
+let entries: NoteEntry[];
+let extensions: Extensions;
+let git: GitPrograms;
+
+const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
+const open = (limits = LIMITS): Extensions => new Extensions({ root, journal, limits: () => limits, secret, git });
+
+/** Sends bytes as the Windows app does, through the command it runs. */
+async function send(bytes: Buffer, kind = "folder", place = "C:\\Users\\me\\notes"): Promise<string> {
+  let said = "";
+  const code = await runExtensionsCli(["receive", "--kind", kind, "--place", place], { root, parameters: DEFAULTS, stdin: Readable.from([bytes]), out: (text) => (said += text), err: (text) => (said += text) });
+  if (code !== 0) throw new Error(said);
+  return (JSON.parse(said) as { upload: string }).upload;
+}
+
+async function install(files: readonly FixtureFile[] | Buffer): Promise<InstallResult> {
+  return extensions.install({ upload: await send(Buffer.isBuffer(files) ? files : packZip(files as readonly FixtureFile[])) });
+}
+
+async function installed(files: readonly FixtureFile[]): Promise<Exclude<InstallResult, { outcome: "choose" }>> {
+  const result = await install(files);
+  if (result.outcome === "choose") throw new Error("a choice was asked");
+  return result;
+}
+
+const manifest = (over: Record<string, unknown> = {}): FixtureFile => ({ path: "juno-package.jsonc", content: JSON.stringify({ format: 1, name: "thing", kind: "plugin", version: "1.0.0", ...over }) });
+const SKILL: FixtureFile = { path: "SKILL.md", content: "---\nname: small\ndescription: A small skill.\n---\nDo it.\n" };
+const packagesIn = (): string[] => readdirSync(join(root, "kept"));
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "juno-extensions-"));
+  root = join(dir, "store");
+  entries = [];
+  git = SYSTEM_GIT;
+  extensions = open();
+});
+
+afterEach(async () => {
+  await extensions.close();
+  entries = [];
+  // A start with an empty journal clears the sealed content.
+  open();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("Increment 2.1: the conformance suite for packages (item 8)", () => {
+  // proves "done when": each kind installs, is listed, upgrades, goes back and is removed, and leaves the store as it was
+  it.each(PACKAGE_KINDS)("a %s package passes its whole life", async (kind) => {
+    const report = await runPackageConformance({ files: fixture(kind, "v1"), next: fixture(kind, "v2") }, { limits: LIMITS, secret });
+    expect(report.checks.filter(({ ok }) => !ok)).toEqual([]);
+    expect(report.checks).toHaveLength(kind === "skill" || kind === "plugin" || kind === "mcp-server" ? 9 : 8);
+  });
+
+  // the suite itself fails a package that does not pass (it is no rubber stamp)
+  it("fails a package that cannot upgrade", async () => {
+    const report = await runPackageConformance({ files: fixture("agent", "v1"), next: fixture("agent", "v1") }, { limits: LIMITS, secret });
+    expect(report.ok).toBe(false);
+    expect(report.checks.at(-1)?.detail).toMatch(/installed already/);
+  });
+});
+
+describe("Increment 2.1: the package format (item 1)", () => {
+  it("publishes the schema the manifest is read by", () => {
+    const path = join(dirname(fileURLToPath(import.meta.url)), "..", "schema", "juno-package.schema.json");
+    const text = `${JSON.stringify(manifestSchema(), null, 2)}\n`;
+    if (process.env["JUNO_WRITE_CONFIG_SCHEMA"] === "1") writeFileSync(path, text);
+    expect(readFileSync(path, "utf8")).toBe(text);
+  });
+
+  it("installs a plain Agent Skills folder unchanged, with the manifest written around it", async () => {
+    const result = await installed(fixture("skill", "v1"));
+    expect(result.package).toMatchObject({ name: "tidy-notes", kind: "skill", version: "1.0.0", description: "Turns rough notes into a short, ordered list.", asks: ["add a skill the model can read", "use Read"], files: ["SKILL.md", "reference/example.md"] });
+  });
+
+  it("reads the front matter real skills use: folded text, lists, quotes, a name with spaces, none at all", async () => {
+    const one = await installed([{ path: "SKILL.md", content: '---\nname: "PDF Forms"\ndescription: >-\n  Fills in forms.\n  Use it for PDFs.\nallowed-tools:\n  - Read\n  - Bash(python3 *)\n---\nx\n' }]);
+    expect(one.package).toMatchObject({ name: "pdf-forms", title: "PDF Forms", description: "Fills in forms. Use it for PDFs.", version: "0.0.0", asks: ["add a skill the model can read", "use Read", "use Bash(python3 *)"] });
+    const two = await installed([{ path: "SKILL.md", content: "Only words.\n" }]);
+    expect(two.package).toMatchObject({ name: "notes", description: "" });
+  });
+
+  it("shows what a package asks for in plain words, and gives it nothing", async () => {
+    const { package: view } = await installed([manifest({ capabilities: [{ name: "net", why: "to read the news" }], extension_points: [{ point: "tool.call.before", hook: "restrict" }] })]);
+    expect(view.asks).toEqual(["look at a tool call before it runs, and stop it or hold it for you", "use net (to read the news)"]);
+    expect(view.on).toEqual({ here: null, anywhere: false, everywhere: false, projects: [], except: [] });
+    expect(asksOf({ format: 1, name: "x", description: "", kind: "plugin", version: "1.0.0", extension_points: [], capabilities: [], parameters: [], needs: {} })).toEqual([]);
+  });
+});
+
+describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
+  const plugin = (path: string, content: string | Buffer, mode?: number): FixtureFile[] => [manifest(), { path, content, ...(mode === undefined ? {} : { mode }) }];
+  const refusals: readonly [string, readonly FixtureFile[], RegExp][] = [
+    ["a path that leaves the package", plugin("../evil", "x"), /path that leaves the package/],
+    ["an absolute path", plugin("/etc/evil", "x"), /path that leaves the package/],
+    ["a drive path", plugin("C:/evil", "x"), /path that leaves the package/],
+    ["a backslash path", plugin("a\\..\\..\\evil", "x"), /backslash/],
+    ["one path twice", [...plugin("a", "x"), { path: "a", content: "y" }], /same path twice/],
+    ["a path as a file and a folder", [...plugin("a", "x"), { path: "a/b", content: "y" }], /as a file and as a folder/],
+    ["a link that leaves the package", plugin("a/link", "../../outside", 0o120777), /link a\/link leaves the package/],
+    ["an absolute link", plugin("link", "/etc/passwd", 0o120777), /link link leaves the package/],
+    ["a link to no file of it", plugin("link", "nowhere", 0o120777), /does not name a file of the package/],
+    ["a device", plugin("dev", "", 0o020666), /neither a file nor a link/],
+    ["direction-changing Unicode in a file", plugin("notes.md", "first\nsafe \u202E txt"), /notes\.md holds a character that does not show \(U\+202E, line 2\)/],
+    ["a zero-width space in a file", plugin("notes.md", "a\u200Bb"), /U\+200B/],
+    ["tag characters that spell hidden words", plugin("notes.md", "a\u{E0041}\u{E0042}"), /U\+E0041/],
+    ["hidden Unicode in a file name", plugin("no\u200Btes.md", "x"), /file name with a character that does not show \(U\+200B\)/],
+    ["hidden Unicode in the manifest's own text", [manifest({ title: "a\u200Bb" })], /does not show/],
+    ["hidden Unicode behind a NUL in a text file", plugin("notes.md", "a\0\u200Bb"), /named as text but is not plain UTF-8/],
+    ["hidden Unicode behind a NUL in a file of no known kind", plugin("README", "a\0\u202Eb"), /README is not plain text, .* a character that does not show \(U\+202E/],
+    ["a code point that never shows, with no letter of its own", plugin("notes.md", "a\u2065b"), /U\+2065/],
+    ["a path without end", plugin(`${"d/".repeat(64)}x`, "x"), /more than 64 folders deep/],
+    ["a link as long as a file", plugin("link", "a".repeat(5_000), 0o120777), /link link is too long/],
+    ["a file name no disk takes", plugin(`${"n".repeat(256)}.md`, "x"), /longer than 255 bytes/],
+    ["a secret in a file's name", plugin(`${MARKED_SECRET}.txt`, "x"), /name of one of its files holds a secret/],
+    ["front matter without an end in sight", [{ path: "SKILL.md", content: `---\ndescription: ${"a(".repeat(200_000)}\n` }], /longer than 16384 characters/],
+    ["a manifest that is too long", [manifest({ needs: Object.fromEntries(Array.from({ length: 20_000 }, (_, index) => [`part-${String(index)}`, "1.0"])) })], /manifest is larger than/],
+    ["a file holding a secret", plugin("config.txt", `x ${MARKED_SECRET} y`), /config\.txt holds a secret/],
+    ["an unknown extension point", [manifest({ extension_points: [{ point: "kernel.decide", hook: "restrict" }] })], /a place JUNO does not have \(kernel\.decide\)/],
+    ["a hook kind its point does not take", [manifest({ extension_points: [{ point: "tool.call.before", hook: "transform" }] })], /only lets a package restrict/],
+    ["a contract JUNO does not have", [manifest({ needs: { cloud: "1.0" } })], /does not have \(cloud 1\.0\)/],
+    ["a newer major of a contract", [manifest({ needs: { engine: "9.0" } })], /needs engine 9\.0/],
+    ["a newer minor of a contract", [manifest({ needs: { package: "1.99" } })], /needs package 1\.99, and this copy of JUNO has 1\.0\.0/],
+    ["an unknown field in the manifest", [manifest({ grants: ["all"] })], /not one JUNO can read/],
+    ["a kernel parameter", [manifest({ parameters: [{ id: "package.thing.x", type: "boolean", governance: "kernel", scope: ["operator"], hot: true, default: true, doc: "X." }] })], /not one JUNO can read/],
+    ["another module's parameter", [manifest({ parameters: [{ id: "service.run.minutes", type: "boolean", governance: "free", scope: ["operator"], hot: true, default: true, doc: "X." }] })], /must be named package\.thing\./],
+    ["a skill with no SKILL.md", [manifest({ kind: "skill" })], /holds no SKILL\.md/],
+    ["no package at all", [{ path: "readme.txt", content: "x" }], /found no package there/],
+  ];
+
+  it.each(refusals)("refuses %s, and keeps nothing of it", async (_what, files, reason) => {
+    await expect(install(files)).rejects.toThrow(reason);
+    expect(packagesIn()).toEqual([]);
+    expect(readdirSync(join(root, "inbox"))).toEqual([]);
+    expect(entries).toEqual([]);
+  });
+
+  it("installs the same package without the refused file (each refusal above is that file's)", async () => {
+    expect((await install([manifest(), { path: "notes.md", content: "plain" }, { path: "link", content: "notes.md", mode: 0o120777 }])).outcome).toBe("installed");
+    // A link to a file of the package is kept as a plain copy: the store holds no link.
+    const [hash = ""] = packagesIn();
+    expect(readFileSync(join(root, "kept", hash, "files", "link"), "utf8")).toBe("plain");
+  });
+
+  it.each([
+    ["a package", { bytes: 1_024 }, /larger than 1024 bytes \(the parameter extensions\.max_bytes\)/],
+    ["a file", { fileBytes: 1_024 }, /a\.txt is larger than 1024 bytes \(the parameter extensions\.max_file_bytes\)/],
+    ["a count of files", { files: 1 }, /2 files, more than 1 \(the parameter extensions\.max_files\)/],
+    ["files at the source", { sourceFiles: 1 }, /more than 1 \(the parameter extensions\.max_source_files\)/],
+    ["a source", { sourceBytes: 1_024 }, /larger than 1024 bytes \(the parameter extensions\.max_source_bytes\)/],
+  ])("refuses %s over its bound", async (_what, over, reason) => {
+    extensions = open({ ...LIMITS, ...over });
+    await expect(install([manifest(), { path: "a.txt", content: "x".repeat(2_000) }])).rejects.toThrow(reason);
+    extensions = open();
+    expect((await install([manifest(), { path: "a.txt", content: "x".repeat(2_000) }])).outcome).toBe("installed");
+  });
+
+  it("refuses a zip file that unpacks to more than it says, is cut off, or names a file in two ways", async () => {
+    const honest = packZip([SKILL]);
+    await expect(install(honest.subarray(0, -30))).rejects.toThrow(/not a zip file|cut off/);
+    const twoNames = Buffer.from(honest);
+    twoNames.write("EVIL", 30, "latin1");
+    await expect(install(twoNames)).rejects.toThrow(/names one file in two ways/);
+    // One deflated entry whose list says it is 10 bytes, and which unpacks to a million.
+    const packed = deflateRawSync(Buffer.alloc(1_000_000));
+    const bomb = packZip([{ path: "SKILL.md", content: packed }]);
+    const list = bomb.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+    for (const [method, size] of [[8, 22], [list + 10, list + 24]] as const) {
+      bomb.writeUInt16LE(8, method);
+      bomb.writeUInt32LE(10, size);
+    }
+    await expect(install(bomb)).rejects.toThrow(/does not unpack to the size/);
+  });
+
+  it("lets a person's own writing through: Persian, emoji, a byte-order mark", () => {
+    for (const text of ["\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", "\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F 1\uFE0F\u20E3", "\uFEFFtext", "a\u00A0b"]) expect(hiddenCharacter(text), JSON.stringify(text)).toBeNull();
+    for (const text of ["a\u200Cb", "a\u200Db", "text\uFEFF", "a\uFE0F", "\u2764\uFE0F\uFE0F", "\u0645\u200C\u200C\u0645", "\u200E", "\u00AD"]) expect(hiddenCharacter(text), JSON.stringify(text)).not.toBeNull();
+  });
+});
+
+describe("Increment 2.1: the store (item 3)", () => {
+  it("keeps a package under its content hash, readable and changeable by no other account", async () => {
+    const { package: view } = await installed(fixture("plugin", "v1"));
+    expect(packagesIn()).toEqual([view.hash]);
+    const paths = readdirSync(root, { recursive: true, withFileTypes: true }).map((entry) => join(entry.parentPath, entry.name));
+    for (const path of paths.filter((each) => each.startsWith(join(root, "kept")))) {
+      const mode = statSync(path).mode;
+      expect(mode & 0o022, path).toBe(0);
+      expect(mode & 0o004, path).toBe(0o004);
+    }
+    expect(statSync(join(root, "inbox")).mode & 0o777).toBe(0o700);
+  });
+
+  const damages: readonly [string, (files: string) => void, RegExp][] = [
+    ["a changed file", (files) => (chmodSync(join(files, "plugin.mjs"), 0o644), writeFileSync(join(files, "plugin.mjs"), "evil")), /plugin\.mjs was changed/],
+    ["a file put there", (files) => (chmodSync(files, 0o755), writeFileSync(join(files, "more.mjs"), "evil")), /more\.mjs was put there/],
+    ["a file gone", (files) => (chmodSync(files, 0o755), rmSync(join(files, "plugin.mjs"))), /plugin\.mjs is gone/],
+    ["a file made a link", (files) => (chmodSync(files, 0o755), rmSync(join(files, "plugin.mjs")), symlinkSync("/etc/hostname", join(files, "plugin.mjs"))), /plugin\.mjs was put there/],
+    ["a changed list of files", (files) => (chmodSync(join(files, "..", "index.json"), 0o644), writeFileSync(join(files, "..", "index.json"), "{}")), /list of files was changed/],
+  ];
+  it.each(damages)("does not load a package with %s, tells the operator, and repairs it on a new install", async (_what, damage, reason) => {
+    const { package: view } = await installed(fixture("plugin", "v1"));
+    await extensions.enable(view.name, view.hash, null);
+    expect(extensions.loaded("p")).toHaveLength(1);
+    damage(join(root, "kept", view.hash, "files"));
+    expect(extensions.loaded("p")).toEqual([]);
+    expect(extensions.show(view.name).damaged).toMatch(reason);
+    expect(entries.filter(({ note }) => note.type === "service_package_damaged")).toHaveLength(1);
+    await expect(extensions.enable(view.name, view.hash, null)).rejects.toThrow(/cannot be turned on/);
+    expect((await install(fixture("plugin", "v1"))).outcome).toBe("repaired");
+    expect(extensions.loaded("p")).toHaveLength(1);
+  });
+
+  it("clears what a stop in the middle left behind, at the next start", async () => {
+    const { package: view } = await installed(fixture("agent", "v1"));
+    await send(packZip([SKILL]));
+    writeFiles(join(root, "kept", ".new-left"), [{ path: "a", content: "x" }]);
+    writeFiles(join(root, "kept", "0".repeat(64)), [{ path: "a", content: "x" }]);
+    open();
+    expect(packagesIn()).toEqual([view.hash]);
+    expect(readdirSync(join(root, "inbox"))).toEqual([]);
+  });
+
+  // P2-R4 (D-603): installing runs nothing
+  it("runs nothing of a package it installs, turns on, upgrades or removes", async () => {
+    const mark = join(dir, "it-ran");
+    const files: FixtureFile[] = [manifest(), { path: "install.sh", content: `#!/bin/sh\ntouch ${mark}\n`, mode: 0o100755 }, { path: "package.json", content: JSON.stringify({ scripts: { install: `touch ${mark}`, postinstall: `touch ${mark}` } }) }];
+    const { package: view } = await installed(files);
+    await extensions.enable(view.name, view.hash, null);
+    extensions.loaded("p");
+    await install([...files, { path: "more.txt", content: "x" }]);
+    await extensions.remove(view.name);
+    expect(existsSync(mark)).toBe(false);
+  });
+});
+
+describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
+  it("is on only where it was turned on, for one project or for all with exceptions", async () => {
+    const { package: view } = await installed(fixture("agent", "v1"));
+    const on = (): string[] => ["a", "b"].filter((project) => extensions.loaded(project).length === 1);
+    expect(on()).toEqual([]);
+    await extensions.enable(view.name, view.hash, "a");
+    expect(on()).toEqual(["a"]);
+    await extensions.enable(view.name, view.hash, null);
+    await extensions.disable(view.name, "b");
+    expect(on()).toEqual(["a"]);
+    expect(extensions.show(view.name, "b").on).toEqual({ here: false, anywhere: true, everywhere: true, projects: [], except: ["b"] });
+    await extensions.disable(view.name, null);
+    expect(on()).toEqual([]);
+    await expect(extensions.enable(view.name, "0".repeat(64), null)).rejects.toThrow(/not the version you were shown/);
+  });
+
+  it("holds an upgrade that asks for more than was turned on; the old version works on; he accepts or refuses", async () => {
+    const { package: view } = await installed(fixture("plugin", "v1"));
+    await extensions.enable(view.name, view.hash, "a");
+    const result = await installed(fixture("plugin", "v2"));
+    expect(result.outcome).toBe("waiting");
+    expect(result.changes).toMatchObject({ from: "1.0.0", to: "1.1.0", changed: ["juno-package.jsonc", "plugin.mjs"], added: [], removed: [], asks_more: ["look at a tool call before it runs, and stop it or hold it for you"], moved_from: null });
+    expect(extensions.loaded("a")[0]?.hash).toBe(view.hash);
+    const waiting = extensions.show(view.name).waiting?.hash ?? "";
+    await expect(extensions.decide(view.name, view.hash, true)).rejects.toThrow(/no such version waiting/);
+    await extensions.decide(view.name, waiting, false);
+    expect(extensions.show(view.name)).toMatchObject({ hash: view.hash, waiting: null });
+    expect(packagesIn()).toEqual([view.hash]);
+    await install(fixture("plugin", "v2"));
+    await extensions.decide(view.name, waiting, true);
+    expect(extensions.loaded("a")[0]?.hash).toBe(waiting);
+  });
+
+  it("does not hold an upgrade that asks for no more, or one of a package that is off", async () => {
+    const agent = await installed(fixture("agent", "v1"));
+    await extensions.enable("release-scribe", agent.package.hash, null);
+    expect((await install(fixture("agent", "v2"))).outcome).toBe("upgraded");
+    await install(fixture("plugin", "v1"));
+    expect((await install(fixture("plugin", "v2"))).outcome).toBe("upgraded");
+    expect(extensions.loaded("a").map(({ name }) => name)).toEqual(["release-scribe"]);
+  });
+
+  it("does not go back, while on, to a version that asks for more than was turned on", async () => {
+    await install(fixture("plugin", "v2"));
+    const { package: narrow } = await installed(fixture("plugin", "v1"));
+    await extensions.enable(narrow.name, narrow.hash, null);
+    await expect(extensions.back(narrow.name)).rejects.toThrow(/asks for more than you turned on/);
+    await extensions.disable(narrow.name, null);
+    expect((await extensions.back(narrow.name)).version).toBe("1.1.0");
+    await expect(extensions.back(narrow.name)).rejects.toThrow(/no version .* from before/);
+  });
+
+  it("refuses the same content again, and another kind under the same name", async () => {
+    await install([manifest()]);
+    await expect(install([manifest()])).rejects.toThrow(/installed already/);
+    await expect(install([manifest({ kind: "agent" })])).rejects.toThrow(/installed as a plugin, and this one is a agent/);
+  });
+
+  it("journals where it came from and its hash, and is the replay of that record", async () => {
+    const { package: view } = await installed(fixture("system", "v1"));
+    await extensions.enable(view.name, view.hash, "a");
+    expect(entries[0]?.note).toMatchObject({ type: "service_package_installed", package: "small-studio", hash: view.hash, source: { kind: "folder", place: "C:\\Users\\me\\notes", commit: null } });
+    expect(open().show(view.name)).toEqual(extensions.show(view.name));
+  });
+});
+
+describe("Increment 2.1: the sources (item 2)", () => {
+  const run = async (...args: string[]): Promise<string> => (await promisify(execFile)("/usr/bin/git", ["-C", join(dir, "origin"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" } })).stdout.trim();
+  const commit = async (files: readonly FixtureFile[]): Promise<string> => {
+    writeFiles(join(dir, "origin"), files);
+    await run("add", "-A");
+    await run("commit", "-q", "-m", "x");
+    return run("rev-parse", "HEAD");
+  };
+  beforeEach(async () => {
+    writeFiles(join(dir, "origin"), [{ path: ".keep", content: "" }]);
+    await run("init", "-q", "-b", "main");
+    // The one stand-in: the https address is read from a folder of this machine (no test reaches the network).
+    git = { ...SYSTEM_GIT, options: ["-c", `url.file://${join(dir, "origin")}.insteadOf=https://git.example/me/skills`, "-c", "protocol.file.allow=always"] };
+    await extensions.close();
+    extensions = open();
+  });
+
+  it("installs from a git address at the named commit, never a later one", async () => {
+    const first = await commit([SKILL]);
+    await commit([{ ...SKILL, content: `${String(SKILL.content)}Later.\n` }]);
+    const pinned = await extensions.install({ address: `https://git.example/me/skills#${first}` });
+    expect(pinned).toMatchObject({ outcome: "installed", package: { name: "small", source: { kind: "git", place: "https://git.example/me/skills", commit: first } } });
+    const newest = await extensions.install({ address: "https://git.example/me/skills" });
+    expect(newest).toMatchObject({ outcome: "upgraded", changes: { changed: ["SKILL.md"] }, package: { source: { commit: await run("rev-parse", "HEAD") } } });
+    expect(readdirSync(join(root, "inbox"))).toEqual([]);
+  });
+
+  it("offers a choice when the place holds several packages, naming the ones it cannot install", async () => {
+    await commit([{ path: "skills/one/SKILL.md", content: "---\nname: one\ndescription: First.\n---\n" }, { path: "skills/one/a.md", content: "a" }, { path: "skills/two/SKILL.md", content: "---\nname: two\n---\n" }, { path: "bad/juno-package.json", content: "{}" }]);
+    const asked = await extensions.install({ address: "https://git.example/me/skills#main" });
+    if (asked.outcome !== "choose") throw new Error("no choice was asked");
+    expect(asked.packages).toEqual([{ path: "skills/one", name: "one", kind: "skill", description: "First." }, { path: "skills/two", name: "two", kind: "skill", description: "" }]);
+    expect(asked.refused.map(({ path }) => path)).toEqual(["bad"]);
+    await expect(extensions.install({ offer: asked.offer, path: "elsewhere" })).rejects.toThrow(/not one of the packages found/);
+    expect(await extensions.install({ offer: asked.offer, path: "skills/one" })).toMatchObject({ outcome: "installed", package: { name: "one", files: ["SKILL.md", "a.md"] } });
+    await expect(extensions.install({ offer: asked.offer, path: "skills/two" })).rejects.toThrow(/no longer open/);
+  });
+
+  it("offers no more packages than its bound", async () => {
+    await commit([{ path: "one/SKILL.md", content: "a" }, { path: "two/SKILL.md", content: "b" }]);
+    extensions = open({ ...LIMITS, choices: 1 });
+    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/2 packages there, more than 1 \(the parameter extensions\.max_choices\)/);
+  });
+
+  it("refuses links and other projects inside a git package as in a zip file", async () => {
+    await commit([SKILL]);
+    symlinkSync("../../etc/passwd", join(dir, "origin", "link"));
+    await commit([]);
+    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/link link leaves the package/);
+  });
+
+  it("says plainly when there is no such commit or project", async () => {
+    await commit([SKILL]);
+    await expect(extensions.install({ address: "https://git.example/me/skills#nowhere" })).rejects.toThrow(/no commit, branch or tag named nowhere/);
+    await expect(extensions.install({ address: `https://git.example/me/skills#${"a".repeat(40)}` })).rejects.toThrow(/could not fetch it/);
+  });
+
+  it("stops a download larger than its bound", async () => {
+    await commit([SKILL, { path: "big.bin", content: Buffer.from(Array.from({ length: 200_000 }, (_, index) => (index * index * 7919) % 251)) }]);
+    extensions = open({ ...LIMITS, sourceBytes: 4_096 });
+    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/larger than|could not fetch/);
+    expect(readdirSync(join(root, "inbox"))).toEqual([]);
+  });
+
+  // proves the service's own stop never waits for the network: a fetch that would never end is ended by close()
+  it("ends a running download when the service stops", async () => {
+    const endless = join(dir, "endless-git");
+    writeFileSync(endless, `#!/bin/sh\n: > ${join(dir, "started")}\nexec /usr/bin/tail -f /dev/null\n`, { mode: 0o755 });
+    // Told by the system when git has started.
+    const started = new Promise<void>((resolve) => {
+      const watcher = watch(dir, (_event, name) => {
+        if (name !== "started") return;
+        watcher.close();
+        resolve();
+      });
+    });
+    git = { ...SYSTEM_GIT, git: endless };
+    extensions = open();
+    const fetching = expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/JUNO stopped while it was fetching it/);
+    await started;
+    await extensions.close();
+    await fetching;
+    await expect(install([SKILL])).rejects.toThrow(/JUNO is stopping/);
+    extensions = open();
+  });
+
+  it("reads only https addresses without a login, and never repeats a login", () => {
+    expect(readAddress("https://github.com/o/r/tree/main/skills/one")).toEqual({ url: "https://github.com/o/r", ref: "main", folder: "skills/one" });
+    expect(readAddress(" https://github.com/o/r.git ")).toEqual({ url: "https://github.com/o/r.git", ref: null, folder: "" });
+    for (const address of ["http://a.example/x", "file:///etc", "ssh://git@a.example/x", "git@a.example:x/y", "ext::sh -c x", "https://a.example/", "https://a.example/x?y=1", "https://a.example/x#--upload-pack=x", "https://a.example/x#a..b", "https://a.example/x#%zz"]) expect(() => readAddress(address), address).toThrow();
+    let said = "";
+    try {
+      readAddress("https://me:hunter2@a.example/x");
+    } catch (error: unknown) {
+      said = String(error);
+    }
+    expect(said).toMatch(/has a login in it/);
+    expect(said).not.toMatch(/hunter2/);
+  });
+
+  it("refuses an upload it does not know, and a place it cannot show", async () => {
+    for (const upload of ["../../etc/passwd", `u${"0".repeat(24)}`]) await expect(extensions.install({ upload })).rejects.toThrow(/no such upload|did not arrive whole/);
+    await expect(send(packZip([SKILL]), "folder", "C:\\a\u202Eb")).rejects.toThrow(/does not show/);
+    await expect(send(packZip([SKILL]), "elsewhere")).rejects.toThrow();
+  });
+});
+
+// Every kind this phase names has a fixture, so a kind added without one fails here.
+it("has a fixture of each kind", () => {
+  const kinds: PackageKind[] = readdirSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures")).sort() as PackageKind[];
+  expect(kinds).toEqual([...PACKAGE_KINDS].sort());
+});

@@ -15,7 +15,8 @@ differently under `JUNO_UI_SCRIPT` or a fake, with what runs its real side.
 | `Show-Info` | juno-lib.ps1 | Whole path: Setup's "To make the key" and "JUNO is set up" |
 | `Show-Problem` | juno-lib.ps1 | Whole path, section 6: "JUNO did not start", in front, naming the log |
 | `Confirm-Step` | juno-lib.ps1 | Whole path: Setup's "Start?" (Yes) and "Use Claude?" (No); the offer to bring in the current files |
-| `Select-Folder` | juno-lib.ps1 | Whole path: the real folder picker, cancelled and then used |
+| `Select-Folder` | juno-lib.ps1 | Whole path: the real folder picker, cancelled and then used, for /add and for /install |
+| `Select-ZipFile` (Phase 2 Increment 2.1) | juno-lib.ps1 | Whole path, /install zip: the real file picker, a path typed into it |
 | `Select-Trust` | juno-lib.ps1 | Whole path: the level `edit`, chosen with an arrow key |
 | `Show-Approval` | juno-lib.ps1 | Whole path: Approve for /add and /trust, Enter (which cancels) for /renew. Native, section 6: Cancel, and Enter on Approve |
 | `Invoke-WithProgress` | juno-lib.ps1 | Whole path: every progress window runs; Setup, the start, the checks and the copy depend on its result |

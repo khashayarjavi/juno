@@ -50,7 +50,7 @@ import { PhoneService } from "./phone-service.js";
 import { EngineRegistry } from "../../engine/src/index.js";
 import { type ModelCatalogue, ROUTER_PARAMETERS, loadModelCatalogue } from "../../router/src/index.js";
 import type { ModelsFile } from "./engine-host.js";
-import { type ProviderControl, SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, type TrustLevel, layerJournal, loadTrustLevels } from "../../service/src/index.js";
+import { type ExtensionControl, type ProviderControl, type ServiceJournal, SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, type TrustLevel, layerJournal, loadTrustLevels } from "../../service/src/index.js";
 import { MediatedSessions, PathMap, claudeCodeSideEffects, fixedCommandRefusal } from "./session.js";
 
 /**
@@ -110,6 +110,11 @@ export type HookServeIo = {
    * reports, and the settings each engine's run takes. Unset: the API serves with no engine registered.
    */
   readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
+  /**
+   * Phase 2 Increment 2.1: the installed packages, from the store `--extensions` names. Unset, or null when this copy of
+   * JUNO has no extensions package: the Service API says it has none.
+   */
+  readonly extensions?: (host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters }) => Promise<ExtensionControl | null>;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   /**
@@ -128,7 +133,7 @@ export type HookServeIo = {
  */
 export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[]; readonly providers?: ProviderControl };
 
-const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock> [--trust-levels <levels.jsonc>] [--models <models.jsonc>] [--engines <engines.jsonc>]] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
+const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock> [--trust-levels <levels.jsonc>] [--models <models.jsonc>] [--engines <engines.jsonc>] [--extensions <dir>]] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
 
 /** THE service's registry (D-485): every parameter its configuration file may set, with the hosted engines' own. */
@@ -137,7 +142,7 @@ export function serviceRegistry(hosted: readonly Parameter[]): ParameterRegistry
 }
 
 /** What `juno hook serve` asks the shared start-up check to judge (D-194, D-196). */
-export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly api?: string; readonly phone?: string; readonly gateway?: GatewayMode; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string; readonly config?: string; readonly trustLevels?: string; readonly models?: string; readonly engines?: string }): StartupSpec {
+export function hookStartupSpec(options: { readonly socket: string; readonly control: string; readonly console?: string; readonly api?: string; readonly phone?: string; readonly gateway?: GatewayMode; readonly journal: string; readonly anchor: string; readonly workspace: string; readonly checkpoints: string; readonly protect: readonly string[]; readonly anchoring: AnchoringConfig; readonly locks: string; readonly config?: string; readonly trustLevels?: string; readonly models?: string; readonly engines?: string; readonly extensions?: string }): StartupSpec {
   return {
     service: "hook",
     journal: options.journal,
@@ -168,6 +173,8 @@ export function hookStartupSpec(options: { readonly socket: string; readonly con
       ...(options.models === undefined ? [] : [{ what: "the operator's model catalogue", path: options.models, kind: "file" as const }]),
       // Phase 1 Increment 1.8 (D-549): the engines the service registers, and where each one's program is.
       ...(options.engines === undefined ? [] : [{ what: "the engines file", path: options.engines, kind: "file" as const }]),
+      // Phase 2 Increment 2.1: the packages' store, whose content the service loads: changeable by no one but root and the runner.
+      ...(options.extensions === undefined ? [] : [{ what: "the packages' store", path: options.extensions, kind: "dir" as const }]),
       { what: "the checkpoint store", path: options.checkpoints, kind: "dir" },
       // Slice 2 Increment 6 (D-289, D-445): the lock table every mode shares, judged like the rest of JUNO's state.
       { what: "the lock folder", path: options.locks, kind: "dir" as const },
@@ -194,7 +201,7 @@ function refused(io: { readonly err: (text: string) => void }, command: string, 
 
 /** `juno hook serve`: returns the exit code once stopped, or at once when refused. */
 export async function runHookServeCli(args: readonly string[], io: HookServeIo): Promise<number> {
-  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console", "--api", "--trust-levels", "--models", "--engines", "--config", "--interruption-budget", "--phone", "--phone-chat", "--phone-user", "--phone-group", "--locks", "--gateway-session", "--gateway-socket"];
+  const single = ["--socket", "--control", "--journal", "--anchor", "--workspace", "--checkpoints", "--journal-key", "--anchors", "--anchor-interval", "--gateway", "--anchor-pin", "--console", "--api", "--trust-levels", "--models", "--engines", "--extensions", "--config", "--interruption-budget", "--phone", "--phone-chat", "--phone-user", "--phone-group", "--locks", "--gateway-session", "--gateway-socket"];
   const options = new Map<string, string>();
   const protect: string[] = [];
   const gatewayGrants: string[] = [];
@@ -292,6 +299,11 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   }
   // Phase 1 Increment 1.8 (D-549): the engines file, read by the program that hosts the engines (`io.engines`); only with
   // the Service API, and only where that program can host them.
+  const extensionsDir = options.get("--extensions");
+  if (extensionsDir !== undefined && (apiSocket === undefined || io.extensions === undefined || !extensionsDir.startsWith("/"))) {
+    io.err(SERVE_USAGE);
+    return 2;
+  }
   const enginesFile = options.get("--engines");
   if (enginesFile !== undefined && (apiSocket === undefined || io.engines === undefined)) {
     io.err(SERVE_USAGE);
@@ -332,7 +344,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // THE shared start-up check, before anything is opened; the two checks above open nothing either (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(apiSocket === undefined ? {} : { api: apiSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder, ...(configFile === undefined ? {} : { config: configFile }), ...(trustFile === undefined ? {} : { trustLevels: trustFile }), ...(modelsFile === undefined ? {} : { models: modelsFile }), ...(enginesFile === undefined ? {} : { engines: enginesFile }) }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
+    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(apiSocket === undefined ? {} : { api: apiSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder, ...(configFile === undefined ? {} : { config: configFile }), ...(trustFile === undefined ? {} : { trustLevels: trustFile }), ...(modelsFile === undefined ? {} : { models: modelsFile }), ...(enginesFile === undefined ? {} : { engines: enginesFile }), ...(extensionsDir === undefined ? {} : { extensions: extensionsDir }) }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     const refusals = error instanceof StartupRefused ? error.refusals : [error instanceof Error ? error.message : String(error)];
     // D-457: a start refused because the journal is held (a service already running on it) never opens a second writer
@@ -418,6 +430,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // Phase 1 Increment 1.2 (D-518): the Service API, on this journal: the session manager reads its projects and sessions
   // back (interrupting the runs a stop of the service ended), behind the runner-only control socket (§3.6).
   let apiService: ServiceApiServer | null = null;
+  let extensions: ExtensionControl | null = null;
   if (apiSocket !== undefined) {
     let hosted: HostedEngines;
     try {
@@ -428,6 +441,15 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       return refused(io, "serve", [`the engines could not be hosted: ${error instanceof Error ? error.message : String(error)} (D-549)`]);
     }
     for (const note of hosted.notes ?? []) io.err(`juno hook: ${displayLine(operatorText(note))}\n`);
+    // Phase 2 Increment 2.1: the installed packages. A store that cannot be used leaves the service without packages, and says so.
+    if (extensionsDir !== undefined && io.extensions !== undefined) {
+      try {
+        extensions = await io.extensions({ root: extensionsDir, journal: layerJournal(layer), parameters: () => parameterStore.current });
+        if (extensions === null) io.err("juno hook: packages cannot be installed: this copy of JUNO has no extensions part\n");
+      } catch (error: unknown) {
+        io.err(`juno hook: packages are off until the next start: ${displayLine(operatorText(error instanceof Error ? error.message : String(error)))}\n`);
+      }
+    }
     try {
       const manager = SessionManager.open({
         journal: layerJournal(layer),
@@ -445,7 +467,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         changes: sessions,
         clock: () => new Date(layer.now()),
       });
-      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }) });
+      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(extensions === null ? {} : { extensions }) });
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
@@ -495,6 +517,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   await queueRunner.stop();
   ownLoop?.close();
   stopParameterJournal();
+  await extensions?.close();
   // D-278: every console surface closes when the service stops, journalled before the last anchors.
   await Promise.all([hook.close(), admission.close(), consoleService?.close(), phoneService?.close(), gatewayService?.close(), apiService?.close()]);
   const unanchored = await layer.close();

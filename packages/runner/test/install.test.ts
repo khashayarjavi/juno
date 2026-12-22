@@ -336,7 +336,7 @@ describe("Increment 1.8 item 1: juno install on a fresh machine (D-552)", () => 
   it("makes the accounts and folders, and points the terminal app at the service", async () => {
     expect(await install({ from: "/opt/juno.next" }, io()), ran.join("\n")).toBe(0);
     expect(ran).toEqual(expect.arrayContaining(["/usr/sbin/groupadd --system juno-hook", "/usr/sbin/useradd --create-home --user-group --shell /bin/bash juno-runner", "/usr/sbin/useradd --create-home --home-dir /home/juno-agent --user-group --shell /bin/bash juno-agent", "/usr/sbin/usermod -aG juno-hook juno-agent", "/usr/bin/passwd -l juno-agent", "/usr/bin/loginctl enable-linger juno-runner"]));
-    for (const folder of [L.state, L.grants, L.checkpoints, L.providerKeys, L.hookFolder, L.exchange, L.agentHomes, L.workspace]) expect(existsSync(at(folder)), folder).toBe(true);
+    for (const folder of [L.state, L.grants, L.checkpoints, L.providerKeys, L.hookFolder, L.exchange, L.extensions, L.agentHomes, L.workspace]) expect(existsSync(at(folder)), folder).toBe(true);
     expect(JSON.parse(read(L.terminalSettings))).toEqual({ schema: 1, socket: L.apiSocket });
     expect(read(L.command)).toContain(`exec ${L.node} /opt/juno/dist/runner/src/juno.js "$@"`);
     expect(ran).toContainEqual(expect.stringMatching(/dockerd-rootless-setuptool\.sh install$/));
@@ -367,7 +367,7 @@ describe("Increment 1.8 item 1: what juno install refuses (D-552)", () => {
   it("writes the service's unit from the shipped example", () => {
     const template = readFileSync(join(ROOT, "docs", "examples", "juno-hook.service"), "utf8");
     const unit = serviceUnit(template, null);
-    expect(unit.split("\n").filter((line, number) => line !== template.split("\n")[number])).toEqual([expect.stringMatching(/^ExecStart=.* --api \/var\/lib\/juno-runner\/api\.sock --engines \/etc\/juno\/engines\.jsonc --models \/var\/lib\/juno-runner\/models\.jsonc --config \/etc\/juno\/operator\.jsonc$/)]);
+    expect(unit.split("\n").filter((line, number) => line !== template.split("\n")[number])).toEqual([expect.stringMatching(/^ExecStart=.* --api \/var\/lib\/juno-runner\/api\.sock --engines \/etc\/juno\/engines\.jsonc --models \/var\/lib\/juno-runner\/models\.jsonc --config \/etc\/juno\/operator\.jsonc --extensions \/var\/lib\/juno-extensions$/)]);
   });
 });
 

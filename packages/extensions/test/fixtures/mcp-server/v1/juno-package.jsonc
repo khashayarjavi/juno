@@ -1,0 +1,19 @@
+// A fixture of the conformance suite.
+{
+  "format": 1,
+  "name": "word-count",
+  "title": "Word count",
+  "description": "A tool server that counts words.",
+  "kind": "mcp-server",
+  "version": "1.0.0",
+  "extension_points": [
+    {
+      "point": "tools",
+      "hook": "provide"
+    }
+  ],
+  "capabilities": [],
+  "needs": {
+    "package": "1.0"
+  }
+}

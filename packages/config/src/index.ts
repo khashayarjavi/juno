@@ -19,6 +19,7 @@ export {
   type SourceLayer,
   type ValueOf,
   defineParameter,
+  definitionRefusal,
   inRange,
   isParameter,
   layerRefusal,

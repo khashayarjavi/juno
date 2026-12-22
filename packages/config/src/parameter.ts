@@ -112,8 +112,8 @@ export function valueRefusal(definition: ParameterDefinition, value: unknown): s
   }
 }
 
-/** Declares a parameter: checked, frozen, and marked as made here. A malformed declaration stops the module loading. */
-export function defineParameter<D extends ParameterDefinition>(definition: D): Parameter<D> {
+/** THE check of a parameter's declaration (D-413), JUNO's own or a package's (Phase 2 Increment 2.1): why it is refused, or null. */
+export function definitionRefusal(definition: ParameterDefinition): string | null {
   const problems: string[] = [];
   if (!ID.test(definition.id)) problems.push("its id must be a dotted lower-case name of at least two parts");
   if (!(GOVERNANCE_CLASSES as readonly string[]).includes(definition.governance)) problems.push("its governance must be free, bounded, operator or kernel");
@@ -148,7 +148,13 @@ export function defineParameter<D extends ParameterDefinition>(definition: D): P
     const refusal = valueRefusal(definition, definition.default);
     if (refusal !== null) problems.push(`its default is not valid: ${refusal}`);
   }
-  if (problems.length > 0) throw new ParameterDefinitionError(`the parameter ${definition.id} is not declared correctly: ${problems.join("; ")}`);
+  return problems.length === 0 ? null : `the parameter ${definition.id} is not declared correctly: ${problems.join("; ")}`;
+}
+
+/** Declares a parameter: checked, frozen, and marked as made here. A malformed declaration stops the module loading. */
+export function defineParameter<D extends ParameterDefinition>(definition: D): Parameter<D> {
+  const refusal = definitionRefusal(definition);
+  if (refusal !== null) throw new ParameterDefinitionError(refusal);
   const frozen = Object.freeze({ ...definition, scope: Object.freeze([...definition.scope]), ...("range" in definition ? { range: Object.freeze({ ...definition.range }) } : {}), ...("values" in definition ? { values: Object.freeze([...definition.values]) } : {}) });
   made.add(frozen);
   return frozen as unknown as Parameter<D>;

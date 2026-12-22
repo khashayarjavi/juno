@@ -24,7 +24,7 @@ to type it:
 `juno.cmd` (step 5) is different: it opens JUNO's own app, where you work with the AIs, not a prompt for commands.
 
 `juno install` **never deletes your journal, your journal key, your grants, your checkpoints or your anchors.** It keeps
-them where they are (`/var/lib/juno-runner`, `/etc/juno`) and keeps the JUNO it replaces in `/opt/juno.previous`.
+them where they are (`/var/lib/juno-runner`, `/var/lib/juno-extensions`, `/etc/juno`) and keeps the JUNO it replaces in `/opt/juno.previous`.
 
 ## What it does
 

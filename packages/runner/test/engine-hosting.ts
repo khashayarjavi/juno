@@ -6,6 +6,7 @@ import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, testJournal
 import { type EngineHostModule, type HookServeIo, runHookServeCli, systemFilesystemIo } from "../../mediated/src/index.js";
 import { type ServiceClient, connectService } from "../../service/src/index.js";
 import { engineHosting } from "../src/engines.js";
+import { extensionsHosting } from "../src/extensions.js";
 
 /**
  * Phase 1 Increment 1.8 (D-549): a test's service hosting the engines of an engines file: the real `juno hook serve`
@@ -68,6 +69,7 @@ export class HostingWorld {
    */
   async serving(engines: string, drive: (client: ServiceClient) => Promise<void>, modules?: (name: string) => Promise<EngineHostModule | null>, extra: readonly string[] = []): Promise<number> {
     const hosting = await engineHosting(engines, { host: ordinaryHost(), ...(modules === undefined ? {} : { modules }) });
+    const packages = await extensionsHosting();
     const api = join(this.dir, "sock", "api.sock");
     let driving: Promise<void> = Promise.resolve();
     const io: HookServeIo = {
@@ -87,7 +89,8 @@ export class HostingWorld {
         })();
       },
       stopped: () => driving,
-      hostedParameters: hosting.parameters,
+      hostedParameters: [...hosting.parameters, ...packages.parameters],
+      extensions: packages.extensions,
       engines: hosting.engines,
       out: (text: string) => this.said.push(text),
       err: (text: string) => this.said.push(text),

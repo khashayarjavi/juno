@@ -1,0 +1,114 @@
+import { type EffectiveParameters, defineParameter } from "../../config/src/index.js";
+
+/**
+ * The extensions' parameters (layer L5; architecture §5.2; Phase 2 Increment 2.1): the bounds on what a package, and the
+ * place it comes from, may hold. The operator's alone: a package never moves its own bounds.
+ */
+
+export const EXTENSIONS_MAX_BYTES = defineParameter({
+  id: "extensions.max_bytes",
+  type: "integer",
+  range: { min: 1_024, max: 1_073_741_824 },
+  default: 67_108_864,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The largest package JUNO installs, all its files together.",
+});
+
+export const EXTENSIONS_MAX_FILE_BYTES = defineParameter({
+  id: "extensions.max_file_bytes",
+  type: "integer",
+  range: { min: 1_024, max: 268_435_456 },
+  default: 5_242_880,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The largest single file a package may hold; every file is read for a secret before it is installed.",
+});
+
+export const EXTENSIONS_MAX_FILES = defineParameter({
+  id: "extensions.max_files",
+  type: "integer",
+  range: { min: 1, max: 100_000 },
+  default: 2_000,
+  unit: "files",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The most files a package may hold.",
+});
+
+export const EXTENSIONS_MAX_SOURCE_BYTES = defineParameter({
+  id: "extensions.max_source_bytes",
+  type: "integer",
+  range: { min: 1_024, max: 4_294_967_295 },
+  default: 268_435_456,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The largest zip file or git download JUNO opens to look for packages in.",
+});
+
+export const EXTENSIONS_MAX_SOURCE_FILES = defineParameter({
+  id: "extensions.max_source_files",
+  type: "integer",
+  range: { min: 1, max: 200_000 },
+  default: 20_000,
+  unit: "files",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The most files a zip file or git project may hold when JUNO looks for packages in it.",
+});
+
+export const EXTENSIONS_MAX_CHOICES = defineParameter({
+  id: "extensions.max_choices",
+  type: "integer",
+  range: { min: 1, max: 2_000 },
+  default: 200,
+  unit: "packages",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The most packages JUNO offers a choice between when one place holds several.",
+});
+
+export const EXTENSIONS_FETCH_SECONDS = defineParameter({
+  id: "extensions.fetch_seconds",
+  type: "integer",
+  range: { min: 5, max: 3_600 },
+  default: 300,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "How long one git step of fetching a package may run before it is stopped.",
+});
+
+export const EXTENSIONS_PARAMETERS = Object.freeze([EXTENSIONS_MAX_BYTES, EXTENSIONS_MAX_FILE_BYTES, EXTENSIONS_MAX_FILES, EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_MAX_SOURCE_FILES, EXTENSIONS_MAX_CHOICES, EXTENSIONS_FETCH_SECONDS]);
+
+/** The bounds in force now. */
+export type PackageLimits = { readonly bytes: number; readonly fileBytes: number; readonly files: number; readonly sourceBytes: number; readonly sourceFiles: number; readonly choices: number; readonly fetchMs: number };
+
+export function packageLimits(parameters: EffectiveParameters): PackageLimits {
+  return {
+    bytes: parameters.read(EXTENSIONS_MAX_BYTES),
+    fileBytes: parameters.read(EXTENSIONS_MAX_FILE_BYTES),
+    files: parameters.read(EXTENSIONS_MAX_FILES),
+    sourceBytes: parameters.read(EXTENSIONS_MAX_SOURCE_BYTES),
+    sourceFiles: parameters.read(EXTENSIONS_MAX_SOURCE_FILES),
+    choices: parameters.read(EXTENSIONS_MAX_CHOICES),
+    fetchMs: parameters.read(EXTENSIONS_FETCH_SECONDS) * 1000,
+  };
+}

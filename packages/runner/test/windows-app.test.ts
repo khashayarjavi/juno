@@ -145,6 +145,8 @@ beforeEach(async () => {
       calls.push({ argv, stdin });
       if (argv[0] === "up") return answer("", "", machine.up);
       if (argv[0] === "doctor") return answer(`${machine.problems}\n`, "", machine.problems === "[]" ? 0 : 1);
+      // The packages' part is optional, so it is stood in for here; packages/extensions tests what it is sent.
+      if (argv[0] === "extensions") return answer(argv[1] === "bounds" ? '{"source_bytes":1000000}\n' : '{"upload":"u-1"}\n', "", 0);
       let out = "";
       let err = "";
       const bytes: Buffer[] = [];
@@ -469,8 +471,8 @@ describe("Increment 1.12 item 1: one click opens JUNO (D-577)", () => {
       if (!pwshHere()) return;
       const repo = await operatorRepo();
       machine.problems = JSON.stringify([{ check: "Your provider keys", problem: "groq: the key was refused", fix: "add a new key" }]);
-      asks = [{ action: "add" }, { action: "renew", project: "myapp" }, { action: "sendback", project: "myapp" }, { action: "sendback", project: "nothing" }];
-      const result = await app([], { folder: repo, trust: "edit", approve: true });
+      asks = [{ action: "add" }, { action: "renew", project: "myapp" }, { action: "sendback", project: "myapp" }, { action: "sendback", project: "nothing" }, { action: "install", kind: "zip" }];
+      const result = await app([], { folder: repo, zip: join(repo, "app.js"), trust: "edit", approve: true });
       expect(result.err).toBe("");
       expect(result.code).toBe(0);
       const log = ui();
@@ -479,7 +481,8 @@ describe("Increment 1.12 item 1: one click opens JUNO (D-577)", () => {
       expect(log).toContain("problem: JUNO: something needs your attention | JUNO opens anyway.");
       expect(log).toContain("- Your provider keys: groq: the key was refused.\n  What to do: add a new key.");
       expect(machine.opens).toBe(1);
-      expect(told.map((answer) => [answer.status, answer.project])).toEqual([["done", "myapp"], ["done", "myapp"], ["done", null], ["problem", null]]);
+      expect(told.map((answer) => [answer.status, answer.project])).toEqual([["done", "myapp"], ["done", "myapp"], ["done", null], ["problem", null], ["done", null]]);
+      expect(told.map((answer) => answer.upload)).toEqual([null, null, null, null, "u-1"]);
       expect(told[0]?.text).toContain('Project myapp is in JUNO, at trust level "edit".');
       expect(told[1]?.text).toBe('Done: project myapp is at trust level "edit".');
       expect(told[2]?.text).toContain("on the new branch juno/myapp-2026-12-21.");

@@ -86,7 +86,7 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window and the Windows app (D-
       steps.push(async () => {
         const news = await run("wait", TOKEN);
         seen.push(news);
-        input = JSON.stringify({ status: "done", text: "Project پروژه is in JUNO.", project: "myapp" });
+        input = JSON.stringify({ status: "done", text: "Project پروژه is in JUNO.", project: "myapp", upload: "u1" });
         seen.push(await run("answer", TOKEN, String(news["id"])));
       });
       answer = (await windows?.({ action: "add" }, never)) ?? null;
@@ -94,7 +94,7 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window and the Windows app (D-
     };
     expect(await runAppHost(["open", "--window", TOKEN], io())).toBe(0);
     expect(seen).toEqual([{ action: "add", id: expect.stringMatching(/^[0-9a-f]{16}$/) as unknown }, { heard: true }]);
-    expect(answer).toEqual({ status: "done", text: "Project پروژه is in JUNO.", project: "myapp" });
+    expect(answer).toEqual({ status: "done", text: "Project پروژه is in JUNO.", project: "myapp", upload: "u1" });
     expect(await run("wait", TOKEN, "--opened")).toEqual({ ended: true });
     expect(readdirSync(join(dir, "windows"))).toEqual([]);
   });
@@ -137,7 +137,7 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window and the Windows app (D-
         id = String((await run("wait", TOKEN))["id"]);
         stop.abort();
       });
-      expect(await windows?.({ action: "add" }, stop.signal)).toEqual({ status: "cancelled", text: "", project: null });
+      expect(await windows?.({ action: "add" }, stop.signal)).toEqual({ status: "cancelled", text: "", project: null, upload: null });
       input = JSON.stringify({ status: "done", text: "late", project: null });
       expect(await run("answer", TOKEN, id)).toEqual({ heard: false });
       // Given up on twice: the first one's late result is not taken for heard either.

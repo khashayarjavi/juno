@@ -8,7 +8,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type InstallFrom, type InstallResult, type PackageView, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -97,6 +97,83 @@ class ScriptedProviders implements ProviderControl {
   }
 }
 let providers: ScriptedProviders;
+
+const HASH = (digit: string): string => digit.repeat(64);
+const packageView = (over: Partial<PackageView> = {}): PackageView => ({
+  name: "tidy-notes",
+  title: "Tidy notes",
+  description: "Keeps notes in order.",
+  kind: "skill",
+  version: "1.0.0",
+  hash: HASH("a"),
+  source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null },
+  asks: ["read files"],
+  on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] },
+  damaged: null,
+  not_yet: null,
+  waiting: null,
+  before: null,
+  files: ["SKILL.md"],
+  ...over,
+});
+
+/** The packages part, scripted (the real one is proven in packages/extensions): one package, and what was asked of it. */
+class ScriptedExtensions implements ExtensionControl {
+  readonly asked: unknown[] = [];
+  packages: PackageView[] = [];
+  /** What each install answers, in order: a result, or the reason it is refused. */
+  answers: (InstallResult | string)[] = [];
+
+  #turn(on: PackageView["on"]): Promise<PackageView> {
+    this.packages = [packageView({ ...this.packages[0], on })];
+    return Promise.resolve(this.show());
+  }
+  list(project: string | null = null): readonly PackageView[] {
+    return this.packages.map((view) => ({ ...view, on: { ...view.on, here: project === null ? null : view.on.everywhere || view.on.projects.includes(project) } }));
+  }
+  show(name = "tidy-notes", project: string | null = null): PackageView {
+    const view = this.list(project).find((held) => held.name === name);
+    if (view === undefined) throw new Error("no such package is installed");
+    return view;
+  }
+  install(from: InstallFrom): Promise<InstallResult> {
+    this.asked.push(from);
+    const answer = this.answers.shift() ?? "no answer is scripted";
+    if (typeof answer === "string") return Promise.reject(new Error(answer));
+    if (answer.outcome !== "choose") this.packages = [answer.package];
+    return Promise.resolve(answer);
+  }
+  enable(name: string, hash: string, project: string | null): Promise<PackageView> {
+    this.asked.push({ enable: name, hash, project });
+    return this.#turn({ here: null, anywhere: true, everywhere: project === null, projects: project === null ? [] : [project], except: [] });
+  }
+  disable(name: string, project: string | null): Promise<PackageView> {
+    this.asked.push({ disable: name, project });
+    return this.#turn({ here: null, anywhere: false, everywhere: false, projects: [], except: [] });
+  }
+  decide(name: string, hash: string, accept: boolean): Promise<PackageView> {
+    this.asked.push({ decide: name, hash, accept });
+    this.packages = [packageView({ ...this.packages[0], waiting: null, ...(accept ? { version: "2.0.0", before: "1.0.0" } : {}) })];
+    return Promise.resolve(this.show());
+  }
+  back(name: string): Promise<PackageView> {
+    this.asked.push({ back: name });
+    this.packages = [packageView({ ...this.packages[0], version: "1.0.0", before: null })];
+    return Promise.resolve(this.show());
+  }
+  remove(name: string): Promise<void> {
+    this.asked.push({ remove: name });
+    this.packages = [];
+    return Promise.resolve();
+  }
+  loaded(): readonly [] {
+    return [];
+  }
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+let packages: ScriptedExtensions;
 /** The engine offers no model (as an install with no key yet). */
 let unusable: boolean;
 
@@ -126,7 +203,8 @@ beforeEach(async () => {
   });
   unusable = false;
   providers = new ScriptedProviders();
-  server = new ServiceApiServer(layer, { manager, parameters: () => store.current, providers });
+  packages = new ScriptedExtensions();
+  server = new ServiceApiServer(layer, { manager, parameters: () => store.current, providers, extensions: packages });
   await server.listen(socket);
   // The project, at `edit`, its grant signed with the operator's (test) key, as `juno project add` does.
   const client = await connectService(socket);
@@ -427,3 +505,57 @@ async function sessionsOf(): Promise<unknown> {
     client.close();
   }
 }
+
+describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /extensions", () => {
+  const upgrade = { from: "1.0.0", to: "2.0.0", added: ["b.md"], removed: ["old.md"], changed: ["SKILL.md"], asks_more: ["reach https://example.com"], asks_less: [], moved_from: null };
+  const waiting = { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null }, changes: upgrade } as const;
+
+  // proves item 7: /install asks Windows for a folder or a zip file, or takes an address; what the package wants is
+  // shown, then it is turned on by a number with the hash he was shown; nothing needs a name typed
+  it("installs from Windows' picker, a zip file and an address, and turns on what he saw", async () => {
+    packages.answers = [{ outcome: "installed", package: packageView(), changes: null }, "the file notes.txt holds a secret", { outcome: "installed", package: packageView({ asks: [], not_yet: "JUNO does not use skills yet" }), changes: null }];
+    const windows: unknown[] = [];
+    const { code, screen } = await juno(["/install", "1", "/install zip", "/install https://example.com/tidy#main", "", "/install tidy", "/install zip", "/quit"], {
+      windows: (request) => {
+        windows.push(request);
+        return Promise.resolve(windows.length === 3 ? { status: "cancelled", text: "You chose no file, so nothing was installed.", project: null } : { status: "done", text: "JUNO has a copy.", project: null, upload: `u${String(windows.length)}` });
+      },
+    });
+    expect(code).toBe(0);
+    expect(windows).toEqual([{ action: "install", kind: "folder" }, { action: "install", kind: "zip" }, { action: "install", kind: "zip" }]);
+    expect(packages.asked).toEqual([{ upload: "u1" }, { enable: "tidy-notes", hash: HASH("a"), project: "app" }, { upload: "u2" }, { address: "https://example.com/tidy#main" }]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/install.txt");
+  });
+
+  // proves items 5 and 7: a place with several packages gives a choice by number; an upgrade that asks for more says what
+  // changes and waits for his number; the project list has /install and /extensions too
+  it("chooses among several packages, and decides an upgrade that waits, from the project list", async () => {
+    packages.packages = [packageView({ on: { here: null, anywhere: true, everywhere: true, projects: [], except: [] } })];
+    packages.answers = [
+      { outcome: "choose", offer: "o1", packages: [{ path: "a", name: "one", kind: "skill", description: "First." }, { path: "b", name: "tidy-notes", kind: "skill", description: "Notes." }], refused: [{ path: "bad", reason: "it has no name" }] },
+      { outcome: "waiting", package: packageView({ on: { here: null, anywhere: true, everywhere: true, projects: [], except: [] }, waiting }), changes: upgrade },
+    ];
+    const { code, screen } = await juno(["/install https://example.com/many", "7", "2", "1", "/extensions", "1", "2", "", "/quit"], { cwd: work, args: ["--last", join(dir, "last-project")] });
+    expect(code).toBe(0);
+    expect(packages.asked).toEqual([{ address: "https://example.com/many" }, { offer: "o1", path: "b" }, { decide: "tidy-notes", hash: HASH("b"), accept: true }, { back: "tidy-notes" }]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/install-choose.txt");
+  });
+
+  // proves items 5 to 7: /extensions lists what is installed, where it is on and what it may do; off, then removed after
+  // one more number; and with nothing installed it says how to install
+  it("lists, turns off and removes with numbers only", async () => {
+    packages.packages = [packageView({ on: { here: null, anywhere: true, everywhere: false, projects: ["app"], except: [] } })];
+    const { code, screen } = await juno(["/extensions", "1", "2", "1", "3", "", "1", "3", "1", "/quit"]);
+    expect(code).toBe(0);
+    expect(packages.asked).toEqual([{ disable: "tidy-notes", project: "app" }, { remove: "tidy-notes" }]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/extensions.txt");
+  });
+
+  // proves item 3 ("the operator is told"): a package whose content changed, and one that waits, are said as JUNO opens
+  it("says as it opens which packages need him", async () => {
+    packages.packages = [packageView({ damaged: "its content is not what was installed", waiting })];
+    const { screen } = await juno(["/quit"]);
+    expect(screen).toContain("Tidy notes is not used: its content is not what was installed.");
+    expect(screen).toContain("Tidy notes: version 2.0.0 waits for your decision.");
+  });
+});
