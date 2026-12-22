@@ -134,6 +134,9 @@ public static class JunoFront {
     SendInput(1, new Input[1], Marshal.SizeOf(typeof(Input)));
     SetForegroundWindow(window);
   }
+  // Lets the next window that opens, whatever program's it is, take the front from this one (ASFW_ANY).
+  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
+  public static void Give() { AllowSetForegroundWindow(-1); }
 }
 '@
   }
@@ -506,6 +509,9 @@ function Show-DeviceOwner {
   $form.Controls.Add($label)
   $form.Show(); Set-Front $form
   [System.Windows.Forms.Application]::DoEvents()
+  # Windows' own window comes from another program, which may take the front only if the program in front lets it
+  # (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-allowsetforegroundwindow).
+  [JunoFront]::Give()
   return $form
 }
 
