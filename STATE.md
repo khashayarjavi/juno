@@ -131,7 +131,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - **Reviewer (fresh context each round):** round 1 MERGE on c8809fc; round 2 MERGE on 1f16984; round 3 MERGE on b2259c4. No blocking finding.
 - **CI on the head b2259c4:** verify run 50969998288, all eight jobs green on the first attempt (verify 157352932888, verify-rootless 157352933176, verify-rootless-operator 157352932420, verify-slow 157352933120, verify-slow-disk 157352933207, verify-removal 157352933137, verify-windows 157352932907, verify-windows-app 157352932943). North-star runs 50969998350 and, after the description edit, 50976061198 green; 50969998245 was cancelled by the first and is green on its re-run.
 - **CI on superseded heads:** verify-windows-app failed on c8809fc (157347220414) and 1f16984 (157348414995), two races in the check, fixed by D-607 (seven of seven green on 32b8204: run 50969494050, job 157351325188). On 32b8204 verify-windows failed once (157351325445, review notes item 4) and verify-slow-disk (157351325080) refused the temporary repeat workflow, since removed.
-- **CI on main for 5e2e0e7:** verify run 50976229381, PENDING.
+- **CI on main for 5e2e0e7:** verify run 50976229381, all eight jobs green on the first attempt (verify 157373254104, verify-rootless 157373254103, verify-rootless-operator 157373254097, verify-slow 157373253654, verify-slow-disk 157373253957, verify-removal 157373254130, verify-windows 157373253925, verify-windows-app 157373253973).
 - BACKLOG: B-324 to B-329; B-108 widened.
 
 ### Phase 1, field fix after 1.12: /add, keys in JUNO, ordinary repositories, PR #124

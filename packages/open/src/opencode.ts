@@ -38,10 +38,10 @@ export const OpenMessage = z.union([
 ]);
 export type OpenMessage = z.infer<typeof OpenMessage>;
 
-/** A running OpenCode server. */
 /** The name OpenCode keeps JUNO's standing instructions under; the model sees it beside them. */
 const INSTRUCTIONS_KEY = "juno";
 
+/** A running OpenCode server. */
 export interface OpenCodeServer {
   /** `POST /api/session`: a session at `directory` on `model`; answers its id. */
   createSession(directory: string, model: { readonly providerID: string; readonly id: string }): Promise<string>;

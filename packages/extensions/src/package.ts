@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { hiddenCharacter } from "./hidden.js";
-import { MANIFEST_FILES, type Manifest, SKILL_FILE, readManifest } from "./manifest.js";
+import { MANIFEST_BYTES, MANIFEST_FILES, type Manifest, SKILL_FILE, readManifest } from "./manifest.js";
 import type { PackageLimits } from "./parameters.js";
 import { PackageRefusal } from "./refusal.js";
 import { skillManifest } from "./skill.js";
-import { type PackageTree, type TreeEntry, judgeEntries } from "./tree.js";
+import { PATH_MAX, type PackageTree, type TreeEntry, judgeEntries } from "./tree.js";
 
 /** A package judged and ready for the store: its manifest and its files, every link already a plain copy. */
 export type PackageFile = { readonly path: string; readonly executable: boolean; readonly bytes: Buffer };
@@ -32,7 +32,13 @@ export function packageFolders(tree: PackageTree, within = ""): string[] {
   const marks = new Set<string>([...MANIFEST_FILES, SKILL_FILE]);
   const inside = within === "" ? "" : `${within}/`;
   const found = [...new Set(tree.entries.filter(({ path }) => path.startsWith(inside) && marks.has(posix.basename(path))).map(({ path }) => (path.includes("/") ? posix.dirname(path) : "")))];
-  return found.filter((folder) => !found.some((other) => other !== folder && (other === "" || folder.startsWith(`${other}/`)))).sort();
+  const all = new Set(found);
+  const insideAnother = (folder: string): boolean => {
+    if (folder !== "" && all.has("")) return true;
+    for (let at = folder.indexOf("/"); at !== -1; at = folder.indexOf("/", at + 1)) if (all.has(folder.slice(0, at))) return true;
+    return false;
+  };
+  return found.filter((folder) => !insideAnother(folder)).sort();
 }
 
 const within = (folder: string, path: string): string => (folder === "" ? path : path.slice(folder.length + 1));
@@ -52,6 +58,7 @@ export async function describePackage(tree: PackageTree, folder: string, limits:
   if (source === undefined) throw new PackageRefusal(`it holds neither ${SKILL_FILE} nor ${MANIFEST_FILES[0]}`);
   if (source.kind !== "file") throw new PackageRefusal(`its ${posix.basename(source.path)} is not an ordinary file`);
   if (source.size > limits.fileBytes) throw new PackageRefusal(tooLarge(within(folder, source.path), limits));
+  if (source !== skill && source.size > MANIFEST_BYTES) throw new PackageRefusal(`its manifest is larger than ${String(MANIFEST_BYTES)} bytes, the most the package format takes`);
   const text = textOf(posix.basename(source.path), (await tree.read([source]))[0] ?? Buffer.alloc(0));
   if (text === null) throw new PackageRefusal(`its ${posix.basename(source.path)} is not text`);
   const manifest = source === skill ? skillManifest(text, folder === "" ? fallback : posix.basename(folder)) : readManifest(text);
@@ -66,10 +73,14 @@ function tooLarge(path: string, limits: PackageLimits): string {
 /** Names a person or a model reads as text: a NUL in one hides what follows it from the check, so it is refused. */
 const TEXT_NAMES = /\.(md|mdx|txt|rst|jsonc?|ya?ml|toml|ini|cfg|csv|tsv|xml|html?|css|svg|[cm]?[jt]sx?|py|rb|go|rs|java|kt|php|pl|lua|sql|sh|bash|zsh|fish|ps1|psm1|bat|cmd)$/i;
 
-/** A file's text, or null for one that is not text at all (a picture, a font): it holds NULs and is not named as text. */
+/** Pictures, sounds, fonts and packed files: by their nature random bytes, in which a "character" means nothing. */
+const BINARY_NAMES = /\.(png|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|pdf|woff2?|ttf|otf|eot|zip|gz|tgz|bz2|xz|zst|7z|jar|wasm|mp[34]|m4a|ogg|wav|flac|webm|mov|docx|xlsx|pptx|odt|ods|odp|sqlite|db|npy|npz|so|dll|exe|dylib|bin|psd|heic|doc|xls|ppt|class|pyc|onnx)$/i;
+
+/** What of a file a model could read as text, or null for one that is not text at all: it holds NULs and is named as such. */
 function textOf(path: string, bytes: Buffer): string | null {
   if (!bytes.includes(0)) return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
-  if (!TEXT_NAMES.test(path)) return null;
+  if (BINARY_NAMES.test(path)) return null;
+  if (!TEXT_NAMES.test(path)) return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   throw new PackageRefusal(`its file ${path} is named as text but is not plain UTF-8 text; save it as UTF-8`);
 }
 
@@ -96,8 +107,10 @@ export async function judgePackage(tree: PackageTree, folder: string, options: {
     const hidden = hiddenCharacter(path);
     if (hidden !== null) throw new PackageRefusal(`it holds a file name with a character that does not show (${hidden.character})`);
     if (entry.kind === "other") throw new PackageRefusal(`it holds ${path}, which is neither a file nor a link (another project's code, or a device)`);
+    if (entry.kind === "link" && entry.size > 4 * PATH_MAX) throw new PackageRefusal(`its link ${path} is too long to name a file of the package`);
     if (entry.size > limits.fileBytes) throw new PackageRefusal(tooLarge(path, limits));
   }
+  if (await options.secret(Buffer.from([...named.keys()].join("\n"), "utf8"))) throw new PackageRefusal("the name of one of its files holds a secret (a key, a token or a password)");
   const links = [...named].filter(([, entry]) => entry.kind === "link");
   const targets = await tree.read(links.map(([, entry]) => entry));
   const from = new Map(links.map(([path], index) => [path, linked(named, path, (targets[index] ?? Buffer.alloc(0)).toString("utf8"))]));
@@ -109,6 +122,7 @@ export async function judgePackage(tree: PackageTree, folder: string, options: {
   for (const { path, bytes } of files) {
     const text = textOf(path, bytes);
     const hidden = text === null ? null : hiddenCharacter(text);
+    if (hidden !== null && bytes.includes(0)) throw new PackageRefusal(`its file ${path} is not plain text, nor of a kind JUNO knows by its name, and it holds a character that does not show (${hidden.character})`);
     if (hidden !== null) throw new PackageRefusal(`its file ${path} holds a character that does not show (${hidden.character}, line ${String(hidden.line)}); such a character can hide words from you that a model still reads`);
     if (await options.secret(bytes)) throw new PackageRefusal(`its file ${path} holds a secret (a key, a token or a password)`);
   }

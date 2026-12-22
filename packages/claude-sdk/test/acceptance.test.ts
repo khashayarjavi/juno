@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { RecordingLauncher } from "../../engine/src/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
-import { type AcceptanceEngine, type AcceptanceRan, type AcceptanceStep, runAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type SkillEngine, runAcceptance, runSkillAcceptance } from "../../runner/test/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
 
 /**
@@ -60,7 +60,7 @@ function effect(ran: (what: AcceptanceRan) => void): (call: FakeCall, input: Rea
 
 let fake: FakeClaudeSdk | null = null;
 
-const claude: AcceptanceEngine = {
+const claude: SkillEngine = {
   name: "claude-sdk",
   model: CLAUDE_SDK_PROVIDER,
   // The shipped catalogue lists `claude-sdk/claude` (D-540); nothing more is needed.
@@ -89,6 +89,7 @@ const claude: AcceptanceEngine = {
     if (answer["ok"] !== true) throw new Error(`parameters.set failed: ${JSON.stringify(answer["error"])}`);
     return session;
   },
+  instructed: () => fake?.received.map((options) => options.systemPrompt.append ?? "") ?? [],
   modelsAsked: () => fake?.received.map((options) => String(options.model)) ?? [],
   switchedTo: "opus",
 };
@@ -102,5 +103,12 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
     // Measured: 7.6 s with this file and its claude-sdk/open twin sharing one CPU with a busy loop (about a third of a
     // CPU each). verify-slow holds every test process together to half of one CPU, shared by up to 4 vitest workers (an
     // eighth each): 7.6 s x (1/3) / (1/8) = 20.3 s, about 3 times that is 61 s, rounded up to 90 s.
+  }, 90_000);
+
+  // proves Phase 2 Increment 2.2, done when, and P2-R1, P2-R2, P2-R4, on engine claude-sdk (the steps are in
+  // packages/runner/test/skill-acceptance.ts)
+  it("uses a skill with a script and a reference file, whose allowed-tools gives it nothing", async () => {
+    await runSkillAcceptance(claude);
+    // Hang guard (D-471): two service starts with the engine's conformance suite, as above, and fewer model turns.
   }, 90_000);
 });

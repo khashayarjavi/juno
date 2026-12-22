@@ -7839,21 +7839,22 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling, Phase 2 Increment 2.1
 - `/var/lib/juno-extensions` belongs to `juno-runner`, files 0444 and folders read-only to every other account. A package lies under the SHA-256 of its index: its manifest and every file's own hash.
 - It is checked against that hash each time it is listed for use and at every start. One that does not match is not loaded; the operator is told as JUNO opens and in `/extensions`, and it is journalled. Installing it again repairs it.
-- A store that cannot be used leaves the service running without packages, and says why.
+- A store whose content cannot be used leaves the service running without packages, and says why.
 
 ## D-610 — Where packages come from (item 2) (autopilot ruling)
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.1
 - Folder and zip: Windows sends one zip file to `juno extensions receive`, the way `/add` sends a project. JUNO reads it itself and never unpacks it to look. A link travels as a link, so JUNO judges where it leads.
 - Git: https only, no login in the address. A branch or no name is resolved to a commit first, and that commit is what is fetched, shown and journalled. The download runs git under a size bound and a time bound, with no hooks and no config of the operator's.
-- A place with several packages gives a numbered choice.
+- A place with several packages gives a numbered choice, of at most `extensions.max_choices`; a place with more than `extensions.max_source_files` files is not searched.
 
 ## D-611 — What is refused at install (item 4) (autopilot ruling)
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.1
 - Every refusal of the plan's item 4 is one function with its reason in plain words. A link to a file inside the package becomes a copy; a link to a folder, or out of the package, is refused.
-- Hidden characters are refused in text files; allowed are the joiners Persian and Indic scripts and emoji need, where they need them, and a mark at a file's start. A file with NUL bytes under a text name is refused; other binary files are not read for hidden characters.
-- A secret is found by the project import's content rule (D-596). A file's name alone does not refuse a package (B-333).
+- Hidden characters are refused in text files; allowed are the joiners Persian and Indic scripts and emoji need, where they need them, and a mark at a file's start. A file with NUL bytes under a text name is refused; only files named as pictures, sound, fonts, programs or packed files are not read for hidden characters.
+- A secret is found by the project import's content rule (D-596). It reads file names too, but a name that only looks like a secret's (`.env`) does not refuse a package (B-333).
+- A manifest holds at most 256 KiB and a skill's front matter 16,384 characters: part of the format, so no text in one can keep the service busy.
 
 ## D-612 — The life cycle (item 5) (autopilot ruling)
 - Date: 2026-12-22

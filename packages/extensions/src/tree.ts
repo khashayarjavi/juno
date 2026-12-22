@@ -1,5 +1,11 @@
 import { PackageRefusal } from "./refusal.js";
 
+/** The longest path in a package, in characters; a link names one, so it is no longer either. */
+export const PATH_MAX = 1_024;
+
+/** The most folders a path may go down, so that checking one is quick. */
+const DEPTH_MAX = 64;
+
 /** One entry of the place a package is taken from, before any of it is read. */
 export type TreeEntry = { readonly path: string; readonly kind: "file" | "link" | "other"; readonly executable: boolean; readonly size: number };
 
@@ -13,10 +19,12 @@ export interface PackageTree {
 /** THE rule for an entry's path (D-413): inside the folder it came in, in one spelling only. Null when it is, else why not. */
 export function pathRefusal(path: string): string | null {
   const shown = JSON.stringify(path.slice(0, 200));
-  if (path.length === 0 || path.length > 1_024) return `it holds a file whose name is empty or too long (${shown})`;
+  if (path.length === 0 || path.length > PATH_MAX) return `it holds a file whose name is empty or too long (${shown})`;
   if (/[\p{Cc}]/u.test(path)) return `it holds a file name with a control character (${shown})`;
   if (path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.split("/").includes("..")) return `it holds a path that leaves the package (${shown})`;
   if (path.includes("\\")) return `it holds a file name with a backslash (${shown})`;
+  if (path.split("/").length > DEPTH_MAX) return `it holds a path more than ${String(DEPTH_MAX)} folders deep (${shown})`;
+  if (path.split("/").some((part) => Buffer.byteLength(part) > 255)) return `it holds a file or folder name longer than 255 bytes (${shown})`;
   if (path.split("/").some((part) => part === "" || part === ".")) return `it holds a path JUNO does not take as it is written (${shown})`;
   return null;
 }

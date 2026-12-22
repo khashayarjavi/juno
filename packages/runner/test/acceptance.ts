@@ -72,7 +72,7 @@ const NOTES = "notes.txt";
 const ORIGINAL = "TODO: make the tests pass\n";
 const EDITED = "DONE: the tests pass\n";
 
-async function ok<T = Record<string, unknown>>(client: ServiceClient, op: string, args: Record<string, unknown> = {}): Promise<T> {
+export async function ok<T = Record<string, unknown>>(client: ServiceClient, op: string, args: Record<string, unknown> = {}): Promise<T> {
   const answer = await client.request(op, args);
   if (answer["ok"] !== true) throw new Error(`${op} failed: ${JSON.stringify(answer["error"])}`);
   return answer["result"] as T;
@@ -83,14 +83,14 @@ type Draft = { readonly draft: string; readonly signing_bytes: string };
 type Note = { readonly seq: number; readonly note: { readonly type: string; readonly event?: { readonly type: string; readonly tool?: string; readonly decision?: string } } };
 
 /** The operator signs a drafted grant over exactly the bytes the service handed out (as `juno project` does through ssh-agent). */
-async function signProject(client: ServiceClient, args: Record<string, unknown>): Promise<{ readonly project: { readonly id: string; readonly grant: { readonly grant: { readonly id: string } } } }> {
+export async function signProject(client: ServiceClient, args: Record<string, unknown>): Promise<{ readonly project: { readonly id: string; readonly grant: { readonly grant: { readonly id: string } } } }> {
   const draft = await ok<Draft>(client, "grants.draft", args);
   const signature = sshsigSign(new Uint8Array(Buffer.from(draft.signing_bytes, "base64")), TEST_OPERATOR_KEY);
   return ok(client, "grants.sign", { draft: draft.draft, signature });
 }
 
 /** The kernel's decisions on a session's tool calls, in order, as its record holds them (`<capability>:<decision>`; a call refused before it named one, by its tool). */
-async function decisions(client: ServiceClient, session: string): Promise<string[]> {
+export async function decisions(client: ServiceClient, session: string): Promise<string[]> {
   const notes = (await ok<{ entries: Note[] }>(client, "sessions.history", { session })).entries;
   return notes.flatMap(({ note }) => (note.type === "service_event" && note.event?.type === "tool_decision" ? [`${String(note.event.tool)}:${String(note.event.decision)}`] : []));
 }

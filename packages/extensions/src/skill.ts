@@ -1,4 +1,5 @@
-import { type Manifest, PACKAGE_CONTRACT_VERSION, judgeManifest } from "./manifest.js";
+import { FRONT_CHARACTERS, type Manifest, PACKAGE_CONTRACT_VERSION, judgeManifest } from "./manifest.js";
+import { PackageRefusal } from "./refusal.js";
 
 /**
  * A plain Agent Skills folder as a package (plan item 1): the folder installs unchanged, and JUNO writes the manifest
@@ -17,16 +18,19 @@ function unquote(text: string): string {
     }
   }
   if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) return value.slice(1, -1).replaceAll("''", "'");
-  return value.replace(/\s+#.*$/, "");
+  return value.replace(/\s#[^]*$/, "").trimEnd();
 }
 
 /** The parts of YAML that skills' front matter uses: `key: value`, quoted, folded or block text, lists, and one nested table (`metadata.version`). */
 export function readFront(text: string): Front {
   const values = new Map<string, string>();
   const lists = new Map<string, string[]>();
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  // One character more than the format takes: enough to know that it is too long.
+  const start = text.replace(/^\uFEFF/, "").slice(0, FRONT_CHARACTERS + 1);
+  const lines = start.split(/\r?\n/);
   if (lines[0]?.trimEnd() !== "---") return { values, lists };
   const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === "---");
+  if (end === -1 && start.length > FRONT_CHARACTERS) throw new PackageRefusal(`the part between the --- lines at the top of its SKILL.md is longer than ${String(FRONT_CHARACTERS)} characters, the most the package format takes`);
   let table = "";
   let key = "";
   let block: string | null = null;
@@ -38,26 +42,27 @@ export function readFront(text: string): Front {
     }
     block = null;
     if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
-    const item = /^\s*-\s+(.*)$/.exec(line);
+    const item = /^\s*-\s([^]*)$/.exec(line);
     if (item !== null && key !== "") {
       lists.set(key, [...(lists.get(key) ?? []), unquote(item[1] ?? "")]);
       continue;
     }
-    const pair = /^\s*([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line);
+    const pair = /^\s*([A-Za-z0-9_-]+):(?:\s([^]*))?$/.exec(line);
     if (pair === null) {
       // A plain value going on over the next, indented, line.
       if (indented && key !== "" && values.has(key)) values.set(key, `${values.get(key) ?? ""} ${line.trim()}`.trim());
       continue;
     }
-    const [, name = "", rest = ""] = pair;
-    if (!indented) table = rest.trim() === "" ? name : "";
+    const [, name = "", after = ""] = pair;
+    const rest = after.trim();
+    if (!indented) table = rest === "" ? name : "";
     key = indented && table !== "" ? `${table}.${name}` : name;
-    if (/^[|>][+-]?\d?\s*$/.test(rest)) {
+    if (/^[|>][+-]?\d?$/.test(rest)) {
       block = rest.startsWith("|") ? "\n" : " ";
       values.set(key, "");
-    } else if (rest.trim().startsWith("[") && rest.trim().endsWith("]")) {
-      lists.set(key, rest.trim().slice(1, -1).split(",").map(unquote).filter((entry) => entry !== ""));
-    } else if (rest.trim() !== "") {
+    } else if (rest.startsWith("[") && rest.endsWith("]")) {
+      lists.set(key, rest.slice(1, -1).split(",").map(unquote).filter((entry) => entry !== ""));
+    } else if (rest !== "") {
       values.set(key, unquote(rest));
     }
   }
@@ -66,7 +71,20 @@ export function readFront(text: string): Front {
 
 /** Splits `Read, Bash(git add:*) Grep` at its commas and spaces, never inside parentheses. */
 function toolNames(text: string): string[] {
-  return (text.match(/[^\s,()]+(\([^)]*\))?/g) ?? []).map((name) => name.trim());
+  const names: string[] = [];
+  let name = "";
+  let inside = false;
+  for (const char of text) {
+    if (!inside && /[\s,]/.test(char)) {
+      names.push(name);
+      name = "";
+      continue;
+    }
+    if (char === "(") inside = true;
+    else if (char === ")") inside = false;
+    name += char;
+  }
+  return [...names, name].filter((each) => each !== "");
 }
 
 /** THE package name made from any name (D-413): lower-case letters, digits and -, starting with a letter. */

@@ -36,6 +36,8 @@ export const PACKAGE_HASH = /^[0-9a-f]{64}$/;
 const Package = z.string().regex(ID);
 const PackageHash = z.string().regex(PACKAGE_HASH);
 const SkillNamed = z.strictObject({ name: Package, version: z.string().min(1).max(100), hash: PackageHash });
+/** One note of the packages' record. */
+const packageNote = <T extends string, F extends z.ZodRawShape>({ type }: { readonly type: T }, fields: F) => z.strictObject({ type: z.literal(type), ...fields });
 
 const Values = z.record(z.string(), z.unknown());
 const EngineEventNote = z.record(z.string(), z.unknown()).and(z.object({ type: z.string() }));
@@ -113,8 +115,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
    * In the packages' record (Phase 2 Increment 2.1): a package installed, or a new version of one, with where it came
    * from and its content hash. `waits`: it asks for more than the operator turned on, so the version before stays.
    */
-  z.strictObject({
-    type: z.literal("service_package_installed"),
+  packageNote({ type: "service_package_installed" }, {
     package: Package,
     kind: z.enum(PACKAGE_KINDS),
     version: z.string().min(1).max(100),
@@ -124,15 +125,15 @@ export const ServiceNote = z.discriminatedUnion("type", [
     waits: z.boolean(),
   }),
   /** The operator's decision on a version that waited. */
-  z.strictObject({ type: z.literal("service_package_decided"), package: Package, hash: PackageHash, accepted: z.boolean() }),
+  packageNote({ type: "service_package_decided" }, { package: Package, hash: PackageHash, accepted: z.boolean() }),
   /** He went back to the version before. */
-  z.strictObject({ type: z.literal("service_package_back"), package: Package, hash: PackageHash }),
+  packageNote({ type: "service_package_back" }, { package: Package, hash: PackageHash }),
   /** He turned a version on, having seen what it asks for: in one project, or (null) in every project. */
-  z.strictObject({ type: z.literal("service_package_enabled"), package: Package, hash: PackageHash, project: z.string().regex(ID).nullable(), asks: z.array(z.string().min(1).max(2000)) }),
-  z.strictObject({ type: z.literal("service_package_disabled"), package: Package, project: z.string().regex(ID).nullable() }),
+  packageNote({ type: "service_package_enabled" }, { package: Package, hash: PackageHash, project: z.string().regex(ID).nullable(), asks: z.array(z.string().min(1).max(2000)) }),
+  packageNote({ type: "service_package_disabled" }, { package: Package, project: z.string().regex(ID).nullable() }),
   /** Its stored content is not what was installed: it is not loaded, and the operator is told. */
-  z.strictObject({ type: z.literal("service_package_damaged"), package: Package, hash: PackageHash, reason: z.string() }),
-  z.strictObject({ type: z.literal("service_package_removed"), package: Package }),
+  packageNote({ type: "service_package_damaged" }, { package: Package, hash: PackageHash, reason: z.string() }),
+  packageNote({ type: "service_package_removed" }, { package: Package }),
 ]);
 export type ServiceNote = z.infer<typeof ServiceNote>;
 

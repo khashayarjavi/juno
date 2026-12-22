@@ -354,3 +354,13 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-333 | 2026-12-22 | Phase 2 Increment 2.1 | L5 | A file named like a secret (`.env`, `*.pem`) whose content JUNO's detection does not recognise is installed; say so to him, or use the import's name rule for packages too. |
 | B-334 | 2026-12-22 | Phase 2 Increment 2.1 | L5 | A git address needs a public repository: an address with a login is refused, and there is no way to give one safely yet. |
 | B-335 | 2026-12-22 | Phase 2 Increment 2.1 | L8 | `/install` with no address works only from the JUNO shortcut on Windows; from a plain Linux terminal, take a folder in WSL. |
+| B-336 | 2026-12-22 | PR #126 review round 1 | L5 | A package's `.git` folder, and a zip's folder entry that holds content, are left out without a word; tell him. |
+| B-337 | 2026-12-22 | PR #126 review round 1 | L5 | The parameters a package adds are not shown at install or among an upgrade's changes; show them when Increment 2.5 puts them in the registry. |
+| B-338 | 2026-12-22 | PR #126 review round 1 | L5 | A git address may name this machine or a private network, and git follows the first redirect. Only the operator can type one. |
+| B-339 | 2026-12-22 | PR #126 review round 1 | L5 | A GitHub page's address with a slash in the branch name (`tree/feature/x/...`) is read as branch `feature`; ask the project which of its branches it is. |
+| B-340 | 2026-12-22 | PR #126 review round 1 | L5 | When a download is stopped, only `git` itself is ended; its helper `git-remote-https` may live on until it next writes. |
+| B-341 | 2026-12-22 | PR #126 review round 1 | L5 | Each look at `/extensions` and each project opened reads every stored package again to check it; with a large store the service pauses for that long. Check in small steps, or in a worker. |
+| B-342 | 2026-12-22 | PR #126 review round 1 | L0 | If `/var/lib/juno-extensions` is missing altogether, the service's start-up check may refuse the start, where a store with bad content only turns packages off. JUNO Setup makes the folder; doctor could say so. |
+| B-343 | 2026-12-22 | PR #126 review round 2 | L5 | ESC and backspace inside a package's text file are accepted, though they can hide text in a terminal; show or refuse them. |
+| B-344 | 2026-12-22 | PR #126 review round 2 | L5 | A file named as a picture, database or program is not read for hidden characters when it holds a NUL; judge it by its first bytes, not its name. |
+| B-345 | 2026-12-22 | PR #126 review round 2 | L5 | JUNO's secret detection refuses a public skill (`claude-api` of `anthropics/skills`), probably a false find in an example script, and he has no way past it. Let him look at the line and decide, or make the detection sharper (with B-315). |

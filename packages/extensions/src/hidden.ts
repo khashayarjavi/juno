@@ -6,7 +6,7 @@
  * inside a word of a script that joins its letters (Persian and Arabic, the Indic scripts) and inside a joined emoji, the
  * style mark right after an emoji, the visible Arabic number signs, and a byte-order mark at the very start of a file.
  */
-const HIDDEN = /\p{Cf}|\p{Variation_Selector}|[\u034F\u115F\u1160\u2028\u2029\u3164\uFFA0]/gu;
+const HIDDEN = /\p{Cf}|\p{Default_Ignorable_Code_Point}|[\uFFF0-\uFFF8]|\p{Variation_Selector}|[\u034F\u115F\u1160\u2028\u2029\u3164\uFFA0]/gu;
 
 const JOINING = /^[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]$/u;
 const NUMBER_SIGN = /^[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2]$/u;

@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -125,6 +125,14 @@ describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
     ["hidden Unicode in a file name", plugin("no\u200Btes.md", "x"), /file name with a character that does not show \(U\+200B\)/],
     ["hidden Unicode in the manifest's own text", [manifest({ title: "a\u200Bb" })], /does not show/],
     ["hidden Unicode behind a NUL in a text file", plugin("notes.md", "a\0\u200Bb"), /named as text but is not plain UTF-8/],
+    ["hidden Unicode behind a NUL in a file of no known kind", plugin("README", "a\0\u202Eb"), /README is not plain text, .* a character that does not show \(U\+202E/],
+    ["a code point that never shows, with no letter of its own", plugin("notes.md", "a\u2065b"), /U\+2065/],
+    ["a path without end", plugin(`${"d/".repeat(64)}x`, "x"), /more than 64 folders deep/],
+    ["a link as long as a file", plugin("link", "a".repeat(5_000), 0o120777), /link link is too long/],
+    ["a file name no disk takes", plugin(`${"n".repeat(256)}.md`, "x"), /longer than 255 bytes/],
+    ["a secret in a file's name", plugin(`${MARKED_SECRET}.txt`, "x"), /name of one of its files holds a secret/],
+    ["front matter without an end in sight", [{ path: "SKILL.md", content: `---\ndescription: ${"a(".repeat(200_000)}\n` }], /longer than 16384 characters/],
+    ["a manifest that is too long", [manifest({ needs: Object.fromEntries(Array.from({ length: 20_000 }, (_, index) => [`part-${String(index)}`, "1.0"])) })], /manifest is larger than/],
     ["a file holding a secret", plugin("config.txt", `x ${MARKED_SECRET} y`), /config\.txt holds a secret/],
     ["an unknown extension point", [manifest({ extension_points: [{ point: "kernel.decide", hook: "restrict" }] })], /a place JUNO does not have \(kernel\.decide\)/],
     ["a hook kind its point does not take", [manifest({ extension_points: [{ point: "tool.call.before", hook: "transform" }] })], /only lets a package restrict/],
@@ -156,6 +164,7 @@ describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
     ["a package", { bytes: 1_024 }, /larger than 1024 bytes \(the parameter extensions\.max_bytes\)/],
     ["a file", { fileBytes: 1_024 }, /a\.txt is larger than 1024 bytes \(the parameter extensions\.max_file_bytes\)/],
     ["a count of files", { files: 1 }, /2 files, more than 1 \(the parameter extensions\.max_files\)/],
+    ["files at the source", { sourceFiles: 1 }, /more than 1 \(the parameter extensions\.max_source_files\)/],
     ["a source", { sourceBytes: 1_024 }, /larger than 1024 bytes \(the parameter extensions\.max_source_bytes\)/],
   ])("refuses %s over its bound", async (_what, over, reason) => {
     extensions = open({ ...LIMITS, ...over });
@@ -347,6 +356,12 @@ describe("Increment 2.1: the sources (item 2)", () => {
     await expect(extensions.install({ offer: asked.offer, path: "skills/two" })).rejects.toThrow(/no longer open/);
   });
 
+  it("offers no more packages than its bound", async () => {
+    await commit([{ path: "one/SKILL.md", content: "a" }, { path: "two/SKILL.md", content: "b" }]);
+    extensions = open({ ...LIMITS, choices: 1 });
+    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/2 packages there, more than 1 \(the parameter extensions\.max_choices\)/);
+  });
+
   it("refuses links and other projects inside a git package as in a zip file", async () => {
     await commit([SKILL]);
     symlinkSync("../../etc/passwd", join(dir, "origin", "link"));
@@ -367,10 +382,32 @@ describe("Increment 2.1: the sources (item 2)", () => {
     expect(readdirSync(join(root, "inbox"))).toEqual([]);
   });
 
+  // proves the service's own stop never waits for the network: a fetch that would never end is ended by close()
+  it("ends a running download when the service stops", async () => {
+    const endless = join(dir, "endless-git");
+    writeFileSync(endless, `#!/bin/sh\n: > ${join(dir, "started")}\nexec /usr/bin/tail -f /dev/null\n`, { mode: 0o755 });
+    // Told by the system when git has started.
+    const started = new Promise<void>((resolve) => {
+      const watcher = watch(dir, (_event, name) => {
+        if (name !== "started") return;
+        watcher.close();
+        resolve();
+      });
+    });
+    git = { ...SYSTEM_GIT, git: endless };
+    extensions = open();
+    const fetching = expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/JUNO stopped while it was fetching it/);
+    await started;
+    await extensions.close();
+    await fetching;
+    await expect(install([SKILL])).rejects.toThrow(/JUNO is stopping/);
+    extensions = open();
+  });
+
   it("reads only https addresses without a login, and never repeats a login", () => {
     expect(readAddress("https://github.com/o/r/tree/main/skills/one")).toEqual({ url: "https://github.com/o/r", ref: "main", folder: "skills/one" });
     expect(readAddress(" https://github.com/o/r.git ")).toEqual({ url: "https://github.com/o/r.git", ref: null, folder: "" });
-    for (const address of ["http://a.example/x", "file:///etc", "ssh://git@a.example/x", "git@a.example:x/y", "ext::sh -c x", "https://a.example/", "https://a.example/x?y=1", "https://a.example/x#--upload-pack=x", "https://a.example/x#a..b"]) expect(() => readAddress(address), address).toThrow();
+    for (const address of ["http://a.example/x", "file:///etc", "ssh://git@a.example/x", "git@a.example:x/y", "ext::sh -c x", "https://a.example/", "https://a.example/x?y=1", "https://a.example/x#--upload-pack=x", "https://a.example/x#a..b", "https://a.example/x#%zz"]) expect(() => readAddress(address), address).toThrow();
     let said = "";
     try {
       readAddress("https://me:hunter2@a.example/x");

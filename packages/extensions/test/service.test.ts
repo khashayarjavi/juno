@@ -56,6 +56,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // The store's folders are read-only, so only JUNO's own removal clears them.
+  for (const { name } of (await ask<{ packages: PackageView[] }>("extensions.list")).packages) await ask("extensions.remove", { package: name });
   await stop();
   rmSync(dir, { recursive: true, force: true });
 });

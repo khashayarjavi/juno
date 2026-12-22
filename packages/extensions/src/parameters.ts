@@ -57,6 +57,32 @@ export const EXTENSIONS_MAX_SOURCE_BYTES = defineParameter({
   doc: "The largest zip file or git download JUNO opens to look for packages in.",
 });
 
+export const EXTENSIONS_MAX_SOURCE_FILES = defineParameter({
+  id: "extensions.max_source_files",
+  type: "integer",
+  range: { min: 1, max: 200_000 },
+  default: 20_000,
+  unit: "files",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The most files a zip file or git project may hold when JUNO looks for packages in it.",
+});
+
+export const EXTENSIONS_MAX_CHOICES = defineParameter({
+  id: "extensions.max_choices",
+  type: "integer",
+  range: { min: 1, max: 2_000 },
+  default: 200,
+  unit: "packages",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The most packages JUNO offers a choice between when one place holds several.",
+});
+
 export const EXTENSIONS_FETCH_SECONDS = defineParameter({
   id: "extensions.fetch_seconds",
   type: "integer",
@@ -84,10 +110,10 @@ export const EXTENSIONS_PROJECT_SKILLS = defineParameter({
   doc: "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere.",
 });
 
-export const EXTENSIONS_PARAMETERS = Object.freeze([EXTENSIONS_MAX_BYTES, EXTENSIONS_MAX_FILE_BYTES, EXTENSIONS_MAX_FILES, EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_FETCH_SECONDS, EXTENSIONS_PROJECT_SKILLS]);
+export const EXTENSIONS_PARAMETERS = Object.freeze([EXTENSIONS_MAX_BYTES, EXTENSIONS_MAX_FILE_BYTES, EXTENSIONS_MAX_FILES, EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_MAX_SOURCE_FILES, EXTENSIONS_MAX_CHOICES, EXTENSIONS_FETCH_SECONDS, EXTENSIONS_PROJECT_SKILLS]);
 
 /** The bounds in force now. */
-export type PackageLimits = { readonly bytes: number; readonly fileBytes: number; readonly files: number; readonly sourceBytes: number; readonly fetchMs: number };
+export type PackageLimits = { readonly bytes: number; readonly fileBytes: number; readonly files: number; readonly sourceBytes: number; readonly sourceFiles: number; readonly choices: number; readonly fetchMs: number };
 
 export function packageLimits(parameters: EffectiveParameters): PackageLimits {
   return {
@@ -95,6 +121,8 @@ export function packageLimits(parameters: EffectiveParameters): PackageLimits {
     fileBytes: parameters.read(EXTENSIONS_MAX_FILE_BYTES),
     files: parameters.read(EXTENSIONS_MAX_FILES),
     sourceBytes: parameters.read(EXTENSIONS_MAX_SOURCE_BYTES),
+    sourceFiles: parameters.read(EXTENSIONS_MAX_SOURCE_FILES),
+    choices: parameters.read(EXTENSIONS_MAX_CHOICES),
     fetchMs: parameters.read(EXTENSIONS_FETCH_SECONDS) * 1000,
   };
 }

@@ -13,6 +13,9 @@ import { PackageRefusal } from "./refusal.js";
 
 /** The manifest's file names; a package has one of them. */
 export const MANIFEST_FILES = ["juno-package.jsonc", "juno-package.json"] as const;
+/** The most a manifest, and a skill's front matter, may hold: part of the format, so no text in one can keep JUNO busy. */
+export const MANIFEST_BYTES = 262_144;
+export const FRONT_CHARACTERS = 16_384;
 /** The file that makes a folder an Agent Skill. */
 export const SKILL_FILE = "SKILL.md";
 
