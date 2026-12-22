@@ -88,6 +88,8 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       ["verify", "run: make verify"],
       ["verify-rootless", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
       ["verify-rootless-operator", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh --login-shell'],
+      // D-655: JUNO Setup upgrades the version on the operator's PC to this one.
+      ["verify-rootless-operator", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/upgrade-check.sh\n'],
       ["verify-slow", "run: sudo bash scripts/slow-machine.sh cpu\n"],
       ["verify-slow", "run: make test VITEST_ARGS=--reporter=verbose\n"],
       ["verify-slow", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],

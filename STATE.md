@@ -17,7 +17,18 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
-@@28@@
+## Phase 2, Increment 2.8: before the operator's try (D-651 to D-655)
+
+**NOT PROVEN:** nothing was tried on the operator's PC. The upgrade from 779df61 ran on a real Ubuntu with systemd, but these were stand-ins: Windows and its windows, WSL, his approval key, GitHub, the AI provider, the Claude Agent SDK and Claude Code (`docs/evidence/phase-2-upgrade.md`). Windows Hello's way was not run there. No real AI model has used a package (D-002).
+
+**Done:**
+- Item 0: the last merge records (2.7's CI on main, PR #133) are below; every review note of 2.0 to 2.7 was already in BACKLOG.md, checked one by one; the `queue.test.ts` failure is B-462.
+- Item 1 (D-653, closes B-396): going back to a version he never turned on leaves the package off; JUNO shows what it is and asks. One rule, in the journal's replay, for every kind and every part of a system. The tests that fail on 3322c3f are in `packages/extensions/test/packages.test.ts` and `systems.test.ts`. Service API 1.12.0. `verify-windows-app` does it in JUNO's real window.
+- Item 2 (D-654, closes B-462): the queue's hang guards are sized from counted disk writes, and run on the slow disk in CI.
+- Item 3 (D-652): `docs/notes/extension-isolation-options.md`, for the director. Nothing is built.
+- Item 4 (D-655): JUNO Setup upgrades 779df61 to this version, in `verify-rootless-operator`.
+- His actions: go back 3 (/extensions, the package's number, a number), and 1 more to turn the older version on. Upgrading JUNO: 3 (double-click JUNO Setup, Yes, and OK at the end), and none of his keys or projects again.
+
 ## Phase 2, Increment 2.7: acceptance (D-643)
 
 **NOT PROVEN:** nothing was tried on the operator's PC; no real AI model has used a package (D-002); DPBDS was not used (P2-R6).

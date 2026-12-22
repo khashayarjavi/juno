@@ -15,7 +15,10 @@ import process from "node:process";
 const STATE = "/var/lib/juno-runner";
 /** Kept to the byte, with the same owner and mode. */
 const SAME = [`${STATE}/providers`, `${STATE}/models.jsonc`, `${STATE}/grants`, `${STATE}/journal-key`, "/etc/juno/operator.pub", "/etc/juno/operator.jsonc", "/etc/juno/anchors.json", "/srv/juno-work/diary", "/home/juno-agent/.claude"];
-/** Kept, and only added to: what was in each file is still its beginning. */
+/**
+ * Kept, and only added to: what was in each file is still its beginning. Not a record's head.json, which names its newest
+ * entry and is written again with each one; `juno doctor` checks every head with its entries and their anchors.
+ */
 const GROWS = [`${STATE}/journal`];
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -30,7 +33,7 @@ function take() {
   const same = {};
   for (const root of SAME) walk(root, (path, facts) => { same[path] = `${facts.uid}:${facts.gid} ${(facts.mode & 0o7777).toString(8)} ${facts.isFile() ? hash(readFileSync(path)) : "folder"}`; });
   const grows = {};
-  for (const root of GROWS) walk(root, (path, facts) => { if (facts.isFile() && !/lock/.test(path)) grows[path] = { size: facts.size, hash: hash(readFileSync(path)) }; });
+  for (const root of GROWS) walk(root, (path, facts) => { if (facts.isFile() && !/lock|\/head\.json$/.test(path)) grows[path] = { size: facts.size, hash: hash(readFileSync(path)) }; });
   const { engines } = JSON.parse(readFileSync("/etc/juno/engines.jsonc", "utf8").replace(/^\/\/.*$/gm, ""));
   return { same, grows, engines, projects: JSON.parse(process.env.PROJECTS), approval: JSON.parse(process.env.APPROVAL) };
 }

@@ -115,6 +115,8 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          # The upgrade check installs 779df61 from the history (D-655).
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -126,6 +128,11 @@ jobs:
 
       - name: make verify-rootless (in the runner's login shell, umask 0002)
         run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh --login-shell
+
+      # The director's ruling on Phase 2's report, item 4 (D-655): the operator's PC has 779df61. What is real here and
+      # what is stood in for: docs/evidence/phase-2-upgrade.md.
+      - name: JUNO Setup upgrades an install at 779df61 to this commit
+        run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/upgrade-check.sh
 
   # Director ruling D-465 item 4: the suites run on a slow machine. Every test process (every step, the unit suite and
   # the rootless run's vitest, all under system.slice) is pinned to one CPU and held to half of it, from before the first

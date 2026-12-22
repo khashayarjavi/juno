@@ -8112,3 +8112,12 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 
 - Every other test of the file is at most 205 flushes (0.7 s) or 1.05 s of computing at half of one CPU: vitest's 5 s is more than three times that.
 - `verify-slow-disk` runs the file on the operator's disk shape on every run, so its times there are printed and the guards are checked where they are meant to hold. No case count changed.
+
+## D-655 — JUNO Setup upgrades an install at 779df61, proven (the director's ruling, word for word, and how)
+- Date: 2026-12-22
+- Status: ruled by the director, Phase 2 Increment 2.8 item 4; how it is proven is an autopilot ruling
+- "4. JUNO Setup, upgrading an install at 779df61 to this version: prove on verify-windows-app or verify-rootless-operator that it creates the juno-extension account and its launcher, keeps projects, keys, approvals and engines, and that juno doctor is clean. If any part runs only against a stand-in, list it under NOT PROVEN."
+- **Where:** `verify-rootless-operator`, since only a machine with systemd can run the whole installer. `scripts/rootless/upgrade-check.sh` starts from a machine with no JUNO, installs 779df61 with 779df61's own Setup, and lets that Setup find the new version, as it does on his PC.
+- **What is compared:** the bytes, owner and mode of everything the upgrade must keep (`scripts/rootless/upgrade/kept.mjs`), and JUNO's own words for the projects, the approval method and the engines. The check refuses to pass when there was nothing to keep.
+- The runner image's own additions are taken away first (folders open to everyone, `XDG_*` variables for all accounts), because a plain Ubuntu has none of them.
+- No change to JUNO's installer was needed. What is stood in for is in `docs/evidence/phase-2-upgrade.md`.
