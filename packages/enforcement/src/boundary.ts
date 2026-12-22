@@ -41,6 +41,7 @@ import { type DeliveryFailure, deliveryFailures } from "./delivery.js";
 import type { GrantRefusal, GrantStore } from "./grants.js";
 import { ArgumentSource, ProposalEnvelope, ProposedCall, type TaskContext } from "./proposal.js";
 import type { Resource } from "./locks.js";
+import { stricter } from "./restriction.js";
 import { type ScopeViolation, scopePaths, scopeViolations } from "./scope.js";
 
 /**
@@ -163,7 +164,9 @@ export type ParkDetail =
       readonly failures: readonly DeliveryFailure[];
       /** The one copy of the invocation the adapter planned, when it planned one now (D-053). */
       readonly invocation: OutboundInvocation | null;
-    };
+    }
+  /** A plugin of the operator's holds the call for him, which the kernel itself would let run (Phase 2 Increment 2.5). */
+  | { readonly reason: "plugin_hold"; readonly plugin: string; readonly says: string };
 
 export type UnresolvedArgument = {
   readonly argument: string;
@@ -180,7 +183,9 @@ export type UnresolvedArgument = {
 export type RejectDetail =
   | { readonly reason: "unresolved_argument"; readonly failures: readonly UnresolvedArgument[] }
   | { readonly reason: "unknown_capability" }
-  | { readonly reason: "malformed_call"; readonly message: string };
+  | { readonly reason: "malformed_call"; readonly message: string }
+  /** A plugin of the operator's stopped the call; `kernel`: the park it would otherwise have been (Phase 2 Increment 2.5). */
+  | { readonly reason: "plugin_deny"; readonly plugin: string; readonly says: string; readonly kernel?: ParkDetail };
 
 /** Permission to run one inspected invocation once. Only `perform` on the boundary that issued it accepts it. */
 export type Authorization = {
@@ -763,7 +768,11 @@ export class EnforcementBoundary {
     // D-350: a check an Override's waiver already cleared for this call, and that Override; a park the call makes after
     // it names them, in its call entry and its own detail, so no second Override is offered for the same call (§8.2).
     const applied: { readonly waived: string[]; override: string | undefined } = { waived: [], override: undefined };
+    // Phase 2 Increment 2.5 (architecture §5.4): what the operator's plugins said joins every answer below in one place, the
+    // stricter winning. A park nothing lifts (§8.3) stands as it is: it is as strict as a refusal, and it stops the session.
+    const said = context.restriction ?? null;
     const park = (detail: ParkDetail): Verdict => {
+      if (said !== null && detail.reason !== "integrity_floor" && detail.reason !== "adapter_quarantined" && stricter("park", said.outcome) === "reject") return reject({ reason: "plugin_deny", plugin: said.plugin, says: said.says, kernel: detail });
       const named = (applied.waived.length === 0 ? detail : { ...detail, waived: [...applied.waived], override: applied.override }) as ParkDetail;
       return { outcome: "park", call_seq: record({ outcome: "park", ...named }, null), detail: named };
     };
@@ -888,6 +897,13 @@ export class EnforcementBoundary {
     const planned = this.#plan(capability, parsedCall);
     if (!planned.ok) return park(planned.detail);
     const { adapter, invocation } = planned;
+
+    // The kernel's own answer is to let the call run. Asked before the grant is charged, so a stopped call uses none of it.
+    if (said !== null) {
+      const outcome = stricter("proceed", said.outcome);
+      if (outcome === "park") return park({ reason: "plugin_hold", plugin: said.plugin, says: said.says });
+      if (outcome === "reject") return reject({ reason: "plugin_deny", plugin: said.plugin, says: said.says });
+    }
 
     this.#grants.charge(chosen.id);
     // The journal records the same copy the Authorization carries and `perform` runs (D-053).

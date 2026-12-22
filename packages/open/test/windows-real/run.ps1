@@ -340,6 +340,35 @@ try {
   $holding = Invoke-Ubuntu 'root' @('/bin/sh', '-c', "grep -rlaF -- '$ToolKey' /var/lib/juno-runner || true")
   Test-That 'Nothing of the tool server, nor its key, stays once it is removed (2.4 item 6)' ((Get-Store) -eq $empty -and $holding.Trim() -eq '') $holding
 
+  # A plugin (Phase 2 Increment 2.5): its folder through the real folder picker, turned on by its number; it adds to the
+  # model's instructions and denies a read that JUNO allows, and the screen names it; then it is removed.
+  Copy-Item -LiteralPath (Join-Path $Root 'packages\runner\test\plugins\guard') -Destination (Join-Path $Desktop 'guard') -Recurse
+  Invoke-Ubuntu 'juno-runner' @('/bin/sh', '-c', 'echo mine > /srv/juno-work/shop-site/private.txt') | Out-Null
+  Send-Line '/install'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Send-Keys 'guard'
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'Guard (guard) 1.0.0 (plugin) is installed, and turned off.'
+  $said = Read-Terminal
+  Test-That 'A plugin says what it wants before it is on (2.5 item 1)' ($said.Contains('look at a tool call before it runs')) $said
+  Send-Line '1'
+  Wait-Terminal 'Guard (guard) is on in this project.'
+  Send-Line '/new'
+  Send-Line 'Read my private file'
+  Wait-Terminal 'I may not read that file.'
+  $said = Read-Terminal
+  Test-That "A plugin's words and its denial are on the screen, with its name (2.5 items 2 to 4)" ($said.Contains("Plugin guard adds to the model's instructions:") -and $said.Contains('the plugin Guard (guard) denies it')) $said
+  Send-Line '/extensions'
+  Wait-Terminal '1. Guard (guard) 1.0.0 (plugin): on in shop-site'
+  Send-Line '1'
+  Wait-Terminal 'JUNO asks it as number 1 of 1 plugins'
+  Send-Line '4'
+  Wait-Terminal 'Remove Guard (guard) from JUNO, with all of its files here?'
+  Send-Line '1'
+  Wait-Terminal 'Removed: nothing of Guard (guard) is left in JUNO'
+  Invoke-Ubuntu 'juno-runner' @('/usr/bin/rm', '/srv/juno-work/shop-site/private.txt') | Out-Null
+  Test-That 'Nothing of the plugin stays once it is removed' ((Get-Store) -eq $empty)
+
   # /agent (Phase 2 Increment 2.3): an agent's folder through the real folder picker, then a session as it, by numbers.
   $Agent = Join-Path $Desktop 'note-keeper'
   New-Item -ItemType Directory -Path $Agent | Out-Null

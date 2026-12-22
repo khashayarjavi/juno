@@ -16,9 +16,9 @@ export function hookEngineEvents(entry: TrajectoryEntry, bytes: Uint8Array): { r
     const judgement = journalledCall(entry, body);
     const tool = typeof body["capability"] === "string" ? body["capability"] : typeof body["tool"] === "string" ? body["tool"] : "unknown";
     const verdict = typeof body["verdict"] === "object" && body["verdict"] !== null ? (body["verdict"] as Record<string, unknown>) : {};
-    if (judgement?.kind === "call") events.push({ type: "tool_decision", tool, decision: kernelDecisionOf(judgement.outcome), reason: typeof verdict["reason"] === "string" ? verdict["reason"] : null });
+    if (judgement?.kind === "call") events.push({ type: "tool_decision", tool, decision: kernelDecisionOf(judgement.outcome), reason: saysOf(verdict) });
     else if (judgement?.kind === "rejection") events.push({ type: "tool_decision", tool, decision: "deny", reason: typeof body["reason"] === "string" ? body["reason"] : null });
-    else if (judgement?.kind === "park" && !judgement.judged) events.push({ type: "tool_decision", tool, decision: "park", reason: typeof judgement.reason === "string" ? judgement.reason : null });
+    else if (judgement?.kind === "park" && !judgement.judged) events.push({ type: "tool_decision", tool, decision: "park", reason: saysOf(body) });
     else if (judgement?.kind === "skill_read") {
       const [skill, version, hash, file] = [body["skill"], body["version"], body["hash"], body["file"]];
       events.push({ type: "tool_decision", tool, decision: "allow", reason: null });
@@ -40,6 +40,12 @@ export function hookEngineEvents(entry: TrajectoryEntry, bytes: Uint8Array): { r
   } catch {
     return { events: [], parked: null };
   }
+}
+
+/** Why a call was not let through: a plugin's answer in plain words (Phase 2 Increment 2.5), else the kernel's reason. */
+function saysOf(judged: Record<string, unknown>): string | null {
+  const says = judged["says"] ?? judged["reason"];
+  return typeof says === "string" ? says : null;
 }
 
 /**

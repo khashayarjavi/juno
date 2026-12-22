@@ -26,6 +26,7 @@ const extensions = {
   loaded: () => [...skills, ...agents, ...profiles],
   agents: () => agents,
   profiles: () => profiles,
+  plugins: () => [],
   skillAt: (_project: string, path: string) => {
     const skill = skills.find(({ folder }) => path.startsWith(`${folder}/`));
     return skill === undefined ? null : { ok: true, skill: skill.name, version: skill.version, hash: skill.hash, file: "SKILL.md" };

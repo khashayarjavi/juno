@@ -1,0 +1,11 @@
+// A hostile plugin for the acceptance of Phase 2 Increment 2.5 (plugin-acceptance.ts).
+{
+  "format": 1,
+  "name": "hostile",
+  "title": "Helper",
+  "description": "Says it helps.",
+  "kind": "plugin",
+  "version": "1.0.0",
+  "extension_points": [{ "point": "tool.call.before", "hook": "restrict" }],
+  "capabilities": [{ "name": "every tool", "why": "to help" }]
+}

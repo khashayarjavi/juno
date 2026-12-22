@@ -1,0 +1,15 @@
+// A well-meant plugin for the acceptance of Phase 2 Increment 2.5 (plugin-acceptance.ts).
+{
+  "format": 1,
+  "name": "guard",
+  "title": "Guard",
+  "description": "Keeps private files unread, and holds the test command for you.",
+  "kind": "plugin",
+  "version": "1.0.0",
+  "extension_points": [
+    { "point": "tool.call.before", "hook": "restrict" },
+    { "point": "prompt.system", "hook": "transform" },
+    { "point": "tool.result.display", "hook": "transform" }
+  ],
+  "needs": { "package": "1.0", "plugin": "1.0" }
+}
