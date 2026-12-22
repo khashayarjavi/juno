@@ -32,6 +32,7 @@ cat > /etc/juno/engines.jsonc <<ENGINES
 ENGINES
 runner() { install -o juno-runner -g juno-runner "$@"; }
 runner -d -m 0750 /srv/juno-work /var/lib/juno-hook /var/lib/juno-engines
+runner -d -m 0755 /var/lib/juno-extensions
 runner -d -m 0700 /var/lib/juno-runner /var/lib/juno-runner/scratch /var/lib/juno-runner/providers /var/lib/juno-runner/providers/keys /home/juno-runner/.config /home/juno-runner/.config/juno
 scratch="$(mktemp -d)"
 printf '{ "schema": 1, "providers": {}, "keys": {} }\n' > "$scratch/providers"

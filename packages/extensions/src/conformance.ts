@@ -80,7 +80,7 @@ export async function runPackageConformance(fixture: PackageFixture, options: { 
     if (first.outcome !== "installed") throw new Error(`the first install answered ${first.outcome}`);
     const { name, hash, version } = first.package;
     check("it installs, off everywhere", !first.package.on.everywhere && first.package.on.projects.length === 0 && extensions.loaded("a-project").length === 0, "it was on without the operator");
-    const kept = contents(join(root, "packages", hash, "files"));
+    const kept = contents(join(root, "kept", hash, "files"));
     check("its files are kept as they came", fixture.files.every((file) => kept[file.path] === Buffer.from(file.content).toString("base64")), "a file differs from what was sent");
     check("it is listed", extensions.list().some((view) => view.name === name && view.version === version), "the list does not name it");
     await extensions.enable(name, hash, "a-project");

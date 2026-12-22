@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type ParameterDefinition, defineParameter, parseJsonc } from "../../config/src/index.js";
+import { type ParameterDefinition, definitionRefusal, parseJsonc } from "../../config/src/index.js";
 import { ENGINE_CONTRACT_VERSION } from "../../engine/src/index.js";
 import { ID, PACKAGE_KINDS, type PackageKind, SERVICE_API_VERSION } from "../../service/src/index.js";
 import { hiddenCharacter, plainLine } from "./hidden.js";
@@ -115,11 +115,8 @@ export function judgeManifest(value: unknown): Manifest {
     if (!parameter.id.startsWith(parameterPrefix(manifest.name))) throw new PackageRefusal(`its parameter ${parameter.id} must be named ${parameterPrefix(manifest.name)}...`);
     if (ids.has(parameter.id)) throw new PackageRefusal(`its parameter ${parameter.id} is there twice`);
     ids.add(parameter.id);
-    try {
-      defineParameter({ ...parameter, owner: manifest.name } as ParameterDefinition);
-    } catch (error: unknown) {
-      throw new PackageRefusal(error instanceof Error ? error.message : String(error));
-    }
+    const refusal = definitionRefusal({ ...parameter, owner: manifest.name } as ParameterDefinition);
+    if (refusal !== null) throw new PackageRefusal(refusal);
   }
   return manifest;
 }

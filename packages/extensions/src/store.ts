@@ -8,9 +8,9 @@ import { type JudgedPackage, type PackageIndex, indexBytes, sha256 } from "./pac
  * The store (plan item 3): the service's account owns it, every other account may only read it, and each package lies
  * under its content hash:
  *
- *   <store>/packages/<hash>/index.json   its manifest and every file's own hash; the SHA-256 of these bytes is <hash>
- *   <store>/packages/<hash>/files/...    its files
- *   <store>/inbox/                       what the operator's machine sent and git fetched, until it is judged (the service's alone)
+ *   <store>/kept/<hash>/index.json   its manifest and every file's own hash; the SHA-256 of these bytes is <hash>
+ *   <store>/kept/<hash>/files/...    its files
+ *   <store>/inbox/                   what the operator's machine sent and git fetched, until it is judged (the service's alone)
  */
 
 const FOLDER_MODE = 0o755;
@@ -24,7 +24,7 @@ export class PackageStore {
   readonly inbox: string;
 
   constructor(root: string) {
-    this.#packages = join(root, "packages");
+    this.#packages = join(root, "kept");
     this.inbox = join(root, "inbox");
     // The service's umask (0077) would keep every other account from reading the store: its modes are set by name.
     for (const [folder, mode] of [[root, FOLDER_MODE], [this.#packages, FOLDER_MODE], [this.inbox, 0o700]] as const) {
@@ -91,7 +91,8 @@ export class PackageStore {
           }
           const file = expected.get(path);
           if (file === undefined || !entry.isFile()) return `${path} was put there`;
-          if (sha256(readFileSync(at)) !== file.sha256 || ((lstatSync(at).mode & 0o111) !== 0) !== file.executable) return `its file ${path} was changed`;
+          const { mode } = lstatSync(at);
+          if (sha256(readFileSync(at)) !== file.sha256 || ((mode & 0o111) !== 0) !== file.executable) return `its file ${path} was changed`;
           expected.delete(path);
         }
         return null;

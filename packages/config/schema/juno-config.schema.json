@@ -423,6 +423,82 @@
           "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
           "default": -1
         },
+        "extensions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fetch_seconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 3600,
+              "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 300
+            },
+            "max_bytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 1073741824,
+              "description": "The largest package JUNO installs, all its files together. Governance: operator. Layers: operator. Unit: bytes.",
+              "default": 67108864
+            },
+            "max_file_bytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 268435456,
+              "description": "The largest single file a package may hold; every file is read for a secret before it is installed. Governance: operator. Layers: operator. Unit: bytes.",
+              "default": 5242880
+            },
+            "max_files": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "description": "The most files a package may hold. Governance: operator. Layers: operator. Unit: files.",
+              "default": 2000
+            },
+            "max_source_bytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 4294967295,
+              "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
+              "default": 268435456
+            }
+          }
+        },
+        "extensions.fetch_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600,
+          "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 300
+        },
+        "extensions.max_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 1073741824,
+          "description": "The largest package JUNO installs, all its files together. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 67108864
+        },
+        "extensions.max_file_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 268435456,
+          "description": "The largest single file a package may hold; every file is read for a secret before it is installed. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 5242880
+        },
+        "extensions.max_files": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "The most files a package may hold. Governance: operator. Layers: operator. Unit: files.",
+          "default": 2000
+        },
+        "extensions.max_source_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 4294967295,
+          "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 268435456
+        },
         "install": {
           "type": "object",
           "additionalProperties": false,
@@ -1515,6 +1591,82 @@
             "maximum": 1,
             "description": "The nucleus sampling share (top_p) the open engine asks the model for, from 0 to 1; -1 leaves it to the provider. Governance: free. Layers: operator, project, agent, session, request.",
             "default": -1
+          },
+          "extensions": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "fetch_seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 3600,
+                "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 300
+              },
+              "max_bytes": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 1073741824,
+                "description": "The largest package JUNO installs, all its files together. Governance: operator. Layers: operator. Unit: bytes.",
+                "default": 67108864
+              },
+              "max_file_bytes": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 268435456,
+                "description": "The largest single file a package may hold; every file is read for a secret before it is installed. Governance: operator. Layers: operator. Unit: bytes.",
+                "default": 5242880
+              },
+              "max_files": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000,
+                "description": "The most files a package may hold. Governance: operator. Layers: operator. Unit: files.",
+                "default": 2000
+              },
+              "max_source_bytes": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 4294967295,
+                "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
+                "default": 268435456
+              }
+            }
+          },
+          "extensions.fetch_seconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 3600,
+            "description": "How long one git step of fetching a package may run before it is stopped. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 300
+          },
+          "extensions.max_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 1073741824,
+            "description": "The largest package JUNO installs, all its files together. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 67108864
+          },
+          "extensions.max_file_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 268435456,
+            "description": "The largest single file a package may hold; every file is read for a secret before it is installed. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 5242880
+          },
+          "extensions.max_files": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "The most files a package may hold. Governance: operator. Layers: operator. Unit: files.",
+            "default": 2000
+          },
+          "extensions.max_source_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 4294967295,
+            "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 268435456
           },
           "install": {
             "type": "object",

@@ -44,7 +44,7 @@ async function installed(files: readonly FixtureFile[]): Promise<Exclude<Install
 
 const manifest = (over: Record<string, unknown> = {}): FixtureFile => ({ path: "juno-package.jsonc", content: JSON.stringify({ format: 1, name: "thing", kind: "plugin", version: "1.0.0", ...over }) });
 const SKILL: FixtureFile = { path: "SKILL.md", content: "---\nname: small\ndescription: A small skill.\n---\nDo it.\n" };
-const packagesIn = (): string[] => readdirSync(join(root, "packages"));
+const packagesIn = (): string[] => readdirSync(join(root, "kept"));
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "juno-extensions-"));
@@ -149,7 +149,7 @@ describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
     expect((await install([manifest(), { path: "notes.md", content: "plain" }, { path: "link", content: "notes.md", mode: 0o120777 }])).outcome).toBe("installed");
     // A link to a file of the package is kept as a plain copy: the store holds no link.
     const [hash = ""] = packagesIn();
-    expect(readFileSync(join(root, "packages", hash, "files", "link"), "utf8")).toBe("plain");
+    expect(readFileSync(join(root, "kept", hash, "files", "link"), "utf8")).toBe("plain");
   });
 
   it.each([
@@ -192,7 +192,7 @@ describe("Increment 2.1: the store (item 3)", () => {
     const { package: view } = await installed(fixture("plugin", "v1"));
     expect(packagesIn()).toEqual([view.hash]);
     const paths = readdirSync(root, { recursive: true, withFileTypes: true }).map((entry) => join(entry.parentPath, entry.name));
-    for (const path of paths.filter((each) => each.startsWith(join(root, "packages")))) {
+    for (const path of paths.filter((each) => each.startsWith(join(root, "kept")))) {
       const mode = statSync(path).mode;
       expect(mode & 0o022, path).toBe(0);
       expect(mode & 0o004, path).toBe(0o004);
@@ -211,7 +211,7 @@ describe("Increment 2.1: the store (item 3)", () => {
     const { package: view } = await installed(fixture("plugin", "v1"));
     await extensions.enable(view.name, view.hash, null);
     expect(extensions.loaded("p")).toHaveLength(1);
-    damage(join(root, "packages", view.hash, "files"));
+    damage(join(root, "kept", view.hash, "files"));
     expect(extensions.loaded("p")).toEqual([]);
     expect(extensions.show(view.name).damaged).toMatch(reason);
     expect(entries.filter(({ note }) => note.type === "service_package_damaged")).toHaveLength(1);
@@ -223,8 +223,8 @@ describe("Increment 2.1: the store (item 3)", () => {
   it("clears what a stop in the middle left behind, at the next start", async () => {
     const { package: view } = await installed(fixture("agent", "v1"));
     await send(packZip([SKILL]));
-    writeFiles(join(root, "packages", ".new-left"), [{ path: "a", content: "x" }]);
-    writeFiles(join(root, "packages", "0".repeat(64)), [{ path: "a", content: "x" }]);
+    writeFiles(join(root, "kept", ".new-left"), [{ path: "a", content: "x" }]);
+    writeFiles(join(root, "kept", "0".repeat(64)), [{ path: "a", content: "x" }]);
     open();
     expect(packagesIn()).toEqual([view.hash]);
     expect(readdirSync(join(root, "inbox"))).toEqual([]);

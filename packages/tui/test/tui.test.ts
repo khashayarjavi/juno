@@ -131,8 +131,8 @@ class ScriptedExtensions implements ExtensionControl {
   list(project: string | null = null): readonly PackageView[] {
     return this.packages.map((view) => ({ ...view, on: { ...view.on, here: project === null ? null : view.on.everywhere || view.on.projects.includes(project) } }));
   }
-  show(_name = "", project: string | null = null): PackageView {
-    const [view] = this.list(project);
+  show(name = "tidy-notes", project: string | null = null): PackageView {
+    const view = this.list(project).find((held) => held.name === name);
     if (view === undefined) throw new Error("no such package is installed");
     return view;
   }

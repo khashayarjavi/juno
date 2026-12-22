@@ -209,6 +209,50 @@ try {
   Wait-Terminal 'is no longer there.'
   Rename-Item -LiteralPath (Join-Path $Desktop 'shop-moved') -NewName 'shop-site'
   Test-That "A Windows action that fails says why in JUNO's window and in juno.log (item 1)" ([IO.File]::ReadAllText($JunoLog).Contains('is no longer there.'))
+
+  # -------------------------------------------------------------------------------------------------------------------
+  # /install and /extensions (Phase 2 Increment 2.1), in the project: a skill's folder through the real folder picker, its
+  # next version through the real file picker, every choice by a number, and nothing of it left after it is removed.
+  function Get-Store { return Invoke-Ubuntu 'juno-runner' @('/usr/bin/find', '/var/lib/juno-extensions', '-printf', '%P %m %u\n') }
+  $empty = Get-Store
+  $Skill = Join-Path $Desktop 'tidy-notes'
+  New-Item -ItemType Directory -Path (Join-Path $Skill 'reference') | Out-Null
+  $words = "---`nname: tidy-notes`ndescription: Puts rough notes in order.`nallowed-tools: Read`nmetadata:`n  version: `"1.0`"`n---`nOne line for each point.`n"
+  [IO.File]::WriteAllText((Join-Path $Skill 'SKILL.md'), $words, $Utf8)
+  [IO.File]::WriteAllText((Join-Path $Skill ('reference\' + (-join [char[]](0x0631, 0x0627, 0x0647, 0x0646, 0x0645, 0x0627)) + '.md')), "milk`n", $Utf8)
+  Send-Line '/install'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Send-Keys 'tidy-notes'
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'tidy-notes 1.0.0 (skill) is installed, and turned off.'
+  Send-Line '1'
+  Wait-Terminal 'tidy-notes is on in this project.'
+  $kept = Get-Store
+  Test-That '/install through the real folder picker puts the skill in the store, and a number turns it on (2.1 items 2, 3, 7)' ($kept.Contains('files/SKILL.md 444 juno-runner') -and @($kept -split "`n" | Where-Object { $_ -like '*/reference/*.md 444 juno-runner' }).Count -eq 1) $kept
+
+  $next = Join-Path $Desktop 'tidy-next.zip'
+  [IO.File]::WriteAllText((Join-Path $Skill 'SKILL.md'), $words.Replace('allowed-tools: Read', 'allowed-tools: Read, Bash').Replace('"1.0"', '"1.1"'), $Utf8)
+  Compress-Archive -LiteralPath (Join-Path $Skill 'SKILL.md') -DestinationPath $next
+  Send-Line '/install zip'
+  Wait-Front 'JUNO: choose the zip file of the skill or package to install' '' | Out-Null
+  Send-Keys $next
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'tidy-notes 1.1.0 asks for more than you turned on, so it waits for you. Version 1.0.0 works on meanwhile.'
+  Send-Line '1'
+  Wait-Terminal 'tidy-notes is now version 1.1.0.'
+  Test-That 'A new version that asks for more, through the real file picker, waits for his number (2.1 item 5)' $true
+
+  Send-Line '/extensions'
+  Wait-Terminal '1. tidy-notes 1.1.0 (skill): on in shop-site'
+  Send-Line '1'
+  Wait-Terminal '5. remove it'
+  Send-Line '5'
+  Wait-Terminal 'Remove tidy-notes from JUNO, with all of its files here?'
+  Send-Line '1'
+  Wait-Terminal 'No packages are installed.'
+  $left = Get-Store
+  Test-That '/extensions lists it, where it is on, and removes it; the store is as it was before (2.1 items 6, 7)' ($left -eq $empty) "$empty`n-- now --`n$left"
+  Test-That 'His own folder is as he left it' (Test-Path -LiteralPath (Join-Path $Skill 'SKILL.md'))
   Send-Line '/quit'
   Wait-Gone "JUNO's window"
   Test-That "/quit closes JUNO's window, and its Windows side ends (item 1)" $true

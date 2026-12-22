@@ -63,7 +63,7 @@ export class Extensions implements ExtensionControl {
         return result;
       }
       this.#dropOffer();
-      const opened = "address" in from ? await this.#fetch(from.address) : this.#opened(from.upload);
+      const opened = "address" in from ? await this.#download(from.address) : this.#opened(from.upload);
       let keep = false;
       try {
         judgeEntries(opened.tree.entries);
@@ -191,7 +191,7 @@ export class Extensions implements ExtensionControl {
     this.#offer = null;
   }
 
-  async #fetch(address: string): Promise<Opened> {
+  async #download(address: string): Promise<Opened> {
     const { tree, commit, url, folder } = await fetchPackage(address, this.#store.inbox, this.#options.limits(), this.#options.git);
     return { tree, source: { kind: "git", place: folder === "" ? url : `${url} (${folder})`, commit }, within: folder, fallback: url.split("/").at(-1)?.replace(/\.git$/, "") ?? "", done: () => tree.close() };
   }

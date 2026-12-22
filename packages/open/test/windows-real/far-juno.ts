@@ -3,7 +3,7 @@ import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { MemoryAnchorSink, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../../enforcement/test/index.js";
 import { type EngineHostModule, runHookServeCli, systemFilesystemIo } from "../../../mediated/src/index.js";
-import { INSTALL_LAYOUT as L, dispatch, engineHosting, runUp, systemUpIo } from "../../../runner/src/index.js";
+import { INSTALL_LAYOUT as L, dispatch, engineHosting, extensionsHosting, runUp, systemUpIo } from "../../../runner/src/index.js";
 import { ENGINE_PARAMETERS, hostEngine } from "../../src/host.js";
 import { FakeOpenCode, type ReachFetch } from "../../src/index.js";
 import { FAKE_KEY, FAKE_MODELS, FAKE_PROVIDER } from "./fake-provider.js";
@@ -38,10 +38,11 @@ async function serve(): Promise<number> {
   const opencode = new FakeOpenCode([], () => undefined);
   const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine(context, provider, opencode) };
   const hosting = await engineHosting(L.engines, { host: ordinaryHost(), modules: () => Promise.resolve(module) });
+  const packages = await extensionsHosting();
   return runHookServeCli(
     [
       ...["--socket", L.hookSocket, "--control", L.admitSocket, "--api", L.apiSocket, "--journal", L.journal, "--journal-key", L.journalKey, "--checkpoints", L.checkpoints],
-      ...["--anchor", L.operatorKey, "--anchors", L.anchors, "--anchor-pin", L.anchorPin, "--workspace", L.workspace, "--engines", L.engines, "--models", L.models, "--config", L.operatorConfig],
+      ...["--anchor", L.operatorKey, "--anchors", L.anchors, "--anchor-pin", L.anchorPin, "--workspace", L.workspace, "--engines", L.engines, "--models", L.models, "--config", L.operatorConfig, "--extensions", L.extensions],
     ],
     {
       host: ordinaryHost(),
@@ -49,7 +50,8 @@ async function serve(): Promise<number> {
       runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
       sealed: unsealedLauncher,
       anchoring: testAnchoring({ sink: new MemoryAnchorSink(), journalKey: testJournalKey() }),
-      hostedParameters: hosting.parameters,
+      hostedParameters: [...hosting.parameters, ...packages.parameters],
+      extensions: packages.extensions,
       engines: hosting.engines,
       stopped: () => new Promise<void>((resolve) => process.once("SIGTERM", () => resolve())),
       out: log,
