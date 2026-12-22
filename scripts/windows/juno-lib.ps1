@@ -210,9 +210,14 @@ function Select-Trust($levels, [string]$folder) {
   $buttons = @{}
   foreach ($level in $levels) {
     $radio = New-Object System.Windows.Forms.RadioButton
-    $radio.Text = "$($level.name)`n" + (($level.says | ForEach-Object { "  - $_" }) -join "`n")
-    $radio.AutoSize = $true; $radio.MaximumSize = New-Object System.Drawing.Size 700, 0
+    $radio.Text = $level.name; $radio.AutoSize = $true
     $panel.Controls.Add($radio)
+    # What it allows, in a label of its own: a radio button cuts long words off, a label shows every one (D-593).
+    $says = New-Object System.Windows.Forms.Label
+    $says.Text = ($level.says | ForEach-Object { "- $_" }) -join "`n"
+    $says.UseMnemonic = $false; $says.AutoSize = $true; $says.MaximumSize = New-Object System.Drawing.Size 660, 0
+    $says.Margin = New-Object System.Windows.Forms.Padding 20, 0, 0, 10
+    $panel.Controls.Add($says)
     $buttons[$level.name] = $radio
     # The first level, the one that allows least, is chosen as the window opens and has the keyboard: the arrow keys
     # choose another, Enter is Next. (With none chosen, Enter would leave with no level at all.)

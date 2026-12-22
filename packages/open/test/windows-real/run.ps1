@@ -135,14 +135,9 @@ try {
   Wait-Front 'JUNO: this project holds secrets' '.env' | Out-Null
   Send-Keys '{ENTER}'
   $trust = Wait-Front 'JUNO: how much may JUNO do in this project?' $Shop
-  Wait-Until 'the trust level edit is chosen' {
-    foreach ($part in $trust.FindAll('Descendants', $Everything)) {
-      $state = $null
-      if ($part.Current.Name -like 'edit*' -and $part.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$state) -and $state.Current.IsSelected) { return $true }
-    }
-    Send-Keys '{DOWN}'
-    return $false
-  } | Out-Null
+  $edit = $trust.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition $Element::NameProperty, 'edit'))
+  Send-Keys '{DOWN}'
+  Wait-Until 'the arrow key chose the level edit' { return [Eyes]::Chosen([IntPtr]$edit.Current.NativeWindowHandle) } | Out-Null
   Send-Keys '{ENTER}'
   Wait-Front 'JUNO: do you approve this?' 'Trust level: edit' | Out-Null
   Send-Keys '{TAB}'
