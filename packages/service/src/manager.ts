@@ -1062,7 +1062,7 @@ export class SessionManager {
     this.#write(id, { type: "service_input", text, ...(named === null ? {} : { skill: { name: named.name, version: named.version, hash: named.hash } }) });
     await this.#drive(id, live, async () => {
       if (this.#plugins?.adds(live.id) === true) {
-        await this.#plugins.prompt(live.id, this.#ownInstructions(id, live.id), this.#options.sensitivityOf?.(live.id) ?? null, this.#mayTell(this.project(view.project)));
+        await this.#plugins.prompt(live.id, this.#ownInstructions(id, live.id), this.#wordsAs(this.#dataOf(live.id)), this.#mayTell(this.project(view.project)));
         if (this.#stopAsked.has(id)) return { session: live.id, state: "stopped", reason: "the operator stopped it" };
       }
       return live.send(sent);
@@ -1071,6 +1071,16 @@ export class SessionManager {
   }
 
   // Plugins (Phase 2 Increment 2.5).
+
+  /** How sensitive a run's data is so far; a run the kernel has admitted no session for yet has read nothing. Null: not known. */
+  #dataOf(run: string): Sensitivity | null {
+    return this.#options.sensitivityOf === undefined ? null : (this.#options.sensitivityOf(run) ?? "public");
+  }
+
+  /** The same, with the words of the skills and the agent, which JUNO's own instructions hold. */
+  #wordsAs(data: Sensitivity | null): Sensitivity | null {
+    return data === null ? null : maxSensitivity(data, Sensitivity.parse(this.#parameters().read(SERVICE_SKILLS_SENSITIVITY)));
+  }
 
   /** Whether a model of this project may be given a plugin's words: they count as sensitive as what a plugin may be sent. */
   #mayTell(project: ProjectView): boolean {
@@ -1156,7 +1166,7 @@ export class SessionManager {
       for (const event of events.slice(written)) {
         const kept = this.#kept(event);
         this.#write(id, { type: "service_event", event: kept });
-        this.#plugins?.event(live.id, kept, this.#options.sensitivityOf?.(live.id) ?? null);
+        this.#plugins?.event(live.id, kept, this.#dataOf(live.id));
       }
       written = Math.max(written, events.length);
     };
