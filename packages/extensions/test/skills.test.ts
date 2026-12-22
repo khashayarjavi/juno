@@ -207,6 +207,20 @@ describe("Increment 2.2 item 5: skills in a project's own folder", () => {
     for (const name of names) expect(name).toMatch(/^[a-z][a-z0-9-]{0,49}$/);
   });
 
+  // proves item 5: the pair decides the name, not the two written one after the other
+  it.each([
+    [["tidy-in-web", "app"], ["tidy", "web-in-app"]],
+    [["tidy-in", "app"], ["tidy", "in-app"]],
+  ])("keeps %j apart from %j", async (...pairs) => {
+    const names = [];
+    for (const [name, id] of pairs) {
+      folders.set(".claude/skills", holds({ "one/SKILL.md": skill(name ?? "") }));
+      names.push((await extensions.found({ ...project, id: id ?? "" })).skills[0]?.package);
+    }
+    expect(names).not.toContain(undefined);
+    expect(new Set(names).size).toBe(2);
+  });
+
   // proves item 5: a project's skill never takes the place of a package he installed from elsewhere under that name
   it("does not replace a package installed from another place", async () => {
     await installed([{ path: "SKILL.md", content: skill("tidy-in-app") }]);
