@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { AgentLauncher } from "../../../engine/src/index.js";
 import type { LoadedServer, ServerTool, ToolAnswer, ToolClass, ToolConnection } from "../../../service/src/index.js";
 import { HttpTransport, type RemoteCall } from "./http.js";
-import { type ServerKeys, keyAddress } from "./keys.js";
+import { type ServerKeys } from "./keys.js";
 import { type ListedTool, type Listing, McpClient, ServerProblem, type Transport } from "./protocol.js";
 import { StdioTransport } from "./stdio.js";
 
@@ -77,10 +77,10 @@ class ServerConnection implements ToolConnection {
   }
 
   #transport(): Transport {
-    const { name, folder, server } = this.#loaded;
+    const { folder, server } = this.#loaded;
     const { keys, local, limits } = this.#host;
     const given = server.keys.flatMap((key) => {
-      const value = keys.read(name, key.name, keyAddress(server));
+      const value = keys.read(this.#loaded, key.name);
       if (value === null) throw new ServerProblem(`it needs its key ${key.name}, which you have not given it yet`);
       return [{ ...key, value }];
     });

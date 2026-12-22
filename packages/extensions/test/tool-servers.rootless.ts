@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentAccountLauncher } from "../../engine/src/index.js";
 import type { LoadedServer } from "../../service/src/index.js";
-import { ServerKeys, connectServer, keyAddress } from "../src/index.js";
+import { ServerKeys, connectServer } from "../src/index.js";
 
 /**
  * P2-R4 and Increment 2.4's done-when: a local tool server's process can read neither JUNO's keys nor Claude Code's
@@ -52,8 +52,8 @@ describe("P2-R4 (Phase 2 Increment 2.4): a local tool server runs as its own acc
   // JUNO's keys, the journal, another server's kept key, the service's environment nor Claude Code's sign-in, and writes
   // into none of those folders nor into its own package
   it("reads neither JUNO's keys nor Claude Code's sign-in, and writes to neither place", async () => {
-    const loaded = { name: "probe", title: "Probe", description: "", version: "1.0.0", hash: "0".repeat(64), folder, server: { run: { program: "node", file: "server.mjs", args: [] }, keys: [{ name: "PROBE_KEY" }] } } as unknown as LoadedServer;
-    keys.keep("probe", "PROBE_KEY", keyAddress(loaded.server), KEY);
+    const loaded = { name: "probe", title: "Probe", description: "", version: "1.0.0", hash: "0".repeat(64), folder, source: { kind: "folder", place: "C:\\notes" }, server: { run: { program: "node", file: "server.mjs", args: [] }, keys: [{ name: "PROBE_KEY" }] } } as unknown as LoadedServer;
+    keys.keep(loaded, "PROBE_KEY", KEY);
     const kept = join(dir, "state", "tool-keys", "probe", "PROBE_KEY.key");
     expect(readFileSync(kept, "utf8")).toContain(KEY);
     const launcher = agentAccountLauncher({ socket: env("JUNO_EXTENSION_LAUNCHER_SOCKET"), account: Number(env("JUNO_EXTENSION_UID")) });

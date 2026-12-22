@@ -97,7 +97,7 @@ let env: NodeJS.ProcessEnv;
 /** The trust anchor's key lines, the current one last, as `juno install` keeps them (D-586). */
 let anchorLines: string[];
 /** A tool server that is on in every project (Phase 2 Increment 2.4), standing in for the extensions package's. */
-const NOTEBOOK = { name: "notebook", title: "Notebook", description: "", kind: "mcp-server", version: "1.0.0", hash: "a".repeat(64), folder: "/store/notebook", server: { url: "https://notes.example/mcp", keys: [], tools: {} } } as unknown as LoadedServer;
+const NOTEBOOK = { name: "notebook", title: "Notebook", description: "", kind: "mcp-server", version: "1.0.0", hash: "a".repeat(64), folder: "/store/notebook", source: { kind: "folder", place: "C:\\notes" }, server: { url: "https://notes.example/mcp", keys: [], tools: {} } } as unknown as LoadedServer;
 const TOOL_SERVERS = {
   servers: () => [NOTEBOOK],
   keys: () => [],

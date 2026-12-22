@@ -675,7 +675,7 @@ describe("Phase 2 Increment 2.3: agents in the app, /agent", () => {
 });
 
 describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the app", () => {
-  const server = (over: Partial<LoadedServer> = {}): LoadedServer => ({ name: "notebook", title: "Notebook", description: "Keeps notes.", kind: "mcp-server", version: "1.0.0", hash: HASH("a"), folder: "/store/notebook", server: { url: "https://notes.example/mcp", keys: [{ name: "NOTES_KEY", says: "Make one at notes.example.", header: "Authorization", prefix: "Bearer " }], tools: {} } as never, ...over });
+  const server = (over: Partial<LoadedServer> = {}): LoadedServer => ({ name: "notebook", title: "Notebook", description: "Keeps notes.", kind: "mcp-server", version: "1.0.0", hash: HASH("a"), folder: "/store/notebook", source: { kind: "folder", place: "C:\\notes" }, server: { url: "https://notes.example/mcp", keys: [{ name: "NOTES_KEY", says: "Make one at notes.example.", header: "Authorization", prefix: "Bearer " }], tools: {} } as never, ...over });
   const tool = (name: string, description: string, proposed: ServerTool["proposed"]): ServerTool => ({ name, description, input_schema: { type: "object" }, proposed });
   const KEY = "not-a-real-key-31337";
 

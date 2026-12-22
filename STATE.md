@@ -32,9 +32,11 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 **Review:** round 1 DO NOT MERGE on 494ae6e: an approval also covered another server under the same package name. Fixed: the capability holds the server's address or program, and a package's removal ends its approvals (`packages/service/test/tools.test.ts`).
 
+Round 2 DO NOT MERGE on 839e683: the same by another route, a package installed over the approved one from another place, which also got its key. Fixed: a server's identity holds where it came from, for approvals and keys alike, and a tool server that is on never changes its code until he accepts it.
+
 **CI on superseded heads:** f950323 (run 50997316466): the two tool acceptance tests left the store's read-only folders behind, which an ordinary user cannot clear; they now remove their packages, and prove that no key and no tool stays. verify-slow-disk timed out in tests this increment does not touch (B-390).
 
-**Remaining:** CI green on the head; review round 2; the merge gate.
+**Remaining:** CI green on the head; review round 3; the merge gate.
 
 ## Phase 2, Increment 2.3: agents and profiles as packages (D-622 to D-625)
 

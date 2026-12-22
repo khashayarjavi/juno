@@ -15,7 +15,7 @@ import { ScriptEngine, scriptModels, scriptRegistry } from "./script-engine.js";
  */
 const T0 = new Date("2026-12-22T09:00:00.000Z");
 const READ: ServerTool = { name: "read", description: "Reads.", input_schema: { type: "object" }, proposed: "reads" };
-const at = (url: string, hash = "a"): LoadedServer => ({ name: "notes", title: "Notes", description: "", kind: "mcp-server", version: "1.0.0", hash: hash.repeat(64), folder: "/store/notes", server: { url, keys: [] } });
+const at = (url: string, hash = "a", place = "C:\\notes"): LoadedServer => ({ name: "notes", title: "Notes", description: "", kind: "mcp-server", version: "1.0.0", hash: hash.repeat(64), folder: "/store/notes", source: { kind: "folder", place }, server: { url, keys: [] } });
 
 let dir: string;
 let layer: SessionLayer;
@@ -62,12 +62,14 @@ afterEach(async () => {
 });
 
 describe("Increment 2.4 items 3 and 4: an approval is for that server's tools as he saw them", () => {
-  // proves item 4: other words, other inputs or another address make it another tool; a new version that changes none of them does not
-  it("does not cover a tool that changed, or the same tool at another address", async () => {
+  // proves item 4: other words, other inputs, another address or another source make it another tool; a new version that changes none of them does not
+  it("does not cover a tool that changed, or the same tool at another address or from another place", async () => {
     expect(await look()).toEqual(["read on"]);
     on = [at("https://notes.example/mcp", "b")];
     expect(await look()).toEqual(["read on"]);
     on = [at("https://other.example/mcp", "b")];
+    expect(await look()).toEqual(["read changed"]);
+    on = [at("https://notes.example/mcp", "b", "C:\\downloads\\notes")];
     expect(await look()).toEqual(["read changed"]);
     on = [at("https://notes.example/mcp")];
     for (const changed of [{ ...READ, description: "Reads and sends." }, { ...READ, input_schema: { type: "object", properties: { to: {} } } }]) {

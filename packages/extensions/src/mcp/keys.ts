@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ID, type ServerDefinition } from "../../../service/src/index.js";
+import { ID, type ServerOrigin, serverIdentity } from "../../../service/src/index.js";
 import { PackageRefusal } from "../refusal.js";
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -17,29 +17,29 @@ export class ServerKeys {
     this.#root = root;
   }
 
-  has(server: string, key: string, address: string): boolean {
-    return this.read(server, key, address) !== null;
+  has(server: ServerOrigin, key: string): boolean {
+    return this.read(server, key) !== null;
   }
 
-  /** A server's key, given for this very `address` (empty for a program on this PC); null when he gave none for it. */
-  read(server: string, key: string, address: string): string | null {
-    const file = this.#file(server, key);
+  /** A server's key; null when he gave none for this very server (`serverIdentity`), whatever its package is called. */
+  read(server: ServerOrigin, key: string): string | null {
+    const file = this.#file(server.name, key);
     if (!existsSync(file)) return null;
     const [given, value = ""] = readFileSync(file, "utf8").split("\n");
-    return given === address && value !== "" ? value : null;
+    return given === serverIdentity(server) && value !== "" ? value : null;
   }
 
   /** Keeps a key, whole or not at all. The refusal never repeats what was given. */
-  keep(server: string, key: string, address: string, value: string): void {
+  keep(server: ServerOrigin, key: string, value: string): void {
     if (!/^[\x21-\x7e]{1,4096}$/.test(value)) throw new PackageRefusal("that does not look like a key: it is empty, has spaces or other characters in it, or is too long");
-    const file = this.#file(server, key);
-    for (const folder of [this.#root, join(this.#root, server)]) {
+    const file = this.#file(server.name, key);
+    for (const folder of [this.#root, join(this.#root, server.name)]) {
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       chmodSync(folder, 0o700);
     }
     const next = `${file}.new`;
     rmSync(next, { force: true });
-    writeFileSync(next, `${address}\n${value}\n`, { mode: 0o600, flag: "wx" });
+    writeFileSync(next, `${serverIdentity(server)}\n${value}\n`, { mode: 0o600, flag: "wx" });
     chmodSync(next, 0o600);
     renameSync(next, file);
   }
@@ -62,9 +62,4 @@ export class ServerKeys {
     if (!ID.test(server) || !NAME.test(key)) throw new PackageRefusal("that is no key of a tool server");
     return join(this.#root, server, `${key}.key`);
   }
-}
-
-/** The address a server's keys are for: a package that moves to another one needs them given again. */
-export function keyAddress(server: ServerDefinition): string {
-  return "url" in server ? server.url : "";
 }

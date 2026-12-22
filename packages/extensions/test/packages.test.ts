@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal } from "../../service/src/index.js";
+import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal, serverIdentity } from "../../service/src/index.js";
 import { type FixtureFile, noServers } from "../src/conformance.js";
 import { Extensions, type GitPrograms, SYSTEM_GIT, asksOf, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
 import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret, values, writeFiles } from "./support.js";
@@ -60,6 +60,48 @@ afterEach(async () => {
   // A start with an empty journal clears the sealed content.
   open();
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe("Increment 2.4 item 6 (D-630, D-631): another package under a tool server's name", () => {
+  const server = (code: string): FixtureFile[] => [
+    { path: "juno-package.jsonc", content: JSON.stringify({ format: 1, name: "notes", kind: "mcp-server", version: "1.0.0" }) },
+    { path: "server.jsonc", content: JSON.stringify({ run: { program: "node", file: "server.mjs", args: [] }, keys: [{ name: "NOTES_KEY" }] }) },
+    { path: "server.mjs", content: code },
+  ];
+  const put = async (code: string, place: string): Promise<Exclude<InstallResult, { outcome: "choose" }>> => {
+    const result = await extensions.install({ upload: await send(packZip(server(code)), "folder", place) });
+    if (result.outcome === "choose") throw new Error("a choice was asked");
+    return result;
+  };
+
+  // proves P2-R3 and item 6: a new version's code waits while the server is on, though it asks for nothing more; one from
+  // another place is another server to a key and to an approval, whether it was accepted or installed while off
+  it("waits, and gets neither its key nor its approvals", async () => {
+    const { package: first } = await put("1", "C:\\a");
+    await extensions.enable("notes", first.hash, "app");
+    extensions.setKey("notes", "NOTES_KEY", "nk-not-a-real-key");
+    const [mine] = extensions.servers("app");
+    if (mine === undefined) throw new Error("no server is on");
+
+    const updated = await put("2", "C:\\a");
+    expect(updated.outcome).toBe("waiting");
+    expect(extensions.servers("app")[0]?.hash).toBe(first.hash);
+    await extensions.decide("notes", updated.package.waiting?.hash ?? "", true);
+    expect(extensions.keys("notes")).toMatchObject([{ set: true }]);
+    expect(serverIdentity(extensions.servers("app")[0] ?? mine)).toBe(serverIdentity(mine));
+
+    const other = await put("3", "C:\\b");
+    expect(other.outcome).toBe("waiting");
+    await extensions.decide("notes", other.package.waiting?.hash ?? "", true);
+    expect(extensions.keys("notes")).toMatchObject([{ set: false }]);
+    expect(serverIdentity(extensions.servers("app")[0] ?? mine)).not.toBe(serverIdentity(mine));
+
+    await extensions.back("notes");
+    expect(extensions.keys("notes")).toMatchObject([{ set: true }]);
+    await extensions.disable("notes", "app");
+    expect((await put("4", "C:\\b")).outcome).toBe("upgraded");
+    expect(extensions.keys("notes")).toMatchObject([{ set: false }]);
+  });
 });
 
 describe("Increment 2.1: the conformance suite for packages (item 8)", () => {

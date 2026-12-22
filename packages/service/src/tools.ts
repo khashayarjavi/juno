@@ -52,7 +52,18 @@ export const ServerDefinition = z.union([
   z.strictObject({ url: z.url().startsWith("https://").max(2_000), keys: z.array(ServerKey).max(20) }),
 ]);
 export type ServerDefinition = z.infer<typeof ServerDefinition>;
-export type LoadedServer = LoadedPackage & { readonly server: ServerDefinition };
+/** A server that is on, with where its package came from. */
+export type LoadedServer = LoadedPackage & { readonly server: ServerDefinition; readonly source: { readonly kind: string; readonly place: string } };
+/** What tells one server from another. */
+export type ServerOrigin = Pick<LoadedServer, "name" | "server" | "source">;
+
+/**
+ * THE identity of a server (D-413, D-630, D-631): its package's name, where the package came from, and its address or how
+ * its program is started. What the operator gave one server, a key or an approval, is no other identity's.
+ */
+export function serverIdentity({ name, server, source }: ServerOrigin): string {
+  return short(canonicalJson({ name, from: { kind: source.kind, place: source.place }, at: "url" in server ? { url: server.url } : { run: server.run } }), 32);
+}
 
 /** A tool as its server lists it now, and the class JUNO proposes for it. */
 export type ServerTool = { readonly name: string; readonly description: string; readonly input_schema: Readonly<Record<string, unknown>>; readonly proposed: ToolClass };
@@ -80,14 +91,14 @@ export function runTool(tool: ApprovedTool, sensitivity: Sensitivity): RunTool {
 const short = (text: string, length: number): string => createHash("sha256").update(text).digest("hex").slice(0, length);
 
 /**
- * THE capability of a tool at a class (D-413; plan item 4): it carries the hash of the server (its package's name, and
- * its address or how its program is started), the tool's name, its description, its inputs and the class, so a grant for
- * it covers that tool of that server as he saw it and no other. A tool whose words or inputs changed, and every tool of a
- * server at another address, has another capability, which no grant of his names.
+ * THE capability of a tool at a class (D-413; plan item 4): it carries the hash of the server's identity, the tool's
+ * name, its description, its inputs and the class, so a grant for it covers that tool of that server as he saw it and no
+ * other. A tool whose words or inputs changed, and every tool of another server, has another capability, which no grant
+ * of his names.
  */
-export function toolCapability({ name: server, server: at }: Pick<LoadedServer, "name" | "server">, tool: Pick<ServerTool, "name" | "description" | "input_schema">, as: ToolClass): string {
+export function toolCapability(server: ServerOrigin, tool: Pick<ServerTool, "name" | "description" | "input_schema">, as: ToolClass): string {
   const slug = tool.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 20);
-  return `mcp.${server.replaceAll("-", "_").slice(0, 40)}.t_${slug}.h${short(canonicalJson({ server, at: "url" in at ? { url: at.url } : { run: at.run }, name: tool.name, description: tool.description, input_schema: tool.input_schema, class: as }), 32)}`;
+  return `mcp.${server.name.replaceAll("-", "_").slice(0, 40)}.t_${slug}.h${short(canonicalJson({ server: serverIdentity(server), name: tool.name, description: tool.description, input_schema: tool.input_schema, class: as }), 32)}`;
 }
 
 /** The names a model calls a server's tools by: the package's and the tool's, shortened with a hash when they must be. */
@@ -98,7 +109,7 @@ export function offeredName(server: string, tool: string): string {
 }
 
 /** THE approval of tools as he decides it: each tool listed now, at the class he gave it; one left off is not there. */
-export function approvedTools(server: Pick<LoadedServer, "name" | "server">, tools: readonly ServerTool[], classes: Readonly<Record<string, ToolClass | "off">>): ApprovedTool[] {
+export function approvedTools(server: ServerOrigin, tools: readonly ServerTool[], classes: Readonly<Record<string, ToolClass | "off">>): ApprovedTool[] {
   return tools.flatMap((tool) => {
     const as = Object.hasOwn(classes, tool.name) ? classes[tool.name] : tool.proposed;
     return as === undefined || as === "off" ? [] : [{ name: tool.name, offered: offeredName(server.name, tool.name), class: as, capability: toolCapability(server, tool, as) }];
@@ -116,7 +127,7 @@ export function shownInput(input: string): string {
 }
 
 /** THE judgement whether a tool, as its server lists it now, is the one he approved (plan item 4). */
-export function isApproved(server: Pick<LoadedServer, "name" | "server">, approved: ApprovedTool, now: ServerTool | undefined): boolean {
+export function isApproved(server: ServerOrigin, approved: ApprovedTool, now: ServerTool | undefined): boolean {
   return now !== undefined && now.name === approved.name && toolCapability(server, now, approved.class) === approved.capability;
 }
 
