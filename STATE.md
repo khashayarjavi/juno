@@ -57,7 +57,7 @@ Round 3 MERGE on d62d63c, no blocking finding; its notes are B-428 to B-431. CI 
 
 **NOT PROVEN:** nothing was tried on the operator's PC, no published plugin was used, and no real AI model has worked with one: both engines are proven with scripted models (D-002). A plugin's attempt on a file or a socket is refused by Linux and is not in JUNO's journal; only what it tries over the contract is. All plugins and local tool servers share one account, so a hostile plugin could disturb another plugin's check, though never the kernel's (B-401).
 
-**Done (on the branch):**
+**Done:**
 - Items 1 and 2 (D-633, D-635, D-636): plugins run as `juno-extension` over contract 1.0.0, at four points: watch a session, add to the instructions, change how a result is shown, stop or hold a call.
 - Item 3 (D-634): one combining function; every attack fails and is journalled. The one-line removals: `docs/evidence/phase-2-plugins.md`. The two plugins of `packages/runner/test/plugins` work, and are stopped, on `claude-sdk` and on `open`.
 - Items 4 and 5 (D-637, D-638): what a failure means; the order. Service API 1.10.0.
@@ -71,7 +71,7 @@ Round 2 DO NOT MERGE on 94bb69b: the first fix judged earlier work by the projec
 
 Round 3 DO NOT MERGE on a28c640: a call he let pass once, when it ran with no plugin holding it, left its "once" for a later hold. Fixed: the call's next pass spends it.
 
-**Remaining:** review round 4, CI green on the head, the merge gate.
+Merged as PR #130. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.4: MCP servers (D-626 to D-632)
 
@@ -202,7 +202,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, merged: skills); L5, L3, L1, L8 (2.3, merged: agents and profiles); L5, L1, L2 (2.4, merged: MCP servers); L5, L0, L1 (2.5, on its branch: plugins); L5 (2.6, on its branch: systems); all of Phase 2 (2.7, on its branch: acceptance) |
+| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, merged: skills); L5, L3, L1, L8 (2.3, merged: agents and profiles); L5, L1, L2 (2.4, merged: MCP servers); L5, L0, L1 (2.5, merged: plugins); L5 (2.6, on its branch: systems); all of Phase 2 (2.7, on its branch: acceptance) |
 | Days used | 0 of 21 (3 weeks from 2026-12-23); work began 2026-12-22 |
 | Operator use | Not yet: a try of about 10 minutes on his PC after 2.7 (NS-7), when the director says so. |
 
@@ -228,6 +228,15 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 2, Increment 2.5: plugins and the monotonic rule, PR #130
+- **PR:** [khashayarjavi/juno#130](https://github.com/khashayarjavi/juno/pull/130), merged 2026-12-22 as `00bde0e470e07a1d1dc5f9989549e2bc8fcd9b5b`, pinned to head `3725e85cb9d39845fc0e1d48ec9909bbc931c249`, branch `claude/project-thread-mjh59u`, with main cda41cd merged in. Main's tree equals the head (`git diff --stat` empty).
+- Decisions D-633 to D-638. Service API 1.10.0, plugin contract 1.0.0. Parameters: `service.plugins.sensitivity`, `service.plugins.max_failures`, `extensions.plugin_start_seconds`, `extensions.plugin_answer_ms`, `extensions.plugin_max_answer_bytes`, `extensions.plugin_order`.
+- **Reviewer (fresh context each round):** round 1 DO NOT MERGE on 41392cd (after a model switch plugins were sent a sensitive session's words; an old version's failures could turn off a newly accepted version); round 2 DO NOT MERGE on 94bb69b (the first of these, when the trust level was lowered before the switch); round 3 DO NOT MERGE on a28c640 (a call let pass once could lift a later hold); round 4 MERGE on 3725e85.
+- **CI on the head 3725e85:** verify run 51079409250, all eight jobs green on the first attempt (verify 157720517765, verify-rootless 157720517117, verify-rootless-operator 157720518073, verify-slow 157720517965, verify-slow-disk 157720517741, verify-removal 157720517995, verify-windows 157720517806, verify-windows-app 157720517914). North-star 157720296767 and, after the description edit, 157755177832 green (157720281270 was cancelled by an edit).
+- **CI on superseded heads:** 41392cd, 94bb69b and a28c640 were cancelled by the next push; every job that had finished on 41392cd and 94bb69b was green.
+- **CI on main for 00bde0e:** PENDING.
+- BACKLOG: B-396 to B-416, B-440. Round 4's five notes: B-444 to B-448.
 
 ### Phase 2, Increment 2.4: MCP servers, PR #129
 - **PR:** [khashayarjavi/juno#129](https://github.com/khashayarjavi/juno/pull/129), merged 2026-12-22 as `cda41cd7377b20afe8a49e99d20cee9085d594c2`, pinned to head `76c5b745cb54da0ada15938b623ef52fe9ff7a84`, branch `claude/project-thread-7z3cup`, with main d159d5f merged in. Main's tree equals the head (`git diff --stat` empty).
