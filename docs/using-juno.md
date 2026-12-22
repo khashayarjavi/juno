@@ -44,9 +44,9 @@ shown), and JUNO checks it with the provider; then pick models from the provider
 
 ## Skills and other packages
 
-**/install** opens Windows' folder picker (/install zip: a zip file; /install and an https address: a git project). JUNO
-checks the package, runs nothing in it, shows what it asks for, and leaves it off until you turn it on. **/extensions**
-lists what is installed: turn on or off, go back a version, remove. JUNO's AIs do not use installed skills yet.
+**/install** takes a folder (/install zip: a zip file; /install and an https address: a git project); nothing in it runs, and it stays off
+until you turn it on. **/extensions** lists what is installed: on, off, back a version, remove. **/skill** uses a skill you pick by number
+(the AI also opens a fitting one itself), and offers the skills in the project's own folder. A skill gives no permission.
 
 ## Approving
 

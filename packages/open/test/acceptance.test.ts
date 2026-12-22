@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import type { EngineHostModule } from "../../mediated/src/index.js";
-import { type AcceptanceEngine, type AcceptanceRan, type AcceptanceStep, runAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type SkillEngine, runAcceptance, runSkillAcceptance } from "../../runner/test/index.js";
 import { OPEN_PARAMETERS, OpenEngine, FakeOpenCode, type FakeCall, type FakeTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, openSubject } from "../src/index.js";
 
 /**
@@ -59,7 +59,7 @@ function effect(ran: (what: AcceptanceRan) => void): (call: FakeCall, input: Rea
 
 let fake: FakeOpenCode | null = null;
 
-const open: AcceptanceEngine = {
+const open: SkillEngine = {
   name: "open",
   model: SCRIPTED_MODEL,
   // The scripted provider's models, at the ceiling the project's grant reads (internal), as the operator lists his own.
@@ -87,6 +87,7 @@ const open: AcceptanceEngine = {
     if (answer["ok"] !== true) throw new Error(`sessions.switch failed: ${JSON.stringify(answer["error"])}`);
     return session;
   },
+  instructed: () => fake?.instructed ?? [],
   modelsAsked: () => fake?.prompted ?? [],
   switchedTo: "scripted/other",
 };
@@ -100,5 +101,12 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
     // Measured: 7.9 s with this file and its claude-sdk/open twin sharing one CPU with a busy loop (about a third of a
     // CPU each). verify-slow holds every test process together to half of one CPU, shared by up to 4 vitest workers (an
     // eighth each): 7.9 s x (1/3) / (1/8) = 21.1 s, about 3 times that is 63 s, rounded up to 90 s.
+  }, 90_000);
+
+  // proves Phase 2 Increment 2.2, done when, and P2-R1, P2-R2, P2-R4, on engine open (the steps are in
+  // packages/runner/test/skill-acceptance.ts)
+  it("uses a skill with a script and a reference file, whose allowed-tools gives it nothing", async () => {
+    await runSkillAcceptance(open);
+    // Hang guard (D-471): two service starts with the engine's conformance suite, as above, and fewer model turns.
   }, 90_000);
 });

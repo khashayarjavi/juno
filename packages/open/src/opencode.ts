@@ -38,6 +38,9 @@ export const OpenMessage = z.union([
 ]);
 export type OpenMessage = z.infer<typeof OpenMessage>;
 
+/** The name OpenCode keeps JUNO's standing instructions under; the model sees it beside them. */
+const INSTRUCTIONS_KEY = "juno";
+
 /** A running OpenCode server. */
 export interface OpenCodeServer {
   /** `POST /api/session`: a session at `directory` on `model`; answers its id. */
@@ -47,6 +50,12 @@ export interface OpenCodeServer {
    * the model the session uses from its next model call on"; observed in place, D-542).
    */
   setModel(session: string, model: { readonly providerID: string; readonly id: string }): Promise<void>;
+  /**
+   * `PUT` or `DELETE /api/experimental/session/:id/instructions/entries/:key`: JUNO's standing instructions in the
+   * session's system prompt from its next model call on; empty text takes them away (OpenCode 2.5.1, observed
+   * 2026-12-22; Phase 2 Increment 2.2).
+   */
+  setInstructions(session: string, text: string): Promise<void>;
   /** `POST /api/session/:id/prompt`: queues the operator's input and starts the agent. */
   prompt(session: string, text: string): Promise<void>;
   /** `POST /api/experimental/session/:id/wait`: resolves once the session's agent has stopped running. */
@@ -160,6 +169,10 @@ export function openCodeHost(launcher: AgentLauncher): OpenCodeHost {
         },
         setModel: async (session, model) => {
           await call("POST", `/api/session/${encodeURIComponent(session)}/model`, { model: { providerID: model.providerID, id: model.id } });
+        },
+        setInstructions: async (session, text) => {
+          const entry = `/api/experimental/session/${encodeURIComponent(session)}/instructions/entries/${INSTRUCTIONS_KEY}`;
+          await (text === "" ? call("DELETE", entry) : call("PUT", entry, { value: text }));
         },
         prompt: async (session, text) => {
           await call("POST", `/api/session/${encodeURIComponent(session)}/prompt`, { text });

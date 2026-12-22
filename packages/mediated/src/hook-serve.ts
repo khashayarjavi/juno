@@ -36,6 +36,7 @@ import {
 import { type Anchor, AnchorExistsError, type AnchorSink, anchorPath } from "../../journal/src/index.js";
 import { type ScratchLayers, scratchFolders } from "./conformance-kernel.js";
 import { type LockStore, openLockStore, sharedLockFolder } from "../../enforcement/src/index.js";
+import { projectFolderReader } from "./project-folder.js";
 import { ConfigRefusedError, type EffectiveParameters, type LayerInput, type Parameter, ParameterRegistry, ParameterStore, readConfigFile, refusalText, resolveParameters } from "../../config/src/index.js";
 import { commandText, displayLine, junoCommand, junoProgramText, operatorPath, operatorText } from "../../journal/src/index.js";
 import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "./filesystem.js";
@@ -371,6 +372,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const gateway = options.get("--gateway");
   let sessions: MediatedSessions;
   let locks: LockStore;
+  const sealed = new SealedWorkspace(workspace, io.sealed ?? dockerSealedLauncher({ rootless }), limits);
+  // Phase 2 Increment 2.2: the session manager, once it is open, says which skills a session has; until then it has none.
+  let manager: SessionManager | null = null;
   try {
     // D-289, D-445: the lock table every mode shares; D-457: one instance, for the hook and the gateway mode alike.
     locks = openLockStore(lockFolder, "hook");
@@ -381,8 +385,9 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       resolver: new HostPathResolver(workspace),
       view,
       filesystem: io.filesystem,
-      checkpoints: { workspace: new SealedWorkspace(workspace, io.sealed ?? dockerSealedLauncher({ rootless }), limits), store: new CheckpointStore(checkpoints) },
+      checkpoints: { workspace: sealed, store: new CheckpointStore(checkpoints) },
       parameters: () => parameterStore.current,
+      skills: (session, path) => manager?.skillRead(session, path) ?? null,
       ...(gateway === undefined ? {} : { gateway: { server: gateway } }),
       locks,
       ...(io.clock === undefined ? {} : { clock: io.clock }),
@@ -451,7 +456,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       }
     }
     try {
-      const manager = SessionManager.open({
+      manager = SessionManager.open({
         journal: layerJournal(layer),
         engines: hosted.registry,
         settings: hosted.settings,
@@ -465,6 +470,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // Phase 1 Increment 1.7 (D-547): the kernel's changes of each engine run (kept before each write and edit, D-546),
         // and the operator's undo of them.
         changes: sessions,
+        ...(extensions === null ? {} : { extensions, readFolder: projectFolderReader(sealed) }),
         clock: () => new Date(layer.now()),
       });
       apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(extensions === null ? {} : { extensions }) });

@@ -64,6 +64,15 @@ function Wait-Front([string]$title, [string]$says, [int]$seconds = $StepSeconds)
 
 function Send-Keys([string]$keys) { [System.Windows.Forms.SendKeys]::SendWait($keys) }
 
+# A file name typed into Windows' own file picker. The picker has the keyboard before its file name field does, and keys
+# typed in between are lost; so this waits for the field, and presses Enter only when the field holds the whole name (D-621).
+function Send-FileName($picker, [string]$path) {
+  Wait-Until "the picker's file name field has the keyboard" { $Element::FocusedElement.Current.ClassName -eq 'Edit' } | Out-Null
+  Send-Keys $path
+  Wait-Until 'the field holds the whole name' { @((Get-Words $picker) -split "`n") -ccontains $path } | Out-Null
+  Send-Keys '{ENTER}'
+}
+
 # JUNO's window: the Windows Terminal window in front, titled JUNO, with the keyboard.
 function Wait-Terminal([string]$says, [int]$seconds = $StepSeconds) {
   Wait-Until ("JUNO's window, in front" + (Get-Saying $says)) {

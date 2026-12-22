@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { z } from "zod";
 import { Grant, SIDE_EFFECTS, type Sensitivity, instant } from "../../contracts/src/index.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
-import { PACKAGE_KINDS } from "./extensions.js";
+import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 
 /**
@@ -35,6 +35,7 @@ export const ID = /^[a-z][a-z0-9-]{0,62}$/;
 export const PACKAGE_HASH = /^[0-9a-f]{64}$/;
 const Package = z.string().regex(ID);
 const PackageHash = z.string().regex(PACKAGE_HASH);
+const SkillNamed = z.strictObject({ name: Package, version: z.string().min(1).max(100), hash: PackageHash });
 /** One note of the packages' record. */
 const packageNote = <T extends string, F extends z.ZodRawShape>({ type }: { readonly type: T }, fields: F) => z.strictObject({ type: z.literal(type), ...fields });
 
@@ -89,8 +90,13 @@ export const ServiceNote = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("service_handoff"), from: z.string().regex(ID).optional(), to: z.string().regex(ID).optional(), summary: z.string().optional() }),
   /** An engine run started for the session (at its creation, or on a resume), or refused by the engine. */
   z.strictObject({ type: z.literal("service_run"), run: z.string().min(1), cause: z.enum(["created", "resumed"]), refused: z.string().nullable() }),
-  /** The operator's input, sent to the engine. */
-  z.strictObject({ type: z.literal("service_input"), text: z.string() }),
+  /** The operator's input, sent to the engine; `skill` (Phase 2 Increment 2.2): the one he named for it. */
+  z.strictObject({ type: z.literal("service_input"), text: z.string(), skill: SkillNamed.optional() }),
+  /**
+   * The skills a run's model is told of (Phase 2 Increment 2.2), and those left off because the list would pass `bytes`;
+   * written as the engine takes them for an input, when they differ from the last ones.
+   */
+  z.strictObject({ type: z.literal("service_skills"), run: z.string().min(1), listed: z.array(SkillNamed), left_off: z.array(SkillNamed), bytes: z.number().int() }),
   /** One event the engine reported (the contract's `EngineEvent`), in order. */
   z.strictObject({ type: z.literal("service_event"), event: EngineEventNote }),
   /** Where the engine's send, resume or stop ended. */
@@ -114,7 +120,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
     kind: z.enum(PACKAGE_KINDS),
     version: z.string().min(1).max(100),
     hash: PackageHash,
-    source: z.strictObject({ kind: z.enum(["folder", "zip", "git"]), place: z.string().max(4096), commit: z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/).nullable() }),
+    source: z.strictObject({ kind: z.enum(PACKAGE_SOURCES), place: z.string().max(4096), commit: z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/).nullable() }),
     asks: z.array(z.string().min(1).max(2000)),
     waits: z.boolean(),
   }),
@@ -249,6 +255,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         break;
       case "service_route":
       case "service_undo":
+      case "service_skills":
         break;
       case "service_switched":
         model = note.model;
@@ -294,7 +301,7 @@ export function sessionSensitivity(project: ProjectView): Sensitivity {
 export function transcriptSummary(entries: readonly NoteEntry[], bytes: number): string {
   const lines: string[] = [];
   for (const { note } of entries) {
-    if (note.type === "service_input") lines.push(`operator: ${note.text}`);
+    if (note.type === "service_input") lines.push(`operator: ${note.skill === undefined ? "" : `(with the skill ${note.skill.name}) `}${note.text}`);
     if (note.type === "service_event" && note.event.type === "text" && typeof note.event["text"] === "string") lines.push(`model: ${note.event["text"]}`);
   }
   const kept: string[] = [];

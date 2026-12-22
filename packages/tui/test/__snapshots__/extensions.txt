@@ -1,9 +1,9 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
 Installed packages:
-  1. Tidy notes 1.0.0 (skill): on in app
+  1. Tidy notes (tidy-notes) 1.0.0 (skill): on in app
   It wants to: read files
 Type a number, or press Enter to go back.
-Tidy notes 1.0.0 (skill): on in app
+Tidy notes (tidy-notes) 1.0.0 (skill): on in app
   Keeps notes in order.
   From C:\Users\me\tidy
   It wants to: read files
@@ -13,12 +13,12 @@ Tidy notes 1.0.0 (skill): on in app
   3. turn it off everywhere
   4. remove it
 Type a number, or press Enter to go back.
-Tidy notes is off in this project.
+Tidy notes (tidy-notes) is off in this project.
 Installed packages:
-  1. Tidy notes 1.0.0 (skill): off
+  1. Tidy notes (tidy-notes) 1.0.0 (skill): off
   It wants to: read files
 Type a number, or press Enter to go back.
-Tidy notes 1.0.0 (skill): off
+Tidy notes (tidy-notes) 1.0.0 (skill): off
   Keeps notes in order.
   From C:\Users\me\tidy
   It wants to: read files
@@ -27,13 +27,13 @@ Tidy notes 1.0.0 (skill): off
   2. turn it on in every project
   3. remove it
 Type a number, or press Enter to go back.
-Remove Tidy notes from JUNO, with all of its files here? Type 1 to remove it, or press Enter to keep it.
+Remove Tidy notes (tidy-notes) from JUNO, with all of its files here? Type 1 to remove it, or press Enter to keep it.
 Kept: nothing was changed.
 Installed packages:
-  1. Tidy notes 1.0.0 (skill): off
+  1. Tidy notes (tidy-notes) 1.0.0 (skill): off
   It wants to: read files
 Type a number, or press Enter to go back.
-Tidy notes 1.0.0 (skill): off
+Tidy notes (tidy-notes) 1.0.0 (skill): off
   Keeps notes in order.
   From C:\Users\me\tidy
   It wants to: read files
@@ -42,6 +42,6 @@ Tidy notes 1.0.0 (skill): off
   2. turn it on in every project
   3. remove it
 Type a number, or press Enter to go back.
-Remove Tidy notes from JUNO, with all of its files here? Type 1 to remove it, or press Enter to keep it.
-Removed: nothing of Tidy notes is left in JUNO but the journal's record.
+Remove Tidy notes (tidy-notes) from JUNO, with all of its files here? Type 1 to remove it, or press Enter to keep it.
+Removed: nothing of Tidy notes (tidy-notes) is left in JUNO but the journal's record.
 No packages are installed. Type /install to install one.

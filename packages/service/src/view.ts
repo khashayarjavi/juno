@@ -21,7 +21,7 @@ export type DiffView = { readonly file: string | null; readonly lines: readonly 
 export type EntryView =
   | { readonly seq: number; readonly kind: "created"; readonly project: string; readonly engine: string; readonly model: string; readonly profile: string | null }
   | { readonly seq: number; readonly kind: "run"; readonly run: string; readonly cause: "created" | "resumed"; readonly refused: readonly string[] | null }
-  | { readonly seq: number; readonly kind: "input"; readonly lines: readonly string[] }
+  | { readonly seq: number; readonly kind: "input"; readonly lines: readonly string[]; readonly skill?: string }
   | { readonly seq: number; readonly kind: "text"; readonly lines: readonly string[] }
   | { readonly seq: number; readonly kind: "tool_call"; readonly call: string; readonly tool: string; readonly diff: DiffView | null; readonly input_omitted: boolean }
   | { readonly seq: number; readonly kind: "decision"; readonly tool: string; readonly decision: string; readonly reason: string | null }
@@ -37,6 +37,10 @@ export type EntryView =
   | { readonly seq: number; readonly kind: "switched"; readonly model: string; readonly live: boolean }
   | { readonly seq: number; readonly kind: "handoff"; readonly from: string | null; readonly to: string | null }
   /** The operator's undo (Increment 1.7, D-547): its outcome, its reason, and each file put back or removed. */
+  /** The skills the model starts with, and the ones left off its list (Phase 2 Increment 2.2). */
+  | { readonly seq: number; readonly kind: "skills"; readonly listed: readonly string[]; readonly left_off: readonly string[]; readonly bytes: number }
+  /** A file of a skill the kernel let the model open. */
+  | { readonly seq: number; readonly kind: "skill"; readonly skill: string; readonly version: string; readonly file: string }
   | { readonly seq: number; readonly kind: "undo"; readonly outcome: string; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[] };
 
 /** Text as lines a screen may show (D-249). */
@@ -108,6 +112,7 @@ const EVENT_VIEWS: Readonly<Record<string, (seq: number, event: EventNote, maxDi
   text: (seq, event) => ({ seq, kind: "text", lines: screenLines(str(event["text"]) ?? "") }),
   tool_call: (seq, event, maxDiffLines) => ({ seq, kind: "tool_call", call: one(str(event["call"]) ?? ""), tool: toolOf(event), diff: toolDiff(event["input"], maxDiffLines), input_omitted: event["input_omitted"] === true }),
   tool_decision: (seq, event) => ({ seq, kind: "decision", tool: toolOf(event), decision: one(str(event["decision"]) ?? "deny"), reason: reasonOf(event) }),
+  skill: (seq, event) => ({ seq, kind: "skill", skill: one(str(event["skill"]) ?? "?"), version: one(str(event["version"]) ?? "?"), file: one(str(event["file"]) ?? "?") }),
   tool_result: (seq, event) => ({ seq, kind: "tool_result", tool: toolOf(event) }),
   usage: (seq, event) => ({ seq, kind: "usage", tokens_in: num(event["tokens_in"]), tokens_out: num(event["tokens_out"]), tokens_cached: num(event["tokens_cached"]) }),
   parked: (seq, event) => {
@@ -153,7 +158,9 @@ export function entryView(entry: NoteEntry, maxDiffLines: number): EntryView | n
     case "service_run":
       return { seq, kind: "run", run: note.run, cause: note.cause, refused: note.refused === null ? null : screenLines(note.refused) };
     case "service_input":
-      return { seq, kind: "input", lines: screenLines(note.text) };
+      return { seq, kind: "input", lines: note.skill === undefined || note.text !== "" ? screenLines(note.text) : [], ...(note.skill === undefined ? {} : { skill: one(note.skill.name) }) };
+    case "service_skills":
+      return note.listed.length + note.left_off.length === 0 ? null : { seq, kind: "skills", listed: note.listed.map(({ name }) => one(name)), left_off: note.left_off.map(({ name }) => one(name)), bytes: note.bytes };
     case "service_outcome":
       return { seq, kind: "outcome", state: note.state, reason: note.reason === null ? null : one(note.reason) };
     case "service_decision":

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { PACKAGE_HASH } from "../../service/src/index.js";
 import { type JudgedPackage, type PackageIndex, indexBytes, sha256 } from "./package.js";
 
@@ -20,10 +20,12 @@ const NEW = ".new-";
 export type Checked = { readonly ok: true; readonly index: PackageIndex } | { readonly ok: false; readonly reason: string };
 
 export class PackageStore {
+  readonly #root: string;
   readonly #packages: string;
   readonly inbox: string;
 
   constructor(root: string) {
+    this.#root = resolve(root);
     this.#packages = join(root, "kept");
     this.inbox = join(root, "inbox");
     // The service's umask (0077) would keep every other account from reading the store: its modes are set by name.
@@ -40,6 +42,14 @@ export class PackageStore {
 
   files(hash: string): string {
     return join(this.folder(hash), "files");
+  }
+
+  /** Whose file a path is: the package's hash and the path in it, null for any other path of the store; undefined outside it. */
+  locate(path: string): { readonly hash: string; readonly file: string } | null | undefined {
+    const at = resolve(path);
+    if (at !== this.#root && !at.startsWith(`${this.#root}/`)) return undefined;
+    const [folder = "", hash = "", files = "", ...rest] = at.slice(this.#root.length + 1).split("/");
+    return at === path && folder === "kept" && PACKAGE_HASH.test(hash) && files === "files" && rest.length > 0 ? { hash, file: rest.join("/") } : null;
   }
 
   /** Puts a judged package in, whole or not at all, and answers its hash. A damaged copy already there is replaced. */

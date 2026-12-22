@@ -1,0 +1,16 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+This project's folder holds 2 skill(s) that are not in use as they are now. Type /skill to see them; none is used until you turn it on.
+Skills:
+  1. count (count-in-app): Counts words. (in this project's folder, not turned on)
+  2. Tidy notes (tidy-notes): Keeps notes in order. (changed in this project's folder since you installed it)
+     .claude/skills/odd cannot be used: its file x holds a secret
+No skill is on in this project. Type /install to install one, or /extensions to turn one on.
+Type a number, or press Enter to go back.
+JUNO is looking at it. Nothing in it is run...
+count (count-in-app) 1.0.0 (skill) is installed, and turned off.
+  It wants to: read files
+  Turning it on gives it no permission: your project's grant still decides every action.
+  1. turn it on in this project
+  2. turn it on in every project
+Type a number, or press Enter to go back.
+count (count-in-app) is on in this project.

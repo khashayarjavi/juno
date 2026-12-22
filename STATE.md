@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.1, packages and the store (layers L5, L0). Branch `claude/project-thread-9ruk2i`. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
+**Current increment:** 2.2, skills (layers L5, L2). Branch `claude/project-thread-ur8bny`, started from 2.1's; main `e446acc` (PR #126) is merged into it. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -17,17 +17,30 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
+## Phase 2, Increment 2.2: skills (D-615 to D-621)
+
+**NOT PROVEN:** nothing was tried on the operator's PC. No real AI model has used a skill: both engines are proven with scripted models (D-002). That OpenCode loads nothing by itself is proven on the real OpenCode 2.5.1; the same for Claude Code rests on its options (`settingSources` empty, `strictMcpConfig` on), which tests check, not on the real program, because it needs a sign-in.
+
+**Done (on the branch):**
+- Items 1 to 4 (D-615, D-616, D-618): a session's model starts with a list of the skills that are on, opens one with its ordinary Read tool, and the kernel judges and journals each file with the skill's hash. The same package, with a script and a reference file, works on `claude-sdk` and on `open` (`packages/runner/test/skill-acceptance.ts`); its `allowed-tools` gives it nothing.
+- Item 3: `/skill` in a project. Item 5 (D-617): skills in a project's folder are offered, never loaded unasked; a changed one waits.
+- P2-R1 (D-619): `docs/evidence/phase-2-skills.md`. Service API 1.7.0 (`skills.*`), Engine contract 1.3.
+- `verify-windows-app` turns on a project's own skill and uses one by its number, with no scripted answers.
+- His actions: use a skill 3 (/skill, its number, what to do); turn on one from the project's folder 3 (/skill, its number, a number).
+
+**Remaining:** CI green on the head; review; the merge gate.
+
 ## Phase 2, Increment 2.1: packages and the store (D-608 to D-614)
 
 **NOT PROVEN:** nothing was tried on the operator's PC. A git address is proven with the real git against a local repository standing at the https address, not against GitHub. No AI uses an installed package yet (2.2 to 2.6).
 
-**Done (on the branch):**
+**Done, merged as PR #126:**
 - Items 1 to 6 (D-608 to D-613): `packages/extensions`, the store `/var/lib/juno-extensions`, Service API 1.6.0 (`extensions.*`), `juno hook serve --extensions`, `juno extensions`.
 - Item 7: `/install` (folder picker, `zip`, or an https address) and `/extensions`, in a project and in the project list. The Windows pickers, and the copy into JUNO, are in `verify-windows-app` with no scripted answers.
 - Item 8: `runPackageConformance`; all six kinds pass it as fixtures.
 - His actions: install a folder 3 (type /install, pick the folder, a number to turn it on), a zip 3, an address 2; turn off, go back or decide 3 (/extensions, the package's number, the action's number); remove 4 (one number more).
 
-**Remaining:** CI green on the head; review; the merge gate.
+Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.0: adoption and carry-in (D-599 to D-607)
 
@@ -98,7 +111,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, on its branch: packages and the store) |
+| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, on its branch: skills) |
 | Days used | 0 of 21 (3 weeks from 2026-12-23); work began 2026-12-22 |
 | Operator use | Not yet: a try of about 10 minutes on his PC after 2.7 (NS-7), when the director says so. |
 
@@ -124,6 +137,15 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 2, Increment 2.1: packages and the store, PR #126
+- **PR:** [khashayarjavi/juno#126](https://github.com/khashayarjavi/juno/pull/126), merged 2026-12-22 as `e446acc0f6a75e4a575858b2f01e85e3cf29d5ab`, pinned to head `f0e40bcdb3dd7b0e2ecc8601c605042090b55a9c`, branch `claude/project-thread-9ruk2i` from main 5e2e0e7. Main's tree equals the head (`git diff --stat` empty).
+- Decisions D-608 to D-614. Service API 1.6.0. Parameters: `extensions.max_bytes`, `extensions.max_file_bytes`, `extensions.max_files`, `extensions.max_source_bytes`, `extensions.max_source_files`, `extensions.max_choices`, `extensions.fetch_seconds`.
+- **Reviewer (fresh context each round):** round 1 MERGE on ebc0c11; round 2 MERGE on 82bff4a; round 3 MERGE on f0e40bc. No blocking finding; the stronger notes of rounds 1 and 2 were fixed.
+- **CI on the head f0e40bc:** verify run 50982974338, all eight jobs green on the first attempt (verify 157395395389, verify-rootless 157395395759, verify-rootless-operator 157395395564, verify-slow 157395395672, verify-slow-disk 157395395651, verify-removal 157395395631, verify-windows 157395395727, verify-windows-app 157395395777). North-star runs 50982975776, 50982974251 and 50987440237 green (the last two on a re-run: one had cancelled the other).
+- **CI on superseded heads:** verify failed on ebc0c11 (157388560224): two tests left read-only folders an ordinary user could not clear; the tests now remove their packages.
+- **CI on main for e446acc:** verify run 50987728038, still running when this was written (06:15Z); its result goes in with 2.2's merge record.
+- BACKLOG: B-330 to B-345; B-327 widened. Round 3's notes: B-350 to B-354; the third was done here (D-620).
 
 ### Phase 2, Increment 2.0: adoption and carry-in, PR #125
 - **PR:** [khashayarjavi/juno#125](https://github.com/khashayarjavi/juno/pull/125), merged 2026-12-22 as `5e2e0e7c11b3d1a818567f6cdca14af6170790b5`, pinned to head `b2259c4ec28b731f67e55f3954846079fb8009d9`, branch `claude/project-thread-cleb6h` from main 779df61. Main's tree equals the head (`git diff --stat` empty).

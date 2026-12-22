@@ -1,6 +1,6 @@
 import { displayLine } from "../../journal/src/index.js";
 import type { DiffLine, EntryView } from "../../service/src/index.js";
-import { type Role, type TuiConfig, fill } from "./config.js";
+import { type Role, type TuiConfig, commandFor, fill } from "./config.js";
 
 /**
  * How the terminal app puts things on the screen (Phase 1 Increment 1.5 item 2; D-536): presentation only. What each
@@ -48,7 +48,7 @@ export class Painter {
       case "run":
         return view.refused === null ? [this.say("dim", "run", { cause: view.cause })] : [this.say("error", "run_refused"), ...view.refused.map((line) => this.paint("error", `  ${line}`))];
       case "input":
-        return view.lines.map((line, index) => this.paint("operator", `${index === 0 ? this.#config.words.prompt : " ".repeat(this.#config.words.prompt.length)}${line}`));
+        return [...(view.skill === undefined ? [] : [this.say("dim", "input_skill", { skill: view.skill })]), ...view.lines.map((line, index) => this.paint("operator", `${index === 0 ? this.#config.words.prompt : " ".repeat(this.#config.words.prompt.length)}${line}`))];
       case "text":
         return view.lines.map((line) => this.paint("text", line));
       case "tool_call":
@@ -57,6 +57,13 @@ export class Painter {
         const role: Role = Object.hasOwn(DECISION_ROLES, view.decision) ? (DECISION_ROLES[view.decision] ?? "dim") : "dim";
         return [view.reason === null ? this.say(role, "decision", { decision: this.decisionWord(view.decision), tool: view.tool }) : this.say(role, "decision_reason", { decision: this.decisionWord(view.decision), tool: view.tool, reason: view.reason })];
       }
+      case "skills":
+        return [
+          ...(view.listed.length === 0 ? [] : [this.say("dim", "skills_told", { skills: view.listed.join(", ") })]),
+          ...(view.left_off.length === 0 ? [] : [this.say("park", "skills_left", { skills: view.left_off.join(", "), bytes: view.bytes, command: commandFor(this.#config, "skill") })]),
+        ];
+      case "skill":
+        return [this.say("tool", "skill_used", { skill: view.skill, version: view.version, file: view.file })];
       case "tool_result":
         return [this.say("dim", "tool_result", { tool: view.tool })];
       case "usage":

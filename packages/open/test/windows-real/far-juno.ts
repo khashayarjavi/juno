@@ -5,7 +5,7 @@ import { MemoryAnchorSink, ordinaryHost, testAnchoring, testJournalKey, unsealed
 import { type EngineHostModule, runHookServeCli, systemFilesystemIo } from "../../../mediated/src/index.js";
 import { INSTALL_LAYOUT as L, dispatch, engineHosting, extensionsHosting, runUp, systemUpIo } from "../../../runner/src/index.js";
 import { ENGINE_PARAMETERS, hostEngine } from "../../src/host.js";
-import { FakeOpenCode, type ReachFetch } from "../../src/index.js";
+import { FakeOpenCode, type FakeTurn, type ReachFetch } from "../../src/index.js";
 import { FAKE_KEY, FAKE_MODELS, FAKE_PROVIDER } from "./fake-provider.js";
 
 /**
@@ -35,7 +35,16 @@ const provider: ReachFetch = (url, headers) => {
 };
 
 async function serve(): Promise<number> {
-  const opencode = new FakeOpenCode([], () => undefined);
+  const tokens = { input: 1, output: 1, cache: { read: 0, write: 0 } };
+  // The scripted model of the skill's check: it opens the skill its instructions name last, then answers (Increment 2.2).
+  const opens: FakeTurn = {
+    get calls() {
+      const path = [...(opencode.instructed.at(-1) ?? "").matchAll(/File: (\S+)/g)].at(-1)?.[1] ?? "/none";
+      return [{ id: "call_1", tool: "read", input: { path } }];
+    },
+    tokens,
+  };
+  const opencode: FakeOpenCode = new FakeOpenCode([opens, { calls: [], tokens, text: "Your notes are in order." }], () => undefined);
   const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine(context, provider, opencode) };
   const hosting = await engineHosting(L.engines, { host: ordinaryHost(), modules: () => Promise.resolve(module) });
   const packages = await extensionsHosting();

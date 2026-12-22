@@ -9,8 +9,11 @@
 export const PACKAGE_KINDS = ["skill", "agent", "profile", "mcp-server", "plugin", "system"] as const;
 export type PackageKind = (typeof PACKAGE_KINDS)[number];
 
-/** Where a package came from: the operator's folder or zip file, or a git address at one commit. */
-export type PackageSource = { readonly kind: "folder" | "zip" | "git"; readonly place: string; readonly commit: string | null };
+/** Where a package can come from: the operator's folder or zip file, a git address, or a project's own folder. */
+export const PACKAGE_SOURCES = ["folder", "zip", "git", "project"] as const;
+
+/** Where a package came from; `commit` for a git address only. */
+export type PackageSource = { readonly kind: (typeof PACKAGE_SOURCES)[number]; readonly place: string; readonly commit: string | null };
 
 /** What an upgrade changes, file by file and ask by ask. */
 export type PackageChanges = {
@@ -60,11 +63,28 @@ export type InstallResult =
   | { readonly outcome: "installed" | "upgraded" | "waiting" | "repaired"; readonly package: PackageView; readonly changes: PackageChanges | null }
   | { readonly outcome: "choose"; readonly offer: string; readonly packages: readonly { readonly path: string; readonly name: string; readonly kind: PackageKind; readonly description: string }[]; readonly refused: readonly { readonly path: string; readonly reason: string }[] };
 
-/** Where an install takes its package from: an address, files the operator's own machine sent, or a choice from an offer. */
-export type InstallFrom = { readonly address: string } | { readonly upload: string } | { readonly offer: string; readonly path: string };
+/** One folder of a project as it is now, read where the agent cannot interfere: its files, and what could not be read. */
+export type FolderReading =
+  | { readonly ok: true; readonly files: readonly { readonly path: string; readonly bytes: Buffer }[]; readonly unread: readonly { readonly path: string; readonly why: string }[] }
+  | { readonly ok: false; readonly reason: string };
+
+/** A project, and the reading of a folder in it (relative to its own); null when it has no such folder. */
+export type ProjectFolder = { readonly id: string; readonly read: (folder: string) => Promise<FolderReading | null> };
+
+/** A skill in a project's own folder that is not the one installed: a new one, or one that changed since. */
+export type FoundSkill = { readonly package: string; readonly title: string; readonly description: string; readonly path: string; readonly hash: string; readonly changed: boolean };
+
+/** What a project's own folder offers, and what is there that JUNO cannot take, with why. */
+export type Found = { readonly skills: readonly FoundSkill[]; readonly refused: readonly { readonly path: string; readonly reason: string }[] };
+
+/**
+ * Where an install takes its package from: an address, files the operator's own machine sent, a choice from an offer, or
+ * a skill found in a project, at the content he was shown.
+ */
+export type InstallFrom = { readonly address: string } | { readonly upload: string } | { readonly offer: string; readonly path: string } | { readonly project: ProjectFolder; readonly path: string; readonly hash: string };
 
 /** A package an engine may be given in a project: on there, and its content just checked against its hash. */
-export type LoadedPackage = { readonly name: string; readonly kind: PackageKind; readonly version: string; readonly hash: string; readonly folder: string };
+export type LoadedPackage = { readonly name: string; readonly title: string; readonly description: string; readonly kind: PackageKind; readonly version: string; readonly hash: string; readonly folder: string };
 
 /** Every refusal is thrown as an error whose message is the reason, in plain words. */
 export interface ExtensionControl {
@@ -81,5 +101,9 @@ export interface ExtensionControl {
   remove(name: string): Promise<void>;
   /** THE packages on in a project (D-413), each checked now; a damaged one is left out. */
   loaded(project: string): readonly LoadedPackage[];
+  /** What a path is to the skills on in a project now; null for one outside the store. */
+  skillAt(project: string, path: string): { readonly ok: true; readonly skill: string; readonly version: string; readonly hash: string; readonly file: string } | { readonly ok: false; readonly reason: string } | null;
+  /** The skills in a project's own folder that he has not turned on as they are now. Finding one loads nothing. */
+  found(project: ProjectFolder): Promise<Found>;
   close(): Promise<void>;
 }

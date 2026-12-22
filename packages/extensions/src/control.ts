@@ -1,23 +1,29 @@
 import { randomBytes } from "node:crypto";
-import { EXTENSIONS_RECORD, type ExtensionControl, type InstallFrom, type InstallResult, type LoadedPackage, type PackageChanges, type PackageSource, type PackageView, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
+import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedPackage, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
 import { type GitPrograms, fetchPackage } from "./git.js";
-import { asksOf, notYet } from "./manifest.js";
-import { type SecretCheck, describePackage, judgePackage, packageFolders } from "./package.js";
+import { type Manifest, asksOf, notYet } from "./manifest.js";
+import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, packageFolders, sha256 } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
+import { inProject, projectPlace, readingTree } from "./project.js";
 import { PackageRefusal } from "./refusal.js";
 import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, namedHashes } from "./replay.js";
 import { PackageStore } from "./store.js";
-import { type PackageTree, judgeEntries } from "./tree.js";
+import { type PackageTree, judgeEntries, pathRefusal } from "./tree.js";
 import { dropUpload, readUpload } from "./upload.js";
 import { openZip } from "./zip.js";
 
 /** A place opened to install from: what it lists, where it is, and what to call a skill in it that names itself nothing. */
-type Opened = { readonly tree: PackageTree; readonly source: PackageSource; readonly within: string; readonly fallback: string; readonly done: () => void };
+type Opened = { readonly tree: PackageTree; readonly source: PackageSource; readonly within: string; readonly fallback: string; readonly named?: (manifest: Manifest) => Manifest; readonly done: () => void };
+
+/** A project's skill folder, opened, with what JUNO could not read in it. */
+type FoundPlace = { readonly opened: Opened; readonly unread: readonly { readonly path: string; readonly why: string }[] };
 
 export type ExtensionsOptions = {
   readonly root: string;
   readonly journal: ServiceJournal;
   readonly limits: () => PackageLimits;
+  /** The folders of a project where its own skills are looked for; none when not given. */
+  readonly projectSkills?: () => readonly string[];
   readonly secret: SecretCheck;
   readonly git: GitPrograms;
 };
@@ -46,7 +52,7 @@ export class Extensions implements ExtensionControl {
   }
 
   list(project: string | null = null): readonly PackageView[] {
-    return [...this.#packages.values()].sort((a, b) => (a.name < b.name ? -1 : 1)).map((installed) => this.#view(installed, project));
+    return this.#sorted().map((installed) => this.#view(installed, project));
   }
 
   show(name: string, project: string | null = null): PackageView {
@@ -64,6 +70,7 @@ export class Extensions implements ExtensionControl {
         return result;
       }
       this.#dropOffer();
+      if ("project" in from) return this.#takeFound(from);
       const opened = "address" in from ? await this.#download(from.address) : this.#opened(from.upload);
       let keep = false;
       try {
@@ -151,9 +158,61 @@ export class Extensions implements ExtensionControl {
   }
 
   loaded(project: string): readonly LoadedPackage[] {
-    return [...this.#packages.values()]
+    return this.#sorted()
       .filter((installed) => isOn(installed, project) && this.#damage(installed) === null)
-      .map(({ name, current }) => ({ name, kind: current.kind, version: current.version, hash: current.hash, folder: this.#store.files(current.hash) }));
+      .map((installed) => {
+        const { name, current } = installed;
+        const { title, description } = this.#view(installed, project);
+        return { name, title, description, kind: current.kind, version: current.version, hash: current.hash, folder: this.#store.files(current.hash) };
+      });
+  }
+
+  /** THE judgement whether a path is a skill's file a session of `project` may open now (D-413; Increment 2.2 item 4). */
+  skillAt(project: string, path: string): ReturnType<ExtensionControl["skillAt"]> {
+    const place = this.#store.locate(path);
+    if (place === undefined) return null;
+    const installed = [...this.#packages.values()].find(({ current }) => current.kind === "skill" && current.hash === place?.hash);
+    if (place === null || installed === undefined || !isOn(installed, project)) return { ok: false, reason: "that is no file of a skill that is on in this project now" };
+    const damaged = this.#damage(installed);
+    if (damaged !== null) return { ok: false, reason: `the skill ${installed.name} cannot be used: ${damaged}` };
+    const checked = this.#store.check(place.hash);
+    if (!checked.ok || !checked.index.files.some((file) => file.path === place.file)) return { ok: false, reason: `the skill ${installed.name} has no file ${place.file}` };
+    return { ok: true, skill: installed.name, version: installed.current.version, hash: place.hash, file: place.file };
+  }
+
+  /** The skills in a project's own folder, judged as an install judges them; none is stored, turned on or loaded here. */
+  async found(project: ProjectFolder): Promise<Found> {
+    const skills: FoundSkill[] = [];
+    const refused: { path: string; reason: string }[] = [];
+    const seen = new Map<string, string>();
+    for (const folder of this.#options.projectSkills?.() ?? []) {
+      const place = await this.#readProject(project, folder);
+      if (place === null) continue;
+      if ("reason" in place) {
+        refused.push({ path: folder, reason: place.reason });
+        continue;
+      }
+      const paths = packageFolders(place.opened.tree, "");
+      for (const { path, why } of place.unread) if (!paths.some((skill) => skill === "" || path.startsWith(`${skill}/`))) refused.push({ path: `${folder}/${path}`, reason: why });
+      for (const path of paths) {
+        const at = path === "" ? folder : `${folder}/${path}`;
+        try {
+          const judged = await this.#judgeFound(place, path);
+          const { name, title, description } = judged.manifest;
+          const hash = sha256(indexBytes(judged));
+          if (seen.get(name) === hash) continue;
+          if (seen.has(name)) throw new PackageRefusal("another skill in this project has the same name");
+          seen.set(name, hash);
+          const had = this.#packages.get(name);
+          if (had?.current.hash === hash || had?.waiting?.hash === hash) continue;
+          skills.push({ package: name, title: title ?? name, description, path: at, hash, changed: had !== undefined });
+        } catch (error: unknown) {
+          if (!(error instanceof PackageRefusal)) throw error;
+          refused.push({ path: at, reason: error.message });
+        }
+      }
+    }
+    return { skills, refused };
   }
 
   /** Stops a fetch that is running, so the service's own stop never waits for the network. */
@@ -171,6 +230,11 @@ export class Extensions implements ExtensionControl {
     });
     this.#turn = done.catch(() => undefined);
     return done;
+  }
+
+  /** The packages in their one order, by name. */
+  #sorted(): Installed[] {
+    return [...this.#packages.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
   }
 
   #installed(name: string): Installed {
@@ -225,18 +289,61 @@ export class Extensions implements ExtensionControl {
     }
   }
 
-  /** Judges one package of an opened place, stores it, and journals it: installed, upgraded, or waiting for the operator. */
-  async #take(opened: Opened, folder: string): Promise<InstallResult> {
+  /** One of a project's skill folders as it is now; null when the project has none there. */
+  async #readProject(project: ProjectFolder, folder: string): Promise<FoundPlace | { readonly reason: string } | null> {
+    if (pathRefusal(folder) !== null) return { reason: "it is not a folder inside the project (the parameter extensions.project_skills)" };
+    const reading = await project.read(folder);
+    if (reading === null) return null;
+    if (!reading.ok) return { reason: reading.reason };
+    const tree = readingTree(reading.files);
+    return { unread: reading.unread, opened: { tree, source: { kind: "project", place: "", commit: null }, within: "", fallback: folder.split("/").at(-1) ?? "", named: (manifest) => inProject(manifest, project.id), done: () => undefined } };
+  }
+
+  /** A skill found in a project, judged; a file JUNO could not read refuses it, so nothing of it is left out unsaid. */
+  #judgeFound({ opened, unread }: FoundPlace, path: string): Promise<JudgedPackage> {
+    const missing = unread.find((file) => path === "" || file.path.startsWith(`${path}/`));
+    if (missing !== undefined) throw new PackageRefusal(`JUNO cannot read its ${missing.path}: ${missing.why}`);
+    return this.#judge(opened, path);
+  }
+
+  /** Installs a skill found in a project, only as he was shown it. */
+  async #takeFound(from: Extract<InstallFrom, { readonly project: ProjectFolder }>): Promise<InstallResult> {
+    const { project, path, hash } = from;
+    const folder = this.#options.projectSkills?.().find((candidate) => path === candidate || path.startsWith(`${candidate}/`));
+    const place = folder === undefined ? null : await this.#readProject(project, folder);
+    if (folder === undefined || place === null || "reason" in place) throw new PackageRefusal(`the project has no skill at ${path} now`);
+    const inside = path === folder ? "" : path.slice(folder.length + 1);
+    if (!packageFolders(place.opened.tree, "").includes(inside)) throw new PackageRefusal(`the project has no skill at ${path} now`);
+    const judged = await this.#judgeFound(place, inside);
+    if (sha256(indexBytes(judged)) !== hash) throw new PackageRefusal(`the skill at ${path} changed since you were shown it; look at it again`);
+    const had = this.#packages.get(judged.manifest.name);
+    const source = { kind: "project", place: projectPlace(project.id, path), commit: null } as const;
+    if (had !== undefined && had.current.source.kind !== "project") throw new PackageRefusal(`a package named ${had.name} from another place is installed; remove it first`);
+    return this.#keep(judged, source);
+  }
+
+  async #judge(opened: Opened, folder: string): Promise<JudgedPackage> {
     const judged = await judgePackage(opened.tree, folder, { limits: this.#options.limits(), secret: this.#options.secret, fallback: opened.fallback });
+    if (opened.source.kind === "project" && judged.manifest.kind !== "skill") throw new PackageRefusal(`it is a ${judged.manifest.kind}, and only skills are taken from a project's own folder`);
+    return opened.named === undefined ? judged : { ...judged, manifest: opened.named(judged.manifest) };
+  }
+
+  /** Judges one package of an opened place, and keeps it. */
+  async #take(opened: Opened, folder: string): Promise<InstallResult> {
+    return this.#keep(await this.#judge(opened, folder), opened.source);
+  }
+
+  /** Stores a judged package and journals it: installed, upgraded, or waiting for the operator. */
+  #keep(judged: JudgedPackage, source: PackageSource): InstallResult {
     const { name, kind, version } = judged.manifest;
     const had = this.#packages.get(name);
     if (had !== undefined && had.current.kind !== kind) throw new PackageRefusal(`${name} is installed as a ${had.current.kind}, and this one is a ${kind}; remove the installed one first`);
     const wasDamaged = had !== undefined && !this.#store.check(had.current.hash).ok;
     const hash = this.#store.put(judged);
-    const made: InstalledVersion = { hash, kind, version, source: opened.source, asks: asksOf(judged.manifest) };
+    const made: InstalledVersion = { hash, kind, version, source, asks: asksOf(judged.manifest) };
     if (had?.current.hash === hash && !wasDamaged) throw new PackageRefusal(`${name} ${version} is installed already, with this very content`);
     const same = had?.current.hash === hash;
-    const waits = had !== undefined && !same && isOnAnywhere(had) && asksBeyond(had, made).length > 0;
+    const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || asksBeyond(had, made).length > 0);
     const changes = had === undefined || same ? null : this.#changes(had.current, made);
     try {
       this.#record({ type: "service_package_installed", package: name, ...made, asks: [...made.asks], waits });

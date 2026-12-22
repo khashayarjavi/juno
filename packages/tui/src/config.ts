@@ -16,7 +16,7 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
  * D-576) are the Windows app's (juno-app.ps1): the terminal app asks it and waits, in its own window (D-592); so is the
  * picker of `install` (Phase 2 Increment 2.1).
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -181,6 +181,20 @@ const Words = z.strictObject({
   ext_new: z.string(),
   ext_changed: z.string(),
   ext_gone: z.string(),
+  ext_waiting_changed: z.string(),
+  skill_heading: z.string(),
+  skill_line: z.string(),
+  skill_not_listed: z.string(),
+  skill_found: z.string(),
+  skill_found_changed: z.string(),
+  skill_refused: z.string(),
+  skill_none: z.string(),
+  skill_what: z.string(),
+  skill_offer: z.string(),
+  input_skill: z.string(),
+  skills_told: z.string(),
+  skills_left: z.string(),
+  skill_used: z.string(),
 });
 export type Words = z.infer<typeof Words>;
 
@@ -255,6 +269,11 @@ function readIfThere(path: string | URL): string | null {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw new TuiConfigError(`${String(path)} could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+/** The command that does `action`, as his configuration names it. */
+export function commandFor(config: TuiConfig, action: TuiAction): string {
+  return Object.entries(config.commands).find(([, entry]) => entry.action === action)?.[0] ?? "";
 }
 
 /** A word with its `{name}` places filled; a place with no value is left as written. */

@@ -7875,3 +7875,45 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling, Phase 2 Increment 2.1
 - `operatorSettings` (`packages/runner/src/settings.ts`) reads `/etc/juno/operator.jsonc` with the parameters of the service, the engines and the packages. `juno approval` and `juno extensions` both use it; before, a package bound set there would have made `juno approval`, and so JUNO Setup, refuse the file.
 - `definitionRefusal` is THE check of a parameter's declaration, JUNO's own or a package's (D-413).
+
+## D-615 — One way for a skill to reach a model, on every engine (items 1, 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.2
+- The Agent Skills format is https://agentskills.io/specification as read on 2026-12-22; the page carries no version number. A missing description stays allowed, as in 2.1.
+- The model starts with each skill's name, description and file, in JUNO's standing instructions (Engine contract 1.3, `instructions`). It opens the file with its ordinary Read tool, then any file the skill points to. No engine's own skill feature is used (P2-R1).
+- The list holds `service.skills.list_bytes` bytes (8,192). A skill that does not fit is left off whole; the screen and `/skill` say so, and `/skill` still uses it.
+
+## D-616 — The kernel judges a skill's file itself (item 4) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.2
+- The store is outside every grant, so a Read of a path in it has its own judgement (`skill_read` in `packages/mediated/src/session.ts`): only a file of a skill that is on in the session's project now, its content just checked against its hash, only while the session holds a live grant to read files, and never above its model's ceiling (`service.skills.sensitivity`, internal).
+- It is journalled with the skill's hash and shown as it happens; what it read is untrusted, like any result (P2-R5). Searching the store is refused. Turning a skill off, or another version, counts from the next read.
+- It uses none of the grant's counted uses, because no grant covers it; it counts as one of the session's turns.
+
+## D-617 — Skills in a project's own folder (item 5) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.2
+- Looked for in `extensions.project_skills` (`.claude/skills .agents/skills`), read only in the sealed context (D-228) and judged as an install judges them. JUNO says how many there are as the project opens; `/skill` offers them.
+- Picking one installs exactly what he was shown, as a package of its own named `<skill>-in-<project>` (cut, with a part of its hash, when that is too long); a number then turns it on. A changed one always waits, even when it asks for nothing more, and the one he turned on works on.
+- The reading gives contents, not file modes: a file starting with `#!` counts as a program.
+
+## D-618 — A skill's script, and `allowed-tools` (P2-R2, P2-R4) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.2
+- A skill's script is an ordinary command: it runs only when the project's trust level lists that exact command, and otherwise waits for him. `allowed-tools` is shown at install and changes no judgement. An easier way to allow one is B-346.
+
+## D-619 — OpenCode finds no skill of its own (P2-R1) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.2
+- Beside the private home and project configuration off (D-511), the engine denies OpenCode's skills by configuration, its built-in ones too, so its `skill` tool is not offered.
+- `packages/open/test/proof/open-discovery.proof.ts` proves it on OpenCode 2.5.1: skills, plugins, agents, commands, MCP servers and configuration planted in the project and in the agent account's home have no effect; with either guard removed the proof fails.
+
+## D-620 — A package's real name stands beside its title (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.2
+- Wherever the app shows a package's title it shows the name JUNO knows it by, so no package passes for another (PR #126 review round 3 note 3).
+
+## D-621 — The Windows check types a file's name only when the picker's field has the keyboard (autopilot ruling, D-465)
+- Date: 2026-12-22
+- Status: autopilot ruling, found by CI on PR #127 (c71df18, job 157411345970), in the check of D-598
+- The picker was in front before its file name field was ready, and the first letter typed was lost. The check now waits for the field, and presses Enter only when it holds the whole name. No limit is raised and no check is removed.

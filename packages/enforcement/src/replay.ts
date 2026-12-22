@@ -24,7 +24,7 @@ function field(payload: unknown, name: string): unknown {
 }
 
 /** What one journal entry is as a tool call. */
-export type CallJudgement = { readonly kind: "call"; readonly outcome: unknown } | { readonly kind: "park"; readonly judged: boolean; readonly reason: unknown; readonly command: boolean } | { readonly kind: "rejection_limit" } | { readonly kind: "rejection" } | { readonly kind: "result_missing" } | { readonly kind: "session_ended"; readonly reason: string; readonly call: boolean } | { readonly kind: "gateway_call" } | { readonly kind: "lock_denied"; readonly call_seq: number | null } | { readonly kind: "change_refused"; readonly call_seq: number | null };
+export type CallJudgement = { readonly kind: "call"; readonly outcome: unknown } | { readonly kind: "park"; readonly judged: boolean; readonly reason: unknown; readonly command: boolean } | { readonly kind: "rejection_limit" } | { readonly kind: "rejection" } | { readonly kind: "result_missing" } | { readonly kind: "session_ended"; readonly reason: string; readonly call: boolean } | { readonly kind: "gateway_call" } | { readonly kind: "skill_read" } | { readonly kind: "lock_denied"; readonly call_seq: number | null } | { readonly kind: "change_refused"; readonly call_seq: number | null };
 
 /**
  * What one journal entry is as a tool call (D-256 to D-258), or null when it is none. Each tool call for which JUNO
@@ -50,6 +50,8 @@ export function journalledCall(entry: TrajectoryEntry, payload: unknown): CallJu
   if (entry.kind !== "note") return null;
   const type = field(payload, "type");
   if (type === "gateway_call") return { kind: "gateway_call" };
+  // Phase 2 Increment 2.2: a skill's file, which the hook service judged and allowed itself.
+  if (type === "skill_read") return { kind: "skill_read" };
   if (type === "rejection" && !judged) return { kind: "rejection" };
   if (type === "result_missing") return { kind: "result_missing" };
   // D-445: the outcome of a judged call: allowed, then denied at once for a lock another task holds (not a call of its own).
@@ -139,6 +141,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:stopped": { counted: "the session's stop for good (its journal head not copied off the machine)" },
   "note:gateway_call": { counted: "a call passed to JUNO's gateway, which judges it in its own journal" },
   "note:gateway_error": { counted: "a message JUNO's gateway could not complete, answered with an error (fail-closed)" },
+  "note:skill_read": { counted: "a skill's file JUNO judged and allowed to be read, with the skill's content hash (Phase 2 Increment 2.2)" },
   "note:authorized": { counted: "a call JUNO allowed now waits for its result (matched to the result when it arrives)" },
   "note:updated_input": { counted: "a shell call JUNO allowed, with the command it rebuilt, now waits for its result (matched to the result when it arrives)" },
   // Not counted: no tool call, result, admission or end.
@@ -213,6 +216,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:service_package_back": { not_counted: "the operator went back to the version before of a package" },
   "note:service_package_enabled": { not_counted: "the operator turned a package on, with what it asks for as he was shown it; it grants nothing (P2-R2)" },
   "note:service_package_disabled": { not_counted: "the operator turned a package off" },
+  "note:service_skills": { not_counted: "the skills a session's model was told of, and those left off the list (Phase 2 Increment 2.2)" },
   "note:service_package_damaged": { not_counted: "a package whose stored content is not what was installed, so it is not loaded" },
   "note:service_package_removed": { not_counted: "a package removed, with everything of it but the journal's record" },
   "note:queue_item": { not_counted: "the decision queue's own record: a park enqueued (Slice 2, D-316)" },
@@ -405,6 +409,10 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
         rejections = [];
       } else if (call.kind === "rejection_limit") rejections = [];
       else if (call.kind === "gateway_call") turns += 1;
+      else if (call.kind === "skill_read") {
+        turns += 1;
+        rejections = [];
+      }
       else if (call.kind === "rejection") {
         turns += 1;
         rejections.push({ kind: "call", seq: entry.seq });
@@ -418,6 +426,7 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
       else if (call.outcome === "reject") counts.rejected += 1;
     } else if (call?.kind === "rejection") counts.rejected += 1;
     else if (call?.kind === "gateway_call") counts.passed_to_gateway += 1;
+    else if (call?.kind === "skill_read") counts.allowed += 1;
     else if (call?.kind === "result_missing") counts.denied_result_missing += 1;
     else if (call?.kind === "lock_denied") {
       // D-445: the judged call it names was allowed, then denied for a lock another task holds: it never ran, so it is
@@ -450,12 +459,12 @@ export function replaySession(entries: readonly RecoveredEntry[]): SessionReplay
       state = typeof to === "string" ? to : null;
     }
     // The calls waiting for their result, exactly as the hook service holds them (plan item 8, D-201).
-    if (entry.kind === "note" && (type === "authorized" || type === "updated_input" || type === "gateway_call")) {
+    if (entry.kind === "note" && (type === "authorized" || type === "updated_input" || type === "gateway_call" || type === "skill_read")) {
       const callSeq = seqOrNull(field(payload, "call_seq"));
       const toolUseId = idOrNull(field(payload, "tool_use_id"));
       const reads = Sensitivity.safeParse(field(payload, "reads"));
       if (callSeq === undefined || toolUseId === undefined || !reads.success) malformed.push(`entry ${String(entry.seq)} records a call waiting for its result that cannot be read`);
-      else pending.set(toolUseId ?? (type === "gateway_call" ? `gateway-${String(entry.seq)}` : `call-${String(callSeq)}`), type === "gateway_call" ? { call_seq: null, reads: reads.data, gateway: true, tool_use_id: toolUseId } : { call_seq: callSeq, reads: reads.data, gateway: false, tool_use_id: toolUseId });
+      else pending.set(toolUseId ?? (type === "gateway_call" ? `gateway-${String(entry.seq)}` : type === "skill_read" ? `skill-${String(entry.seq)}` : `call-${String(callSeq)}`), type === "gateway_call" ? { call_seq: null, reads: reads.data, gateway: true, tool_use_id: toolUseId } : { call_seq: callSeq, reads: reads.data, gateway: false, tool_use_id: toolUseId });
     } else if (entry.kind === "note" && type === "result_missing") {
       const listed = field(payload, "calls");
       for (const listedCall of Array.isArray(listed) ? listed : []) {

@@ -117,6 +117,7 @@ export class ClaudeSdkEngine implements Engine {
       models: [CLAUDE_SDK_PROVIDER],
       interceptToolCall: "the Claude Agent SDK's PreToolUse hook hands every tool call to JUNO's kernel (mode C's judgement of Claude Code's calls) before it runs, and canUseTool allows only a call the kernel allowed",
       parameters: CLAUDE_SDK_PARAMETERS,
+      instructions: true,
     };
   }
 
@@ -125,7 +126,7 @@ export class ClaudeSdkEngine implements Engine {
     const settings = Settings.safeParse(session.settings);
     if (!settings.success) return Promise.reject(new EngineError(`engine claude-sdk takes the settings { cwd, session }: ${settings.error.message}`));
     // Contract 1.2 (D-541): the session's own effective parameters, when the service gives them.
-    return Promise.resolve(new ClaudeSdkSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, settings.data));
+    return Promise.resolve(new ClaudeSdkSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, settings.data, session.instructions));
   }
 }
 
@@ -162,8 +163,12 @@ class ClaudeSdkSession implements EngineSession {
   #currency = 0;
   #unobserve: (() => void) | null = null;
 
-  constructor(options: ClaudeSdkEngineOptions, id: string, settings: z.output<typeof Settings>) {
+  /** Contract 1.3: JUNO's standing instructions, read as each conversation starts or goes on. */
+  readonly #instructions: () => string;
+
+  constructor(options: ClaudeSdkEngineOptions, id: string, settings: z.output<typeof Settings>, instructions: () => string = () => "") {
     this.id = id;
+    this.#instructions = instructions;
     this.#options = options;
     this.#settings = settings;
     this.#record = `session-${id}`;
@@ -295,7 +300,7 @@ class ClaudeSdkSession implements EngineSession {
         PostToolUse: block((input) => this.#serial(() => this.#result(input))),
         PostToolUseFailure: block((input) => this.#serial(() => this.#result(input))),
       },
-      systemPrompt: { type: "preset", preset: "claude_code", append: PROMPTS.system_append },
+      systemPrompt: { type: "preset", preset: "claude_code", append: [PROMPTS.system_append, this.#instructions()].filter((text) => text !== "").join("\n\n") },
       // Nothing of the service's environment: the SDK adds only its own variables (D-511).
       env: {},
       pathToClaudeCodeExecutable: this.#options.program,
