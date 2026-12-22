@@ -7747,3 +7747,72 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **The list of every branch that behaves differently under `JUNO_UI_SCRIPT` or a fake, with what proves its real side, what is stood in for, and what is NOT PROVEN:** docs/evidence/phase-1-windows-real-path.md.
 - **The hang guard:** 10 minutes for a job measured at about 2 (D-471). The limits inside the check are on a step that never comes (90 s; the slowest measured step takes about 9 s) and on installing Ubuntu (300 s; about 34 s measured).
 - **Kept beside it:** job `verify-windows` (D-581, D-587), now also proving that JUNO opens in a plain console when Windows Terminal is not there.
+
+## D-599 — Phase 1 is closed and Phase 2 starts: NS-7, NS-8 and the Phase 2 plan are adopted (director ruling)
+- Date: 2026-12-22
+- Status: director ruling, on the operator's decisions of 2026-12-22 ("1 yes, 2 yes"); Phase 2 Increment 2.0 item 1
+- The director's patch (SHA-256 `4df3d1d1b4672fa03068f1c8c80c0773d740a2180d6e6086489cd06de28569bd`) is applied word for word with `git am`: `spec/north-star.md` (P5, §5, §7, NS-7, NS-8), `spec/roadmap.md`, `spec/architecture.md` (1.0.1) and `docs/plans/phase-2-skills-and-systems.md`.
+- **NS-7, word for word:**
+
+> Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it.
+
+- **NS-8, word for word:**
+
+> The desktop app is built before orchestration and Bots. The operator: "the process for the user from start to the first message is still too long, remember, as few clicks as possible". Target for the app: one click opens JUNO, and no more than three clicks lead from a new project to its first message. NS-4 (terminal first, then the desktop app) stands.
+
+- Phase 1's exit gate is met under NS-7. The week of real work is Phase 3's gate.
+
+## D-600 — Director ruling P2-R1: JUNO loads extensions; engines do not (director ruling)
+- Date: 2026-12-22
+- Status: director ruling, Phase 2 plan (`docs/plans/phase-2-skills-and-systems.md`, "Director rulings at the start of Phase 2"), recorded word for word:
+
+> **P2-R1. JUNO loads extensions; engines do not.** A package works the same on every engine, because JUNO delivers it through the Engine contract. A package's folder is never handed to an engine's own loader: an engine's plugin format can carry hooks and servers that JUNO would not see. In `claude-sdk`, `settingSources` stays empty and `strictMcpConfig` stays on. OpenCode's own discovery of skills, plugins, agents and MCP servers, in the project folder and in the account's home, stays without effect; a test on the real program proves it.
+
+- Not built yet: it binds all of Phase 2 and bears first on Increments 2.2, 2.4, 2.6.
+
+## D-601 — Director ruling P2-R2: a package's claims are not permission (director ruling)
+- Date: 2026-12-22
+- Status: director ruling, Phase 2 plan (`docs/plans/phase-2-skills-and-systems.md`, "Director rulings at the start of Phase 2"), recorded word for word:
+
+> **P2-R2. A package's claims are not permission.** The Agent Skills field `allowed-tools`, an MCP server's description of its own tools, and any manifest entry say what a package wants. None of them allows a call. Only the operator's grant does (the monotonic rule, architecture §5.4).
+
+- Not built yet: it binds all of Phase 2 and bears first on Increments 2.2, 2.4, 2.5.
+
+## D-602 — Director ruling P2-R3: installing runs nothing (director ruling)
+- Date: 2026-12-22
+- Status: director ruling, Phase 2 plan (`docs/plans/phase-2-skills-and-systems.md`, "Director rulings at the start of Phase 2"), recorded word for word:
+
+> **P2-R3. Installing runs nothing.** No install script, no package manager hook, no first run. Code in a package runs only after the operator enables the package.
+
+- Not built yet: it binds all of Phase 2 and bears first on Increment 2.1.
+
+## D-603 — Director ruling P2-R4: third-party code runs as `juno-extension`, never as `juno-runner` or `juno-agent` (director ruling)
+- Date: 2026-12-22
+- Status: director ruling, Phase 2 plan (`docs/plans/phase-2-skills-and-systems.md`, "Director rulings at the start of Phase 2"), recorded word for word:
+
+> **P2-R4. Third-party code never runs as `juno-runner` or as `juno-agent`.** The first can read JUNO's keys and journal; the second's home holds Claude Code's sign-in. Plugin code and local MCP servers run as a third account, `juno-extension`, through the audited launcher (D-511), and reach JUNO only over a socket. The one exception is a script inside a skill: a session runs it like any other command, as `juno-agent`, judged by the kernel under the project's trust level.
+
+- Not built yet: it binds all of Phase 2 and bears first on Increments 2.4, 2.5.
+
+## D-604 — Director ruling P2-R5: a skill is instructions, not evidence (director ruling)
+- Date: 2026-12-22
+- Status: director ruling, Phase 2 plan (`docs/plans/phase-2-skills-and-systems.md`, "Director rulings at the start of Phase 2"), recorded word for word:
+
+> **P2-R5. A skill is instructions, not evidence.** A skill's text reaches the model because the operator enabled it. It never raises the integrity of a value, satisfies a floor, or counts as the operator's word.
+
+- Not built yet: it binds all of Phase 2 and bears first on Increment 2.2.
+
+## D-605 — Director ruling P2-R6: DPBDS never enters this repository (director ruling)
+- Date: 2026-12-22
+- Status: director ruling, Phase 2 plan (`docs/plans/phase-2-skills-and-systems.md`, "Director rulings at the start of Phase 2"), recorded word for word:
+
+> **P2-R6. DPBDS never enters this repository.** This repository is public and DPBDS is the operator's own. CI uses an invented system of the same shape. The director makes the DPBDS package from the operator's files. Do not ask for those files.
+
+- Not built yet: it binds all of Phase 2 and bears first on Increments 2.6, 2.7.
+
+## D-606 — Which documents still name Phase 3 and Phase 4 by their old meaning (autopilot ruling, 2.0 item 5)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.0 item 5
+- Every tracked file was searched for "Phase 3" and "Phase 4". Outside `spec/` and the Phase 2 plan, which use the new order, the old meaning stands in two places only: the Phase 1 plan (its 1.4 item 3 and "Out of scope") and two entries here (D-530 and D-576). Both are history: a finished phase's plan and past decisions. They stay as written, and the roadmap's change log says how to read them. No live document used the old names, so none needed that correction.
+- What live documents did say of the old order in other words is corrected: `STATE.md`'s "a week of his real work" as Phase 1's gate, and the README's account of the phases.
+- **Read D-530 and D-576 so:** sub-agents stay off until Phase 4 (orchestration); the desktop app is Phase 3.

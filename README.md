@@ -15,25 +15,37 @@ That means:
 
 | Layer | What it is | State today |
 |---|---|---|
-| L8 Surfaces | Terminal, command line, desktop app, phone: thin clients with no logic | A terminal console for supervising, and the phone relay. No working surface yet. |
-| L7 Memory | Governed memory, knowledge, retrieval, projects as context | Not built. |
-| L6 Orchestration | Sessions, agents, sub-agents, teams, Bots, scheduler, triggers | Concurrency limit and resource locks only. |
-| L5 Extensions | Skills, plugins, MCP servers, systems, packs as governed packages | Not built. |
-| L4 Capabilities | Typed tools with field roles, adapters, conformance suites | Typed capability model and adapters; few tools. |
-| L3 Models | Providers, model profiles, a router | One provider adapter (Groq). No router. |
-| L2 Engines | `claude-sdk`, `open`, `native`, `guest` | The Engine contract and its conformance suite; engine `native` (JUNO's own sealed loop), engine `claude-sdk` (Claude through the Claude Agent SDK on the operator's plan) and engine `open` (any model through OpenCode's server), each passing the suite with every tool call judged by the kernel; the guest modes for Claude Code (hooks) and MCP (gateway). Not yet reachable from a surface: that is Phase 1. |
+| L8 Surfaces | Terminal, command line, desktop app, phone: thin clients with no logic | The terminal app `juno`, opened from a shortcut on Windows; the console for supervising and the phone relay. The desktop app is Phase 3. |
+| L7 Memory | Governed memory, knowledge, retrieval, projects as context | Projects as security boundaries. Memory itself is not built (Phase 4). |
+| L6 Orchestration | Sessions, agents, sub-agents, teams, Bots, scheduler, triggers | Sessions: create, stream, stop, resume; the concurrency limit and resource locks. Agents working together and Bots are Phase 4. |
+| L5 Extensions | Skills, plugins, MCP servers, systems, packs as governed packages | Not built. This is Phase 2, now under way. |
+| L4 Capabilities | Typed tools with field roles, adapters, conformance suites | Typed tools for coding, each with its adapter: read, search, write, edit, patch, shell, to-do list, web fetch and web search. |
+| L3 Models | Providers, model profiles, a router | A router and a model catalogue; Claude on the operator's plan; free models through Groq, OpenRouter or Google Gemini with his own key. |
+| L2 Engines | `claude-sdk`, `open`, `native`, `guest` | `claude-sdk` (Claude through the Claude Agent SDK on the operator's plan) and `open` (any model through OpenCode's server) work in the terminal app, each under its own account and with every tool call judged by the kernel. `native` (JUNO's own sealed loop) passes the same conformance suite and is not offered in the terminal app yet. The guest modes govern Claude Code (hooks) and MCP (gateway). |
 | L1 Kernel | Grants, parks, provenance, the injection boundary, the journal, locks, budgets, secret detection | **Built** (Slices 1 and 2; spec v0.7.0). |
-| L0 Service | One service per journal, the Service API, configuration, the Parameter Registry, events, stores | One service per journal (`juno hook serve`). No configuration system or parameter registry yet. |
+| L0 Service | One service per journal, the Service API, configuration, the Parameter Registry, events, stores | One service per journal, the versioned Service API, layered configuration, the Parameter Registry, the event stream; install and upgrade by JUNO Setup. |
 
 The full design is in `spec/architecture.md`; the order of work is in `spec/roadmap.md`.
 
 ## What works today
 
-- **The kernel.** Before an agent's action runs, JUNO checks it against permissions the operator signed in advance (grants). It lets through what a grant allows, blocks or parks (holds for the operator) what it does not, and records every decision in a hash-chained journal whose heads are copied off the machine. When JUNO cannot decide, it blocks.
-- **The guest modes.** JUNO governs Claude Code through a hook Claude Code cannot turn off, and an MCP server behind JUNO's gateway, on one service and one journal. In use on one install: the operator's (Windows with WSL2).
-- **The console.** A terminal console and a phone relay for supervising: the decision queue, Steer, Override, resource locks and estate budgets.
+You can open JUNO and work in it. On Windows with WSL2:
 
-What does **not** work yet: you cannot open JUNO and work in it as you would in Claude Code. That is Phase 1 of the roadmap. Phase 0, now under way, adopts the charter and proves the two engine paths (Claude through the Claude Agent SDK on the operator's plan, and free or other models through an open engine).
+- **Open it.** JUNO Setup installs or upgrades JUNO; after that you click **JUNO**, and it opens on your last project or your list of projects.
+- **Add a project.** `/add` copies a folder or a git repository from Windows into JUNO, at a trust level you choose and approve. Files JUNO recognises as secrets stay on Windows. `/send-back` returns JUNO's work as a new branch.
+- **Work in it.** You chat in plain words. The AI reads, edits, runs commands and searches the web within the project's trust level; you see each step and each change, and JUNO pauses and asks when a step goes further. `/undo` takes back a file change; sessions can be stopped and resumed.
+- **Choose the model.** Claude on your own Claude plan, or a free model with your own key (`/keys`, `/model`).
+- **The kernel.** Before an agent's action runs, JUNO checks it against permissions the operator signed in advance (grants). It lets through what a grant allows, blocks or parks (holds for the operator) what it does not, and records every decision in a hash-chained journal whose heads are copied off the machine. When JUNO cannot decide, it blocks.
+- **The guest modes and the console.** JUNO can also govern Claude Code run outside it (through a hook) and an MCP server behind its gateway, and has a console and a phone relay for supervising: the decision queue, Steer, Override, resource locks and estate budgets.
+
+**How far this is proven.** The operator has added a real project on his PC, and Claude answered in it (2026-12-22). The rest of the list is proven by tests in CI, with scripted models; what has run only against a stand-in is listed in [`docs/evidence/phase-1-windows-real-path.md`](docs/evidence/phase-1-windows-real-path.md).
+
+What does **not** work yet:
+
+- **Skills, MCP servers, agents, plugins and whole systems** cannot be installed into JUNO. That is Phase 2, now under way.
+- **A desktop app.** JUNO is a terminal app until Phase 3.
+- **Many agents at once, Bots and memory.** Phase 4.
+- **A page for tuning every setting, images, audio and a browser.** Phase 5.
 
 ## Where to read on
 
