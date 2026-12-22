@@ -249,6 +249,7 @@
     "document_opened": "  Reference document {document} {version}: the model asked for it.",
     "document_given": "  Reference document {document} {version}: JUNO gives {model} the whole of it (about {need} tokens with this conversation; the model takes {context}).",
     "document_no_room": "  Reference document {document} {version} is not used, not even in part: it needs about {need} tokens with this conversation, and {model} takes {context}.",
+    "document_taken_back": "  Reference document {document} {version} is not used: it no longer fits. It needs about {need} tokens with this conversation, and {model} takes {context}. The model may have seen some of its lines when it asked for it, and was told not to work from them.",
     "document_fits": "  It fits: {models}. Type {command} to change the model.",
     "document_fits_none": "  It fits none of the models this project may use. {command} adds more.",
     "document_dropped": "  Reference document {document} {version} is no longer on here as it was, so the model no longer has it.",

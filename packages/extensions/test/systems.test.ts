@@ -62,7 +62,7 @@ describe("Increment 2.6 item 1: a system is one package", () => {
   it("installs, turns on and off, and removes its parts together", async () => {
     const { package: view } = await install(system());
     expect(view).toMatchObject({ kind: "system", parts: [{ name: "writer", kind: "agent", version: "1.0.0" }, { name: "draft", kind: "skill" }], documents: [{ name: "book", version: "2.1.0", bytes: Buffer.byteLength(TEXT) }] });
-    expect(view.asks).toEqual(["bring the reference document Book, which a session is given whole when it uses it", "WRITER: add an agent", "WRITER: use every tool your project's grant allows", "WRITER: use the skill draft", "draft: add a skill the model can read"]);
+    expect(view.asks).toEqual(["bring the reference document Book, which a session is given whole when it uses it", "WRITER (writer): add an agent", "WRITER (writer): use every tool your project's grant allows", "WRITER (writer): use the skill draft", "draft: add a skill the model can read"]);
     expect(extensions.list()).toHaveLength(1);
     expect(names()).toEqual([]);
 
@@ -114,6 +114,25 @@ describe("Increment 2.6 item 1: a system is one package", () => {
     await extensions.remove("draft");
     await install(system());
     expect(await refusal([skill("draft", "")])).toMatch(/it is named draft, and the installed studio brings one of that name/);
+  });
+
+  // proves architecture §5.4 for a system: a version without the plugin that checks calls waits for him, and the check stays
+  it("does not lose a plugin that checks calls to an upgrade he did not accept", async () => {
+    const { package: view } = await install(system({ parts: [{ folder: "writer" }, { folder: "draft" }, { folder: "guard" }] }, plugin("guard")));
+    await extensions.enable("studio", view.hash, "app");
+    const next = await install(system({}, [], { version: "1.0.1" }));
+    expect(next).toMatchObject({ outcome: "waiting", changes: { asks_more: [], parts: [{ name: "guard", kind: "plugin", from: "1.0.0", to: null }] } });
+    expect(extensions.plugins("app")).toMatchObject([{ name: "guard" }]);
+    await extensions.decide("studio", next.package.waiting?.hash ?? "", true);
+    expect(extensions.plugins("app")).toEqual([]);
+  });
+
+  // proves Increment 2.1 item 5 for parts: a new part waits even under the title of one he turned on
+  it("asks for a new part that has the title of an old one", async () => {
+    const { package: view } = await install(system());
+    await extensions.enable("studio", view.hash, "app");
+    const second = agent("ghost").map((file) => (file.path === "ghost/juno-package.jsonc" ? manifest("ghost/", "ghost", "agent", { title: "WRITER" }) : file));
+    expect((await install(system({ parts: [{ folder: "writer" }, { folder: "draft" }, { folder: "ghost" }] }, second, { version: "1.0.1" }))).outcome).toBe("waiting");
   });
 
   // proves P2-R3 and Increment 2.5 item 4 for parts: other code waits; a damaged system's plugin still counts as one that

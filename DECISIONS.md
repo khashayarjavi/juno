@@ -8046,12 +8046,12 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-641 — The room a model has left (item 2) (autopilot ruling)
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.6
-- Needed: what the model last said it was sent, and what was added since, the document at `service.documents.bytes_per_token`, and `service.documents.working_tokens` left free. It is counted when the model asks and again before the text is given. If it does not fit, nothing of it is read, and JUNO names the project's models where it does.
+- Needed: what the model last said it was sent, and what was added since, the document at `service.documents.bytes_per_token`, and `service.documents.working_tokens` left free. It is counted when the model asks and again before the text is given. If it does not fit when the model asks, nothing of it is read; if it no longer fits when the text would be given, the model may have seen some lines, and JUNO says that. Either way it names the project's models where it does fit.
 - A model's size comes from the catalogue (`context`), which `/keys` fills from the provider's own list; one that names none counts as `router.model.unlisted_context`, a small one, so JUNO errs by refusing.
 - A switch to a model that has no room for the documents in use is refused.
 
 ## D-642 — Upgrading a system (item 4) (autopilot ruling)
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.6
-- An upgrade keeps where it is on, its keys and his approvals of its tools, by the rules of D-612, D-630 and D-631, and lists each part and document that is new, gone or at another version. One that asks for more, or that changes a tool server that is on, waits for him.
+- An upgrade keeps where it is on, its keys and his approvals of its tools, by the rules of D-612, D-630 and D-631, and lists each part and document that is new, gone or at another version. One that asks for more, or where the old or the new version brings a tool server or a plugin, waits for him: an upgrade that drops a plugin would otherwise lift its check.
 - "Not active yet" names memory and teams of agents, both of Phase 4 (`spec/roadmap.md`). A system that needs anything else JUNO does not know is refused.

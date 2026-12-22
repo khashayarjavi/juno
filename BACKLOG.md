@@ -437,3 +437,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-416 | 2026-12-22 | Increment 2.6 | L5 | A skill's own long file is read by the engine's file tool, in pages the engine chooses; only a document a system names is given whole. |
 | B-417 | 2026-12-22 | Increment 2.6 | L5 | The size of a document in tokens is an estimate from its bytes (`service.documents.bytes_per_token`); ask the provider for the real count where it offers one. |
 | B-418 | 2026-12-22 | Increment 2.6 | L5 | A package cannot yet bring settings of its own (B-365), so the settings an upgrade keeps are where it is on, its keys and his approvals. |
+| B-419 | 2026-12-22 | PR #131 review round 1 | L1 | The read that asks for a document may be of any length: only the prompt asks for a single line. Let the kernel limit it. |
+| B-420 | 2026-12-22 | PR #131 review round 1 | L1 | `packages/extensions/src/control.ts`: when an upgrade drops a tool server, its approvals stay until the system is removed; the very same server coming back would have them. |
+| B-421 | 2026-12-22 | PR #131 review round 1 | L5 | `packages/service/src/manager.ts` `#documentOpened` finds the document by its file again after `skillAt` did; carry its name in the event. |
+| B-422 | 2026-12-22 | PR #131 review round 1 | L5 | `packages/extensions/src/control.ts` checks every installed package's content again for each part it looks up, so `/extensions` is slow with large systems. |
+| B-423 | 2026-12-22 | PR #131 review round 1 | L1 | A program the grant allows may be able to read the packages' store (its files are readable by all accounts) and print part of a document past the "whole or none" rule. Not tried. |

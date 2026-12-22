@@ -29,7 +29,9 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - `verify-windows-app` installs a system, sees a document refused on a small model and given on a larger one, upgrades it and removes it, with no scripted answers.
 - His actions: install and turn on a system 3, as any package; a model with room 1 (/model and its number); upgrade 2 (/install, the folder); remove 4.
 
-**Remaining:** the pull request, its review, CI green, the merge gate (after PR #130).
+**Review:** round 1 DO NOT MERGE on a73578a: with the store unreadable, a plugin that an upgrade brought to a system was not counted as on, and an upgrade that dropped a plugin lifted its check without his word. Both fixed, each with a test; the rest are B-419 to B-423.
+
+**Remaining:** review round 2, CI green, the merge gate (after PR #130).
 
 ## Phase 2, Increment 2.5: plugins and the monotonic rule (D-633 to D-638)
 

@@ -545,8 +545,9 @@ export class Extensions implements ExtensionControl {
     const made: InstalledVersion = { hash, kind, version, source, asks: asksOf(judged.manifest, judged.definition, judged.parts), parts: judged.parts.map((part) => ({ name: part.manifest.name, kind: part.manifest.kind })) };
     if (had?.current.hash === hash && !wasDamaged) throw new PackageRefusal(`${name} ${version} is installed already, with this very content`);
     const same = had?.current.hash === hash;
-    // A new version of a tool server or a plugin is other code that would run: it waits, whatever it asks for (P2-R3).
-    const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || [kind, ...made.parts.map((part) => part.kind)].some((one) => RUNS.includes(one)) || asksBeyond(had, made).length > 0);
+    // A new version of a tool server or a plugin is other code that would run: it waits, whatever it asks for (P2-R3). So
+    // does one that no longer brings one: what a plugin denied or held would be allowed without his word (§5.4).
+    const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || [kind, ...[...had.current.parts, ...made.parts].map((part) => part.kind)].some((one) => RUNS.includes(one)) || asksBeyond(had, made).length > 0);
     const changes = had === undefined || same ? null : this.#changes(had.current, made);
     const { parts, ...facts } = made;
     try {

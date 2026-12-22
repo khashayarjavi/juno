@@ -118,8 +118,10 @@ describe("Increment 2.6 item 2: a reference document in a session", () => {
   it("is checked again when it is given", async () => {
     const { id } = await session("big");
     await manager.send(id, `${opens} 80000`);
-    expect(outcomes(id)).toEqual(["opened", "no_room"]);
-    expect(engine.sent.at(-1)).toMatch(/was not given to you, not even in part: it needs about 110000 tokens/);
+    expect(outcomes(id)).toEqual(["opened", "taken_back"]);
+    // The model may have read some lines as it asked, so neither it nor he is told that it read nothing.
+    expect(engine.sent.at(-1)).toMatch(/does not fit any more: it needs about 110000 tokens.*You may have seen some of its lines.*do not work from them/);
+    expect(engine.sent.at(-1)).not.toContain("not even in part");
     expect(engine.told.at(-1)).not.toContain("The last line.");
   });
 

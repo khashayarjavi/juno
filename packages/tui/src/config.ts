@@ -213,6 +213,7 @@ const Words = z.strictObject({
   document_opened: z.string(),
   document_given: z.string(),
   document_no_room: z.string(),
+  document_taken_back: z.string(),
   document_fits: z.string(),
   document_fits_none: z.string(),
   document_dropped: z.string(),
