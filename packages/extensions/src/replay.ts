@@ -13,6 +13,8 @@ export type Installed = {
   readonly projects: ReadonlyMap<string, boolean>;
   /** Everything he has turned this package on with, in the words he was shown. */
   readonly approved: ReadonlySet<string>;
+  /** Every version, by hash, that was in use while the package was on: the ones he turned on, or accepted while it was. */
+  readonly turnedOn: ReadonlySet<string>;
   /** Every part any version of it brought, by name. */
   readonly brought: ReadonlySet<string>;
   /** The parts of the version in use that JUNO turned off alone, each with the projects it did so in. */
@@ -25,20 +27,31 @@ function moved(had: Installed, current: InstalledVersion, before: InstalledVersi
 }
 
 /**
+ * THE rule for going back (D-413; B-396, D-653): to a version that was on, the package stays on where it is. To one that
+ * never was, it goes back off everywhere, a system with all of its parts, until he turns that version on.
+ */
+function wentBack(had: Installed, before: InstalledVersion): Installed {
+  const back = moved(had, before, null);
+  return wasOn(had, before) ? back : { ...back, everywhere: false, projects: new Map() };
+}
+
+/**
  * THE installed packages (D-413; plan item 5): the replay of the packages' record, which a start of the service and each
  * change use alike. A note that does not fit what came before it changes nothing.
  */
 export function installedPackages(entries: readonly NoteEntry[]): ReadonlyMap<string, Installed> {
   const packages = new Map<string, Installed>();
+  /** Each change goes through here, so no way of coming to be on is missed in `turnedOn`. */
+  const keep = (next: Installed): void => void packages.set(next.name, isOnAnywhere(next) ? { ...next, turnedOn: new Set([...next.turnedOn, next.current.hash]) } : next);
   for (const { note } of entries) {
     if (note.type === "service_package_installed") {
       const { package: name, waits, hash, kind, version, source, asks, parts = [] } = note;
       const made: InstalledVersion = { hash, kind, version, source, asks, parts };
       const had = packages.get(name);
       const brought = new Set([...(had?.brought ?? []), ...parts.map((part) => part.name)]);
-      if (had === undefined) packages.set(name, { name, current: made, before: null, waiting: null, everywhere: false, projects: new Map(), approved: new Set(), brought, partsOff: new Map() });
-      else if (had.current.hash === hash) packages.set(name, { ...had, current: made, brought });
-      else packages.set(name, waits ? { ...had, waiting: made, brought } : { ...moved(had, made, had.current), brought });
+      if (had === undefined) keep({ name, current: made, before: null, waiting: null, everywhere: false, projects: new Map(), approved: new Set(), turnedOn: new Set(), brought, partsOff: new Map() });
+      else if (had.current.hash === hash) keep({ ...had, current: made, brought });
+      else keep(waits ? { ...had, waiting: made, brought } : { ...moved(had, made, had.current), brought });
       continue;
     }
     if (!("package" in note)) continue;
@@ -47,21 +60,21 @@ export function installedPackages(entries: readonly NoteEntry[]): ReadonlyMap<st
     switch (note.type) {
       case "service_package_decided":
         if (had.waiting?.hash !== note.hash) break;
-        packages.set(had.name, note.accepted ? { ...moved(had, had.waiting, had.current), approved: new Set([...had.approved, ...had.waiting.asks]) } : { ...had, waiting: null });
+        keep(note.accepted ? { ...moved(had, had.waiting, had.current), approved: new Set([...had.approved, ...had.waiting.asks]) } : { ...had, waiting: null });
         break;
       case "service_package_back":
-        if (had.before?.hash === note.hash) packages.set(had.name, moved(had, had.before, null));
+        if (had.before?.hash === note.hash) keep(wentBack(had, had.before));
         break;
       case "service_package_enabled":
         if (had.current.hash !== note.hash) break;
-        packages.set(had.name, { ...had, ...(note.project === null ? { everywhere: true, projects: new Map() } : { projects: new Map([...had.projects, [note.project, true]]) }), approved: new Set([...had.approved, ...note.asks]), partsOff: new Map(note.project === null ? [] : [...had.partsOff].map(([part, projects]) => [part, new Set([...projects].filter((project) => project !== note.project))])) });
+        keep({ ...had, ...(note.project === null ? { everywhere: true, projects: new Map() } : { projects: new Map([...had.projects, [note.project, true]]) }), approved: new Set([...had.approved, ...note.asks]), partsOff: new Map(note.project === null ? [] : [...had.partsOff].map(([part, projects]) => [part, new Set([...projects].filter((project) => project !== note.project))])) });
         break;
       case "service_package_disabled":
         if (note.part !== undefined) {
-          if (note.project !== null) packages.set(had.name, { ...had, partsOff: new Map([...had.partsOff, [note.part, new Set([...(had.partsOff.get(note.part) ?? []), note.project])]]) });
+          if (note.project !== null) keep({ ...had, partsOff: new Map([...had.partsOff, [note.part, new Set([...(had.partsOff.get(note.part) ?? []), note.project])]]) });
           break;
         }
-        packages.set(had.name, { ...had, ...(note.project === null ? { everywhere: false, projects: new Map() } : { projects: new Map([...had.projects, [note.project, false]]) }) });
+        keep({ ...had, ...(note.project === null ? { everywhere: false, projects: new Map() } : { projects: new Map([...had.projects, [note.project, false]]) }) });
         break;
       case "service_package_removed":
         packages.delete(had.name);
@@ -91,6 +104,11 @@ export function namesOf({ name, current, before, waiting }: Installed): Set<stri
 /** Whether it is on anywhere at all. */
 export function isOnAnywhere(installed: Installed): boolean {
   return installed.everywhere || [...installed.projects.values()].includes(true);
+}
+
+/** THE rule whether a version was ever on (D-413; B-396). */
+export function wasOn(installed: Installed, version: InstalledVersion): boolean {
+  return installed.turnedOn.has(version.hash);
 }
 
 /** What a version asks for beyond what the operator turned the package on with. */

@@ -71,6 +71,8 @@ export type PackageView = {
   readonly waiting: { readonly version: string; readonly hash: string; readonly source: PackageSource; readonly changes: PackageChanges } | null;
   /** The version before, which `extensions.back` returns to, or null. */
   readonly before: string | null;
+  /** Whether that version was ever on (null with none). When not, going back leaves the package off until he turns it on (B-396). */
+  readonly before_was_on: boolean | null;
   /** Its files, by path. */
   readonly files: readonly string[];
 };
@@ -123,6 +125,7 @@ export interface ExtensionControl {
   disableFailing(name: string, hash: string, project: string, why: string): Promise<boolean>;
   /** Decides the waiting upgrade `hash`. */
   decide(name: string, hash: string, accept: boolean): Promise<PackageView>;
+  /** Goes back to the version before. One that was never on is left off everywhere (B-396). */
   back(name: string): Promise<PackageView>;
   remove(name: string): Promise<void>;
   /** THE names whose approvals and keys end with a package: its own, and every part it ever brought that no other package is now. */

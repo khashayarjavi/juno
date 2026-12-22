@@ -1,0 +1,30 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Installed packages:
+  1. Tidy notes (tidy-notes) 2.0.0 (skill): on in app
+  It wants to: read files
+Type a number, or press Enter to go back.
+Tidy notes (tidy-notes) 2.0.0 (skill): on in app
+  Keeps notes in order.
+  From C:\Users\me\tidy
+  It wants to: read files
+  Turning it on gives it no permission: your project's grant still decides every action.
+  1. turn it on in every project
+  2. turn it off in this project
+  3. turn it off everywhere
+  4. go back to version 1.0.0, which you never turned on: it will be off until you do
+  5. remove it
+Type a number, or press Enter to go back.
+Tidy notes (tidy-notes) is back at version 1.0.0. You never turned that version on, so it is off and nothing of it runs. This is what it is:
+Tidy notes (tidy-notes) 1.0.0 (skill): off
+  Keeps notes in order.
+  From C:\Users\me\tidy
+  It wants to: read files
+  Turning it on gives it no permission: your project's grant still decides every action.
+  1. turn it on in this project
+  2. turn it on in every project
+Type a number, or press Enter to go back.
+Tidy notes (tidy-notes) is on in this project.
+Installed packages:
+  1. Tidy notes (tidy-notes) 1.0.0 (skill): on in app
+  It wants to: read files
+Type a number, or press Enter to go back.

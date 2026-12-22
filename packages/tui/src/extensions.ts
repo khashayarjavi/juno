@@ -73,6 +73,11 @@ async function choose(at: At, view: PackageView, choices: readonly Choice[]): Pr
   say("allow", choice.done, { package: shown(view), ...choice.values });
   // What he turned on may be a tool server, or a system that brings some: their tools need his approval in this project (Increment 2.4 item 3).
   const turnedOn = choice.op === "extensions.enable" || (choice.op === "extensions.decide" && choice.args["decision"] === "accept");
+  // B-396: the version before was never on, so the service left it off: what it is, and whether to turn it on.
+  if (choice.done === "ext_done_back_off" && "kind" in after) {
+    showPackage(at, after);
+    return choose(at, after, turnOn(at, after));
+  }
   if (turnedOn && "kind" in after) for (const { name } of [after, ...after.parts].filter(({ kind }) => kind === "mcp-server")) await approveTools(at, name);
   return true;
 }
@@ -89,6 +94,12 @@ const decideWaiting = (view: PackageView): Choice[] => {
     { word: "ext_do_accept", values: { version }, op: "extensions.decide", args: { hash, decision: "accept" }, done: "ext_done_accept" },
     { word: "ext_do_refuse", values: { version }, op: "extensions.decide", args: { hash, decision: "refuse" }, done: "ext_done_refuse" },
   ];
+};
+
+const goBack = (view: PackageView): Choice[] => {
+  if (view.before === null) return [];
+  const leftOff = view.on.anywhere && view.before_was_on === false;
+  return [{ word: leftOff ? "ext_do_back_off" : "ext_do_back", values: { version: view.before }, op: "extensions.back", args: {}, done: leftOff ? "ext_done_back_off" : "ext_done_back" }];
 };
 
 function where(at: At, view: PackageView): string {
@@ -274,7 +285,8 @@ export async function manageExtensions(at: At): Promise<void> {
   }
 }
 
-async function one(at: At, view: PackageView): Promise<void> {
+/** What a package is: where it is on and comes from, what it brings and what it wants. */
+function showPackage(at: At, view: PackageView): void {
   const say = saying(at);
   say("heading", "ext_title", { package: shown(view), version: view.version, kind: view.kind, where: where(at, view) });
   if (view.description !== "") say("text", "ext_description", { description: view.description });
@@ -282,6 +294,11 @@ async function one(at: At, view: PackageView): Promise<void> {
   say("dim", commit === null ? "ext_source" : "ext_source_commit", { place, commit: commit ?? "" });
   showParts(at, view);
   showAsks(at, view);
+}
+
+async function one(at: At, view: PackageView): Promise<void> {
+  const say = saying(at);
+  showPackage(at, view);
   if (view.order !== null) say("dim", "ext_order", view.order);
   sayTrouble(at.painter, at.write, view);
   if (view.waiting !== null) showChanges(at, view.waiting.changes);
@@ -294,7 +311,7 @@ async function one(at: At, view: PackageView): Promise<void> {
     ...servers,
     ...(view.on.here === true ? [{ word: "ext_do_off_here", op: "extensions.disable", args: { project: at.project }, done: "ext_done_off_here" } as const] : []),
     ...(view.on.anywhere ? [{ word: "ext_do_off", op: "extensions.disable", args: {}, done: "ext_done_off" } as const] : []),
-    ...(view.before === null ? [] : [{ word: "ext_do_back", values: { version: view.before }, op: "extensions.back", args: {}, done: "ext_done_back" } as const]),
+    ...goBack(view),
     { word: "ext_do_remove", op: "extensions.remove", args: {}, done: "ext_done_remove" },
   ]);
 }

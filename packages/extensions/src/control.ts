@@ -11,7 +11,7 @@ import type { PackageLimits } from "./parameters.js";
 import { inProject, projectPlace, readingTree } from "./project.js";
 import { type ServerHost, connectServer } from "./mcp/servers.js";
 import { PackageRefusal } from "./refusal.js";
-import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, isPartOn, namedHashes, namesOf } from "./replay.js";
+import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, isPartOn, namedHashes, namesOf, wasOn } from "./replay.js";
 import { PackageStore } from "./store.js";
 import { type SystemDefinition, laterWords, misfit } from "./system.js";
 import { type PackageTree, judgeEntries, pathRefusal } from "./tree.js";
@@ -178,8 +178,6 @@ export class Extensions implements ExtensionControl {
       if (before === null) throw new PackageRefusal(`JUNO has no version of ${name} from before this one`);
       const checked = this.#store.check(before.hash);
       if (!checked.ok) throw new PackageRefusal(`the version before's stored content is not what was installed (${checked.reason}); install it again`);
-      const more = asksBeyond(installed, before);
-      if (isOnAnywhere(installed) && more.length > 0) throw new PackageRefusal(`the version before asks for more than you turned on: ${more.join("; ")}. Turn ${name} off, go back, then turn it on`);
       this.#fits(name, before);
       this.#record({ type: "service_package_back", package: name, hash: before.hash });
       return this.show(name);
@@ -633,6 +631,7 @@ export class Extensions implements ExtensionControl {
       ...this.#brings(installed, project),
       waiting: waiting === null ? null : { version: waiting.version, hash: waiting.hash, source: waiting.source, changes: this.#changes(current, waiting) },
       before: before?.version ?? null,
+      before_was_on: before === null ? null : wasOn(installed, before),
       files: checked.ok ? checked.index.files.map(({ path }) => path) : [],
     };
   }
