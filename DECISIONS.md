@@ -8056,10 +8056,17 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - An upgrade keeps where it is on, its keys and his approvals of its tools, by the rules of D-612, D-630 and D-631, and lists each part and document that is new, gone or at another version. One that asks for more, or where the old or the new version brings a tool server or a plugin, waits for him: an upgrade that drops a plugin would otherwise lift its check.
 - "Not active yet" names memory and teams of agents, both of Phase 4 (`spec/roadmap.md`). A system that needs anything else JUNO does not know is refused.
 
+## D-643 — What Phase 2's acceptance holds JUNO to (item 1) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.7
+- "Equals its state before" is every file of the store, the configuration and the state folder, and the Service API's own answers, before the first install and after the last removal. The journal, its anchors, an empty list of locks and an empty key folder are left out (`docs/evidence/phase-2-acceptance.md`).
+- A park does not outlive a restart of the service (as in Phase 1, D-556): the session is resumed, and the call parks again when the model makes it. It never runs in between.
+- Item 2 needed nothing new: `verify-windows-app` already installs a skill from a folder, uses it and removes it.
+
 ## D-650 — The rootless run makes its accounts before the disk settles (autopilot ruling, D-513)
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2, fix after Increment 2.4
 - **Found:** `verify-slow-disk` failed on f950323 (157441980403) and on main at cda41cd (157700370991): both engines' conformance under isolation and `engine-isolation.test.ts` ran past their guards. The runs that passed since 2.4 lost seconds there too: engine `open` took 10.0 s to 11.9 s in five of six, where 2.3 took 2.2 s. It was a stall between two worlds with no launch in flight, as in D-513.
-- **Cause:** D-513 settles the disk after the copy, but the accounts and their launchers were made after that, and 2.4 added a second of each. The first tests' journal flushes waited behind those writes.
+- **Likely cause** (no trial machine had the failed runs' speed): D-513 settles the disk after the copy, but the accounts and their launchers were made after that, and 2.4 added a second of each. The first tests' journal flushes waited behind those writes.
 - **The fix:** `run-verify.sh` makes the accounts first, then copies and settles. No test, limit or count changes.
 - **Measured (run 51083583165, eight machines at once):** all green. Five wrote the copy to disk in 36 s to 50 s, then took 2.2 s to 2.4 s (`open`) and 2.1 s to 2.6 s (`claude-sdk`). The three slowest wrote it in 1316 s to 1348 s, then took 1.2 s to 1.5 s for each: the tests start only once the disk is quiet.
