@@ -267,7 +267,7 @@ export type RunValues = { readonly minutes: number; readonly toolCalls: number; 
  * (`service.run.internet_sensitivity`). It lasts `service.run.minutes` and makes at most `service.run.tool_calls` calls.
  * A project with no grant brings none, so every call parks.
  */
-export function runRequest(project: ProjectView, session: Pick<SessionView, "attended">, workspace: string, values: RunValues): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
+export function runRequest(project: ProjectView, session: Pick<SessionView, "attended"> & Partial<Pick<SessionView, "agent">>, workspace: string, values: RunValues): { readonly cwd: string; readonly session: Readonly<Record<string, unknown>> } {
   const access = sessionAccess(project);
   const sensitivity = sessionSensitivity(project);
   const work = workPathOf(workspace, project.path);
@@ -291,6 +291,8 @@ export function runRequest(project: ProjectView, session: Pick<SessionView, "att
       reversible_workspaces: [...access.reversible_workspaces],
       // Increment 1.10 (D-558): the project's files are kept as each is first changed, its ignored paths never.
       checkpoint: "files",
+      // Phase 2 Increment 2.3: the tools its agent names limit the run, beside its grants.
+      ...(session.agent?.tools == null ? {} : { tools: [...session.agent.tools] }),
     },
   };
 }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type FolderReading, type LoadedPackage, type NoteEntry, type PackageView, type ProjectFolder, type ServiceJournal, skillList } from "../../service/src/index.js";
 import type { FixtureFile } from "../src/conformance.js";
 import { Extensions, SYSTEM_GIT, packZip, runExtensionsCli } from "../src/index.js";
-import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret } from "./support.js";
+import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret, values } from "./support.js";
 
 /** Phase 2 Increment 2.2: which skills a session has, and the ones in a project's own folder. */
 
@@ -20,7 +20,7 @@ let places: string[];
 
 const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
 const project: ProjectFolder = { id: "app", read: (folder) => Promise.resolve(folders.get(folder) ?? null) };
-const open = (): Extensions => new Extensions({ root, journal, limits: () => LIMITS, projectSkills: () => places, secret, git: SYSTEM_GIT });
+const open = (): Extensions => new Extensions({ root, journal, limits: () => LIMITS, projectSkills: () => places, values, secret, git: SYSTEM_GIT });
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "juno-skills-"));

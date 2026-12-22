@@ -2,6 +2,7 @@ import { z } from "zod";
 import { type ParameterDefinition, definitionRefusal, parseJsonc } from "../../config/src/index.js";
 import { ENGINE_CONTRACT_VERSION } from "../../engine/src/index.js";
 import { ID, PACKAGE_KINDS, type PackageKind, SERVICE_API_VERSION } from "../../service/src/index.js";
+import { type Definition, definitionAsks } from "./definition.js";
 import { hiddenCharacter, plainLine } from "./hidden.js";
 import { PackageRefusal } from "./refusal.js";
 
@@ -134,16 +135,14 @@ export function readManifest(text: string): Manifest {
  * THE things a package asks for, in plain words (D-413; plan item 5): what an install shows, what turning it on records,
  * and what an upgrade is compared by.
  */
-export function asksOf(manifest: Manifest): string[] {
+export function asksOf(manifest: Manifest, definition: Definition | null = null): string[] {
   const points = manifest.extension_points.map(({ point, hook }) => EXTENSION_POINTS[point]?.[hook as HookKind] ?? `${hook} at ${point}`);
   const wants = manifest.capabilities.map(({ name, why }) => (why === "" ? `use ${name}` : `use ${name} (${why})`));
-  return [...new Set([...points, ...wants])];
+  return [...new Set([...points, ...(definition === null ? [] : definitionAsks(definition)), ...wants])];
 }
 
 /** What JUNO does not do with a kind yet; an increment that brings a kind takes its line out. */
 const NOT_YET: Readonly<Partial<Record<PackageKind, string>>> = {
-  agent: "JUNO keeps agents, but does not run them yet",
-  profile: "JUNO keeps profiles from packages, but does not use them yet",
   "mcp-server": "JUNO keeps tool servers, but does not start them yet",
   plugin: "JUNO keeps plugins, but does not run them yet",
   system: "JUNO keeps systems, but does not start them yet",

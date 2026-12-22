@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
 import type { EntryView, ServiceClient } from "../../service/src/index.js";
 import { type TuiAction, type TuiConfig, TuiConfigError, fill, loadTuiConfig } from "./config.js";
-import { installPackage, manageExtensions, pickSkill, sayPackages } from "./extensions.js";
+import { installPackage, manageExtensions, pickAgent, pickSkill, sayPackages } from "./extensions.js";
 import { manageKeys } from "./keys.js";
 import { Lines, type TerminalOutput } from "./lines.js";
-import { Painter } from "./render.js";
+import { Painter, shown } from "./render.js";
 
 /**
  * `juno`, the terminal app (layer L8; Phase 1 Increment 1.5; D-535, D-536). A thin client of the Service API: every fact
@@ -65,12 +65,13 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   install: ["extensions.install", "extensions.enable"],
   extensions: ["extensions.list", "extensions.enable", "extensions.disable", "extensions.decide", "extensions.back", "extensions.remove"],
   skill: ["skills.list", "skills.found", "extensions.install", "extensions.enable", "sessions.create", "sessions.send"],
+  agent: ["agents.list", "sessions.create"],
 };
 
 /** Where the operator goes after a line: on in this project, out of the app, to the project list, or to a project. */
 type Going = "on" | "leave" | "list" | { readonly project: string };
 
-type Detail = { readonly id: string; readonly engine: string; readonly model: string; readonly profile: string | null; readonly next: { readonly send: boolean; readonly resume: string | false; readonly why: string }; readonly offer: { readonly remedy: string | null; readonly decisions: readonly string[] } | null };
+type Detail = { readonly id: string; readonly engine: string; readonly model: string; readonly profile: string | null; readonly agent: { readonly name: string } | null; readonly next: { readonly send: boolean; readonly resume: string | false; readonly why: string }; readonly offer: { readonly remedy: string | null; readonly decisions: readonly string[] } | null };
 type Project = { readonly id: string; readonly path: string; readonly trust: string | null; readonly grant_status: { readonly warning: string | null } | null };
 type HistoryEntry = { readonly seq: number; readonly view: EntryView | null };
 
@@ -88,7 +89,9 @@ export class TerminalApp {
   #waiting: AbortController | null = null;
   #session: string | null = null;
   #watch: string | null = null;
-  #next: { engine: string | null; model: string | null; profile: string | null };
+  #next: { engine: string | null; model: string | null; profile: string | null; agent: string | null };
+  /** The profiles `/profile` listed last, as it numbered them. */
+  #profiles: readonly string[] = [];
   /** The models `/model` listed last, as it numbered them. */
   #offered: readonly { readonly engine: string; readonly model: string }[] = [];
   #busy = false;
@@ -104,7 +107,7 @@ export class TerminalApp {
     this.#p = painter;
     this.#out = out;
     this.#project = project;
-    this.#next = { engine: config.engine, model: config.model, profile: null };
+    this.#next = { engine: config.engine, model: config.model, profile: null, agent: null };
     this.#typed = typed;
     client.onStream((watch, _entry, view) => {
       if (watch !== this.#watch || view === null || this.#session === null) return;
@@ -204,8 +207,8 @@ export class TerminalApp {
 
   /** A new session: on the engine and model the operator picked, else on the project's defaults (the service's). */
   async #newSession(): Promise<boolean> {
-    const { engine, model, profile } = this.#next;
-    const created = await this.#call<{ id: string }>("sessions.create", { project: this.#project.id, ...(engine === null || model === null ? {} : { engine, model }), ...(profile === null ? {} : { profile }) });
+    const { engine, model, profile, agent } = this.#next;
+    const created = await this.#call<{ id: string }>("sessions.create", { project: this.#project.id, ...(engine === null || model === null ? {} : { engine, model }), ...(profile === null ? {} : { profile }), ...(agent === null ? {} : { agent }) });
     await this.#open(created.id);
     return true;
   }
@@ -285,6 +288,8 @@ export class TerminalApp {
         if (picked !== null) await this.#say(picked.text, picked.skill);
         return "on";
       }
+      case "agent":
+        return this.#agent();
       case "install": {
         const stop = new AbortController();
         this.#waiting = stop;
@@ -380,12 +385,23 @@ export class TerminalApp {
 
   async #profile(args: readonly string[]): Promise<Going> {
     if (args.length === 0) {
-      const profiles = await this.#call<{ name: string }[]>("profiles.list");
-      this.#print(profiles.length === 0 ? [this.#p.say("text", "profiles_none")] : profiles.map((profile) => this.#p.say("text", "profile_line", { name: profile.name })));
+      const profiles = await this.#call<{ name: string; title: string }[]>("profiles.list", { project: this.#project.id });
+      this.#profiles = profiles.map(({ name }) => name);
+      this.#print(profiles.length === 0 ? [this.#p.say("text", "profiles_none")] : profiles.map((profile, index) => this.#p.say("text", "profile_line", { number: index + 1, profile: shown(profile) })));
       return "on";
     }
-    if (args.length !== 1 || args[0] === undefined) return this.#usage("/profile", "<name>");
-    this.#next = { ...this.#next, profile: args[0] };
+    if (args.length !== 1 || args[0] === undefined) return this.#usage("/profile", "<number>");
+    // A number of the list shown last, or a name.
+    this.#next = { ...this.#next, profile: (/^[1-9][0-9]{0,5}$/.test(args[0]) ? this.#profiles[Number(args[0]) - 1] : undefined) ?? args[0] };
+    await this.#newSession();
+    return "on";
+  }
+
+  /** `/agent`: a new session as the agent he picks, on that agent's own model when it names one; or without an agent. */
+  async #agent(): Promise<Going> {
+    const picked = await pickAgent({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id }, this.#project.id, this.#next.agent);
+    if (picked === null) return "on";
+    this.#next = { ...this.#next, agent: picked.agent, ...(picked.model ? { engine: null, model: null } : {}) };
     await this.#newSession();
     return "on";
   }
@@ -425,7 +441,7 @@ export class TerminalApp {
     if (session === undefined || args.length !== 1) return this.#usage(word, "<session>");
     const detail = await this.#detail(session);
     await this.#open(session);
-    this.#next = { engine: detail.engine, model: detail.model, profile: detail.profile };
+    this.#next = { engine: detail.engine, model: detail.model, profile: detail.profile, agent: detail.agent?.name ?? null };
     // A park is decided in place; a session that takes no input but may resume starts a new engine run (the service's rule).
     if (detail.offer === null && !detail.next.send && detail.next.resume !== false) await this.#turn("sessions.resume", { session });
     else this.#offer(detail);

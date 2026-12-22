@@ -8,7 +8,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedPackage, type PackageView, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type PackageView, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -172,6 +172,15 @@ class ScriptedExtensions implements ExtensionControl {
   offers: Found = { skills: [], refused: [] };
   loaded(): readonly LoadedPackage[] {
     return this.skills;
+  }
+  /** The agents and the profiles on in the project. */
+  working: LoadedAgent[] = [];
+  bundles: LoadedProfile[] = [];
+  agents(): readonly LoadedAgent[] {
+    return this.working;
+  }
+  profiles(): readonly LoadedProfile[] {
+    return this.bundles;
   }
   skillAt(): null {
     return null;

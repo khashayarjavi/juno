@@ -1,8 +1,10 @@
 import { posix } from "node:path";
 import { z } from "zod";
 import { Grant, SIDE_EFFECTS, type Sensitivity, instant } from "../../contracts/src/index.js";
+import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
+import { ID, PACKAGE_HASH } from "./ids.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 
 /**
@@ -28,11 +30,8 @@ export function sessionRecord(id: string): string {
   return `${SESSION_RECORD_PREFIX}${id}`;
 }
 
-/** A session or project id: lower-case letters, digits and `-`, starting with a letter (never `juno`, D-202). */
-export const ID = /^[a-z][a-z0-9-]{0,62}$/;
+export { ID, PACKAGE_HASH };
 
-/** A package's content hash: SHA-256, in lower-case hex. */
-export const PACKAGE_HASH = /^[0-9a-f]{64}$/;
 const Package = z.string().regex(ID);
 const PackageHash = z.string().regex(PACKAGE_HASH);
 const SkillNamed = z.strictObject({ name: Package, version: z.string().min(1).max(100), hash: PackageHash });
@@ -73,9 +72,10 @@ export const ServiceNote = z.discriminatedUnion("type", [
   }),
   /**
    * A session created, with its effective parameters (architecture §5.2: every session journals them). `attended`
-   * (Increment 1.6, R3): whether the operator attends it; a record from before 1.6 has none, and was attended.
+   * (Increment 1.6, R3): whether the operator attends it; a record from before 1.6 has none, and was attended. `agent`
+   * (Phase 2 Increment 2.3): the one it works as, whole, and `packaged`: its profile, when a package brought it.
    */
-  z.strictObject({ type: z.literal("service_session"), id: z.string().regex(ID), project: z.string().regex(ID), engine: z.string().min(1), model: z.string().min(1), profile: z.string().nullable(), effective: Values, attended: z.boolean().optional() }),
+  z.strictObject({ type: z.literal("service_session"), id: z.string().regex(ID), project: z.string().regex(ID), engine: z.string().min(1), model: z.string().min(1), profile: z.string().nullable(), effective: Values, attended: z.boolean().optional(), agent: SessionAgent.optional(), packaged: SessionProfile.optional() }),
   /**
    * A routing decision (Increment 1.6 item 3; architecture §6: every one is journalled): in a session's record, the route
    * that made, switched or restarted it; in the index, a refused creation's (`project` names its project then).
@@ -194,6 +194,10 @@ export type SessionView = {
   /** The model it runs on now: its creation's, or its last switch's (D-542). */
   readonly model: string;
   readonly profile: string | null;
+  /** Its profile when a package brought it, at the version it was started with; null for the operator's own or none. */
+  readonly packaged: SessionProfile | null;
+  /** The agent it works as, at the version it was started with; null for none. */
+  readonly agent: SessionAgent | null;
   /** Whether the operator attends it (R3); true for a record from before Increment 1.6. */
   readonly attended: boolean;
   /** The session it continues (a switch across engines, D-544), and the one that continues it, if any. */
@@ -280,7 +284,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
     if (state === "damaged") break;
   }
   const park = state === "parked" ? { tool: parkedTool, target: parkedTarget } : null;
-  return { id: first.id, project: first.project, engine: first.engine, model, profile: first.profile, attended: first.attended ?? true, handoff, state, reason, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
+  return { id: first.id, project: first.project, engine: first.engine, model, profile: first.profile, packaged: first.packaged ?? null, agent: first.agent ?? null, attended: first.attended ?? true, handoff, state, reason, runs, values, effective, park, seq: entries.at(-1)?.seq ?? 0 };
 }
 
 /**

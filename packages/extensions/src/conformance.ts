@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { crc32 } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
 import type { InstallResult, NoteEntry, ServiceJournal } from "../../service/src/index.js";
-import { Extensions } from "./control.js";
+import { Extensions, type ExtensionsOptions } from "./control.js";
 import { SYSTEM_GIT } from "./git.js";
 import type { SecretCheck } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
@@ -65,11 +65,11 @@ function contents(folder: string): Record<string, string> {
   );
 }
 
-export async function runPackageConformance(fixture: PackageFixture, options: { readonly limits: PackageLimits; readonly secret: SecretCheck }): Promise<PackageConformance> {
+export async function runPackageConformance(fixture: PackageFixture, options: { readonly limits: PackageLimits; readonly secret: SecretCheck; readonly values?: ExtensionsOptions["values"] }): Promise<PackageConformance> {
   const root = mkdtempSync(join(tmpdir(), "juno-package-conformance-"));
   const entries: NoteEntry[] = [];
   const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
-  const open = (): Extensions => new Extensions({ root, journal, limits: () => options.limits, secret: options.secret, git: SYSTEM_GIT });
+  const open = (): Extensions => new Extensions({ root, journal, limits: () => options.limits, values: options.values ?? (() => []), secret: options.secret, git: SYSTEM_GIT });
   const checks: { name: string; ok: boolean; detail: string }[] = [];
   const check = (name: string, ok: boolean, detail = ""): void => void checks.push({ name, ok, detail: ok ? "" : detail });
   try {
@@ -103,7 +103,7 @@ export async function runPackageConformance(fixture: PackageFixture, options: { 
     check("its life runs to the end", false, error instanceof Error ? error.message : String(error));
   } finally {
     // The store seals its folders; opening them again is the owner's to do.
-    new Extensions({ root, journal: { record: () => 0, read: () => [] }, limits: () => options.limits, secret: options.secret, git: SYSTEM_GIT }).list();
+    new Extensions({ root, journal: { record: () => 0, read: () => [] }, limits: () => options.limits, values: options.values ?? (() => []), secret: options.secret, git: SYSTEM_GIT }).list();
     rmSync(root, { recursive: true, force: true });
   }
   return { ok: checks.every(({ ok }) => ok), checks };

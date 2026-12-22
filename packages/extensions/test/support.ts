@@ -27,3 +27,5 @@ export function writeFiles(folder: string, files: readonly FixtureFile[]): void 
     writeFileSync(join(folder, path), content);
   }
 }
+/** No value a package brings is refused, where a test is not about them. */
+export const values = (): string[] => [];

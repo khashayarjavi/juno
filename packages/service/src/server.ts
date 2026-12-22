@@ -49,10 +49,13 @@ import { PACKAGE_HASH } from "./records.js";
  * the project's own folder that he has not turned on as they are now), `extensions.install` of one of those at the
  * content he was shown, and `sessions.send` with the `skill` the operator names; with one, `text` may be empty.
  *
+ * Version 1.8 (Phase 2 Increment 2.3), additive: `agents.list` (the agents on in a project), `sessions.create` with the
+ * `agent` the session works as, and `profiles.list` of a `project`, which adds the profiles of the packages on there.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.7.0";
+export const SERVICE_API_VERSION = "1.8.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -71,11 +74,11 @@ const OPERATIONS = {
   "projects.list": z.strictObject({}),
   "projects.show": z.strictObject({ project: Id }),
   "projects.find": z.strictObject({ path: z.string().min(1).max(4096) }),
-  "profiles.list": z.strictObject({}),
+  "profiles.list": z.strictObject({ project: Id.optional() }),
   "grants.levels": z.strictObject({}),
   "grants.draft": z.strictObject({ project: Id.optional(), name: Text.optional(), path: z.string().min(1).max(4096).optional(), trust: Id.optional() }),
   "grants.sign": z.strictObject({ draft: Id, signature: z.string().min(1).max(GRANT_SIGNATURE_MAX) }),
-  "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), attended: z.boolean().optional() }),
+  "sessions.create": z.strictObject({ project: Id, engine: Text.optional(), model: Text.optional(), profile: Text.optional(), agent: Id.optional(), attended: z.boolean().optional() }),
   "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
   "sessions.show": z.strictObject({ session: Id }),
@@ -102,6 +105,7 @@ const OPERATIONS = {
   "extensions.decide": z.strictObject({ package: Id, hash: z.string().regex(PACKAGE_HASH), decision: z.enum(["accept", "refuse"]) }),
   "extensions.back": z.strictObject({ package: Id }),
   "extensions.remove": z.strictObject({ package: Id }),
+  "agents.list": z.strictObject({ project: Id }),
   "skills.list": z.strictObject({ project: Id }),
   "skills.found": z.strictObject({ project: Id }),
   "parameters.schema": z.strictObject({}),
@@ -317,7 +321,7 @@ export class ServiceApiServer {
         return { project: project === null ? null : { ...project, grant_status: this.#status(project.id) } };
       }
       case "profiles.list":
-        return manager.profiles();
+        return manager.profiles(args["project"] === undefined ? undefined : text("project"));
       case "grants.levels":
         return manager.trustLevels();
       case "grants.draft":
@@ -335,6 +339,7 @@ export class ServiceApiServer {
           ...(args["engine"] === undefined ? {} : { engine: text("engine") }),
           ...(args["model"] === undefined ? {} : { model: text("model") }),
           ...(args["profile"] === undefined ? {} : { profile: text("profile") }),
+          ...(args["agent"] === undefined ? {} : { agent: text("agent") }),
           ...(args["attended"] === undefined ? {} : { attended: args["attended"] as boolean }),
         });
       case "sessions.switch":
@@ -405,6 +410,8 @@ export class ServiceApiServer {
       case "extensions.remove":
         await this.#withExtensions((extensions) => extensions.remove(text("package")));
         return { removed: text("package") };
+      case "agents.list":
+        return { agents: manager.agents(text("project")) };
       case "skills.list":
         return { skills: manager.skills(text("project")) };
       case "skills.found":

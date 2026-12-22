@@ -5,6 +5,8 @@
  * (P2-R4, D-603), and what a package says it wants is shown, never granted (P2-R2, D-601).
  */
 
+import type { LoadedAgent, LoadedProfile } from "./agents.js";
+
 /** The kinds of package this phase knows (architecture §7). */
 export const PACKAGE_KINDS = ["skill", "agent", "profile", "mcp-server", "plugin", "system"] as const;
 export type PackageKind = (typeof PACKAGE_KINDS)[number];
@@ -101,6 +103,9 @@ export interface ExtensionControl {
   remove(name: string): Promise<void>;
   /** THE packages on in a project (D-413), each checked now; a damaged one is left out. */
   loaded(project: string): readonly LoadedPackage[];
+  /** THE agents, and the profiles, of the packages on in a project, each read from its checked content. */
+  agents(project: string): readonly LoadedAgent[];
+  profiles(project: string): readonly LoadedProfile[];
   /** What a path is to the skills on in a project now; null for one outside the store. */
   skillAt(project: string, path: string): { readonly ok: true; readonly skill: string; readonly version: string; readonly hash: string; readonly file: string } | { readonly ok: false; readonly reason: string } | null;
   /** The skills in a project's own folder that he has not turned on as they are now. Finding one loads nothing. */

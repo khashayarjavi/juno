@@ -19,7 +19,7 @@ export type DiffLine = { readonly op: "+" | "-" | "@"; readonly text: string };
 export type DiffView = { readonly file: string | null; readonly lines: readonly DiffLine[]; readonly hidden: number };
 
 export type EntryView =
-  | { readonly seq: number; readonly kind: "created"; readonly project: string; readonly engine: string; readonly model: string; readonly profile: string | null }
+  | { readonly seq: number; readonly kind: "created"; readonly project: string; readonly engine: string; readonly model: string; readonly profile: string | null; readonly agent: { readonly name: string; readonly title: string; readonly version: string } | null }
   | { readonly seq: number; readonly kind: "run"; readonly run: string; readonly cause: "created" | "resumed"; readonly refused: readonly string[] | null }
   | { readonly seq: number; readonly kind: "input"; readonly lines: readonly string[]; readonly skill?: string }
   | { readonly seq: number; readonly kind: "text"; readonly lines: readonly string[] }
@@ -154,7 +154,7 @@ export function entryView(entry: NoteEntry, maxDiffLines: number): EntryView | n
   const { seq, note } = entry;
   switch (note.type) {
     case "service_session":
-      return { seq, kind: "created", project: note.project, engine: one(note.engine), model: one(note.model), profile: note.profile === null ? null : one(note.profile) };
+      return { seq, kind: "created", project: note.project, engine: one(note.engine), model: one(note.model), profile: note.profile === null ? null : one(note.profile), agent: note.agent === undefined ? null : { name: note.agent.name, title: one(note.agent.title), version: note.agent.version } };
     case "service_run":
       return { seq, kind: "run", run: note.run, cause: note.cause, refused: note.refused === null ? null : screenLines(note.refused) };
     case "service_input":

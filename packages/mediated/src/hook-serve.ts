@@ -115,7 +115,7 @@ export type HookServeIo = {
    * Phase 2 Increment 2.1: the installed packages, from the store `--extensions` names. Unset, or null when this copy of
    * JUNO has no extensions package: the Service API says it has none.
    */
-  readonly extensions?: (host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters }) => Promise<ExtensionControl | null>;
+  readonly extensions?: (host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[] }) => Promise<ExtensionControl | null>;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   /**
@@ -446,10 +446,12 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       return refused(io, "serve", [`the engines could not be hosted: ${error instanceof Error ? error.message : String(error)} (D-549)`]);
     }
     for (const note of hosted.notes ?? []) io.err(`juno hook: ${displayLine(operatorText(note))}\n`);
+    // The configuration below the project layer, for the sessions and for judging the values a package brings.
+    const base = (): readonly LayerInput[] => [...configInputs, ...(budgetInput === null ? [] : [budgetInput])];
     // Phase 2 Increment 2.1: the installed packages. A store that cannot be used leaves the service without packages, and says so.
     if (extensionsDir !== undefined && io.extensions !== undefined) {
       try {
-        extensions = await io.extensions({ root: extensionsDir, journal: layerJournal(layer), parameters: () => parameterStore.current });
+        extensions = await io.extensions({ root: extensionsDir, journal: layerJournal(layer), parameters: () => parameterStore.current, base });
         if (extensions === null) io.err("juno hook: packages cannot be installed: this copy of JUNO has no extensions part\n");
       } catch (error: unknown) {
         io.err(`juno hook: packages are off until the next start: ${displayLine(operatorText(error instanceof Error ? error.message : String(error)))}\n`);
@@ -461,7 +463,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         engines: hosted.registry,
         settings: hosted.settings,
         registry,
-        base: () => [...configInputs, ...(budgetInput === null ? [] : [budgetInput])],
+        base,
         // Phase 1 Increment 1.3 (D-519, D-520): projects' grants, drafted from the trust levels over this service's
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
         trust: { levels: () => trustLevels, grants, workspace, checkCommand: fixedCommandRefusal, anchorText },

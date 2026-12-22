@@ -3,7 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
-import { type Grant, Sensitivity, parseAtBoundary } from "../../contracts/src/index.js";
+import { type Grant, Sensitivity, maxSensitivity, parseAtBoundary } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
 import { type GrantStore, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
@@ -11,6 +11,7 @@ import type { ServiceJournal } from "./journal.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
+import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import type { ExtensionControl, FolderReading, Found, LoadedPackage, ProjectFolder } from "./extensions.js";
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
@@ -25,7 +26,7 @@ import { isAbsolute, join as joinPath, relative as relativePath } from "node:pat
 
 /** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544), and the skills'. */
 export const SERVICE_PROMPTS_FILE = new URL("../prompts/service.json", import.meta.url);
-const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1) });
+const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`the service's prompts ${SERVICE_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
 
 /** A prompt's `{name}` places filled once each, left to right (a value's own braces are never read again). */
@@ -136,6 +137,17 @@ export function describeParameter(parameter: Parameter): Record<string, unknown>
   return { id, type, default: fallback, scope, governance, hot, owner, doc, ...("unit" in parameter && parameter.unit !== undefined ? { unit: parameter.unit } : {}), ...("range" in parameter ? { range: parameter.range } : {}), ...("values" in parameter ? { values: parameter.values } : {}), ...("pattern" in parameter ? { pattern: parameter.pattern, max_length: parameter.max_length } : {}) };
 }
 
+/** An agent as a session's record keeps it. */
+function asSessionAgent({ name, title, version, hash, agent }: LoadedAgent): SessionAgent {
+  const { role, prompt, tools, skills, parameters } = agent;
+  return { name, title, version, hash, role, prompt, tools, skills, parameters };
+}
+
+/** A package's profile as the registry knows it: no package's name holds `_`, so it is never one of the operator's own. */
+function packagedName({ name }: SessionProfile): string {
+  return `package_${name}`;
+}
+
 export type Watcher = (entry: NoteEntry) => void;
 
 export class SessionManager {
@@ -222,12 +234,21 @@ export class SessionManager {
     return projectAt(this.projects(), path);
   }
 
-  /** The profiles the operator's configuration defines (architecture §5.2), by name, each with the values it sets. */
-  profiles(): { readonly name: string; readonly values: Readonly<Record<string, unknown>> }[] {
-    return this.#options
-      .base()
-      .flatMap((input) => Object.entries(input.profiles ?? {}).map(([name, values]) => ({ name, values })))
-      .sort((a, b) => a.name.localeCompare(b.name));
+  /**
+   * THE profiles a session may name (D-413), by name, each with the values it sets: the operator's own (architecture
+   * §5.2), and, for a project, those of the packages on there (Phase 2 Increment 2.3). His own keeps its name.
+   */
+  profiles(projectId?: string): ProfileView[] {
+    const own = this.#options.base().flatMap((input) => Object.entries(input.profiles ?? {}).map(([name, values]): ProfileView => ({ name, values, title: name, package: null })));
+    const brought = projectId === undefined ? [] : (this.#options.extensions?.profiles(this.project(projectId).id) ?? []);
+    const added = brought.filter(({ name }) => !own.some((profile) => profile.name === name)).map(({ name, values, title, version, hash }): ProfileView => ({ name, values, title, package: { version, hash } }));
+    return [...own, ...added].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** The profile a session names, as its record keeps it when a package brought it. */
+  #packaged(project: ProjectView, name: string | null): SessionProfile | null {
+    const found = name === null ? undefined : this.profiles(project.id).find((profile) => profile.name === name);
+    return found?.package == null ? null : { name: found.name, title: found.title, ...found.package, values: { ...found.values } };
   }
 
   /**
@@ -357,12 +378,15 @@ export class SessionManager {
   }
 
   /** The configuration of one scope: the service's own, a project's (its layer on top), or a session's (its too). */
-  #inputs(scope: { readonly project?: ProjectView; readonly session?: { readonly values: Readonly<Record<string, unknown>>; readonly profile: string | null } }): LayerInput[] {
+  #inputs(scope: { readonly project?: ProjectView; readonly session?: Pick<SessionView, "values" | "profile" | "packaged" | "agent"> }): LayerInput[] {
     const { project, session } = scope;
     return [
       ...this.#options.base(),
       ...(project === undefined ? [] : [{ layer: "project" as const, source: `project ${project.id}`, values: project.values }]),
-      ...(session === undefined ? [] : [{ layer: "session" as const, source: "the session", values: session.values, ...(session.profile === null ? {} : { profile: session.profile }) }]),
+      ...(session?.agent == null ? [] : [{ layer: "agent" as const, source: `the agent ${session.agent.name} ${session.agent.version}`, values: session.agent.parameters }]),
+      // A package's profile is known only to the session that names it, and applies with the session's authority (§5.4).
+      ...(session?.packaged == null ? [] : [{ layer: "operator" as const, source: `the profile package ${session.packaged.name} ${session.packaged.version}`, profiles: { [packagedName(session.packaged)]: session.packaged.values } }]),
+      ...(session === undefined ? [] : [{ layer: "session" as const, source: "the session", values: session.values, ...(session.profile === null ? {} : { profile: session.packaged === null ? session.profile : packagedName(session.packaged) }) }]),
     ];
   }
 
@@ -403,7 +427,7 @@ export class SessionManager {
       return this.effective("project", target);
     }
     const view = this.session(target);
-    const effective = this.#resolve(this.#inputs({ project: this.project(view.project), session: { values: { ...view.values, [id]: value }, profile: view.profile } }));
+    const effective = this.#resolve(this.#inputs({ project: this.project(view.project), session: { ...view, values: { ...view.values, [id]: value } } }));
     this.#write(target, { type: "service_values", scope: "session", target, values: { [id]: value }, effective });
     return effective;
   }
@@ -443,7 +467,7 @@ export class SessionManager {
 
   #view(id: string): SessionView {
     const view = sessionView(this.#sessions.get(id) ?? []);
-    if (view === null) return { id, project: "", engine: "", model: "", profile: null, attended: true, handoff: { from: null, to: null }, state: "damaged", reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
+    if (view === null) return { id, project: "", engine: "", model: "", profile: null, packaged: null, agent: null, attended: true, handoff: { from: null, to: null }, state: "damaged", reason: "its record does not begin with its creation", runs: [], values: {}, effective: {}, park: null, seq: 0 };
     return view;
   }
 
@@ -484,35 +508,41 @@ export class SessionManager {
    * Creates a session and starts its first run (plan items 1 and 3). The engine, model and profile are the operator's
    * choice, or else the project's defaults (`router.default.*`, at the project layer over the operator's); the router
    * then applies the choice, refusing a model the session may not use and falling back only by the operator's policy.
-   * Every route is journalled: a refused one in the index, a taken one in the new session's record.
+   * Every route is journalled: a refused one in the index, a taken one in the new session's record. `agent` (Phase 2
+   * Increment 2.3): the one it works as; the engine and model that agent prefers come after the operator's choice and
+   * before the project's defaults.
    */
-  async create(request: { readonly project: string; readonly engine?: string; readonly model?: string; readonly profile?: string; readonly attended?: boolean }): Promise<SessionView> {
+  async create(request: { readonly project: string; readonly engine?: string; readonly model?: string; readonly profile?: string; readonly agent?: string; readonly attended?: boolean }): Promise<SessionView> {
     const project = this.project(request.project);
     if ((request.engine === undefined) !== (request.model === undefined)) throw new ServiceError("bad_request", "a session names both its engine and its model, or neither (the project's defaults are used)");
     const defaults = this.#resolution(this.#inputs({ project }));
-    const asked = { engine: request.engine ?? defaults.read(ROUTER_DEFAULT_ENGINE), model: request.model ?? defaults.read(ROUTER_DEFAULT_MODEL) };
+    const works = request.agent === undefined ? null : this.#agentToStart(project, request.agent);
+    const agent = works === null ? null : asSessionAgent(works);
+    const asked = { engine: request.engine ?? works?.agent.prefers?.engine ?? defaults.read(ROUTER_DEFAULT_ENGINE), model: request.model ?? works?.agent.prefers?.model ?? defaults.read(ROUTER_DEFAULT_MODEL) };
     if (asked.engine === "" || asked.model === "") throw new ServiceError("refused", `no engine and model were named, and project ${project.id} has no default (set ${ROUTER_DEFAULT_ENGINE.id} and ${ROUTER_DEFAULT_MODEL.id})`);
     const fallbackProfile = defaults.read(ROUTER_DEFAULT_PROFILE);
     const profile = request.profile ?? (fallbackProfile === "" ? null : fallbackProfile);
     const attended = request.attended ?? true;
-    const parameters = this.#resolution(this.#inputs({ project, session: { values: {}, profile } }));
+    const packaged = this.#packaged(project, profile);
+    const parameters = this.#resolution(this.#inputs({ project, session: { values: {}, profile, packaged, agent } }));
     const decided = route(asked, this.#routing(project, attended, parameters));
     if (decided.chosen === null) {
       this.#writeIndex({ type: "service_route", cause: "create", project: project.id, route: { ...decided } });
       throw new ServiceError("refused", `no model may serve this session: ${routeRefusalText(decided)}`);
     }
-    const id = this.#newSession({ project, chosen: decided.chosen, profile, attended, effective: parameters.snapshot(), decided });
+    this.#carries(decided.chosen.engine, agent);
+    const id = this.#newSession({ project, chosen: decided.chosen, profile, packaged, agent, attended, effective: parameters.snapshot(), decided });
     await this.#startRun(id, "created");
     return this.#view(id);
   }
 
   /** Journals a new session: named in the index, created on its route's model, and its route. */
-  #newSession(made: { readonly project: ProjectView; readonly chosen: ModelChoice; readonly profile: string | null; readonly attended: boolean; readonly effective: Readonly<Record<string, unknown>>; readonly decided: Route; readonly cause?: "create" | "switch" }): string {
+  #newSession(made: { readonly project: ProjectView; readonly chosen: ModelChoice; readonly profile: string | null; readonly packaged: SessionProfile | null; readonly agent: SessionAgent | null; readonly attended: boolean; readonly effective: Readonly<Record<string, unknown>>; readonly decided: Route; readonly cause?: "create" | "switch" }): string {
     const id = this.#options.newId?.() ?? `s${randomBytes(6).toString("hex")}`;
     if (!ID.test(id) || this.#sessions.has(id)) throw new ServiceError("refused", `the session id ${id} is taken or not valid`);
     this.#writeIndex({ type: "service_listed", id });
     this.#sessions.set(id, []);
-    this.#write(id, { type: "service_session", id, project: made.project.id, engine: made.chosen.engine, model: made.chosen.model, profile: made.profile, effective: made.effective, attended: made.attended });
+    this.#write(id, { type: "service_session", id, project: made.project.id, engine: made.chosen.engine, model: made.chosen.model, profile: made.profile, effective: made.effective, attended: made.attended, ...(made.agent === null ? {} : { agent: made.agent }), ...(made.packaged === null ? {} : { packaged: made.packaged }) });
     this.#write(id, { type: "service_route", cause: made.cause ?? "create", route: { ...made.decided } });
     return id;
   }
@@ -532,6 +562,7 @@ export class SessionManager {
     const asked = { engine: request.engine ?? view.engine, model: request.model };
     if (asked.engine === view.engine && asked.model === view.model) throw new ServiceError("bad_request", `session ${id} already runs on ${keyOf(asked)}`);
     const project = this.project(view.project);
+    this.#agentStillOn(view);
     const parameters = this.#resolution(this.#inputs({ project, session: view }));
     const decided = route(asked, this.#routing(project, view.attended, parameters));
     if (decided.chosen === null) {
@@ -539,6 +570,7 @@ export class SessionManager {
       throw new ServiceError("refused", `no model may serve this session: ${routeRefusalText(decided)}`);
     }
     const chosen = decided.chosen;
+    this.#carries(chosen.engine, view.agent);
     const live = this.#live.get(id);
     const running = live !== undefined && holdsRun(view);
     if (chosen.engine === view.engine && (!running || live.switchModel !== undefined)) {
@@ -604,8 +636,8 @@ export class SessionManager {
   /** A switch across engines (D-544): a new session continues `view`, seeded with its transcript summary. */
   async #handoff(view: SessionView, project: ProjectView, decided: Route, chosen: ModelChoice, parameters: EffectiveParameters): Promise<SessionView> {
     const summary = transcriptSummary(this.#sessions.get(view.id) ?? [], parameters.read(SERVICE_HANDOFF_SUMMARY_BYTES));
-    const effective = this.#resolution(this.#inputs({ project, session: { values: view.values, profile: view.profile } })).snapshot();
-    const next = this.#newSession({ project, chosen, profile: view.profile, attended: view.attended, effective, decided, cause: "switch" });
+    const effective = this.#resolution(this.#inputs({ project, session: view })).snapshot();
+    const next = this.#newSession({ project, chosen, profile: view.profile, packaged: view.packaged, agent: view.agent, attended: view.attended, effective, decided, cause: "switch" });
     if (Object.keys(view.values).length > 0) this.#write(next, { type: "service_values", scope: "session", target: next, values: { ...view.values }, effective });
     this.#write(next, { type: "service_handoff", from: view.id, summary });
     this.#write(view.id, { type: "service_handoff", to: next });
@@ -643,7 +675,7 @@ export class SessionManager {
       const refusal = modelRefusal({ engine: view.engine, model: view.model }, this.#routing(project, view.attended, parameters));
       if (refusal !== null) throw new Error(`the router refuses ${keyOf({ engine: view.engine, model: view.model })} now: ${refusal}`);
       const settings = this.#options.settings(view.engine, { id: run, project, session: view });
-      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(engine.describe().instructions === true ? { instructions: () => this.#skillsText(id, run) } : {}) });
+      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
@@ -658,11 +690,65 @@ export class SessionManager {
     return live;
   }
 
+  // Agents (Phase 2 Increment 2.3).
+
+  /** The agents on in a project, for the operator to pick one, each with why it cannot be started there now. */
+  agents(projectId: string): AgentView[] {
+    const project = this.project(projectId);
+    return (this.#options.extensions?.agents(project.id) ?? [])
+      .map((loaded): AgentView => ({ package: loaded.name, title: loaded.title, description: loaded.description, version: loaded.version, hash: loaded.hash, role: loaded.agent.role, prefers: loaded.agent.prefers, tools: loaded.agent.tools, skills: loaded.agent.skills, refusal: this.#agentRefusal(project, loaded.name) }))
+      .sort((a, b) => (a.package < b.package ? -1 : 1));
+  }
+
+  /**
+   * THE judgement whether a session of `project` may work as an agent now (D-413): it is on there, and its own words,
+   * which count as sensitive as a skill's files, may go to the project's models. Null when it may.
+   */
+  #agentRefusal(project: ProjectView, name: string, starts = true): string | null {
+    const found = this.#options.extensions?.agents(project.id).find((agent) => agent.name === name);
+    if (found === undefined) return `no agent named ${name} is on in this project; turn it on first`;
+    const counts = Sensitivity.parse(this.#parameters().read(SERVICE_SKILLS_SENSITIVITY));
+    const most = sessionSensitivity(project);
+    if (maxSensitivity(counts, most) !== most) return `an agent's words count as ${counts} (the parameter ${SERVICE_SKILLS_SENSITIVITY.id}), above what this project's models may be given (${most})`;
+    const missing = starts ? (found.agent.skills ?? []).filter((skill) => this.#options.extensions?.loaded(project.id).some((loaded) => loaded.kind === "skill" && loaded.name === skill) !== true) : [];
+    return missing.length === 0 ? null : `the agent ${name} works with skills that are not on in this project (${missing.join(", ")}); turn them on first`;
+  }
+
+  #agentToStart(project: ProjectView, name: string): LoadedAgent {
+    const why = this.#agentRefusal(project, name);
+    const found = this.#options.extensions?.agents(project.id).find((agent) => agent.name === name);
+    if (why !== null || found === undefined) throw new ServiceError("refused", why ?? `no agent named ${name} is on in this project`);
+    return found;
+  }
+
+  /** A session goes on as its agent only while that agent is on in its project; an upgrade leaves it at its version. */
+  #agentStillOn(view: SessionView): void {
+    const why = view.agent === null ? null : this.#agentRefusal(this.project(view.project), view.agent.name, false);
+    if (why !== null) throw new ServiceError("refused", `the session works as an agent it may not be now: ${why}, or start a new session`);
+  }
+
+  /** An agent runs only on an engine that gives its words to the model. */
+  #carries(engine: string, agent: SessionAgent | null): void {
+    if (agent !== null && this.#options.engines.engine(engine)?.describe().instructions !== true) throw new ServiceError("refused", `the engine ${engine} does not run agents; pick another model`);
+  }
+
+  /** What an engine gives its model before each input: the session's agent, then the skills. */
+  #instructionsText(id: string, run: string): string {
+    const { agent } = this.#view(id);
+    const words = agent === null ? [] : [fill(PROMPTS.agent, { title: agent.title, role: agent.role, prompt: agent.prompt.trim() }), ...(agent.tools === null ? [] : [agent.tools.length === 0 ? PROMPTS.agent_no_tools : fill(PROMPTS.agent_tools, { tools: agent.tools.join(", ") })])];
+    return [...words, this.#skillsText(id, run)].filter((text) => text !== "").join("\n\n");
+  }
+
   // Skills (Phase 2 Increment 2.2).
 
+  /** THE skills of a session's project that are its own: all that are on there, or those of them its agent names. */
+  #skillsOf(project: string, agent: SessionAgent | null): readonly LoadedPackage[] {
+    return (this.#options.extensions?.loaded(project) ?? []).filter(({ kind, name }) => kind === "skill" && (agent?.skills == null || agent.skills.includes(name)));
+  }
+
   /** THE skills a session's model is told of now (plan item 2), within the bound its own parameters set. */
-  #skills(project: ProjectView, parameters: EffectiveParameters): SkillList {
-    return skillList(this.#options.extensions?.loaded(project.id) ?? [], parameters.read(SERVICE_SKILLS_LIST_BYTES), (skill) => fill(PROMPTS.skill, skill));
+  #skills(project: ProjectView, agent: SessionAgent | null, parameters: EffectiveParameters): SkillList {
+    return skillList(this.#skillsOf(project.id, agent), parameters.read(SERVICE_SKILLS_LIST_BYTES), (skill) => fill(PROMPTS.skill, skill));
   }
 
   /** What an engine gives its model of the skills, before each input; journalled when it is not what it was. */
@@ -670,7 +756,7 @@ export class SessionManager {
     const view = this.#view(id);
     const project = this.project(view.project);
     const parameters = this.#resolution(this.#inputs({ project, session: view }));
-    const { lines, listed, left_off } = this.#skills(project, parameters);
+    const { lines, listed, left_off } = this.#skills(project, view.agent, parameters);
     const named = ({ name, version, hash }: LoadedPackage): { name: string; version: string; hash: string } => ({ name, version, hash });
     const told = { listed: listed.map(named), left_off: left_off.map(named), bytes: parameters.read(SERVICE_SKILLS_LIST_BYTES) };
     const last = this.#sessions.get(id)?.findLast(({ note }) => note.type === "service_skills")?.note;
@@ -682,7 +768,7 @@ export class SessionManager {
   /** The skills on in a project, for the operator to name one. */
   skills(projectId: string): SkillView[] {
     const project = this.project(projectId);
-    const { listed, left_off } = this.#skills(project, this.#resolution(this.#inputs({ project })));
+    const { listed, left_off } = this.#skills(project, null, this.#resolution(this.#inputs({ project })));
     const view = (told: boolean) => ({ name, title, description, version, hash }: LoadedPackage): SkillView => ({ package: name, title, description, version, hash, listed: told });
     return [...listed.map(view(true)), ...left_off.map(view(false))].sort((a, b) => (a.package < b.package ? -1 : 1));
   }
@@ -703,12 +789,14 @@ export class SessionManager {
     const view = [...this.#sessions.keys()].filter((id) => run.startsWith(`${id}-r`)).map((id) => this.#view(id)).find(({ runs }) => runs.includes(run));
     if (view === undefined) return null;
     const reading = this.#options.extensions?.skillAt(view.project, path) ?? null;
+    if (reading?.ok === true && !this.#skillsOf(view.project, view.agent).some(({ name }) => name === reading.skill)) return { ok: false, reason: `the skill ${reading.skill} is not one this session's agent works with` };
     return reading?.ok === true ? { ...reading, sensitivity: Sensitivity.parse(this.#parameters().read(SERVICE_SKILLS_SENSITIVITY)) } : reading;
   }
 
   /** A skill the operator named, which must be on in the session's project and used by its engine. */
   #namedSkill(view: SessionView, name: string): LoadedPackage {
-    const skill = this.#options.extensions?.loaded(view.project).find((loaded) => loaded.kind === "skill" && loaded.name === name);
+    const skill = this.#skillsOf(view.project, view.agent).find((loaded) => loaded.name === name);
+    if (skill === undefined && view.agent?.skills?.includes(name) === false) throw new ServiceError("refused", `this session's agent, ${view.agent.title}, does not work with the skill ${name}; start a session without the agent to use it`);
     if (skill === undefined) throw new ServiceError("refused", `no skill named ${name} is on in this project; turn it on first`);
     if (this.#options.engines.engine(view.engine)?.describe().instructions !== true) throw new ServiceError("refused", `the engine ${view.engine} does not use skills; pick another model`);
     return skill;
@@ -722,6 +810,7 @@ export class SessionManager {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.send) throw new ServiceError("refused", `the input is refused: ${allowed.why}`);
+    this.#agentStillOn(view);
     const live = this.#live_(id);
     const named = skill === null ? null : this.#namedSkill(view, skill);
     const sent = this.#seeded(id, named === null ? text : fill(text === "" ? PROMPTS.begin_skill : PROMPTS.use_skill, { name: named.name, file: skillFile(named), input: text }));
@@ -762,6 +851,7 @@ export class SessionManager {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.resume) throw new ServiceError("refused", `the resume is refused: ${allowed.why}`);
+    this.#agentStillOn(view);
     if (allowed.resume === "park") {
       const live = this.#live_(id);
       this.#write(id, { type: "service_decision", decision: "resume", grants: [...grants] });

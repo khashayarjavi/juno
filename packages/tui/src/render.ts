@@ -2,6 +2,12 @@ import { displayLine } from "../../journal/src/index.js";
 import type { DiffLine, EntryView } from "../../service/src/index.js";
 import { type Role, type TuiConfig, commandFor, fill } from "./config.js";
 
+/** A package's part as he sees it: its title, and beside it the name JUNO knows it by, so none can pass for another. */
+export function shown(view: { readonly title: string; readonly name?: string; readonly package?: string | object | null }): string {
+  const name = view.name ?? (typeof view.package === "string" ? view.package : view.title);
+  return view.title === name ? name : `${view.title} (${name})`;
+}
+
 /**
  * How the terminal app puts things on the screen (Phase 1 Increment 1.5 item 2; D-536): presentation only. What each
  * entry is, what a change's diff holds and which text may reach a screen are the service's (`view.ts`, D-534); this
@@ -44,7 +50,7 @@ export class Painter {
   entry(view: EntryView, session: string): string[] {
     switch (view.kind) {
       case "created":
-        return [this.say("dim", "created", { session, engine: view.engine, model: view.model, profile: view.profile ?? "-" })];
+        return [this.say("dim", "created", { session, engine: view.engine, model: view.model, profile: view.profile ?? "-" }), ...(view.agent === null ? [] : [this.say("dim", "created_agent", { agent: shown(view.agent), version: view.agent.version })])];
       case "run":
         return view.refused === null ? [this.say("dim", "run", { cause: view.cause })] : [this.say("error", "run_refused"), ...view.refused.map((line) => this.paint("error", `  ${line}`))];
       case "input":

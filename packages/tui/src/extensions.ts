@@ -1,7 +1,7 @@
-import type { Found, InstallResult, PackageChanges, PackageView, ServiceClient, SkillView } from "../../service/src/index.js";
+import type { AgentView, Found, InstallResult, PackageChanges, PackageView, ServiceClient, SkillView } from "../../service/src/index.js";
 import { type TuiConfig, type Words, commandFor } from "./config.js";
 import type { Lines } from "./lines.js";
-import type { Painter } from "./render.js";
+import { type Painter, shown } from "./render.js";
 
 /**
  * `/install` and `/extensions` (Phase 2 Increment 2.1 item 7), from the project list and inside a project. Numbered
@@ -24,12 +24,6 @@ type Values = Readonly<Record<string, string | number>>;
 type Choice = { readonly word: keyof Words; readonly values?: Values; readonly op: string; readonly args: Record<string, unknown>; readonly done: keyof Words };
 
 class Refused extends Error {}
-
-/** A package as he sees it: its title, and beside it the name JUNO knows it by, so none can pass for another. */
-const shown = (view: { readonly title: string; readonly name?: string; readonly package?: string }): string => {
-  const name = view.name ?? view.package ?? view.title;
-  return view.title === name ? name : `${view.title} (${name})`;
-};
 
 const saying = (at: At) => (role: Role, word: keyof Words, values: Values = {}): void => at.write(at.painter.say(role, word, values));
 
@@ -194,6 +188,35 @@ export async function pickSkill(at: At, project: string): Promise<{ readonly ski
     if (!(error instanceof Refused)) throw error;
   }
   return null;
+}
+
+/**
+ * `/agent` (Phase 2 Increment 2.3): the agents on in this project, and, while he works as one, going on without. Answers
+ * the one he picks (`agent` null: none), and whether it brings its own model; null when he goes back.
+ */
+export async function pickAgent(at: At, project: string, current: string | null): Promise<{ readonly agent: string | null; readonly model: boolean } | null> {
+  const say = saying(at);
+  try {
+    const { agents } = await call<{ agents: AgentView[] }>(at, "agents.list", { project });
+    if (agents.length === 0) say("text", "agent_none", { command: commandFor(at.config, "install"), manage: commandFor(at.config, "extensions") });
+    else say("heading", "agent_heading");
+    const usable = agents.filter(({ refusal }) => refusal === null);
+    usable.forEach((agent, index) => {
+      say("text", "agent_line", { number: index + 1, agent: shown(agent), role: agent.role });
+      if (agent.prefers !== null) say("dim", "agent_model", { ...agent.prefers, command: commandFor(at.config, "model") });
+      if (agent.tools !== null) say("dim", agent.tools.length === 0 ? "agent_no_tools" : "agent_tools", { tools: agent.tools.join(", ") });
+    });
+    for (const agent of agents) if (agent.refusal !== null) say("dim", "agent_refused", { agent: shown(agent), why: agent.refusal });
+    const choices = [...usable.map((agent) => ({ agent: agent.package, model: agent.prefers !== null })), ...(current === null ? [] : [{ agent: null, model: false }])];
+    if (current !== null) say("text", "agent_leave", { number: choices.length });
+    if (choices.length === 0) return null;
+    say("text", "ext_number");
+    const chosen = await pick(at, choices.length);
+    return chosen === null ? null : (choices[chosen] ?? null);
+  } catch (error: unknown) {
+    if (!(error instanceof Refused)) throw error;
+    return null;
+  }
 }
 
 /** `/extensions`: every installed package, where it is on and what it wants; then one of them, and what to do with it. */

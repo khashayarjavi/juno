@@ -179,8 +179,18 @@ export const SessionRequest = z.strictObject({
    * an edit, a shell command's effect), and undone file by file.
    */
   checkpoint: z.enum(["folder", "files"]).default("folder"),
+  /**
+   * Phase 2 Increment 2.3: the only tools the session may call, by name; every other call is rejected. It is a limit
+   * beside the grants, which still judge every call it lets through. Left out, the grants alone decide.
+   */
+  tools: z.array(z.string().min(1).max(128)).max(100).optional(),
 });
 export type SessionRequest = z.input<typeof SessionRequest>;
+
+/** THE rule whether a session's own list of tools lets a call through (D-413); a patch is both a write and an edit. */
+function withinTools(tools: readonly string[] | undefined, tool: string): boolean {
+  return tools === undefined || tools.includes(tool) || (tool === "Patch" && tools.includes("Write") && tools.includes("Edit"));
+}
 
 /** Claude Code's hook input, the fields JUNO reads (hooks reference, read 2026-11-05, D-139). */
 export const HookInput = z.object({
@@ -969,6 +979,7 @@ export class MediatedSessions {
       return deny("the session's time to live has expired (§6.4)");
     }
     if (!started.ok) return deny(parkText("budget_exceeded", "", true));
+    if (!withinTools(session.request.tools, input.tool_name)) return this.#reject(session, "this session's agent does not have this tool", input.tool_name, undefined, input.tool_use_id);
     if (input.tool_name.startsWith("mcp__")) return this.#mcp(session, input);
     const skill = this.#skillCall(session, input);
     if (skill !== null) return skill;
