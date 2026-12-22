@@ -15,4 +15,5 @@ export { DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type Verdict, d
 export { SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp, startingLine } from "./up.js";
 export { type ClaudeLoginPlan, claudeLoginPlan, runClaudeLoginCli } from "./claude-login.js";
 export { IMPORT_GIT_SECONDS, IMPORT_MAX_BYTES, IMPORT_PARAMETERS, IMPORT_SECRET_NAMES, type ImportIo, cleanOrigin, runProjectImport, secretNamed, secretPatterns } from "./project-import.js";
-export { type AppHostIo, runAppHost } from "./app-host.js";
+export { type AppHostIo, type AskWindows, runAppHost } from "./app-host.js";
+export { APP_LINK_PARAMETERS, APP_LINK_POLL_MS, APP_LINK_SECONDS, type WindowsAnswer, type WindowsNews, WindowsLink, nextNews } from "./windows-link.js";

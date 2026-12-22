@@ -5,4 +5,4 @@
  */
 export { SHIPPED_TUI_CONFIG, TUI_ACTIONS, TuiConfig, TuiConfigError, type TuiAction, fill, loadTuiConfig, readTuiConfig } from "./config.js";
 export { Painter } from "./render.js";
-export { TerminalApp, type TuiIo, runTui } from "./app.js";
+export { TerminalApp, type TuiIo, type WindowsResult, runTui } from "./app.js";

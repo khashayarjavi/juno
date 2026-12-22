@@ -11,12 +11,11 @@ import { parseJsonc } from "../../config/src/index.js";
 
 export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.url);
 
-/** The app's actions, each a command may name. */
 /**
  * The app's actions, each a command may name. `add`, `sendback`, `renew` and `trust` (Increment 1.12 items 3 and 4;
- * D-576) are the Windows app's: the terminal app hands them to it (the JUNO shortcut's host, juno-app.ps1) and ends.
+ * D-576) are the Windows app's (juno-app.ps1): the terminal app asks it and waits, in its own window (D-592).
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -97,7 +96,34 @@ const Words = z.strictObject({
   project_pick: z.string(),
   project_unknown: z.string(),
   windows_only: z.string(),
-  handed: z.string(),
+  waiting_stop: z.string(),
+  waiting_stopped: z.string(),
+  no_model: z.string(),
+  keys_heading: z.string(),
+  keys_added: z.string(),
+  keys_not_added: z.string(),
+  keys_held_model: z.string(),
+  keys_choose: z.string(),
+  keys_number: z.string(),
+  keys_provider: z.string(),
+  keys_do_models: z.string(),
+  keys_do_replace: z.string(),
+  keys_do_test: z.string(),
+  keys_do_remove: z.string(),
+  keys_paste: z.string(),
+  keys_checking: z.string(),
+  keys_checked: z.string(),
+  keys_models: z.string(),
+  keys_model: z.string(),
+  keys_model_chosen: z.string(),
+  keys_more: z.string(),
+  keys_pick_models: z.string(),
+  keys_nothing_saved: z.string(),
+  keys_saved: z.string(),
+  keys_tested: z.string(),
+  keys_remove_sure: z.string(),
+  keys_kept: z.string(),
+  keys_removed: z.string(),
 });
 export type Words = z.infer<typeof Words>;
 
@@ -110,9 +136,13 @@ export const TuiConfig = z.strictObject({
   model: z.string().min(1).nullable(),
   color: z.enum(["auto", "always", "never"]),
   theme: z.strictObject(Object.fromEntries(ROLES.map((role) => [role, Sgr])) as Record<Role, typeof Sgr>),
-  keys: z.strictObject({ resume: Key, stop: Key }).refine((keys) => keys.resume !== keys.stop, "resume and stop need different keys"),
+  keys: z.strictObject({ resume: Key, stop: Key, more: Key }).refine((keys) => keys.resume !== keys.stop, "resume and stop need different keys"),
   commands: z.record(z.string().regex(/^\/[a-z][a-z0-9-]{0,31}$/, "a command is / and lower-case letters"), z.strictObject({ action: z.enum(TUI_ACTIONS), help: z.string() })),
+  /** How many models `/keys` lists at a time. */
+  page: z.int().min(5).max(500),
   words: Words,
+  /** What the app says while Windows does each action. */
+  waiting: z.record(z.string(), z.string()),
   states: z.record(z.string(), z.string()),
   decisions: z.record(z.string(), z.string()),
 });

@@ -49,7 +49,8 @@ import { CONSOLE_PRINCIPAL, ConsoleService, type HostedOwnLoop } from "./console
 import { PhoneService } from "./phone-service.js";
 import { EngineRegistry } from "../../engine/src/index.js";
 import { type ModelCatalogue, ROUTER_PARAMETERS, loadModelCatalogue } from "../../router/src/index.js";
-import { SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, type TrustLevel, layerJournal, loadTrustLevels } from "../../service/src/index.js";
+import type { ModelsFile } from "./engine-host.js";
+import { type ProviderControl, SERVICE_API_VERSION, SERVICE_PARAMETERS, ServiceApiServer, SessionManager, type SessionSettings, type TrustLevel, layerJournal, loadTrustLevels } from "../../service/src/index.js";
 import { MediatedSessions, PathMap, claudeCodeSideEffects, fixedCommandRefusal } from "./session.js";
 
 /**
@@ -108,7 +109,7 @@ export type HookServeIo = {
    * Phase 1 Increment 1.2 (D-518): the engines the Service API's sessions run on, registered with their conformance
    * reports, and the settings each engine's run takes. Unset: the API serves with no engine registered.
    */
-  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string) => HostedEngines | Promise<HostedEngines>;
+  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   /**
@@ -125,7 +126,7 @@ export type HookServeIo = {
  * each with its conformance report, the settings each engine's run takes, and a line for the operator on each engine the
  * service could not register (it starts without that one).
  */
-export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[] };
+export type HostedEngines = { readonly registry: EngineRegistry; readonly settings: SessionSettings; readonly notes?: readonly string[]; readonly providers?: ProviderControl };
 
 const SERVE_USAGE = `usage: ${junoProgramText()} hook serve --socket <hook.sock> --control <admit.sock> --journal <dir> --anchor <operator.pub> --journal-key <dir> --anchors <juno-anchors clone> [--anchor-pin <file>] [--anchor-interval <seconds>] --workspace <dir> --checkpoints <dir> [--protect <path> ...] [--gateway <name>] [--console <console.sock>] [--api <api.sock> [--trust-levels <levels.jsonc>] [--models <models.jsonc>] [--engines <engines.jsonc>]] [--config <operator.jsonc>] [--interruption-budget <messages a day, default 5>] [--locks <dir>] [--phone <phone.sock> --phone-chat <chat id> --phone-user <user id> --phone-group <gid>] [--gateway-session <file> --gateway-socket <path> --gateway-grant <file> [--gateway-grant <file> ...]]\n`;
 const ADMIT_USAGE = `usage: ${junoProgramText()} hook admit --control <admit.sock> <session file>\n`;
@@ -420,7 +421,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   if (apiSocket !== undefined) {
     let hosted: HostedEngines;
     try {
-      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace)) ?? { registry: new EngineRegistry(), settings: () => ({}) };
+      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
@@ -437,14 +438,14 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // Phase 1 Increment 1.3 (D-519, D-520): projects' grants, drafted from the trust levels over this service's
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
         trust: { levels: () => trustLevels, grants, workspace, checkCommand: fixedCommandRefusal, anchorText },
-        // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start.
+        // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start and again when /keys changed it (D-594).
         models: () => models,
         // Phase 1 Increment 1.7 (D-547): the kernel's changes of each engine run (kept before each write and edit, D-546),
         // and the operator's undo of them.
         changes: sessions,
         clock: () => new Date(layer.now()),
       });
-      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current });
+      apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }) });
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);

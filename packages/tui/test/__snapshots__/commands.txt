@@ -15,6 +15,7 @@ JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /renew  renew this project's grant at the same trust level (you approve it on Windows)
   /trust  /trust <level>: a new grant for this project at another trust level (you approve it on Windows)
   /projects  go to the project list: another project, or add one
+  /keys  your AI providers: add, replace, test or remove an API key, and choose their models
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
   Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to the engine's search service (for Claude, Anthropic's; for other models, the one OpenCode uses), and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).

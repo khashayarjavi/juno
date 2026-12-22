@@ -109,7 +109,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   // Phase 1 Increment 1.5 (D-535): the terminal app, `juno` with no command (or `juno tui`), a thin client of the Service API.
   { id: "tui", kind: "command", module: "packages/runner/src/terminal-app.ts", name: ["tui"], service: null, admits: false, why: "the terminal app: a thin client of the Service API that shows a project's sessions and sends the operator's input; loads the optional packages/tui by name; opens no journal, serves nothing, admits no session", implementation: runTerminalApp, run: (args) => runTerminalApp(args) },
   // Phase 1 Increment 1.12 item 1 (D-576): the JUNO shortcut's WSL side.
-  { id: "app", kind: "command", module: "packages/runner/src/app-host.ts", name: ["app"], service: null, admits: false, why: "the JUNO shortcut's WSL side: opens the terminal app (a thin client of the Service API) on the last project or the list, and hands the Windows app what the operator asked of it there (add, send back, renew, trust) through a file in the service account's settings; opens no journal, serves nothing, admits no session", implementation: runAppHost, run: (args) => runAppCommand(args) },
+  { id: "app", kind: "command", module: "packages/runner/src/app-host.ts", name: ["app"], service: null, admits: false, why: "the JUNO shortcut's WSL side: opens the terminal app (a thin client of the Service API) on the last project or the list, and carries what the operator asks of Windows there (add, send back, renew, trust) to the Windows app, and the result back, through files in the service account's settings (D-591); opens no journal, serves nothing, admits no session", implementation: runAppHost, run: (args) => runAppCommand(args) },
   { id: "journal", kind: "command", module: "packages/runner/src/journal-cli.ts", name: ["journal"], service: null, admits: false, why: "reads and verifies a journal, and summarises a verified one (report); writes nothing", implementation: runJournalCli, run: (args) => runJournalCli(args) },
   {
     id: "checkpoint",
@@ -157,7 +157,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "hook", admits: false, implementation: GatewayService },
 ];
 
-const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project draft|sign|list|levels|receive|export ... (add, trust and renew: the JUNO app on Windows) | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check | juno up | juno doctor | juno approval | juno app open|request | sudo juno claude-login\n";
+const USAGE = "usage: juno [--api <socket>] [--config <file>] (the terminal app) | juno grant sign|verify ... | juno project draft|sign|list|levels|receive|export ... (add, trust and renew: the JUNO app on Windows) | juno journal check|report ... | juno checkpoint restore ... | juno hook install ... | juno hook check ... | juno hook serve ... | juno hook admit ... | juno console --control ... | juno runtime check | juno up | juno doctor | juno approval | juno app open|wait|answer | sudo juno claude-login\n";
 
 /** The `juno` command: runs the registered command its first word names, or prints the usage (exit 2). */
 export async function dispatch(argv: readonly string[]): Promise<number> {

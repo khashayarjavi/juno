@@ -11,8 +11,11 @@ import { request as httpsRequest } from "node:https";
  * as the operator configured it, and the answer back. A token is worth nothing once its server stops.
  */
 
-/** One provider's way through the gateway: where its requests go, and each token with the key it stands for. */
-export type GatewayRoute = { readonly upstream: URL; readonly secrets: ReadonlyMap<string, string> };
+/**
+ * One provider's way through the gateway: where its requests go, and each token with what gives the key it stands for now
+ * (undefined: the operator removed it). A key he replaces in /keys serves the sessions that already run (D-595).
+ */
+export type GatewayRoute = { readonly upstream: URL; readonly secrets: ReadonlyMap<string, () => string | undefined> };
 
 /** Request and answer headers that belong to one connection and are never passed on. */
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "host"]);
@@ -54,13 +57,13 @@ export function gatewayRoutes(providers: Readonly<Record<string, { readonly sett
     }
     if ((upstream.protocol !== "https:" && upstream.protocol !== "http:") || upstream.username !== "" || upstream.password !== "" || upstream.search !== "" || upstream.hash !== "") throw new GatewayError(`provider ${id}'s settings.baseURL must be a plain http or https address`);
     const tokens = new Map<string, string>();
-    const secrets = new Map<string, string>();
+    const secrets = new Map<string, () => string | undefined>();
     for (const name of names) {
       const value = keys(name);
       if (value === undefined || value === "") throw new GatewayError(`provider ${id}'s key ${name} is not set in JUNO's environment`);
       const token = `juno-gateway-${randomBytes(24).toString("hex")}`;
       tokens.set(name, token);
-      secrets.set(token, value);
+      secrets.set(token, () => keys(name));
     }
     routes.set(id, { route: { upstream, secrets }, tokens });
   }
@@ -93,7 +96,7 @@ function reveal(text: string, secrets: ReadonlyMap<string, string>): string {
 }
 
 /** Whether `text` carries one of the route's tokens. */
-function carries(text: string, secrets: ReadonlyMap<string, string>): boolean {
+function carries(text: string, secrets: GatewayRoute["secrets"]): boolean {
   for (const token of secrets.keys()) if (text.includes(token)) return true;
   return false;
 }
@@ -140,19 +143,25 @@ function forward(routes: ReadonlyMap<string, GatewayRoute>, incoming: IncomingMe
   const [, id = "", ...rest] = target.pathname.split("/");
   const route = routes.get(id);
   if (route === undefined) return refuse(outgoing, 404, "JUNO's gateway has no such provider");
+  const keys = new Map<string, string>();
+  for (const [token, now] of route.secrets) {
+    const value = now();
+    if (value === undefined || value === "") return refuse(outgoing, 403, "the operator removed this provider's key from JUNO");
+    keys.set(token, value);
+  }
   const headers: OutgoingHttpHeaders = {};
   let presented = carries(target.search, route.secrets);
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (value === undefined || HOP_BY_HOP.has(name.toLowerCase())) continue;
     const values = Array.isArray(value) ? value : [value];
     if (values.some((item) => carries(item, route.secrets))) presented = true;
-    headers[name] = Array.isArray(value) ? values.map((item) => reveal(item, route.secrets)) : reveal(value, route.secrets);
+    headers[name] = Array.isArray(value) ? values.map((item) => reveal(item, keys)) : reveal(value, keys);
   }
   // Only OpenCode, holding this server's token, may use the operator's key.
   if (!presented) return refuse(outgoing, 403, "JUNO's gateway takes only a request that carries its token");
   const upstream = new URL(route.upstream.href);
   upstream.pathname = `${upstream.pathname.replace(/\/$/, "")}/${rest.join("/")}`;
-  upstream.search = reveal(target.search, route.secrets);
+  upstream.search = reveal(target.search, keys);
   const send = upstream.protocol === "https:" ? httpsRequest : httpRequest;
   const call = send(upstream, { method: incoming.method ?? "GET", headers }, (answer) => {
     const back: OutgoingHttpHeaders = {};

@@ -27,8 +27,10 @@
     "error": "31",
     "heading": "1"
   },
-  // What the operator types to decide a park in place.
-  "keys": { "resume": "r", "stop": "s" },
+  // What the operator types to decide a park in place, and to see more of a long list.
+  "keys": { "resume": "r", "stop": "s", "more": "m" },
+  // How many models /keys lists at a time.
+  "page": 25,
   // The commands: the word typed, and what it does (one of the app's actions).
   "commands": {
     "/help": { "action": "help", "help": "show the commands" },
@@ -46,7 +48,8 @@
     "/send-back": { "action": "sendback", "help": "put this project's commits into your Windows copy, as a new branch juno/<project>-<date>" },
     "/renew": { "action": "renew", "help": "renew this project's grant at the same trust level (you approve it on Windows)" },
     "/trust": { "action": "trust", "help": "/trust <level>: a new grant for this project at another trust level (you approve it on Windows)" },
-    "/projects": { "action": "projects", "help": "go to the project list: another project, or add one" }
+    "/projects": { "action": "projects", "help": "go to the project list: another project, or add one" },
+    "/keys": { "action": "keys", "help": "your AI providers: add, replace, test or remove an API key, and choose their models" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
   "words": {
@@ -56,7 +59,7 @@
     "config_refused": "The terminal app's configuration is refused: {why}",
     "not_a_project": "{folder} is not in a JUNO project yet. Add it at one of these trust levels; you sign its grant once:",
     "level": "  {name}: {says}",
-    "add_command": "Add it from Windows, where your key is: .\\juno-project.cmd add {folder} --trust <level> (in PowerShell, in %USERPROFILE%\\juno\\scripts\\windows)",
+    "add_command": "Add it from the JUNO app on Windows (the JUNO shortcut): type /add there.",
     "opened": "JUNO, project {project} ({trust}) at {folder}. Type /help for the commands.",
     "grant_warning": "{warning}",
     "model_line": "  {engine} {model}: data up to {ceiling}",
@@ -120,10 +123,44 @@
     "projects_heading": "Your projects:",
     "projects_none": "No projects yet. Type /add to add one: you choose a folder on Windows, then approve.",
     "project_line": "  {number}. {project} ({trust}) at {folder}",
-    "project_pick": "Type a project's number or name to open it, /add to add a project, or /quit.",
+    "project_pick": "Type a project's number or name to open it, /add to add a project, /keys for your AI providers and their keys, or /quit.",
     "project_unknown": "There is no project {project}.",
     "windows_only": "{command} works from the JUNO app on Windows (the JUNO shortcut), where your folders and your approval key are.",
-    "handed": "Over to Windows for {command}…"
+    "waiting_stop": "This window stays open. Ctrl+C stops waiting.",
+    "waiting_stopped": "JUNO no longer waits for Windows. If one of JUNO's windows is still open there, choose Cancel in it.",
+    "no_model": "JUNO has no AI model it can use yet. Type /keys to add a provider's API key and pick its models.",
+    "keys_heading": "Your AI providers:",
+    "keys_added": "  {number}. {provider}: key added",
+    "keys_not_added": "  {number}. {provider}: no key yet",
+    "keys_held_model": "       {model} (data up to {ceiling})",
+    "keys_choose": "Type a number, or press Enter to go back.",
+    "keys_number": "Type a number from 1 to {count}, or press Enter to go back.",
+    "keys_provider": "{provider}:",
+    "keys_do_models": "  {number}. choose its models",
+    "keys_do_replace": "  {number}. replace the key",
+    "keys_do_test": "  {number}. test the key",
+    "keys_do_remove": "  {number}. remove the key and its models",
+    "keys_paste": "Paste your {provider} API key and press Enter (it is not shown as you paste it). You make one at {page}. Enter alone goes back.",
+    "keys_checking": "Checking with {provider}...",
+    "keys_checked": "{provider} accepted the key. It offers {count} model(s) JUNO can use:",
+    "keys_models": "{provider} offers {count} model(s) JUNO can use:",
+    "keys_model": "  {number}. {model}",
+    "keys_model_chosen": "  {number}. {model} (in use)",
+    "keys_more": "  ... and {left} more: type {more} to see them.",
+    "keys_pick_models": "Type the numbers of the models JUNO may use, with spaces between them (for example 1 4), or press Enter to go back.",
+    "keys_nothing_saved": "Nothing was saved.",
+    "keys_saved": "Saved. JUNO can use {provider} now: {models}",
+    "keys_tested": "{provider}: {detail}.",
+    "keys_remove_sure": "Remove the {provider} key and its models from JUNO? Type 1 to remove them, or press Enter to keep them.",
+    "keys_kept": "Kept: nothing of {provider} was changed.",
+    "keys_removed": "Removed: JUNO no longer has a key for {provider}."
+  },
+  // What the app says while Windows does each action.
+  "waiting": {
+    "add": "JUNO is waiting for you in Windows: choose the project's folder, then its trust level, then approve.",
+    "sendback": "JUNO is putting this project's commits into your Windows folder...",
+    "renew": "JUNO is waiting for you in Windows: approve the renewed grant of {project}.",
+    "trust": "JUNO is waiting for you in Windows: approve trust level {level} for {project}."
   },
   // What each state of a session and each kernel decision is called on screen.
   "states": { "ready": "ready", "running": "running", "parked": "parked", "ended": "ended", "stopped": "stopped", "failed": "failed", "refused": "refused", "interrupted": "interrupted", "damaged": "damaged" },

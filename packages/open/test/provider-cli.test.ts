@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadModelCatalogue } from "../../router/src/index.js";
-import { providerKeys, readOpenProviders } from "../src/host.js";
-import { type ProviderCliIo, providerKeyName, readPresets, runProviderCli } from "../src/provider-cli.js";
+import { type ProviderCliIo, runProviderCli } from "../src/provider-cli.js";
+import { providerKeys, readOpenProviders } from "../src/providers-file.js";
+import { providerKeyName, readPresets } from "../src/store.js";
 
 /**
  * Phase 1 Increment 1.8 item 4 (D-551): `juno provider add` keeps a free provider's key in a file of its own (0600, in a

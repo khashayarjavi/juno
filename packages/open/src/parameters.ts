@@ -96,8 +96,52 @@ export const OPEN_REASONING_EFFORT = defineParameter({
   doc: "How much reasoning effort the open engine asks a reasoning model for; provider leaves it to the provider.",
 });
 
+/**
+ * The ceiling JUNO gives a model picked in `/keys` (the director's ruling of 2026-12-22; D-551, D-594). A free tier may
+ * keep or learn from what it is sent, so it is never above `internal`.
+ */
+export const OPEN_PROVIDER_CEILING = defineParameter({
+  id: "engine.open.provider_ceiling",
+  type: "enum",
+  values: ["public", "internal"],
+  default: "internal",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "open",
+  doc: "The most sensitive data a model you pick in /keys may be sent: public or internal. A free provider may keep what it is sent, so JUNO goes no higher.",
+});
+
+/** How long the check of a provider's key waits for the provider (D-594). */
+export const OPEN_PROVIDER_CHECK_SECONDS = defineParameter({
+  id: "engine.open.provider_check_seconds",
+  type: "integer",
+  range: { min: 1, max: 300 },
+  default: 20,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "open",
+  doc: "How long JUNO waits for a provider to answer when it checks a key or reads the provider's models.",
+});
+
+/** How long a checked key is held in memory while the operator picks its models (D-594). */
+export const OPEN_PROVIDER_OFFER_MINUTES = defineParameter({
+  id: "engine.open.provider_offer_minutes",
+  type: "integer",
+  range: { min: 1, max: 1_440 },
+  default: 30,
+  unit: "minutes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "open",
+  doc: "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models.",
+});
+
 /** Every parameter this package declares, for the registry of the service that hosts it. */
-export const OPEN_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT]);
+export const OPEN_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES]);
 
 /**
  * THE application of the sampling parameters to OpenCode's provider configuration (D-413; D-543): each provider's

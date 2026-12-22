@@ -1,14 +1,20 @@
 // The providers `juno provider add <name>` knows (Phase 1 Increment 1.8; D-551). Each is a provider with a free tier,
 // reached through its OpenAI-compatible address. This file holds only where each provider is and where its free models
-// are listed: the models themselves change often, so you name the ones you want with `--model` (see
-// docs/operator-install.md). To add a provider that is not here, add an entry in this format.
+// are listed: the models themselves change often, so JUNO reads them from the provider when you add its key in JUNO
+// (/keys). To add a provider that is not here, add an entry in this format.
 //
 // For each provider:
 //   "name"     its name, as JUNO shows it;
 //   "package"  the OpenCode provider package that talks to it;
 //   "baseURL"  its OpenAI-compatible address;
 //   "keys"     where you get a free key;
-//   "models"   where its current models (and which are free) are listed.
+//   "models"   where its current models (and which are free) are listed;
+//   "check"    the address JUNO asks with the key to see whether it is good: one that answers only a good key
+//              (OpenRouter's model list answers anyone, so its key's own address is asked);
+//   "refused"  the HTTP answers that mean the key was refused (Google answers 400 to a key that is not one);
+//   "list"     its live model list, and what of it JUNO offers: "strip" is taken off the front of each id, "free_only"
+//              keeps the models whose listed prices are all zero, and "skip" leaves out models whose id matches one of
+//              these patterns (* any characters): those that do not chat or cannot use tools.
 {
   "schema": 1,
   "presets": {
@@ -17,21 +23,30 @@
       "package": "@opencode/ai/providers/openai-compatible",
       "baseURL": "https://openrouter.ai/api/v1",
       "keys": "https://openrouter.ai/settings/keys",
-      "models": "https://openrouter.ai/models?max_price=0"
+      "models": "https://openrouter.ai/models?max_price=0",
+      "check": "https://openrouter.ai/api/v1/key",
+      "refused": [401, 403],
+      "list": { "url": "https://openrouter.ai/api/v1/models", "strip": "", "free_only": true, "skip": [] }
     },
     "groq": {
       "name": "Groq",
       "package": "@opencode/ai/providers/openai-compatible",
       "baseURL": "https://api.groq.com/openai/v1",
       "keys": "https://console.groq.com/keys",
-      "models": "https://console.groq.com/docs/models"
+      "models": "https://console.groq.com/docs/models",
+      "check": "https://api.groq.com/openai/v1/models",
+      "refused": [401, 403],
+      "list": { "url": "https://api.groq.com/openai/v1/models", "strip": "", "free_only": false, "skip": ["*whisper*", "*tts*", "*orpheus*", "*guard*", "*safeguard*"] }
     },
     "gemini": {
       "name": "Google Gemini",
       "package": "@opencode/ai/providers/openai-compatible",
       "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
       "keys": "https://aistudio.google.com/apikey",
-      "models": "https://ai.google.dev/gemini-api/docs/models"
+      "models": "https://ai.google.dev/gemini-api/docs/models",
+      "check": "https://generativelanguage.googleapis.com/v1beta/openai/models",
+      "refused": [400, 401, 403],
+      "list": { "url": "https://generativelanguage.googleapis.com/v1beta/openai/models", "strip": "models/", "free_only": false, "skip": ["*embedding*", "*imagen*", "*veo*", "*lyria*", "*tts*", "*audio*", "*image*", "*live*", "aqa"] }
     }
   }
 }

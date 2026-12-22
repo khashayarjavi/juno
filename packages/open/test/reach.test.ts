@@ -34,16 +34,17 @@ function providers(entries: Record<string, { baseURL: string; key: string | null
 }
 
 describe("Increment 1.10 item 2: each provider key's reachability (D-564)", () => {
-  // proves item 2: each configured key is asked of its provider's model list, and judged by the answer's status alone
+  // proves item 2: each configured key is asked of its provider, and judged by the answer's status alone; OpenRouter is
+  // asked at its key's own address, since its model list answers anyone, a wrong key included (D-594, seen 2026-12-22)
   it("asks each provider's model list with its key, and reports only whether it was answered", async () => {
     const path = providers({ groq: { baseURL: "https://api.groq.com/openai/v1", key: KEY }, openrouter: { baseURL: "https://openrouter.ai/api/v1/", key: KEY }, gemini: { baseURL: "https://generativelanguage.googleapis.com/v1beta/openai", key: KEY }, down: { baseURL: "https://down.example", key: KEY } });
     const asked: { url: string; headers: Readonly<Record<string, string>> }[] = [];
     const reached = await providerReach(path, (url, headers) => {
       asked.push({ url, headers });
       if (url.startsWith("https://down.example")) return Promise.reject(Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } }));
-      return Promise.resolve({ status: url.includes("groq") ? 200 : url.includes("openrouter") ? 401 : 503 });
+      return Promise.resolve({ status: url.includes("groq") ? 200 : url.includes("openrouter") ? 401 : 503, body: "" });
     });
-    expect(asked.map((call) => call.url)).toEqual(["https://down.example/models", "https://generativelanguage.googleapis.com/v1beta/openai/models", "https://api.groq.com/openai/v1/models", "https://openrouter.ai/api/v1/models"]);
+    expect(asked.map((call) => call.url)).toEqual(["https://down.example/models", "https://generativelanguage.googleapis.com/v1beta/openai/models", "https://api.groq.com/openai/v1/models", "https://openrouter.ai/api/v1/key"]);
     expect(asked.every((call) => call.headers["authorization"] === `Bearer ${KEY}`)).toBe(true);
     expect(reached).toEqual([
       { name: "down", ok: false, detail: "its address could not be reached (ENOTFOUND)" },
@@ -61,7 +62,7 @@ describe("Increment 1.10 item 2: each provider key's reachability (D-564)", () =
     let calls = 0;
     const reached = await providerReach(path, () => {
       calls += 1;
-      return Promise.resolve({ status: 200 });
+      return Promise.resolve({ status: 200, body: "" });
     });
     expect(calls).toBe(0);
     expect(reached).toEqual([
@@ -75,7 +76,7 @@ describe("Increment 1.10 item 2: each provider key's reachability (D-564)", () =
   it("makes one kind of call: a GET that follows no redirect", () => {
     const source = readFileSync(new URL("../src/reach.ts", import.meta.url), "utf8");
     expect(source.match(/\bfetch\(/g)).toHaveLength(1);
-    expect(source).toContain('fetch(url, { method: "GET", headers: { ...headers }, redirect: "manual" })');
+    expect(source).toContain('fetch(url, { method: "GET", headers: { ...headers }, redirect: "manual", signal: ');
     expect(source).not.toMatch(/node:(?:net|tls|https?|dgram)\b|undici|WebSocket/);
   });
 });

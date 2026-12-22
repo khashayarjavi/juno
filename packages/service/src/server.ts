@@ -8,6 +8,7 @@ import { GRANT_SIGNATURE_MAX } from "../../contracts/src/index.js";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
+import type { ProviderControl } from "./providers.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
 
 /**
@@ -35,10 +36,13 @@ import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameter
  * Version 1.4 (the director's ruling of 2026-12-22; D-586), additive: `grants.draft` says which approval method the
  * operator uses now, and `projects.show` says that and how the project's grant was approved (`approval`).
  *
+ * Version 1.5 (the director's ruling of 2026-12-22 item 2; D-594), additive: `providers.*`, the operator's AI providers
+ * and their keys, managed in JUNO. A key comes in one request (`providers.offer`) and is in no answer, note or error.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.4.0";
+export const SERVICE_API_VERSION = "1.5.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -75,6 +79,11 @@ const OPERATIONS = {
   "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
   "engines.list": z.strictObject({}),
   "models.list": z.strictObject({ project: Id.optional() }),
+  "providers.list": z.strictObject({ project: Id.optional() }),
+  "providers.offer": z.strictObject({ provider: Id, key: z.string().min(1).max(4096).optional() }),
+  "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
+  "providers.test": z.strictObject({ provider: Id }),
+  "providers.remove": z.strictObject({ provider: Id }),
   "parameters.schema": z.strictObject({}),
   "parameters.effective": z.strictObject({ scope: z.enum(["service", ...API_LAYERS]), target: Id.optional() }),
   "parameters.set": z.strictObject({ scope: Text, target: Id, id: Text, value: z.unknown() }),
@@ -90,6 +99,8 @@ export type ServiceApiOptions = {
   readonly manager: SessionManager;
   /** The service's effective parameters now (read on every use: the API's parameters are hot). */
   readonly parameters: () => EffectiveParameters;
+  /** The operator's providers and their keys (D-594), when an engine the service hosts has them. */
+  readonly providers?: ProviderControl;
   readonly uid?: number;
   readonly challengeTimeoutMs?: number;
   readonly challengeTimer?: ChallengeTimer;
@@ -244,6 +255,17 @@ export class ServiceApiServer {
     }
   }
 
+  /** One request to the operator's providers; what they refuse is a refusal in their own words. */
+  async #withProviders<T>(ask: (providers: ProviderControl) => T | Promise<T>): Promise<T> {
+    const providers = this.#options.providers;
+    if (providers === undefined) throw new ServiceError("refused", "JUNO cannot keep API keys now: engine open (OpenCode), which uses them, is not part of this service. Run JUNO Setup again.");
+    try {
+      return await ask(providers);
+    } catch (error: unknown) {
+      throw new ServiceError("refused", error instanceof Error ? error.message : String(error));
+    }
+  }
+
   async #run(connection: Connection, op: Operation, args: Record<string, unknown>, send: (message: unknown) => void): Promise<unknown> {
     const manager = this.#options.manager;
     const text = (key: string): string => args[key] as string;
@@ -320,6 +342,17 @@ export class ServiceApiServer {
         return manager.engines();
       case "models.list":
         return manager.models(args["project"] === undefined ? undefined : text("project"));
+      case "providers.list":
+        return { providers: this.#options.providers?.list() ?? [], usable: manager.models(args["project"] === undefined ? undefined : text("project")).some((model) => model["refusal"] === null) };
+      case "providers.offer":
+        return this.#withProviders((providers) => providers.offer(text("provider"), args["key"] === undefined ? null : text("key")));
+      case "providers.add":
+        return this.#withProviders((providers) => providers.add(text("offer"), args["models"] as string[]));
+      case "providers.test":
+        return this.#withProviders((providers) => providers.test(text("provider")));
+      case "providers.remove":
+        await this.#withProviders((providers) => providers.remove(text("provider")));
+        return { removed: text("provider") };
       case "parameters.schema":
         return manager.schema();
       case "parameters.effective":
