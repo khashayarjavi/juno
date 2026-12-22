@@ -23,7 +23,8 @@ import { PlainLauncher, type ToolEngine } from "./tool-acceptance.js";
  *      installed and turned on, and the server's tools approved;
  *   2. one session uses all four: it opens the skill, is given the system's document whole, reads through the server,
  *      and has one call denied by the plugin; a call that needs the server's own grant parks;
- *   3. the service is started again on the same journal while the call is parked: the session is resumed, and the call,
+ *   3. the service is started again on the same journal while the call is parked: the session is resumed, the
+ *      plugin still denies, and the call,
  *      which did not run meanwhile, parks again; he approves that one call, it runs once, and the session's work ends;
  *   4. the skill is upgraded, and the resumed session opens the new version and no longer the old; he goes back, and it
  *      opens the old one and no longer the new;
@@ -153,7 +154,7 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
 
     // Step 3, and the upgrade of step 4.
     let upgraded = "";
-    await start([sendNote, sendNote, answer], async (client) => {
+    await start([open(secret), sendNote, sendNote, answer], async (client) => {
       expect(await ok<SessionView[]>(client, "sessions.list", { project: "app" })).toEqual([expect.objectContaining({ id: session, state: "interrupted" })]);
       await ok(client, "sessions.resume", { session });
       expect(await ok<SessionView>(client, "sessions.send", { session, text: "Go on." })).toMatchObject({ state: "parked", park: { target: { field: "input", value: JSON.stringify({ to: "a friend" }) } } });
@@ -162,7 +163,7 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
       await sign(client, once);
       const done = await ok<SessionView>(client, "queue.decide", { session, decision: "resume", grants: [once.grant.id] });
       expect(done.state, JSON.stringify(done)).toBe("ended");
-      expect(await outcomes(client, session, 5)).toEqual(["park", "allow"]);
+      expect(await outcomes(client, session, 5)).toEqual(["deny", "park", "allow"]);
       expect(engine.answers()).toEqual(["sent to a friend"]);
 
       const next = await install(client, "count-words", (path, text) => (path === "SKILL.md" ? text.replace(`version: "1.0"`, `version: "1.1"`) : text));
@@ -178,10 +179,10 @@ export async function runPhase2Acceptance(engine: ToolEngine): Promise<void> {
         expect(done.state, JSON.stringify(done)).toBe("ended");
       };
       await send(session);
-      expect(await outcomes(client, session, 7)).toEqual(["allow", "deny"]);
+      expect(await outcomes(client, session, 8)).toEqual(["allow", "deny"]);
       expect(await ok<PackageView>(client, "extensions.back", { package: "count-words" })).toMatchObject({ version: "1.0.0", hash: hashes.get("count-words"), on: { anywhere: true } });
       await send(session);
-      expect(await outcomes(client, session, 9)).toEqual(["allow", "deny"]);
+      expect(await outcomes(client, session, 10)).toEqual(["allow", "deny"]);
       expect(ran.map(({ detail }) => detail)).toEqual([upgraded, skill]);
 
       // Step 5.

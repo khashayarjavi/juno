@@ -28,7 +28,9 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Item 5: the manifest's schema and the example system are with the project's files, `phase-2/for-the-director`.
 - His actions, for the exit gate: install and turn on a skill 3, and a system 3; use the skill 3; remove one 4.
 
-**Remaining:** the pull request, its review, CI green, the merge gate (after PRs #130 and #131); then "Report for the director".
+**Review:** round 1 MERGE on 5fc06cb; three notes fixed since, two are B-424 and B-425. A later head is reviewed again.
+
+**Remaining:** CI green, the merge gate on the final head (PR #132, after PRs #130 and #131); then "Report for the director".
 
 ## Phase 2, Increment 2.6: systems (D-639 to D-642)
 
