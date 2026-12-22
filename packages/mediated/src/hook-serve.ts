@@ -44,7 +44,7 @@ import { HookAdmissionService, askAdmission, tellRefusedStart } from "./hook-adm
 import { McpGateway } from "./gateway.js";
 import { GatewaySessionFile } from "./gateway-cli.js";
 import { GatewayService } from "./gateway-service.js";
-import { ToolDoorService } from "./tool-door.js";
+import { type ToolDoorOptions, ToolDoorService } from "./tool-door.js";
 import { StdioUpstream } from "./gateway-stdio.js";
 import { HookService } from "./hook-service.js";
 import { CONSOLE_PRINCIPAL, ConsoleService, type HostedOwnLoop } from "./console-service.js";
@@ -117,6 +117,8 @@ export type HookServeIo = {
    * JUNO has no extensions package: the Service API says it has none.
    */
   readonly extensions?: (host: { readonly root: string; /** Where the tool servers' keys are kept: beside the journal, in the service's own state. */ readonly keys: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[] }) => Promise<ExtensionControl | null>;
+  /** Tests only: the program an engine starts to reach its tools, in place of this copy's built `juno-mcp.js`. */
+  readonly toolShim?: NonNullable<ToolDoorOptions["shim"]>;
   /** Called once the service listens; tests use it to drive it. */
   readonly ready?: (service: { readonly layer: SessionLayer }) => void;
   /**
@@ -476,7 +478,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         changes: sessions,
         ...(extensions === null ? {} : { extensions, readFolder: projectFolderReader(sealed) }),
         // Phase 2 Increment 2.4: the tool servers' calls, passed on only as the kernel allowed them.
-        ...(hosted.exchange === undefined ? {} : { doors: new ToolDoorService(layer, { exchange: hosted.exchange, take: (run, tool, input) => sessions.takeServerCall(run, tool, input) }) }),
+        ...(hosted.exchange === undefined ? {} : { doors: new ToolDoorService(layer, { exchange: hosted.exchange, ...(io.toolShim === undefined ? {} : { shim: io.toolShim }), take: (run, tool, input) => sessions.takeServerCall(run, tool, input) }) }),
         clock: () => new Date(layer.now()),
       });
       apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(extensions === null ? {} : { extensions }) });

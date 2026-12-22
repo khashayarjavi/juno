@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import type { EngineHostModule } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type SkillEngine, runAcceptance, runAgentAcceptance, runSkillAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runSkillAcceptance, runToolAcceptance } from "../../runner/test/index.js";
 import { OPEN_PARAMETERS, OpenEngine, FakeOpenCode, type FakeCall, type FakeTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, openSubject } from "../src/index.js";
 
 /**
@@ -27,6 +27,8 @@ function openCall(step: AcceptanceStep, at: number): FakeCall | null {
     case "malformed":
       // `workdir`: a field of OpenCode's shell tool the kernel's table does not have; the kernel refuses the call.
       return { id, tool: "shell", input: { command: step.command, workdir: "/" } };
+    case "tool":
+      return { id, tool: `juno_${step.tool}`, input: step.input };
     case "answer":
       return null;
   }
@@ -59,7 +61,7 @@ function effect(ran: (what: AcceptanceRan) => void): (call: FakeCall, input: Rea
 
 let fake: FakeOpenCode | null = null;
 
-const open: SkillEngine = {
+const open: ToolEngine = {
   name: "open",
   model: SCRIPTED_MODEL,
   // The scripted provider's models, at the ceiling the project's grant reads (internal), as the operator lists his own.
@@ -88,6 +90,10 @@ const open: SkillEngine = {
     return session;
   },
   instructed: () => fake?.instructed ?? [],
+  offered: () => [...new Set(fake?.offered ?? [])],
+  calls: (offered) => `juno_${offered}`,
+  answers: () => fake?.served.map(({ content }) => (content as { text: string }[])[0]?.text ?? "") ?? [],
+  given: () => JSON.stringify(fake?.launched ?? []),
   modelsAsked: () => fake?.prompted ?? [],
   switchedTo: "scripted/other",
 };
@@ -114,5 +120,12 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
   it("works as an agent from a package, which gains nothing by asking for more than the grant", async () => {
     await runAgentAcceptance(open);
     // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
+  }, 90_000);
+
+  // proves Phase 2 Increment 2.4, done when, and its items 1 to 4 and 6, on engine open (the steps are in
+  // packages/runner/test/tool-acceptance.ts)
+  it("uses a local and a remote tool server, each call through the kernel, each key only at its server", async () => {
+    await runToolAcceptance(open);
+    // Hang guard (D-471): as the skill's above: one service start with the engine's conformance suite, fewer model turns.
   }, 90_000);
 });

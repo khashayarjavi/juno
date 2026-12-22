@@ -1,0 +1,4 @@
+{
+  "run": { "program": "node", "file": "server.mjs" },
+  "keys": [{ "name": "NOTEBOOK_KEY", "says": "your notebook's key" }]
+}

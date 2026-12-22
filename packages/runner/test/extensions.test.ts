@@ -10,7 +10,7 @@ import { extensionsHosting, runExtensionsCommand } from "../src/extensions.js";
 
 type Module = NonNullable<Awaited<ReturnType<NonNullable<Parameters<typeof extensionsHosting>[0]>>>>;
 type Host = Parameters<Module["hostExtensions"]>[0];
-const HOST = { root: "/nowhere", journal: { record: () => 0, read: () => [] }, parameters: () => { throw new Error("not read here"); }, base: () => [] };
+const HOST = { root: "/nowhere", keys: "/nowhere", journal: { record: () => 0, read: () => [] }, parameters: () => { throw new Error("not read here"); }, base: () => [] };
 
 describe("Increment 2.1: hosting the packages' part (architecture §5.3)", () => {
   // proves item 4 with D-413: a file of a package is judged by the project import's own content rule (D-596), so a key

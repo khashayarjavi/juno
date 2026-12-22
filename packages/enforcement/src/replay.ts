@@ -216,6 +216,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:service_package_back": { not_counted: "the operator went back to the version before of a package" },
   "note:service_package_enabled": { not_counted: "the operator turned a package on, with what it asks for as he was shown it; it grants nothing (P2-R2)" },
   "note:service_package_disabled": { not_counted: "the operator turned a package off" },
+  "note:service_tools": { not_counted: "the operator's approved tools of a server, by class and hash, for a project (Phase 2 Increment 2.4)" },
   "note:service_skills": { not_counted: "the skills a session's model was told of, and those left off the list (Phase 2 Increment 2.2)" },
   "note:service_package_damaged": { not_counted: "a package whose stored content is not what was installed, so it is not loaded" },
   "note:service_package_removed": { not_counted: "a package removed, with everything of it but the journal's record" },

@@ -1,0 +1,11 @@
+// The local tool server of the acceptance on both engines (Phase 2 Increment 2.4): the same package for each.
+{
+  "format": 1,
+  "name": "notebook",
+  "title": "Notebook",
+  "description": "Keeps one note, and can send it.",
+  "kind": "mcp-server",
+  "version": "1.0.0",
+  "extension_points": [{ "point": "tools", "hook": "provide" }],
+  "needs": { "package": "1.0", "engine": "1.4" }
+}

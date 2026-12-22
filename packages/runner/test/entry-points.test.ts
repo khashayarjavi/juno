@@ -15,7 +15,7 @@ import { type JournalKey, JournalWriter, anchorOf, anchorPath, checkAnchors, lis
 import { blobFile, entriesFile, taskDir } from "../../journal/src/index.js";
 import { systemFilesystemIo } from "../../mediated/src/index.js";
 import { MCP_REVISION, McpGateway, type Upstream } from "../../mediated/src/index.js";
-import { GatewayService } from "../../mediated/src/index.js";
+import { GatewayService, ToolDoorService } from "../../mediated/src/index.js";
 import { HookService } from "../../mediated/src/index.js";
 import { ConsoleService } from "../../mediated/src/index.js";
 import { EngineRegistry } from "../../engine/src/index.js";
@@ -558,6 +558,15 @@ const CLASS_PROBES: Readonly<Record<string, ClassProbe>> = {
       return service;
     },
     state: [{ what: "the socket", path: join("<dir>", "sock", "service.sock"), kind: "socket" }],
+  },
+  // Phase 2 Increment 2.4: the door of a run's tool servers, one socket per run in the exchange folder.
+  "class.ToolDoorService": {
+    build: async (layer) => {
+      const service = new ToolDoorService(layer, { exchange: fx.dir, take: () => false });
+      (await service.open("probe", { list: () => Promise.resolve([]), call: () => Promise.reject(new Error("no call")) })).close();
+      return service;
+    },
+    state: [],
   },
   "class.GatewayService": {
     build: async (layer, socket = fx.socket) => {

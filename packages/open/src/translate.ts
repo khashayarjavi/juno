@@ -12,6 +12,8 @@ import { isAbsolute, resolve } from "node:path";
  *     never land on a field the table judges (a model's `file_path` beside `path` is judged as `opencode:file_path`).
  *   - A path field is made absolute against the session's working folder, which is where OpenCode resolves it; on an
  *     allow, OpenCode is handed the absolute path the kernel judged, so it runs exactly that.
+ *   - A tool of the session's own tool server (Phase 2 Increment 2.4) is OpenCode's `<server>_<tool>`; it reaches the
+ *     kernel as `mcp__<server>__<tool>`, its input whole, and the kernel refuses each it did not register.
  * Tool names and fields are OpenCode 2.5.1's, read from the tool definitions its server sends the model (2026-12-13;
  * `grep`, `patch`, `websearch` 2026-12-17; `todowrite` from the program's own schema: 2.5.1 does not offer it to the
  * default agent).
@@ -55,9 +57,16 @@ export type Translated = {
   readonly tool_input: Readonly<Record<string, unknown>>;
 };
 
+/** The tool server's own name of a tool OpenCode calls `<server>_<tool>` (observed on 2.5.1, 2026-12-22), or null. */
+function servedTool(tool: string, server: string | null): string | null {
+  return server !== null && tool.startsWith(`${server}_`) ? tool.slice(server.length + 1) : null;
+}
+
 /** An OpenCode call in the table's terms. A non-object input is judged as an empty one (the table refuses it). */
-export function toKernel(call: OpenCall, folder: string): Translated {
+export function toKernel(call: OpenCall, folder: string, server: string | null = null): Translated {
   const input = typeof call.input === "object" && call.input !== null && !Array.isArray(call.input) ? (call.input as Record<string, unknown>) : {};
+  const served = servedTool(call.tool, server);
+  if (served !== null) return { tool_name: `mcp__${String(server)}__${served}`, tool_input: { ...input } };
   const translation = Object.hasOwn(TRANSLATIONS, call.tool) ? TRANSLATIONS[call.tool] : undefined;
   if (translation === undefined) return { tool_name: `${UNTRANSLATED}${call.tool}`, tool_input: { ...input } };
   const out: Record<string, unknown> = {};
@@ -77,7 +86,8 @@ export function toKernel(call: OpenCall, folder: string): Translated {
  * What OpenCode runs for an allowed call: the input the kernel judged, back in OpenCode's terms. Null when it cannot be
  * translated back (a field with no OpenCode name), so the call is denied rather than run as something else.
  */
-export function fromKernel(tool: string, judged: Readonly<Record<string, unknown>>): Record<string, unknown> | null {
+export function fromKernel(tool: string, judged: Readonly<Record<string, unknown>>, server: string | null = null): Record<string, unknown> | null {
+  if (servedTool(tool, server) !== null) return { ...judged };
   const translation = Object.hasOwn(TRANSLATIONS, tool) ? TRANSLATIONS[tool] : undefined;
   if (translation === undefined) return null;
   const back = new Map(Object.entries(translation.fields).map(([open, table]) => [table, open]));

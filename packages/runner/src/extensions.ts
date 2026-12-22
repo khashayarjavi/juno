@@ -40,12 +40,12 @@ async function loadExtensions(): Promise<ExtensionsModule | null> {
 export type ExtensionsHosting = { readonly parameters: readonly Parameter[]; readonly extensions: NonNullable<HookServeIo["extensions"]> };
 
 /** `engines`: the operator's engines file, which names the tool servers' account; `remote`: the call to a remote server, node's `fetch` unless a test gives its own. */
-export async function extensionsHosting(load: () => Promise<ExtensionsModule | null> = loadExtensions, options: { readonly engines?: string; readonly remote?: RemoteCall } = {}): Promise<ExtensionsHosting> {
+export async function extensionsHosting(load: () => Promise<ExtensionsModule | null> = loadExtensions, options: { readonly engines?: string; readonly remote?: RemoteCall; /** Tests only: what starts local servers, in place of the engines file's launcher. */ readonly local?: LocalServers } = {}): Promise<ExtensionsHosting> {
   const module = await load();
   if (module === null) return { parameters: [], extensions: () => Promise.resolve(null) };
   const file = options.engines === undefined ? undefined : readEnginesFile(options.engines);
   if (file?.servers !== undefined && file.servers.account === file.launcher.account) throw new Error("the engines file gives tool servers the engines' own account, so nothing is served (P2-R4)");
-  const local = file?.servers === undefined ? null : { launcher: agentAccountLauncher({ socket: file.servers.socket, account: file.servers.account }), programs: definedOnly(file.servers.programs) };
+  const local = options.local ?? (file?.servers === undefined ? null : { launcher: agentAccountLauncher({ socket: file.servers.socket, account: file.servers.account }), programs: definedOnly(file.servers.programs) });
   const scanner = new ContentScanner(loadSecretPatterns());
   return {
     parameters: module.EXTENSIONS_PARAMETERS,

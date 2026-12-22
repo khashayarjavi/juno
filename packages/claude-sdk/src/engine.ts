@@ -118,6 +118,7 @@ export class ClaudeSdkEngine implements Engine {
       interceptToolCall: "the Claude Agent SDK's PreToolUse hook hands every tool call to JUNO's kernel (mode C's judgement of Claude Code's calls) before it runs, and canUseTool allows only a call the kernel allowed",
       parameters: CLAUDE_SDK_PARAMETERS,
       instructions: true,
+      tools: true,
     };
   }
 
@@ -126,7 +127,7 @@ export class ClaudeSdkEngine implements Engine {
     const settings = Settings.safeParse(session.settings);
     if (!settings.success) return Promise.reject(new EngineError(`engine claude-sdk takes the settings { cwd, session }: ${settings.error.message}`));
     // Contract 1.2 (D-541): the session's own effective parameters, when the service gives them.
-    return Promise.resolve(new ClaudeSdkSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, settings.data, session.instructions));
+    return Promise.resolve(new ClaudeSdkSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, settings.data, session.instructions, session.tools));
   }
 }
 
@@ -166,7 +167,10 @@ class ClaudeSdkSession implements EngineSession {
   /** Contract 1.3: JUNO's standing instructions, read as each conversation starts or goes on. */
   readonly #instructions: () => string;
 
-  constructor(options: ClaudeSdkEngineOptions, id: string, settings: z.output<typeof Settings>, instructions: () => string = () => "") {
+  readonly #tools: EngineSessionSpec["tools"];
+
+  constructor(options: ClaudeSdkEngineOptions, id: string, settings: z.output<typeof Settings>, instructions: () => string = () => "", tools?: EngineSessionSpec["tools"]) {
+    this.#tools = tools;
     this.id = id;
     this.#instructions = instructions;
     this.#options = options;
@@ -292,7 +296,8 @@ class ClaudeSdkSession implements EngineSession {
       disallowedTools: [...CLAUDE_SDK_DISABLED_TOOLS],
       settingSources: [],
       strictMcpConfig: true,
-      mcpServers: {},
+      // Contract 1.4: JUNO's own tool server alone. Claude Code gets it on its command line, so it names no key.
+      mcpServers: this.#tools === undefined ? {} : { [this.#tools.name]: { type: "stdio", command: this.#tools.command, args: [...this.#tools.args] } },
       permissionMode: "default",
       canUseTool: (_tool, _input, options) => Promise.resolve(this.#permission(options.toolUseID)),
       hooks: {

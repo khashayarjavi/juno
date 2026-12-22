@@ -1,7 +1,7 @@
 import { probeContainerRuntime, runtimeRefusal, type ServiceName, systemHostIo } from "../../enforcement/src/index.js";
 import { McpGateway } from "../../mediated/src/index.js";
 import { runGatewayCli } from "../../mediated/src/index.js";
-import { GatewayService } from "../../mediated/src/index.js";
+import { GatewayService, ToolDoorService } from "../../mediated/src/index.js";
 import { HookService } from "../../mediated/src/index.js";
 import { ConsoleService } from "../../mediated/src/index.js";
 import { ServiceApiServer } from "../../service/src/index.js";
@@ -174,6 +174,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "class.ServiceApiServer", kind: "class", module: "packages/service/src/server.ts", name: "ServiceApiServer", service: "hook", admits: false, implementation: ServiceApiServer },
   // D-457: the gateway mode, hosted by the one service on its layer and journal.
   { id: "class.McpGateway", kind: "class", module: "packages/mediated/src/gateway.ts", name: "McpGateway", service: "hook", admits: true, implementation: McpGateway },
+  { id: "class.ToolDoorService", kind: "class", module: "packages/mediated/src/tool-door.ts", name: "ToolDoorService", service: "hook", admits: false, implementation: ToolDoorService },
   { id: "class.GatewayService", kind: "class", module: "packages/mediated/src/gateway-service.ts", name: "GatewayService", service: "hook", admits: false, implementation: GatewayService },
 ];
 

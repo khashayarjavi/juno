@@ -117,8 +117,8 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
 
   // proves item 1: the greeting names the version and every operation; another major is refused; so is an unknown op
   it("greets with its version and operations, and refuses another major version and an unknown operation", async () => {
-    expect(client?.api).toEqual({ version: "1.8.0", operations: SERVICE_OPERATIONS });
-    expect(SERVICE_OPERATIONS).toEqual(["agents.list", "engines.list", "extensions.back", "extensions.decide", "extensions.disable", "extensions.enable", "extensions.install", "extensions.list", "extensions.remove", "extensions.show", "grants.draft", "grants.levels", "grants.sign", "models.list", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.find", "projects.list", "projects.show", "providers.add", "providers.list", "providers.offer", "providers.remove", "providers.test", "queue.decide", "queue.list", "sessions.changes", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.switch", "sessions.undo", "sessions.unwatch", "sessions.watch", "skills.found", "skills.list"]);
+    expect(client?.api).toEqual({ version: "1.9.0", operations: SERVICE_OPERATIONS });
+    expect(SERVICE_OPERATIONS).toEqual(["agents.list", "engines.list", "extensions.back", "extensions.decide", "extensions.disable", "extensions.enable", "extensions.install", "extensions.list", "extensions.remove", "extensions.show", "grants.draft", "grants.held", "grants.levels", "grants.sign", "models.list", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.find", "projects.list", "projects.show", "providers.add", "providers.list", "providers.offer", "providers.remove", "providers.test", "queue.decide", "queue.list", "sessions.changes", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.switch", "sessions.undo", "sessions.unwatch", "sessions.watch", "skills.found", "skills.list", "tools.draft", "tools.draft_call", "tools.key", "tools.list", "tools.look"]);
     const other = await client?.request("projects.list", {}, 2);
     expect(other).toMatchObject({ ok: false, error: { code: "bad_request", message: expect.stringMatching(/speaks Service API 1/) } });
     expect((await refusal("sessions.delete")).message).toMatch(/no operation sessions\.delete/);
@@ -130,7 +130,7 @@ describe("Increment 1.2 item 1: projects, engines and parameters", () => {
   // proves item 1 (projects: add, list, show settings)
   it("adds, lists and shows projects, refusing a duplicate and a path that is not a folder", async () => {
     await project();
-    expect(await ok("projects.list")).toEqual([{ id: "app", name: "app", path: join(work, "app"), values: {}, trust: null, grant: null, grant_status: null }]);
+    expect(await ok("projects.list")).toEqual([{ id: "app", name: "app", path: join(work, "app"), values: {}, trust: null, grant: null, grant_status: null, tools: [] }]);
     expect(await ok("projects.show", { project: "app" })).toMatchObject({ project: { id: "app" }, effective: { [FREE.id]: { value: 0.5, layer: "operator" } } });
     expect((await refusal("projects.add", { name: "app", path: work })).message).toMatch(/already exists/);
     expect((await refusal("projects.add", { name: "other", path: join(work, "missing") })).code).toBe("refused");
@@ -139,7 +139,7 @@ describe("Increment 1.2 item 1: projects, engines and parameters", () => {
 
   // proves item 1 (engines and models: list, with their parameters)
   it("lists the registered engines with their models and parameters", async () => {
-    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.3.0", models: ["script-model"], parameters: [] }]);
+    expect(await ok("engines.list")).toEqual([{ name: "script", version: "1.0.0", contract: "1.4.0", models: ["script-model"], parameters: [] }]);
   });
 
   // proves item 1 (parameters: the schema, the effective values) and architecture §5.2's descriptor fields
@@ -274,7 +274,7 @@ describe("Increment 1.2 item 2: sessions are journalled; a restart loses nothing
     engine = new ScriptEngine();
     await start();
 
-    expect(await ok("projects.list")).toEqual([{ id: "app", name: "app", path: join(work, "app"), values: { [FREE.id]: 1.25 }, trust: null, grant: null, grant_status: null }]);
+    expect(await ok("projects.list")).toEqual([{ id: "app", name: "app", path: join(work, "app"), values: { [FREE.id]: 1.25 }, trust: null, grant: null, grant_status: null, tools: [] }]);
     const listed = (await ok("sessions.list")) as { id: string; state: string }[];
     expect(Object.fromEntries(listed.map((view) => [view.id, view.state]))).toEqual({ [parked]: "interrupted", [ended]: "interrupted", [stopped]: "stopped" });
     expect(await ok("queue.list")).toEqual([]);

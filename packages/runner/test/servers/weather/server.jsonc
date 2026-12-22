@@ -1,0 +1,4 @@
+{
+  "url": "https://weather.example/mcp",
+  "keys": [{ "name": "WEATHER_KEY", "prefix": "Bearer " }]
+}

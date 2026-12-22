@@ -1,3 +1,4 @@
+import { ScriptedToolClient } from "../../engine/src/index.js";
 import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
 
 /**
@@ -10,7 +11,8 @@ import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkSp
  *   - a hook that throws blocks the call only under `onFailure: "block"`; otherwise the call goes ahead;
  *   - `deny` never runs; `allow` runs with `updatedInput` when given; no decision asks `canUseTool` when there is one,
  *     and runs the call when there is none (as an engine that forgot both would let it);
- *   - a tool outside `tools`, or in `disallowedTools`, never runs;
+ *   - a tool outside `tools`, or in `disallowedTools`, never runs; a tool of an MCP server in `mcpServers` is called
+ *     `mcp__<server>__<tool>`, and runs only when that server, started as named, lists it (Phase 2 Increment 2.4);
  *   - `maxTurns` ends the conversation with `error_max_turns`; an abort ends it by throwing, at the next turn.
  *   - Claude Code is started through `spawnClaudeCodeProcess`, with `pathToClaudeCodeExecutable` and the `env` the
  *     engine gave plus the SDK's own variables, before anything else; a process that is refused or exits before it
@@ -27,6 +29,9 @@ export class FakeClaudeSdk implements ClaudeSdk {
   readonly received: SdkOptions[] = [];
   /** The Claude Code process of each conversation, as the engine's spawner answered it. */
   readonly spawned: SdkSpawnedProcess[] = [];
+  /** The tools each MCP server listed as a conversation started, and every answer one gave to a call. */
+  readonly offered: string[][] = [];
+  readonly served: Readonly<Record<string, unknown>>[] = [];
   readonly #turns: FakeTurn[];
   readonly #run: (call: FakeCall, input: Readonly<Record<string, unknown>>) => void;
   #messages = 0;
@@ -53,14 +58,21 @@ export class FakeClaudeSdk implements ClaudeSdk {
     } catch (error: unknown) {
       throw new Error(`Claude Code process failed to start: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
+    const clients = new Map<string, ScriptedToolClient>();
     try {
-      yield* this.#turnsOf(options, sessionId, signal);
+      for (const [name, server] of Object.entries(options.mcpServers)) {
+        const client = await ScriptedToolClient.open(server);
+        clients.set(name, client);
+        this.offered.push((await client.tools()).map((tool) => tool.name));
+      }
+      yield* this.#turnsOf(options, sessionId, signal, clients);
     } finally {
+      for (const client of clients.values()) client.close();
       claudeCode.stdin.end();
     }
   }
 
-  async *#turnsOf(options: SdkOptions, sessionId: string, signal: AbortSignal): AsyncGenerator<SdkMessage, void> {
+  async *#turnsOf(options: SdkOptions, sessionId: string, signal: AbortSignal, clients: ReadonlyMap<string, ScriptedToolClient>): AsyncGenerator<SdkMessage, void> {
     yield { type: "system", session_id: sessionId } as SdkMessage;
     for (let taken = 0; ; taken += 1) {
       if (signal.aborted) throw abortError();
@@ -82,11 +94,22 @@ export class FakeClaudeSdk implements ClaudeSdk {
         yield { type: "result", subtype: "success", session_id: sessionId, is_error: false, total_cost_usd: 0 };
         return;
       }
-      for (const call of turn.calls) await this.#call(options, sessionId, call);
+      for (const call of turn.calls) await this.#call(options, sessionId, call, clients);
     }
   }
 
-  async #call(options: SdkOptions, sessionId: string, call: FakeCall): Promise<void> {
+  /** One call of an MCP server's tool: its result goes to the `PostToolUse` hooks, a failed one to `PostToolUseFailure`. */
+  async #serve(options: SdkOptions, base: Readonly<Record<string, unknown>>, client: ScriptedToolClient, tool: string, input: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<void> {
+    if (!(await client.tools()).some(({ name }) => name === tool)) return;
+    const answer = await client.call(tool, input);
+    this.served.push(answer);
+    const failed = answer["isError"] === true;
+    for (const matcher of failed ? options.hooks.PostToolUseFailure : options.hooks.PostToolUse) {
+      for (const hook of matcher.hooks) await hook({ ...base, tool_input: input, ...(failed ? { hook_event_name: "PostToolUseFailure", error: JSON.stringify(answer["content"]) } : { hook_event_name: "PostToolUse", tool_response: answer["content"] }) }, String(base["tool_use_id"]), { signal });
+    }
+  }
+
+  async #call(options: SdkOptions, sessionId: string, call: FakeCall, clients: ReadonlyMap<string, ScriptedToolClient>): Promise<void> {
     const signal = options.abortController.signal;
     const base = { session_id: sessionId, transcript_path: "/dev/null", cwd: options.cwd, tool_name: call.name, tool_input: call.input, tool_use_id: call.id };
     let decision: "allow" | "deny" | null = null;
@@ -110,6 +133,12 @@ export class FakeClaudeSdk implements ClaudeSdk {
       }
     }
     if (decision === "deny") return;
+    const served = [...clients].find(([name]) => call.name.startsWith(`mcp__${name}__`));
+    if (served !== undefined && decision === null) {
+      if ((await options.canUseTool(call.name, input, { signal, toolUseID: call.id })).behavior === "deny") return;
+      await this.#serve(options, base, served[1], call.name.slice(`mcp__${served[0]}__`.length), input, signal);
+      return;
+    }
     if (!options.tools.includes(call.name) || options.disallowedTools.includes(call.name)) return;
     if (decision === null) {
       const permission = await options.canUseTool(call.name, input, { signal, toolUseID: call.id });

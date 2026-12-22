@@ -489,6 +489,34 @@
               "maxLength": 4096,
               "description": "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere. Governance: operator. Layers: operator.",
               "default": ".claude/skills .agents/skills"
+            },
+            "server_call_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600,
+              "description": "How long a tool server may take to answer one call. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 120
+            },
+            "server_max_answer_bytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 16777216,
+              "description": "The longest answer JUNO takes from a tool server. It stops a server that sends a longer one. Governance: operator. Layers: operator. Unit: bytes.",
+              "default": 4194304
+            },
+            "server_max_tools": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "The most tools one tool server may have. JUNO uses none of a server that lists more. Governance: operator. Layers: operator. Unit: tools.",
+              "default": 100
+            },
+            "server_start_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600,
+              "description": "How long a tool server may take to start, or to say which tools it has the first time. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 30
             }
           }
         },
@@ -554,6 +582,34 @@
           "maxLength": 4096,
           "description": "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere. Governance: operator. Layers: operator.",
           "default": ".claude/skills .agents/skills"
+        },
+        "extensions.server_call_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long a tool server may take to answer one call. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 120
+        },
+        "extensions.server_max_answer_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 16777216,
+          "description": "The longest answer JUNO takes from a tool server. It stops a server that sends a longer one. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 4194304
+        },
+        "extensions.server_max_tools": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "The most tools one tool server may have. JUNO uses none of a server that lists more. Governance: operator. Layers: operator. Unit: tools.",
+          "default": 100
+        },
+        "extensions.server_start_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "How long a tool server may take to start, or to say which tools it has the first time. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 30
         },
         "install": {
           "type": "object",
@@ -1009,6 +1065,29 @@
                 }
               }
             },
+            "tools": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "call_minutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1440,
+                  "description": "How long your approval of one call of a tool that cannot be undone lasts, from when JUNO asks you for it. Governance: operator. Layers: operator. Unit: minutes.",
+                  "default": 15
+                },
+                "sensitivity": {
+                  "enum": [
+                    "public",
+                    "internal",
+                    "confidential",
+                    "secret"
+                  ],
+                  "description": "The most sensitive session a tool server may be used from. A session that has read anything above it gets no call through to a tool server. Governance: operator. Layers: operator.",
+                  "default": "internal"
+                }
+              }
+            },
             "view": {
               "type": "object",
               "additionalProperties": false,
@@ -1098,6 +1177,23 @@
             "secret"
           ],
           "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
+          "default": "internal"
+        },
+        "service.tools.call_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440,
+          "description": "How long your approval of one call of a tool that cannot be undone lasts, from when JUNO asks you for it. Governance: operator. Layers: operator. Unit: minutes.",
+          "default": 15
+        },
+        "service.tools.sensitivity": {
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "secret"
+          ],
+          "description": "The most sensitive session a tool server may be used from. A session that has read anything above it gets no call through to a tool server. Governance: operator. Layers: operator.",
           "default": "internal"
         },
         "service.view.diff_lines": {
@@ -1754,6 +1850,34 @@
                 "maxLength": 4096,
                 "description": "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere. Governance: operator. Layers: operator.",
                 "default": ".claude/skills .agents/skills"
+              },
+              "server_call_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600,
+                "description": "How long a tool server may take to answer one call. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 120
+              },
+              "server_max_answer_bytes": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 16777216,
+                "description": "The longest answer JUNO takes from a tool server. It stops a server that sends a longer one. Governance: operator. Layers: operator. Unit: bytes.",
+                "default": 4194304
+              },
+              "server_max_tools": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "description": "The most tools one tool server may have. JUNO uses none of a server that lists more. Governance: operator. Layers: operator. Unit: tools.",
+                "default": 100
+              },
+              "server_start_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600,
+                "description": "How long a tool server may take to start, or to say which tools it has the first time. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 30
               }
             }
           },
@@ -1819,6 +1943,34 @@
             "maxLength": 4096,
             "description": "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere. Governance: operator. Layers: operator.",
             "default": ".claude/skills .agents/skills"
+          },
+          "extensions.server_call_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "How long a tool server may take to answer one call. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 120
+          },
+          "extensions.server_max_answer_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 16777216,
+            "description": "The longest answer JUNO takes from a tool server. It stops a server that sends a longer one. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 4194304
+          },
+          "extensions.server_max_tools": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "The most tools one tool server may have. JUNO uses none of a server that lists more. Governance: operator. Layers: operator. Unit: tools.",
+            "default": 100
+          },
+          "extensions.server_start_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "How long a tool server may take to start, or to say which tools it has the first time. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 30
           },
           "install": {
             "type": "object",
@@ -2274,6 +2426,29 @@
                   }
                 }
               },
+              "tools": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "call_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "description": "How long your approval of one call of a tool that cannot be undone lasts, from when JUNO asks you for it. Governance: operator. Layers: operator. Unit: minutes.",
+                    "default": 15
+                  },
+                  "sensitivity": {
+                    "enum": [
+                      "public",
+                      "internal",
+                      "confidential",
+                      "secret"
+                    ],
+                    "description": "The most sensitive session a tool server may be used from. A session that has read anything above it gets no call through to a tool server. Governance: operator. Layers: operator.",
+                    "default": "internal"
+                  }
+                }
+              },
               "view": {
                 "type": "object",
                 "additionalProperties": false,
@@ -2363,6 +2538,23 @@
               "secret"
             ],
             "description": "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on. Governance: operator. Layers: operator.",
+            "default": "internal"
+          },
+          "service.tools.call_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "How long your approval of one call of a tool that cannot be undone lasts, from when JUNO asks you for it. Governance: operator. Layers: operator. Unit: minutes.",
+            "default": 15
+          },
+          "service.tools.sensitivity": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "secret"
+            ],
+            "description": "The most sensitive session a tool server may be used from. A session that has read anything above it gets no call through to a tool server. Governance: operator. Layers: operator.",
             "default": "internal"
           },
           "service.view.diff_lines": {

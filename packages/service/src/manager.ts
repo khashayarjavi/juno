@@ -428,8 +428,8 @@ export class SessionManager {
     const approved = this.#approvedOf(project, server);
     const listed = tools.map((tool): ToolLook["listed"][number] => {
       const had = approved?.tools.find(({ name }) => name === tool.name);
-      const state = approved === null ? "new" : had === undefined ? "off" : isApproved(server, had, tool) ? "on" : "changed";
-      return { name: tool.name, description: tool.description, input_schema: tool.input_schema, proposed: tool.proposed, class: state === "on" && had !== undefined ? had.class : state === "off" ? "off" : tool.proposed, state };
+      const stands = approved === null ? "new" : had === undefined ? "off" : isApproved(server, had, tool) ? "on" : "changed";
+      return { name: tool.name, description: tool.description, input_schema: tool.input_schema, proposed: tool.proposed, class: stands === "on" && had !== undefined ? had.class : stands === "off" ? "off" : tool.proposed, state: stands };
     });
     return { ...this.#serverView(project, loaded), seen: seenHash(tools), listed, refused, gone: (approved?.tools ?? []).filter(({ name }) => !tools.some((tool) => tool.name === name)).map(({ name }) => name) };
   }
