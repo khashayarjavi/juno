@@ -104,6 +104,27 @@ describe("Increment 2.4 item 6 (D-630, D-631): another package under a tool serv
   });
 });
 
+describe("B-396: a tool server's key goes only to a version he turned on", () => {
+  // proves item 1 of the director's ruling (D-653): a version he never turned on, which would get the very same key, is off
+  // after going back, so nothing can be connected to; turned on, it is the same server and has its key
+  it("gives no key to a version that going back brings", async () => {
+    const server = (code: string): FixtureFile[] => [
+      { path: "juno-package.jsonc", content: JSON.stringify({ format: 1, name: "notes", kind: "mcp-server", version: "1.0.0" }) },
+      { path: "server.jsonc", content: JSON.stringify({ run: { program: "node", file: "server.mjs", args: [] }, keys: [{ name: "NOTES_KEY" }] }) },
+      { path: "server.mjs", content: code },
+    ];
+    const { package: never } = await installed(server("1"));
+    const { package: mine } = await installed(server("2"));
+    await extensions.enable("notes", mine.hash, "app");
+    extensions.setKey("notes", "NOTES_KEY", "nk-not-a-real-key");
+    await extensions.back("notes");
+    expect(extensions.servers("app")).toEqual([]);
+    await extensions.enable("notes", never.hash, "app");
+    expect(extensions.servers("app")).toMatchObject([{ hash: never.hash }]);
+    expect(extensions.keys("notes")).toMatchObject([{ set: true }]);
+  });
+});
+
 describe("Increment 2.1: the conformance suite for packages (item 8)", () => {
   // proves "done when": each kind installs, is listed, upgrades, goes back and is removed, and leaves the store as it was
   it.each(PACKAGE_KINDS)("a %s package passes its whole life", async (kind) => {
@@ -336,14 +357,48 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
     expect(extensions.loaded("a").map(({ name }) => name)).toEqual(["release-scribe"]);
   });
 
-  it("does not go back, while on, to a version that asks for more than was turned on", async () => {
-    await install(fixture("plugin", "v2"));
-    const { package: narrow } = await installed(fixture("plugin", "v1"));
-    await extensions.enable(narrow.name, narrow.hash, null);
-    await expect(extensions.back(narrow.name)).rejects.toThrow(/asks for more than you turned on/);
-    await extensions.disable(narrow.name, null);
-    expect((await extensions.back(narrow.name)).version).toBe("1.1.0");
-    await expect(extensions.back(narrow.name)).rejects.toThrow(/no version .* from before/);
+  // proves B-396 (the director's ruling on Phase 2's report, item 1; D-653) for every kind: a version he never turned on is
+  // not run by going back; the package is off everywhere, after a restart too, until he turns that very version on
+  it.each(PACKAGE_KINDS)("goes back to a %s he never turned on, and leaves it off", async (kind) => {
+    const { package: never } = await installed(fixture(kind, "v1"));
+    const { package: next } = await installed(fixture(kind, "v2"));
+    await extensions.enable(next.name, next.hash, null);
+    await extensions.enable(next.name, next.hash, "a");
+    const said = extensions.show(next.name);
+    const back = await extensions.back(next.name);
+    expect(back).toMatchObject({ hash: never.hash, version: never.version, asks: never.asks, on: { anywhere: false, everywhere: false, projects: [], except: [] }, before: null });
+    expect([said.before, said.before_was_on, back.before_was_on]).toEqual([never.version, false, null]);
+    const running = (): unknown[] => ["a", "b"].flatMap((project) => [...extensions.loaded(project), ...extensions.plugins(project), ...extensions.servers(project), ...extensions.agents(project), ...extensions.profiles(project)]);
+    expect(running()).toEqual([]);
+    extensions = open();
+    expect(running()).toEqual([]);
+    await expect(extensions.enable(next.name, next.hash, "a")).rejects.toThrow(/not the version you were shown/);
+    await extensions.enable(next.name, never.hash, "a");
+    expect(extensions.loaded("a").map(({ hash }) => hash)).toContain(never.hash);
+    expect(extensions.loaded("b")).toEqual([]);
+  });
+
+  // proves the other half of the ruling: a version that was on stays on where the package is, however it came to be on
+  it("stays on when it goes back to a version that was on", async () => {
+    const { package: first } = await installed(fixture("plugin", "v1"));
+    await extensions.enable(first.name, first.hash, "a");
+    await extensions.disable(first.name, null);
+    const { package: second } = await installed(fixture("plugin", "v2"));
+    await extensions.enable(second.name, second.hash, "b");
+    expect(extensions.show(first.name).before_was_on).toBe(true);
+    expect(await extensions.back(first.name)).toMatchObject({ hash: first.hash, on: { projects: ["b"] } });
+    await expect(extensions.back(first.name)).rejects.toThrow(/no version .* from before/);
+  });
+
+  // proves that what was turned on ends with the package: the same content installed again was never turned on
+  it("forgets which versions were on when the package is removed", async () => {
+    const { package: first } = await installed(fixture("skill", "v1"));
+    await extensions.enable(first.name, first.hash, "a");
+    await extensions.remove(first.name);
+    await install(fixture("skill", "v1"));
+    const { package: second } = await installed(fixture("skill", "v2"));
+    await extensions.enable(second.name, second.hash, "a");
+    expect((await extensions.back(second.name)).on.anywhere).toBe(false);
   });
 
   it("refuses the same content again, and another kind under the same name", async () => {

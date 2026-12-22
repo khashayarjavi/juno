@@ -146,6 +146,22 @@ describe("Increment 2.6 item 1: a system is one package", () => {
     expect(extensions.plugins("app")).toMatchObject([{ name: "guard" }]);
   });
 
+  // proves B-396 (D-653) for each part of a system: none of a version he never turned on runs after going back, its server
+  // and its plugin among them, though each part had been on in the version he leaves; turned on, all of them do
+  it("leaves every part off when it goes back to a version he never turned on", async () => {
+    const parts = { parts: [{ folder: "writer" }, { folder: "draft" }, { folder: "desk" }, { folder: "guard" }] };
+    const files = (code: string): FixtureFile[] => system(parts, [...server("desk", code), ...plugin("guard")]);
+    const { package: never } = await install(files("1"));
+    const { package: next } = await install(files("2"));
+    await extensions.enable("studio", next.hash, "app");
+    extensions.setKey("desk", "DESK_KEY", "nk-not-a-real-key");
+    expect(await extensions.back("studio")).toMatchObject({ hash: never.hash, on: { anywhere: false } });
+    expect([names(), extensions.agents("app"), extensions.servers("app"), extensions.plugins("app"), extensions.documents("app")]).toEqual([[], [], [], [], []]);
+    await extensions.enable("studio", never.hash, "app");
+    expect(names()).toEqual(["studio", "writer", "draft", "desk", "guard"]);
+    expect(extensions.plugins("app")).toMatchObject([{ name: "guard" }]);
+  });
+
   // proves Increment 2.1 item 5 for parts: a new part waits even under the title of one he turned on
   it("asks for a new part that has the title of an old one", async () => {
     const { package: view } = await install(system());

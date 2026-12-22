@@ -117,6 +117,7 @@ const packageView = (over: Partial<PackageView> = {}): PackageView => ({
   later: [],
   waiting: null,
   before: null,
+  before_was_on: null,
   files: ["SKILL.md"],
   ...over,
 });
@@ -163,12 +164,13 @@ class ScriptedExtensions implements ExtensionControl {
   }
   decide(name: string, hash: string, accept: boolean): Promise<PackageView> {
     this.asked.push({ decide: name, hash, accept });
-    this.packages = [packageView({ ...this.packages[0], waiting: null, ...(accept ? { version: "2.0.0", before: "1.0.0" } : {}) })];
+    this.packages = [packageView({ ...this.packages[0], waiting: null, ...(accept ? { version: "2.0.0", before: "1.0.0", before_was_on: true } : {}) })];
     return Promise.resolve(this.show());
   }
   back(name: string): Promise<PackageView> {
     this.asked.push({ back: name });
-    this.packages = [packageView({ ...this.packages[0], version: "1.0.0", before: null })];
+    const [had] = this.packages;
+    this.packages = [packageView({ ...had, version: "1.0.0", before: null, before_was_on: null, ...(had?.before_was_on === false ? { hash: HASH("e"), on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] } } : {}) })];
     return Promise.resolve(this.show());
   }
   remove(name: string): Promise<void> {
@@ -619,6 +621,17 @@ describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /exten
     expect(code).toBe(0);
     expect(packages.asked).toEqual([{ disable: "tidy-notes", project: "app" }, { remove: "tidy-notes" }]);
     await expect(screen).toMatchFileSnapshot("__snapshots__/extensions.txt");
+  });
+
+  // proves B-396 (D-653) on his screen: going back to a version he never turned on says so before and after, shows what it
+  // is, and turns it on only by his next number, with the hash of that version
+  it("goes back to a version he never turned on, shows what it is, and asks him to turn it on", async () => {
+    const on = { here: null, anywhere: true, everywhere: false, projects: ["app"], except: [] };
+    packages.packages = [packageView({ on, version: "2.0.0", before: "1.0.0", before_was_on: false })];
+    const { code, screen } = await juno(["/extensions", "1", "4", "1", "", "/quit"]);
+    expect(code).toBe(0);
+    expect(packages.asked).toEqual([{ back: "tidy-notes" }, { enable: "tidy-notes", hash: HASH("e"), project: "app" }]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/extensions-back.txt");
   });
 
   // proves item 3 ("the operator is told"): a package whose content changed, and one that waits, are said as JUNO opens

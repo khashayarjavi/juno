@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** none. Increments 2.0 to 2.7 are merged (PRs #125 to #132), and a fix to the slow-disk check after them (PR #133, D-650). Next: "Report for the director", and stop; the director writes the Phase 3 plan.
+**Current increment:** 2.8, the last before the operator's try (the director's ruling on Phase 2's report, D-651). Increments 2.0 to 2.7 are merged (PRs #125 to #132) and accepted as built, with a fix to the slow-disk check after them (PR #133, D-650). After 2.8: "Report for the director", and stop; Phase 3 is not started.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -16,6 +16,19 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 > Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it.
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
+
+## Phase 2, Increment 2.8: before the operator's try (D-651 to D-655)
+
+**NOT PROVEN:** nothing was tried on the operator's PC. The upgrade from 779df61 ran on a real Ubuntu with systemd, but these were stand-ins: Windows and its windows, WSL, his approval key, GitHub, the AI provider, the Claude Agent SDK and Claude Code (`docs/evidence/phase-2-upgrade.md`). Windows Hello's way was not run there. No real AI model has used a package (D-002).
+
+**Done:**
+- Item 0: the last merge records (2.7's CI on main, PR #133) are below; every review note of 2.0 to 2.7 was already in BACKLOG.md, checked one by one; the `queue.test.ts` failure is B-462.
+- Item 1 (D-653, closes B-396): going back to a version he never turned on leaves the package off; JUNO shows what it is and asks. One rule, in the journal's replay, for every kind and every part of a system. The tests that fail on 3322c3f are in `packages/extensions/test/packages.test.ts` and `systems.test.ts`. Service API 1.12.0. `verify-windows-app` does it in JUNO's real window.
+- Item 2 (D-654, closes B-462): the queue's hang guards are sized from counted disk writes, and run on the slow disk in CI.
+- Item 3 (D-652): `docs/notes/extension-isolation-options.md`, for the director. Nothing is built.
+- Item 4 (D-655): JUNO Setup upgrades 779df61 to this version, in `verify-rootless-operator`.
+- **CI on a superseded head:** 50009f6: verify-windows-app 158077072026 hung to its limit with no log; the cause is not known (B-463).
+- His actions: go back 3 (/extensions, the package's number, a number), and 1 more to turn the older version on. Upgrading JUNO: 3 (double-click JUNO Setup, Yes, and OK at the end), and none of his keys or projects again.
 
 ## Phase 2, Increment 2.7: acceptance (D-643)
 
@@ -204,9 +217,9 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, merged: skills); L5, L3, L1, L8 (2.3, merged: agents and profiles); L5, L1, L2 (2.4, merged: MCP servers); L5, L0, L1 (2.5, merged: plugins); L5 (2.6, merged: systems); all of Phase 2 (2.7, on its branch: acceptance) |
-| Days used | 0 of 21 (3 weeks from 2026-12-23); work began 2026-12-22 |
-| Operator use | Not yet: a try of about 10 minutes on his PC after 2.7 (NS-7), when the director says so. |
+| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, merged: skills); L5, L3, L1, L8 (2.3, merged: agents and profiles); L5, L1, L2 (2.4, merged: MCP servers); L5, L0, L1 (2.5, merged: plugins); L5 (2.6, merged: systems); all of Phase 2 (2.7, merged: acceptance); L5, L8, L0 (2.8, on its branch: going back, the upgrade check) |
+| Days used | 1 of 21 (3 weeks from 2026-12-23): 2026-12-22, before the box opens |
+| Operator use | Not yet: a try of about 10 minutes on his PC after 2.8 (NS-7, D-651), when the director says so. |
 
 ## North Star scorecard (Phase 1, closed)
 
@@ -231,6 +244,15 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 2, after Increment 2.7: the slow-disk check starts on a quiet disk, PR #133
+- **PR:** [khashayarjavi/juno#133](https://github.com/khashayarjavi/juno/pull/133), merged 2026-12-22 as `3322c3f75d6d39d3fab664593d9115c8da702369`, pinned to head `681c5de45cc5f20de7f9cdc2cd69f4bfd99c618a`, branch `claude/quiet-disk-1797949994550`, with main d31de3f merged in. Main's tree equals the head (`git diff --stat` empty).
+- Decision D-650; B-390 closed; B-460, B-461 (and B-449, B-450 from the review of #132). No parameter; JUNO's own code does not change.
+- **Reviewer (fresh context each round):** round 1 MERGE on d4ea391; round 2 MERGE on cb16879; round 3 MERGE on 681c5de. No blocking finding.
+- **Trial run 51083583165, eight machines, all green:** measurements in D-650.
+- **CI on the head 681c5de:** verify run 51131126633, all eight jobs green on the first attempt (verify 157901838908, verify-rootless 157901839566, verify-rootless-operator 157901840192, verify-slow 157901839755, verify-slow-disk 157901839310, verify-removal 157901839585, verify-windows 157901839480, verify-windows-app 157901839677). North-star 157902634057 and, after the description edit, 157932783876 green.
+- **CI on main for d31de3f (2.7):** verify run 51130586678, all eight jobs green on the first attempt.
+- **CI on main for 3322c3f:** verify run 51140238511, all eight jobs green on the first attempt (verify 157933708068, verify-rootless 157933707822, verify-rootless-operator 157933707808, verify-slow 157933707785, verify-slow-disk 157933707967, verify-removal 157933707136, verify-windows 157933708152, verify-windows-app 157933708383). verify-slow-disk ran on a slow machine: the copy took 1547 s, then the conformance proofs 1.3 s and 1.4 s.
+
 ### Phase 2, Increment 2.7: acceptance, PR #132
 - **PR:** [khashayarjavi/juno#132](https://github.com/khashayarjavi/juno/pull/132), merged 2026-12-22 as `d31de3fb7c8dade4dbe71294893f2f410364414d`, pinned to head `271a10216abf998e4b07e9a4558571553329b277`, branch `claude/project-thread-503s0d`, on main 29cfff0. Main's tree equals the head (`git diff --stat` empty).
 - Decision D-643. No parameter, no change of a contract, no change to JUNO's own code.
@@ -238,7 +260,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - **CI on the head 271a102:** verify run 51093207961, all eight jobs green on the first attempt (verify 157768406350, verify-rootless 157768406878, verify-rootless-operator 157768406893, verify-slow 157768406956, verify-slow-disk 157768406997, verify-removal 157768406991, verify-windows 157768407234, verify-windows-app 157768407003). North-star 157768433264 and, after the description edit, 157899450283 green (157768408290 was cancelled by an edit).
 - **CI on superseded heads:** a191b98: verify-slow-disk 157730662811 timed out in tests 2.7 does not touch (B-390).
 - **CI on main for the merges this record closes:** cda41cd (2.4) run 51073644336, green on attempt 2 (attempt 1: verify-slow-disk, B-390); 00bde0e (2.5) run 51089544912, green on the re-run (first: verify-removal 157755642434, `queue.test.ts` at vitest's 5 s, of the B-297 kind); 29cfff0 (2.6) run 51093036378, all eight green.
-- **CI on main for d31de3f:** still running when this was written (18:05Z); its result goes in with PR #133's record.
+- **CI on main for d31de3f:** verify run 51130586678, all eight jobs green on the first attempt (verify 157899952107, verify-rootless 157899952068, verify-rootless-operator 157899951485, verify-slow 157899952145, verify-slow-disk 157899952198, verify-removal 157899952269, verify-windows 157899952095, verify-windows-app 157899952385).
 - BACKLOG: B-432, B-433; carried in B-442 to B-448. Round 2's two notes: B-449, B-450.
 
 ### Phase 2, Increment 2.6: systems, PR #131

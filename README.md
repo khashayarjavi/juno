@@ -18,7 +18,7 @@ That means:
 | L8 Surfaces | Terminal, command line, desktop app, phone: thin clients with no logic | The terminal app `juno`, opened from a shortcut on Windows; the console for supervising and the phone relay. The desktop app is Phase 3. |
 | L7 Memory | Governed memory, knowledge, retrieval, projects as context | Projects as security boundaries. Memory itself is not built (Phase 4). |
 | L6 Orchestration | Sessions, agents, sub-agents, teams, Bots, scheduler, triggers | Sessions: create, stream, stop, resume; the concurrency limit and resource locks. Agents working together and Bots are Phase 4. |
-| L5 Extensions | Skills, plugins, MCP servers, systems, packs as governed packages | Packages of six kinds install, upgrade, go back and are removed (`packages/extensions`); installing runs nothing. Skills work on both engines, each file read through the kernel; the other kinds are the rest of Phase 2, now under way. |
+| L5 Extensions | Skills, plugins, MCP servers, systems, packs as governed packages | Packages of six kinds install, upgrade, go back and are removed (`packages/extensions`); installing runs nothing. Skills, agents, tool servers, plugins and systems work on both engines, tested with scripted models. |
 | L4 Capabilities | Typed tools with field roles, adapters, conformance suites | Typed tools for coding, each with a typed definition by which the kernel judges every call before it runs: read, search, write, edit, patch (engine `open` only), shell, to-do list, web fetch and web search. |
 | L3 Models | Providers, model profiles, a router | A router and a model catalogue; Claude on the operator's plan; free models through Groq, OpenRouter or Google Gemini with his own key. |
 | L2 Engines | `claude-sdk`, `open`, `native`, `guest` | `claude-sdk` (Claude through the Claude Agent SDK on the operator's plan) and `open` (any model through OpenCode's server) work in the terminal app, both under a separate account that cannot read JUNO's keys or journal, and with every tool call judged by the kernel. `native` (JUNO's own sealed loop) passes the same conformance suite and is not offered in the terminal app yet. The guest modes govern Claude Code (hooks) and MCP (gateway). |
@@ -35,6 +35,7 @@ You can open JUNO and work in it. On Windows with WSL2:
 - **Add a project.** `/add` copies a folder or a git repository from Windows into JUNO, at a trust level you choose and approve. Files JUNO recognises as secrets stay on Windows. `/send-back` returns JUNO's work as a new branch.
 - **Work in it.** You chat in plain words. The AI reads, edits, runs commands and searches the web within the project's trust level; you see each step and each change, and JUNO pauses and asks when a step goes further. `/undo` takes back a file change; sessions can be stopped and resumed (a resumed AI does not remember the earlier conversation yet; a paused step you approve goes on with it).
 - **Choose the model.** Claude on your own Claude plan, or a free model with your own key (`/keys`, `/model`).
+- **Add to it.** `/install` brings in a skill, an agent, an MCP server, a plugin or a whole system from a folder, a zip file or a git address, turned off until you turn it on; `/extensions` manages them. No real AI model has used one yet.
 - **The kernel.** Before an agent's action runs, JUNO checks it against permissions the operator signed in advance (grants). It lets through what a grant allows, blocks or parks (holds for the operator) what it does not, and records every decision in a hash-chained journal whose heads are copied off the machine. When JUNO cannot decide, it blocks.
 - **The guest modes and the console.** JUNO can also govern Claude Code run outside it (through a hook) and an MCP server behind its gateway, and has a console and a phone relay for supervising: the decision queue, Steer, Override, resource locks and estate budgets.
 
@@ -42,7 +43,6 @@ You can open JUNO and work in it. On Windows with WSL2:
 
 What does **not** work yet:
 
-- **Skills, MCP servers, agents, plugins and whole systems** install into JUNO (`/install`, `/extensions`), but no AI uses them yet. That is the rest of Phase 2, now under way.
 - **A desktop app.** JUNO is a terminal app until Phase 3.
 - **Many agents at once, Bots and memory.** Phase 4.
 - **A page for tuning every setting, images, audio and a browser.** Phase 5.

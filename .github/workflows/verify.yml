@@ -115,6 +115,8 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          # The upgrade check installs 779df61 from the history (D-655).
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -126,6 +128,11 @@ jobs:
 
       - name: make verify-rootless (in the runner's login shell, umask 0002)
         run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh --login-shell
+
+      # The director's ruling on Phase 2's report, item 4 (D-655): the operator's PC has 779df61. What is real here and
+      # what is stood in for: docs/evidence/phase-2-upgrade.md.
+      - name: JUNO Setup upgrades an install at 779df61 to this commit
+        run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/upgrade-check.sh
 
   # Director ruling D-465 item 4: the suites run on a slow machine. Every test process (every step, the unit suite and
   # the rootless run's vitest, all under system.slice) is pinned to one CPU and held to half of it, from before the first
@@ -259,6 +266,10 @@ jobs:
       - name: The phone property's hang guard, the operator's disk
         run: npx vitest run packages/enforcement/test/phone.test.ts --reporter=verbose
 
+      # D-471 (D-654): the decision queue's hang guards hold on the operator's disk; their times are printed for the record.
+      - name: The decision queue's hang guards, the operator's disk
+        run: npx vitest run packages/enforcement/test/queue.test.ts --reporter=verbose
+
       # D-471 (D-560): a real repository's admission and sessions hold their hang guards on the operator's disk; the
       # fixture's write, admission and removal times are printed for the record.
       - name: A real repository's admission and sessions, the operator's disk
@@ -303,5 +314,7 @@ jobs:
           persist-credentials: false
 
       - name: JUNO from its shortcut, with real windows, a real terminal and a real WSL (D-598)
+        # Inside the job's 10 minutes, so that a run that hangs is stopped with its log kept (B-463). Measured: 3 min.
+        timeout-minutes: 8
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\open\test\windows-real\run.ps1
