@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import process from "node:process";
+import { ID } from "../../service/src/index.js";
 import { INSTALL_LAYOUT } from "./layout.js";
 import { runTerminalApp } from "./terminal-app.js";
 import { type LinkIo, WINDOW_TOKEN, type WindowsAnswer, WindowsLink, type WindowsRequest, giveAnswer, nextNews, requestId, systemLinkIo } from "./windows-link.js";
@@ -42,7 +43,7 @@ export async function runAppHost(args: readonly string[], io: AppHostIo): Promis
   const where = windowed ? rest.slice(2) : rest;
   const tokenGood = token !== undefined && WINDOW_TOKEN.test(token);
   const list = where.length === 1 && where[0] === "--list";
-  if (command === "open" && (!windowed || tokenGood) && (where.length === 0 || list || (where.length === 2 && where[0] === "--project" && /^[a-z][a-z0-9-]{0,59}$/.test(where[1] ?? "")))) {
+  if (command === "open" && (!windowed || tokenGood) && (where.length === 0 || list || (where.length === 2 && where[0] === "--project" && ID.test(where[1] ?? "")))) {
     if (list) rmSync(io.lastFile, { force: true });
     const opened = windowed && token !== undefined ? WindowsLink.open(io.link, token) : null;
     try {

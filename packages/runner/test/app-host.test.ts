@@ -129,6 +129,8 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window and the Windows app (D-
       const silent = await windows?.({ action: "renew", project: "myapp" }, never);
       expect(silent?.status).toBe("problem");
       expect(silent?.text).toContain("open it again from the JUNO shortcut");
+      // A level he mistyped is refused at once, not waited for.
+      expect(await windows?.({ action: "trust", project: "myapp", level: "Edit" }, never)).toMatchObject({ status: "problem", text: expect.stringContaining('"Edit"') as unknown });
       const stop = new AbortController();
       let id = "";
       steps.push(async () => {

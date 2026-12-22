@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { join } from "node:path";
 import process from "node:process";
 import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../config/src/index.js";
+import { ID } from "../../service/src/index.js";
 
 /**
  * The link between JUNO's window and the Windows app behind the JUNO shortcut (the director's ruling of 2026-12-22,
@@ -53,7 +54,6 @@ export const APP_LINK_PARAMETERS = Object.freeze([APP_LINK_SECONDS, APP_LINK_POL
 
 export const WINDOW_TOKEN = /^[0-9a-f]{32}$/;
 const REQUEST_ID = /^[0-9a-f]{16}$/;
-const PROJECT = /^[a-z][a-z0-9-]{0,59}$/;
 const TEXT_MAX = 65_536;
 
 /** What came of a Windows action: done, cancelled by the operator, or a problem; its words, and the project it is about. */
@@ -119,7 +119,7 @@ function windowOpen(io: LinkIo, place: string): boolean {
 }
 
 function wellFormed(request: Record<string, unknown> | null): request is Record<string, string> & { id: string } {
-  return request !== null && Object.values(request).every((value) => typeof value === "string" && /^[a-z0-9-]{1,60}$/.test(value)) && REQUEST_ID.test(String(request["id"]));
+  return request !== null && Object.values(request).every((value) => typeof value === "string" && /^[a-z0-9-]{1,63}$/.test(value)) && REQUEST_ID.test(String(request["id"]));
 }
 
 /** JUNO's window's side. */
@@ -149,6 +149,9 @@ export class WindowsLink {
   async ask(request: WindowsRequest, signal: AbortSignal): Promise<WindowsAnswer> {
     const { waitMs, pollMs, seconds } = settings();
     const id = randomBytes(8).toString("hex");
+    // Said here: the Windows app drops what is not well formed, and this side would wait for nobody.
+    const strange = Object.values(request).find((value) => !wellFormed({ value, id }));
+    if (strange !== undefined) return { status: "problem", text: `JUNO does not take ${JSON.stringify(strange)} here: use small letters, digits and - only.`, project: null };
     const asked = join(this.#place, "request.json");
     const answered = join(this.#place, "answer.json");
     const waiting = join(this.#place, "waiting.json");
@@ -221,7 +224,7 @@ export function giveAnswer(io: LinkIo, token: string, id: string, text: string):
   }
   const answer = (typeof read === "object" && read !== null ? read : {}) as Record<string, unknown>;
   const project = answer["project"] ?? null;
-  if (!["done", "cancelled", "problem"].includes(String(answer["status"])) || typeof answer["text"] !== "string" || answer["text"].length > TEXT_MAX || !(project === null || (typeof project === "string" && PROJECT.test(project)))) throw new Error('an answer is {"status": "done" | "cancelled" | "problem", "text": "...", "project": "<name>" or null}');
+  if (!["done", "cancelled", "problem"].includes(String(answer["status"])) || typeof answer["text"] !== "string" || answer["text"].length > TEXT_MAX || !(project === null || (typeof project === "string" && ID.test(project)))) throw new Error('an answer is {"status": "done" | "cancelled" | "problem", "text": "...", "project": "<name>" or null}');
   const place = join(io.folder, token);
   if (!windowOpen(io, place) || take(join(place, "waiting.json"))?.["id"] !== id) return false;
   put(join(place, "answer.json"), { id, status: answer["status"], text: answer["text"], project });
