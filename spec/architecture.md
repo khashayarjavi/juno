@@ -171,7 +171,7 @@ System prompts, agent definitions (role, model, tools, parameters, prompt) and t
 - **Agents** are definitions (data, §5.5) instantiated as sessions on an engine. Sub-agents and teams hand work to each other with **delegation provenance** recorded (D-006).
 - **Bots** are standing tasks: triggers (schedules, events), per-period budgets, governed memory, and the operator's interruption budget (fewer than 5 a day).
 - **Memory** is governed: every item has provenance and a data class, and the operator can view, edit and delete each item. Content read from outside is never promoted to an instruction.
-- **Surfaces** are thin: the TUI first (Phase 1), then the desktop app (Phase 4), with the phone kept. All of them use the Service API only.
+- **Surfaces** are thin: the TUI first (Phase 1), then the desktop app (Phase 3), with the phone kept. All of them use the Service API only.
 
 ---
 
@@ -188,3 +188,4 @@ System prompts, agent definitions (role, model, tools, parameters, prompt) and t
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-13 | Adopted with the North Star (NS-1 to NS-6). |
+| 1.0.1 | 2026-12-22 | §8: the desktop app is Phase 3 (NS-8). No contract changed. |

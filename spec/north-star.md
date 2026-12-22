@@ -32,7 +32,7 @@ Between October and December 2026 the build drifted into treating JUNO as "a gov
 | P2 | **Model freedom** | No feature may depend on one model vendor. Each engine and provider sits behind a contract and can be swapped. |
 | P3 | **Liquid** | Everything is tunable, replaceable, extensible and deletable (§4). |
 | P4 | **Governed throughout** | Every tool call of every engine goes through the kernel. No engine, plugin, skill or agent may bypass it or widen authority. |
-| P5 | **Useful early, used always** | Every phase ends with the operator using JUNO for real work. A phase is not done until he has. |
+| P5 | **Useful early, used always** | Every phase ends with the operator using its result on his own PC. A phase is not done until he has. Until the desktop app exists, that is a try of about 10 minutes; the full week of real work comes when the desktop app is built (NS-7). |
 | P6 | **Zero-cost default** | JUNO must be fully usable without paying for anything beyond the operator's existing Claude Pro plan: Claude through the Agent SDK on the plan's own limits, and other work on free or local models. Paid APIs are an option, never a requirement. |
 | P7 | **The operator's locked decisions hold** | Fewer than 5 interruptions a day; fail closed under uncertainty; gated and unattended work weighted equally; hybrid inference configurable per use, with local-first a preference, not a rule; data class as the join key; DPBDS as a plugin. |
 | P8 | **Built by one person on a Pro plan** | Rent the commodity (agent loops, provider SDKs); own the mothership (control plane, orchestration, extensions, governance, UI). |
@@ -62,7 +62,7 @@ Any of the following is a North Star violation:
 - Polishing a layer beyond what the current phase needs, and in particular hardening the kernel without a product slice requiring it.
 - Re-implementing engine internals (agent loops, compaction, provider protocols) that can be rented behind a contract, unless an engine contract cannot be met otherwise and the director records why.
 - Hard-coding a behaviour that should be a parameter, or putting logic in a UI that belongs in the service.
-- Finishing a phase without the operator using its result.
+- Finishing a phase without the operator using its result (P5, NS-7).
 - Building a feature that only works with one model vendor.
 
 ## 6. Change control
@@ -75,7 +75,7 @@ Any of the following is a North Star violation:
 
 - Two consecutive merged pull requests that advance no user-facing capability, unless the current phase plan explicitly makes them prerequisites.
 - A phase running more than 30% over its time box.
-- A phase ending without operator use.
+- A phase ending without the operator use P5 asks for.
 - A proposal to change §1, §3 or §4 by anyone other than the operator.
 
 ## 8. Decisions (NS log)
@@ -88,3 +88,5 @@ Any of the following is a North Star violation:
 | NS-4 | 2026-12-13 | Interface order: terminal first, then the desktop app. |
 | NS-5 | 2026-12-13 | Review policy: only safety, regression and North Star findings block a merge. Every other finding goes to `BACKLOG.md`. |
 | NS-6 | 2026-12-13 | The liquidity mandate (§4) is vital: everything must be easy to tune, alter, replace or delete after the build. Parameter control planes are future work; building that prevents them is a defect now. |
+| NS-7 | 2026-12-22 | Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it. |
+| NS-8 | 2026-12-22 | The desktop app is built before orchestration and Bots. The operator: "the process for the user from start to the first message is still too long, remember, as few clicks as possible". Target for the app: one click opens JUNO, and no more than three clicks lead from a new project to its first message. NS-4 (terminal first, then the desktop app) stands. |
