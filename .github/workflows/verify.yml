@@ -314,5 +314,7 @@ jobs:
           persist-credentials: false
 
       - name: JUNO from its shortcut, with real windows, a real terminal and a real WSL (D-598)
+        # Inside the job's 10 minutes, so that a run that hangs is stopped with its log kept (B-463). Measured: 3 min.
+        timeout-minutes: 8
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\open\test\windows-real\run.ps1

@@ -27,6 +27,7 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Item 2 (D-654, closes B-462): the queue's hang guards are sized from counted disk writes, and run on the slow disk in CI.
 - Item 3 (D-652): `docs/notes/extension-isolation-options.md`, for the director. Nothing is built.
 - Item 4 (D-655): JUNO Setup upgrades 779df61 to this version, in `verify-rootless-operator`.
+- **CI on a superseded head:** 50009f6: verify-windows-app 158077072026 hung to its limit with no log; the cause is not known (B-463).
 - His actions: go back 3 (/extensions, the package's number, a number), and 1 more to turn the older version on. Upgrading JUNO: 3 (double-click JUNO Setup, Yes, and OK at the end), and none of his keys or projects again.
 
 ## Phase 2, Increment 2.7: acceptance (D-643)
