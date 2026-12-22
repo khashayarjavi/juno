@@ -1,0 +1,22 @@
+name: tmp-win
+on:
+  push:
+    branches: [claude/project-thread-xdp2vm]
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - shell: cmd
+        timeout-minutes: 7
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\open\test\windows-real\run.ps1
