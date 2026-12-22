@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HostingWorld } from "../../runner/test/engine-hosting.js";
+import { HostingWorld } from "../../runner/test/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
 
 /** Phase 2 Increment 2.1: the packages in the real `juno hook serve`, loaded by name as on the operator's machine. */

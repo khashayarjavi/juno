@@ -217,6 +217,16 @@ try {
   $empty = Get-Store
   $Skill = Join-Path $Desktop 'tidy-notes'
   New-Item -ItemType Directory -Path (Join-Path $Skill 'reference') | Out-Null
+  $linked = Join-Path $Desktop 'linked-notes'
+  New-Item -ItemType Directory -Path $linked | Out-Null
+  [IO.File]::WriteAllText((Join-Path $linked 'SKILL.md'), "---`nname: linked-notes`n---`nHello.`n", $Utf8)
+  New-Item -ItemType Junction -Path (Join-Path $linked 'more') -Value $Shop | Out-Null
+  Send-Line '/install'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Send-Keys 'linked-notes'
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'its link more leaves the package'
+  Test-That 'A folder with a link to another place is refused, with the reason, and nothing of it is kept (2.1 item 4)' ((Get-Store) -eq $empty)
   $words = "---`nname: tidy-notes`ndescription: Puts rough notes in order.`nallowed-tools: Read`nmetadata:`n  version: `"1.0`"`n---`nOne line for each point.`n"
   [IO.File]::WriteAllText((Join-Path $Skill 'SKILL.md'), $words, $Utf8)
   [IO.File]::WriteAllText((Join-Path $Skill ('reference\' + (-join [char[]](0x0631, 0x0627, 0x0647, 0x0646, 0x0645, 0x0627)) + '.md')), "milk`n", $Utf8)
