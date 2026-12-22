@@ -17,14 +17,14 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
-## Phase 2, Increment 2.3: agents and profiles as packages (D-621 to D-624)
+## Phase 2, Increment 2.3: agents and profiles as packages (D-622 to D-625)
 
 **NOT PROVEN:** nothing was tried on the operator's PC. No real AI model has worked as an agent: both engines are proven with scripted models (D-002).
 
 **Done (on the branch):**
-- Item 1 (D-621, D-622): an agent is `agent.jsonc` and `agent.md`. The tools it names are a limit the kernel keeps beside the grant (`tools` in the session's request); naming one gives nothing.
-- Item 2 (D-623): `/agent`; the session's record holds the agent whole at its version. Service API 1.8.0 (`agents.list`, `sessions.create` with `agent`, `profiles.list` of a project).
-- Item 3 (D-621, D-624): a profile package's values are judged at install by the rule every layer has; `/profile` lists it by number.
+- Item 1 (D-622, D-623): an agent is `agent.jsonc` and `agent.md`. The tools it names are a limit the kernel keeps beside the grant (`tools` in the session's request); naming one gives nothing.
+- Item 2 (D-624): `/agent`; the session's record holds the agent whole at its version. Service API 1.8.0 (`agents.list`, `sessions.create` with `agent`, `profiles.list` of a project).
+- Item 3 (D-622, D-625): a profile package's values are judged at install by the rule every layer has; `/profile` lists it by number.
 - Done when: one package (`packages/runner/test/agents/note-keeper`) works on `claude-sdk` and on `open` (`packages/runner/test/agent-acceptance.ts`): its command beyond the grant parks as without the agent, and its edit is refused though the grant allows it.
 - `verify-windows-app` installs an agent through the folder picker and starts a session as it.
 - His actions: start as an agent 2 (/agent, its number); install and turn on one 3, as any package; a profile 2 (/profile, then /profile and its number).
