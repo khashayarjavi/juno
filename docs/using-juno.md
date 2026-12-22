@@ -46,7 +46,7 @@ shown), and JUNO checks it with the provider; then pick models from the provider
 
 **/install** takes a folder (/install zip: a zip file; /install and an https address: a git project); nothing in it runs, and it stays off
 until you turn it on. **/extensions** lists what is installed: on, off, back a version, remove. **/skill** uses a skill you pick by number
-(the AI also opens a fitting one itself), and offers the skills in the project's own folder. A skill gives no permission.
+(the AI also opens a fitting one itself), and offers the skills in the project's own folder. **/agent** starts a session as an agent. Neither gives permission.
 
 ## Approving
 

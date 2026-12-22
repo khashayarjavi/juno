@@ -378,3 +378,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-357 | 2026-12-22 | PR #127 review round 1 | L5 | One read of a skill's file hashes the whole package twice, and the list several times, inside the service; check in small steps (with B-341). |
 | B-358 | 2026-12-22 | PR #127 review round 1 | L8 | Opening a project waits while its skill folders are read in the sealed context and judged, with no bound on the number of skills there. |
 | B-359 | 2026-12-22 | PR #127 review round 1 | L1 | A skill's sensitivity is compared with the model's ceiling, not with the grant's own `max_sensitivity`; it matters only for a grant set below `service.skills.sensitivity`. |
+| B-360 | 2026-12-22 | Phase 2 Increment 2.3 | L5 | An agent's new version that names its tools, where the old one named none, asks for less but still waits for the operator: the comparison is by the words shown. |
+| B-361 | 2026-12-22 | Phase 2 Increment 2.3 | L8 | A profile once picked with `/profile` stays for every new session in that window; offer "no profile" in the list, as `/agent` does. |
+| B-362 | 2026-12-22 | Phase 2 Increment 2.3 | L2 | The tools an agent does not have are still offered to its model by the engine, which wastes tries the kernel refuses; leave them out of the engine's own list too. |
+| B-363 | 2026-12-22 | Phase 2 Increment 2.3 | L0 | `sessions.list` answers each session's agent whole, its prompt too; a shorter view for the list would save time with many sessions. |
+| B-364 | 2026-12-22 | Phase 2 Increment 2.3 | L5 | An agent that sets a parameter a package adds (`package.<name>.`) is refused, because JUNO does not register a package's parameters yet. |

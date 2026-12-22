@@ -288,6 +288,36 @@ try {
   $left = Get-Store
   Test-That '/extensions lists it, where it is on, and removes it; the store is as it was before (2.1 items 6, 7)' ($left -eq $empty) "$empty`n-- now --`n$left"
   Test-That 'His own folder is as he left it' (Test-Path -LiteralPath (Join-Path $Skill 'SKILL.md'))
+
+  # /agent (Phase 2 Increment 2.3): an agent's folder through the real folder picker, then a session as it, by numbers.
+  $Agent = Join-Path $Desktop 'note-keeper'
+  New-Item -ItemType Directory -Path $Agent | Out-Null
+  [IO.File]::WriteAllText((Join-Path $Agent 'juno-package.jsonc'), '{ "format": 1, "name": "note-keeper", "title": "Note keeper", "kind": "agent", "version": "1.0.0" }', $Utf8)
+  [IO.File]::WriteAllText((Join-Path $Agent 'agent.jsonc'), '{ "role": "Keeps your notes", "tools": ["Read"] }', $Utf8)
+  [IO.File]::WriteAllText((Join-Path $Agent 'agent.md'), "Read the notes, then answer.`n", $Utf8)
+  Send-Line '/agent'
+  Wait-Terminal 'No agent is on in this project.'
+  Send-Line '/install'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Send-Keys 'note-keeper'
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'Note keeper (note-keeper) 1.0.0 (agent) is installed, and turned off.'
+  Test-That 'An agent says what it wants before it is on (2.3 item 1)' ((Read-Terminal).Contains('It wants to: use the tool Read'))
+  Send-Line '1'
+  Wait-Terminal 'Note keeper (note-keeper) is on in this project.'
+  Send-Line '/agent'
+  Wait-Terminal '1. Note keeper (note-keeper): Keeps your notes'
+  Send-Line '1'
+  Wait-Terminal 'It works as the agent Note keeper (note-keeper) 1.0.0.'
+  Test-That '/agent starts a session as the agent he picks by its number (2.3 item 2)' $true
+  Send-Line '/extensions'
+  Wait-Terminal '1. Note keeper (note-keeper) 1.0.0 (agent): on in shop-site'
+  Send-Line '1'
+  Send-Line '4'
+  Wait-Terminal 'Remove Note keeper (note-keeper) from JUNO, with all of its files here?'
+  Send-Line '1'
+  Wait-Terminal 'Removed: nothing of Note keeper (note-keeper) is left in JUNO'
+  Test-That 'Nothing of the agent stays once it is removed' ((Get-Store) -eq $empty)
   Send-Line '/quit'
   Wait-Gone "JUNO's window"
   Test-That "/quit closes JUNO's window, and its Windows side ends (item 1)" $true
