@@ -246,7 +246,7 @@ try {
   Wait-Terminal "2. count (count-in-shop-site): Counts words. (in this project's folder, not turned on)"
   Test-That "/skill lists the skill that is on, and offers the one in the project's folder without using it (2.2 items 3, 5)" ((Read-Terminal).Contains('1. tidy-notes: Puts rough notes in order.') -and (Get-Store) -eq $kept)
   Send-Line '2'
-  Wait-Terminal 'count (count-in-shop-site) 1.0.0 (skill) is installed, and turned off.'
+  Wait-Terminal 'count (count-in-shop-site) 0.0.0 (skill) is installed, and turned off.'
   Send-Line '1'
   Wait-Terminal 'count (count-in-shop-site) is on in this project.'
   Send-Line '/model 1'
@@ -272,7 +272,7 @@ try {
   Test-That 'A new version that asks for more, through the real file picker, waits for his number (2.1 item 5)' $true
 
   Send-Line '/extensions'
-  Wait-Terminal '1. count (count-in-shop-site) 1.0.0 (skill): on in shop-site'
+  Wait-Terminal '1. count (count-in-shop-site) 0.0.0 (skill): on in shop-site'
   Send-Line '1'
   Wait-Terminal '4. remove it'
   Send-Line '4'

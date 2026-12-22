@@ -373,3 +373,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-352 | 2026-12-22 | PR #126 review round 3 note 4 | L5 | `DEPTH_MAX` = 64 folders (`packages/extensions/src/tree.ts`) is a limit of the package format, like `PATH_MAX`; say so in the format's description. |
 | B-353 | 2026-12-22 | PR #126 review round 3 note 5 | L8 | Ctrl+C while `/install` downloads a git project does not stop the download; it only stops the wait for Windows. |
 | B-354 | 2026-12-22 | PR #126 review round 3 note 6 | L5 | The bound on the number of files in a source is checked after the whole list is read; the list is bounded by the source's size already. |
+| B-355 | 2026-12-22 | PR #127 review round 1 | L2 | The Engine conformance suite does not check that an engine which declares `instructions` gives its model the text; only the two engines' acceptance tests show it. |
+| B-356 | 2026-12-22 | PR #127 review round 1 | L5 | Turning a skill off does not take back a trust level's own permission for its script's exact command; the command still runs if a model asks for it. Say so on the screen, or tie it to B-346. |
+| B-357 | 2026-12-22 | PR #127 review round 1 | L5 | One read of a skill's file hashes the whole package twice, and the list several times, inside the service; check in small steps (with B-341). |
+| B-358 | 2026-12-22 | PR #127 review round 1 | L8 | Opening a project waits while its skill folders are read in the sealed context and judged, with no bound on the number of skills there. |
+| B-359 | 2026-12-22 | PR #127 review round 1 | L1 | A skill's sensitivity is compared with the model's ceiling, not with the grant's own `max_sensitivity`; it matters only for a grant set below `service.skills.sensitivity`. |
