@@ -89,8 +89,13 @@ async function plugin(name: string, behaviour: string, points: readonly Point[] 
   await extensions.enable(name, made.package.hash, "app");
 }
 async function put(name: string, behaviour: string, points: readonly Point[] = ["tool.call.before"], log?: string): Promise<Exclude<InstallResult, { outcome: "choose" }>> {
+  return send(pluginFiles(name, behaviour, points, log));
+}
+function pluginFiles(name: string, behaviour: string, points: readonly Point[], log?: string): { path: string; content: string }[] {
   const manifest = { format: 1, name, title: `The ${name}`, kind: "plugin", version: "1.0.0", extension_points: points.map((point) => ({ point, hook: HOOKS[point] })), needs: { plugin: "1.0" } };
-  const files = [{ path: "juno-package.jsonc", content: JSON.stringify(manifest) }, { path: "plugin.jsonc", content: JSON.stringify({ run: { program: "node", file: "plugin.mjs", args: [behaviour, ...(log === undefined ? [] : [log])] } }) }, { path: "plugin.mjs", content: PROBE }];
+  return [{ path: "juno-package.jsonc", content: JSON.stringify(manifest) }, { path: "plugin.jsonc", content: JSON.stringify({ run: { program: "node", file: "plugin.mjs", args: [behaviour, ...(log === undefined ? [] : [log])] } }) }, { path: "plugin.mjs", content: PROBE }];
+}
+async function send(files: readonly { path: string; content: string }[]): Promise<Exclude<InstallResult, { outcome: "choose" }>> {
   const made = await extensions.install({ upload: await receiveUpload(Readable.from([packZip(files)]), join(dir, "store", "inbox"), { kind: "folder", place: "C:\\plugins" }, LIMITS.sourceBytes) });
   if (made.outcome === "choose") throw new Error("a choice was asked");
   return made;
@@ -254,6 +259,20 @@ describe("Increment 2.5 item 4: a plugin that fails or is slow", () => {
     expect(outcomes()).toEqual(["both failed", "both failed", "both failed", "both skipped"]);
     expect(extensions.show("both", "app").on.here).toBe(true);
     expect(await before()).toMatchObject({ outcome: "reject" });
+  });
+
+  // proves item 4 for a system (Increment 2.6), whose plugins share one version: one that fails takes no other with it
+  it("goes on asking a system's other plugins when one of them fails", async () => {
+    const parts = { both: pluginFiles("both", "crash", ["prompt.system", "tool.call.before"]), notes: pluginFiles("notes", "pass", ["prompt.system"]) };
+    const made = await send([
+      { path: "juno-package.jsonc", content: JSON.stringify({ format: 1, name: "studio", kind: "system", version: "1.0.0" }) },
+      { path: "system.jsonc", content: JSON.stringify({ parts: Object.keys(parts).map((folder) => ({ folder })) }) },
+      ...Object.entries(parts).flatMap(([folder, files]) => files.map(({ path, content }) => ({ path: `${folder}/${path}`, content }))),
+    ]);
+    await extensions.enable("studio", made.package.hash, "app");
+    for (let round = 1; round <= 4; round += 1) await runs.prompt("r1", "text", "public", true);
+    expect(outcomes()).toEqual(["both failed", "both failed", "both failed", "both skipped"]);
+    expect(runs.additions("r1")).toMatchObject([{ plugin: "notes" }]);
   });
 
   // proves item 4: a plugin whose stored content changed is never run, and a check it may have made fails closed

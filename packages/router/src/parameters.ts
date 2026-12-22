@@ -88,6 +88,20 @@ export const ROUTER_UNLISTED_CEILING = defineParameter({
   doc: "The most sensitive data a model the model catalogue does not list may receive.",
 });
 
+/** The context size of a model the catalogue gives none for (Phase 2 Increment 2.6 item 2): small, so JUNO never promises room that may not be there. */
+export const ROUTER_UNLISTED_CONTEXT = defineParameter({
+  id: "router.model.unlisted_context",
+  type: "integer",
+  range: { min: 1_024, max: 100_000_000 },
+  default: 32_768,
+  unit: "tokens",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "router",
+  doc: "How many tokens JUNO takes a model to have room for when the model catalogue does not say. A large document is given only to a model with room for all of it.",
+});
+
 /**
  * Director ruling R3 (D-508): engine `claude-sdk` is for sessions the operator is attending. Declared by the router,
  * which enforces it, so it holds with the engine's package removed (R1).
@@ -104,4 +118,4 @@ export const CLAUDE_SDK_UNATTENDED_ALLOWED = defineParameter({
 });
 
 /** Every parameter the router package declares (D-485). */
-export const ROUTER_PARAMETERS = Object.freeze([ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, ROUTER_FALLBACK_POLICY, ROUTER_UNLISTED_CEILING, CLAUDE_SDK_UNATTENDED_ALLOWED]);
+export const ROUTER_PARAMETERS = Object.freeze([ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, ROUTER_FALLBACK_POLICY, ROUTER_UNLISTED_CEILING, ROUTER_UNLISTED_CONTEXT, CLAUDE_SDK_UNATTENDED_ALLOWED]);

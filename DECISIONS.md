@@ -8029,10 +8029,37 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - `extensions.plugin_order` names the plugins that go first; the rest follow by name. `/extensions` shows each one's place. Order decides whose words come first and which plugin is named; the strictest answer stands whatever the order.
 - Plugins are asked in JUNO's own sessions on every engine, and not for another program's session that only uses JUNO's hook or gateway.
 
+## D-639 — A system package (items 1, 3 and 5) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.6
+- `system.jsonc` names the folders of its parts, its reference documents, and what is not active yet. Each part is judged by the rule of its own kind, and the whole has one hash, so it is installed, turned on, upgraded and removed as one. Package contract 1.1.0.
+- No two installed packages or parts share a name. A part is not turned off alone by him; JUNO turns off a plugin of a system that keeps failing (D-637), in that version only; turning the system on again brings it back.
+- `works_with` names a version range for another part or document. One outside it is refused at install, with the reason, inside the system and beside what is installed; one that is not there is not refused.
+
+## D-640 — A reference document is given whole (item 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.6
+- A session starts with a line about each document. The model asks by opening its file, which the kernel judges as any read; the turn ends, JUNO puts the whole text in the standing instructions and has the model go on. It stays there for the run. The kernel is unchanged.
+- A document that changed or is off is taken out, and the model is told. A later run starts without it.
+- An agent that names its skills gets only the documents of the systems that bring it or one of them.
+
+## D-641 — The room a model has left (item 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.6
+- Needed: what the model last said it was sent, and what was added since, the document at `service.documents.bytes_per_token`, and `service.documents.working_tokens` left free. It is counted when the model asks and again before the text is given. If it does not fit when the model asks, nothing of it is read; if it no longer fits when the text would be given, the model may have seen some lines, and JUNO says that. Either way it names the project's models where it does fit.
+- A model's size comes from the catalogue (`context`), which `/keys` fills from the provider's own list; one that names none counts as `router.model.unlisted_context`, a small one, so JUNO errs by refusing.
+- A switch to a model that has no room for the documents in use is refused.
+
+## D-642 — Upgrading a system (item 4) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.6
+- An upgrade keeps where it is on, its keys and his approvals of its tools, by the rules of D-612, D-630 and D-631, and lists each part and document that is new, gone or at another version. One that asks for more, or where the old or the new version brings a tool server or a plugin, waits for him: an upgrade that drops a plugin would otherwise lift its check.
+- "Not active yet" names memory and teams of agents, both of Phase 4 (`spec/roadmap.md`). A system that needs anything else JUNO does not know is refused.
+
 ## D-650 — The rootless run makes its accounts before the disk settles (autopilot ruling, D-513)
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2, fix after Increment 2.4
 - **Found:** `verify-slow-disk` failed on f950323 (157441980403) and on main at cda41cd (157700370991): both engines' conformance under isolation and `engine-isolation.test.ts` ran past their guards. The runs that passed since 2.4 lost seconds there too: engine `open` took 10.0 s to 11.9 s in five of six, where 2.3 took 2.2 s. It was a stall between two worlds with no launch in flight, as in D-513.
 - **Cause:** D-513 settles the disk after the copy, but the accounts and their launchers were made after that, and 2.4 added a second of each. The first tests' journal flushes waited behind those writes.
 - **The fix:** `run-verify.sh` makes the accounts first, then copies and settles. No test, limit or count changes.
-- **Measured (run 51083583165, eight machines at once):** the five that had finished took 2.2 s to 2.4 s (`open`) and 2.1 s to 2.6 s (`claude-sdk`).
+- **Measured (run 51083583165, eight machines at once):** all green. Five wrote the copy to disk in 36 s to 50 s, then took 2.2 s to 2.4 s (`open`) and 2.1 s to 2.6 s (`claude-sdk`). The three slowest wrote it in 1316 s to 1348 s, then took 1.2 s to 1.5 s for each: the tests start only once the disk is quiet.

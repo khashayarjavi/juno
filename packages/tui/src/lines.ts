@@ -79,7 +79,8 @@ export class Lines {
     if (this.#ended) return Promise.resolve(null);
     if (this.#terminal) {
       this.#lines.setPrompt(prompt);
-      this.#lines.prompt();
+      // What he has typed already stays as it is: the next key goes after it, not before it.
+      this.#lines.prompt(true);
     }
     return new Promise((resolve) => {
       this.#taker = resolve;

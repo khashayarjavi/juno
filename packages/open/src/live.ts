@@ -13,7 +13,7 @@ import { type ProviderPreset, ProviderStore, keyRefusal, modelNamed, providerKey
  * any answer or error of this class.
  */
 
-const ModelList = z.object({ data: z.array(z.object({ id: z.string(), pricing: z.record(z.string(), z.unknown()).optional(), supported_parameters: z.array(z.string()).optional() }).loose()) });
+const ModelList = z.object({ data: z.array(z.object({ id: z.string(), pricing: z.record(z.string(), z.unknown()).optional(), supported_parameters: z.array(z.string()).optional(), context_length: z.unknown().optional(), context_window: z.unknown().optional() }).loose()) });
 
 function matches(id: string, pattern: string): boolean {
   return new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\/-]/g, "\\$&")).join(".*")}$`, "i").test(id);
@@ -38,6 +38,18 @@ export function offeredModels(name: string, preset: ProviderPreset, body: string
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
 }
 
+/** How many tokens each model of a provider's live list takes in one request, where the list says so (Phase 2 Increment 2.6): OpenRouter as `context_length`, Groq as `context_window`. */
+export function listedContexts(preset: ProviderPreset, body: string): Readonly<Record<string, number>> {
+  const parsed = ModelList.parse(JSON.parse(body));
+  const { strip } = preset.list;
+  return Object.fromEntries(
+    parsed.data.flatMap(({ id, context_length: length, context_window: window }) => {
+      const tokens = [length, window].find((size): size is number => typeof size === "number" && Number.isInteger(size) && size > 0 && size <= 100_000_000);
+      return tokens === undefined ? [] : [[strip !== "" && id.startsWith(strip) ? id.slice(strip.length) : id, tokens]];
+    }),
+  );
+}
+
 export type LiveProvidersOptions = {
   readonly store: ProviderStore;
   readonly presets: Readonly<Record<string, ProviderPreset>>;
@@ -53,7 +65,7 @@ export type LiveProvidersOptions = {
 
 export class LiveProviders implements ProviderControl {
   readonly #options: LiveProvidersOptions;
-  readonly #offers = new Map<string, { readonly provider: string; readonly key: string; readonly models: readonly string[]; readonly until: number }>();
+  readonly #offers = new Map<string, { readonly provider: string; readonly key: string; readonly models: readonly string[]; readonly contexts: Readonly<Record<string, number>>; readonly until: number }>();
   #providers: Readonly<Record<string, OpenProvider>> = {};
   #keys: Readonly<Record<string, string>> = {};
 
@@ -109,7 +121,7 @@ export class LiveProviders implements ProviderControl {
     const now = this.#options.now();
     for (const [id, held] of this.#offers) if (held.until <= now || held.provider === provider) this.#offers.delete(id);
     const offer = randomBytes(12).toString("hex");
-    this.#offers.set(offer, { provider, key, models, until: now + this.#options.offerMs });
+    this.#offers.set(offer, { provider, key, models, contexts: listedContexts(preset, checked.models), until: now + this.#options.offerMs });
     const chosen = Object.hasOwn(this.#providers, provider) ? (this.#providers[provider]?.models ?? {}) : {};
     return { offer, provider, models: models.map((model) => ({ model, chosen: Object.hasOwn(chosen, model) })) };
   }
@@ -123,7 +135,7 @@ export class LiveProviders implements ProviderControl {
     const strange = models.find((model) => !held.models.includes(model));
     if (strange !== undefined) throw new Error(`nothing was saved: ${JSON.stringify(strange)} is not one of the models offered`);
     const preset = this.#preset(held.provider);
-    this.#options.store.save(held.provider, preset, held.key, [...new Set(models)], this.#options.ceiling, true);
+    this.#options.store.save(held.provider, preset, held.key, [...new Set(models)], this.#options.ceiling, true, held.contexts);
     this.#offers.delete(offer);
     this.#read();
     this.#options.changed();

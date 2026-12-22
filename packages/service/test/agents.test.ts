@@ -24,6 +24,7 @@ let profiles: LoadedProfile[];
 let skills: LoadedPackage[];
 const extensions = {
   loaded: () => [...skills, ...agents, ...profiles],
+  documents: () => [],
   agents: () => agents,
   profiles: () => profiles,
   plugins: () => [],

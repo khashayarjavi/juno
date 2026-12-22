@@ -26,7 +26,7 @@ type Run = {
   /** The calls plugins hold now, and the ones the operator let through once. */
   readonly held: Map<string, string>;
   readonly released: Set<string>;
-  /** The plugins whose other points are skipped until the run ends, by hash, and the ones told of once. */
+  /** The plugins whose other points are skipped until the run ends, by name and hash (the plugins of one system share a hash), and the ones told of once. */
   readonly muted: Set<string>;
   readonly withheld: Set<string>;
   /** The connections JUNO closed itself, since their plugin is not on any more: a question cut off so is no failure of it. */
@@ -36,6 +36,8 @@ type Run = {
 /** The words that turn a plugin off, in every message that names one. */
 const TURN_OFF = "To turn it off: /extensions in the JUNO app";
 
+/** One plugin at one version: the plugins of one system share its hash. */
+const runKey = ({ name, hash }: Pick<LoadedPlugin, "name" | "hash">): string => canonicalJson([name, hash]);
 const callKey = ({ tool, input }: Pick<JudgedCall, "tool" | "input">): string => canonicalJson([tool, input]);
 /** Whether what a run read, with what it was given of earlier work, may be sent to a plugin; not known: no. */
 const within = ({ given }: Run, sensitivity: Sensitivity | null, most: Sensitivity): boolean => sensitivity !== null && maxSensitivity(maxSensitivity(sensitivity, given), most) === most;
@@ -187,7 +189,7 @@ export class PluginRuns {
       opened.closed.add(connection);
       connection.close();
     }
-    return plugins.filter(({ points, hash }) => points.includes(point) && (point === RESTRICT_POINT || !opened.muted.has(hash)));
+    return plugins.filter(({ points, name, hash }) => points.includes(point) && (point === RESTRICT_POINT || !opened.muted.has(runKey({ name, hash }))));
   }
 
   /** The plugins at a point that may be sent this session's data; one that may not is skipped, which is said once. */
@@ -196,8 +198,8 @@ export class PluginRuns {
     const plugins = this.#at(opened, point).filter(({ broken }) => broken === null);
     if (within(opened, sensitivity, most)) return plugins;
     for (const plugin of plugins) {
-      if (sensitivity === null || opened.withheld.has(plugin.hash)) continue;
-      opened.withheld.add(plugin.hash);
+      if (sensitivity === null || opened.withheld.has(runKey(plugin))) continue;
+      opened.withheld.add(runKey(plugin));
       this.#note(opened, plugin, point, "withheld", `this session has read data more sensitive than a plugin may be sent (${most}, the parameter ${SERVICE_PLUGINS_SENSITIVITY.id})`);
     }
     return [];
@@ -246,8 +248,8 @@ export class PluginRuns {
     this.#failures.set(key, { count: counted.count + 1, last: error });
     this.#note(opened, plugin, point, "failed", why);
     const { maxFailures } = this.#limits();
-    if (point === RESTRICT_POINT || counted.count + 1 < maxFailures || opened.muted.has(plugin.hash)) return;
-    opened.muted.add(plugin.hash);
+    if (point === RESTRICT_POINT || counted.count + 1 < maxFailures || opened.muted.has(runKey(plugin))) return;
+    opened.muted.add(runKey(plugin));
     const often = `it failed ${String(maxFailures)} times in a row (the parameter ${SERVICE_PLUGINS_MAX_FAILURES.id}); the last time: ${why}`;
     if (plugin.points.includes(RESTRICT_POINT)) return this.#note(opened, plugin, point, "skipped", `${often}. It also checks calls, so JUNO keeps it on for that. ${TURN_OFF}`);
     try {
@@ -255,7 +257,7 @@ export class PluginRuns {
       const off = await this.#extensions.disableFailing(plugin.name, plugin.hash, opened.project, often);
       this.#failures.delete(key);
       if (!off) return;
-      opened.muted.delete(plugin.hash);
+      opened.muted.delete(runKey(plugin));
       this.#note(opened, plugin, point, "turned_off", `${often}. Turn it on again: /extensions in the JUNO app`);
     } catch (refused: unknown) {
       this.#note(opened, plugin, point, "skipped", `${often}; it could not be turned off: ${refused instanceof Error ? refused.message : String(refused)}`);

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { type EffectiveParameters, parseJsonc } from "../../config/src/index.js";
 import { Sensitivity, compareSensitivity } from "../../contracts/src/index.js";
-import { CLAUDE_SDK_UNATTENDED_ALLOWED, ROUTER_FALLBACK_POLICY, ROUTER_UNLISTED_CEILING } from "./parameters.js";
+import { CLAUDE_SDK_UNATTENDED_ALLOWED, ROUTER_FALLBACK_POLICY, ROUTER_UNLISTED_CEILING, ROUTER_UNLISTED_CONTEXT } from "./parameters.js";
 
 /**
  * The router v1 (layer L3; spec/architecture.md §6; Phase 1 Increment 1.6 item 3; D-539, D-540): it applies the
@@ -41,11 +41,11 @@ export function keyOf(choice: ModelChoice): string {
 }
 
 const Key = z.string().refine((key) => choiceOf(key) !== null, "a model is named <engine>/<model>");
-const Entry = z.strictObject({ says: z.string().min(1).max(1_000), ceiling: Sensitivity, fallback: z.array(Key).max(16).default([]) });
+const Entry = z.strictObject({ says: z.string().min(1).max(1_000), ceiling: Sensitivity, fallback: z.array(Key).max(16).default([]), context: z.number().int().min(1).max(100_000_000).optional() });
 const ModelsFile = z.strictObject({ $schema: z.string().optional(), schema: z.literal(MODELS_SCHEMA_VERSION), models: z.record(Key, Entry) });
 
 /** One model profile of the catalogue (architecture §6: a model, its data-class ceiling, and where it may fall back to). */
-export type ModelProfile = { readonly key: string; readonly says: string; readonly ceiling: Sensitivity; readonly fallback: readonly string[] };
+export type ModelProfile = { readonly key: string; readonly says: string; readonly ceiling: Sensitivity; readonly fallback: readonly string[]; /** How many tokens it takes in one request, when known. */ readonly context?: number };
 
 /** The model catalogue, by key. */
 export type ModelCatalogue = ReadonlyMap<string, ModelProfile>;
@@ -67,7 +67,7 @@ export function readModelCatalogue(files: readonly { readonly source: string; re
     if (!parsed.success) throw new ModelCatalogueError(`${source}: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(file)"}: ${issue.message}`).join("; ")}`);
     for (const [key, entry] of Object.entries(parsed.data.models)) {
       if (entry.fallback.includes(key)) throw new ModelCatalogueError(`${source}: models.${key}.fallback: a model cannot fall back to itself`);
-      catalogue.set(key, { key, says: entry.says, ceiling: entry.ceiling, fallback: [...entry.fallback] });
+      catalogue.set(key, { key, says: entry.says, ceiling: entry.ceiling, fallback: [...entry.fallback], ...(entry.context === undefined ? {} : { context: entry.context }) });
     }
   }
   return catalogue;
@@ -81,6 +81,11 @@ export function loadModelCatalogue(operatorFiles: readonly string[] = []): Model
 /** THE data-class ceiling of a model (spec §10): its catalogue entry's, else the operator's ceiling for unlisted models. */
 export function ceilingOf(choice: ModelChoice, catalogue: ModelCatalogue, parameters: EffectiveParameters): Sensitivity {
   return catalogue.get(keyOf(choice))?.ceiling ?? Sensitivity.parse(parameters.read(ROUTER_UNLISTED_CEILING));
+}
+
+/** THE context size of a model, in tokens (D-413; Phase 2 Increment 2.6): its catalogue entry's, else the operator's figure for a model with none. */
+export function contextOf(choice: ModelChoice, catalogue: ModelCatalogue, parameters: EffectiveParameters): number {
+  return catalogue.get(keyOf(choice))?.context ?? parameters.read(ROUTER_UNLISTED_CONTEXT);
 }
 
 /** What the router needs to judge a model for one session. */

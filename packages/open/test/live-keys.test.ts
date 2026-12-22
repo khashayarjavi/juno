@@ -9,7 +9,7 @@ import { INSTALL_LAYOUT } from "../../runner/src/index.js";
 import { HostingWorld } from "../../runner/test/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
 import { ENGINE_PARAMETERS, hostEngine, keysFolder } from "../src/host.js";
-import { FakeOpenCode, LiveProviders, ProviderGateway, ProviderStore, type ReachFetch, gatewayProviders, gatewayRoutes, offeredModels, readPresets } from "../src/index.js";
+import { FakeOpenCode, LiveProviders, ProviderGateway, ProviderStore, type ReachFetch, gatewayProviders, gatewayRoutes, listedContexts, offeredModels, readPresets } from "../src/index.js";
 
 /**
  * The director's ruling of 2026-12-22, item 2 (D-594, D-595): API keys live in JUNO. The real service (`juno hook serve`
@@ -280,5 +280,7 @@ describe("D-595: a replaced or removed key, in the sessions that already run", (
     expect(offeredModels("openrouter", openrouter, JSON.stringify({ data: [priced("z/free:free", "0"), priced("a/paid", "0.001"), priced("b/no-tools", "0", false), priced("openrouter/free", "0")] }))).toEqual(["openrouter/free", "z/free:free"]);
     expect(offeredModels("gemini", gemini, JSON.stringify({ data: [{ id: "models/gemini-x-flash" }, { id: "models/gemini-embedding-1" }] }))).toEqual(["gemini-x-flash"]);
     expect(offeredModels("gemini", gemini, "<html>")).toBeNull();
+    // Phase 2 Increment 2.6 item 2: how much each takes, where the provider says so; a figure that is none is left out.
+    expect(listedContexts(gemini, JSON.stringify({ data: [{ id: "models/a", context_length: 131_072 }, { id: "b", context_window: 8_192 }, { id: "c", context_length: "many" }, { id: "d", context_length: 0 }, { id: "e" }] }))).toEqual({ a: 131_072, b: 8_192 });
   });
 });

@@ -11,6 +11,8 @@
 //               refuses the model for a session whose project's grant admits more sensitive data than this. A model you
 //               have not listed has the ceiling `router.model.unlisted_ceiling` (public unless you raise it). Before you
 //               raise a model to confidential or above, check its provider keeps no conversation (spec §10.3);
+//   "context"   how many tokens the model takes in one request; without it, `router.model.unlisted_context`. JUNO gives a
+//               system's large document only to a model with room for all of it;
 //   "fallback"  other models, `<engine>/<model>`, in the order the router may try them when this one cannot be used. Only
 //               when you set `router.fallback.policy` to `listed`, and each fallback must pass every rule itself.
 {
@@ -19,6 +21,7 @@
     "claude-sdk/claude": {
       "says": "Claude, through the Claude Agent SDK, on your Pro plan's own limits. For sessions you are attending.",
       "ceiling": "internal",
+      "context": 200000,
       "fallback": []
     }
   }
