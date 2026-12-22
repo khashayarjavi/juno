@@ -94,7 +94,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("service_input"), text: z.string(), skill: SkillNamed.optional() }),
   /**
    * The skills a run's model is told of (Phase 2 Increment 2.2), and those left off because the list would pass `bytes`;
-   * written before the input they go with, when they differ from the last ones.
+   * written as the engine takes them for an input, when they differ from the last ones.
    */
   z.strictObject({ type: z.literal("service_skills"), run: z.string().min(1), listed: z.array(SkillNamed), left_off: z.array(SkillNamed), bytes: z.number().int() }),
   /** One event the engine reported (the contract's `EngineEvent`), in order. */

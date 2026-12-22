@@ -65,10 +65,10 @@ describe("Increment 2.2 item 4: which files a session may open", () => {
   });
 
   // proves item 4 fails closed: no other file of the store is a skill's, however its path is written
-  it.each(["../index.json", "none.md", "", "reference", "../../../inbox/x"])("refuses %j of the packages' store", async (file) => {
+  it.each(["../index.json", "none.md", "", "reference", "../../../inbox/x", "reference/../SKILL.md", "./SKILL.md", "/SKILL.md", "SKILL.md/"])("refuses %j of the packages' store", async (file) => {
     const view = await installed(fixture("skill", "v1"));
     await extensions.enable(view.name, view.hash, null);
-    expect(extensions.skillAt("app", `${inStore(view.hash, "")}/${file}`)).toMatchObject({ ok: false });
+    expect(extensions.skillAt("app", `${root}/kept/${view.hash}/files/${file}`)).toMatchObject({ ok: false });
   });
 
   // proves P2-R1 ("each at the hash he approved"): the version that waits is not given, the one he turned on still is
@@ -92,6 +92,15 @@ describe("Increment 2.2 item 4: which files a session may open", () => {
     appendFileSync(file, "added later\n");
     expect(extensions.skillAt("app", file)).toMatchObject({ ok: false, reason: expect.stringContaining("cannot be used") });
     expect(extensions.loaded("app")).toEqual([]);
+  });
+
+  // proves item 2 with D-413: a model's list and the operator's have one order, whatever was installed first
+  it("lists the skills by name", async () => {
+    for (const name of ["zebra", "apple"]) {
+      const view = await installed([{ path: "SKILL.md", content: skill(name) }]);
+      await extensions.enable(view.name, view.hash, null);
+    }
+    expect(extensions.loaded("app").map(({ name }) => name)).toEqual(["apple", "zebra"]);
   });
 
   // proves item 2: only skills: another kind of package gives a session no file
@@ -187,6 +196,15 @@ describe("Increment 2.2 item 5: skills in a project's own folder", () => {
     folders.set(".claude/skills", { ok: false, reason: "it is too large" });
     folders.set("../other", holds({ "x/SKILL.md": skill("x") }));
     expect(await extensions.found(project)).toEqual({ skills: [], refused: [{ path: ".claude/skills", reason: "it is too large" }, { path: "../other", reason: expect.stringContaining("not a folder inside the project") }] });
+  });
+
+  // proves item 5 (review round 1, note 1): two projects' skills of long names stay two packages
+  it("keeps the skills of two projects apart, however long their names", async () => {
+    folders.set(".claude/skills", holds({ "deploy/SKILL.md": skill("deploy-the-website-now") }));
+    const names = [];
+    for (const id of ["client-website-redesign-alpha", "client-website-redesign-beta"]) names.push((await extensions.found({ ...project, id })).skills[0]?.package);
+    expect(new Set(names).size).toBe(2);
+    for (const name of names) expect(name).toMatch(/^[a-z][a-z0-9-]{0,49}$/);
   });
 
   // proves item 5: a project's skill never takes the place of a package he installed from elsewhere under that name

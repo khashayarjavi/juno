@@ -7894,7 +7894,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.2
 - Looked for in `extensions.project_skills` (`.claude/skills .agents/skills`), read only in the sealed context (D-228) and judged as an install judges them. JUNO says how many there are as the project opens; `/skill` offers them.
-- Picking one installs exactly what he was shown, as a package of its own named `<skill>-in-<project>`; a number then turns it on. A changed one always waits, even when it asks for nothing more, and the one he turned on works on.
+- Picking one installs exactly what he was shown, as a package of its own named `<skill>-in-<project>` (cut, with a part of its hash, when that is too long); a number then turns it on. A changed one always waits, even when it asks for nothing more, and the one he turned on works on.
 - The reading gives contents, not file modes: a file starting with `#!` counts as a program.
 
 ## D-618 — A skill's script, and `allowed-tools` (P2-R2, P2-R4) (autopilot ruling)

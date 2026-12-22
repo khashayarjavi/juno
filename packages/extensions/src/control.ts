@@ -57,7 +57,7 @@ export class Extensions implements ExtensionControl {
   }
 
   list(project: string | null = null): readonly PackageView[] {
-    return [...this.#packages.values()].sort((a, b) => (a.name < b.name ? -1 : 1)).map((installed) => this.#view(installed, project));
+    return this.#sorted().map((installed) => this.#view(installed, project));
   }
 
   show(name: string, project: string | null = null): PackageView {
@@ -163,7 +163,7 @@ export class Extensions implements ExtensionControl {
   }
 
   loaded(project: string): readonly LoadedPackage[] {
-    return [...this.#packages.values()]
+    return this.#sorted()
       .filter((installed) => isOn(installed, project) && this.#damage(installed) === null)
       .map((installed) => {
         const { name, current } = installed;
@@ -261,6 +261,11 @@ export class Extensions implements ExtensionControl {
     });
     this.#turn = done.catch(() => undefined);
     return done;
+  }
+
+  /** The packages in their one order, by name. */
+  #sorted(): Installed[] {
+    return [...this.#packages.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
   }
 
   #installed(name: string): Installed {
