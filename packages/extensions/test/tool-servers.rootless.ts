@@ -79,7 +79,7 @@ describe("P2-R4 (Phase 2 Increment 2.4): a local tool server runs as its own acc
   });
 
   // proves Increment 2.5 items 1 and 3 ("reach the journal or a key"): a plugin's process runs as the same account, started
-  // as JUNO starts one, with no variable of JUNO's; every one of its attempts fails
+  // as JUNO starts one, with no variable of JUNO's but the launcher's own mark of the process; every one of its attempts fails
   it("gives a plugin no way to the journal, a key, the sign-in or JUNO's own files", async () => {
     keys.keep({ name: "probe", server: { url: "https://probe.example/mcp", keys: [{ name: "PROBE_KEY" }] }, source: { kind: "folder", place: "C:\\notes" } }, "PROBE_KEY", KEY);
     const loaded = { name: "probe", hash: "0".repeat(64), folder, plugin: { run: { program: "node", file: "plugin.mjs", args: ["reach"] } }, points: ["prompt.system"], broken: null } as unknown as LoadedPlugin;
@@ -91,7 +91,7 @@ describe("P2-R4 (Phase 2 Increment 2.4): a local tool server runs as its own acc
       const tried = JSON.parse((await connection.ask("prompt.system", { text: JSON.stringify({ read, write }) })).add) as { uid: number; groups: number[]; env: string[]; read: Record<string, string>; write: Record<string, string> };
       expect(tried.uid).toBe(Number(env("JUNO_EXTENSION_UID")));
       expect(tried.groups).toHaveLength(1);
-      expect(tried.env.filter((name) => name.startsWith("JUNO"))).toEqual([]);
+      expect(tried.env.filter((name) => name.startsWith("JUNO"))).toEqual(["JUNO_LAUNCH"]);
       for (const path of read) expect(tried.read[path], path).toBe("EACCES");
       for (const path of write) expect(tried.write[path], path).toBe("EACCES");
     } finally {
