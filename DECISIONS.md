@@ -7912,3 +7912,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.2
 - Wherever the app shows a package's title it shows the name JUNO knows it by, so no package passes for another (PR #126 review round 3 note 3).
+
+## D-621 — The Windows check types a file's name only when the picker's field has the keyboard (autopilot ruling, D-465)
+- Date: 2026-12-22
+- Status: autopilot ruling, found by CI on PR #127 (c71df18, job 157411345970), in the check of D-598
+- The picker was in front before its file name field was ready, and the first letter typed was lost. The check now waits for the field, and presses Enter only when it holds the whole name. No limit is raised and no check is removed.

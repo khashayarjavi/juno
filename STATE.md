@@ -17,7 +17,7 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
-## Phase 2, Increment 2.2: skills (D-615 to D-620)
+## Phase 2, Increment 2.2: skills (D-615 to D-621)
 
 **NOT PROVEN:** nothing was tried on the operator's PC. No real AI model has used a skill: both engines are proven with scripted models (D-002). That OpenCode loads nothing by itself is proven on the real OpenCode 2.5.1; the same for Claude Code rests on its options (`settingSources` empty, `strictMcpConfig` on), which tests check, not on the real program, because it needs a sign-in.
 

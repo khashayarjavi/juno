@@ -378,3 +378,4 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-357 | 2026-12-22 | PR #127 review round 1 | L5 | One read of a skill's file hashes the whole package twice, and the list several times, inside the service; check in small steps (with B-341). |
 | B-358 | 2026-12-22 | PR #127 review round 1 | L8 | Opening a project waits while its skill folders are read in the sealed context and judged, with no bound on the number of skills there. |
 | B-359 | 2026-12-22 | PR #127 review round 1 | L1 | A skill's sensitivity is compared with the model's ceiling, not with the grant's own `max_sensitivity`; it matters only for a grant set below `service.skills.sensitivity`. |
+| B-360 | 2026-12-22 | PR #127 review round 2 | L2 | `skills()` in `packages/service/src/manager.ts` sorts by package name again, after the packages' own order in `packages/extensions/src/control.ts`; keep the order in one place. |
