@@ -71,9 +71,9 @@ let devicePublic: ReturnType<typeof generateKeyPairSync>["publicKey"];
 let helloPublic: ReturnType<typeof generateKeyPairSync>["publicKey"];
 
 /** What Ubuntu answers, as the stand-in reads it for each call. */
-type Machine = { ubuntu: number; claudeInstalled: boolean; npm: number; install: number; installSays: string; problems: unknown[]; provider: number; approval: { code: number; out: string } };
+type Machine = { ubuntu: number; claudeInstalled: boolean; npm: number; install: number; installSays: string; problems: unknown[]; approval: { code: number; out: string } };
 function machine(set: Partial<Machine>): void {
-  const all: Machine = { ubuntu: 0, claudeInstalled: true, npm: 0, install: 0, installSays: "juno install: done", problems: [], provider: 0, approval: { code: 0, out: '{"setting":"auto","now":null}\n' }, ...set };
+  const all: Machine = { ubuntu: 0, claudeInstalled: true, npm: 0, install: 0, installSays: "juno install: done", problems: [], approval: { code: 0, out: '{"setting":"auto","now":null}\n' }, ...set };
   writeFileSync(join(dir, "machine.json"), JSON.stringify(all));
 }
 
@@ -138,7 +138,6 @@ process.stdin.on("end", () => {
   if (has("npm")) return say("added 1 package\\n", m.npm);
   if (argv.some((a) => a.endsWith("juno-install.sh"))) return say("1. ...\\n" + m.installSays + "\\n", m.install);
   if (has("doctor")) return say(JSON.stringify(m.problems) + "\\n", m.problems.length === 0 ? 0 : 1);
-  if (has("provider")) return say("juno provider: added\\n", m.provider);
   return say("", 0);
 });
 `,
@@ -188,15 +187,14 @@ const sentTo = (path: string): Buffer | undefined => calls().find(({ argv }) => 
 
 describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
   // proves item 5 on a PC without Claude: Hello's public half becomes the anchor, JUNO installs from this folder, Claude
-  // is installed after a yes and signed in through the browser, the free key goes in through standard input only,
+  // is installed after a yes and signed in through the browser, no AI model key is asked for (D-594: they live in JUNO),
   // keep-up and the start are done, the shortcut is made, and JUNO opens
   it(
     "installs everything, asks only what it must, and ends by opening JUNO",
     async () => {
       if (!pwshHere()) return;
       machine({ claudeInstalled: false, problems: [{ check: "Claude Code's sign-in as the agent account", problem: "not signed in", fix: "sign in" }] });
-      const key = "not-a-real-free-key-0123456789";
-      const done = await setup({ setup: true, claude: true, freekey: true, provider: "groq", model: "llama-3.3-70b-versatile", key });
+      const done = await setup({ setup: true, claude: true });
       expect(done.err).toBe("");
       expect(done.code).toBe(0);
 
@@ -227,7 +225,7 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
         "/opt/claude-code/bin/claude",
       ]);
 
-      // In order: Ubuntu, the anchor, Claude installed, JUNO installed, the key, WSL restarted, JUNO started, the
+      // In order: Ubuntu, the anchor, Claude installed, JUNO installed, WSL restarted, JUNO started, the
       // sign-in. The steps the operator would otherwise type, done for him.
       expect(brief()).toEqual([
         "root: /usr/bin/true",
@@ -244,7 +242,6 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
         "root: /usr/bin/rm",
         "root: /usr/bin/git",
         "root: bash juno-install.sh",
-        "juno-runner: juno provider",
         "shutdown",
         "juno-runner: juno up",
         "juno-runner: juno doctor",
@@ -254,12 +251,9 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
       expect(ui()).toContain("window: -d Ubuntu-24.04 -u root --cd /srv/juno-work --exec /usr/local/bin/juno claude-login");
       expect(ui()).toContain("your browser");
 
-      // The free key: only on the provider command's standard input; never an argument, never in a window's words.
-      const provider = calls().find(({ argv }) => argv.includes("provider"));
-      expect(provider?.argv.slice(-7)).toEqual(["provider", "add", "groq", "--model", "llama-3.3-70b-versatile", "--ceiling", "internal"]);
-      expect(provider?.stdin.toString("utf8")).toBe(`${key}\n`);
-      for (const { argv } of calls()) expect(argv.join(" ")).not.toContain(key);
-      expect(ui()).not.toContain(key);
+      // D-594: Setup never asks for an AI model key, nor sends him back to itself for one; /keys in JUNO does it.
+      expect(ui()).not.toMatch(/^ask:|free AI model key|paste the key/im);
+      expect(ui()).toContain("To add an AI model key, type /keys in JUNO");
 
       // Keep-up (juno-keepup.ps1): the setting and the logon task; then juno-up.ps1 recorded the start.
       expect(readFileSync(join(dir, ".wslconfig"), "utf8")).toContain("instanceIdleTimeout=-1");
@@ -279,17 +273,17 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
     GUARD_MS,
   );
 
-  // proves item 5 on an upgrade: Claude as it is (no question, no install, its engines kept by the install), no key asked
-  // for when he skips it, no sign-in when JUNO says Claude is signed in
+  // proves item 5 on an upgrade: Claude as it is (no question, no install, its engines kept by the install), no
+  // sign-in when JUNO says Claude is signed in
   it(
     "upgrades without asking about what is already set up",
     async () => {
       if (!pwshHere()) return;
       machine({ claudeInstalled: true, problems: [] });
-      const done = await setup({ setup: true, freekey: false });
+      const done = await setup({ setup: true });
       expect(done.code).toBe(0);
       expect(ui()).not.toContain("Use Claude in JUNO?");
-      expect(brief()).not.toContain("juno-runner: juno provider");
+      expect(brief().filter((step) => step.includes("provider"))).toEqual([]);
       expect(brief()).not.toContain("root: juno claude-login");
       expect(brief().filter((step) => step.includes("npm"))).toEqual([]);
       expect(calls().find(({ argv }) => argv.some((a) => a.endsWith("juno-install.sh")))?.argv).toContain("--claude-sdk");
@@ -348,7 +342,7 @@ describe("The ruling of 2026-12-22: Setup never needs Windows Hello (D-584, D-58
     "completes without Windows Hello, opens JUNO, and switches when a PIN is there",
     async () => {
       if (!pwshHere()) return;
-      const done = await setup({ setup: true, freekey: false }, { JUNO_HELLO_FAKE_ANSWER: "missing" });
+      const done = await setup({ setup: true }, { JUNO_HELLO_FAKE_ANSWER: "missing" });
       expect(done.err).toBe("");
       expect(done.code).toBe(0);
       expect(gestures()).toEqual([]);
@@ -366,11 +360,11 @@ describe("The ruling of 2026-12-22: Setup never needs Windows Hello (D-584, D-58
       expect(ui()).not.toMatch(/^problem:/m);
 
       rmSync(join(dir, "ui.log"));
-      expect((await setup({ setup: true, freekey: false }, { JUNO_HELLO_FAKE_ANSWER: "missing" })).code).toBe(0);
+      expect((await setup({ setup: true }, { JUNO_HELLO_FAKE_ANSWER: "missing" })).code).toBe(0);
       expect(device()).toEqual(["create:ok"]);
       expect(ui()).not.toContain("Require a password with this key");
 
-      expect((await setup({ setup: true, freekey: false })).code).toBe(0);
+      expect((await setup({ setup: true })).code).toBe(0);
       expect(gestures()).toEqual(["create:ok"]);
       expect(anchorGiven()).toBe("/opt/juno-setup/hello.pub");
       expect(currentApproval(sentTo("/opt/juno-setup/hello.pub")?.toString("utf8") ?? "")).toBe("hello");
@@ -386,21 +380,21 @@ describe("The ruling of 2026-12-22: Setup never needs Windows Hello (D-584, D-58
     async () => {
       if (!pwshHere()) return;
       machine({ approval: { code: 0, out: '{"setting":"device","now":"hello"}\n' } });
-      expect((await setup({ setup: true, freekey: false })).code).toBe(0);
+      expect((await setup({ setup: true })).code).toBe(0);
       expect(gestures()).toEqual([]);
       expect(anchorGiven()).toBe("/opt/juno-setup/device.pub");
 
       machine({ approval: { code: 0, out: '{"setting":"hello","now":"device"}\n' } });
-      expect((await setup({ setup: true, freekey: false }, { JUNO_HELLO_FAKE_ANSWER: "missing" })).code).toBe(0);
+      expect((await setup({ setup: true }, { JUNO_HELLO_FAKE_ANSWER: "missing" })).code).toBe(0);
       expect(anchorGiven()).toBe("/opt/juno-setup/device.pub");
 
       machine({ approval: { code: 2, out: "usage: juno ...\n" } });
-      expect((await setup({ setup: true, freekey: false })).code).toBe(0);
+      expect((await setup({ setup: true })).code).toBe(0);
       expect(anchorGiven()).toBe("/opt/juno-setup/hello.pub");
 
       rmSync(join(dir, "wsl.log"));
       machine({ approval: { code: 3, out: "approval.method must be one of auto, hello, device\n" } });
-      expect((await setup({ setup: true, freekey: false })).code).toBe(1);
+      expect((await setup({ setup: true })).code).toBe(1);
       expect(ui()).toContain("Your JUNO settings cannot be used: approval.method must be one of auto, hello, device");
       expect(brief()).toEqual(["root: /usr/bin/true", "juno-runner: juno approval"]);
     },
@@ -438,7 +432,7 @@ describe("The field fix of 2026-12-21: JUNO Setup brings its folder to the lates
     async () => {
       if (!pwshHere()) return;
       const { latest } = await aheadOfTheFolder();
-      const done = await setup({ setup: true, freekey: false });
+      const done = await setup({ setup: true });
       expect(done.err).toBe("");
       expect(done.code).toBe(0);
       expect(await gitIn(repo, "rev-parse", "HEAD")).toBe(latest);
@@ -472,7 +466,7 @@ try { process.stdout.write(execFileSync(${JSON.stringify(GIT)}, argv, { stdio: [
 `,
       );
       chmodSync(standIn, 0o755);
-      const done = await setup({ setup: true, freekey: false }, { JUNO_GIT: standIn });
+      const done = await setup({ setup: true }, { JUNO_GIT: standIn });
       expect(done.code).toBe(1);
       expect(ui()).toContain(`is not the one GitHub named (GitHub named ${named}`);
       expect(await gitIn(repo, "rev-parse", "HEAD")).toBe(old);
@@ -489,14 +483,14 @@ try { process.stdout.write(execFileSync(${JSON.stringify(GIT)}, argv, { stdio: [
       if (!pwshHere()) return;
       const { old } = await aheadOfTheFolder();
       writeFileSync(join(repo, "README.md"), "changed by hand\n");
-      expect((await setup({ setup: true, freekey: false })).code).toBe(0);
+      expect((await setup({ setup: true })).code).toBe(0);
       expect(ui()).toContain("were changed, so JUNO Setup does not replace them with the latest JUNO");
       expect(await gitIn(repo, "rev-parse", "HEAD")).toBe(old);
       expect(shortcut("Desktop")).not.toBeNull();
 
       await gitIn(repo, "checkout", "-q", "--", "README.md");
       rmSync(join(dir, "ui.log"));
-      expect((await setup({ setup: true, freekey: false }, { JUNO_UPDATE_REPO: join(dir, "no such repository.git") })).code).toBe(0);
+      expect((await setup({ setup: true }, { JUNO_UPDATE_REPO: join(dir, "no such repository.git") })).code).toBe(0);
       expect(ui()).toContain("JUNO Setup could not reach GitHub to get the latest JUNO");
       expect(ui()).toContain("JUNO Setup goes on with the JUNO already in this folder.");
       expect(await gitIn(repo, "rev-parse", "HEAD")).toBe(old);

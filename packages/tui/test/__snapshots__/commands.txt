@@ -1,6 +1,6 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /help  show the commands
-  /model  list engines and models; /model <engine> <model> starts a session on one
+  /model  list the AI models; /model <number> works on that one from now on
   /profile  list profiles; /profile <name> starts a session with one
   /params  show the effective parameters; /params set <id> <value> sets one for this session
   /sessions  list this project's sessions
@@ -27,7 +27,9 @@ Approved with JUNO's approval window and Windows' own confirmation (a key Window
 You approve now with JUNO's approval window and Windows' own confirmation (a key Windows keeps for you). JUNO Setup changes it.
   careful
 The next session: engine -, model -, profile -.
-  script script-model: data up to confidential
+  1. script script-model: data up to confidential
+Type /model and a number to work on that model from now on.
+Usage: /model <number>
 Session s1 started: engine script, model script-model, profile -.
 The engine started a run (created).
 Session s2 started: engine script, model script-model, profile careful.

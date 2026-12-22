@@ -68,7 +68,7 @@ Type a number from 1 to 25, or press Enter to go back.
   50. model-50
   ... and 10 more: type m to see them.
 Type the numbers of the models JUNO may use, with spaces between them (for example 1 4), or press Enter to go back.
-Saved. JUNO can use Acme AI now: acme/model-2, acme/model-30
+Saved. JUNO can use Acme AI now: acme/model-2, acme/model-30. In a project, /model lists the models and picks one.
 Your AI providers:
   1. Acme AI: key added
        acme/model-2 (data up to internal)
@@ -124,7 +124,7 @@ Acme AI offers 60 model(s) JUNO can use:
   25. model-25
   ... and 35 more: type m to see them.
 Type the numbers of the models JUNO may use, with spaces between them (for example 1 4), or press Enter to go back.
-Saved. JUNO can use Acme AI now: acme/model-1
+Saved. JUNO can use Acme AI now: acme/model-1. In a project, /model lists the models and picks one.
 Your AI providers:
   1. Acme AI: key added
        acme/model-1 (data up to internal)

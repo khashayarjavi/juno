@@ -7,7 +7,7 @@ export { OPENCODE_VERSION, OPEN_ENGINE_VERSION, OPEN_FIXED_CONFIG, OPEN_HIDDEN_V
 export { GatewayError, type GatewayRoute, ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
 export { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
 export { type OpenCodeHost, type OpenCodeLaunch, OpenCodeError, type OpenCodeServer, type OpenMessage, openCodeAgentLaunch, openCodeHost } from "./opencode.js";
-export { OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES, OPEN_REASONING_EFFORT, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, withSampling } from "./parameters.js";
+export { OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES, OPEN_PROVIDER_PARAMETERS, OPEN_REASONING_EFFORT, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, withSampling } from "./parameters.js";
 export { TRANSLATIONS, UNTRANSLATED, fromKernel, toKernel } from "./translate.js";
 export { OpenWorld, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, type WorldOptions as OpenWorldOptions, openParameters, openSubject } from "./conformance.js";
 export { type FakeCall, type FakeFlaw, FakeOpenCode, type FakeRun, type FakeRunContext, type FakeTurn } from "./scripted-opencode.js";

@@ -4,8 +4,8 @@ import type { EngineHostContext, HostedEngine } from "../../mediated/src/index.j
 import { openSubject } from "./conformance.js";
 import { OpenEngine } from "./engine.js";
 import { LiveProviders } from "./live.js";
-import { openCodeHost } from "./opencode.js";
-import { OPEN_PARAMETERS, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES } from "./parameters.js";
+import { type OpenCodeHost, openCodeHost } from "./opencode.js";
+import { OPEN_PARAMETERS, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES, OPEN_PROVIDER_PARAMETERS } from "./parameters.js";
 import { type ReachFetch, reachWithin } from "./reach.js";
 import { ProviderStore, readPresets } from "./store.js";
 
@@ -21,14 +21,16 @@ import { ProviderStore, readPresets } from "./store.js";
 /** The engine's section of the operator's engines file. */
 export const OpenHostSettings = z.strictObject({ program: z.string().startsWith("/"), providers: z.string().startsWith("/") });
 
-export const ENGINE_PARAMETERS = OPEN_PARAMETERS;
+/** Every parameter this package declares, for the registry of the service that hosts it. */
+export const ENGINE_PARAMETERS = Object.freeze([...OPEN_PARAMETERS, ...OPEN_PROVIDER_PARAMETERS]);
 
 /** The keys' folder: beside the providers file (INSTALL_LAYOUT names the same place for the installer). */
 export function keysFolder(providersFile: string): string {
   return join(dirname(providersFile), "keys");
 }
 
-export function hostEngine(context: EngineHostContext, call: ReachFetch = reachWithin(context.parameters.read(OPEN_PROVIDER_CHECK_SECONDS))): Promise<HostedEngine> {
+/** `call` and `host`: how providers are asked and OpenCode is started; the machine's own, unless a test stands in (D-002). */
+export function hostEngine(context: EngineHostContext, call: ReachFetch = reachWithin(context.parameters.read(OPEN_PROVIDER_CHECK_SECONDS)), host: OpenCodeHost = openCodeHost(context.launcher)): Promise<HostedEngine> {
   const settings = OpenHostSettings.safeParse(context.settings);
   if (!settings.success) return Promise.reject(new Error(`engine open's settings take { program, providers }: ${settings.error.message}`));
   const { providers, program } = settings.data;
@@ -44,7 +46,7 @@ export function hostEngine(context: EngineHostContext, call: ReachFetch = reachW
     changed: () => models?.changed(),
   });
   const engine = new OpenEngine({
-    host: openCodeHost(context.launcher),
+    host,
     program,
     kernel: context.kernel,
     journal: context.journal,

@@ -34,7 +34,7 @@
   // The commands: the word typed, and what it does (one of the app's actions).
   "commands": {
     "/help": { "action": "help", "help": "show the commands" },
-    "/model": { "action": "model", "help": "list engines and models; /model <engine> <model> starts a session on one" },
+    "/model": { "action": "model", "help": "list the AI models; /model <number> works on that one from now on" },
     "/profile": { "action": "profile", "help": "list profiles; /profile <name> starts a session with one" },
     "/params": { "action": "params", "help": "show the effective parameters; /params set <id> <value> sets one for this session" },
     "/sessions": { "action": "sessions", "help": "list this project's sessions" },
@@ -62,8 +62,9 @@
     "add_command": "Add it from the JUNO app on Windows (the JUNO shortcut): type /add there.",
     "opened": "JUNO, project {project} ({trust}) at {folder}. Type /help for the commands.",
     "grant_warning": "{warning}",
-    "model_line": "  {engine} {model}: data up to {ceiling}",
+    "model_line": "  {number}. {engine} {model}: data up to {ceiling}",
     "model_refused": "  {engine} {model}: not for this project ({why})",
+    "model_pick": "Type /model and a number to work on that model from now on.",
     "switched": "This session now runs on {model}{live}.",
     "handoff_from": "This session continues session {from}, and starts with a summary of its transcript.",
     "handoff_to": "Session {to} continues this one on another engine.",
@@ -149,7 +150,7 @@
     "keys_more": "  ... and {left} more: type {more} to see them.",
     "keys_pick_models": "Type the numbers of the models JUNO may use, with spaces between them (for example 1 4), or press Enter to go back.",
     "keys_nothing_saved": "Nothing was saved.",
-    "keys_saved": "Saved. JUNO can use {provider} now: {models}",
+    "keys_saved": "Saved. JUNO can use {provider} now: {models}. In a project, /model lists the models and picks one.",
     "keys_tested": "{provider}: {detail}.",
     "keys_remove_sure": "Remove the {provider} key and its models from JUNO? Type 1 to remove them, or press Enter to keep them.",
     "keys_kept": "Kept: nothing of {provider} was changed.",

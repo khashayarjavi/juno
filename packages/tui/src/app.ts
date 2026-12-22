@@ -84,6 +84,8 @@ export class TerminalApp {
   #session: string | null = null;
   #watch: string | null = null;
   #next: { engine: string | null; model: string | null; profile: string | null };
+  /** The models `/model` listed last, as it numbered them. */
+  #offered: readonly { readonly engine: string; readonly model: string }[] = [];
   #busy = false;
 
   /** On a terminal the operator's line is already on the screen as he typed it, so its streamed echo is not printed again. */
@@ -218,10 +220,13 @@ export class TerminalApp {
     this.#watch = (await this.#call<{ watch: string }>("sessions.watch", { session })).watch;
   }
 
-  /** Every model, with its ceiling and, for this project, the router's answer (the service's). */
+  /** Every model, with its ceiling and, for this project, the router's answer (the service's); the usable ones numbered. */
   async #models(): Promise<void> {
     const models = await this.#call<{ engine: string; model: string; ceiling: string; refusal: string | null }[]>("models.list", { project: this.#project.id });
-    this.#print(models.map((listed) => (listed.refusal === null ? this.#p.say("text", "model_line", { engine: listed.engine, model: listed.model, ceiling: listed.ceiling }) : this.#p.say("dim", "model_refused", { engine: listed.engine, model: listed.model, why: listed.refusal }))));
+    this.#offered = models.filter((listed) => listed.refusal === null).map(({ engine, model }) => ({ engine, model }));
+    let number = 0;
+    this.#print(models.map((listed) => (listed.refusal === null ? this.#p.say("text", "model_line", { number: (number += 1), engine: listed.engine, model: listed.model, ceiling: listed.ceiling }) : this.#p.say("dim", "model_refused", { engine: listed.engine, model: listed.model, why: listed.refusal }))));
+    this.#print([number === 0 ? this.#p.say("park", "no_model") : this.#p.say("text", "model_pick")]);
   }
 
   async #command(text: string): Promise<Going> {
@@ -305,8 +310,10 @@ export class TerminalApp {
       await this.#models();
       return "on";
     }
-    const [engine, model] = args;
-    if (engine === undefined || model === undefined || args.length !== 2) return this.#usage("/model", "<engine> <model>");
+    // A number of the list shown last: no model's name need be typed.
+    const picked = args.length === 1 && /^[1-9][0-9]{0,5}$/.test(args[0] ?? "") ? this.#offered[Number(args[0]) - 1] : undefined;
+    const [engine, model] = picked === undefined ? args : [picked.engine, picked.model];
+    if (engine === undefined || model === undefined || (picked === undefined && args.length !== 2)) return this.#usage("/model", "<number>");
     this.#next = { ...this.#next, engine, model };
     if (this.#session === null) {
       await this.#newSession();

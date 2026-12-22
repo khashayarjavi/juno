@@ -140,8 +140,11 @@ export const OPEN_PROVIDER_OFFER_MINUTES = defineParameter({
   doc: "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models.",
 });
 
-/** Every parameter this package declares, for the registry of the service that hosts it. */
-export const OPEN_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT, OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES]);
+/** The engine's own parameters: what a session on it runs with (its conformance suite proves that each applies). */
+export const OPEN_PARAMETERS = Object.freeze([OPEN_MAX_TURNS, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P, OPEN_MAX_OUTPUT_TOKENS, OPEN_REASONING_EFFORT]);
+
+/** The parameters of /keys (D-594), which concern the operator's providers, not a session. */
+export const OPEN_PROVIDER_PARAMETERS = Object.freeze([OPEN_PROVIDER_CEILING, OPEN_PROVIDER_CHECK_SECONDS, OPEN_PROVIDER_OFFER_MINUTES]);
 
 /**
  * THE application of the sampling parameters to OpenCode's provider configuration (D-413; D-543): each provider's

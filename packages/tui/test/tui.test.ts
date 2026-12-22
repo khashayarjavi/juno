@@ -181,7 +181,7 @@ describe("Increment 1.5: the terminal app `juno`, against a scripted session (sn
   // proves item 3: the commands /help, /grant, /profile, /model, /params (a free one set, an operator one refused), /sessions,
   // /new, /undo (Increment 1.7: here with nothing to undo) and an unknown one
   it("answers its commands", async () => {
-    const { code, screen } = await juno(["/help", "/grant", "/profile", "/model", "/model script script-model", "/profile careful", "/params", "/params set service.view.diff_lines 2", "edit /work/app/a.txt", "/params set service.api.history_page 9", "/sessions", "/new", "/undo", "/nope"]);
+    const { code, screen } = await juno(["/help", "/grant", "/profile", "/model", "/model 7", "/model 1", "/profile careful", "/params", "/params set service.view.diff_lines 2", "edit /work/app/a.txt", "/params set service.api.history_page 9", "/sessions", "/new", "/undo", "/nope"]);
     expect(code).toBe(0);
     await expect(screen).toMatchFileSnapshot("__snapshots__/commands.txt");
   });

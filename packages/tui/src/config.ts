@@ -34,6 +34,7 @@ const Words = z.strictObject({
   grant_warning: z.string(),
   model_line: z.string(),
   model_refused: z.string(),
+  model_pick: z.string(),
   switched: z.string(),
   handoff_from: z.string(),
   handoff_to: z.string(),
