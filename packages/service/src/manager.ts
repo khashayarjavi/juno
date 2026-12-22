@@ -30,7 +30,7 @@ import { isAbsolute, join as joinPath, relative as relativePath } from "node:pat
 
 /** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544), and the skills'. */
 export const SERVICE_PROMPTS_FILE = new URL("../prompts/service.json", import.meta.url);
-const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1), plugin: z.string().min(1), documents: z.string().min(1), document: z.string().min(1), document_text: z.string().min(1), document_given: z.string().min(1), document_opened: z.string().min(1), document_here: z.string().min(1), document_no_room: z.string().min(1), document_fits: z.string().min(1), document_fits_none: z.string().min(1), document_dropped: z.string().min(1) });
+const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1), plugin: z.string().min(1), documents: z.string().min(1), document: z.string().min(1), document_text: z.string().min(1), document_given: z.string().min(1), document_opened: z.string().min(1), document_here: z.string().min(1), document_no_room: z.string().min(1), document_taken_back: z.string().min(1), document_fits: z.string().min(1), document_fits_none: z.string().min(1), document_dropped: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`the service's prompts ${SERVICE_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
 
 /** A prompt's `{name}` places filled once each, left to right (a value's own braces are never read again). */
@@ -181,14 +181,15 @@ function packagedName({ name }: SessionProfile): string {
  */
 function pluginMayBeOn(journal: ServiceJournal): boolean {
   try {
+    // Kept apart: an upgrade can bring a system that is on its first plugin.
     const plugins = new Set<string>();
     const on = new Set<string>();
     for (const { note } of journal.read(EXTENSIONS_RECORD)) {
       if (note.type === "service_package_installed" && (note.kind === "plugin" || note.parts?.some(({ kind }) => kind === "plugin") === true)) plugins.add(note.package);
-      if (note.type === "service_package_enabled" && plugins.has(note.package)) on.add(note.package);
+      if (note.type === "service_package_enabled") on.add(note.package);
       if ((note.type === "service_package_disabled" && note.project === null && note.part === undefined) || note.type === "service_package_removed") on.delete(note.package);
     }
-    return on.size > 0;
+    return [...on].some((name) => plugins.has(name));
   } catch {
     return true;
   }
@@ -1127,13 +1128,13 @@ export class SessionManager {
   }
 
   #documentNote(view: SessionView, { system, name, title, version, hash, bytes }: LoadedDocument, outcome: DocumentNote["outcome"], { model, need, context }: Pick<DocumentNote, "model" | "need" | "context">): DocumentNote {
-    const note: DocumentNote = { type: "service_document", run: view.runs.at(-1) ?? "", system, name, title, version, hash, bytes, outcome, model, need, context, fits: outcome === "no_room" ? this.#modelsWithRoom(view, need) : [] };
+    const note: DocumentNote = { type: "service_document", run: view.runs.at(-1) ?? "", system, name, title, version, hash, bytes, outcome, model, need, context, fits: outcome === "no_room" || outcome === "taken_back" ? this.#modelsWithRoom(view, need) : [] };
     this.#write(view.id, note);
     return note;
   }
 
-  #noRoomWords({ title, version, need, model, context, fits }: DocumentNote): string {
-    return fill(PROMPTS.document_no_room, { title, version, need: String(need), model, context: String(context), fits: fits.length === 0 ? PROMPTS.document_fits_none : fill(PROMPTS.document_fits, { models: fits.join(", ") }) });
+  #noRoomWords({ outcome, title, version, need, model, context, fits }: DocumentNote): string {
+    return fill(outcome === "taken_back" ? PROMPTS.document_taken_back : PROMPTS.document_no_room, { title, version, need: String(need), model, context: String(context), fits: fits.length === 0 ? PROMPTS.document_fits_none : fill(PROMPTS.document_fits, { models: fits.join(", ") }) });
   }
 
   /** Why the model may not open a document now, or null when it may, once: whatever does not fit whole is not read at all. */
@@ -1154,7 +1155,7 @@ export class SessionManager {
   #documentOpened(id: string, { hash, file }: { readonly hash: string; readonly file: string }): void {
     const view = this.#view(id);
     const document = this.#documentsOf(view).find((loaded) => loaded.hash === hash && loaded.file.endsWith(`/${hash}/files/${file}`));
-    if (document === undefined || documentsNow(this.#sessions.get(id) ?? []).some((note) => documentKey(note) === documentKey(document) && note.outcome !== "no_room" && note.outcome !== "dropped")) return;
+    if (document === undefined || documentsNow(this.#sessions.get(id) ?? []).some((note) => documentKey(note) === documentKey(document) && (note.outcome === "opened" || note.outcome === "given"))) return;
     this.#documentNote(view, document, "opened", this.#room(view, document.bytes));
   }
 
@@ -1177,7 +1178,7 @@ export class SessionManager {
           continue;
         }
         const room = this.#room(view, document.bytes);
-        const settled = this.#documentNote(view, document, room.fits ? "given" : "no_room", room);
+        const settled = this.#documentNote(view, document, room.fits ? "given" : "taken_back", room);
         if (room.fits) given.push(`${note.title} ${note.version}`);
         else words.push(this.#noRoomWords(settled));
       }

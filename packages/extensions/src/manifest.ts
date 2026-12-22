@@ -145,10 +145,15 @@ export function readManifest(text: string): Manifest {
  * THE things a package asks for, in plain words (D-413; plan item 5): what an install shows, what turning it on records,
  * and what an upgrade is compared by. A system asks for what each of its parts does, under the part's title.
  */
+/** A part as its asks name it: two parts may have one title, never one name. */
+function asked({ name, title }: Manifest): string {
+  return title === undefined || title === name ? name : `${title} (${name})`;
+}
+
 export function asksOf(manifest: Manifest, definition: Definition | null = null, parts: readonly { readonly manifest: Manifest; readonly definition: Definition | null }[] = []): string[] {
   const points = manifest.extension_points.map(({ point, hook }) => EXTENSION_POINTS[point]?.[hook as HookKind] ?? `${hook} at ${point}`);
   const wants = manifest.capabilities.map(({ name, why }) => (why === "" ? `use ${name}` : `use ${name} (${why})`));
-  return [...new Set([...points, ...(definition === null ? [] : definitionAsks(definition)), ...wants, ...parts.flatMap((part) => asksOf(part.manifest, part.definition).map((ask) => `${part.manifest.title ?? part.manifest.name}: ${ask}`))])];
+  return [...new Set([...points, ...(definition === null ? [] : definitionAsks(definition)), ...wants, ...parts.flatMap((part) => asksOf(part.manifest, part.definition).map((ask) => `${asked(part.manifest)}: ${ask}`))])];
 }
 
 /** What JUNO does not do with a kind yet; an increment that brings a kind takes its line out. */

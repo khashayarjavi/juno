@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.5, plugins and the monotonic rule (layers L5, L0, L1). Branch `claude/project-thread-mjh59u`, PR #130, with main (2.4, PR #129) merged in. And 2.6, systems (layer L5), on `claude/project-thread-59osfy`, started from 2.5's and merged after it. Then 2.7, which needs all of them.
+**Current increment:** 2.7, acceptance (all layers of Phase 2), the last of the phase. Branch `claude/project-thread-503s0d`, started from 2.6's. 2.5 (PR #130, `claude/project-thread-mjh59u`) and 2.6 (PR #131, `claude/project-thread-59osfy`) are open and merge first, in that order. After 2.7: "Report for the director", and stop.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -17,6 +17,19 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
+## Phase 2, Increment 2.7: acceptance (D-643)
+
+**NOT PROVEN:** nothing was tried on the operator's PC; no real AI model has used a package (D-002); DPBDS was not used (P2-R6).
+
+**Done (on the branch):**
+- Item 1: a skill, a tool server, a plugin and the invented system in one session, on `claude-sdk` and on `open`, across a restart, an upgrade and a step back; then all removed, JUNO as it was, and the journal verifies (`packages/runner/test/phase-2-acceptance.ts`; `docs/evidence/phase-2-acceptance.md`).
+- Items 2 and 3: held by `verify-windows-app` and `verify-removal`, which have run them since 2.1 and 2.2.
+- Item 4: `docs/using-juno.md`, "Installing and removing".
+- Item 5: the manifest's schema and the example system are with the project's files, `phase-2/for-the-director`.
+- His actions, for the exit gate: install and turn on a skill 3, and a system 3; use the skill 3; remove one 4.
+
+**Remaining:** the pull request, its review, CI green, the merge gate (after PRs #130 and #131); then "Report for the director".
+
 ## Phase 2, Increment 2.6: systems (D-639 to D-642)
 
 **NOT PROVEN:** nothing was tried on the operator's PC, and DPBDS was not used (P2-R6): the system in the tests is invented. No real AI model has worked from a large document: both engines are proven with scripted models (D-002). That a document reaches the model whole is proven on the real OpenCode 2.5.1, outside CI, with three signs written its own way (B-414); for Claude Code it is not. Whether a document fits is an estimate from its size (B-417).
@@ -29,7 +42,9 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - `verify-windows-app` installs a system, sees a document refused on a small model and given on a larger one, upgrades it and removes it, with no scripted answers.
 - His actions: install and turn on a system 3, as any package; a model with room 1 (/model and its number); upgrade 2 (/install, the folder); remove 4.
 
-**Remaining:** the pull request, its review, CI green, the merge gate (after PR #130).
+**Review:** round 1 DO NOT MERGE on a73578a: with the store unreadable, a plugin that an upgrade brought to a system was not counted as on, and an upgrade that dropped a plugin lifted its check without his word. Both fixed, each with a test; the rest are B-419 to B-423.
+
+**Remaining:** review round 2, CI green, the merge gate (after PR #130).
 
 ## Phase 2, Increment 2.5: plugins and the monotonic rule (D-633 to D-638)
 
@@ -176,7 +191,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, on its branch: skills); L5, L3, L1, L8 (2.3, on its branch: agents and profiles) |
+| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, merged: skills); L5, L3, L1, L8 (2.3, merged: agents and profiles); L5, L1, L2 (2.4, merged: MCP servers); L5, L0, L1 (2.5, on its branch: plugins); L5 (2.6, on its branch: systems); all of Phase 2 (2.7, on its branch: acceptance) |
 | Days used | 0 of 21 (3 weeks from 2026-12-23); work began 2026-12-22 |
 | Operator use | Not yet: a try of about 10 minutes on his PC after 2.7 (NS-7), when the director says so. |
 

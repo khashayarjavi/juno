@@ -74,7 +74,7 @@ export class Painter {
         const values = { document: view.title, version: view.version, model: view.model, need: view.need, context: view.context };
         const [role, word] = Object.hasOwn(DOCUMENT_WORDS, view.outcome) ? (DOCUMENT_WORDS[view.outcome] ?? DOCUMENT_REFUSED) : DOCUMENT_REFUSED;
         const lines = [this.say(role, word, values)];
-        if (word !== "document_no_room") return lines;
+        if (word !== "document_no_room" && word !== "document_taken_back") return lines;
         return [...lines, view.fits.length === 0 ? this.say("park", "document_fits_none", { command: commandFor(this.#config, "keys") }) : this.say("park", "document_fits", { models: view.fits.join(", "), command: commandFor(this.#config, "model") })];
       }
       case "plugin":
@@ -120,6 +120,6 @@ const UNDO_FAILED: readonly [Role, keyof TuiConfig["words"]] = ["error", "undo_f
 const UNDO_WORDS: Readonly<Record<string, readonly [Role, keyof TuiConfig["words"]]>> = { undone: ["heading", "undo_done"], refused: ["park", "undo_refused"], failed: UNDO_FAILED };
 /** Each reference document's outcome (Phase 2 Increment 2.6), in its colour and words. */
 const DOCUMENT_REFUSED: readonly [Role, keyof TuiConfig["words"]] = ["park", "document_no_room"];
-const DOCUMENT_WORDS: Readonly<Record<string, readonly [Role, keyof TuiConfig["words"]]>> = { opened: ["tool", "document_opened"], given: ["tool", "document_given"], no_room: DOCUMENT_REFUSED, dropped: ["park", "document_dropped"] };
+const DOCUMENT_WORDS: Readonly<Record<string, readonly [Role, keyof TuiConfig["words"]]>> = { opened: ["tool", "document_opened"], given: ["tool", "document_given"], no_room: DOCUMENT_REFUSED, taken_back: ["park", "document_taken_back"], dropped: ["park", "document_dropped"] };
 const DIFF_ROLES: Readonly<Record<DiffLine["op"], Role>> = { "+": "diff_add", "-": "diff_remove", "@": "diff_head" };
 const DECISION_ROLES: Readonly<Record<string, Role>> = { allow: "allow", deny: "deny", park: "park" };

@@ -15,6 +15,7 @@
   "document_opened": "JUNO has your request for {title}. End your turn now, without doing anything else; JUNO then gives you the whole text and asks you to go on",
   "document_here": "you have the whole of {title} in your instructions already; read it there",
   "document_no_room": "{title} {version} was not given to you, not even in part: it needs about {need} tokens with this conversation, and {model} takes {context}. {fits} Tell the operator this, and do not act as if you had read it",
+  "document_taken_back": "{title} {version} does not fit any more: it needs about {need} tokens with this conversation, and {model} takes {context}. You asked for it, but it was not given to you. You may have seen some of its lines when you opened its file: they are not the document, so do not work from them. {fits} Tell the operator this",
   "document_fits": "It fits these models: {models}.",
   "document_fits_none": "It fits none of the models this project may use.",
   "document_dropped": "{title} is no longer on in this project as it was, so it is not in your instructions any more. Tell the operator, and do not act as if you had it"
