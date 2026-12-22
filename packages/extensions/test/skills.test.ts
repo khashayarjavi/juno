@@ -94,6 +94,15 @@ describe("Increment 2.2 item 4: which files a session may open", () => {
     expect(extensions.loaded("app")).toEqual([]);
   });
 
+  // proves item 2 with D-413: a model's list and the operator's have one order, whatever was installed first
+  it("lists the skills by name", async () => {
+    for (const name of ["zebra", "apple"]) {
+      const view = await installed([{ path: "SKILL.md", content: skill(name) }]);
+      await extensions.enable(view.name, view.hash, null);
+    }
+    expect(extensions.loaded("app").map(({ name }) => name)).toEqual(["apple", "zebra"]);
+  });
+
   // proves item 2: only skills: another kind of package gives a session no file
   it("gives no file of a package that is not a skill", async () => {
     const view = await installed(fixture("plugin", "v1"));

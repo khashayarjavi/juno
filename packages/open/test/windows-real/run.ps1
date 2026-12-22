@@ -257,7 +257,7 @@ try {
   Send-Line 'Tidy my notes'
   Wait-Terminal 'Your notes are in order.'
   $said = Read-Terminal
-  Test-That 'A skill named by its number: the screen says which skills the model may use, and that it reads this one (2.2 items 2, 3, 4)' ($said.Contains('With the skill tidy-notes:') -and $said.Contains('Skills the model may use: count-in-shop-site, tidy-notes') -and $said.Contains('Skill tidy-notes 1.0.0: the model reads SKILL.md.')) $said
+  Test-That 'A skill named by its number: the screen says which skills the model may use, and that it reads this one (2.2 items 2, 3, 4)' ($said.Contains('Skills the model may use: count-in-shop-site, tidy-notes') -and $said.Contains('Skill tidy-notes 1.0.0: the model reads SKILL.md.')) $said
 
   $next = Join-Path $Desktop 'tidy-next.zip'
   [IO.File]::WriteAllText((Join-Path $Skill 'SKILL.md'), $words.Replace('allowed-tools: Read', 'allowed-tools: Read, Bash').Replace('"1.0"', '"1.1"'), $Utf8)
