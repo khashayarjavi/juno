@@ -6,7 +6,8 @@
 # Windows' OpenSSH (ssh-agent, ssh-add, ssh-keygen), Task Scheduler, the Start menu and desktop shortcuts (WScript.Shell),
 # Windows Forms and the WinRT projection (KeyCredentialManager); and, in section 6, this PC's lack of Windows Hello, the
 # device key in Windows' own key store, Windows' own windows about it, and JUNO's approval window, answered by
-# driver.ps1. What is stood in for: wsl.exe (wsl-standin.cs, which reads its command line exactly as wsl.exe does),
+# driver.ps1. The whole path with nothing stood in for on Windows is packages/open/test/windows-real/run.ps1 (D-598).
+# What is stood in for here: wsl.exe (wsl-standin.cs, which reads its command line exactly as wsl.exe does),
 # Windows Hello's gesture in sections 1 and 2 (an RSA key, JUNO_HELLO_FAKE), the other windows' answers (JUNO_UI_SCRIPT)
 # and GitHub (a local repository, JUNO_UPDATE_REPO).
 #
@@ -123,13 +124,11 @@ Set-Machine @(
   (Rule @('/usr/bin/test')),
   (Rule @('/usr/bin/dd') -Read),
   (Rule @('approval') -out "{`"setting`":`"auto`",`"now`":null}`n"),
-  (Rule @('provider', 'add') -Read -out "juno provider: added`n"),
   (Rule @('doctor') -out "[]`n"),
   (Rule @('up') -out ''))
 $Answers = Join-Path $Work 'answers.json'
 $UiLog = Join-Path $Work 'ui.log'
-$Key = 'a "free" key with spaces\'
-[IO.File]::WriteAllText($Answers, (@{ setup = $true; freekey = $true; provider = 'groq'; model = 'llama-3.3-70b-versatile'; key = $Key } | ConvertTo-Json), $Utf8)
+[IO.File]::WriteAllText($Answers, (@{ setup = $true } | ConvertTo-Json), $Utf8)
 Clear-JunoSettings
 $env:JUNO_WSL = $Wsl
 $env:JUNO_REPO = $Folder
@@ -170,17 +169,15 @@ $pubText = if ($null -ne $pub) { $Utf8.GetString([Convert]::FromBase64String([st
 Test-That 'Setup step 2: the Hello stand-in key loads under 5.1 and its public line is the anchor sent (D-582)' ($pubText -match '^ssh-rsa [A-Za-z0-9+/=]+ JUNO Windows Hello\n$') $pubText
 $leak = @(Get-Calls | Where-Object { ([string]$_.raw).Contains($HelloSecret.Substring(0, 40)) -or $Utf8.GetString([Convert]::FromBase64String([string]$_.stdin)).Contains($HelloSecret.Substring(0, 40)) })
 Test-That "Setup: the Hello key's private half never reaches wsl.exe" ($leak.Count -eq 0)
-$provider = Find-Call @('provider', 'add', 'groq')
-$given = if ($null -ne $provider) { $Utf8.GetString([Convert]::FromBase64String([string]$provider.stdin)) } else { '' }
-Test-That 'Setup step 5: the key reaches JUNO whole, through standard input only' ($given -eq "$Key`n" -and -not ([string]$provider.raw).Contains('free')) "given: $given"
+Test-That 'Setup never asks for an AI model key: keys are added inside JUNO, with /keys (D-594)' ($null -eq (Find-Call @('provider')) -and $ui -notmatch '(?m)^ask:|paste the key' -and $ui.Contains('type /keys in JUNO')) $ui
 $upCall = Find-Call @('/usr/local/bin/juno', 'up', '--logon')
-Test-That 'Setup step 6: juno-up.ps1 (5.1) starts `juno up --logon --idle-timeout -1` as juno-runner' ($null -ne $upCall -and $upCall.user -eq 'juno-runner' -and $upCall.cd -eq '/srv/juno-work' -and (@($upCall.argv) -join ' ') -eq '/usr/local/bin/juno up --logon --idle-timeout -1') "$($upCall.raw)"
-Test-That 'Setup step 6: wsl --shutdown reaches wsl.exe as its option' (@(Get-Calls | Where-Object { $_.mode -eq 'shutdown' }).Count -eq 1)
+Test-That 'Setup step 5: juno-up.ps1 (5.1) starts `juno up --logon --idle-timeout -1` as juno-runner' ($null -ne $upCall -and $upCall.user -eq 'juno-runner' -and $upCall.cd -eq '/srv/juno-work' -and (@($upCall.argv) -join ' ') -eq '/usr/local/bin/juno up --logon --idle-timeout -1') "$($upCall.raw)"
+Test-That 'Setup step 5: wsl --shutdown reaches wsl.exe as its option' (@(Get-Calls | Where-Object { $_.mode -eq 'shutdown' }).Count -eq 1)
 $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 $taskArgs = if ($null -ne $task) { [string]$task.Actions[0].Arguments } else { '' }
 $taskRuns = if ($null -ne $task) { [string]$task.Actions[0].Execute } else { '(no task)' }
 $upScript = Join-Path $Folder 'scripts\windows\juno-up.ps1'
-Test-That 'Setup step 6: Task Scheduler holds the logon task, running juno-up.ps1 hidden (B-255)' ($null -ne $task -and $task.Actions[0].Execute -eq 'powershell.exe' -and $taskArgs -eq "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$upScript`"" -and @($task.Triggers)[0].CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') "$taskRuns $taskArgs"
+Test-That 'Setup step 5: Task Scheduler holds the logon task, running juno-up.ps1 hidden (B-255)' ($null -ne $task -and $task.Actions[0].Execute -eq 'powershell.exe' -and $taskArgs -eq "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$upScript`"" -and @($task.Triggers)[0].CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') "$taskRuns $taskArgs"
 Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
 $shell = New-Object -ComObject WScript.Shell
 $app = Join-Path $Folder 'scripts\windows\juno-app.ps1'
@@ -193,12 +190,12 @@ foreach ($place in @([Environment]::GetFolderPath('Programs'), [Environment]::Ge
     $said = "$($link.TargetPath) $($link.Arguments) | $($link.IconLocation) | $($link.WorkingDirectory)"
     Remove-Item -LiteralPath $file
   }
-  Test-That "Setup step 8: the JUNO shortcut in $place opens juno-app.ps1, with its icon" $ok $said
+  Test-That "Setup step 7: the JUNO shortcut in $place opens juno-app.ps1, with its icon" $ok $said
 }
 
 # The same, with GitHub unreachable: Setup says so and installs the JUNO already in the folder (D-583).
 Set-Machine @((Rule @('/usr/bin/true')), (Rule @('/usr/bin/test')), (Rule @('/usr/bin/dd') -Read), (Rule @('doctor') -out "[]`n"))
-[IO.File]::WriteAllText($Answers, (@{ setup = $true; freekey = $false } | ConvertTo-Json), $Utf8)
+[IO.File]::WriteAllText($Answers, (@{ setup = $true } | ConvertTo-Json), $Utf8)
 $env:JUNO_UPDATE_REPO = Join-Path $Work 'no such repository.git'
 $env:JUNO_SHORTCUT_DIR = Join-Path $Work 'shortcuts'
 $env:JUNO_TASK_FILE = Join-Path $Work 'task.txt'
@@ -219,11 +216,16 @@ $env:JUNO_HELLO_FAKE_LOG = Join-Path $Work 'hello-app.log'
 $env:JUNO_UI_SCRIPT = $Answers
 $env:JUNO_UI_LOG = $UiLog
 $env:JUNO_STATE_DIR = Join-Path $Work 'app state'
-Set-Machine @((Rule @('up')), (Rule @('doctor') -out "[]`n"), (Rule @('app', 'open')), (Rule @('app', 'request') -out "{}`n"))
+# A PC without Windows Terminal: JUNO's window is a plain console window (with it: packages/open/test/windows-real).
+$env:PATH = (@($env:PATH -split ';' | Where-Object { $_ -ne '' -and -not (Test-Path -LiteralPath (Join-Path $_ 'wt.exe')) }) -join ';')
+Set-Machine @((Rule @('up')), (Rule @('doctor') -out "[]`n"), (Rule @('app', 'open')), (Rule @('app', 'wait') -out "{`"ended`":true}`n"))
 Remove-Item -LiteralPath $UiLog -ErrorAction SilentlyContinue
 $code = Invoke-Script (Join-Path $Root 'scripts\windows\juno-app.ps1')
-$opened = Find-Call @('/usr/local/bin/juno', 'app', 'open')
-Test-That 'App: starts JUNO, checks it, opens the app, ends with 0' ($code -eq 0 -and $null -ne (Find-Call @('/usr/local/bin/juno', 'up')) -and $null -ne (Find-Call @('doctor', '--problems')) -and $null -ne $opened -and $opened.user -eq 'juno-runner') "exit $code"
+# JUNO's window is started and never waited for (D-591), so its own start may be written after the app has ended.
+$opened = $null
+for ($look = 0; $null -eq $opened -and $look -lt 100; $look++) { try { $opened = Find-Call @('/usr/local/bin/juno', 'app', 'open') } catch { }; if ($null -eq $opened) { Start-Sleep -Milliseconds 100 } }
+$waited = Find-Call @('/usr/local/bin/juno', 'app', 'wait')
+Test-That 'App: starts JUNO, checks it, opens the app, ends with 0' ($code -eq 0 -and $null -ne (Find-Call @('/usr/local/bin/juno', 'up')) -and $null -ne (Find-Call @('doctor', '--problems')) -and $null -ne $opened -and $opened.user -eq 'juno-runner' -and $null -ne $waited -and @($opened.argv)[4] -match '^[0-9a-f]{32}$' -and @($opened.argv)[4] -eq @($waited.argv)[3]) "exit $code"
 Test-NoShell 'App'
 
 $Project = Join-Path $Work "my project's code"
@@ -236,6 +238,7 @@ $draft = @{ draft = 'draft-1'; project = @{ id = 'my-project' }; trust = 'edit';
 $levels = @(@{ name = 'edit'; says = @('edit files') }) | ConvertTo-Json -Depth 4 -Compress
 Set-Machine @(
   (Rule @('project', 'levels') -out "[$levels]`n"),
+  (Rule @('project', 'check') -Read -out "{`"named`":[],`"scan`":[]}`n"),
   (Rule @('project', 'secrets') -Read -out "[]`n"),
   (Rule @('project', 'prepare') -out "{`"name`":`"my-project`",`"path`":`"/srv/juno-work/my-project`"}`n"),
   (Rule @('project', 'draft') -out "$draft`n"),
@@ -398,7 +401,7 @@ try {
   Test-That 'Device: a key Windows would use without asking is never used to approve (D-585)' ($ranPlanted.ExitCode -eq 1 -and $plantedOut -eq '' -and $plantedErr.Contains('not one Windows protects')) "exit $($ranPlanted.ExitCode); $plantedErr"
 
   # He cancels Windows' window and does not try again: nothing is installed.
-  [IO.File]::WriteAllText($Answers, (@{ setup = $true; freekey = $false; devicekey = $false } | ConvertTo-Json), $Utf8)
+  [IO.File]::WriteAllText($Answers, (@{ setup = $true; devicekey = $false } | ConvertTo-Json), $Utf8)
   Set-Hand 'cancel' 'deny' 'cancel'
   Invoke-DeviceSetup
   Test-That "Setup, no Hello: cancelling Windows' key window installs nothing, and says so" ($SetupCode -eq 1 -and @(Get-Installs).Count -eq 0 -and $SetupSaid.Contains('so nothing was installed') -and (Get-Hand).Contains('create: cancel')) "exit $SetupCode; $SetupSaid; hand: $(Get-Hand)"
@@ -433,6 +436,7 @@ try {
   $draft = @{ draft = 'draft-3'; project = @{ id = 'my-project' }; trust = 'edit'; says = @('edit files'); approval = 'device'; signing_bytes = [Convert]::ToBase64String($Utf8.GetBytes('the grant')) } | ConvertTo-Json -Depth 4 -Compress
   $appRules = @(
     (Rule @('project', 'levels') -out "[$levels]`n"),
+    (Rule @('project', 'check') -Read -out "{`"named`":[],`"scan`":[]}`n"),
     (Rule @('project', 'secrets') -Read -out "[]`n"),
     (Rule @('project', 'prepare') -out "{`"name`":`"my-project`",`"path`":`"/srv/juno-work/my-project`"}`n"),
     (Rule @('project', 'draft') -out "$draft`n"),

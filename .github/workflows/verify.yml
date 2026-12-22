@@ -284,3 +284,21 @@ jobs:
       - name: JUNO Setup, the app, juno-project and approvals without Windows Hello under Windows PowerShell 5.1 (D-581, D-587)
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\runner\test\windows-native\run.ps1
+
+  # JUNO on a real Windows from end to end (the director's ruling of 2026-12-22, item 4; D-598): JUNO Setup double-clicked,
+  # JUNO opened from its shortcut in the real Windows Terminal, and /add, /keys, /send-back, /renew, /trust and /quit typed
+  # there, with every window real, in front, and answered from the keyboard; no scripted answers. wsl.exe and its Ubuntu
+  # are real too; behind them JUNO's own code runs with systemd, Docker, GitHub, OpenCode and the AI provider stood in for
+  # (packages/open/test/windows-real/far-juno.ts). Measured: 2 min (119 s in run 50945826278); the hang guard is 5 times that.
+  verify-windows-app:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: JUNO from its shortcut, with real windows, a real terminal and a real WSL (D-598)
+        shell: cmd
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\open\test\windows-real\run.ps1

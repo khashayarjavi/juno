@@ -108,6 +108,9 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // D-581: the Windows scripts on a real Windows, under Windows PowerShell 5.1 (powershell.exe, never pwsh).
       ["verify-windows", "runs-on: windows-latest\n"],
       ["verify-windows", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\runner\\test\\windows-native\\run.ps1\n"],
+      // D-598: JUNO from its shortcut on a real Windows, with real windows and a real WSL.
+      ["verify-windows-app", "runs-on: windows-latest\n"],
+      ["verify-windows-app", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\open\\test\\windows-real\\run.ps1\n"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);

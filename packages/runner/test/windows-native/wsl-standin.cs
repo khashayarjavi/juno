@@ -171,6 +171,11 @@ public static class WslStandIn
 
     static void Log(JavaScriptSerializer json, Dictionary<string, object> call)
     {
-        File.AppendAllText(Setting("JUNO_STANDIN_LOG"), json.Serialize(call) + "\n", new UTF8Encoding(false));
+        // JUNO's window and what waits for it are two calls at once: each waits its turn at the log.
+        for (int turn = 0; ; turn++)
+        {
+            try { File.AppendAllText(Setting("JUNO_STANDIN_LOG"), json.Serialize(call) + "\n", new UTF8Encoding(false)); return; }
+            catch (IOException) { if (turn == 200) throw; System.Threading.Thread.Sleep(20); }
+        }
     }
 }

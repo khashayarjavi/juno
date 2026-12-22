@@ -220,6 +220,16 @@ try {
   Test-That '/trust with his approval changes the level (item 1)' $true
   Send-Line '/quit'
   Wait-Gone "JUNO's window"
+
+  # -------------------------------------------------------------------------------------------------------------------
+  # 6. JUNO cannot start: the shortcut says so in a window in front, which names the log, and never ends silently.
+  Invoke-Ubuntu 'root' @('/usr/bin/mv', '/usr/local/bin/juno', '/usr/local/bin/juno.away') | Out-Null
+  Invoke-Item -LiteralPath $link
+  Wait-Front 'JUNO did not start' $JunoLog | Out-Null
+  Send-Keys '{ENTER}'
+  Wait-Until "JUNO's Windows side has ended" { return (Get-Helpers).Count -eq 0 } | Out-Null
+  Invoke-Ubuntu 'root' @('/usr/bin/mv', '/usr/local/bin/juno.away', '/usr/local/bin/juno') | Out-Null
+  Test-That 'When JUNO cannot start, a window in front says so in plain words and names the log, which holds it (item 1)' ([IO.File]::ReadAllText($JunoLog).Contains('JUNO did not start'))
   Write-Output "$Passed checks passed in $([int]$Clock.Elapsed.TotalSeconds) s: JUNO works on Windows from end to end."
   exit 0
 } catch {
