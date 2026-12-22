@@ -27,7 +27,7 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Items 4 and 5 (D-637, D-638): what a failure means; the order. Service API 1.10.0.
 - The rootless jobs prove that a plugin's process reads neither the journal nor a key (`packages/extensions/test/tool-servers.rootless.ts`).
 - `verify-windows-app` installs a plugin, sees its words and its denial, and removes it, with no scripted answers.
-- His actions: install and turn on a plugin 3; let a held call pass 1 (/resume); turn one off 3 (/extensions, its number, a number).
+- His actions: install and turn on a plugin 3; let a held call pass 1 (type resume); turn one off 3 (/extensions, its number, a number).
 
 **Remaining:** the pull request, its review, CI green, the merge gate.
 
