@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.7, acceptance (all layers of Phase 2), the last of the phase. Branch `claude/project-thread-503s0d`, started from 2.6's. 2.5 (PR #130, `claude/project-thread-mjh59u`) and 2.6 (PR #131, `claude/project-thread-59osfy`) are open and merge first, in that order. After 2.7: "Report for the director", and stop.
+**Current increment:** 2.7, acceptance (all layers of Phase 2), the last of the phase. Branch `claude/project-thread-503s0d`, PR #132, with main (2.6, PR #131) merged in. After it: "Report for the director", and stop.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -30,13 +30,15 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 **Review:** round 1 MERGE on 5fc06cb; three notes fixed since, two are B-432 and B-433. A later head is reviewed again.
 
-**Remaining:** CI green, the merge gate on the final head (PR #132, after PRs #130 and #131); then "Report for the director".
+**CI on superseded heads:** a191b98: verify-slow-disk 157730662811 timed out in tests 2.7 does not touch, after the copy took 149 s to reach the disk (B-390).
+
+**Remaining:** CI green, the merge gate on the final head (PR #132); then "Report for the director".
 
 ## Phase 2, Increment 2.6: systems (D-639 to D-642)
 
 **NOT PROVEN:** nothing was tried on the operator's PC, and DPBDS was not used (P2-R6): the system in the tests is invented. No real AI model has worked from a large document: both engines are proven with scripted models (D-002). That a document reaches the model whole is proven on the real OpenCode 2.5.1, outside CI, with three signs written its own way (B-417); for Claude Code it is not. Whether a document fits is an estimate from its size (B-420).
 
-**Done (on the branch):**
+**Done:**
 - Items 1, 3 and 5 (D-639): a system is one package with parts, documents, declared version ranges, and what is not active yet with its phase.
 - Item 2 (D-640, D-641): a document is not in a session until the model asks for it; then the whole of it, or none, with a model named where it fits.
 - Item 4 (D-642): an upgrade keeps where it is on, its keys and his approvals, and shows each part that changed. A package cannot bring settings of its own yet (B-421).
@@ -51,7 +53,7 @@ Round 2 DO NOT MERGE on 1943549: a part JUNO turned off for failing stayed off i
 
 Round 3 MERGE on d62d63c, no blocking finding; its notes are B-428 to B-431. CI on it: all green but verify-removal, a 5 s timeout this increment does not touch (B-441). The head then moved with 2.5's.
 
-**Remaining:** the review of the last merge, CI green, the merge gate (after PR #130).
+Merged as PR #131. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.5: plugins and the monotonic rule (D-633 to D-638)
 
@@ -202,7 +204,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, merged: skills); L5, L3, L1, L8 (2.3, merged: agents and profiles); L5, L1, L2 (2.4, merged: MCP servers); L5, L0, L1 (2.5, merged: plugins); L5 (2.6, on its branch: systems); all of Phase 2 (2.7, on its branch: acceptance) |
+| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, merged: skills); L5, L3, L1, L8 (2.3, merged: agents and profiles); L5, L1, L2 (2.4, merged: MCP servers); L5, L0, L1 (2.5, merged: plugins); L5 (2.6, merged: systems); all of Phase 2 (2.7, on its branch: acceptance) |
 | Days used | 0 of 21 (3 weeks from 2026-12-23); work began 2026-12-22 |
 | Operator use | Not yet: a try of about 10 minutes on his PC after 2.7 (NS-7), when the director says so. |
 
@@ -228,6 +230,15 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 2, Increment 2.6: systems, PR #131
+- **PR:** [khashayarjavi/juno#131](https://github.com/khashayarjavi/juno/pull/131), merged 2026-12-22 as `29cfff08e0bceac79f7173ac966ff6a841be06cc`, pinned to head `08c233480c4d5de23bffeffa0e97a63459c2279e`, branch `claude/project-thread-59osfy`, on main 00bde0e. Main's tree equals the head (`git diff --stat` empty).
+- Decisions D-639 to D-642. Service API 1.11.0, package contract 1.1.0. Parameters: `service.documents.bytes_per_token`, `service.documents.working_tokens`, `router.model.unlisted_context`.
+- **Reviewer (fresh context each round):** round 1 DO NOT MERGE on a73578a (a plugin an upgrade brought was not counted as on when the store could not be opened; an upgrade that dropped a plugin lifted its check without his word); round 2 DO NOT MERGE on 1943549 (a part turned off for failing stayed off in another version); round 3 MERGE on d62d63c; round 4 MERGE on 08c2334, after 2.5's newer head was merged in.
+- **CI on the head 08c2334:** verify run 51081633545, attempt 2, all eight jobs green (verify 157756254749, verify-rootless 157756148670, verify-rootless-operator 157756275874, verify-slow 157756275908, verify-slow-disk 157756145265, verify-removal 157756263612, verify-windows 157756150028, verify-windows-app 157756250483). Attempt 1: the same, but verify-slow-disk 157728244695 timed out in tests 2.6 does not touch (B-390). North-star 157728047445 and, after the description edit, 157767143060 green (157728014799 was cancelled by an edit).
+- **CI on superseded heads:** 1943549: verify-windows-app 157712628233 failed on a real defect of the terminal app (typed-ahead text read out of order), fixed. d62d63c: verify-removal 157717283701 timed out in native-engine.test.ts (B-441).
+- **CI on main for the merge commit:** PENDING.
+- BACKLOG: B-417 to B-431, B-441; B-442 and B-443 from round 4 were carried in by 2.7.
 
 ### Phase 2, Increment 2.5: plugins and the monotonic rule, PR #130
 - **PR:** [khashayarjavi/juno#130](https://github.com/khashayarjavi/juno/pull/130), merged 2026-12-22 as `00bde0e470e07a1d1dc5f9989549e2bc8fcd9b5b`, pinned to head `3725e85cb9d39845fc0e1d48ec9909bbc931c249`, branch `claude/project-thread-mjh59u`, with main cda41cd merged in. Main's tree equals the head (`git diff --stat` empty).
