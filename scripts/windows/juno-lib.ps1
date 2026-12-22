@@ -245,6 +245,9 @@ function Select-Trust($levels, [string]$folder) {
   return $null
 }
 
+# What stands before the words he approves: a grant at a trust level says what JUNO may do; any other says what it is.
+function Get-ApprovalLead([string]$trust) { return $(if ($trust -ne '') { 'If you approve, JUNO may:' } else { 'What you approve:' }) }
+
 # JUNO's approval window (D-585): the project, the action and the grant's plain words, Approve and Cancel. $true only when
 # he chooses Approve. Cancel is the default and has the focus; Enter never approves, not even on the Approve button.
 function New-ApprovalForm([string]$project, [string]$action, [string]$trust, [string[]]$says) {
@@ -254,7 +257,11 @@ function New-ApprovalForm([string]$project, [string]$action, [string]$trust, [st
   $form.MinimizeBox = $false; $form.MaximizeBox = $false
   $panel = New-Object System.Windows.Forms.FlowLayoutPanel
   $panel.Dock = 'Fill'; $panel.FlowDirection = 'TopDown'; $panel.WrapContents = $false; $panel.AutoScroll = $true; $panel.Padding = 16
-  foreach ($text in @("Project: $project", "Action: $action", "Trust level: $trust", ("If you approve, JUNO may:`n" + (($says | ForEach-Object { "  - $_" }) -join "`n")), 'After Approve, Windows asks once more whether JUNO may use your key: choose Allow there. Cancel changes nothing.')) {
+  $lines = @("Project: $project", "Action: $action")
+  if ($trust -ne '') { $lines += "Trust level: $trust" }
+  $lines += "$(Get-ApprovalLead $trust)`n" + (($says | ForEach-Object { "  - $_" }) -join "`n")
+  $lines += 'After Approve, Windows asks once more whether JUNO may use your key: choose Allow there. Cancel changes nothing.'
+  foreach ($text in $lines) {
     $label = New-Object System.Windows.Forms.Label
     $label.Text = $text; $label.UseMnemonic = $false; $label.AutoSize = $true
     $label.MaximumSize = New-Object System.Drawing.Size 650, 0
@@ -276,7 +283,7 @@ function New-ApprovalForm([string]$project, [string]$action, [string]$trust, [st
 }
 function Show-Approval([string]$project, [string]$action, [string]$trust, [string[]]$says) {
   if ($null -ne $script:Answers) {
-    Write-UiLog 'approve' "Project: $project | Action: $action | Trust level: $trust | $($says -join ' ')"
+    Write-UiLog 'approve' "Project: $project | Action: $action | $(if ($trust -ne '') { "Trust level: $trust | " })$($says -join ' ')"
     return ((Get-Answer 'approve') -eq $true)
   }
   $form = New-ApprovalForm $project $action $trust $says

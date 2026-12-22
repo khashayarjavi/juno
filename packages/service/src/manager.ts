@@ -15,7 +15,7 @@ import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile 
 import type { ExtensionControl, FolderReading, Found, LoadedPackage, ProjectFolder } from "./extensions.js";
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
-import { ApprovedTool, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
+import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
 import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
 import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
@@ -148,6 +148,8 @@ export type ToolLook = ServerView & {
   readonly listed: readonly { readonly name: string; readonly description: string; readonly input_schema: Readonly<Record<string, unknown>>; readonly proposed: ToolClass; readonly class: ToolClass | "off"; readonly state: "on" | "changed" | "new" | "off" }[];
   readonly refused: readonly { readonly name: string; readonly reason: string }[];
   readonly gone: readonly string[];
+  /** What each class means, in the words his approval carries. */
+  readonly classes: Readonly<Record<ToolClass, string>>;
 };
 
 /** A parameter, as the API describes it (the future control plane renders this; architecture §5.2). */
@@ -431,7 +433,7 @@ export class SessionManager {
       const stands = approved === null ? "new" : had === undefined ? "off" : isApproved(server, had, tool) ? "on" : "changed";
       return { name: tool.name, description: tool.description, input_schema: tool.input_schema, proposed: tool.proposed, class: stands === "on" && had !== undefined ? had.class : stands === "off" ? "off" : tool.proposed, state: stands };
     });
-    return { ...this.#serverView(project, loaded), seen: seenHash(tools), listed, refused, gone: (approved?.tools ?? []).filter(({ name }) => !tools.some((tool) => tool.name === name)).map(({ name }) => name) };
+    return { ...this.#serverView(project, loaded), seen: seenHash(tools), listed, refused, gone: (approved?.tools ?? []).filter(({ name }) => !tools.some((tool) => tool.name === name)).map(({ name }) => name), classes: CLASS_WORDS };
   }
 
   /** Keeps a key for a server that is on in a project, or deletes it (null). The key is in no note and no answer. */

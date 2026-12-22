@@ -20,6 +20,7 @@ JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /extensions  your installed packages: what each may do, where it is on; turn on or off, go back, remove
   /skill  use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder
   /agent  start a session as one of your agents: pick it from the list; also goes back to working without one
+  /approve  allow the one call this session waits on, exactly as it is, once (you approve it on Windows)
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
   Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to the engine's search service (for Claude, Anthropic's; for other models, the one OpenCode uses), and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).
@@ -63,6 +64,8 @@ The engine started a run (created).
   service.run.tool_calls = 500  (defaults)
   service.skills.list_bytes = 8192  (defaults)
   service.skills.sensitivity = "internal"  (defaults)
+  service.tools.call_minutes = 15  (defaults)
+  service.tools.sensitivity = "internal"  (defaults)
   service.view.diff_lines = 60  (defaults)
   supervision.digest.max_batch = 10  (defaults)
   supervision.digest.minute_of_day = 1080  (defaults)

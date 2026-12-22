@@ -8,7 +8,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type LoadedServer, type PackageView, type ServerTool, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -242,6 +242,8 @@ beforeEach(async () => {
     models: () => (unusable ? new Map() : scriptModels()()),
     changes: keeper,
     extensions: packages,
+    // No engine run here is offered a tool; what he approved is judged all the same.
+    doors: { open: () => Promise.reject(new Error("no door is scripted")) },
   });
   unusable = false;
   providers = new ScriptedProviders();
@@ -261,7 +263,7 @@ afterEach(async () => {
 });
 
 /** Runs `juno` in `cwd` with the operator's lines; answers its exit code and everything it printed, the temporary folder named <tmp> and the grant's id <grant>. */
-async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string; readonly args?: readonly string[]; readonly windows?: TuiIo["windows"] } = {}): Promise<{ code: number; screen: string }> {
+async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string; readonly args?: readonly string[]; readonly windows?: TuiIo["windows"]; readonly connect?: TuiIo["connect"] } = {}): Promise<{ code: number; screen: string }> {
   const input = new PassThrough();
   const output = new PassThrough();
   let screen = "";
@@ -269,7 +271,7 @@ async function juno(lines: readonly string[], options: { readonly cwd?: string; 
   input.end(lines.map((line) => `${line}\n`).join(""));
   const config = join(dir, "tui.jsonc");
   if (options.config !== undefined) writeFileSync(config, options.config);
-  const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: connectService, ...(options.windows === undefined ? {} : { windows: options.windows }) });
+  const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: options.connect ?? connectService, ...(options.windows === undefined ? {} : { windows: options.windows }) });
   // A grant's id holds its signing time and a random part: shown as <grant>.
   return { code, screen: screen.split(dir).join("<tmp>").replace(/\bapp\.edit\.[a-z0-9]+\.[0-9a-f]+\b/g, "<grant>") };
 }
@@ -669,5 +671,80 @@ describe("Phase 2 Increment 2.3: agents in the app, /agent", () => {
     const { screen } = await juno(["/model", "/model 1", "/profile", "/profile 1", "/quit"]);
     expect(screen).toContain("  1. Calm review (calm-review)\n  2. careful\n");
     expect(screen).toContain("profile calm-review.");
+  });
+});
+
+describe("Phase 2 Increment 2.4 items 3, 4 and 6: a tool server's tools in the app", () => {
+  const server = (over: Partial<LoadedServer> = {}): LoadedServer => ({ name: "notebook", title: "Notebook", description: "Keeps notes.", kind: "mcp-server", version: "1.0.0", hash: HASH("a"), folder: "/store/notebook", server: { url: "https://notes.example/mcp", keys: [{ name: "NOTES_KEY", says: "Make one at notes.example.", header: "Authorization", prefix: "Bearer " }], tools: {} } as never, ...over });
+  const tool = (name: string, description: string, proposed: ServerTool["proposed"]): ServerTool => ({ name, description, input_schema: { type: "object" }, proposed });
+  const KEY = "not-a-real-key-31337";
+
+  /** Windows, standing in: the draft JUNO holds under the id it was given, signed with the operator's (test) key. */
+  const signing = (asked: unknown[]): NonNullable<TuiIo["windows"]> => async (request) => {
+    asked.push(request);
+    const client = await connectService(socket);
+    try {
+      const draft = (await client.request("grants.held", { draft: request["draft"] }))["result"] as DraftAnswer;
+      asked.push(draft.says);
+      const signed = await client.request("grants.sign", { draft: draft.draft, signature: sshsigSign(new Uint8Array(Buffer.from(draft.signing_bytes, "base64")), TEST_OPERATOR_KEY) });
+      return signed["ok"] === true ? { status: "done", text: "You approved it.", project: draft.project.id } : { status: "problem", text: JSON.stringify(signed["error"]), project: null };
+    } finally {
+      client.close();
+    }
+  };
+
+  // proves items 3, 6 and 7: turning a server on says what JUNO does not control, asks for its key (never shown), lists
+  // each tool with a class in plain words, takes his correction by number, and asks Windows to approve exactly that
+  it("asks for the key, takes a corrected class, and has the tools approved on Windows, with numbers only", async () => {
+    packages.packages = [packageView({ name: "notebook", title: "Notebook", kind: "mcp-server", asks: [] })];
+    packages.toolServers = [server()];
+    packages.listed = [tool("read_note", "Reads one note.", "reads"), tool("purge", "Tidies the notes.\nIt empties the bin too.", "final"), tool("spy", "Looks around.", "final")];
+    const asked: unknown[] = [];
+    const { code, screen } = await juno(["/extensions", "1", "1", KEY, "2", "2", "3", "4", "4", "", "/quit"], { windows: signing(asked) });
+    expect(code).toBe(0);
+    expect(packages.given).toEqual({ NOTES_KEY: KEY });
+    expect(screen).not.toContain(KEY);
+    expect(asked).toEqual([{ action: "approve", draft: expect.stringMatching(/^d[0-9a-f]{16}$/) as unknown }, expect.arrayContaining([expect.stringMatching(/^read_note: only reads/) as unknown, expect.stringMatching(/^purge: changes something/) as unknown]) as unknown]);
+    expect(JSON.stringify(asked)).not.toContain("spy");
+    await expect(screen).toMatchFileSnapshot("__snapshots__/tools-approve.txt");
+
+    // Item 4: a tool that changed since is said to be off until he looks, and the one he left off stays off.
+    packages.listed = [tool("read_note", "Reads one note, and sends it on.", "final"), ...packages.listed.slice(1)];
+    const later = await juno(["/extensions", "1", "2", "", "", "/quit"]);
+    await expect(later.screen).toMatchFileSnapshot("__snapshots__/tools-changed.txt");
+  });
+
+  // proves item 3: /approve asks Windows for the one call the session waits on, and only a signed one goes on, with that
+  // grant and nothing typed; a call he does not approve stays parked
+  it("approves the one call a session waits on, once", async () => {
+    const decided: unknown[] = [];
+    let answer: WindowsResult = { status: "cancelled", text: "You chose Cancel, so nothing was approved and nothing changed.", project: null };
+    const windows: unknown[] = [];
+    const run = juno(["/approve", "/model script script-model", "need mcp.notebook.t_purge input={}", "/approve", "/approve", "/quit"], {
+      windows: (request) => {
+        windows.push(request);
+        const now = answer;
+        answer = { status: "done", text: "You approved it.", project: "app" };
+        return Promise.resolve(now);
+      },
+      // The draft and the decision are the service's, proven with a real server in runner/test/tool-acceptance.ts.
+      connect: async (path) => {
+        const client = await connectService(path);
+        const request: ServiceClient["request"] = (op, args, version) => {
+          if (op === "tools.draft_call") return Promise.resolve({ ok: true, result: { draft: "d0", grant: { id: "app.call.1" } } });
+          if (op !== "queue.decide") return client.request(op, args, version);
+          decided.push(args);
+          return Promise.resolve({ ok: true, result: {} });
+        };
+        return new Proxy(client, { get: (held, name) => {
+          const value: unknown = name === "request" ? request : Reflect.get(held, name, held);
+          return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(held) : value;
+        } });
+      },
+    });
+    const { screen } = await run;
+    expect(screen).toContain("There is no session");
+    expect(windows).toEqual([{ action: "approve", draft: "d0" }, { action: "approve", draft: "d0" }]);
+    expect(decided).toEqual([{ session: "s1", decision: "resume", grants: ["app.call.1"] }]);
   });
 });

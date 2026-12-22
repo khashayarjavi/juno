@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { MemoryAnchorSink, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../../enforcement/test/index.js";
+import type { AgentLauncher, AgentProcess } from "../../../engine/src/index.js";
 import { type EngineHostModule, runHookServeCli, systemFilesystemIo } from "../../../mediated/src/index.js";
 import { INSTALL_LAYOUT as L, dispatch, engineHosting, extensionsHosting, runUp, systemUpIo } from "../../../runner/src/index.js";
 import { ENGINE_PARAMETERS, hostEngine } from "../../src/host.js";
@@ -18,7 +19,8 @@ import { FAKE_KEY, FAKE_MODELS, FAKE_PROVIDER } from "./fake-provider.js";
  *   juno up                 JUNO's own waiting, but the service is started by this program instead of by systemd
  *   juno doctor --problems  answers that there is no problem: what it checks (Docker, OpenCode, the anchors) is not here
  *   the service             the engine's scripted OpenCode (D-002), a scripted provider at Groq's address, anchors kept in
- *                           memory, and no sealed container
+ *                           memory, and no sealed container; a local tool server runs as the service's own account, not
+ *                           juno-extension (Phase 2 Increment 2.4; the rootless jobs run it as that account)
  */
 
 const SERVICE = "far-service";
@@ -34,6 +36,15 @@ const provider: ReachFetch = (url, headers) => {
   return Promise.resolve(headers["authorization"] === `Bearer ${FAKE_KEY}` ? { status: 200, body: JSON.stringify({ data: FAKE_MODELS.map((id) => ({ id })) }) } : { status: 401, body: "invalid key" });
 };
 
+/** Starts a tool server's program as this account. */
+const toolLauncher: AgentLauncher = {
+  account: process.getuid?.() ?? 0,
+  launch({ program, args: given, cwd, env }): AgentProcess {
+    const child = execFile(program, [...given], { cwd, env: { ...env }, encoding: "buffer" }, () => undefined);
+    return Object.assign(child, { started: Promise.resolve({ pid: child.pid ?? 0, uid: toolLauncher.account }) }) as unknown as AgentProcess;
+  },
+};
+
 async function serve(): Promise<number> {
   const tokens = { input: 1, output: 1, cache: { read: 0, write: 0 } };
   // The scripted model of the skill's check: it opens the skill its instructions name last, then answers (Increment 2.2).
@@ -44,10 +55,13 @@ async function serve(): Promise<number> {
     },
     tokens,
   };
-  const opencode: FakeOpenCode = new FakeOpenCode([opens, { calls: [], tokens, text: "Your notes are in order." }], () => undefined);
+  // Then a tool server's (Increment 2.4): it reads the note, sends it (which waits for him), sends it once he approved.
+  const sends: FakeTurn = { calls: [{ id: "call_3", tool: "juno_notebook__send_note", input: { to: "a friend" } }], tokens };
+  const notes: readonly FakeTurn[] = [{ calls: [{ id: "call_2", tool: "juno_notebook__read_note", input: {} }], tokens }, sends, sends, { calls: [], tokens, text: "Your note went to a friend." }];
+  const opencode: FakeOpenCode = new FakeOpenCode([opens, { calls: [], tokens, text: "Your notes are in order." }, ...notes], () => undefined);
   const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine(context, provider, opencode) };
   const hosting = await engineHosting(L.engines, { host: ordinaryHost(), modules: () => Promise.resolve(module) });
-  const packages = await extensionsHosting();
+  const packages = await extensionsHosting(undefined, { local: { launcher: toolLauncher, programs: { node: process.execPath } } });
   return runHookServeCli(
     [
       ...["--socket", L.hookSocket, "--control", L.admitSocket, "--api", L.apiSocket, "--journal", L.journal, "--journal-key", L.journalKey, "--checkpoints", L.checkpoints],

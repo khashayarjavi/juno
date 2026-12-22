@@ -288,6 +288,58 @@ try {
   Test-That '/extensions lists it, where it is on, and removes it; the store is as it was before (2.1 items 6, 7)' ($left -eq $empty) "$empty`n-- now --`n$left"
   Test-That 'His own folder is as he left it' (Test-Path -LiteralPath (Join-Path $Skill 'SKILL.md'))
 
+  # A tool server (Phase 2 Increment 2.4): its folder through the real folder picker; its key pasted; each tool with its
+  # class, one corrected by its number; his approval in the real approval window; then one call that cannot be undone,
+  # which waits until he approves that one call with /approve.
+  $ToolKey = 'stand-in-tool-key-WINDOWS-5d2e'
+  Copy-Item -LiteralPath (Join-Path $Root 'packages\runner\test\servers\notebook') -Destination (Join-Path $Desktop 'notebook') -Recurse
+  Send-Line '/install'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Send-Keys 'notebook'
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'Notebook (notebook) 1.0.0 (mcp-server) is installed, and turned off.'
+  Send-Line '1'
+  Wait-Terminal 'It needs a key, NOTEBOOK_KEY.'
+  Test-That 'Turning a tool server on says what JUNO does not control (2.4 item 7)' ((Read-Terminal).Contains('JUNO does NOT control what the program itself does'))
+  Send-Key $ToolKey
+  Wait-Terminal '5. approve these tools for this project, on Windows'
+  $said = Read-Terminal
+  Test-That 'Each tool is listed with its class in plain words, all off, and the key is not shown (2.4 items 3, 6)' ($said.Contains('1. read_note: only reads') -and $said.Contains('3. send_note: cannot be undone; each call waits for you.') -and $said.Contains('Not approved yet: it is off.') -and -not $said.Contains($ToolKey)) $said
+  Send-Line '4'
+  Wait-Terminal 'What is it? Type a number'
+  Send-Line '4'
+  Wait-Terminal '4. set_words: off: never used.'
+  Send-Line '5'
+  $window = Wait-Front 'JUNO: do you approve this?' 'The tools of Notebook'
+  $said = Get-Words $window
+  Test-That 'The approval window shows the tools he approves, at no trust level, and not the one he left off (2.4 item 3)' ($said.Contains('send_note: cannot be undone') -and -not $said.Contains('set_words') -and -not $said.Contains('Trust level')) $said
+  Send-Keys '{TAB}'
+  Send-Keys ' '
+  Invoke-Part (Wait-KeyWindow 'access your private key') 'OkButton'
+  Wait-Terminal 'The tools of Notebook are on in this project'
+  Send-Line '/new'
+  Send-Line 'Send my note to a friend'
+  Wait-Terminal 'type /approve to look at this call and approve it once.'
+  Test-That 'A call that cannot be undone waits for him (2.4 item 3)' (-not (Read-Terminal).Contains('Your note went to a friend.'))
+  Send-Line '/approve'
+  Wait-Front 'JUNO: do you approve this?' 'With exactly this input:' | Out-Null
+  Send-Keys '{TAB}'
+  Send-Keys ' '
+  Invoke-Part (Wait-KeyWindow 'access your private key') 'OkButton'
+  Wait-Terminal 'Your note went to a friend.'
+  Test-That '/approve allows that one call, and the session goes on (2.4 item 3)' $true
+  $holding = Invoke-Ubuntu 'root' @('/bin/sh', '-c', "grep -rlaF -- '$ToolKey' /var/lib/juno-runner /var/lib/juno-engines /var/lib/juno-extensions /srv/juno-work /home /etc /tmp || true")
+  Test-That "The tool server's key is in its own file and in nothing else JUNO wrote (2.4 item 6)" (@($holding.Trim() -split "`n").Count -eq 1 -and $holding.StartsWith('/var/lib/juno-runner/tool-keys/')) $holding
+  Send-Line '/extensions'
+  Wait-Terminal '1. Notebook (notebook) 1.0.0 (mcp-server): on in shop-site'
+  Send-Line '1'
+  Send-Line '5'
+  Wait-Terminal 'Remove Notebook (notebook) from JUNO, with all of its files here?'
+  Send-Line '1'
+  Wait-Terminal 'Removed: nothing of Notebook (notebook) is left in JUNO'
+  $holding = Invoke-Ubuntu 'root' @('/bin/sh', '-c', "grep -rlaF -- '$ToolKey' /var/lib/juno-runner || true")
+  Test-That 'Nothing of the tool server, nor its key, stays once it is removed (2.4 item 6)' ((Get-Store) -eq $empty -and $holding.Trim() -eq '') $holding
+
   # /agent (Phase 2 Increment 2.3): an agent's folder through the real folder picker, then a session as it, by numbers.
   $Agent = Join-Path $Desktop 'note-keeper'
   New-Item -ItemType Directory -Path $Agent | Out-Null

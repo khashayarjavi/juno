@@ -16,7 +16,7 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
  * D-576) are the Windows app's (juno-app.ps1): the terminal app asks it and waits, in its own window (D-592); so is the
  * picker of `install` (Phase 2 Increment 2.1).
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -204,6 +204,38 @@ const Words = z.strictObject({
   agent_refused: z.string(),
   agent_leave: z.string(),
   agent_none: z.string(),
+  ext_do_tools: z.string(),
+  tools_server: z.string(),
+  tools_in_project: z.string(),
+  tools_says: z.string(),
+  tools_looking: z.string(),
+  tools_heading: z.string(),
+  tools_none: z.string(),
+  tools_line: z.string(),
+  tools_state: z.string(),
+  tools_state_on: z.string(),
+  tools_state_changed: z.string(),
+  tools_state_new: z.string(),
+  tools_state_off: z.string(),
+  tools_refused: z.string(),
+  tools_gone: z.string(),
+  tools_pick: z.string(),
+  tools_do_approve: z.string(),
+  tools_do_key: z.string(),
+  tools_do_replace: z.string(),
+  tools_do_forget: z.string(),
+  tools_approved: z.string(),
+  tools_key_paste: z.string(),
+  tools_key_none: z.string(),
+  tools_key_kept: z.string(),
+  tools_key_gone: z.string(),
+  tools_one: z.string(),
+  tools_inputs: z.string(),
+  tools_class_off: z.string(),
+  tools_class_line: z.string(),
+  tools_class_now: z.string(),
+  tools_class_pick: z.string(),
+  call_approved: z.string(),
 });
 export type Words = z.infer<typeof Words>;
 
@@ -220,6 +252,8 @@ export const TuiConfig = z.strictObject({
   commands: z.record(z.string().regex(/^\/[a-z][a-z0-9-]{0,31}$/, "a command is / and lower-case letters"), z.strictObject({ action: z.enum(TUI_ACTIONS), help: z.string() })),
   /** How many models `/keys` lists at a time. */
   page: z.int().min(5).max(500),
+  /** How many characters of a tool's description its list shows; picking the tool shows all of it. */
+  tool_description: z.int().min(20).max(2_000),
   words: Words,
   /** What the app says while Windows does each action. */
   waiting: z.record(z.string(), z.string()),

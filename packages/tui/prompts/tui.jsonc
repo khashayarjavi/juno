@@ -31,6 +31,8 @@
   "keys": { "resume": "r", "stop": "s", "more": "m" },
   // How many models /keys lists at a time.
   "page": 25,
+  // How many characters of a tool's description its list shows; picking the tool shows all of it.
+  "tool_description": 160,
   // The commands: the word typed, and what it does (one of the app's actions).
   "commands": {
     "/help": { "action": "help", "help": "show the commands" },
@@ -53,7 +55,8 @@
     "/install": { "action": "install", "help": "install a skill or another package: choose its folder on Windows; /install zip for a zip file; /install <https address>" },
     "/extensions": { "action": "extensions", "help": "your installed packages: what each may do, where it is on; turn on or off, go back, remove" },
     "/skill": { "action": "skill", "help": "use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder" },
-    "/agent": { "action": "agent", "help": "start a session as one of your agents: pick it from the list; also goes back to working without one" }
+    "/agent": { "action": "agent", "help": "start a session as one of your agents: pick it from the list; also goes back to working without one" },
+    "/approve": { "action": "approve", "help": "allow the one call this session waits on, exactly as it is, once (you approve it on Windows)" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
   "words": {
@@ -236,7 +239,39 @@
     "agent_no_tools": "     It uses no tools.",
     "agent_refused": "  {agent}: cannot start here now: {why}",
     "agent_leave": "  {number}. No agent: work with the model alone",
-    "agent_none": "No agent is on in this project. Type {command} to install one, or {manage} to turn one on."
+    "agent_none": "No agent is on in this project. Type {command} to install one, or {manage} to turn one on.",
+    "ext_do_tools": "  {number}. its tools and keys: look, change, approve",
+    "tools_server": "{server} is a tool server. Before you approve anything:",
+    "tools_in_project": "Its tools are off until you approve them in a project: open the project, then type {command}.",
+    "tools_says": "  {line}",
+    "tools_looking": "Asking the server for its tools...",
+    "tools_heading": "The tools of {server}, and what each does as far as JUNO can tell:",
+    "tools_none": "{server} shows no tool JUNO can use now.",
+    "tools_line": "  {number}. {tool}: {as}. {description}",
+    "tools_state": "     {state}",
+    "tools_state_on": "You approved it: it is on.",
+    "tools_state_changed": "It CHANGED since you approved it, so it is off until you approve it again.",
+    "tools_state_new": "Not approved yet: it is off.",
+    "tools_state_off": "Not among the tools you approved: it is off.",
+    "tools_refused": "  {tool} cannot be used: {why}",
+    "tools_gone": "  {tool}: the server no longer has it.",
+    "tools_pick": "Type a tool's number to read all of it or correct it, another number for that action, or press Enter to go back.",
+    "tools_do_approve": "  {number}. approve these tools for this project, on Windows",
+    "tools_do_key": "  {number}. give its key {key}",
+    "tools_do_replace": "  {number}. replace its key {key}",
+    "tools_do_forget": "  {number}. delete its key {key} from JUNO",
+    "tools_approved": "The tools of {server} are on in this project, from the next session you start ({command}).",
+    "tools_key_paste": "It needs a key, {key}. {says} Paste it and press Enter; nothing is shown. It goes to this server only. Enter alone: not now.",
+    "tools_key_none": "No key {key} was given.",
+    "tools_key_kept": "JUNO keeps the key {key} for this server only.",
+    "tools_key_gone": "The key {key} is deleted from JUNO.",
+    "tools_one": "{tool}, in the server's own words:",
+    "tools_inputs": "  What it takes: {inputs}",
+    "tools_class_off": "off: never used",
+    "tools_class_line": "  {number}. {as}",
+    "tools_class_now": "  {number}. {as} (now)",
+    "tools_class_pick": "What is it? Type a number, or press Enter to leave it as it is.",
+    "call_approved": "Approved once. The session goes on."
   },
   // What the app says while Windows does each action.
   "waiting": {
@@ -245,7 +280,8 @@
     "renew": "JUNO is waiting for you in Windows: approve the renewed grant of {project}.",
     "trust": "JUNO is waiting for you in Windows: approve trust level {level} for {project}.",
     "install_folder": "JUNO is waiting for you in Windows: choose the package's folder.",
-    "install_zip": "JUNO is waiting for you in Windows: choose the zip file."
+    "install_zip": "JUNO is waiting for you in Windows: choose the zip file.",
+    "approve": "JUNO is waiting for you in Windows: read what JUNO may do, then approve."
   },
   // What each state of a session and each kernel decision is called on screen.
   "states": { "ready": "ready", "running": "running", "parked": "parked", "ended": "ended", "stopped": "stopped", "failed": "failed", "refused": "refused", "interrupted": "interrupted", "damaged": "damaged" },

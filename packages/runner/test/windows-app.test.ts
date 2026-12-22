@@ -13,7 +13,7 @@ import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshPublicKeyBlob
 import { openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels } from "../../service/src/index.js";
+import { type DraftAnswer, type ExtensionControl, type LoadedServer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, type ToolLook, connectService, layerJournal, readTrustLevels } from "../../service/src/index.js";
 import { runAppHost } from "../src/app-host.js";
 import type { WindowsAnswer, WindowsRequest } from "../src/windows-link.js";
 import { runProjectCli } from "../src/project-cli.js";
@@ -96,6 +96,13 @@ let deviceSecret: string;
 let env: NodeJS.ProcessEnv;
 /** The trust anchor's key lines, the current one last, as `juno install` keeps them (D-586). */
 let anchorLines: string[];
+/** A tool server that is on in every project (Phase 2 Increment 2.4), standing in for the extensions package's. */
+const NOTEBOOK = { name: "notebook", title: "Notebook", description: "", kind: "mcp-server", version: "1.0.0", hash: "a".repeat(64), folder: "/store/notebook", server: { url: "https://notes.example/mcp", keys: [], tools: {} } } as unknown as LoadedServer;
+const TOOL_SERVERS = {
+  servers: () => [NOTEBOOK],
+  keys: () => [],
+  connect: () => ({ tools: () => Promise.resolve({ tools: [{ name: "read_note", description: "Reads one note.", input_schema: { type: "object" }, proposed: "reads" }], refused: [] }), close: () => undefined }),
+} as unknown as ExtensionControl;
 /** What the stand-in answers for `juno up`, `juno doctor --problems` and `juno app open` (the parts not under test here). */
 let machine: { up: number; problems: string; opens: number };
 /** What the operator asks of Windows in JUNO's window, in order, and what came of each. */
@@ -122,7 +129,7 @@ beforeEach(async () => {
   anchorLines = [`ssh-rsa ${sshPublicKeyBlob(device.publicKey).toString("base64")} JUNO device key`, `ssh-rsa ${sshPublicKeyBlob(hello.publicKey).toString("base64")} JUNO Windows Hello`];
   grants = new GrantStore(trustAnchorFromPem(anchorLines.join("\n")));
   const levels = readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]);
-  const manager = SessionManager.open({ journal: layerJournal(layer), engines: new (await import("../../engine/src/index.js")).EngineRegistry(), settings: () => ({}), registry: REGISTRY, base: () => [], trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal, get anchorText() { return anchorLines.join("\n"); } } });
+  const manager = SessionManager.open({ journal: layerJournal(layer), extensions: TOOL_SERVERS, engines: new (await import("../../engine/src/index.js")).EngineRegistry(), settings: () => ({}), registry: REGISTRY, base: () => [], trust: { levels: () => levels, grants, workspace: work, checkCommand: fixedCommandRefusal, get anchorText() { return anchorLines.join("\n"); } } });
   const store = new ParameterStore(REGISTRY, []);
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
@@ -458,6 +465,57 @@ describe("Increment 1.12 items 3 and 4: renew, change trust, and send back, from
       expect(ui()).toContain("Your branch (main) and your uncommitted work were not touched.");
     },
     GUARD_MS,
+  );
+});
+
+describe("Phase 2 Increment 2.4 item 3: his approval of a tool server's tools, through the approval window that exists", () => {
+  const drafted = async (): Promise<DraftAnswer> => {
+    const client = await connectService(socket);
+    try {
+      const look = (await client.request("tools.look", { project: "myapp", package: "notebook" }))["result"] as ToolLook;
+      return (await client.request("tools.draft", { project: "myapp", package: "notebook", seen: look.seen, classes: {} }))["result"] as DraftAnswer;
+    } finally {
+      client.close();
+    }
+  };
+  const approved = async (): Promise<unknown[]> => {
+    const client = await connectService(socket);
+    try {
+      return ((await client.request("projects.list"))["result"] as { tools: { package: string }[] }[]).flatMap((project) => project.tools.map((tools) => tools.package));
+    } finally {
+      client.close();
+    }
+  };
+
+  // proves item 3: what JUNO's window asked for is shown in the approval window in the service's words, at no trust level;
+  // Cancel approves nothing, his approval turns it on, and a draft no longer waiting is a problem in plain words
+  it(
+    "shows what is approved, signs it with either method, and changes nothing on Cancel",
+    async () => {
+      if (!pwshHere()) return;
+      expect((await app(["add"], { folder: await operatorRepo(), trust: "read", approve: true })).code).toBe(0);
+      const first = await drafted();
+      asks = [{ action: "approve", draft: first.draft }];
+      await app([], { approve: false });
+      expect([told[0]?.status, await approved()]).toEqual(["cancelled", []]);
+      await app([], { approve: true });
+      expect(told[1]).toMatchObject({ status: "done", text: "You approved it.", project: "myapp" });
+      expect(await approved()).toEqual(["notebook"]);
+      await app([], { approve: true });
+      expect(told[2]).toMatchObject({ status: "problem", text: expect.stringContaining(`no draft ${first.draft} is waiting`) as unknown });
+
+      anchorLines.reverse();
+      rmSync(join(dir, "ui.log"));
+      asks = [{ action: "approve", draft: (await drafted()).draft }];
+      await app([], { approve: true }, { JUNO_HELLO_FAKE_ANSWER: "missing" });
+      expect(told[3]?.status).toBe("done");
+      const shown = ui().split("\n").find((line) => line.startsWith("approve: ")) ?? "";
+      expect(shown).toContain("Project: myapp | Action: Approve what JUNO's window asked for | The tools of Notebook, in the project ");
+      expect(shown).toContain("read_note: only reads");
+      expect(shown).not.toContain("Trust level");
+      nothingSecretCrossed();
+    },
+    2 * GUARD_MS,
   );
 });
 
