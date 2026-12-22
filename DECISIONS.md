@@ -8055,3 +8055,10 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling, Phase 2 Increment 2.6
 - An upgrade keeps where it is on, its keys and his approvals of its tools, by the rules of D-612, D-630 and D-631, and lists each part and document that is new, gone or at another version. One that asks for more, or where the old or the new version brings a tool server or a plugin, waits for him: an upgrade that drops a plugin would otherwise lift its check.
 - "Not active yet" names memory and teams of agents, both of Phase 4 (`spec/roadmap.md`). A system that needs anything else JUNO does not know is refused.
+
+## D-643 — What Phase 2's acceptance holds JUNO to (item 1) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.7
+- "Equals its state before" is every file of the store, the configuration and the state folder, and the Service API's own answers, before the first install and after the last removal. The journal, its anchors, an empty list of locks and an empty key folder are left out (`docs/evidence/phase-2-acceptance.md`).
+- A park does not outlive a restart of the service (as in Phase 1, D-556): the session is resumed, and the call parks again when the model makes it. It never runs in between.
+- Item 2 needed nothing new: `verify-windows-app` already installs a skill from a folder, uses it and removes it.
