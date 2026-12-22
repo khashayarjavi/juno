@@ -177,8 +177,9 @@ try {
   Test-That 'The pasted key is never shown (item 2)' (-not $said.Contains($Key) -and -not $said.Contains('stand-in-key')) $said
   $holding = Invoke-Ubuntu 'root' @('/bin/sh', '-c', "grep -rlaF -- '$Key' /var/lib/juno-runner /var/lib/juno-engines /srv/juno-work /home /etc /tmp || true")
   Test-That 'The key is in its own file and in nothing else JUNO wrote (item 2)' ($holding.Trim() -eq '/var/lib/juno-runner/providers/keys/groq.key') $holding
-  $running = Invoke-Ubuntu 'root' @('/bin/sh', '-c', "grep -laF -- 'WINDOWS-3f9c' /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | grep -v /proc/self | wc -l")
-  Test-That 'No running program was given the key on its command line or in its environment (item 2)' ([int]$running.Trim() -le 1) $running
+  # Read out and searched here, so the search itself is not a program that holds the key.
+  $running = Invoke-Ubuntu 'root' @('/bin/sh', '-c', "cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | tr '\000' '\n' || true")
+  Test-That 'No running program was given the key on its command line or in its environment (item 2)' ($running.Contains('far-service') -and -not $running.Contains($Key)) 'found'
   Test-That "The key is not in the Windows side's log" (-not (Test-Path -LiteralPath $JunoLog) -or -not [IO.File]::ReadAllText($JunoLog).Contains($Key))
 
   # -------------------------------------------------------------------------------------------------------------------
