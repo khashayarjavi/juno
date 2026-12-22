@@ -139,9 +139,10 @@ export class ProviderStore {
   /**
    * Keeps a provider's key and these models of it (replacing what was kept of it); answers the key's file. `ceiling` is
    * each model's, or, with `keep`, only a new model's: one that stays keeps the entry the operator has for it, so a
-   * stricter ceiling he set is never raised without his say (D-594). Throws, before anything is written, on a refusal.
+   * stricter ceiling he set is never raised without his say (D-594). `contexts`: how many tokens a model takes, where the
+   * provider says so; an entry that has a figure keeps it. Throws, before anything is written, on a refusal.
    */
-  save(name: string, preset: ProviderPreset, key: string, models: readonly string[], ceiling: string, keep = false): string {
+  save(name: string, preset: ProviderPreset, key: string, models: readonly string[], ceiling: string, keep = false, contexts: Readonly<Record<string, number>> = {}): string {
     const refused = this.refusal(name, models, ceiling) ?? keyRefusal(key);
     if (refused !== null) throw new Error(refused);
     const keyName = providerKeyName(name);
@@ -156,7 +157,9 @@ export class ProviderStore {
     const kept = Object.fromEntries(Object.entries(catalogue.models).filter(([existing]) => !existing.startsWith(`open/${name}/`)));
     for (const model of models) {
       const entry = keyOf({ engine: "open", model: `${name}/${model}` });
-      kept[entry] = keep && Object.hasOwn(catalogue.models, entry) ? catalogue.models[entry] : { says: `${model}, on your ${preset.name} key. Free tiers have daily limits and may keep what they are sent.`, ceiling, fallback: [] };
+      const had = keep ? catalogue.models[entry] : undefined;
+      const context = Object.hasOwn(contexts, model) ? { context: contexts[model] } : {};
+      kept[entry] = typeof had === "object" ? { ...context, ...had } : { ...context, says: `${model}, on your ${preset.name} key. Free tiers have daily limits and may keep what they are sent.`, ceiling, fallback: [] };
     }
     writeCatalogue(this.#paths.models, { ...catalogue, models: kept });
     return keyFile;

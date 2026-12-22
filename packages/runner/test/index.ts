@@ -6,4 +6,5 @@ export { type AcceptanceEngine, type AcceptanceRan, type AcceptanceStep, EXTRA_C
 export { runAgentAcceptance } from "./agent-acceptance.js";
 export { PlainLauncher, type ToolEngine, runToolAcceptance } from "./tool-acceptance.js";
 export { runPluginAcceptance } from "./plugin-acceptance.js";
+export { handbook, runSystemAcceptance } from "./system-acceptance.js";
 export { type SkillEngine, runSkillAcceptance } from "./skill-acceptance.js";

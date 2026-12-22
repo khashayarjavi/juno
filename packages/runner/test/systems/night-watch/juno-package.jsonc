@@ -1,0 +1,9 @@
+// An invented system for JUNO's own tests (Phase 2 Increment 2.6): one agent, two skills and a large reference document.
+{
+  "format": 1,
+  "name": "night-watch",
+  "title": "Night watch",
+  "description": "Looks after a lighthouse at night: one keeper, two skills and its handbook.",
+  "kind": "system",
+  "version": "1.0.0"
+}
