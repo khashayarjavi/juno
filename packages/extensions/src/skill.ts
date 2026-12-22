@@ -42,26 +42,27 @@ export function readFront(text: string): Front {
     }
     block = null;
     if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
-    const item = /^\s*-\s+(.*)$/.exec(line);
+    const item = /^\s*-\s([^]*)$/.exec(line);
     if (item !== null && key !== "") {
       lists.set(key, [...(lists.get(key) ?? []), unquote(item[1] ?? "")]);
       continue;
     }
-    const pair = /^\s*([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(line);
+    const pair = /^\s*([A-Za-z0-9_-]+):(?:\s([^]*))?$/.exec(line);
     if (pair === null) {
       // A plain value going on over the next, indented, line.
       if (indented && key !== "" && values.has(key)) values.set(key, `${values.get(key) ?? ""} ${line.trim()}`.trim());
       continue;
     }
-    const [, name = "", rest = ""] = pair;
-    if (!indented) table = rest.trim() === "" ? name : "";
+    const [, name = "", after = ""] = pair;
+    const rest = after.trim();
+    if (!indented) table = rest === "" ? name : "";
     key = indented && table !== "" ? `${table}.${name}` : name;
-    if (/^[|>][+-]?\d?\s*$/.test(rest)) {
+    if (/^[|>][+-]?\d?$/.test(rest)) {
       block = rest.startsWith("|") ? "\n" : " ";
       values.set(key, "");
-    } else if (rest.trim().startsWith("[") && rest.trim().endsWith("]")) {
-      lists.set(key, rest.trim().slice(1, -1).split(",").map(unquote).filter((entry) => entry !== ""));
-    } else if (rest.trim() !== "") {
+    } else if (rest.startsWith("[") && rest.endsWith("]")) {
+      lists.set(key, rest.slice(1, -1).split(",").map(unquote).filter((entry) => entry !== ""));
+    } else if (rest !== "") {
       values.set(key, unquote(rest));
     }
   }
