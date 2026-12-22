@@ -29,6 +29,7 @@ let sensitivity: Sensitivity | null;
 
 const extensions = {
   loaded: () => [],
+  documents: () => [],
   servers: () => [],
   skillAt: () => null,
   plugins: () => on.map((name): LoadedPlugin => ({ name, title: `The ${name}`, description: "", kind: "plugin", version: "1.0.0", hash: (name === "one" ? "1" : "2").repeat(64), folder: `/store/${name}`, plugin: { run: { program: "node", file: "p.mjs", args: [] } }, points: PLUGIN_POINTS, broken: null })),

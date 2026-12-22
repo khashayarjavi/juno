@@ -660,6 +660,27 @@ describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
   });
 });
 
+describe("Phase 2 Increment 2.6: a system in the app", () => {
+  const system = (over: Partial<PackageView> = {}): PackageView => packageView({
+    name: "studio", title: "Studio", kind: "system", description: "Writes and reviews.", asks: ["bring the reference document Rules, which a session is given whole when it uses it"],
+    parts: [{ name: "writer", title: "Writer", description: "Writes a draft.", kind: "agent", version: "1.0.0", order: null, off_in: [] }, { name: "log", title: "log", description: "", kind: "plugin", version: "1.0.0", order: { at: 1, of: 1 }, off_in: ["app"] }],
+    documents: [{ name: "rules", title: "Rules", description: "How it all works.", version: "2.1.0", bytes: 150_000 }],
+    later: [{ title: "Studio memory", description: "What it learned.", why: "it needs a memory of its own, which JUNO gets in Phase 4" }],
+    ...over,
+  });
+
+  // proves items 1, 4 and 5 on his screen: what the system brings, what is not active yet and why, a part JUNO turned
+  // off and how to turn it on again, and what an upgrade changes part by part; three numbers, nothing typed by name
+  it("shows what it brings, what waits, and what an upgrade changes", async () => {
+    const changes = { from: "1.0.0", to: "2.0.0", added: [], removed: [], changed: ["rules.md"], asks_more: [], asks_less: [], parts: [{ name: "rules", title: "Rules", kind: "document", from: "2.1.0", to: "3.0.0" }, { name: "polish", title: "polish", kind: "skill", from: null, to: "1.0.0" }, { name: "log", title: "log", kind: "plugin", from: "1.0.0", to: null }], moved_from: null } as const;
+    packages.packages = [system({ on: { here: null, anywhere: true, everywhere: false, projects: ["app"], except: [] }, waiting: { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\studio", commit: null }, changes } })];
+    const { code, screen } = await juno(["/extensions", "1", "3", "", "/quit"]);
+    expect(code).toBe(0);
+    expect(packages.asked).toEqual([{ enable: "studio", hash: HASH("a"), project: "app" }]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/system.txt");
+  });
+});
+
 describe("Phase 2 Increment 2.5: plugins in the app", () => {
   const plugged = (name: string): LoadedPlugin => ({ name, title: name, description: "", kind: "plugin", version: "1.0.0", hash: HASH(name === "broken" ? "b" : "c"), folder: `/store/${name}`, plugin: null, points: ["prompt.system"], broken: null });
 

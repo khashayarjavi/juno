@@ -1,0 +1,38 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+  Studio (studio): version 2.0.0 waits for your decision.
+Installed packages:
+  1. Studio (studio) 1.0.0 (system): on in app
+  It wants to: bring the reference document Rules, which a session is given whole when it uses it
+  Studio (studio): version 2.0.0 waits for your decision.
+Type a number, or press Enter to go back.
+Studio (studio) 1.0.0 (system): on in app
+  Writes and reviews.
+  From C:\Users\me\tidy
+     It brings Writer (writer) 1.0.0 (agent). Writes a draft.
+     It brings log 1.0.0 (plugin). 
+     JUNO asks it as number 1 of 1 plugins (the parameter extensions.plugin_order).
+     log is turned off in app, because it kept failing. Turn Studio (studio) on there again to use it.
+     It brings the reference document Rules 2.1.0. How it all works.
+     Not active yet: Studio memory. What it learned. Why: it needs a memory of its own, which JUNO gets in Phase 4.
+  It wants to: bring the reference document Rules, which a session is given whole when it uses it
+  Turning it on gives it no permission: your project's grant still decides every action.
+  Studio (studio): version 2.0.0 waits for your decision.
+  Rules (rules) (document): 2.1.0 to 3.0.0
+  New: polish 1.0.0 (skill)
+  Gone: log 1.0.0 (plugin)
+  Files: 0 new, 1 changed, 0 gone.
+    changed rules.md
+  1. use version 2.0.0, with what it asks for
+  2. do not use version 2.0.0
+  3. turn it on in this project
+  4. turn it on in every project
+  5. turn it off in this project
+  6. turn it off everywhere
+  7. remove it
+Type a number, or press Enter to go back.
+Studio (studio) is on in this project.
+Installed packages:
+  1. Studio (studio) 1.0.0 (system): on in app
+  It wants to: bring the reference document Rules, which a session is given whole when it uses it
+  Studio (studio): version 2.0.0 waits for your decision.
+Type a number, or press Enter to go back.

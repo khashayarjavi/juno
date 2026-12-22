@@ -967,6 +967,13 @@
                   ],
                   "description": "The most sensitive data a model the model catalogue does not list may receive. Governance: operator. Layers: operator.",
                   "default": "public"
+                },
+                "unlisted_context": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "maximum": 100000000,
+                  "description": "How many tokens JUNO takes a model to have room for when the model catalogue does not say. A large document is given only to a model with room for all of it. Governance: operator. Layers: operator. Unit: tokens.",
+                  "default": 32768
                 }
               }
             }
@@ -1011,6 +1018,13 @@
           "description": "The most sensitive data a model the model catalogue does not list may receive. Governance: operator. Layers: operator.",
           "default": "public"
         },
+        "router.model.unlisted_context": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 100000000,
+          "description": "How many tokens JUNO takes a model to have room for when the model catalogue does not say. A large document is given only to a model with room for all of it. Governance: operator. Layers: operator. Unit: tokens.",
+          "default": 32768
+        },
         "service": {
           "type": "object",
           "additionalProperties": false,
@@ -1041,6 +1055,26 @@
               "maximum": 3600,
               "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
               "default": 180
+            },
+            "documents": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "bytes_per_token": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "description": "How many bytes of a reference document JUNO counts as one token when it checks that the whole document fits the model. English text is near 4; a lower number is more careful. Governance: operator. Layers: operator. Unit: bytes.",
+                  "default": 3
+                },
+                "working_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000000,
+                  "description": "How many tokens JUNO keeps free for the work itself when it checks that a reference document fits the model. Governance: free. Layers: operator, project, agent. Unit: tokens.",
+                  "default": 20000
+                }
+              }
             },
             "event": {
               "type": "object",
@@ -1202,6 +1236,20 @@
           "maximum": 3600,
           "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 180
+        },
+        "service.documents.bytes_per_token": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "How many bytes of a reference document JUNO counts as one token when it checks that the whole document fits the model. English text is near 4; a lower number is more careful. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 3
+        },
+        "service.documents.working_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000000,
+          "description": "How many tokens JUNO keeps free for the work itself when it checks that a reference document fits the model. Governance: free. Layers: operator, project, agent. Unit: tokens.",
+          "default": 20000
         },
         "service.event.input_bytes": {
           "type": "integer",
@@ -2424,6 +2472,13 @@
                     ],
                     "description": "The most sensitive data a model the model catalogue does not list may receive. Governance: operator. Layers: operator.",
                     "default": "public"
+                  },
+                  "unlisted_context": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 100000000,
+                    "description": "How many tokens JUNO takes a model to have room for when the model catalogue does not say. A large document is given only to a model with room for all of it. Governance: operator. Layers: operator. Unit: tokens.",
+                    "default": 32768
                   }
                 }
               }
@@ -2468,6 +2523,13 @@
             "description": "The most sensitive data a model the model catalogue does not list may receive. Governance: operator. Layers: operator.",
             "default": "public"
           },
+          "router.model.unlisted_context": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 100000000,
+            "description": "How many tokens JUNO takes a model to have room for when the model catalogue does not say. A large document is given only to a model with room for all of it. Governance: operator. Layers: operator. Unit: tokens.",
+            "default": 32768
+          },
           "service": {
             "type": "object",
             "additionalProperties": false,
@@ -2498,6 +2560,26 @@
                 "maximum": 3600,
                 "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
                 "default": 180
+              },
+              "documents": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "bytes_per_token": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8,
+                    "description": "How many bytes of a reference document JUNO counts as one token when it checks that the whole document fits the model. English text is near 4; a lower number is more careful. Governance: operator. Layers: operator. Unit: bytes.",
+                    "default": 3
+                  },
+                  "working_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000,
+                    "description": "How many tokens JUNO keeps free for the work itself when it checks that a reference document fits the model. Governance: free. Layers: operator, project, agent. Unit: tokens.",
+                    "default": 20000
+                  }
+                }
               },
               "event": {
                 "type": "object",
@@ -2659,6 +2741,20 @@
             "maximum": 3600,
             "description": "How long juno.cmd (through `juno up`) waits for JUNO's service to answer after a cold start before it says it did not. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 180
+          },
+          "service.documents.bytes_per_token": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "description": "How many bytes of a reference document JUNO counts as one token when it checks that the whole document fits the model. English text is near 4; a lower number is more careful. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 3
+          },
+          "service.documents.working_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000,
+            "description": "How many tokens JUNO keeps free for the work itself when it checks that a reference document fits the model. Governance: free. Layers: operator, project, agent. Unit: tokens.",
+            "default": 20000
           },
           "service.event.input_bytes": {
             "type": "integer",

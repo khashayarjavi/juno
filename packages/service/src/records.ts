@@ -106,6 +106,14 @@ export const ServiceNote = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("service_plugin"), plugin: Package, version: z.string(), hash: PackageHash, point: z.enum(PLUGIN_POINTS).nullable(), outcome: z.enum(["failed", "skipped", "turned_off", "withheld"]), why: z.string() }),
   /** A plugin's own words: what it adds to the model's instructions, or shows for a tool's result. */
   z.strictObject({ type: z.literal("service_plugin_words"), plugin: Package, version: z.string(), hash: PackageHash, point: z.enum(["prompt.system", "tool.result.display"]), tool: z.string().nullable(), text: z.string() }),
+  /**
+   * A system's reference document in a run (Phase 2 Increment 2.6 item 2): the model opened it; the whole of it was given;
+   * it did not fit, so none of it was (`fits`: the models it does fit); or it is not on any more as it was. `need` and
+   * `context`: the tokens wanted and the tokens `model` takes, at the check that decided.
+   */
+  z.strictObject({ type: z.literal("service_document"), run: z.string().min(1), system: Package, name: Package, title: z.string(), version: z.string(), hash: PackageHash, bytes: z.number().int(), outcome: z.enum(["opened", "given", "no_room", "dropped"]), model: z.string(), need: z.number().int(), context: z.number().int(), fits: z.array(z.string()) }),
+  /** JUNO had the model go on by itself, in these words: what it was given, or why it was not. */
+  z.strictObject({ type: z.literal("service_continued"), run: z.string().min(1), text: z.string() }),
   /** One event the engine reported (the contract's `EngineEvent`), in order. */
   z.strictObject({ type: z.literal("service_event"), event: EngineEventNote }),
   /** Where the engine's send, resume or stop ended. */
@@ -269,6 +277,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         [state, reason] = note.refused === null ? ["ready", null] : ["failed", note.refused];
         break;
       case "service_input":
+      case "service_continued":
         state = "running";
         reason = null;
         break;
@@ -288,6 +297,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
       case "service_route":
       case "service_undo":
       case "service_skills":
+      case "service_document":
       case "service_plugin":
       case "service_plugin_words":
         break;
