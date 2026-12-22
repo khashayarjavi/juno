@@ -29,6 +29,10 @@ node_bin="${JUNO_NODE_BIN:-$(dirname "$(command -v node)")}"
 systemd_user=0
 if [ "$(cat /proc/1/comm)" = systemd ]; then systemd_user=1; fi
 
+# R2 (D-511): the agent account and its launcher, so the engines' isolation proofs run across two accounts; and the tool
+# servers' (P2-R4). Before the copy, so nothing is written between the disk's settling below and the first test (D-513).
+bash "$repo/scripts/rootless/agent-launcher.sh" "$node_bin"
+
 rm -rf "$RUNNER_HOME/juno"
 cp -a "$repo" "$RUNNER_HOME/juno"
 rm -rf "$RUNNER_HOME/juno/dist" "$RUNNER_HOME/juno/build"
@@ -46,8 +50,6 @@ pass=()
 for name in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy npm_config_https_proxy npm_config_noproxy; do
   if [ -n "${!name:-}" ]; then pass+=("$name=${!name}"); fi
 done
-# R2 (D-511): the agent account and its launcher, so the engines' isolation proofs run across two accounts.
-bash "$repo/scripts/rootless/agent-launcher.sh" "$node_bin"
 # The launcher's own record of every launch, kill and exit (with times), printed after the run for the record.
 launcher_log() { echo "run-verify: the agent launcher's log"; cat /tmp/juno-agent-launcher.log || true; echo "run-verify: the tool servers' launcher's log"; cat /tmp/juno-extension-launcher.log || true; }
 pass+=("JUNO_AGENT_LAUNCHER_SOCKET=/run/juno-agent-launcher/launcher.sock" "JUNO_AGENT_UID=$(id -u juno-agent)" "JUNO_ENGINE_EXCHANGE=/var/lib/juno-engines" "JUNO_AGENT_STAND_IN=/opt/juno-agent/stand-in.mjs")
