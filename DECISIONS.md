@@ -7824,4 +7824,5 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
   - **c8809fc** (job 157347220414): Windows' own key window was there with its words, but not yet its OK button, and the check pressed nothing ("a null-valued expression").
   - **1f16984** (job 157348414995): Windows Terminal pastes in its own time, and Enter overtook the key: JUNO took an empty line, went back to its list, and the key arrived at the next prompt.
 - **Fix:** `Get-Part` waits until the part is there and can be pressed. After Ctrl+V the check waits until JUNO's window has read at least the key's length, by the kernel's count for that process (`/proc/<pid>/io`), and only then presses Enter. No limit is raised, no fixed wait is added, and no check is removed.
+- **Proof:** the fixed check passed seven times out of seven on 32b8204 (six repeats in run 50969494050, and job 157351325188).
 - **The second race can meet a person too**, if he presses Enter at once after Ctrl+V: recorded as B-327.
