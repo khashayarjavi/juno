@@ -25,6 +25,12 @@ type Choice = { readonly word: keyof Words; readonly values?: Values; readonly o
 
 class Refused extends Error {}
 
+/** A package as he sees it: its title, and beside it the name JUNO knows it by, so none can pass for another. */
+const shown = (view: { readonly title: string; readonly name?: string; readonly package?: string }): string => {
+  const name = view.name ?? view.package ?? view.title;
+  return view.title === name ? name : `${view.title} (${name})`;
+};
+
 const saying = (at: At) => (role: Role, word: keyof Words, values: Values = {}): void => at.write(at.painter.say(role, word, values));
 
 async function call<T>(at: At, op: string, args: Record<string, unknown>): Promise<T> {
@@ -55,14 +61,14 @@ async function choose(at: At, view: PackageView, choices: readonly Choice[]): Pr
   const choice = chosen === null ? undefined : choices[chosen];
   if (choice === undefined) return false;
   if (choice.op === "extensions.remove") {
-    say("park", "ext_remove_sure", { package: view.title });
+    say("park", "ext_remove_sure", { package: shown(view) });
     if ((await pick(at, 1)) === null) {
       say("text", "ext_kept");
       return true;
     }
   }
   await call(at, choice.op, { package: view.name, ...choice.args });
-  say("allow", choice.done, { package: view.title, ...choice.values });
+  say("allow", choice.done, { package: shown(view), ...choice.values });
   return true;
 }
 
@@ -142,7 +148,7 @@ async function settle(at: At, result: Exclude<InstallResult, { readonly outcome:
   const say = saying(at);
   const { outcome, changes } = result;
   const view = at.project === null ? result.package : await call<PackageView>(at, "extensions.show", { package: result.package.name, project: at.project });
-  const facts = { package: view.title, kind: view.kind, version: view.version, from: changes?.from ?? "", to: changes?.to ?? "" };
+  const facts = { package: shown(view), kind: view.kind, version: view.version, from: changes?.from ?? "", to: changes?.to ?? "" };
   if (outcome === "repaired") return say("allow", "ext_repaired", facts);
   const waits = changes?.asks_more.length === 0 ? "ext_waiting_changed" : "ext_waiting";
   say(outcome === "waiting" ? "park" : "allow", outcome === "installed" ? "ext_installed" : outcome === "waiting" ? waits : "ext_upgraded", facts);
@@ -162,11 +168,11 @@ export async function pickSkill(at: At, project: string): Promise<{ readonly ski
     const { skills } = await call<{ skills: SkillView[] }>(at, "skills.list", { project });
     const { skills: found, refused } = await call<Found>(at, "skills.found", { project });
     if (skills.length + found.length > 0) say("heading", "skill_heading");
-    skills.forEach(({ title, description, listed }, index) => {
-      say("text", "skill_line", { number: index + 1, skill: title, description });
-      if (!listed) say("dim", "skill_not_listed");
+    skills.forEach((skill, index) => {
+      say("text", "skill_line", { number: index + 1, skill: shown(skill), description: skill.description });
+      if (!skill.listed) say("dim", "skill_not_listed");
     });
-    found.forEach(({ title, description, changed }, index) => say("park", changed ? "skill_found_changed" : "skill_found", { number: skills.length + index + 1, skill: title, description }));
+    found.forEach((skill, index) => say("park", skill.changed ? "skill_found_changed" : "skill_found", { number: skills.length + index + 1, skill: shown(skill), description: skill.description }));
     for (const { path, reason } of refused) say("dim", "skill_refused", { path, why: reason });
     if (skills.length === 0) say("text", "skill_none", { command: commandFor(at.config, "install"), manage: commandFor(at.config, "extensions") });
     if (skills.length + found.length === 0) return null;
@@ -175,7 +181,7 @@ export async function pickSkill(at: At, project: string): Promise<{ readonly ski
     if (chosen === null) return null;
     const skill = skills[chosen];
     if (skill !== undefined) {
-      say("text", "skill_what", { skill: skill.title });
+      say("text", "skill_what", { skill: shown(skill) });
       const text = await at.lines.next();
       return text === null ? null : { skill: skill.package, text: text.trim() };
     }
@@ -200,7 +206,7 @@ export async function manageExtensions(at: At): Promise<void> {
       if (packages.length === 0) return say("text", "ext_empty", { command: commandFor(at.config, "install") });
       say("heading", "ext_heading");
       packages.forEach((view, index) => {
-        say("text", "ext_line", { number: index + 1, package: view.title, version: view.version, kind: view.kind, where: where(at, view) });
+        say("text", "ext_line", { number: index + 1, package: shown(view), version: view.version, kind: view.kind, where: where(at, view) });
         for (const ask of view.asks) say("dim", "ext_asks", { ask });
         sayTrouble(at.painter, at.write, view);
       });
@@ -221,7 +227,7 @@ export async function manageExtensions(at: At): Promise<void> {
 
 async function one(at: At, view: PackageView): Promise<void> {
   const say = saying(at);
-  say("heading", "ext_title", { package: view.title, version: view.version, kind: view.kind, where: where(at, view) });
+  say("heading", "ext_title", { package: shown(view), version: view.version, kind: view.kind, where: where(at, view) });
   if (view.description !== "") say("text", "ext_description", { description: view.description });
   const { place, commit } = view.source;
   say("dim", commit === null ? "ext_source" : "ext_source_commit", { place, commit: commit ?? "" });
@@ -240,8 +246,8 @@ async function one(at: At, view: PackageView): Promise<void> {
 
 /** A package JUNO does not use because its content changed, or a version that waits: said wherever packages are. */
 function sayTrouble(painter: Painter, write: (line: string) => void, view: PackageView): void {
-  if (view.damaged !== null) write(painter.say("error", "ext_damaged", { package: view.title, why: view.damaged }));
-  if (view.waiting !== null) write(painter.say("park", "ext_has_waiting", { package: view.title, version: view.waiting.version }));
+  if (view.damaged !== null) write(painter.say("error", "ext_damaged", { package: shown(view), why: view.damaged }));
+  if (view.waiting !== null) write(painter.say("park", "ext_has_waiting", { package: shown(view), version: view.waiting.version }));
 }
 
 /** As a project opens: only the packages that need the operator, if any, and that its folder holds skills not in use. */

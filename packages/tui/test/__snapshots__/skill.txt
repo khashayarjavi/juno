@@ -1,0 +1,33 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Session s1 started: engine script, model script-model, profile -.
+The engine started a run (created).
+Skills:
+  1. Tidy notes (tidy-notes): Keeps notes in order.
+  2. write-letters: Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.
+     The model is not told of it by itself: its list of skills is full. Naming it here works.
+Type a number, or press Enter to go back.
+Type a number from 1 to 2, or press Enter to go back.
+What should the model do with Tidy notes (tidy-notes)? Type it, or press Enter alone to just begin.
+With the skill tidy-notes:
+> Tidy my notes
+Skills the model may use: tidy-notes
+Left off the model's list, which holds at most 200 bytes: write-letters. /skill still uses them.
+(10 in, 5 out, 0 cached)
+done
+[ended]
+Skills:
+  1. Tidy notes (tidy-notes): Keeps notes in order.
+  2. write-letters: Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.
+     The model is not told of it by itself: its list of skills is full. Naming it here works.
+Type a number, or press Enter to go back.
+What should the model do with write-letters? Type it, or press Enter alone to just begin.
+With the skill write-letters:
+(10 in, 5 out, 0 cached)
+done
+[ended]
+Skills:
+  1. Tidy notes (tidy-notes): Keeps notes in order.
+  2. write-letters: Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.Writes letters.
+     The model is not told of it by itself: its list of skills is full. Naming it here works.
+Type a number, or press Enter to go back.
+The session goes on in the service; `juno` comes back to it.

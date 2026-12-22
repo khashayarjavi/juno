@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { appendFileSync, cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { expect } from "vitest";
 import { listRecords } from "../../journal/src/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
@@ -129,7 +130,7 @@ export async function runSkillAcceptance(engine: SkillEngine): Promise<void> {
       expect(done.state, JSON.stringify(done)).toBe("ended");
       expect(ran.at(-1)).toEqual({ kind: "command", detail: `${process.execPath} '${script}' 'text.txt'` });
       // The script is whole in the store, and runs from there.
-      expect(execFileSync(process.execPath, [script, text], { encoding: "utf8" })).toBe("4\n");
+      expect((await promisify(execFile)(process.execPath, [script, text])).stdout).toBe("4\n");
 
       await ok(client, "extensions.disable", { package: name, project: "app" });
       const count = ran.length;

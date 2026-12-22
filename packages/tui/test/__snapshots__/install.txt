@@ -3,22 +3,22 @@ JUNO is waiting for you in Windows: choose the package's folder.
 This window stays open. Ctrl+C stops waiting.
 JUNO has a copy.
 JUNO is looking at it. Nothing in it is run...
-Tidy notes 1.0.0 (skill) is installed, and turned off.
+Tidy notes (tidy-notes) 1.0.0 (skill) is installed, and turned off.
   It wants to: read files
   Turning it on gives it no permission: your project's grant still decides every action.
   1. turn it on in this project
   2. turn it on in every project
 Type a number, or press Enter to go back.
-Tidy notes is on in this project.
+Tidy notes (tidy-notes) is on in this project.
 JUNO is waiting for you in Windows: choose the zip file.
 This window stays open. Ctrl+C stops waiting.
 JUNO has a copy.
 JUNO is looking at it. Nothing in it is run...
 JUNO refused: the file notes.txt holds a secret
 JUNO is looking at it. Nothing in it is run...
-Tidy notes 1.0.0 (skill) is installed, and turned off.
+Tidy notes (tidy-notes) 1.0.0 (plugin) is installed, and turned off.
   It asks for nothing.
-  Note: JUNO does not use skills yet.
+  Note: JUNO does not use plugins yet.
   1. turn it on in this project
   2. turn it on in every project
 Type a number, or press Enter to go back.

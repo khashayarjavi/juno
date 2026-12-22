@@ -125,8 +125,9 @@ class ScriptedExtensions implements ExtensionControl {
   answers: (InstallResult | string)[] = [];
 
   #turn(on: PackageView["on"]): Promise<PackageView> {
-    this.packages = [packageView({ ...this.packages[0], on })];
-    return Promise.resolve(this.show());
+    const turned = packageView({ ...this.packages[0], on });
+    this.packages = [turned];
+    return Promise.resolve(turned);
   }
   list(project: string | null = null): readonly PackageView[] {
     return this.packages.map((view) => ({ ...view, on: { ...view.on, here: project === null ? null : view.on.everywhere || view.on.projects.includes(project) } }));
@@ -183,6 +184,9 @@ class ScriptedExtensions implements ExtensionControl {
   }
 }
 let packages: ScriptedExtensions;
+let engine: ScriptEngine;
+/** What the operator set at his own layer. */
+let operatorValues: Record<string, unknown>;
 /** The engine offers no model (as an install with no key yet). */
 let unusable: boolean;
 
@@ -194,13 +198,16 @@ beforeEach(async () => {
   mkdirSync(join(dir, "sock"), { mode: 0o700 });
   socket = join(dir, "sock", "api.sock");
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [{ what: "the Service API socket", path: socket, kind: "socket" }] });
-  const base = [{ layer: "operator" as const, source: "operator.jsonc", values: {}, profiles: { careful: {} } }];
+  operatorValues = {};
+  const base = [{ layer: "operator" as const, source: "operator.jsonc", values: operatorValues, profiles: { careful: {} } }];
   const store = new ParameterStore(REGISTRY, base);
   let next = 0;
   keeper = new ScriptedChanges();
+  packages = new ScriptedExtensions();
+  engine = new ScriptEngine("script", { instructed: true });
   const manager = SessionManager.open({
     journal: layerJournal(layer),
-    engines: await scriptRegistry(new ScriptEngine()),
+    engines: await scriptRegistry(engine),
     settings: (name, run) => ({ cwd: run.project.path, engine: name, access: sessionAccess(run.project) }),
     registry: REGISTRY,
     base: () => base,
@@ -209,10 +216,10 @@ beforeEach(async () => {
     clock: () => T0,
     models: () => (unusable ? new Map() : scriptModels()()),
     changes: keeper,
+    extensions: packages,
   });
   unusable = false;
   providers = new ScriptedProviders();
-  packages = new ScriptedExtensions();
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current, providers, extensions: packages });
   await server.listen(socket);
   // The project, at `edit`, its grant signed with the operator's (test) key, as `juno project add` does.
@@ -522,7 +529,7 @@ describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /exten
   // proves item 7: /install asks Windows for a folder or a zip file, or takes an address; what the package wants is
   // shown, then it is turned on by a number with the hash he was shown; nothing needs a name typed
   it("installs from Windows' picker, a zip file and an address, and turns on what he saw", async () => {
-    packages.answers = [{ outcome: "installed", package: packageView(), changes: null }, "the file notes.txt holds a secret", { outcome: "installed", package: packageView({ asks: [], not_yet: "JUNO does not use skills yet" }), changes: null }];
+    packages.answers = [{ outcome: "installed", package: packageView(), changes: null }, "the file notes.txt holds a secret", { outcome: "installed", package: packageView({ asks: [], kind: "plugin", not_yet: "JUNO does not use plugins yet" }), changes: null }];
     const windows: unknown[] = [];
     const { code, screen } = await juno(["/install", "1", "/install zip", "/install https://example.com/tidy#main", "", "/install tidy", "/install zip", "/quit"], {
       windows: (request) => {
@@ -564,7 +571,41 @@ describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /exten
   it("says as it opens which packages need him", async () => {
     packages.packages = [packageView({ damaged: "its content is not what was installed", waiting })];
     const { screen } = await juno(["/quit"]);
-    expect(screen).toContain("Tidy notes is not used: its content is not what was installed.");
-    expect(screen).toContain("Tidy notes: version 2.0.0 waits for your decision.");
+    expect(screen).toContain("Tidy notes (tidy-notes) is not used: its content is not what was installed.");
+    expect(screen).toContain("Tidy notes (tidy-notes): version 2.0.0 waits for your decision.");
+  });
+});
+
+describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
+  const loaded = (name: string, title: string, description: string): LoadedPackage => ({ name, title, description, kind: "skill", version: "1.0.0", hash: HASH("a"), folder: `/store/${name}` });
+
+  // proves items 2 and 3: /skill lists the skills on, he picks one by its number and says what to do; the model is told
+  // of the list, whole or with what was left off said, and is asked to open the skill itself; nothing needs a name typed
+  it("names a skill from the list, and says which ones the model is not told of", async () => {
+    operatorValues["service.skills.list_bytes"] = 200;
+    packages.skills = [loaded("tidy-notes", "Tidy notes", "Keeps notes in order."), loaded("write-letters", "write-letters", "Writes letters.".repeat(20))];
+    const { code, screen } = await juno(["/model script script-model", "/skill", "9", "1", "Tidy my notes", "/skill", "2", "", "/skill", "", "/quit"]);
+    expect(code).toBe(0);
+    expect(engine.sent).toEqual([expect.stringMatching(/tidy-notes.*\/store\/tidy-notes\/SKILL\.md[^]*Tidy my notes$/), expect.stringMatching(/write-letters.*\/store\/write-letters\/SKILL\.md/)]);
+    expect(engine.told[0]).toContain("Keeps notes in order.");
+    expect(engine.told[0]).not.toContain("Writes letters.");
+    await expect(screen).toMatchFileSnapshot("__snapshots__/skill.txt");
+  });
+
+  // proves item 5: the project's own skills are offered as it opens and in /skill, one JUNO cannot use with its reason;
+  // picking one installs exactly what he was shown, and turning it on is a second number
+  it("offers the skills in the project's folder, and uses none unasked", async () => {
+    packages.offers = {
+      skills: [
+        { package: "count-in-app", title: "count", description: "Counts words.", path: ".claude/skills/count", hash: HASH("c"), changed: false },
+        { package: "tidy-notes", title: "Tidy notes", description: "Keeps notes in order.", path: ".claude/skills/tidy", hash: HASH("d"), changed: true },
+      ],
+      refused: [{ path: ".claude/skills/odd", reason: "its file x holds a secret" }],
+    };
+    packages.answers = [{ outcome: "installed", package: packageView({ name: "count-in-app", title: "count" }), changes: null }];
+    const { code, screen } = await juno(["/skill", "1", "1", "/quit"]);
+    expect(code).toBe(0);
+    expect(packages.asked).toEqual([{ project: expect.objectContaining({ id: "app" }) as unknown, path: ".claude/skills/count", hash: HASH("c") }, { enable: "count-in-app", hash: HASH("a"), project: "app" }]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/skill-found.txt");
   });
 });
