@@ -29,7 +29,8 @@ import type { SkillEngine } from "./skill-acceptance.js";
  *   4. a tool whose words changed since he approved it is denied before it reaches the server, and he is shown it as
  *      changed (item 4);
  *   5. each key reached its own server and nothing else: not the engine, the journal, what the service said, or a command
- *      line (item 6).
+ *      line (item 6);
+ *   6. both packages are removed, and nothing of them stays: no key, no tool.
  * With the extensions package removed, there is no tool server and nothing of this is offered (architecture §5.3).
  */
 
@@ -141,6 +142,8 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
     const module = engine.module(steps, () => undefined);
     const modules = (wanted: string): Promise<EngineHostModule | null> => Promise.resolve(wanted === engine.name ? module : null);
     let there = false;
+    const keys = join(world.dir, "state", "tool-keys");
+    let before = "";
 
     expect(await world.serving(world.enginesFile({ [engine.name]: engine.settings }), async (client) => {
       if (!(await ok<{ available: boolean }>(client, "extensions.list")).available) return;
@@ -191,14 +194,19 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
       expect(done.state, JSON.stringify(done)).toBe("ended");
       expect((await decisions(client, next)).map((line) => line.split(":").at(-1))).toEqual(["allow", "deny"]);
       expect(engine.answers().slice(5)).toEqual(["changed"]);
+
+      // Step 6: what the packages were is read before they go.
+      before = everyFile(world.dir, keys);
+      expect(everyFile(keys, "/none")).toContain(KEYS.weather[1]);
+      for (const server of ["notebook", "weather"] as const) await ok(client, "extensions.remove", { package: server });
+      expect((await ok<{ servers: unknown[] }>(client, "tools.list", { project: "app" })).servers).toEqual([]);
     }, modules, extra), world.said.join("")).toBe(0);
     // The extensions package is removed (verify-removal): there is no tool server.
     if (!there) return;
 
     // Step 5.
-    const seen = `${everyFile(world.dir, join(world.dir, "state", "tool-keys"))}\n${world.said.join("")}\n${engine.given()}\n${JSON.stringify(launcher.launches.map(({ args, cwd, program }) => ({ args, cwd, program })))}`;
+    const seen = `${before}\n${everyFile(world.dir, "/none")}\n${world.said.join("")}\n${engine.given()}\n${JSON.stringify(launcher.launches.map(({ args, cwd, program }) => ({ args, cwd, program })))}`;
     for (const [, key] of Object.values(KEYS)) expect(seen.includes(key), key).toBe(false);
-    expect(everyFile(join(world.dir, "state", "tool-keys"), "/none")).toContain(KEYS.weather[1]);
     expect(new Set(launcher.launches.map(({ env }) => JSON.stringify(env)))).toEqual(new Set([JSON.stringify({ NOTEBOOK_KEY: KEYS.notebook[1] })]));
     expect(new Set(asked.map(({ url, headers }) => `${url} ${String(headers.get("authorization"))}`))).toEqual(new Set([`https://weather.example/mcp Bearer ${KEYS.weather[1]}`]));
     expect(listRecords(join(world.dir, "state", "journal")).filter((record) => !record.verdict.ok)).toEqual([]);

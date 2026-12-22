@@ -32,6 +32,8 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 **Review:** round 1 DO NOT MERGE on 494ae6e: an approval also covered another server under the same package name. Fixed: the capability holds the server's address or program, and a package's removal ends its approvals (`packages/service/test/tools.test.ts`).
 
+**CI on superseded heads:** f950323 (run 50997316466): the two tool acceptance tests left the store's read-only folders behind, which an ordinary user cannot clear; they now remove their packages, and prove that no key and no tool stays. verify-slow-disk timed out in tests this increment does not touch (B-390).
+
 **Remaining:** CI green on the head; review round 2; the merge gate.
 
 ## Phase 2, Increment 2.3: agents and profiles as packages (D-622 to D-625)
@@ -175,7 +177,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - **Reviewer (fresh context each round):** round 1 MERGE on e590379; round 2 MERGE on b7eaea3; round 3 MERGE on c772350. No blocking finding.
 - **CI on the head c772350:** verify run 50989590902, all eight jobs green on the first attempt (verify 157416850442, verify-rootless 157416850426, verify-rootless-operator 157416850681, verify-slow 157416850454, verify-slow-disk 157416849869, verify-removal 157416850437, verify-windows 157416850634, verify-windows-app 157416850195). North-star jobs 157416708621 and, after the description edit, 157431360956 green.
 - **CI on superseded heads:** e590379 and b7eaea3 were cancelled by the next push; what had finished was green on e590379.
-- **CI on main for d159d5f:** still running when this was written (07:15Z); its result goes in with 2.4's merge record.
+- **CI on main for d159d5f:** verify run 50996399427, all eight jobs green on the first attempt (verify 157438816346, verify-removal 157438816485, verify-rootless 157438816316, verify-rootless-operator 157438816398, verify-slow 157438815966, verify-slow-disk 157438816318, verify-windows 157438816237, verify-windows-app 157438816227).
 - BACKLOG: B-361 to B-374. Round 3's notes: the first is done on 2.4's branch, the second is in B-388.
 
 ### Phase 2, Increment 2.2: skills, PR #127
@@ -185,7 +187,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - **CI on the head 208d0ef:** verify run 50989532466, all eight jobs green on the first attempt (verify 157416685175, verify-rootless 157416685283, verify-rootless-operator 157416684837, verify-slow 157416685737, verify-slow-disk 157416685425, verify-removal 157416685505, verify-windows 157416685164, verify-windows-app 157416685503). North-star runs 50989532276 and, after the description edit, 50996180196 green.
 - **CI on superseded heads:** verify-windows-app failed on 5cdf7a5 (the check expected version 1.0.0 of a skill that states none), 7d57676 (157406790685: a model's list of skills was not in `/skill`'s order, fixed; the check also expected a line a terminal does not show), c71df18 (157411345970: the file picker lost the first letter typed, D-621) and 9075c00 (157414493056: the check misread the picker's field).
 - **CI on main for e446acc (2.1):** verify run 50987728038, all eight jobs green (verify 157410627734, verify-rootless 157410627630, verify-rootless-operator 157410627451, verify-slow 157410627056, verify-slow-disk 157410627514, verify-removal 157410627653, verify-windows 157410627627, verify-windows-app 157410627862).
-- **CI on main for a746ce6:** verify run 50996255135, still running when this was written (07:15Z); its result goes in with 2.4's merge record.
+- **CI on main for a746ce6:** verify run 50996255135, all eight jobs green on the first attempt (verify 157438352016, verify-removal 157438352232, verify-rootless 157438352148, verify-rootless-operator 157438352268, verify-slow 157438352345, verify-slow-disk 157438352074, verify-windows 157438351816, verify-windows-app 157438352147).
 - BACKLOG: B-346 to B-360. Rounds 3 and 4's notes: B-387 to B-389.
 
 ### Phase 2, Increment 2.1: packages and the store, PR #126
