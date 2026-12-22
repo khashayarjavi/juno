@@ -143,7 +143,6 @@ export function asksOf(manifest: Manifest, definition: Definition | null = null)
 
 /** What JUNO does not do with a kind yet; an increment that brings a kind takes its line out. */
 const NOT_YET: Readonly<Partial<Record<PackageKind, string>>> = {
-  "mcp-server": "JUNO keeps tool servers, but does not start them yet",
   plugin: "JUNO keeps plugins, but does not run them yet",
   system: "JUNO keeps systems, but does not start them yet",
 };

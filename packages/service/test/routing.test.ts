@@ -158,7 +158,7 @@ describe("Increment 1.6 item 3: the router v1 (D-539, D-540; R3, D-508)", () => 
 
   // proves spec §10 (D-540): a session's data is its project's grant's ceiling, and public without a grant
   it("takes a session's data from its project's signed grant", () => {
-    const project: ProjectView = { id: "app", name: "app", path: "/work/app", values: {}, trust: null, grant: null };
+    const project: ProjectView = { id: "app", name: "app", path: "/work/app", values: {}, trust: null, grant: null, tools: [] };
     expect(sessionSensitivity(project)).toBe("public");
     const bounds = DataClass.parse({ sensitivity: "confidential", integrity: "untrusted" });
     const granted = { ...project, grant: { grant: { data_class_bounds: { max_sensitivity: bounds.sensitivity, min_integrity: bounds.integrity } }, access: {}, superseded: [] } } as unknown as ProjectView;

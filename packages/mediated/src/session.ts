@@ -40,9 +40,9 @@ import {
   enforcementDefaults,
 } from "../../enforcement/src/index.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
-import type { SkillReading } from "../../service/src/index.js";
+import { RunTool, type SkillReading } from "../../service/src/index.js";
 import { LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
-import { JournalIntegrityError } from "../../journal/src/index.js";
+import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
@@ -184,8 +184,18 @@ export const SessionRequest = z.strictObject({
    * beside the grants, which still judge every call it lets through. Left out, the grants alone decide.
    */
   tools: z.array(z.string().min(1).max(128)).max(100).optional(),
+  /**
+   * Phase 2 Increment 2.4: the tool servers' tools the operator approved for the session, each with the capability his
+   * grant names, its effect, and what its input is to that effect. A call of any other server's tool is unknown.
+   */
+  server_tools: z.array(RunTool).max(10_000).optional(),
 });
 export type SessionRequest = z.input<typeof SessionRequest>;
+
+/** One tool server's call, as the kernel judged it and as the door is asked for it: the same words, or no pass. */
+function passOf(tool: string, input: Readonly<Record<string, unknown>>): string {
+  return `${tool} ${canonicalJson(input)}`;
+}
 
 /** THE rule whether a session's own list of tools lets a call through (D-413); a patch is both a write and an edit. */
 function withinTools(tools: readonly string[] | undefined, tool: string): boolean {
@@ -271,6 +281,8 @@ type Session = {
   floor: Sensitivity;
   /** Calls authorized and not yet reported by PostToolUse: tool_use_id → call_seq and the sensitivity of what it reads. */
   readonly pending: Map<string, { readonly call_seq: number | null; readonly reads: Sensitivity; readonly gateway?: true }>;
+  /** Phase 2 Increment 2.4: the tool servers' calls allowed and not yet passed on, by call, each as what was judged. */
+  readonly passes: Map<string, string>;
   /** The session's checkpointed workspaces: the only reversible ones (§2.2.2, D-135). */
   reversible: readonly string[];
   /** Each reversible workspace's checkpoint content (hashes): every write checks the store still holds it (D-234 ruling 1). */
@@ -359,6 +371,11 @@ export type MediatedOptions = {
    * packages' store the session may not read and why, or null for any other path. None: no path is a skill's.
    */
   readonly skills?: (sessionId: string, path: string) => SkillReading | null;
+  /**
+   * Phase 2 Increment 2.4: why a session may not call this tool of a tool server now, asked before each call (the server
+   * off, the tool changed since he approved it), or null when it may. None: no such call is allowed.
+   */
+  readonly serverTool?: (sessionId: string, tool: string) => Promise<string | null>;
 };
 
 export class MediatedError extends Error {
@@ -474,6 +491,7 @@ export class MediatedSessions {
   readonly #lockSweepMs: number;
   readonly #parameters: () => EffectiveParameters;
   readonly #skills: NonNullable<MediatedOptions["skills"]>;
+  readonly #serverTool: NonNullable<MediatedOptions["serverTool"]>;
   /** The timer that releases ended sessions' locks, running only while a lock is held (D-445). */
   #sweep: ReturnType<typeof setInterval> | null = null;
   #closed = false;
@@ -522,6 +540,7 @@ export class MediatedSessions {
     this.#lockSweepMs = options.lockSweepMs ?? 1000;
     this.#parameters = options.parameters ?? enforcementDefaults;
     this.#skills = options.skills ?? (() => null);
+    this.#serverTool = options.serverTool ?? (() => Promise.resolve("this service has no tool servers"));
     // D-201: every session the journal admitted is reopened exactly as its journal leaves it, before any call is judged.
     for (const record of this.#layer.recovered()) {
       if (!record.id.startsWith("session-")) continue;
@@ -699,7 +718,7 @@ export class MediatedSessions {
     const resumed = this.#layer.resume(record.id, hookLimits(request, task.budget), { now: () => this.#clock().getTime() });
     if (resumed === null) throw new MediatedError(`the journal holds no admission of ${record.id}`);
     this.#registries.set(record.id, built);
-    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, reversible, undo: new Map([...candidates.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest)]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes, files, shells: new Map() });
+    this.#sessions.set(record.id, { task, request, governed: resumed.session, floor, pending, passes: new Map(), reversible, undo: new Map([...candidates.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest)]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes, files, shells: new Map() });
   }
 
   /**
@@ -896,7 +915,7 @@ export class MediatedSessions {
         ...(origin.grantFiles === undefined ? {} : { grant_files: [...origin.grantFiles] }),
       },
     });
-    const session: Session = { task, request, governed, floor: "public", pending: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map() };
+    const session: Session = { task, request, governed, floor: "public", pending: new Map(), passes: new Map(), reversible, undo: new Map([...checkpoints.map(({ root, manifest }): [string, readonly string[]] => [root, contentHashes(manifest as readonly ManifestEntry[])]), ...[...files.keys()].map((root): [string, readonly string[]] => [root, []])]), changes: [], files, shells: new Map() };
     this.#sessions.set(id, session);
     for (const checkpoint of checkpoints) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, { type: "checkpoint", ...checkpoint });
     for (const listing of listings) this.#append(id, "note", { sensitivity: "internal", integrity: "derived" }, SESSION_ACTOR, listing);
@@ -960,6 +979,7 @@ export class MediatedSessions {
     if (session.pending.size > 0) {
       const missing = [...session.pending.entries()].map(([toolUseId, call]) => ({ tool_use_id: toolUseId, call_seq: call.call_seq }));
       session.pending.clear();
+      session.passes.clear();
       this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "result_missing", calls: missing });
       // §3.3 (D-445): a call whose result is missing may still be running (a parallel subagent's call, one awaiting the
       // user): its locks stay until its result arrives.
@@ -980,18 +1000,19 @@ export class MediatedSessions {
     }
     if (!started.ok) return deny(parkText("budget_exceeded", "", true));
     if (!withinTools(session.request.tools, input.tool_name)) return this.#reject(session, "this session's agent does not have this tool", input.tool_name, undefined, input.tool_use_id);
-    if (input.tool_name.startsWith("mcp__")) return this.#mcp(session, input);
+    const served = session.request.server_tools?.find((entry) => entry.tool === input.tool_name);
+    if (served === undefined && input.tool_name.startsWith("mcp__")) return this.#mcp(session, input);
     const skill = this.#skillCall(session, input);
     if (skill !== null) return skill;
 
-    const mapped = await this.#map(session, input);
+    const mapped = served === undefined ? await this.#map(session, input) : await this.#serverCall(session, served, input);
     if (mapped.kind === "reject") return this.#reject(session, mapped.reason, input.tool_name, undefined, input.tool_use_id);
     if (mapped.kind === "park") return this.#park(session, mapped.reason, mapped.detail, mapped.overridable);
 
     // §4.3 V6-7: a read of a source classified above the provider's clearance parks before it runs. The boundary judges it
     // at step 5, after integrity, scope and effects, so a park that cannot be overridden always wins (D-150). What the call
     // reads comes from the tool table, and its class from the one classification function (D-162).
-    const reads = await this.#classify(session, TOOLS[input.tool_name]?.reads(judgedValue(mapped.proposal.arguments, mapped.constants)) ?? [unknown(input.tool_name)]);
+    const reads = served !== undefined ? served.max_sensitivity : await this.#classify(session, TOOLS[input.tool_name]?.reads(judgedValue(mapped.proposal.arguments, mapped.constants)) ?? [unknown(input.tool_name)]);
 
     const constants = mapped.constants;
     const base: TaskContext = { task: { ...session.task, sensitivity_floor: session.floor }, constants, synthesis: { sensitivity: session.floor }, reversible: session.reversible, unrestorable: await this.#unrestorable(session), readGate: { reads, clearance: session.request.provider_clearance } };
@@ -1041,6 +1062,7 @@ export class MediatedSessions {
       // could not capture is said now, before it runs.
       if (input.tool_name === "Bash" && session.files.size > 0) await this.#captureBefore(session, verdict.call_seq, input.tool_use_id ?? null);
       session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads });
+      if (served !== undefined) session.passes.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, passOf(served.tool, input.tool_input));
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
       // id and the class of what it reads) is journalled with the decision, before the decision is handed out.
       if (mapped.updated === undefined) {
@@ -1254,6 +1276,7 @@ export class MediatedSessions {
     }
     const call = session.pending.get(key);
     session.pending.delete(key);
+    session.passes.delete(key);
     // §4.3: a tool result is untrusted content; it raises the session's floor by what it read (§1.2).
     // A result with no call JUNO authorized is classified as that tool's result: the highest declared class unless a
     // declared `tool_result` source names that tool, which admission allows only for a tool outside the table (§1.5;
@@ -1525,6 +1548,24 @@ export class MediatedSessions {
       const result = registry.register(entry, [harnessAdapter]);
       if (!result.registered) throw new Error(`the fixed commands did not pass registration review: ${JSON.stringify(result.refusals)}`);
     }
+    // Phase 2 Increment 2.4: one capability per tool of a tool server he approved, its effect the class he gave it.
+    for (const { capability, side_effect, input, max_sensitivity } of new Map((request.server_tools ?? []).map((entry) => [entry.capability, entry])).values()) {
+      const entry = RegistryEntry.parse({
+        capability: {
+          id: capability,
+          interface: { input: { type: { kind: "string" }, role: "data", data_effect: input } },
+          providers: [HARNESS_ADAPTER],
+          side_effect,
+          isolation_tier: 1,
+          max_input_sensitivity: max_sensitivity,
+          min_argument_integrity: "untrusted",
+          output_class: { sensitivity: "input", integrity: "untrusted" },
+          cost_model: { expected_cost: 0, expected_latency_ms: 1000, cost_of_failure: 0 },
+        },
+      });
+      const result = registry.register(entry, [harnessAdapter]);
+      if (!result.registered) throw new Error(`the tool servers' tools did not pass registration review: ${JSON.stringify(result.refusals)}`);
+    }
     return { registry, boundary: this.#layer.boundary(registry, this.#grants, this.#clock) };
   }
 
@@ -1729,6 +1770,35 @@ export class MediatedSessions {
   /** What a session's call reads, classified by the one classification function (D-162). */
   #classify(session: Session, targets: readonly ReadTarget[]): Promise<Sensitivity> {
     return classifyRead(targets, { sources: session.request.sources, resolver: this.#resolver, view: this.#view, floor: session.floor });
+  }
+
+  /**
+   * A call of a tool server's tool (Phase 2 Increment 2.4 item 2; spec §4.3 mode B), as the proposal the kernel judges: the
+   * capability of that tool as the operator approved it, and the whole input as one value, which the model wrote. The
+   * server is asked first whether the tool is still the one he approved (item 4).
+   */
+  async #serverCall(session: Session, { tool, capability }: RunTool, input: HookInput): Promise<Mapped> {
+    const refusal = await this.#serverTool(session.request.session_id, tool);
+    if (refusal !== null) return { kind: "reject", reason: refusal };
+    let value: string;
+    try {
+      value = canonicalJson(input.tool_input);
+    } catch {
+      return { kind: "reject", reason: "malformed_call: the tool's input cannot be written down exactly" };
+    }
+    return { kind: "proposal", proposal: { capability, arguments: { input: { class: "synthesized", value } } }, constants: {} };
+  }
+
+  /**
+   * Takes the allowance of one tool server's call (`ToolDoorService`): true when the kernel allowed exactly this tool with
+   * exactly this input in this session, its result has not come, and it was not passed on before.
+   */
+  takeServerCall(sessionId: string, tool: string, input: Readonly<Record<string, unknown>>): boolean {
+    const session = this.#sessions.get(`session-${sessionId}`);
+    if (session === undefined || this.#ended(session) !== null) return false;
+    const asked = passOf(tool, input);
+    const found = [...session.passes].find(([, pass]) => pass === asked);
+    return found !== undefined && session.passes.delete(found[0]);
   }
 
   /**

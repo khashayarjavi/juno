@@ -150,7 +150,7 @@ describe("Increment 1.5 items 1 and 3: what `juno` and its commands ask (D-535)"
     expect(await ok("projects.find", { path: join(work, "app", "lib") })).toMatchObject({ project: { id: "app" } });
     expect(await ok("projects.find", { path: join(work, "apple") })).toEqual({ project: null });
     expect(await ok("projects.find", { path: `${join(work, "app")}/../apple` })).toEqual({ project: null });
-    const inner = { id: "lib", name: "lib", path: join(work, "app", "lib"), values: {}, trust: null, grant: null };
+    const inner = { id: "lib", name: "lib", path: join(work, "app", "lib"), values: {}, trust: null, grant: null, tools: [] };
     const outer = { ...inner, id: "app", path: join(work, "app") };
     expect(projectAt([outer, inner], join(work, "app", "lib", "x"))?.id).toBe("lib");
     expect(projectAt([outer, inner], "relative/path")).toBeNull();

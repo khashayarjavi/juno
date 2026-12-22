@@ -103,7 +103,13 @@ async function runHookServe(args: readonly string[]): Promise<number> {
     err(`juno hook serve: refused:\n  - ${error instanceof Error ? error.message : String(error)} (D-549)\n`);
     return 1;
   }
-  const extensions = named("--extensions") === undefined ? null : await extensionsHosting();
+  let extensions: Awaited<ReturnType<typeof extensionsHosting>> | null = null;
+  try {
+    if (named("--extensions") !== undefined) extensions = await extensionsHosting(undefined, file === undefined ? {} : { engines: file });
+  } catch (error: unknown) {
+    err(`juno hook serve: refused:\n  - ${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
   return runHookServeCli(args, {
     ...systemHookServeIo(),
     hostedParameters: [...(hosting?.parameters ?? []), ...(extensions?.parameters ?? [])],

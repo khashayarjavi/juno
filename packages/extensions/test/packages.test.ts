@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal } from "../../service/src/index.js";
-import type { FixtureFile } from "../src/conformance.js";
+import { type FixtureFile, noServers } from "../src/conformance.js";
 import { Extensions, type GitPrograms, SYSTEM_GIT, asksOf, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
 import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret, values, writeFiles } from "./support.js";
 
@@ -22,7 +22,7 @@ let extensions: Extensions;
 let git: GitPrograms;
 
 const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
-const open = (limits = LIMITS): Extensions => new Extensions({ root, journal, limits: () => limits, values, secret, git });
+const open = (limits = LIMITS): Extensions => new Extensions({ root, journal, limits: () => limits, values, secret, git, servers: noServers(root) });
 
 /** Sends bytes as the Windows app does, through the command it runs. */
 async function send(bytes: Buffer, kind = "folder", place = "C:\\Users\\me\\notes"): Promise<string> {

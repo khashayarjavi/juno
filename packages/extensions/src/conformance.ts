@@ -6,6 +6,8 @@ import { crc32 } from "node:zlib";
 import { isDeepStrictEqual } from "node:util";
 import type { InstallResult, NoteEntry, ServiceJournal } from "../../service/src/index.js";
 import { Extensions, type ExtensionsOptions } from "./control.js";
+import { ServerKeys } from "./mcp/keys.js";
+import type { ServerHost } from "./mcp/servers.js";
 import { SYSTEM_GIT } from "./git.js";
 import type { SecretCheck } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
@@ -65,11 +67,16 @@ function contents(folder: string): Record<string, string> {
   );
 }
 
+/** A store's tool servers when none may start or be reached: what installs, turns on and removes packages needs none. */
+export function noServers(root: string): ServerHost {
+  return { local: null, remote: () => Promise.reject(new Error("no server is reached here")), keys: new ServerKeys(`${root}-keys`), limits: () => ({ startMs: 0, callMs: 0, bytes: 0, tools: 0 }) };
+}
+
 export async function runPackageConformance(fixture: PackageFixture, options: { readonly limits: PackageLimits; readonly secret: SecretCheck; readonly values?: ExtensionsOptions["values"] }): Promise<PackageConformance> {
   const root = mkdtempSync(join(tmpdir(), "juno-package-conformance-"));
   const entries: NoteEntry[] = [];
   const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
-  const open = (): Extensions => new Extensions({ root, journal, limits: () => options.limits, values: options.values ?? (() => []), secret: options.secret, git: SYSTEM_GIT });
+  const open = (): Extensions => new Extensions({ root, journal, limits: () => options.limits, values: options.values ?? (() => []), secret: options.secret, git: SYSTEM_GIT, servers: noServers(root) });
   const checks: { name: string; ok: boolean; detail: string }[] = [];
   const check = (name: string, ok: boolean, detail = ""): void => void checks.push({ name, ok, detail: ok ? "" : detail });
   try {
@@ -103,7 +110,7 @@ export async function runPackageConformance(fixture: PackageFixture, options: { 
     check("its life runs to the end", false, error instanceof Error ? error.message : String(error));
   } finally {
     // The store seals its folders; opening them again is the owner's to do.
-    new Extensions({ root, journal: { record: () => 0, read: () => [] }, limits: () => options.limits, values: options.values ?? (() => []), secret: options.secret, git: SYSTEM_GIT }).list();
+    new Extensions({ root, journal: { record: () => 0, read: () => [] }, limits: () => options.limits, values: options.values ?? (() => []), secret: options.secret, git: SYSTEM_GIT, servers: noServers(root) }).list();
     rmSync(root, { recursive: true, force: true });
   }
   return { ok: checks.every(({ ok }) => ok), checks };

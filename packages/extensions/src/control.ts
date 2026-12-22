@@ -1,13 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
+import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type LoadedServer, type ToolConnection, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
 import { type Definition, readDefinition } from "./definition.js";
 import { type GitPrograms, fetchPackage } from "./git.js";
 import { type Manifest, asksOf, notYet } from "./manifest.js";
 import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, packageFolders, sha256 } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
 import { inProject, projectPlace, readingTree } from "./project.js";
+import { keyAddress } from "./mcp/keys.js";
+import { type ServerHost, connectServer } from "./mcp/servers.js";
 import { PackageRefusal } from "./refusal.js";
 import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, namedHashes } from "./replay.js";
 import { PackageStore } from "./store.js";
@@ -31,6 +33,8 @@ export type ExtensionsOptions = {
   readonly values: (layer: "agent" | "session", source: string, values: Readonly<Record<string, unknown>>) => readonly string[];
   readonly secret: SecretCheck;
   readonly git: GitPrograms;
+  /** What starts and reaches tool servers, and keeps their keys (Phase 2 Increment 2.4). */
+  readonly servers: ServerHost;
 };
 
 /**
@@ -54,6 +58,7 @@ export class Extensions implements ExtensionControl {
     this.#store = new PackageStore(options.root);
     this.#packages = installedPackages(options.journal.read(EXTENSIONS_RECORD));
     this.#store.sweep(namedHashes(this.#packages), true);
+    options.servers.keys.sweep(new Set(this.#packages.keys()));
   }
 
   list(project: string | null = null): readonly PackageView[] {
@@ -159,6 +164,7 @@ export class Extensions implements ExtensionControl {
     return this.#change(() => {
       this.#installed(name);
       this.#record({ type: "service_package_removed", package: name });
+      this.#options.servers.keys.forget(name);
     });
   }
 
@@ -184,6 +190,29 @@ export class Extensions implements ExtensionControl {
       const definition = this.#defined(loaded);
       return definition?.kind === "profile" ? [{ ...loaded, values: definition.values }] : [];
     });
+  }
+
+  servers(project: string): readonly LoadedServer[] {
+    return this.loaded(project).flatMap((loaded) => {
+      const definition = this.#defined(loaded);
+      return definition?.kind === "mcp-server" ? [{ ...loaded, server: definition.server }] : [];
+    });
+  }
+
+  connect(loaded: LoadedServer): ToolConnection {
+    return connectServer(loaded, this.#options.servers);
+  }
+
+  keys(name: string): ReturnType<ExtensionControl["keys"]> {
+    const definition = this.#defined(this.#installed(name).current);
+    return definition?.kind === "mcp-server" ? definition.server.keys.map(({ name: key, says = "" }) => ({ name: key, says, set: this.#options.servers.keys.has(name, key, keyAddress(definition.server)) })) : [];
+  }
+
+  setKey(name: string, key: string, value: string | null): void {
+    const definition = this.#defined(this.#installed(name).current);
+    if (definition?.kind !== "mcp-server" || !definition.server.keys.some((asked) => asked.name === key)) throw new PackageRefusal(`${name} asks for no key named ${key}`);
+    if (value === null) this.#options.servers.keys.drop(name, key);
+    else this.#options.servers.keys.keep(name, key, keyAddress(definition.server), value);
   }
 
   /** What a stored version defines, or null for a kind that defines nothing and a version from before JUNO read them. */
@@ -357,7 +386,7 @@ export class Extensions implements ExtensionControl {
     const judged = await judgePackage(opened.tree, folder, { limits: this.#options.limits(), secret: this.#options.secret, fallback: opened.fallback });
     if (opened.source.kind === "project" && judged.manifest.kind !== "skill") throw new PackageRefusal(`it is a ${judged.manifest.kind}, and only skills are taken from a project's own folder`);
     const { definition } = judged;
-    if (definition !== null) {
+    if (definition !== null && definition.kind !== "mcp-server") {
       const refusals = definition.kind === "agent" ? this.#options.values("agent", "the agent", definition.agent.parameters) : this.#options.values("session", "the profile", definition.values);
       if (refusals.length > 0) throw new PackageRefusal(`it sets parameters it may not set: ${refusals.join("; ")}`);
     }

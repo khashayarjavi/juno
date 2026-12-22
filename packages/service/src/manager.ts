@@ -8,14 +8,16 @@ import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DE
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
 import { type GrantStore, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import type { ExtensionControl, FolderReading, Found, LoadedPackage, ProjectFolder } from "./extensions.js";
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
+import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
+import { ApprovedTool, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
-import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
+import { type TrustAccess, type TrustLevel, GRANT_PRINCIPAL, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
 import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
 
 /**
@@ -60,7 +62,7 @@ export type ApiLayer = (typeof API_LAYERS)[number];
  * What an engine needs to start one run of a session, beyond its model (its workspace, its kernel request): the
  * hosting service's to build (each engine reads its own settings; architecture §4.1 `start(session, config)`).
  */
-export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView }) => Readonly<Record<string, unknown>>;
+export type SessionSettings = (engine: string, run: { readonly id: string; readonly project: ProjectView; readonly session: SessionView; readonly tools: { readonly grants: readonly string[]; readonly offered: readonly RunTool[] } }) => Readonly<Record<string, unknown>>;
 
 export type ManagerOptions = {
   readonly journal: ServiceJournal;
@@ -101,6 +103,8 @@ export type ManagerOptions = {
    * folder of a project (its absolute path; null when it is not there). Without them a session has no skills.
    */
   readonly extensions?: ExtensionControl;
+  /** Phase 2 Increment 2.4: opens an engine run's way to the tool servers, with `extensions` and `trust`. Without it a session has none. */
+  readonly doors?: ToolDoors;
   readonly readFolder?: (path: string) => Promise<FolderReading | null>;
 };
 
@@ -123,13 +127,28 @@ export type ChangeView = { readonly run: string; readonly call: number; readonly
 export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly session: SessionView };
 
 /** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
-type Draft = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly isNew: boolean; readonly grant: Omit<Grant, "signature">; readonly access: TrustAccess };
+type Drafted = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly grant: Omit<Grant, "signature"> };
+type Draft = Drafted & { readonly isNew: boolean; readonly access: TrustAccess };
+/** A grant drafted for a tool server's tools, or for one call of one (Phase 2 Increment 2.4). */
+type ToolDraft = Drafted & { readonly approval: ToolsApproval | null };
 
 /**
  * What `grants.draft` answers: the draft's id, what it is for, the grant to sign, the plain words to show first, and the
  * method the operator approves with now (D-586), which the Windows side signs with.
  */
 export type DraftAnswer = { readonly draft: string; readonly project: Draft["project"]; readonly trust: string; readonly grant: Omit<Grant, "signature">; readonly says: readonly string[]; readonly signing_bytes: string; readonly expires_at: string; readonly approval: ApprovalMethod | null };
+
+/** A tool server on in a project, as `tools.list` shows it; nothing of it is started to answer. */
+export type ServerView = { readonly package: string; readonly title: string; readonly description: string; readonly version: string; readonly hash: string; readonly says: readonly string[]; readonly keys: readonly { readonly name: string; readonly says: string; readonly set: boolean }[]; readonly tools: number; readonly expires_at: string | null };
+
+/** What a tool server lists now, held against what he approved (`tools.look`). */
+export type ToolLook = ServerView & {
+  /** What the list is, for `tools.draft` to name: he approves the tools he was shown. */
+  readonly seen: string;
+  readonly listed: readonly { readonly name: string; readonly description: string; readonly input_schema: Readonly<Record<string, unknown>>; readonly proposed: ToolClass; readonly class: ToolClass | "off"; readonly state: "on" | "changed" | "new" | "off" }[];
+  readonly refused: readonly { readonly name: string; readonly reason: string }[];
+  readonly gone: readonly string[];
+};
 
 /** A parameter, as the API describes it (the future control plane renders this; architecture §5.2). */
 export function describeParameter(parameter: Parameter): Record<string, unknown> {
@@ -160,14 +179,18 @@ export class SessionManager {
   /** Drafts waiting for the operator's signature, one per project id; held in memory only (sign again after a restart). */
   readonly #drafts = new Map<string, Draft & { readonly id: string; readonly expiresAt: Date }>();
 
+  readonly #toolDrafts = new Map<string, ToolDraft & { readonly answer: DraftAnswer; readonly expiresAt: Date }>();
+  readonly #tools: ToolRuns | null;
+
   private constructor(options: ManagerOptions) {
     this.#options = options;
+    this.#tools = options.doors === undefined || options.extensions === undefined || options.trust === undefined ? null : new ToolRuns({ extensions: options.extensions, grants: options.trust.grants, doors: options.doors, project: (id) => this.project(id), now: () => this.#now() });
     this.#index = [...options.journal.read(INDEX_RECORD)];
     for (const id of sessionsOf(this.#index)) this.#sessions.set(id, [...options.journal.read(sessionRecord(id))]);
     // D-520: every project's current signed grant joins the service's grant store again (a restart loses nothing); a
     // superseded one does not, so a session still naming it is refused (`unknown_grant`).
     const store = options.trust?.grants;
-    if (store !== undefined) for (const project of projectsOf(this.#index)) if (project.grant !== null && store.get(project.grant.grant.id) === undefined) store.add(project.grant.grant);
+    if (store !== undefined) for (const project of projectsOf(this.#index)) for (const { grant } of [...(project.grant === null ? [] : [project.grant]), ...project.tools]) if (store.get(grant.id) === undefined) store.add(grant);
   }
 
   /**
@@ -331,16 +354,15 @@ export class SessionManager {
    */
   signGrant(draftId: string, signature: string): { readonly project: ProjectView; readonly status: GrantStatus } {
     const trust = this.#trust();
+    const toolDraft = this.#toolDrafts.get(draftId);
+    if (toolDraft !== undefined) return this.#signTools(draftId, toolDraft, signature);
     const draft = [...this.#drafts.values()].find((candidate) => candidate.id === draftId);
     if (draft === undefined) throw new ServiceError("not_found", `no draft ${draftId} is waiting (a draft lasts until it expires, the service restarts or the project is drafted again)`);
     if (this.#now().getTime() >= draft.expiresAt.getTime()) {
       this.#drafts.delete(draft.project.id);
       throw new ServiceError("refused", `draft ${draftId} expired at ${draft.expiresAt.toISOString()}, before its signature came back, so nothing was signed or changed; draft it again`);
     }
-    // A signature over any other draft's bytes does not verify over this draft's: it is refused below (D-568).
-    const grant = { ...draft.grant, signature };
-    if (!grantSignatureValid(grant, trust.grants.trustAnchor)) throw new ServiceError("refused", "the signature does not verify against the operator's key that this service trusts, so nothing was changed");
-    if (trust.grants.get(grant.id) !== undefined) throw new ServiceError("refused", `a grant ${grant.id} is already held, so nothing was changed; draft again`);
+    const grant = this.#signed(draft.grant, signature);
     if (draft.isNew) this.#writeIndex({ type: "service_project", id: this.#newProjectId(draft.project.name), name: draft.project.name, path: draft.project.path });
     const previous = this.project(draft.project.id).grant;
     this.#writeIndex({ type: "service_grant", project: draft.project.id, grant, access: { ...draft.access, names: [...draft.access.names], fixed_programs: [...draft.access.fixed_programs] }, method: approvedWith(signature, trust.anchorText ?? "") });
@@ -348,6 +370,171 @@ export class SessionManager {
     trust.grants.add(grant);
     if (previous !== null && trust.grants.get(previous.grant.id)?.revoked_at === null) trust.grants.revoke(previous.grant.id, this.#now());
     return { project: this.project(draft.project.id), status: this.grantStatus(draft.project.id) };
+  }
+
+  /** THE check of a drafted grant's signature (D-413): the grant with it, or a refusal. */
+  #signed(drafted: Omit<Grant, "signature">, signature: string): Grant {
+    const { grants } = this.#trust();
+    // A signature over any other draft's bytes does not verify over this draft's: it is refused here (D-568).
+    const grant = { ...drafted, signature };
+    if (!grantSignatureValid(grant, grants.trustAnchor)) throw new ServiceError("refused", "the signature does not verify against the operator's key that this service trusts, so nothing was changed");
+    if (grants.get(grant.id) !== undefined) throw new ServiceError("refused", `a grant ${grant.id} is already held, so nothing was changed; draft again`);
+    return grant;
+  }
+
+  // Tool servers (Phase 2 Increment 2.4).
+
+  #server(project: ProjectView, name: string): LoadedServer {
+    const server = this.#options.extensions?.servers(project.id).find((candidate) => candidate.name === name);
+    if (server === undefined) throw new ServiceError("not_found", `no tool server named ${name} is on in ${project.id}; turn it on first`);
+    return server;
+  }
+
+  #approvedOf(project: ProjectView, server: string): ProjectTools | null {
+    const offered = this.#tools?.approved(project.id) ?? [];
+    return project.tools.find((tools) => tools.package === server && offered.some(({ grant }) => grant === tools.grant.id)) ?? null;
+  }
+
+  #serverView(project: ProjectView, loaded: LoadedServer): ServerView {
+    const approved = this.#approvedOf(project, loaded.name);
+    const { name, title, description, version, hash, server } = loaded;
+    return { package: name, title, description, version, hash, says: serverWords(server), keys: this.#options.extensions?.keys(name) ?? [], tools: approved?.tools.length ?? 0, expires_at: approved?.grant.expires_at ?? null };
+  }
+
+  /** The tool servers on in a project, each with what it is, its keys and how many of its tools he approved. */
+  servers(projectId: string): ServerView[] {
+    const project = this.project(projectId);
+    return (this.#options.extensions?.servers(project.id) ?? []).map((loaded) => this.#serverView(project, loaded));
+  }
+
+  /** What a server lists now; this starts it, once, to ask. */
+  async #listed(loaded: LoadedServer): Promise<{ readonly tools: readonly ServerTool[]; readonly refused: ToolLook["refused"] }> {
+    const connection = this.#options.extensions?.connect(loaded);
+    if (connection === undefined) throw new ServiceError("refused", "this service has no tool servers");
+    try {
+      return await connection.tools();
+    } catch (error: unknown) {
+      throw new ServiceError("refused", `${loaded.title} did not answer: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      connection.close();
+    }
+  }
+
+  /** A server's tools as they are now, each held against what he approved (plan items 3 and 4). */
+  async lookAtTools(projectId: string, server: string): Promise<ToolLook> {
+    const project = this.project(projectId);
+    const loaded = this.#server(project, server);
+    const { tools, refused } = await this.#listed(loaded);
+    const approved = this.#approvedOf(project, server);
+    const listed = tools.map((tool): ToolLook["listed"][number] => {
+      const had = approved?.tools.find(({ name }) => name === tool.name);
+      const state = approved === null ? "new" : had === undefined ? "off" : isApproved(server, had, tool) ? "on" : "changed";
+      return { name: tool.name, description: tool.description, input_schema: tool.input_schema, proposed: tool.proposed, class: state === "on" && had !== undefined ? had.class : state === "off" ? "off" : tool.proposed, state };
+    });
+    return { ...this.#serverView(project, loaded), seen: seenHash(tools), listed, refused, gone: (approved?.tools ?? []).filter(({ name }) => !tools.some((tool) => tool.name === name)).map(({ name }) => name) };
+  }
+
+  /** Keeps a key for a server that is on in a project, or deletes it (null). The key is in no note and no answer. */
+  setToolKey(projectId: string, server: string, key: string, value: string | null): ServerView {
+    const project = this.project(projectId);
+    const loaded = this.#server(project, server);
+    if (!loaded.server.keys.some(({ name }) => name === key)) throw new ServiceError("not_found", `${loaded.title} asks for no key named ${key}`);
+    this.#options.extensions?.setKey(server, key, value);
+    return this.#serverView(project, loaded);
+  }
+
+  /**
+   * Drafts the operator's approval of a server's tools in a project (plan item 3): each tool as the server lists it now,
+   * at the class he gave it, else the one proposed. `seen`: the list he was
+   * shown (`tools.look`); one that changed since then stops the draft.
+   */
+  async draftTools(projectId: string, server: string, classes: Readonly<Record<string, ToolClass | "off">>, seen: string): Promise<DraftAnswer> {
+    const project = this.project(projectId);
+    const work = this.#folder(project.path);
+    if (work === null) throw new ServiceError("refused", "this service has no workspace, so it drafts no grant");
+    const loaded = this.#server(project, server);
+    const { tools } = await this.#listed(loaded);
+    if (seenHash(tools) !== seen) throw new ServiceError("refused", `the tools of ${loaded.title} changed since you were shown them; look at them again`);
+    const unknown = Object.keys(classes).find((name) => !tools.some((tool) => tool.name === name));
+    if (unknown !== undefined) throw new ServiceError("bad_request", `${loaded.title} has no tool ${unknown}`);
+    const approved = approvedTools(server, tools, classes);
+    if (approved.length === 0) throw new ServiceError("refused", `none of the tools of ${loaded.title} would be on; to use none, turn it off`);
+    if (new Set(approved.map(({ offered }) => offered)).size !== approved.length) throw new ServiceError("refused", `${loaded.title} has two tools JUNO cannot tell apart by name`);
+    const parameters = this.#parameters();
+    const approval: ToolsApproval = { package: server, hash: loaded.hash, tools: approved.map((tool) => ApprovedTool.parse(tool)) };
+    const grant = draftToolsGrant({ principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), sensitivity: this.#toolSensitivity(), approval, days: parameters.read(PROJECT_GRANT_DAYS) });
+    return this.#keepToolDraft(project, grant, approval, toolsWords(grant, loaded.title, project.path, approval, loaded.server));
+  }
+
+  /** Drafts a grant for the one call a session is parked on: a tool that cannot be undone, with exactly that input. */
+  draftToolCall(sessionId: string): DraftAnswer {
+    const view = this.session(sessionId);
+    const project = this.project(view.project);
+    const target = view.park?.target;
+    const held = target?.field === "input" ? (this.#tools?.approved(project.id) ?? []).find(({ tool }) => tool.capability === view.park?.tool || `${DOOR_TOOL_PREFIX}${tool.offered}` === view.park?.tool) : undefined;
+    const work = this.#folder(project.path);
+    if (target === null || target === undefined || held === undefined || work === null) throw new ServiceError("refused", `session ${sessionId} is not waiting for one call of a tool server's tool`);
+    if (target.value.length > 4_096) throw new ServiceError("refused", "that call's input is longer than 4096 characters, which is more than one approval can hold");
+    const parameters = this.#parameters();
+    const grant = draftCallGrant({ principal: GRANT_PRINCIPAL, project: project.id, work, now: this.#now(), sensitivity: this.#toolSensitivity(), capability: held.tool.capability, input: target.value, minutes: parameters.read(SERVICE_TOOLS_CALL_MINUTES) });
+    return this.#keepToolDraft(project, grant, null, [`One call of the tool ${held.tool.name} of ${held.server}, which cannot be undone.`, `With exactly this input: ${shownInput(target.value)}`, `Once, until ${grant.expires_at}.`]);
+  }
+
+  #keepToolDraft({ id, name, path }: ProjectView, grant: Omit<Grant, "signature">, approval: ToolsApproval | null, says: readonly string[]): DraftAnswer {
+    const now = this.#now().getTime();
+    for (const [old, draft] of this.#toolDrafts) if (draft.expiresAt.getTime() <= now) this.#toolDrafts.delete(old);
+    const draft = `d${randomBytes(8).toString("hex")}`;
+    const expiresAt = new Date(now + this.#parameters().read(PROJECT_DRAFT_MINUTES) * 60_000);
+    const project = { id, name, path };
+    const answer: DraftAnswer = { draft, project, trust: approval === null ? "one call" : "tools", grant, says, signing_bytes: Buffer.from(grantSigningBytes(grant)).toString("base64"), expires_at: expiresAt.toISOString(), approval: currentApproval(this.#trust().anchorText ?? "") };
+    this.#toolDrafts.set(draft, { project, grant, approval, answer, expiresAt });
+    return answer;
+  }
+
+  /** A tool draft that waits for its signature, for the Windows side to show and sign. */
+  heldDraft(draftId: string): DraftAnswer {
+    const draft = this.#toolDrafts.get(draftId);
+    if (draft === undefined || draft.expiresAt.getTime() <= this.#now().getTime()) throw new ServiceError("not_found", `no draft ${draftId} is waiting; ask for it again`);
+    return draft.answer;
+  }
+
+  #signTools(draftId: string, draft: ToolDraft & { readonly expiresAt: Date }, signature: string): { readonly project: ProjectView; readonly status: GrantStatus } {
+    const trust = this.#trust();
+    const { project: { id }, approval } = draft;
+    if (this.#now().getTime() >= draft.expiresAt.getTime()) {
+      this.#toolDrafts.delete(draftId);
+      throw new ServiceError("refused", `draft ${draftId} expired before its signature came back, so nothing was signed or changed; ask for it again`);
+    }
+    const grant = this.#signed(draft.grant, signature);
+    if (approval !== null) {
+      const previous = this.project(id).tools.find((tools) => tools.package === approval.package);
+      this.#writeIndex({ type: "service_tools", project: id, approval, grant, method: approvedWith(signature, trust.anchorText ?? "") });
+      if (previous !== undefined && trust.grants.get(previous.grant.id)?.revoked_at === null) trust.grants.revoke(previous.grant.id, this.#now());
+    }
+    this.#toolDrafts.delete(draftId);
+    trust.grants.add(grant);
+    return { project: this.project(id), status: this.grantStatus(id) };
+  }
+
+  /** The most sensitive session a tool server may be used from, as the operator set it. */
+  #toolSensitivity(): Sensitivity {
+    return Sensitivity.parse(this.#parameters().read(SERVICE_TOOLS_SENSITIVITY));
+  }
+
+  /** The tools a run of this session is offered: what he approved, within its agent's own limit. */
+  #toolsFor(project: ProjectView, agent: SessionAgent | null): readonly OfferedTool[] {
+    const sensitivity = this.#toolSensitivity();
+    return (this.#tools?.approved(project.id) ?? []).filter(({ tool }) => agent?.tools == null || agent.tools.includes(runTool(tool, sensitivity).tool));
+  }
+
+  /** Why a run may not call a tool of a server now, or null when it may: the kernel asks before each call (plan item 4). */
+  async toolRefusal(run: string, tool: string): Promise<string | null> {
+    return this.#tools === null ? "this service has no tool servers" : this.#tools.refusal(run, tool);
+  }
+
+  /** Stops every tool server; the service's own stop. */
+  closeTools(): void {
+    this.#tools?.closeAll();
   }
 
   /** THE status of a project's grant now (plan item 3), with the warning days the operator configured. */
@@ -674,11 +861,15 @@ export class SessionManager {
       // since the route); a model that may no longer serve the session does not start.
       const refusal = modelRefusal({ engine: view.engine, model: view.model }, this.#routing(project, view.attended, parameters));
       if (refusal !== null) throw new Error(`the router refuses ${keyOf({ engine: view.engine, model: view.model })} now: ${refusal}`);
-      const settings = this.#options.settings(view.engine, { id: run, project, session: view });
-      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
+      const offered = engine.describe().tools === true ? this.#toolsFor(project, view.agent) : [];
+      const sensitivity = this.#toolSensitivity();
+      const settings = this.#options.settings(view.engine, { id: run, project, session: view, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
+      const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
+      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
+      this.#tools?.close(run);
       this.#write(id, { type: "service_run", run, cause, refused: `the engine did not start the run: ${error instanceof Error ? error.message : String(error)}` });
     }
   }
@@ -885,7 +1076,7 @@ export class SessionManager {
     flush();
     this.#write(id, { type: "service_outcome", state: outcome.state, reason: outcome.reason });
     if (this.#stopAsked.delete(id)) this.#settleStopped(id);
-    if (!holdsRun(this.#view(id))) this.#live.delete(id);
+    if (!holdsRun(this.#view(id))) this.#endRun(id);
   }
 
   /**
@@ -902,7 +1093,14 @@ export class SessionManager {
   /** After a stop: a session the engine left in a live state is stopped by the service's own note, so its run ends. */
   #settleStopped(id: string): void {
     if (holdsRun(this.#view(id))) this.#write(id, { type: "service_outcome", state: "stopped", reason: "the operator stopped it" });
+    this.#endRun(id);
+  }
+
+  /** A session's run is over: the service lets it go, and stops the tool servers it used. */
+  #endRun(id: string): void {
+    const run = this.#live.get(id)?.id;
     this.#live.delete(id);
+    if (run !== undefined) this.#tools?.close(run);
   }
 
   /** A session's history: its record's notes from `from`, at most `limit`. */

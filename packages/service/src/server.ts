@@ -12,6 +12,7 @@ import type { ProviderControl } from "./providers.js";
 import type { ExtensionControl, InstallFrom } from "./extensions.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
 import { PACKAGE_HASH } from "./records.js";
+import { TOOL_CLASSES, type ToolClass } from "./tools.js";
 
 /**
  * The Service API, version 1 (layer L0; spec/architecture.md §3; Phase 1 Increment 1.2 item 1; D-514, D-515).
@@ -52,10 +53,14 @@ import { PACKAGE_HASH } from "./records.js";
  * Version 1.8 (Phase 2 Increment 2.3), additive: `agents.list` (the agents on in a project), `sessions.create` with the
  * `agent` the session works as, and `profiles.list` of a `project`, which adds the profiles of the packages on there.
  *
+ * Version 1.9 (Phase 2 Increment 2.4), additive: `tools.*`, the tool servers on in a project: list them, look at one's
+ * tools, keep or delete a key of its, and draft the operator's approval of its tools or of one call; `grants.held`, a
+ * tool draft that waits for `grants.sign`. A key comes in one request (`tools.key`) and is in no answer, note or error.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.8.0";
+export const SERVICE_API_VERSION = "1.9.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -108,6 +113,12 @@ const OPERATIONS = {
   "agents.list": z.strictObject({ project: Id }),
   "skills.list": z.strictObject({ project: Id }),
   "skills.found": z.strictObject({ project: Id }),
+  "tools.list": z.strictObject({ project: Id }),
+  "tools.look": z.strictObject({ project: Id, package: Id }),
+  "tools.key": z.strictObject({ project: Id, package: Id, key: Text, value: z.string().min(1).max(4096).nullable() }),
+  "tools.draft": z.strictObject({ project: Id, package: Id, seen: Id, classes: z.record(z.string().min(1).max(128), z.enum([...TOOL_CLASSES, "off"])) }),
+  "tools.draft_call": z.strictObject({ session: Id }),
+  "grants.held": z.strictObject({ draft: Id }),
   "parameters.schema": z.strictObject({}),
   "parameters.effective": z.strictObject({ scope: z.enum(["service", ...API_LAYERS]), target: Id.optional() }),
   "parameters.set": z.strictObject({ scope: Text, target: Id, id: Text, value: z.unknown() }),
@@ -416,6 +427,18 @@ export class ServiceApiServer {
         return { skills: manager.skills(text("project")) };
       case "skills.found":
         return manager.foundSkills(text("project"));
+      case "tools.list":
+        return { servers: manager.servers(text("project")) };
+      case "tools.look":
+        return manager.lookAtTools(text("project"), text("package"));
+      case "tools.key":
+        return manager.setToolKey(text("project"), text("package"), text("key"), args["value"] as string | null);
+      case "tools.draft":
+        return manager.draftTools(text("project"), text("package"), args["classes"] as Record<string, ToolClass | "off">, text("seen"));
+      case "tools.draft_call":
+        return manager.draftToolCall(text("session"));
+      case "grants.held":
+        return manager.heldDraft(text("draft"));
       case "parameters.schema":
         return manager.schema();
       case "parameters.effective":
