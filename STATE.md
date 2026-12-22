@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.3, agents and profiles as packages (layers L5, L3, L1, L8). Branch `claude/project-thread-7h0x9q`, started from 2.2's (PR #127, `claude/project-thread-ur8bny`), which merges first. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
+**Current increment:** 2.4, MCP servers (layers L5, L1, L2). Branch `claude/project-thread-7z3cup`, started from 2.3's (PR #128, `claude/project-thread-7h0x9q`), which started from 2.2's (PR #127). They merge in that order. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -16,6 +16,21 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 > Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it.
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
+
+## Phase 2, Increment 2.4: MCP servers (D-626 to D-632)
+
+**NOT PROVEN:** nothing was tried on the operator's PC, and no published tool server was used: the servers in the tests are JUNO's own. No real AI model has called a tool: both engines are proven with scripted models (D-002). That a real program uses JUNO's door is proven on the real OpenCode 2.5.1, outside CI (`docs/evidence/phase-2-tools.md`); for Claude Code it rests on the options JUNO starts it with. A local server's own network and file access is limited by its account only, and all local servers share that account.
+
+**Done (on the branch):**
+- Item 1 (D-626, D-627): a local program and an https address, from the MCP specification of 2026-07-28.
+- Item 2 (D-628): one door for each run, on `claude-sdk` and on `open`; the same two test servers work on both (`packages/runner/test/tool-acceptance.ts`). A call the kernel did not just allow never reaches a server (`packages/mediated/test/tool-door.test.ts`).
+- Items 3 and 4 (D-629, D-630): the tools listed with a class, corrected by number, approved on Windows; a changed tool is off. `/approve` for the one call that cannot be undone. Service API 1.9.0 (`tools.*`, `grants.held`), Engine contract 1.4.
+- Items 5 and 6 (D-631): results are untrusted; a key reaches its own server only.
+- Items 7 and 8 (D-632): `juno-extension`; the rootless jobs prove that a server's process reads neither JUNO's keys nor Claude Code's sign-in (`packages/extensions/test/tool-servers.rootless.ts`).
+- `verify-windows-app` installs a server, gives its key, corrects a class, approves it and one call, with no scripted answers.
+- His actions: install and turn on a server 3; then, with one key and every class right, 4 (paste the key, the number that approves, Approve, Windows' own Allow); a class corrected 2 more; one call that cannot be undone 3 (/approve, Approve, Allow).
+
+**Remaining:** CI green on the head; review; PR #127 and #128 merged first; the merge gate.
 
 ## Phase 2, Increment 2.3: agents and profiles as packages (D-622 to D-625)
 

@@ -31,12 +31,14 @@ them where they are (`/var/lib/juno-runner`, `/var/lib/juno-extensions`, `/etc/j
 In one run, as root, it:
 
 1. checks what it cannot do for you is there (below), and says which part of `docs/operator-setup.md` does it if not;
-2. makes JUNO's two accounts when they are missing: `juno-runner` (JUNO's service) and `juno-agent` (where every AI
-   program runs, and nothing else);
+2. makes JUNO's three accounts when they are missing: `juno-runner` (JUNO's service), `juno-agent` (where every
+   AI program runs, and nothing else) and `juno-extension` (where the tool servers you turn on run; it cannot read JUNO's
+   keys, Claude Code's sign-in or your projects);
 3. stops JUNO's service, puts the new JUNO in `/opt/juno`, and keeps the old one in `/opt/juno.previous`;
 4. makes JUNO's folders when they are missing, and nothing in them is removed;
 5. installs OpenCode at the version JUNO is tested with (2.5.1) in `/opt/opencode`;
-6. sets up the launcher that starts every AI program as `juno-agent`, as a system service;
+6. sets up the launchers that start every AI program as `juno-agent`, and every tool server as `juno-extension`, as
+   system services;
 7. writes which AI engines JUNO runs (`/etc/juno/engines.jsonc`): OpenCode, and Claude through the Claude Agent SDK if you
    installed it (step 3);
 8. sets up rootless Docker for JUNO and the sealed container your undo runs in;

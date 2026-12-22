@@ -393,3 +393,11 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-372 | 2026-12-22 | PR #128 review round 1 | L3 | A session refused for its route does not record the agent asked for, and an engine that runs no agents is refused without a record. |
 | B-373 | 2026-12-22 | PR #128 review round 1 | L5 | An operator's profile named `package_<x>` beside a package's profile `<x>` refuses the session as "defined twice"; say it plainly. |
 | B-374 | 2026-12-22 | PR #128 review round 1 | L1 | In `agent-tools.test.ts` the command beyond the grant waits as unreadable, not as beyond the grant; the engines' acceptance tests prove the real case. |
+| B-375 | 2026-12-22 | Increment 2.4 | L2 | All local tool servers share the account `juno-extension`, so one could read another's key or memory; give each its own account or a sandbox. |
+| B-376 | 2026-12-22 | Increment 2.4 | L5 | A local tool server must hold all of its code: `npx`, `uvx` and a container image are not supported, and most published servers are shipped that way. |
+| B-377 | 2026-12-22 | Increment 2.4 | L5 | A remote server that needs a sign-in in the browser (OAuth) cannot be used; only a key he pastes. |
+| B-378 | 2026-12-22 | Increment 2.4 | L8 | A session is not told when an approved tool is left out because its server does not answer or changed; the model just does not see it. Say it on the screen. |
+| B-379 | 2026-12-22 | Increment 2.4 | L5 | JUNO reads only a server's tools: its resources, prompts and list-changed notices are ignored. |
+| B-380 | 2026-12-22 | Increment 2.4 | L1 | Between the look at a tool and the call a server could still change what the tool does; no client can see that. Say it in the guide. |
+| B-381 | 2026-12-22 | Increment 2.4 | L8 | `/grant` shows the project's trust grant, not the tool approvals beside it; show them, with when they end, and warn before they do. |
+| B-382 | 2026-12-22 | Increment 2.4 | L8 | A one-call approval holds at most 4096 characters of input, so a longer call that cannot be undone can only be stopped. |
