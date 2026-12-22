@@ -307,7 +307,7 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
   it("refuses the same content again, and another kind under the same name", async () => {
     await install([manifest()]);
     await expect(install([manifest()])).rejects.toThrow(/installed already/);
-    await expect(install([manifest({ kind: "agent" })])).rejects.toThrow(/installed as a plugin, and this one is a agent/);
+    await expect(install([manifest({ kind: "agent" }), { path: "agent.jsonc", content: `{ "role": "Works" }` }, { path: "agent.md", content: "Work.\n" }])).rejects.toThrow(/installed as a plugin, and this one is a agent/);
   });
 
   it("journals where it came from and its hash, and is the replay of that record", async () => {

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { RecordingLauncher } from "../../engine/src/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type SkillEngine, runAcceptance, runSkillAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type SkillEngine, runAcceptance, runAgentAcceptance, runSkillAcceptance } from "../../runner/test/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
 
 /**
@@ -110,5 +110,11 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
   it("uses a skill with a script and a reference file, whose allowed-tools gives it nothing", async () => {
     await runSkillAcceptance(claude);
     // Hang guard (D-471): two service starts with the engine's conformance suite, as above, and fewer model turns.
+  }, 90_000);
+
+  // proves Phase 2 Increment 2.3, done when, on engine claude-sdk (the steps are in packages/runner/test/agent-acceptance.ts)
+  it("works as an agent from a package, which gains nothing by asking for more than the grant", async () => {
+    await runAgentAcceptance(claude);
+    // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
   }, 90_000);
 });

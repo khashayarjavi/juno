@@ -1,0 +1,6 @@
+{
+  "role": "Keeps the operator's notes",
+  // Bash and WebFetch ask for more than the project's grant holds: they gain it nothing.
+  "tools": ["Read", "Grep", "Bash", "WebFetch"],
+  "parameters": { "service.skills.list_bytes": 1024 }
+}

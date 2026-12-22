@@ -159,7 +159,7 @@ describe("Increment 1.5 items 1 and 3: what `juno` and its commands ask (D-535)"
   // proves item 3 (`/profile`, `/sessions`): the operator's profiles, and a project's sessions
   it("lists the operator's profiles and a project's sessions", async () => {
     await start([{ layer: "operator", source: "operator.jsonc", values: {}, profiles: { careful: { [SERVICE_VIEW_DIFF_LINES.id]: 10 }, bold: {} } }]);
-    expect(await ok("profiles.list")).toEqual([{ name: "bold", values: {} }, { name: "careful", values: { [SERVICE_VIEW_DIFF_LINES.id]: 10 } }]);
+    expect(await ok("profiles.list")).toEqual([{ name: "bold", title: "bold", values: {}, package: null }, { name: "careful", title: "careful", values: { [SERVICE_VIEW_DIFF_LINES.id]: 10 }, package: null }]);
     const id = await session();
     await ok("projects.add", { name: "apple", path: join(work, "apple") });
     await ok("sessions.create", { project: "apple", engine: "script", model: "script-model" });

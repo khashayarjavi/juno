@@ -89,7 +89,8 @@ export class TerminalApp {
   #waiting: AbortController | null = null;
   #session: string | null = null;
   #watch: string | null = null;
-  #next: { engine: string | null; model: string | null; profile: string | null; agent: string | null };
+  /** What a new session uses: his picks, and `agents_model` while the agent he picked last brings its own model instead. */
+  #next: { engine: string | null; model: string | null; profile: string | null; agent: string | null; agents_model: boolean };
   /** The profiles `/profile` listed last, as it numbered them. */
   #profiles: readonly string[] = [];
   /** The models `/model` listed last, as it numbered them. */
@@ -107,7 +108,7 @@ export class TerminalApp {
     this.#p = painter;
     this.#out = out;
     this.#project = project;
-    this.#next = { engine: config.engine, model: config.model, profile: null, agent: null };
+    this.#next = { engine: config.engine, model: config.model, profile: null, agent: null, agents_model: false };
     this.#typed = typed;
     client.onStream((watch, _entry, view) => {
       if (watch !== this.#watch || view === null || this.#session === null) return;
@@ -207,8 +208,8 @@ export class TerminalApp {
 
   /** A new session: on the engine and model the operator picked, else on the project's defaults (the service's). */
   async #newSession(): Promise<boolean> {
-    const { engine, model, profile, agent } = this.#next;
-    const created = await this.#call<{ id: string }>("sessions.create", { project: this.#project.id, ...(engine === null || model === null ? {} : { engine, model }), ...(profile === null ? {} : { profile }), ...(agent === null ? {} : { agent }) });
+    const { engine, model, profile, agent, agents_model } = this.#next;
+    const created = await this.#call<{ id: string }>("sessions.create", { project: this.#project.id, ...(engine === null || model === null || agents_model ? {} : { engine, model }), ...(profile === null ? {} : { profile }), ...(agent === null ? {} : { agent }) });
     await this.#open(created.id);
     return true;
   }
@@ -332,8 +333,8 @@ export class TerminalApp {
 
   async #model(args: readonly string[]): Promise<Going> {
     if (args.length === 0) {
-      const { engine, model, profile } = this.#next;
-      this.#print([this.#p.say("text", "next_model", { engine: engine ?? "-", model: model ?? "-", profile: profile ?? "-" })]);
+      const { engine, model, profile, agents_model } = this.#next;
+      this.#print([this.#p.say("text", "next_model", { engine: agents_model ? "-" : (engine ?? "-"), model: agents_model ? "-" : (model ?? "-"), profile: profile ?? "-" })]);
       await this.#models();
       return "on";
     }
@@ -341,7 +342,7 @@ export class TerminalApp {
     const picked = args.length === 1 && /^[1-9][0-9]{0,5}$/.test(args[0] ?? "") ? this.#offered[Number(args[0]) - 1] : undefined;
     const [engine, model] = picked === undefined ? args : [picked.engine, picked.model];
     if (engine === undefined || model === undefined || (picked === undefined && args.length !== 2)) return this.#usage("/model", "<number>");
-    this.#next = { ...this.#next, engine, model };
+    this.#next = { ...this.#next, engine, model, agents_model: false };
     if (this.#session === null) {
       await this.#newSession();
       return "on";
@@ -401,7 +402,7 @@ export class TerminalApp {
   async #agent(): Promise<Going> {
     const picked = await pickAgent({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id }, this.#project.id, this.#next.agent);
     if (picked === null) return "on";
-    this.#next = { ...this.#next, agent: picked.agent, ...(picked.model ? { engine: null, model: null } : {}) };
+    this.#next = { ...this.#next, agent: picked.agent, agents_model: picked.model };
     await this.#newSession();
     return "on";
   }
@@ -441,7 +442,7 @@ export class TerminalApp {
     if (session === undefined || args.length !== 1) return this.#usage(word, "<session>");
     const detail = await this.#detail(session);
     await this.#open(session);
-    this.#next = { engine: detail.engine, model: detail.model, profile: detail.profile, agent: detail.agent?.name ?? null };
+    this.#next = { engine: detail.engine, model: detail.model, profile: detail.profile, agent: detail.agent?.name ?? null, agents_model: false };
     // A park is decided in place; a session that takes no input but may resume starts a new engine run (the service's rule).
     if (detail.offer === null && !detail.next.send && detail.next.resume !== false) await this.#turn("sessions.resume", { session });
     else this.#offer(detail);

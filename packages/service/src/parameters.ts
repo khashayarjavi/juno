@@ -198,7 +198,7 @@ export const SERVICE_SKILLS_LIST_BYTES = defineParameter({
   range: { min: 0, max: 262_144 },
   default: 8_192,
   unit: "bytes",
-  scope: ["operator", "project"],
+  scope: ["operator", "project", "agent"],
   governance: "free",
   hot: true,
   owner: "service",

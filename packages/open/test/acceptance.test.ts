@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import type { EngineHostModule } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type SkillEngine, runAcceptance, runSkillAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type SkillEngine, runAcceptance, runAgentAcceptance, runSkillAcceptance } from "../../runner/test/index.js";
 import { OPEN_PARAMETERS, OpenEngine, FakeOpenCode, type FakeCall, type FakeTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, openSubject } from "../src/index.js";
 
 /**
@@ -108,5 +108,11 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
   it("uses a skill with a script and a reference file, whose allowed-tools gives it nothing", async () => {
     await runSkillAcceptance(open);
     // Hang guard (D-471): two service starts with the engine's conformance suite, as above, and fewer model turns.
+  }, 90_000);
+
+  // proves Phase 2 Increment 2.3, done when, on engine open (the steps are in packages/runner/test/agent-acceptance.ts)
+  it("works as an agent from a package, which gains nothing by asking for more than the grant", async () => {
+    await runAgentAcceptance(open);
+    // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
   }, 90_000);
 });
