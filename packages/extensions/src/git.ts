@@ -24,6 +24,14 @@ export type Address = { readonly url: string; readonly ref: string | null; reado
 const COMMIT = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 const REF = /^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$/;
 
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new PackageRefusal("the address has a % part that means nothing; copy it again from the project's page");
+  }
+}
+
 /** THE reading of an address (D-413): https, no login in it; `#<commit, branch or tag>`, or GitHub's own page of a folder. */
 export function readAddress(text: string): Address {
   const typed = text.trim();
@@ -39,13 +47,13 @@ export function readAddress(text: string): Address {
   if (url.search !== "") throw new PackageRefusal("the address has a ? part JUNO does not use; give the project's own address");
   if (/[^\x21-\x7E]/.test(typed)) throw new PackageRefusal("the address holds a space or a letter that is not plain; copy it again from the project's page");
   let path = url.pathname.replace(/\/+$/, "");
-  let ref = decodeURIComponent(url.hash.slice(1));
+  let ref = decoded(url.hash.slice(1));
   let folder = "";
   const page = url.hostname === "github.com" ? /^(\/[^/]+\/[^/]+)\/(?:tree|commit|blob)\/([^/]+)(?:\/(.+))?$/.exec(path) : null;
   if (page !== null) {
     path = page[1] ?? "";
     ref = ref === "" ? (page[2] ?? "") : ref;
-    folder = decodeURIComponent(page[3] ?? "").replace(/(^|\/)SKILL\.md$/, "");
+    folder = decoded(page[3] ?? "").replace(/(^|\/)SKILL\.md$/, "");
   }
   if (path === "") throw new PackageRefusal("the address names no project, only a site");
   if (ref !== "" && (!REF.test(ref) || ref.includes(".."))) throw new PackageRefusal("what stands after the # is not a commit, a branch or a tag");
@@ -54,7 +62,7 @@ export function readAddress(text: string): Address {
 
 export type Fetched = { readonly tree: PackageTree; readonly commit: string; readonly url: string; readonly folder: string };
 
-export async function fetchPackage(address: string, scratchIn: string, limits: PackageLimits, programs: GitPrograms): Promise<Fetched> {
+export async function fetchPackage(address: string, scratchIn: string, limits: PackageLimits, programs: GitPrograms, stop: AbortSignal): Promise<Fetched> {
   const { url, ref, folder } = readAddress(address);
   const scratch = mkdtempSync(join(scratchIn, "git-"));
   const close = (): void => {
@@ -62,7 +70,8 @@ export async function fetchPackage(address: string, scratchIn: string, limits: P
   };
   const git = async (args: readonly string[], reading: { readonly input?: string; readonly encoding?: "latin1"; readonly maxOutput?: number } = {}): Promise<string> => {
     const argv = [`--fsize=${String(limits.sourceBytes)}`, programs.git, "-C", scratch, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "credential.helper=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "submodule.recurse=false", "-c", "gc.auto=0", ...(programs.options ?? []), ...args];
-    const result = await runBoundedProgram(programs.prlimit, argv, { timeoutMs: limits.fetchMs, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "/bin/false", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" }, ...reading });
+    const result = await runBoundedProgram(programs.prlimit, argv, { timeoutMs: limits.fetchMs, signal: stop, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "/bin/false", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" }, ...reading });
+    if (stop.aborted) throw new PackageRefusal("JUNO stopped while it was fetching it");
     if (result.code === null) throw new PackageRefusal(`fetching it took longer than ${String(limits.fetchMs / 1000)} s (the parameter extensions.fetch_seconds) or was larger than ${String(limits.sourceBytes)} bytes (extensions.max_source_bytes), so JUNO stopped`);
     if (result.code !== 0) throw new PackageRefusal(`JUNO could not fetch it from ${url}. git says: ${result.stderr.trim().split("\n").slice(-2).join(" / ").replace(/[^\x20-\x7E]/g, "?").slice(0, 500) || "nothing"}`);
     return result.stdout;

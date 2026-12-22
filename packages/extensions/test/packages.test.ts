@@ -125,6 +125,12 @@ describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
     ["hidden Unicode in a file name", plugin("no\u200Btes.md", "x"), /file name with a character that does not show \(U\+200B\)/],
     ["hidden Unicode in the manifest's own text", [manifest({ title: "a\u200Bb" })], /does not show/],
     ["hidden Unicode behind a NUL in a text file", plugin("notes.md", "a\0\u200Bb"), /named as text but is not plain UTF-8/],
+    ["hidden Unicode behind a NUL in a file of no known kind", plugin("README", "a\0\u202Eb"), /README holds a character that does not show \(U\+202E/],
+    ["a link as long as a file", plugin("link", "a".repeat(5_000), 0o120777), /link link is too long/],
+    ["a file name no disk takes", plugin(`${"n".repeat(256)}.md`, "x"), /longer than 255 bytes/],
+    ["a secret in a file's name", plugin(`${MARKED_SECRET}.txt`, "x"), /name of one of its files holds a secret/],
+    ["front matter without an end in sight", [{ path: "SKILL.md", content: `---\ndescription: ${"a(".repeat(200_000)}\n` }], /longer than 16384 characters/],
+    ["a manifest that is too long", [manifest({ needs: Object.fromEntries(Array.from({ length: 20_000 }, (_, index) => [`part-${String(index)}`, "1.0"])) })], /manifest is larger than/],
     ["a file holding a secret", plugin("config.txt", `x ${MARKED_SECRET} y`), /config\.txt holds a secret/],
     ["an unknown extension point", [manifest({ extension_points: [{ point: "kernel.decide", hook: "restrict" }] })], /a place JUNO does not have \(kernel\.decide\)/],
     ["a hook kind its point does not take", [manifest({ extension_points: [{ point: "tool.call.before", hook: "transform" }] })], /only lets a package restrict/],
@@ -367,10 +373,22 @@ describe("Increment 2.1: the sources (item 2)", () => {
     expect(readdirSync(join(root, "inbox"))).toEqual([]);
   });
 
+  // proves the service's own stop never waits for the network: a fetch that would never end is ended by close()
+  it("ends a running download when the service stops", async () => {
+    const endless = join(dir, "endless-git");
+    writeFileSync(endless, "#!/bin/sh\nexec /usr/bin/tail -f /dev/null\n", { mode: 0o755 });
+    git = { ...SYSTEM_GIT, git: endless };
+    extensions = open();
+    const fetching = expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/JUNO stopped while it was fetching it/);
+    await extensions.close();
+    await fetching;
+    extensions = open();
+  });
+
   it("reads only https addresses without a login, and never repeats a login", () => {
     expect(readAddress("https://github.com/o/r/tree/main/skills/one")).toEqual({ url: "https://github.com/o/r", ref: "main", folder: "skills/one" });
     expect(readAddress(" https://github.com/o/r.git ")).toEqual({ url: "https://github.com/o/r.git", ref: null, folder: "" });
-    for (const address of ["http://a.example/x", "file:///etc", "ssh://git@a.example/x", "git@a.example:x/y", "ext::sh -c x", "https://a.example/", "https://a.example/x?y=1", "https://a.example/x#--upload-pack=x", "https://a.example/x#a..b"]) expect(() => readAddress(address), address).toThrow();
+    for (const address of ["http://a.example/x", "file:///etc", "ssh://git@a.example/x", "git@a.example:x/y", "ext::sh -c x", "https://a.example/", "https://a.example/x?y=1", "https://a.example/x#--upload-pack=x", "https://a.example/x#a..b", "https://a.example/x#%zz"]) expect(() => readAddress(address), address).toThrow();
     let said = "";
     try {
       readAddress("https://me:hunter2@a.example/x");

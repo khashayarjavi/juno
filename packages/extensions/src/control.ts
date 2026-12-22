@@ -33,6 +33,7 @@ export class Extensions implements ExtensionControl {
   #packages: ReadonlyMap<string, Installed>;
   /** One change at a time: each starts when the one before has ended. */
   #turn: Promise<unknown> = Promise.resolve();
+  readonly #stop = new AbortController();
   #offer: { readonly id: string; readonly opened: Opened } | null = null;
   /** The damage already journalled since this start, by hash. */
   readonly #told = new Set<string>();
@@ -149,7 +150,9 @@ export class Extensions implements ExtensionControl {
       .map(({ name, current }) => ({ name, kind: current.kind, version: current.version, hash: current.hash, folder: this.#store.files(current.hash) }));
   }
 
+  /** Stops a fetch that is running, so the service's own stop never waits for the network. */
   close(): Promise<void> {
+    this.#stop.abort();
     return this.#change(() => {
       this.#dropOffer();
     });
@@ -192,7 +195,7 @@ export class Extensions implements ExtensionControl {
   }
 
   async #download(address: string): Promise<Opened> {
-    const { tree, commit, url, folder } = await fetchPackage(address, this.#store.inbox, this.#options.limits(), this.#options.git);
+    const { tree, commit, url, folder } = await fetchPackage(address, this.#store.inbox, this.#options.limits(), this.#options.git, this.#stop.signal);
     return { tree, source: { kind: "git", place: folder === "" ? url : `${url} (${folder})`, commit }, within: folder, fallback: url.split("/").at(-1)?.replace(/\.git$/, "") ?? "", done: () => tree.close() };
   }
 
