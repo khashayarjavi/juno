@@ -2,7 +2,7 @@
 
 Written in Increment 2.8 (D-652). Nothing here is built or tried. It is the first item of Phase 3.
 
-**Today.** Every local tool server and every plugin runs as `juno-extension`. Linux keeps that account away from JUNO's keys, the journal, Claude Code's sign-in and the projects. It does not keep two programs of that account apart. A hostile one can stop another, may read another's key from its process or memory, and may change what another answers. It cannot pass the kernel, and it cannot reach any other account's process.
+**Today.** Every local tool server and every plugin runs as `juno-extension`. Linux keeps that account away from JUNO's keys, the journal, Claude Code's sign-in and the projects. It does not keep two programs of that account apart. A hostile one can stop another, may read another's key from its process or memory, and may change what another answers. It cannot pass the kernel or reach another account's process.
 
 | | A. One account each | B. A sandbox each |
 |---|---|---|
@@ -12,10 +12,7 @@ Written in Increment 2.8 (D-652). Nothing here is built or tried. It is the firs
 | **New software on his PC** | None | Bubblewrap, or a container for each program |
 | **Risk** | The uid is not known beforehand, so JUNO's check of who it started, and the rule that shuts `juno-extension` out of the projects, must be written again | Ubuntu 24.04 restricts the user namespaces that Bubblewrap needs; how his WSL behaves is unknown |
 | **What he sees** | Nothing new; one JUNO Setup | The network each server wants, to accept when he turns it on |
-| **If it fails** | The program does not start | The same, but some published servers would fail for reasons he cannot see |
 | **Size (estimate)** | One increment | Two: the wall, then network rules and his screens |
-
-**A fixed set of accounts** (`juno-extension-1` to `-16`), made by `juno install`, is A's plain form. It gives up "any number of servers", and an account used again can find what the last program left. I would not choose it.
 
 **Recommendation: A first, then B's limits on the same unit.**
 1. A closes both findings with what Ubuntu already has.

@@ -6,6 +6,7 @@
  *   node stand-ins.mjs provider <cert> <key> <secret>   the AI provider: an https server on port 443 whose model list answers
  *                                                       only the key in the file <secret>
  */
+import { Buffer } from "node:buffer";
 import { generateKeyPairSync } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";

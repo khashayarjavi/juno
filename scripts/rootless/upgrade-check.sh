@@ -42,7 +42,7 @@ for user in juno-extension juno-agent; do
   if id "$user" >/dev/null 2>&1; then fail "$user is still there"; fi
 done
 rm -rf /opt/juno-agent /etc/juno /run/juno-agent-launcher /run/juno-extension-launcher /var/lib/juno-agent-homes /var/lib/juno-extension-homes /var/lib/juno-engines
-if [ ! -e /opt/node22 ]; then cp -rL "$(dirname "$node_bin")" /opt/node22; chown -R root:root /opt/node22; chmod -R go-w /opt/node22; fi
+if [ ! -e /opt/node22 ]; then cp -a "$(dirname "$node_bin")" /opt/node22; chown -hR root:root /opt/node22; chmod -R go-w /opt/node22; fi
 node=/opt/node22/bin/node
 
 say "2. the stand-ins"
@@ -57,8 +57,9 @@ finish() {
   if [ "$status" != 0 ]; then
     echo "upgrade-check: what JUNO Setup's windows said:"
     cat "$windows/ui.log" 2>/dev/null || true
-    echo "upgrade-check: the last of the journal:"
-    journalctl --no-pager -n 60 || true
+    echo "upgrade-check: what JUNO's launchers and its service said last:"
+    journalctl --no-pager -n 40 -u juno-agent-launcher.service -u juno-extension-launcher.service || true
+    journalctl --no-pager -n 40 "_UID=$(id -u juno-runner)" || true
   fi
 }
 trap finish EXIT
@@ -82,7 +83,7 @@ PIN
 # The AI provider: api.groq.com is this machine, with a certificate of this run's and a key of this run's.
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=api.groq.com -addext subjectAltName=DNS:api.groq.com -keyout "$windows/tls.key" -out "$windows/ca.crt" 2>/dev/null
 chmod 0644 "$windows/ca.crt"
-(umask 077; echo "gsk_$(openssl rand -hex 24)" > "$windows/provider.key")
+(umask 077; echo "stand-in-$(openssl rand -hex 24)" > "$windows/provider.key")
 echo "127.0.0.1 api.groq.com # upgrade-check" >> /etc/hosts
 "$node" "$here/stand-ins.mjs" provider "$windows/ca.crt" "$windows/tls.key" "$windows/provider.key" &
 provider=$!

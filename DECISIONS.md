@@ -7861,7 +7861,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling, Phase 2 Increment 2.1
 - Everything installs turned off. Turning on names the content hash he was shown, so a version that changed meanwhile is not turned on.
 - An upgrade waits when the package is on somewhere and the new version asks for more than he ever approved for it; otherwise it takes the old one's place. A package that is off upgrades at once. A new source is shown, and does not make it wait (for tool servers, see D-630). A change of kind is refused.
-- One version before is kept. Going back drops the newer one, and is refused while the package is on if the older one asks for more.
+- One version before is kept. Going back drops the newer one, and is refused while the package is on if the older one asks for more. (Narrowed by D-653: it is no longer refused; a version he never turned on is left off.)
 
 ## D-613 — Packages on the Service API and in the journal (autopilot ruling)
 - Date: 2026-12-22
@@ -8070,3 +8070,45 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Likely cause** (no trial machine had the failed runs' speed): D-513 settles the disk after the copy, but the accounts and their launchers were made after that, and 2.4 added a second of each. The first tests' journal flushes waited behind those writes.
 - **The fix:** `run-verify.sh` makes the accounts first, then copies and settles. No test, limit or count changes.
 - **Measured (run 51083583165, eight machines at once):** all green. Five wrote the copy to disk in 36 s to 50 s, then took 2.2 s to 2.4 s (`open`) and 2.1 s to 2.6 s (`claude-sdk`). The three slowest wrote it in 1316 s to 1348 s, then took 1.2 s to 1.5 s for each: the tests start only once the disk is quiet.
+
+## D-651 — Phase 2 is accepted as built; one more increment, 2.8 (the director's ruling, word for word)
+- Date: 2026-12-22
+- Status: ruled by the director, Phase 2 Increment 2.8
+- "Director ruling on Phase 2's report (record as D-numbers, quoting this message). Phase 2 is accepted as built. One more increment before the operator's try: 2.8. One branch, one PR.
+  0. Carry in the merge records and review notes that are not in the repo yet, and log the queue.test.ts timing failure (verify-removal 157755642434)."
+- And at its end: "Then "Report for the director" and stop. Do not start Phase 3."
+- Items 1 to 4 are quoted in D-652 to D-655.
+
+## D-652 — One account for all tool servers and plugins: options only (the director's ruling, word for word)
+- Date: 2026-12-22
+- Status: ruled by the director, Phase 2 Increment 2.8 item 3
+- "3. B-375 and B-401 (one account for all servers and plugins): do not build. Write the options with their trade-offs in at most one page for the director: one account each, or a sandbox each. It is the first item of Phase 3."
+- The page is `docs/notes/extension-isolation-options.md`. Nothing is built.
+
+## D-653 — Going back never runs a version he did not turn on (the director's ruling, word for word, and how it is built)
+- Date: 2026-12-22
+- Status: ruled by the director, Phase 2 Increment 2.8 item 1; the points under "Built" are autopilot rulings. Closes B-396; narrows D-612
+- "1. B-396: going back, while a package is on, never runs a version the operator did not turn on. If that exact hash was never on, JUNO leaves the package off after going back and asks him to turn it on, showing what it is. This holds for every kind, and for each part of a system. A server's key goes only to a version he turned on. Tests that fail on 3322c3f."
+- **Built:**
+  - A version was turned on when its hash was the one in use while the package was on anywhere: he turned it on, accepted it, or installed an upgrade that needed no yes while it was on. It is counted for the package, not for each project. Removing the package forgets it.
+  - The rule is in the one function that replays the journal (`packages/extensions/src/replay.ts`), so it holds for a step back already in a journal, for every kind, and for a system as a whole, since a system has one hash (D-639).
+  - A version that was never on is left off everywhere. The terminal app shows what it is and asks. The view says beforehand which it will be (`before_was_on`, Service API 1.12.0).
+  - The older refusal, "asks for more than you turned on", is gone from going back: such a version was never on, so it is left off, and he sees all it asks for before he turns it on.
+  - A plugin left off checks nothing until he turns it on, and the screen says that it is off.
+
+## D-654 — The decision queue's hang guards, sized from their measured work (the director's ruling, word for word, and D-471)
+- Date: 2026-12-22
+- Status: ruled by the director, Phase 2 Increment 2.8 item 2; the figures are an autopilot ruling. Closes B-462
+- "2. queue.test.ts: remove its dependence on machine speed (D-465), or size its guard with the arithmetic (D-471). Re-running is not a fix."
+- **Found:** main after PR #130, verify-removal 157755642434: "holds the budget in every rolling 24 hours" took 6,438 ms against vitest's 5 s default. The other tests of the file that append to the journal were several times slower in that run too.
+- **Why a guard, and not an event:** the tests are synchronous work on a fake clock. There is nothing to wait for. Their cost is the journal's flushes, which are its durability (D-510).
+- **Measured** with `strace -f -c -e trace=fsync,fdatasync`, each test alone, and divided by the operator's 300 writes a second (D-469):
+
+| Test | Work | At 300 a second | Guard, about three times |
+|---|---|---|---|
+| holds the budget in every rolling 24 hours | 2,557 flushes | 8.5 s | 30 s |
+| sends at most 5 messages for a day of 40 parks | 695 flushes | 2.3 s | 10 s |
+| reads no task record in quiet steps; asks no plan for a running task's ordinary entries | no disk writes (in memory); 2.0 s of computing at half of one CPU (verify-slow 157933707785) | the same | 7 s |
+
+- Every other test of the file is at most 205 flushes (0.7 s) or 1.05 s of computing at half of one CPU: vitest's 5 s is more than three times that.
+- `verify-slow-disk` runs the file on the operator's disk shape on every run, so its times there are printed and the guards are checked where they are meant to hold. No case count changed.
