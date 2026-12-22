@@ -1,0 +1,155 @@
+import { z } from "zod";
+import { type ParameterDefinition, defineParameter, parseJsonc } from "../../config/src/index.js";
+import { ENGINE_CONTRACT_VERSION } from "../../engine/src/index.js";
+import { ID, PACKAGE_KINDS, type PackageKind, SERVICE_API_VERSION } from "../../service/src/index.js";
+import { hiddenCharacter, plainLine } from "./hidden.js";
+import { PackageRefusal } from "./refusal.js";
+
+/**
+ * The package format, version 1 (architecture §7; Phase 2 Increment 2.1 item 1): a folder with `juno-package.jsonc`,
+ * against the schema published at packages/extensions/schema/juno-package.schema.json. What a manifest says it wants is
+ * a claim, shown to the operator and never permission (P2-R2, D-601).
+ */
+
+/** The manifest's file names; a package has one of them. */
+export const MANIFEST_FILES = ["juno-package.jsonc", "juno-package.json"] as const;
+/** The file that makes a folder an Agent Skill. */
+export const SKILL_FILE = "SKILL.md";
+
+/** The package format's own version, and every contract a package may need, each at the version this JUNO has. */
+export const PACKAGE_CONTRACT_VERSION = "1.0.0";
+export const CONTRACTS: Readonly<Record<string, string>> = Object.freeze({ package: PACKAGE_CONTRACT_VERSION, "service-api": SERVICE_API_VERSION, engine: ENGINE_CONTRACT_VERSION });
+
+/** What a hook at a point may do (architecture §5.4: a hook never widens what is allowed). */
+export const HOOK_KINDS = ["provide", "observe", "transform", "restrict"] as const;
+export type HookKind = (typeof HOOK_KINDS)[number];
+
+/** THE extension points a package may plug into, each with the hook kinds it takes and what that means for the operator. */
+export const EXTENSION_POINTS: Readonly<Record<string, Readonly<Partial<Record<HookKind, string>>>>> = Object.freeze({
+  skills: { provide: "add a skill the model can read" },
+  agents: { provide: "add an agent" },
+  profiles: { provide: "add a profile" },
+  tools: { provide: "add tools from its own program" },
+  packages: { provide: "bring other packages with it" },
+  "session.events": { observe: "read what happens in a session" },
+  "prompt.system": { transform: "add to the model's standing instructions" },
+  "tool.result.display": { transform: "change how a tool's result is shown to you" },
+  "tool.call.before": { restrict: "look at a tool call before it runs, and stop it or hold it for you" },
+});
+
+const Line = (max: number) => z.string().min(1).max(max);
+const Version = z.string().max(100).regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/);
+const Scope = z.array(z.enum(["operator", "project", "agent", "session", "request"])).min(1).max(5);
+const ParameterCommon = {
+  id: Line(200),
+  scope: Scope,
+  hot: z.boolean(),
+  doc: Line(500),
+  unit: Line(50).optional(),
+};
+const Range = z.strictObject({ min: z.number(), max: z.number() });
+/** A parameter a package adds: numbers, yes or no, or one of a list; free or bounded, never the operator's or the kernel's. */
+const PackageParameter = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("integer"), ...ParameterCommon, governance: z.enum(["free", "bounded"]), range: Range, default: z.number() }),
+  z.strictObject({ type: z.literal("number"), ...ParameterCommon, governance: z.enum(["free", "bounded"]), range: Range, default: z.number() }),
+  z.strictObject({ type: z.literal("boolean"), ...ParameterCommon, governance: z.literal("free"), default: z.boolean() }),
+  z.strictObject({ type: z.literal("enum"), ...ParameterCommon, governance: z.literal("free"), values: z.array(Line(100)).min(1).max(100), default: Line(100) }),
+]);
+
+export const Manifest = z.strictObject({
+  $schema: z.string().max(500).optional(),
+  format: z.literal(1).describe("The package format's version."),
+  name: z.string().regex(ID).describe("The package's name: lower-case letters, digits and -, starting with a letter."),
+  title: Line(200).optional().describe("The name as people read it."),
+  description: z.string().max(2_000).default("").describe("What it is for, in plain words."),
+  kind: z.enum(PACKAGE_KINDS),
+  version: Version,
+  extension_points: z.array(z.strictObject({ point: Line(100), hook: Line(20) })).max(50).default([]).describe("Where it plugs into JUNO, and what its hook does there."),
+  capabilities: z.array(z.strictObject({ name: Line(500), why: z.string().max(500).default("") })).max(100).default([]).describe("What it wants to be allowed. Shown to the operator; it gives the package nothing."),
+  parameters: z.array(PackageParameter).max(100).default([]).describe("The parameters it adds, each under package.<its name>."),
+  needs: z.record(z.string(), z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)(\.(0|[1-9]\d*))?$/)).default({}).describe("The JUNO contracts it needs, each at the lowest version that will do."),
+});
+export type Manifest = Omit<z.output<typeof Manifest>, "$schema">;
+
+/** The published schema of the manifest, generated from the one definition above. */
+export function manifestSchema(): Record<string, unknown> {
+  return { $id: "https://juno.local/schema/juno-package.schema.json", title: "JUNO package manifest", ...(z.toJSONSchema(Manifest, { io: "input" }) as Record<string, unknown>) };
+}
+
+/** THE rule whether this JUNO has a contract at the version a package needs (D-413): the same major, and at least it. */
+function contractRefusal(name: string, needed: string): string | null {
+  const have = Object.hasOwn(CONTRACTS, name) ? CONTRACTS[name] : undefined;
+  if (have === undefined) return `it needs a part of JUNO this copy does not have (${name} ${needed})`;
+  const [major = 0, minor = 0, patch = 0] = needed.split(".").map(Number);
+  const [haveMajor = 0, haveMinor = 0, havePatch = 0] = have.split(".").map(Number);
+  if (major === haveMajor && (haveMinor > minor || (haveMinor === minor && havePatch >= patch))) return null;
+  return `it needs ${name} ${needed}, and this copy of JUNO has ${have}`;
+}
+
+/** The start of every parameter id a package may add. */
+export function parameterPrefix(name: string): string {
+  return `package.${name.replaceAll("-", "_")}.`;
+}
+
+/** THE judgement of a manifest (D-413): the parsed manifest, or a refusal with its reason. */
+export function judgeManifest(value: unknown): Manifest {
+  const parsed = Manifest.safeParse(value);
+  if (!parsed.success) throw new PackageRefusal(`its manifest is not one JUNO can read: ${parsed.error.issues.slice(0, 5).map((issue) => `${issue.path.map(String).join(".") || "the whole of it"}: ${issue.message}`).join("; ")}`);
+  const manifest = { ...parsed.data };
+  delete manifest.$schema;
+  for (const text of [manifest.title ?? "", ...manifest.capabilities.flatMap(({ name, why }) => [name, why]), ...manifest.parameters.flatMap((parameter) => [parameter.doc, parameter.unit ?? "", ...("values" in parameter ? parameter.values : [])])]) {
+    if (!plainLine(text)) throw new PackageRefusal("its manifest holds a character that does not show, or a line break where one line is wanted");
+  }
+  if (hiddenCharacter(manifest.description) !== null || /[^\P{Cc}\n\r\t]/u.test(manifest.description)) throw new PackageRefusal("its description holds a character that does not show");
+  for (const { point, hook } of manifest.extension_points) {
+    const known = Object.hasOwn(EXTENSION_POINTS, point) ? EXTENSION_POINTS[point] : undefined;
+    if (known === undefined) throw new PackageRefusal(`it plugs into a place JUNO does not have (${point})`);
+    if (!Object.hasOwn(known, hook)) throw new PackageRefusal(`it wants to ${hook} at ${point}, where JUNO only lets a package ${Object.keys(known).join(" or ")}`);
+  }
+  for (const [name, needed] of Object.entries(manifest.needs)) {
+    const refusal = contractRefusal(name, needed);
+    if (refusal !== null) throw new PackageRefusal(refusal);
+  }
+  const ids = new Set<string>();
+  for (const parameter of manifest.parameters) {
+    if (!parameter.id.startsWith(parameterPrefix(manifest.name))) throw new PackageRefusal(`its parameter ${parameter.id} must be named ${parameterPrefix(manifest.name)}...`);
+    if (ids.has(parameter.id)) throw new PackageRefusal(`its parameter ${parameter.id} is there twice`);
+    ids.add(parameter.id);
+    try {
+      defineParameter({ ...parameter, owner: manifest.name } as ParameterDefinition);
+    } catch (error: unknown) {
+      throw new PackageRefusal(error instanceof Error ? error.message : String(error));
+    }
+  }
+  return manifest;
+}
+
+export function readManifest(text: string): Manifest {
+  const read = parseJsonc(text.replace(/^\uFEFF/, ""));
+  if (!read.ok) throw new PackageRefusal(`its manifest does not read: ${read.reason}`);
+  return judgeManifest(read.value);
+}
+
+/**
+ * THE things a package asks for, in plain words (D-413; plan item 5): what an install shows, what turning it on records,
+ * and what an upgrade is compared by.
+ */
+export function asksOf(manifest: Manifest): string[] {
+  const points = manifest.extension_points.map(({ point, hook }) => EXTENSION_POINTS[point]?.[hook as HookKind] ?? `${hook} at ${point}`);
+  const wants = manifest.capabilities.map(({ name, why }) => (why === "" ? `use ${name}` : `use ${name} (${why})`));
+  return [...new Set([...points, ...wants])];
+}
+
+/** What JUNO does not do with a kind yet; an increment that brings a kind takes its line out. */
+const NOT_YET: Readonly<Partial<Record<PackageKind, string>>> = {
+  skill: "JUNO keeps skills, but does not give them to a model yet",
+  agent: "JUNO keeps agents, but does not run them yet",
+  profile: "JUNO keeps profiles from packages, but does not use them yet",
+  "mcp-server": "JUNO keeps tool servers, but does not start them yet",
+  plugin: "JUNO keeps plugins, but does not run them yet",
+  system: "JUNO keeps systems, but does not start them yet",
+};
+
+export function notYet(kind: PackageKind): string | null {
+  return NOT_YET[kind] ?? null;
+}

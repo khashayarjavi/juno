@@ -1,0 +1,19 @@
+// A fixture of the conformance suite.
+{
+  "format": 1,
+  "name": "calm-review",
+  "title": "Calm review",
+  "description": "A profile for careful reviews.",
+  "kind": "profile",
+  "version": "1.1.0",
+  "extension_points": [
+    {
+      "point": "profiles",
+      "hook": "provide"
+    }
+  ],
+  "capabilities": [],
+  "needs": {
+    "package": "1.0"
+  }
+}

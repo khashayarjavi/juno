@@ -1,0 +1,42 @@
+// A fixture of the conformance suite.
+{
+  "format": 1,
+  "name": "session-notes",
+  "title": "Session notes",
+  "description": "Keeps a note of each session.",
+  "kind": "plugin",
+  "version": "1.1.0",
+  "extension_points": [
+    {
+      "point": "session.events",
+      "hook": "observe"
+    },
+    {
+      "point": "tool.call.before",
+      "hook": "restrict"
+    }
+  ],
+  "capabilities": [],
+  "parameters": [
+    {
+      "id": "package.session_notes.max_lines",
+      "type": "integer",
+      "governance": "free",
+      "scope": [
+        "operator",
+        "project"
+      ],
+      "hot": true,
+      "range": {
+        "min": 1,
+        "max": 500
+      },
+      "default": 50,
+      "unit": "lines",
+      "doc": "The most lines one note may have."
+    }
+  ],
+  "needs": {
+    "package": "1.0"
+  }
+}

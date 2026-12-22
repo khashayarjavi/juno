@@ -9,7 +9,9 @@ import { SessionLayer } from "../../enforcement/src/index.js";
 import { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
 import { API_LAYERS, ServiceError, type SessionManager } from "./manager.js";
 import type { ProviderControl } from "./providers.js";
+import type { ExtensionControl, InstallFrom } from "./extensions.js";
 import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameters.js";
+import { PACKAGE_HASH } from "./records.js";
 
 /**
  * The Service API, version 1 (layer L0; spec/architecture.md §3; Phase 1 Increment 1.2 item 1; D-514, D-515).
@@ -39,10 +41,14 @@ import { SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE } from "./parameter
  * Version 1.5 (the director's ruling of 2026-12-22 item 2; D-594), additive: `providers.*`, the operator's AI providers
  * and their keys, managed in JUNO. A key comes in one request (`providers.offer`) and is in no answer, note or error.
  *
+ * Version 1.6 (Phase 2 Increment 2.1), additive: `extensions.*`, the installed packages: install (from an https git
+ * address, files sent from the operator's machine, or a choice of several found), list, show, enable, disable, decide a
+ * waiting upgrade, go back, and remove.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.5.0";
+export const SERVICE_API_VERSION = "1.6.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -84,6 +90,14 @@ const OPERATIONS = {
   "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
   "providers.test": z.strictObject({ provider: Id }),
   "providers.remove": z.strictObject({ provider: Id }),
+  "extensions.list": z.strictObject({}),
+  "extensions.show": z.strictObject({ package: Id }),
+  "extensions.install": z.union([z.strictObject({ address: z.string().min(1).max(2048) }), z.strictObject({ upload: Id }), z.strictObject({ offer: Id, path: z.string().max(4096) })]),
+  "extensions.enable": z.strictObject({ package: Id, hash: z.string().regex(PACKAGE_HASH), project: Id.optional() }),
+  "extensions.disable": z.strictObject({ package: Id, project: Id.optional() }),
+  "extensions.decide": z.strictObject({ package: Id, hash: z.string().regex(PACKAGE_HASH), decision: z.enum(["accept", "refuse"]) }),
+  "extensions.back": z.strictObject({ package: Id }),
+  "extensions.remove": z.strictObject({ package: Id }),
   "parameters.schema": z.strictObject({}),
   "parameters.effective": z.strictObject({ scope: z.enum(["service", ...API_LAYERS]), target: Id.optional() }),
   "parameters.set": z.strictObject({ scope: Text, target: Id, id: Text, value: z.unknown() }),
@@ -101,6 +115,8 @@ export type ServiceApiOptions = {
   readonly parameters: () => EffectiveParameters;
   /** The operator's providers and their keys (D-594), when an engine the service hosts has them. */
   readonly providers?: ProviderControl;
+  /** The installed packages (Phase 2 Increment 2.1), when the extensions package is part of this service. */
+  readonly extensions?: ExtensionControl;
   readonly uid?: number;
   readonly challengeTimeoutMs?: number;
   readonly challengeTimer?: ChallengeTimer;
@@ -266,9 +282,22 @@ export class ServiceApiServer {
     }
   }
 
+  /** One request to the installed packages; what they refuse is a refusal in their own words. */
+  async #withExtensions<T>(ask: (extensions: ExtensionControl) => T | Promise<T>): Promise<T> {
+    const extensions = this.#options.extensions;
+    if (extensions === undefined) throw new ServiceError("refused", "JUNO cannot install packages now: its extensions part is not in this service. Run JUNO Setup again.");
+    try {
+      return await ask(extensions);
+    } catch (error: unknown) {
+      throw new ServiceError("refused", error instanceof Error ? error.message : String(error));
+    }
+  }
+
   async #run(connection: Connection, op: Operation, args: Record<string, unknown>, send: (message: unknown) => void): Promise<unknown> {
     const manager = this.#options.manager;
     const text = (key: string): string => args[key] as string;
+    /** The project a request names (one the service has), or null for every project. */
+    const project = (): string | null => (args["project"] === undefined ? null : manager.project(text("project")).id);
     const grants = (): string[] => (args["grants"] as string[] | undefined) ?? [];
     switch (op) {
       case "projects.add":
@@ -353,6 +382,23 @@ export class ServiceApiServer {
       case "providers.remove":
         await this.#withProviders((providers) => providers.remove(text("provider")));
         return { removed: text("provider") };
+      case "extensions.list":
+        return { packages: this.#options.extensions?.list() ?? [], available: this.#options.extensions !== undefined };
+      case "extensions.show":
+        return this.#withExtensions((extensions) => extensions.show(text("package")));
+      case "extensions.install":
+        return this.#withExtensions((extensions) => extensions.install(args as InstallFrom));
+      case "extensions.enable":
+        return this.#withExtensions((extensions) => extensions.enable(text("package"), text("hash"), project()));
+      case "extensions.disable":
+        return this.#withExtensions((extensions) => extensions.disable(text("package"), project()));
+      case "extensions.decide":
+        return this.#withExtensions((extensions) => extensions.decide(text("package"), text("hash"), args["decision"] === "accept"));
+      case "extensions.back":
+        return this.#withExtensions((extensions) => extensions.back(text("package")));
+      case "extensions.remove":
+        await this.#withExtensions((extensions) => extensions.remove(text("package")));
+        return { removed: text("package") };
       case "parameters.schema":
         return manager.schema();
       case "parameters.effective":

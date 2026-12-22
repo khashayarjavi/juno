@@ -1,0 +1,19 @@
+// A fixture of the conformance suite.
+{
+  "format": 1,
+  "name": "release-scribe",
+  "title": "Release scribe",
+  "description": "Writes release notes from a list of changes.",
+  "kind": "agent",
+  "version": "1.1.0",
+  "extension_points": [
+    {
+      "point": "agents",
+      "hook": "provide"
+    }
+  ],
+  "capabilities": [],
+  "needs": {
+    "package": "1.0"
+  }
+}

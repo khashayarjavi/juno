@@ -1,0 +1,419 @@
+{
+  "$id": "https://juno.local/schema/juno-package.schema.json",
+  "title": "JUNO package manifest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "format": {
+      "type": "number",
+      "const": 1,
+      "description": "The package format's version."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$",
+      "description": "The package's name: lower-case letters, digits and -, starting with a letter."
+    },
+    "title": {
+      "description": "The name as people read it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "default": "",
+      "description": "What it is for, in plain words.",
+      "type": "string",
+      "maxLength": 2000
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "skill",
+        "agent",
+        "profile",
+        "mcp-server",
+        "plugin",
+        "system"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "extension_points": {
+      "default": [],
+      "description": "Where it plugs into JUNO, and what its hook does there.",
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "point": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "hook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "point",
+          "hook"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "capabilities": {
+      "default": [],
+      "description": "What it wants to be allowed. Shown to the operator; it gives the package nothing.",
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "why": {
+            "default": "",
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "parameters": {
+      "default": [],
+      "description": "The parameters it adds, each under package.<its name>.",
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "integer"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "scope": {
+                "minItems": 1,
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "operator",
+                    "project",
+                    "agent",
+                    "session",
+                    "request"
+                  ]
+                }
+              },
+              "hot": {
+                "type": "boolean"
+              },
+              "doc": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50
+              },
+              "governance": {
+                "type": "string",
+                "enum": [
+                  "free",
+                  "bounded"
+                ]
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              "default": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "scope",
+              "hot",
+              "doc",
+              "governance",
+              "range",
+              "default"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "number"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "scope": {
+                "minItems": 1,
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "operator",
+                    "project",
+                    "agent",
+                    "session",
+                    "request"
+                  ]
+                }
+              },
+              "hot": {
+                "type": "boolean"
+              },
+              "doc": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50
+              },
+              "governance": {
+                "type": "string",
+                "enum": [
+                  "free",
+                  "bounded"
+                ]
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "number"
+                  },
+                  "max": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              "default": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "scope",
+              "hot",
+              "doc",
+              "governance",
+              "range",
+              "default"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "boolean"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "scope": {
+                "minItems": 1,
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "operator",
+                    "project",
+                    "agent",
+                    "session",
+                    "request"
+                  ]
+                }
+              },
+              "hot": {
+                "type": "boolean"
+              },
+              "doc": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50
+              },
+              "governance": {
+                "type": "string",
+                "const": "free"
+              },
+              "default": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "scope",
+              "hot",
+              "doc",
+              "governance",
+              "default"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "enum"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "scope": {
+                "minItems": 1,
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "operator",
+                    "project",
+                    "agent",
+                    "session",
+                    "request"
+                  ]
+                }
+              },
+              "hot": {
+                "type": "boolean"
+              },
+              "doc": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50
+              },
+              "governance": {
+                "type": "string",
+                "const": "free"
+              },
+              "values": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "default": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "scope",
+              "hot",
+              "doc",
+              "governance",
+              "values",
+              "default"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "needs": {
+      "default": {},
+      "description": "The JUNO contracts it needs, each at the lowest version that will do.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(\\.(0|[1-9]\\d*))?$"
+      }
+    }
+  },
+  "required": [
+    "format",
+    "name",
+    "kind",
+    "version"
+  ],
+  "additionalProperties": false
+}
