@@ -135,7 +135,6 @@ try {
   Wait-Front 'JUNO: this project holds secrets' '.env' | Out-Null
   Send-Keys '{ENTER}'
   $trust = Wait-Front 'JUNO: how much may JUNO do in this project?' $Shop
-  Send-Keys ' '
   Wait-Until 'the trust level edit is chosen' {
     foreach ($part in $trust.FindAll('Descendants', $Everything)) {
       $state = $null

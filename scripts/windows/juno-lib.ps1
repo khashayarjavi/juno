@@ -214,12 +214,15 @@ function Select-Trust($levels, [string]$folder) {
     $radio.AutoSize = $true; $radio.MaximumSize = New-Object System.Drawing.Size 700, 0
     $panel.Controls.Add($radio)
     $buttons[$level.name] = $radio
+    # The first level, the one that allows least, is chosen as the window opens and has the keyboard: the arrow keys
+    # choose another, Enter is Next. (With none chosen, Enter would leave with no level at all.)
+    if ($buttons.Count -eq 1) { $radio.Checked = $true; $first = $radio }
   }
   $ok = New-Object System.Windows.Forms.Button
   $ok.Text = 'Next'; $ok.DialogResult = 'OK'
   $panel.Controls.Add($ok)
   $form.Controls.Add($panel)
-  $form.AcceptButton = $ok
+  $form.AcceptButton = $ok; $form.ActiveControl = $first
   $form.add_Shown({ param($sender) Set-Front $sender })
   if ($form.ShowDialog() -ne 'OK') { return $null }
   foreach ($name in $buttons.Keys) { if ($buttons[$name].Checked) { return $name } }
