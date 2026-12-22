@@ -17,9 +17,6 @@ public static class Eyes {
   public static IntPtr Front() { return GetForegroundWindow(); }
   // The window whose control has the keyboard, as Windows says of the thread in front.
   public static IntPtr Keyboard() { Info info = new Info(); info.size = Marshal.SizeOf(typeof(Info)); return GetGUIThreadInfo(0, ref info) && info.focus != IntPtr.Zero ? GetAncestor(info.focus, 2) : IntPtr.Zero; }
-  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
-  // Whether a radio button is the one chosen (BM_GETCHECK).
-  public static bool Chosen(IntPtr button) { return SendMessage(button, 0xF0, IntPtr.Zero, IntPtr.Zero) == (IntPtr)1; }
   public static string Class(IntPtr window) { StringBuilder text = new StringBuilder(256); GetClassName(window, text, 256); return text.ToString(); }
   public static string Title(IntPtr window) { StringBuilder text = new StringBuilder(512); GetWindowText(window, text, 512); return text.ToString(); }
 }

@@ -61,22 +61,23 @@ try {
   Invoke-Ubuntu 'root' @('/usr/bin/tar', '-xzf', $inUbuntu, '-C', '/opt/node22', '--strip-components=1') | Out-Null
   Write-Output "     [$([int]$Clock.Elapsed.TotalSeconds) s] Ubuntu is ready"
 
-  # JUNO's repository as GitHub holds it, one commit ahead of the operator's folder; its installer is far-install.sh.
-  $source = Join-Path $Work 'source'
-  New-Item -ItemType Directory -Path $source | Out-Null
-  $archive = Join-Path $Work 'source.tar'
-  Invoke-TestGit @('-C', $Root, 'archive', '--format=tar', '-o', $archive, 'HEAD') | Out-Null
-  Invoke-Checked "$env:SystemRoot\System32\tar.exe" @('-xf', $archive, '-C', $source) | Out-Null
-  $farInstall = [IO.File]::ReadAllText((Join-Path $source 'packages\open\test\windows-real\far-install.sh')) -replace "`r`n", "`n"
-  [IO.File]::WriteAllText((Join-Path $source 'scripts\install\juno-install.sh'), $farInstall, $Utf8)
-  Invoke-TestGit @('-C', $source, 'init', '-q') | Out-Null
-  Invoke-TestGit @('-C', $source, 'add', '-A') | Out-Null
-  Invoke-TestGit @('-C', $source, 'commit', '-q', '-m', 'JUNO as the operator cloned it') | Out-Null
+  # JUNO's repository as GitHub holds it, one commit ahead of the operator's folder: this commit's files, with
+  # far-install.sh in the place of the installer.
+  $source = Join-Path $Work 'github.git'
+  $env:GIT_INDEX_FILE = Join-Path $Work 'index'
+  $tree = @('-C', $Root)
+  Invoke-TestGit ($tree + @('read-tree', 'HEAD')) | Out-Null
+  $farInstall = Invoke-TestGit ($tree + @('rev-parse', 'HEAD:packages/open/test/windows-real/far-install.sh'))
+  Invoke-TestGit ($tree + @('update-index', '--cacheinfo', "100755,$farInstall,scripts/install/juno-install.sh")) | Out-Null
+  $cloned = Invoke-TestGit ($tree + @('commit-tree', (Invoke-TestGit ($tree + @('write-tree'))), '-m', 'JUNO as the operator cloned it'))
+  Invoke-TestGit ($tree + @('update-index', '--add', '--cacheinfo', "100644,$farInstall,MERGED.txt")) | Out-Null
+  $merged = Invoke-TestGit ($tree + @('commit-tree', (Invoke-TestGit ($tree + @('write-tree'))), '-p', $cloned, '-m', 'merged after the operator cloned'))
+  Remove-Item -LiteralPath 'env:GIT_INDEX_FILE'
+  Invoke-TestGit @('init', '-q', '--bare', $source) | Out-Null
+  Invoke-TestGit ($tree + @('push', '-q', $source, "${cloned}:refs/heads/main")) | Out-Null
   $Folder = Join-Path $Work 'JUNO folder'
   Invoke-TestGit @('clone', '-q', $source, $Folder) | Out-Null
-  [IO.File]::WriteAllText((Join-Path $source 'MERGED.txt'), "the latest merged main`n", $Utf8)
-  Invoke-TestGit @('-C', $source, 'add', '-A') | Out-Null
-  Invoke-TestGit @('-C', $source, 'commit', '-q', '-m', 'merged after the operator cloned') | Out-Null
+  Invoke-TestGit ($tree + @('push', '-q', $source, "${merged}:refs/heads/main")) | Out-Null
   $env:JUNO_UPDATE_REPO = $source
 
   # A Next.js project on the desktop, with the names of item 3, Persian file names, and a real .env in an old commit.
@@ -134,10 +135,9 @@ try {
   Send-Keys '{ENTER}'
   Wait-Front 'JUNO: this project holds secrets' '.env' | Out-Null
   Send-Keys '{ENTER}'
-  $trust = Wait-Front 'JUNO: how much may JUNO do in this project?' $Shop
-  $edit = $trust.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition $Element::NameProperty, 'edit'))
+  # The level that allows least is chosen as the window opens; the arrow key chooses the next one, edit.
+  Wait-Front 'JUNO: how much may JUNO do in this project?' $Shop | Out-Null
   Send-Keys '{DOWN}'
-  Wait-Until 'the arrow key chose the level edit' { return [Eyes]::Chosen([IntPtr]$edit.Current.NativeWindowHandle) } | Out-Null
   Send-Keys '{ENTER}'
   Wait-Front 'JUNO: do you approve this?' 'Trust level: edit' | Out-Null
   Send-Keys '{TAB}'
