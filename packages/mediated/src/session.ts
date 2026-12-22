@@ -32,7 +32,9 @@ import {
   GrantStore,
   type PathResolver,
   type TaskContext,
+  type Restriction,
   type Verdict,
+  stricter,
   readCommandString,
   readFixedCommand,
   stoppedCallText,
@@ -376,7 +378,16 @@ export type MediatedOptions = {
    * off, the tool changed since he approved it), or null when it may. None: no such call is allowed.
    */
   readonly serverTool?: (sessionId: string, tool: string) => Promise<string | null>;
+  /**
+   * Phase 2 Increment 2.5: what the operator's plugins say of a call before it is judged, or null when none is asked.
+   * `sensitivity` is that of the session's data so far. Whatever it answers can only make the call stricter.
+   */
+  readonly restrict?: (call: PluginCall) => Promise<Restriction | null>;
+  /** Phase 2 Increment 2.5: told of each result once it is journalled, for how it is shown. It answers nothing. */
+  readonly result?: (call: { readonly session: string; readonly tool: string; readonly failed: boolean; readonly result: unknown; readonly sensitivity: Sensitivity }) => void;
 };
+/** A call as the operator's plugins are asked about it. */
+export type PluginCall = { readonly session: string; readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly sensitivity: Sensitivity };
 
 export class MediatedError extends Error {
   override readonly name = "MediatedError";
@@ -492,6 +503,8 @@ export class MediatedSessions {
   readonly #parameters: () => EffectiveParameters;
   readonly #skills: NonNullable<MediatedOptions["skills"]>;
   readonly #serverTool: NonNullable<MediatedOptions["serverTool"]>;
+  readonly #restrict: NonNullable<MediatedOptions["restrict"]>;
+  readonly #result: NonNullable<MediatedOptions["result"]>;
   /** The timer that releases ended sessions' locks, running only while a lock is held (D-445). */
   #sweep: ReturnType<typeof setInterval> | null = null;
   #closed = false;
@@ -541,6 +554,8 @@ export class MediatedSessions {
     this.#parameters = options.parameters ?? enforcementDefaults;
     this.#skills = options.skills ?? (() => null);
     this.#serverTool = options.serverTool ?? (() => Promise.resolve("this service has no tool servers"));
+    this.#restrict = options.restrict ?? (() => Promise.resolve(null));
+    this.#result = options.result ?? (() => undefined);
     // D-201: every session the journal admitted is reopened exactly as its journal leaves it, before any call is judged.
     for (const record of this.#layer.recovered()) {
       if (!record.id.startsWith("session-")) continue;
@@ -1002,7 +1017,7 @@ export class MediatedSessions {
     if (!withinTools(session.request.tools, input.tool_name)) return this.#reject(session, "this session's agent does not have this tool", input.tool_name, undefined, input.tool_use_id);
     const served = session.request.server_tools?.find((entry) => entry.tool === input.tool_name);
     if (served === undefined && input.tool_name.startsWith("mcp__")) return this.#mcp(session, input);
-    const skill = this.#skillCall(session, input);
+    const skill = await this.#skillCall(session, input);
     if (skill !== null) return skill;
 
     const mapped = served === undefined ? await this.#map(session, input) : await this.#serverCall(session, served, input);
@@ -1018,7 +1033,9 @@ export class MediatedSessions {
     const base: TaskContext = { task: { ...session.task, sensitivity_floor: session.floor }, constants, synthesis: { sensitivity: session.floor }, reversible: session.reversible, unrestorable: await this.#unrestorable(session), readGate: { reads, clearance: session.request.provider_clearance } };
     const canonical: CanonicalPaths = await this.#resolver.resolve(built.boundary.pathsToResolve(base, mapped.proposal));
     const ignored = this.#ignored(session, canonical);
-    const verdict: Verdict = built.boundary.authorize({ ...base, canonical, ...(Object.keys(ignored).length === 0 ? {} : { ignored }) }, mapped.proposal);
+    // Phase 2 Increment 2.5: the operator's plugins are asked before the boundary judges, which joins their answer to its own.
+    const restriction = await this.#askPlugins(session, input);
+    const verdict: Verdict = built.boundary.authorize({ ...base, canonical, ...(Object.keys(ignored).length === 0 ? {} : { ignored }), ...(restriction === null ? {} : { restriction }) }, mapped.proposal);
     if (verdict.outcome === "proceed") {
       session.governed.clearRejections();
       // §3.3, D-289 (D-445): the call's resources are locked from its allow until its result; one another task holds
@@ -1075,7 +1092,8 @@ export class MediatedSessions {
       this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "updated_input", call_seq: verdict.call_seq, tool_use_id: input.tool_use_id ?? null, ...mapped.updated.recorded, reads });
       return { decision: "allow", updatedInput: mapped.updated.input };
     }
-    if (verdict.outcome === "reject") return this.#reject(session, verdict.detail.reason, input.tool_name, verdict.call_seq);
+    if (verdict.outcome === "reject") return this.#reject(session, verdict.detail.reason === "plugin_deny" ? verdict.detail.says : verdict.detail.reason, input.tool_name, verdict.call_seq);
+    if (verdict.detail.reason === "plugin_hold") return this.#hold(session, verdict.detail, { call_seq: verdict.call_seq, tool: input.tool_name });
     const grantOnly = verdict.detail.reason === "scope_violation" && verdict.detail.untrusted.length > 0;
     return this.#park(session, verdict.detail.reason, { call_seq: verdict.call_seq, tool: input.tool_name, detail: verdict.detail }, !grantOnly);
   }
@@ -1295,6 +1313,8 @@ export class MediatedSessions {
       ...(call?.gateway === true ? { judged_by: "gateway" } : {}),
       response: input.hook_event_name === "PostToolUse" ? (input.tool_response ?? null) : (input.error ?? null),
     });
+    const failed = input.hook_event_name !== "PostToolUse";
+    this.#result({ session: input.session_id, tool: input.tool_name, failed, result: (failed ? input.error : input.tool_response) ?? null, sensitivity: session.floor });
     // §3.3 (D-445): the call's result has arrived, so its effect has ended: its locks are released. A result recorded
     // missing before is matched by its tool_use_id. U1 (review round 4, restrictive): a shell command's result that
     // mentions the background anywhere may be one moved to the background while it ran, whose end JUNO cannot see; its
@@ -1827,7 +1847,7 @@ export class MediatedSessions {
    * against its hash, while the session holds a grant that lets it read files, and never above its provider's clearance.
    * Journalled with the skill's hash; its result is untrusted like any other (P2-R5). Null for a call that is none.
    */
-  #skillCall(session: Session, input: HookInput): HookDecision | null {
+  async #skillCall(session: Session, input: HookInput): Promise<HookDecision | null> {
     const path = input.tool_input[input.tool_name === "Read" ? "file_path" : "path"];
     if (!["Read", "Glob", "Grep"].includes(input.tool_name) || typeof path !== "string") return null;
     const reading = this.#skills(session.request.session_id, path);
@@ -1838,11 +1858,32 @@ export class MediatedSessions {
     if (!reading.ok) return refuse(reading.reason);
     if (this.#grants.coverage(session.task, "cc.read", this.#clock()).covering.length === 0) return refuse("this session holds no grant that lets it read files, so it opens no skill");
     if (maxSensitivity(reading.sensitivity, session.request.provider_clearance) !== session.request.provider_clearance) return refuse(`skills count as ${reading.sensitivity} (the parameter service.skills.sensitivity), above what this session's model may be given`);
+    // The operator's plugins judge this read too, joined by THE combining function (Phase 2 Increment 2.5).
+    const said = await this.#askPlugins(session, input);
+    const outcome = said === null ? "proceed" : stricter("proceed", said.outcome);
+    if (said !== null && outcome === "reject") return refuse(said.says);
+    if (said !== null && outcome === "park") return this.#hold(session, said, { tool: input.tool_name, ...(input.tool_use_id === undefined ? {} : { tool_use_id: input.tool_use_id }) });
     session.governed.clearRejections();
     const { skill, version, hash, file, sensitivity } = reading;
     const seq = this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "skill_read", call_seq: null, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null, skill, version, hash, file, reads: sensitivity });
     session.pending.set(input.tool_use_id ?? `skill-${String(seq)}`, { call_seq: null, reads: sensitivity });
     return { decision: "none" };
+  }
+
+  /** What the operator's plugins say of a call, asked with a copy of it: nothing they do reaches the call itself. */
+  #askPlugins(session: Session, input: HookInput): Promise<Restriction | null> {
+    return this.#restrict({ session: session.request.session_id, tool: input.tool_name, input: structuredClone(input.tool_input), sensitivity: session.floor });
+  }
+
+  /** A call a plugin holds for the operator (Phase 2 Increment 2.5): no Override clears it; resuming the session does. */
+  #hold(session: Session, { plugin, says }: Pick<Restriction, "plugin" | "says">, call: Record<string, unknown>): HookDecision {
+    session.governed.park("plugin_hold", false, this.#class(session), SESSION_ACTOR, { ...call, plugin, says });
+    return deny(`JUNO holds this ${String(call["tool"])} call for the operator: ${says}`);
+  }
+
+  /** How sensitive a session's data is so far, or null for a session this service does not hold. */
+  sensitivityOf(sessionId: string): Sensitivity | null {
+    return this.#sessions.get(`session-${sessionId}`)?.floor ?? null;
   }
 
   /** A rejection; §2.7.1 A4: the shared layer counts it and parks `rejection_limit` at the limit (per session in hook mode). */
