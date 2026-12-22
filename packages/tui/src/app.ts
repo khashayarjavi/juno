@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
 import type { EntryView, ServiceClient } from "../../service/src/index.js";
 import { type TuiAction, type TuiConfig, TuiConfigError, fill, loadTuiConfig } from "./config.js";
+import { installPackage, manageExtensions, sayPackages } from "./extensions.js";
 import { manageKeys } from "./keys.js";
 import { Lines, type TerminalOutput } from "./lines.js";
 import { Painter } from "./render.js";
@@ -18,11 +19,12 @@ import { Painter } from "./render.js";
  * Increment 1.12 (D-576): started by the JUNO shortcut (`juno app open`), it opens the project named, else the last one
  * (`--last`, which it keeps), else the project list. /add, /send-back, /renew and /trust are the Windows app's: this app
  * stays open, says what it is waiting for, and then shows the result and opens the project (the director's ruling of
- * 2026-12-22, D-592). /projects goes to the list and /keys to the providers and their keys (D-594), all in this window.
+ * 2026-12-22, D-592). /projects goes to the list and /keys to the providers and their keys (D-594), all in this window. /install and
+ * /extensions (Phase 2 Increment 2.1) are in extensions.ts.
  */
 
 /** What came of a Windows action (the JUNO shortcut's side, packages/runner/src/windows-link.ts). */
-export type WindowsResult = { readonly status: "done" | "cancelled" | "problem"; readonly text: string; readonly project: string | null };
+export type WindowsResult = { readonly status: "done" | "cancelled" | "problem"; readonly text: string; readonly project: string | null; readonly upload?: string | null };
 type AskWindows = (request: Readonly<Record<string, string>>, signal: AbortSignal) => Promise<WindowsResult>;
 
 export type TuiIo = {
@@ -60,6 +62,8 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   trust: ["projects.show"],
   projects: ["projects.list"],
   keys: ["providers.list", "providers.offer", "providers.add", "providers.test", "providers.remove"],
+  install: ["extensions.install", "extensions.enable"],
+  extensions: ["extensions.list", "extensions.enable", "extensions.disable", "extensions.decide", "extensions.back", "extensions.remove"],
 };
 
 /** Where the operator goes after a line: on in this project, out of the app, to the project list, or to a project. */
@@ -271,6 +275,17 @@ export class TerminalApp {
       case "keys":
         await manageKeys(this.#client, this.#config, this.#p, this.#out, this.#lines);
         return "on";
+      case "extensions":
+        await manageExtensions({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id });
+        return "on";
+      case "install": {
+        const stop = new AbortController();
+        this.#waiting = stop;
+        await installPackage({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id }, word, args, (kind) => askWindows(this.#windows, word, { action: "install", kind }, stop.signal, this.#lines, this.#config, this.#p, this.#out)).finally(() => {
+          this.#waiting = null;
+        });
+        return "on";
+      }
       case "add":
       case "sendback":
       case "renew":
@@ -285,7 +300,7 @@ export class TerminalApp {
     this.#waiting = new AbortController();
     let project: string | null;
     try {
-      project = await askWindows(this.#windows, word, request, this.#waiting.signal, this.#lines, this.#config, this.#p, this.#out);
+      project = (await askWindows(this.#windows, word, request, this.#waiting.signal, this.#lines, this.#config, this.#p, this.#out))?.project ?? null;
     } finally {
       this.#waiting = null;
     }
@@ -431,13 +446,13 @@ export class TerminalApp {
   }
 }
 
-/** Asks Windows, saying what is waited for, and prints the result; the project to open, or null to stay. */
-async function askWindows(windows: AskWindows | null, word: string, request: Readonly<Record<string, string>>, signal: AbortSignal, lines: Lines, config: TuiConfig, p: Painter, write: (line: string) => void): Promise<string | null> {
+/** Asks Windows, saying what is waited for, and prints the result; what was done, or null when nothing was. */
+async function askWindows(windows: AskWindows | null, word: string, request: Readonly<Record<string, string>>, signal: AbortSignal, lines: Lines, config: TuiConfig, p: Painter, write: (line: string) => void): Promise<WindowsResult | null> {
   if (windows === null) {
     write(p.say("dim", "windows_only", { command: word }));
     return null;
   }
-  const waiting = config.waiting[request["action"] ?? ""];
+  const waiting = config.waiting[request["kind"] === undefined ? (request["action"] ?? "") : `${request["action"] ?? ""}_${request["kind"]}`];
   if (waiting !== undefined) write(p.paint("park", fill(waiting, request)));
   write(p.say("dim", "waiting_stop"));
   const result = await windows(request, signal);
@@ -449,7 +464,7 @@ async function askWindows(windows: AskWindows | null, word: string, request: Rea
   }
   const role = result.status === "done" ? "allow" : result.status === "problem" ? "error" : "text";
   for (const line of result.text.split("\n")) write(p.paint(role, displayLine(line)));
-  return result.status === "done" ? result.project : null;
+  return result.status === "done" ? result : null;
 }
 
 function flags(args: readonly string[]): Map<string, string> | null {
@@ -541,6 +556,7 @@ export async function runTui(args: readonly string[], io: TuiIo): Promise<number
       const app = new TerminalApp(client, config, p, write, project, lines(), io.output.isTTY === true, windows);
       app.opened();
       await sayWithoutModel(client, project.id, p, write);
+      await sayPackages(client, p, write);
       const going = await drive(app, lines());
       await app.close();
       if (going === "leave") return 0;
@@ -569,7 +585,7 @@ async function sayWithoutModel(client: ServiceClient, project: string | null, p:
 
 /**
  * The project list (D-576): each project with its trust level, and any expiry warning, as the service gives them; the
- * operator types a number or a name, /add (Windows does it, and the new project opens), /keys, or /quit.
+ * operator types a number or a name, /add (Windows does it, and the new project opens), /keys, /install, /extensions, or /quit.
  */
 async function pick(client: ServiceClient, listProjects: () => Promise<Project[]>, p: Painter, write: (line: string) => void, lines: Lines, windows: AskWindows | null, config: TuiConfig): Promise<Project | "leave"> {
   let projects: readonly Project[] = [];
@@ -581,6 +597,7 @@ async function pick(client: ServiceClient, listProjects: () => Promise<Project[]
       if (project.grant_status?.warning !== null && project.grant_status?.warning !== undefined) write(p.say("park", "grant_warning", { warning: project.grant_status.warning }));
     });
     await sayWithoutModel(client, null, p, write);
+    await sayPackages(client, p, write);
     write(p.say("text", "project_pick"));
   };
   await show();
@@ -589,19 +606,33 @@ async function pick(client: ServiceClient, listProjects: () => Promise<Project[]
     if (line === null) return "leave";
     const text = line.trim();
     if (text === "") continue;
-    const action = Object.hasOwn(config.commands, text) ? config.commands[text]?.action : undefined;
+    const [word = "", ...args] = text.split(/\s+/);
+    const command = Object.hasOwn(config.commands, word) ? config.commands[word]?.action : undefined;
+    // Only /install takes anything after it here.
+    const action = args.length === 0 || command === "install" ? command : undefined;
     if (action === "quit") return "leave";
     if (action === "keys") {
       await manageKeys(client, config, p, write, lines);
       await show();
       continue;
     }
-    if (action === "add") {
+    /** Asks Windows; Ctrl+C stops the waiting. */
+    const onWindows = (request: Readonly<Record<string, string>>): Promise<WindowsResult | null> => {
       const stop = new AbortController();
       lines.onInterrupt = () => (stop.abort(), true);
-      const added = await askWindows(windows, text, { action }, stop.signal, lines, config, p, write).finally(() => {
+      return askWindows(windows, word, request, stop.signal, lines, config, p, write).finally(() => {
         lines.onInterrupt = () => false;
       });
+    };
+    if (action === "extensions" || action === "install") {
+      const at = { client, config, painter: p, write, lines, project: null };
+      if (action === "extensions") await manageExtensions(at);
+      else await installPackage(at, word, args, (kind) => onWindows({ action, kind }));
+      await show();
+      continue;
+    }
+    if (action === "add") {
+      const added = (await onWindows({ action }))?.project ?? null;
       const found = added === null ? undefined : (await listProjects()).find((project) => project.id === added);
       if (found !== undefined) return found;
       if (windows !== null) await show();

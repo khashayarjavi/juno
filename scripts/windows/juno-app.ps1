@@ -16,7 +16,9 @@
 #        /renew      a new grant at the same level, with his approval;
 #        /trust L    a new grant at level L, with his approval;
 #        /send-back  JUNO's commits into the Windows folder the project came from, as a new branch
-#                    juno/<project>-<date>; his checked-out branch and uncommitted work are not touched.
+#                    juno/<project>-<date>; his checked-out branch and uncommitted work are not touched;
+#        /install    a Windows folder or file picker for a package, which is copied to JUNO as one zip file (Phase 2
+#                    Increment 2.1). JUNO judges it, on its own side; nothing in it is opened or run here.
 #
 # Whether JUNO's window is open is asked of JUNO's own side (`juno app wait`), never of a terminal program: wt.exe hands
 # the window to WindowsTerminal.exe and returns at once (D-591). This script never ends silently: any problem is shown in
@@ -36,10 +38,10 @@ $Today = Get-Setting 'JUNO_TODAY' (Get-Date -Format 'yyyy-MM-dd')
 
 $PowerShell = Get-Setting 'JUNO_POWERSHELL' (Get-Process -Id $PID).Path
 
-# What came of an action: done, cancelled or problem, its title and words, and the project JUNO's window opens (none: it
-# stays where it is).
-function New-Result([string]$status, [string]$title, [string]$text, [string]$project = '') {
-  return [pscustomobject]@{ Status = $status; Title = $title; Text = $text; Project = $project }
+# What came of an action: done, cancelled or problem, its title and words, the project JUNO's window opens (none: it
+# stays where it is), and the id a package's files arrived in JUNO under.
+function New-Result([string]$status, [string]$title, [string]$text, [string]$project = '', [string]$upload = '') {
+  return [pscustomobject]@{ Status = $status; Title = $title; Text = $text; Project = $project; Upload = $upload }
 }
 
 # The result in a window of its own: one step run alone, or JUNO's window no longer there to show it.
@@ -354,6 +356,71 @@ function Send-Back([string]$project) {
   }
 }
 
+# A folder's files as one zip file. A link goes in as a link, never as what it points to: JUNO judges where it leads. Its
+# .git folder stays behind. More than $most bytes is refused before it is copied.
+function New-PackageZip([string]$folder, [string]$file, [long]$most) {
+  Add-Type -AssemblyName System.IO.Compression
+  $root = [IO.Path]::GetFullPath($folder).TrimEnd('\', '/')
+  $total = [long]0
+  $waiting = New-Object 'System.Collections.Generic.Stack[string]'
+  $waiting.Push([IO.Path]::GetFullPath($folder))
+  $stream = [IO.File]::Create($file)
+  $zip = New-Object System.IO.Compression.ZipArchive $stream, ([IO.Compression.ZipArchiveMode]::Create)
+  try {
+    while ($waiting.Count -gt 0) {
+      foreach ($item in @(Get-ChildItem -LiteralPath $waiting.Pop() -Force)) {
+        if ($item.Name -eq '.git') { continue }
+        $name = $item.FullName.Substring($root.Length + 1) -replace '\\', '/'
+        if (@('SymbolicLink', 'Junction') -contains [string]$item.LinkType) {
+          $entry = $zip.CreateEntry($name)
+          # The Unix mode of a link (0120777) in the upper half.
+          $entry.ExternalAttributes = -1577123840
+          $target = $script:Utf8.GetBytes((([string]@($item.Target)[0]) -replace '\\', '/'))
+          $into = $entry.Open()
+          try { $into.Write($target, 0, $target.Length) } finally { $into.Dispose() }
+        } elseif ($item.PSIsContainer) {
+          $waiting.Push($item.FullName)
+        } else {
+          $total += $item.Length
+          if ($total -gt $most) { throw "This folder holds more than $most bytes, the most JUNO takes at once (the parameter extensions.max_source_bytes). Choose the package's own folder." }
+          $into = $zip.CreateEntry($name).Open()
+          $from = [IO.File]::OpenRead($item.FullName)
+          try { $from.CopyTo($into) } finally { $from.Dispose(); $into.Dispose() }
+        }
+      }
+    }
+  } finally { $zip.Dispose(); $stream.Dispose() }
+}
+
+# /install: the folder or zip file he picks, copied to JUNO, which then judges and installs it (Phase 2 Increment 2.1).
+function Send-Package([string]$kind) {
+  $refused = 'JUNO did not install this package'
+  $bounds = Invoke-Juno @('extensions', 'bounds')
+  $most = Get-Json $bounds
+  if ($bounds.Code -ne 0 -or $null -eq $most) { return (New-Result 'problem' $refused (Get-Said $bounds)) }
+  if ($kind -eq 'zip') {
+    $picked = Select-ZipFile 'JUNO: choose the zip file of the skill or package to install'
+    if ([string]::IsNullOrEmpty($picked)) { return (New-Result 'cancelled' 'JUNO' 'You chose no file, so nothing was installed.') }
+  } else {
+    $picked = Select-Folder 'Choose the folder of the skill or package to install. JUNO copies and checks it; nothing in it is run, and your folder stays as it is.'
+    if ([string]::IsNullOrEmpty($picked)) { return (New-Result 'cancelled' 'JUNO' 'You chose no folder, so nothing was installed.') }
+  }
+  $scratch = New-ScratchFolder
+  try {
+    $file = $picked
+    if ($kind -ne 'zip') {
+      $file = Join-Path $scratch 'package.zip'
+      New-PackageZip $picked $file ([long]$most.source_bytes)
+    }
+    $sent = Invoke-WithProgress "Copying $picked into JUNO..." $script:Wsl ($script:JunoCall + @('extensions', 'receive', '--kind', $kind, '--place', $picked)) -InputFile $file
+    $arrived = Get-Json $sent
+    if ($sent.Code -ne 0 -or $null -eq $arrived) { return (New-Result 'problem' $refused (Get-Said $sent)) }
+    return (New-Result 'done' 'JUNO' "JUNO has a copy of $picked." '' ([string]$arrived.upload))
+  } finally {
+    Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
 # JUNO's window, in Windows Terminal, or in a plain console window where there is none; it is not waited for (D-591).
 function Open-App([string]$token) {
   $arguments = $script:JunoCall + @('app', 'open', '--window', $token)
@@ -375,6 +442,7 @@ function Invoke-Request($request) {
       'renew' { Update-Grant ([string]$request.project) '' }
       'trust' { Update-Grant ([string]$request.project) ([string]$request.level) }
       'sendback' { Send-Back ([string]$request.project) }
+      'install' { Send-Package ([string]$request.kind) }
       default { New-Result 'problem' 'JUNO' 'JUNO asked Windows for something this version does not know. Run JUNO Setup again.' }
     })
     $result = $made[-1]
@@ -393,7 +461,8 @@ if ($args.Count -gt 0) {
     'renew' { @{ action = 'renew'; project = [string]$args[1] } }
     'trust' { @{ action = 'trust'; project = [string]$args[1]; level = [string]$args[2] } }
     'send-back' { @{ action = 'sendback'; project = [string]$args[1] } }
-    default { [Console]::Error.WriteLine('usage: juno-app.ps1 [add | renew <project> | trust <project> <level> | send-back <project>]'); exit 2 }
+    'install' { @{ action = 'install'; kind = [string]$args[1] } }
+    default { [Console]::Error.WriteLine('usage: juno-app.ps1 [add | renew <project> | trust <project> <level> | send-back <project> | install <folder|zip>]'); exit 2 }
   }
   Show-Result (Invoke-Request ([pscustomobject]$request))
   exit 0
@@ -421,7 +490,7 @@ try {
     $waited = Invoke-Juno (@('app', 'wait', $token) + $opened)
     $news = Get-Json $waited
     if ($waited.Code -ne 0 -or $null -eq $news) {
-      Show-Problem 'JUNO''s window lost its link to Windows' ("$(Get-Said $waited)`n`nJUNO's window may still work, but /add, /renew, /trust and /send-back will not. Close it and click JUNO again. If it happens again, run JUNO Setup again.")
+      Show-Problem 'JUNO''s window lost its link to Windows' ("$(Get-Said $waited)`n`nJUNO's window may still work, but /add, /renew, /trust, /send-back and /install will not. Close it and click JUNO again. If it happens again, run JUNO Setup again.")
       exit 1
     }
     if ($null -ne $news.PSObject.Properties['ended']) { exit 0 }
@@ -432,7 +501,7 @@ try {
     $opened = @('--opened')
     $result = Invoke-Request $news
     $words = if ($result.Status -eq 'problem' -and $result.Title -ne 'JUNO') { "$($result.Title).`n$($result.Text)" } else { $result.Text }
-    $answer = @{ status = $result.Status; text = $words; project = $(if ($result.Project -ne '') { $result.Project } else { $null }) } | ConvertTo-Json -Compress
+    $answer = @{ status = $result.Status; text = $words; project = $(if ($result.Project -ne '') { $result.Project } else { $null }); upload = $(if ($result.Upload -ne '') { $result.Upload } else { $null }) } | ConvertTo-Json -Compress
     $told = Invoke-Juno @('app', 'answer', $token, [string]$news.id) -InputText $answer
     $heard = Get-Json $told
     # JUNO's window no longer waits for it (he left it, or stopped waiting): the result gets a window of its own.

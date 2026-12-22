@@ -90,8 +90,8 @@ const OPERATIONS = {
   "providers.add": z.strictObject({ offer: Id, models: z.array(Text).min(1).max(1000) }),
   "providers.test": z.strictObject({ provider: Id }),
   "providers.remove": z.strictObject({ provider: Id }),
-  "extensions.list": z.strictObject({}),
-  "extensions.show": z.strictObject({ package: Id }),
+  "extensions.list": z.strictObject({ project: Id.optional() }),
+  "extensions.show": z.strictObject({ package: Id, project: Id.optional() }),
   "extensions.install": z.union([z.strictObject({ address: z.string().min(1).max(2048) }), z.strictObject({ upload: Id }), z.strictObject({ offer: Id, path: z.string().max(4096) })]),
   "extensions.enable": z.strictObject({ package: Id, hash: z.string().regex(PACKAGE_HASH), project: Id.optional() }),
   "extensions.disable": z.strictObject({ package: Id, project: Id.optional() }),
@@ -383,9 +383,9 @@ export class ServiceApiServer {
         await this.#withProviders((providers) => providers.remove(text("provider")));
         return { removed: text("provider") };
       case "extensions.list":
-        return { packages: this.#options.extensions?.list() ?? [], available: this.#options.extensions !== undefined };
+        return { packages: this.#options.extensions?.list(project()) ?? [], available: this.#options.extensions !== undefined };
       case "extensions.show":
-        return this.#withExtensions((extensions) => extensions.show(text("package")));
+        return this.#withExtensions((extensions) => extensions.show(text("package"), project()));
       case "extensions.install":
         return this.#withExtensions((extensions) => extensions.install(args as InstallFrom));
       case "extensions.enable":

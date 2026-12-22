@@ -13,9 +13,10 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
 
 /**
  * The app's actions, each a command may name. `add`, `sendback`, `renew` and `trust` (Increment 1.12 items 3 and 4;
- * D-576) are the Windows app's (juno-app.ps1): the terminal app asks it and waits, in its own window (D-592).
+ * D-576) are the Windows app's (juno-app.ps1): the terminal app asks it and waits, in its own window (D-592); so is the
+ * picker of `install` (Phase 2 Increment 2.1).
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -125,6 +126,61 @@ const Words = z.strictObject({
   keys_remove_sure: z.string(),
   keys_kept: z.string(),
   keys_removed: z.string(),
+  ext_install_usage: z.string(),
+  ext_looking: z.string(),
+  ext_choose: z.string(),
+  ext_choice: z.string(),
+  ext_not_choice: z.string(),
+  ext_none_installed: z.string(),
+  ext_installed: z.string(),
+  ext_repaired: z.string(),
+  ext_upgraded: z.string(),
+  ext_waiting: z.string(),
+  ext_change_files: z.string(),
+  ext_change_file: z.string(),
+  ext_change_moved: z.string(),
+  ext_asks_more: z.string(),
+  ext_asks_less: z.string(),
+  ext_heading: z.string(),
+  ext_empty: z.string(),
+  ext_line: z.string(),
+  ext_title: z.string(),
+  ext_everywhere: z.string(),
+  ext_except: z.string(),
+  ext_only: z.string(),
+  ext_off: z.string(),
+  ext_description: z.string(),
+  ext_source: z.string(),
+  ext_source_commit: z.string(),
+  ext_asks: z.string(),
+  ext_asks_nothing: z.string(),
+  ext_asks_only: z.string(),
+  ext_not_yet: z.string(),
+  ext_damaged: z.string(),
+  ext_has_waiting: z.string(),
+  ext_number: z.string(),
+  ext_do_here: z.string(),
+  ext_do_all: z.string(),
+  ext_do_off_here: z.string(),
+  ext_do_off: z.string(),
+  ext_do_accept: z.string(),
+  ext_do_refuse: z.string(),
+  ext_do_back: z.string(),
+  ext_do_remove: z.string(),
+  ext_done_here: z.string(),
+  ext_done_all: z.string(),
+  ext_done_off_here: z.string(),
+  ext_done_off: z.string(),
+  ext_done_accept: z.string(),
+  ext_done_refuse: z.string(),
+  ext_done_back: z.string(),
+  ext_remove_sure: z.string(),
+  ext_kept: z.string(),
+  ext_done_remove: z.string(),
+  ext_unavailable: z.string(),
+  ext_new: z.string(),
+  ext_changed: z.string(),
+  ext_gone: z.string(),
 });
 export type Words = z.infer<typeof Words>;
 

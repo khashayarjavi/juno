@@ -1,0 +1,47 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Installed packages:
+  1. Tidy notes 1.0.0 (skill): on in app
+  It wants to: read files
+Type a number, or press Enter to go back.
+Tidy notes 1.0.0 (skill): on in app
+  Keeps notes in order.
+  From C:\Users\me\tidy
+  It wants to: read files
+  Turning it on gives it no permission: your project's grant still decides every action.
+  1. turn it on in every project
+  2. turn it off in this project
+  3. turn it off everywhere
+  4. remove it
+Type a number, or press Enter to go back.
+Tidy notes is off in this project.
+Installed packages:
+  1. Tidy notes 1.0.0 (skill): off
+  It wants to: read files
+Type a number, or press Enter to go back.
+Tidy notes 1.0.0 (skill): off
+  Keeps notes in order.
+  From C:\Users\me\tidy
+  It wants to: read files
+  Turning it on gives it no permission: your project's grant still decides every action.
+  1. turn it on in this project
+  2. turn it on in every project
+  3. remove it
+Type a number, or press Enter to go back.
+Remove Tidy notes from JUNO, with all of its files here? Type 1 to remove it, or press Enter to keep it.
+Kept: nothing was changed.
+Installed packages:
+  1. Tidy notes 1.0.0 (skill): off
+  It wants to: read files
+Type a number, or press Enter to go back.
+Tidy notes 1.0.0 (skill): off
+  Keeps notes in order.
+  From C:\Users\me\tidy
+  It wants to: read files
+  Turning it on gives it no permission: your project's grant still decides every action.
+  1. turn it on in this project
+  2. turn it on in every project
+  3. remove it
+Type a number, or press Enter to go back.
+Remove Tidy notes from JUNO, with all of its files here? Type 1 to remove it, or press Enter to keep it.
+Removed: nothing of Tidy notes is left in JUNO but the journal's record.
+No packages are installed. Type /install to install one.

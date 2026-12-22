@@ -1,10 +1,11 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal } from "../../service/src/index.js";
@@ -100,7 +101,7 @@ describe("Increment 2.1: the package format (item 1)", () => {
   it("shows what a package asks for in plain words, and gives it nothing", async () => {
     const { package: view } = await installed([manifest({ capabilities: [{ name: "net", why: "to read the news" }], extension_points: [{ point: "tool.call.before", hook: "restrict" }] })]);
     expect(view.asks).toEqual(["look at a tool call before it runs, and stop it or hold it for you", "use net (to read the news)"]);
-    expect(view.on).toEqual({ everywhere: false, projects: [], except: [] });
+    expect(view.on).toEqual({ here: null, anywhere: false, everywhere: false, projects: [], except: [] });
     expect(asksOf({ format: 1, name: "x", description: "", kind: "plugin", version: "1.0.0", extension_points: [], capabilities: [], parameters: [], needs: {} })).toEqual([]);
   });
 });
@@ -252,7 +253,7 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
     await extensions.enable(view.name, view.hash, null);
     await extensions.disable(view.name, "b");
     expect(on()).toEqual(["a"]);
-    expect(extensions.show(view.name).on).toEqual({ everywhere: true, projects: [], except: ["b"] });
+    expect(extensions.show(view.name, "b").on).toEqual({ here: false, anywhere: true, everywhere: true, projects: [], except: ["b"] });
     await extensions.disable(view.name, null);
     expect(on()).toEqual([]);
     await expect(extensions.enable(view.name, "0".repeat(64), null)).rejects.toThrow(/not the version you were shown/);
@@ -309,16 +310,16 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
 });
 
 describe("Increment 2.1: the sources (item 2)", () => {
-  const run = (...args: string[]): string => execFileSync("/usr/bin/git", ["-C", join(dir, "origin"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" } }).trim();
-  const commit = (files: readonly FixtureFile[]): string => {
+  const run = async (...args: string[]): Promise<string> => (await promisify(execFile)("/usr/bin/git", ["-C", join(dir, "origin"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" } })).stdout.trim();
+  const commit = async (files: readonly FixtureFile[]): Promise<string> => {
     writeFiles(join(dir, "origin"), files);
-    run("add", "-A");
-    run("commit", "-q", "-m", "x");
+    await run("add", "-A");
+    await run("commit", "-q", "-m", "x");
     return run("rev-parse", "HEAD");
   };
   beforeEach(async () => {
     writeFiles(join(dir, "origin"), [{ path: ".keep", content: "" }]);
-    run("init", "-q", "-b", "main");
+    await run("init", "-q", "-b", "main");
     // The one stand-in: the https address is read from a folder of this machine (no test reaches the network).
     git = { ...SYSTEM_GIT, options: ["-c", `url.file://${join(dir, "origin")}.insteadOf=https://git.example/me/skills`, "-c", "protocol.file.allow=always"] };
     await extensions.close();
@@ -326,17 +327,17 @@ describe("Increment 2.1: the sources (item 2)", () => {
   });
 
   it("installs from a git address at the named commit, never a later one", async () => {
-    const first = commit([SKILL]);
-    commit([{ ...SKILL, content: `${String(SKILL.content)}Later.\n` }]);
+    const first = await commit([SKILL]);
+    await commit([{ ...SKILL, content: `${String(SKILL.content)}Later.\n` }]);
     const pinned = await extensions.install({ address: `https://git.example/me/skills#${first}` });
     expect(pinned).toMatchObject({ outcome: "installed", package: { name: "small", source: { kind: "git", place: "https://git.example/me/skills", commit: first } } });
     const newest = await extensions.install({ address: "https://git.example/me/skills" });
-    expect(newest).toMatchObject({ outcome: "upgraded", changes: { changed: ["SKILL.md"] }, package: { source: { commit: run("rev-parse", "HEAD") } } });
+    expect(newest).toMatchObject({ outcome: "upgraded", changes: { changed: ["SKILL.md"] }, package: { source: { commit: await run("rev-parse", "HEAD") } } });
     expect(readdirSync(join(root, "inbox"))).toEqual([]);
   });
 
   it("offers a choice when the place holds several packages, naming the ones it cannot install", async () => {
-    commit([{ path: "skills/one/SKILL.md", content: "---\nname: one\ndescription: First.\n---\n" }, { path: "skills/one/a.md", content: "a" }, { path: "skills/two/SKILL.md", content: "---\nname: two\n---\n" }, { path: "bad/juno-package.json", content: "{}" }]);
+    await commit([{ path: "skills/one/SKILL.md", content: "---\nname: one\ndescription: First.\n---\n" }, { path: "skills/one/a.md", content: "a" }, { path: "skills/two/SKILL.md", content: "---\nname: two\n---\n" }, { path: "bad/juno-package.json", content: "{}" }]);
     const asked = await extensions.install({ address: "https://git.example/me/skills#main" });
     if (asked.outcome !== "choose") throw new Error("no choice was asked");
     expect(asked.packages).toEqual([{ path: "skills/one", name: "one", kind: "skill", description: "First." }, { path: "skills/two", name: "two", kind: "skill", description: "" }]);
@@ -347,20 +348,20 @@ describe("Increment 2.1: the sources (item 2)", () => {
   });
 
   it("refuses links and other projects inside a git package as in a zip file", async () => {
-    commit([SKILL]);
+    await commit([SKILL]);
     symlinkSync("../../etc/passwd", join(dir, "origin", "link"));
-    commit([]);
+    await commit([]);
     await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/link link leaves the package/);
   });
 
   it("says plainly when there is no such commit or project", async () => {
-    commit([SKILL]);
+    await commit([SKILL]);
     await expect(extensions.install({ address: "https://git.example/me/skills#nowhere" })).rejects.toThrow(/no commit, branch or tag named nowhere/);
     await expect(extensions.install({ address: `https://git.example/me/skills#${"a".repeat(40)}` })).rejects.toThrow(/could not fetch it/);
   });
 
   it("stops a download larger than its bound", async () => {
-    commit([SKILL, { path: "big.bin", content: Buffer.from(Array.from({ length: 200_000 }, (_, index) => (index * index * 7919) % 251)) }]);
+    await commit([SKILL, { path: "big.bin", content: Buffer.from(Array.from({ length: 200_000 }, (_, index) => (index * index * 7919) % 251)) }]);
     extensions = open({ ...LIMITS, sourceBytes: 4_096 });
     await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/larger than|could not fetch/);
     expect(readdirSync(join(root, "inbox"))).toEqual([]);

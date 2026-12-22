@@ -38,8 +38,11 @@ export type PackageView = {
   readonly source: PackageSource;
   /** What it asks for, in plain words. Shown, never granted. */
   readonly asks: readonly string[];
-  /** Where it is on: in every project, and the projects set otherwise. */
-  readonly on: { readonly everywhere: boolean; readonly projects: readonly string[]; readonly except: readonly string[] };
+  /**
+   * Where it is on: in every project, and the projects set otherwise; `here`, in the project asked about (null with
+   * none); `anywhere`, in at least one place.
+   */
+  readonly on: { readonly here: boolean | null; readonly anywhere: boolean; readonly everywhere: boolean; readonly projects: readonly string[]; readonly except: readonly string[] };
   /** Why it is not loaded although it may be on (its stored content is not what was installed), or null. */
   readonly damaged: string | null;
   /** What JUNO does not do with this kind yet, or null once it does. */
@@ -65,8 +68,9 @@ export type LoadedPackage = { readonly name: string; readonly kind: PackageKind;
 
 /** Every refusal is thrown as an error whose message is the reason, in plain words. */
 export interface ExtensionControl {
-  list(): readonly PackageView[];
-  show(name: string): PackageView;
+  /** `project`: the one `on.here` is about, or null. */
+  list(project: string | null): readonly PackageView[];
+  show(name: string, project: string | null): PackageView;
   install(from: InstallFrom): Promise<InstallResult>;
   /** Turns the version `hash` on, in one project or (null) in every project. */
   enable(name: string, hash: string, project: string | null): Promise<PackageView>;

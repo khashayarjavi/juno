@@ -13,11 +13,14 @@ import { runHookAdmitCli, runHookServeCli, systemHookServeIo } from "../../media
 import { runHookInstallCli } from "../../mediated/src/index.js";
 import { MediatedSessions } from "../../mediated/src/index.js";
 import { engineHosting } from "./engines.js";
+import { extensionsHosting, runExtensionsCommand } from "./extensions.js";
 import { runApprovalCli } from "./approval-cli.js";
 import { runGrantCli } from "./grant-cli.js";
 import { runProjectCli } from "./project-cli.js";
 import { runAppCommand, runAppHost } from "./app-host.js";
 import { runDoctorCommand, runProvider, runSmokeCommand, runUpCommand } from "./optional-commands.js";
+import { INSTALL_LAYOUT } from "./layout.js";
+import { operatorSettings } from "./settings.js";
 import { runClaudeLoginCli } from "./claude-login.js";
 import { runInstallCli } from "./install.js";
 import { runTerminalApp } from "./terminal-app.js";
@@ -82,21 +85,31 @@ async function runtimeCheck(args: readonly string[]): Promise<number> {
 }
 
 /**
- * `juno hook serve`, with the engines the operator's engines file names (Phase 1 Increment 1.8; D-549): their packages
- * are loaded before the service starts, so their parameters join its registry; the service registers each at its start.
+ * `juno hook serve`, with the engines the operator's engines file names (Phase 1 Increment 1.8; D-549) and the packages'
+ * store (Phase 2 Increment 2.1): the optional parts are loaded before the service starts, so their parameters join its
+ * registry; the service registers each engine at its start.
  */
 async function runHookServe(args: readonly string[]): Promise<number> {
-  const at = args.indexOf("--engines");
-  const file = at >= 0 ? args[at + 1] : undefined;
-  if (file === undefined || !file.startsWith("/")) return runHookServeCli(args, systemHookServeIo());
-  let hosting: Awaited<ReturnType<typeof engineHosting>>;
+  const named = (flag: string): string | undefined => {
+    const at = args.indexOf(flag);
+    const value = at >= 0 ? args[at + 1] : undefined;
+    return value?.startsWith("/") === true ? value : undefined;
+  };
+  const file = named("--engines");
+  let hosting: Awaited<ReturnType<typeof engineHosting>> | null = null;
   try {
-    hosting = await engineHosting(file);
+    if (file !== undefined) hosting = await engineHosting(file);
   } catch (error: unknown) {
     err(`juno hook serve: refused:\n  - ${error instanceof Error ? error.message : String(error)} (D-549)\n`);
     return 1;
   }
-  return runHookServeCli(args, { ...systemHookServeIo(), hostedParameters: hosting.parameters, engines: hosting.engines });
+  const extensions = named("--extensions") === undefined ? null : await extensionsHosting();
+  return runHookServeCli(args, {
+    ...systemHookServeIo(),
+    hostedParameters: [...(hosting?.parameters ?? []), ...(extensions?.parameters ?? [])],
+    ...(hosting === null ? {} : { engines: hosting.engines }),
+    ...(extensions === null ? {} : { extensions: extensions.extensions }),
+  });
 }
 
 export const ENTRY_POINTS: readonly EntryPoint[] = [
@@ -131,6 +144,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "claude-login", kind: "command", module: "packages/runner/src/claude-login.ts", name: ["claude-login"], service: null, admits: false, why: "signs Claude Code in as the agent account, run with sudo (D-563): it replaces itself with `runuser` running Claude Code's own `auth login` as that account, with the home the agent launcher starts Claude Code with; it opens no journal, serves nothing and admits nothing", implementation: runClaudeLoginCli, run: (args) => Promise.resolve(runClaudeLoginCli(args)) },
   { id: "runtime", kind: "command", module: "packages/runner/src/entry-points.ts", name: ["runtime"], service: null, admits: false, why: "reports whether the container runtime enforces the workload's limits (D-149)", implementation: runtimeCheck, run: runtimeCheck },
   { id: "hook", kind: "command", module: "packages/mediated/src/install.ts", name: ["hook"], service: null, admits: false, why: "installs or checks Claude Code's root-owned managed settings (D-143, D-173, D-190); serves nothing, admits no session", implementation: runHookInstallCli, run: (args) => runHookInstallCli(args, out, err) },
+  { id: "extensions", kind: "command", module: "packages/runner/src/extensions.ts", name: ["extensions"], service: null, admits: false, why: "puts a folder or zip file the operator picked on Windows, given on its standard input, in the inbox of the packages' store, for the service to judge and install; it installs and runs nothing, opens no journal, serves nothing, admits no session", implementation: runExtensionsCommand, run: (args) => runExtensionsCommand(args, () => operatorSettings({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines })) },
   { id: "hook.serve", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "serve"], service: "hook", admits: true, implementation: runHookServeCli, run: (args) => runHookServe(args.slice(1)) },
   { id: "hook.admit", kind: "command", module: "packages/mediated/src/hook-serve.ts", name: ["hook", "admit"], service: null, admits: false, why: "asks the running hook service, over its runner-only socket, to admit a session file; the service reads the file and admits it through its shared session layer (D-196)", implementation: runHookAdmitCli, run: (args) => runHookAdmitCli(args.slice(1), { out, err }) },
   { id: "console", kind: "command", module: "packages/mediated/src/console-cli.ts", name: ["console"], service: null, admits: false, why: "the supervisory console: a terminal program that connects to the running service's console socket, proves the runner's uid and reads through the service's journal read interface; opens no journal, serves nothing, admits no session (D-276, D-300)", implementation: runConsoleCli, run: (args) => runConsoleCli(args, systemConsoleIo()) },

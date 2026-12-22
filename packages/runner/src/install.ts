@@ -245,6 +245,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     await folder(L.hookFolder, L.runner, L.hookGroup, "2750");
     await folder(L.exchange, L.runner, L.agent, "2750");
     await folder(L.agentHomes, L.agent, L.agent, "0700");
+    await folder(L.extensions, L.runner, L.runner, "0755");
     if (!existsSync(p(L.workspace))) await folder(L.workspace, L.agent, L.agent, "0755");
     // The workspace is the agent account's: its access list is set as that account, never as root (D-226).
     await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-m", `u:${L.runner}:rwx,u:${L.agent}:rwx`, p(L.workspace)]);
@@ -413,7 +414,7 @@ export function serviceUnit(template: string, existing: string | null): string {
     .map((line) => {
       if (!line.startsWith("ExecStart=")) return line;
       const kept = journal === null ? line : line.replace(/--journal \S+/, `--journal ${journal}`);
-      return `${kept} --api ${L.apiSocket} --engines ${L.engines} --models ${L.models} --config ${L.operatorConfig}`;
+      return `${kept} --api ${L.apiSocket} --engines ${L.engines} --models ${L.models} --config ${L.operatorConfig} --extensions ${L.extensions}`;
     })
     .join("\n");
 }

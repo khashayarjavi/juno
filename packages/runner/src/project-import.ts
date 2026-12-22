@@ -196,8 +196,8 @@ export function checkHistory(log: string, rules: NameRules): Named {
   return { named: [...named], scan: [...scan.values()] };
 }
 
-/** THE content rule (D-596): JUNO's own secret detection (spec §1.4, D-291) on a file's text; what it cannot read through holds one. */
-async function holdsSecret(scanner: ContentScanner, content: Buffer): Promise<boolean> {
+/** THE content rule (D-596): JUNO's own secret detection (spec §1.4, D-291) on a file's text; what it cannot read through holds one. A package's files are judged by it too (Phase 2 Increment 2.1). */
+export async function holdsSecret(scanner: ContentScanner, content: Buffer): Promise<boolean> {
   const text = content.toString("utf8");
   // Without its NULs too: a file saved as UTF-16 has one beside every letter.
   const scanned = await scanner.scan({ sensitivity: "internal", integrity: "untrusted" }, text.includes("\0") ? [text, text.replaceAll("\0", "")] : text);

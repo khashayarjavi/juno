@@ -56,8 +56,11 @@ export const WINDOW_TOKEN = /^[0-9a-f]{32}$/;
 const REQUEST_ID = /^[0-9a-f]{16}$/;
 const TEXT_MAX = 65_536;
 
-/** What came of a Windows action: done, cancelled by the operator, or a problem; its words, and the project it is about. */
-export type WindowsAnswer = { readonly status: "done" | "cancelled" | "problem"; readonly text: string; readonly project: string | null };
+/**
+ * What came of a Windows action: done, cancelled by the operator, or a problem; its words, the project it is about, and
+ * for a picked package the id its files arrived under (`juno extensions receive`, Phase 2 Increment 2.1).
+ */
+export type WindowsAnswer = { readonly status: "done" | "cancelled" | "problem"; readonly text: string; readonly project: string | null; readonly upload: string | null };
 
 export type WindowsRequest = Readonly<Record<string, string>>;
 
@@ -151,7 +154,7 @@ export class WindowsLink {
     const id = randomBytes(8).toString("hex");
     // Said here: the Windows app drops what is not well formed, and this side would wait for nobody.
     const strange = Object.values(request).find((value) => !wellFormed({ value, id }));
-    if (strange !== undefined) return { status: "problem", text: `JUNO does not take ${JSON.stringify(strange)} here: use small letters, digits and - only.`, project: null };
+    if (strange !== undefined) return { status: "problem", text: `JUNO does not take ${JSON.stringify(strange)} here: use small letters, digits and - only.`, project: null, upload: null };
     const asked = join(this.#place, "request.json");
     const answered = join(this.#place, "answer.json");
     const waiting = join(this.#place, "waiting.json");
@@ -164,17 +167,17 @@ export class WindowsLink {
       if (answer !== null && answer["id"] === id) {
         rmSync(answered, { force: true });
         rmSync(waiting, { force: true });
-        return { status: answer["status"] as WindowsAnswer["status"], text: String(answer["text"]), project: (answer["project"] as string | null | undefined) ?? null };
+        return { status: answer["status"] as WindowsAnswer["status"], text: String(answer["text"]), project: (answer["project"] as string | null | undefined) ?? null, upload: (answer["upload"] as string | null | undefined) ?? null };
       }
       if (signal.aborted) {
         rmSync(asked, { force: true });
         rmSync(waiting, { force: true });
-        return { status: "cancelled", text: "", project: null };
+        return { status: "cancelled", text: "", project: null, upload: null };
       }
       if (existsSync(asked) && this.#io.now() - since >= waitMs) {
         rmSync(asked, { force: true });
         rmSync(waiting, { force: true });
-        return { status: "problem", text: `JUNO's Windows side did not take this up in ${String(seconds)} seconds (the parameter ${APP_LINK_SECONDS.id}).\nIf one of JUNO's windows is still open in Windows, finish it and try again. Otherwise close JUNO and open it again from the JUNO shortcut.`, project: null };
+        return { status: "problem", text: `JUNO's Windows side did not take this up in ${String(seconds)} seconds (the parameter ${APP_LINK_SECONDS.id}).\nIf one of JUNO's windows is still open in Windows, finish it and try again. Otherwise close JUNO and open it again from the JUNO shortcut.`, project: null, upload: null };
       }
       await this.#io.pause(pollMs);
     }
@@ -224,10 +227,12 @@ export function giveAnswer(io: LinkIo, token: string, id: string, text: string):
   }
   const answer = (typeof read === "object" && read !== null ? read : {}) as Record<string, unknown>;
   const project = answer["project"] ?? null;
-  if (!["done", "cancelled", "problem"].includes(String(answer["status"])) || typeof answer["text"] !== "string" || answer["text"].length > TEXT_MAX || !(project === null || (typeof project === "string" && ID.test(project)))) throw new Error('an answer is {"status": "done" | "cancelled" | "problem", "text": "...", "project": "<name>" or null}');
+  const upload = answer["upload"] ?? null;
+  const named = (value: unknown): boolean => value === null || (typeof value === "string" && ID.test(value));
+  if (!["done", "cancelled", "problem"].includes(String(answer["status"])) || typeof answer["text"] !== "string" || answer["text"].length > TEXT_MAX || !named(project) || !named(upload)) throw new Error('an answer is {"status": "done" | "cancelled" | "problem", "text": "...", "project": "<name>" or null, "upload": "<id>" or null}');
   const place = join(io.folder, token);
   if (!windowOpen(io, place) || take(join(place, "waiting.json"))?.["id"] !== id) return false;
-  put(join(place, "answer.json"), { id, status: answer["status"], text: answer["text"], project });
+  put(join(place, "answer.json"), { id, status: answer["status"], text: answer["text"], project, upload });
   return true;
 }
 

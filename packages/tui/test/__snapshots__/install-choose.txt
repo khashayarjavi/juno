@@ -1,0 +1,43 @@
+Your projects:
+  1. app (edit) at <tmp>/work/app
+Type a project's number or name to open it, /add to add a project, /keys for your AI providers and their keys, /extensions for your installed packages, or /quit.
+JUNO is looking at it. Nothing in it is run...
+There are 2 packages there. Type the number of the one to install, or press Enter to install none:
+  1. one (skill): First.
+  2. tidy-notes (skill): Notes.
+     bad cannot be installed: it has no name
+Type a number from 1 to 2, or press Enter to go back.
+Tidy notes 2.0.0 asks for more than you turned on, so it waits for you. Version 1.0.0 works on meanwhile.
+  It asks for more than before: reach https://example.com
+  Files: 1 new, 1 changed, 1 gone.
+    new b.md
+    changed SKILL.md
+    gone old.md
+  1. use version 2.0.0, with what it asks for
+  2. do not use version 2.0.0
+Type a number, or press Enter to go back.
+Tidy notes is now version 2.0.0.
+Your projects:
+  1. app (edit) at <tmp>/work/app
+Type a project's number or name to open it, /add to add a project, /keys for your AI providers and their keys, /extensions for your installed packages, or /quit.
+Installed packages:
+  1. Tidy notes 2.0.0 (skill): on in every project
+  It wants to: read files
+Type a number, or press Enter to go back.
+Tidy notes 2.0.0 (skill): on in every project
+  Keeps notes in order.
+  From C:\Users\me\tidy
+  It wants to: read files
+  Turning it on gives it no permission: your project's grant still decides every action.
+  1. turn it off everywhere
+  2. go back to version 1.0.0
+  3. remove it
+Type a number, or press Enter to go back.
+Tidy notes is back at version 1.0.0.
+Installed packages:
+  1. Tidy notes 1.0.0 (skill): on in every project
+  It wants to: read files
+Type a number, or press Enter to go back.
+Your projects:
+  1. app (edit) at <tmp>/work/app
+Type a project's number or name to open it, /add to add a project, /keys for your AI providers and their keys, /extensions for your installed packages, or /quit.

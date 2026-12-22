@@ -54,6 +54,8 @@ export const INSTALL_LAYOUT = Object.freeze({
   /** The engines' exchange folder (runner:agent 2750) and the agent account's homes (D-511). */
   exchange: "/var/lib/juno-engines",
   agentHomes: "/var/lib/juno-agent-homes",
+  /** The packages' store (Phase 2 Increment 2.1): juno-runner's, and only read by every other account. */
+  extensions: "/var/lib/juno-extensions",
   /** The agent account's launcher: its socket folder and its daemon's unit (R2, D-511). */
   launcherSocket: "/run/juno-agent-launcher/launcher.sock",
   launcherUnit: "/etc/systemd/system/juno-agent-launcher.service",

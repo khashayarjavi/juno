@@ -44,12 +44,12 @@ export class Extensions implements ExtensionControl {
     this.#store.sweep(namedHashes(this.#packages), true);
   }
 
-  list(): readonly PackageView[] {
-    return [...this.#packages.values()].sort((a, b) => (a.name < b.name ? -1 : 1)).map((installed) => this.#view(installed));
+  list(project: string | null = null): readonly PackageView[] {
+    return [...this.#packages.values()].sort((a, b) => (a.name < b.name ? -1 : 1)).map((installed) => this.#view(installed, project));
   }
 
-  show(name: string): PackageView {
-    return this.#view(this.#installed(name));
+  show(name: string, project: string | null = null): PackageView {
+    return this.#view(this.#installed(name), project);
   }
 
   install(from: InstallFrom): Promise<InstallResult> {
@@ -255,7 +255,7 @@ export class Extensions implements ExtensionControl {
     };
   }
 
-  #view(installed: Installed): PackageView {
+  #view(installed: Installed, project: string | null): PackageView {
     const { name, current, waiting, before } = installed;
     const damaged = this.#damage(installed);
     const checked = this.#store.check(current.hash);
@@ -269,7 +269,7 @@ export class Extensions implements ExtensionControl {
       hash: current.hash,
       source: current.source,
       asks: current.asks,
-      on: { everywhere: installed.everywhere, projects: named(true), except: installed.everywhere ? named(false) : [] },
+      on: { here: project === null ? null : isOn(installed, project), anywhere: isOnAnywhere(installed), everywhere: installed.everywhere, projects: named(true), except: installed.everywhere ? named(false) : [] },
       damaged,
       not_yet: notYet(current.kind),
       waiting: waiting === null ? null : { version: waiting.version, hash: waiting.hash, source: waiting.source, changes: this.#changes(current, waiting) },

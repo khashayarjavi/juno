@@ -14,11 +14,19 @@ export function hostExtensions(host: { readonly root: string; readonly journal: 
 
 export type ExtensionsCliIo = { readonly root: string; readonly parameters: EffectiveParameters; readonly stdin: AsyncIterable<Buffer>; readonly out: (text: string) => void; readonly err: (text: string) => void };
 
-const USAGE = "usage: juno extensions receive --kind folder|zip --place <where it was on Windows>  (a zip file on standard input; the JUNO app runs this)\n";
+const USAGE = "usage: juno extensions bounds | juno extensions receive --kind folder|zip --place <where it was on Windows>  (a zip file on standard input; the JUNO app runs this)\n";
 
-/** `juno extensions receive`: takes the operator's picked folder or zip file into the store's inbox; prints its id (JSON). Installs nothing. */
+/**
+ * `juno extensions bounds` prints the most bytes `receive` takes (JSON), for the Windows app to stop at before it copies.
+ * `juno extensions receive`: takes the operator's picked folder or zip file into the store's inbox; prints its id (JSON).
+ * Neither installs anything.
+ */
 export async function runExtensionsCli(args: readonly string[], io: ExtensionsCliIo): Promise<number> {
   const [command, kindFlag, kind, placeFlag, place] = args;
+  if (args.length === 1 && command === "bounds") {
+    io.out(`${JSON.stringify({ source_bytes: io.parameters.read(EXTENSIONS_MAX_SOURCE_BYTES) })}\n`);
+    return 0;
+  }
   if (args.length !== 5 || command !== "receive" || kindFlag !== "--kind" || kind === undefined || placeFlag !== "--place" || place === undefined) {
     io.err(USAGE);
     return 2;
