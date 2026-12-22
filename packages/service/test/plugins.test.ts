@@ -151,6 +151,17 @@ describe("Increment 2.5 items 2 and 4: a call, asked of the session's plugins", 
     await manager.resume(third, []);
     expect(manager.session(third).runs).toHaveLength(2);
     expect(await told(third)).toBe(false);
+    // The kernel refused this one's first input, so its run read nothing.
+    const start = engine.start.bind(engine);
+    engine.start = async (spec) => {
+      const made = await start(spec);
+      made.send = () => Promise.resolve({ session: spec.id, state: "refused", reason: "its grant expired" });
+      return made;
+    };
+    const refused = await session();
+    expect((await manager.send(refused.id, "hello")).state).toBe("refused");
+    engine.start = start;
+    expect(await told((await manager.resume(refused.id, [])).id)).toBe(true);
     // The kernel holds nothing of this one's first run, though it was sent input.
     const lost = await session();
     expect(await told(lost.id)).toBe(true);

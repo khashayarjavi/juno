@@ -33,7 +33,9 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 Round 2 DO NOT MERGE on 94bb69b: the first fix judged earlier work by the project's grant now, so a trust level lowered before the switch hid what had been read. Fixed: it is what the kernel holds of each earlier run.
 
-**Remaining:** review round 3, CI green on the head, the merge gate.
+Round 3 DO NOT MERGE on a28c640: a call he let pass once, when it ran with no plugin holding it, left its "once" for a later hold. Fixed: the call's next pass spends it.
+
+**Remaining:** review round 4, CI green on the head, the merge gate.
 
 ## Phase 2, Increment 2.4: MCP servers (D-626 to D-632)
 

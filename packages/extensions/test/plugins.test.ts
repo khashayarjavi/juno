@@ -317,6 +317,30 @@ describe("Increment 2.5 items 2 and 5: what each point does, and the order", () 
     expect(await before({ command: "ls" })).toMatchObject({ outcome: "reject", plugin: "strict" });
   });
 
+  // proves item 2 (review round 3): his "once" is spent by the call's next pass, whether or not a plugin holds it then, so it never lifts a later hold
+  it("spends what he let through on the next pass, held or not", async () => {
+    await plugin("guard", "hold");
+    const call = { command: "deploy" };
+    const letPass = async (): Promise<void> => {
+      expect(await before(call)).toMatchObject({ outcome: "park" });
+      runs.held("r1", { tool: "Bash", input: call }, "held");
+      runs.release("r1");
+    };
+    await letPass();
+    // He also turned the plugin off, as the hint says, and on again later.
+    await extensions.disable("guard", "app");
+    expect(await before(call)).toBeNull();
+    await extensions.enable("guard", extensions.show("guard").hash, "app");
+    expect(await before(call)).toMatchObject({ outcome: "park" });
+    // The same with another plugin on that lets it pass.
+    await plugin("other", "pass");
+    await letPass();
+    await extensions.disable("guard", "app");
+    expect(await before(call)).toMatchObject({ outcome: "proceed" });
+    await extensions.enable("guard", extensions.show("guard").hash, "app");
+    expect(await before(call)).toMatchObject({ outcome: "park" });
+  });
+
   // proves the sensitivity bound: a session that read something more sensitive sends a plugin nothing, and a check it cannot make fails closed
   it("sends nothing of a session more sensitive than the parameter allows", async () => {
     await plugin("both", "pass", ["session.events", "prompt.system", "tool.result.display", "tool.call.before"], join(dir, "asked"));
