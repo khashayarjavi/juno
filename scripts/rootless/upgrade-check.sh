@@ -34,6 +34,10 @@ say() { echo "upgrade-check: [$SECONDS s] $*"; }
 fail() { echo "upgrade-check: FAILED: $*" >&2; exit 1; }
 
 say "1. the machine as it was before 2.4"
+# GitHub's runner image gives these folders to everyone, and new files in them an access list; a plain Ubuntu does not.
+umask 022
+setfacl -b -k /opt /srv /home
+chmod 0755 /opt /srv /home
 for user in juno-extension juno-agent; do
   if id "$user" >/dev/null 2>&1; then
     pkill -KILL -u "$user" || true
@@ -59,7 +63,7 @@ finish() {
     cat "$windows/ui.log" 2>/dev/null || true
     echo "upgrade-check: what JUNO's launchers and its service said last:"
     journalctl --no-pager -n 40 -u juno-agent-launcher.service -u juno-extension-launcher.service || true
-    journalctl --no-pager -n 40 "_UID=$(id -u juno-runner)" || true
+    journalctl --no-pager -n 40 "_UID=$(id -u juno-runner)" _SYSTEMD_USER_UNIT=juno-hook.service || true
   fi
 }
 trap finish EXIT
@@ -93,6 +97,7 @@ install -d -m 0755 "$SETUP_SDK" /opt/claude-code/bin
 echo 'export function query() { throw new Error("a stand-in: no Claude here"); }' > "$SETUP_SDK/sdk.mjs"
 printf '#!/bin/sh\n[ "$1 $2" = "auth status" ]\n' > /opt/claude-code/bin/claude
 chmod 0755 /opt/claude-code/bin/claude
+chmod -R go-w /opt/claude-agent-sdk /opt/claude-code
 
 # Windows: its key, the operator's answers, and where each thing it would keep goes.
 "$node" "$here/stand-ins.mjs" key "$windows"

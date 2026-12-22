@@ -433,17 +433,38 @@ try {
   Wait-Terminal 'Note keeper (note-keeper) 1.0.0 (agent) is installed, and turned off.'
   Wait-Terminal 'It wants to: use the tool Read'
   Test-That 'An agent says what it wants before it is on (2.3 item 1)' $true
+  # He does not turn on 1.0.0. A newer version takes its place and he turns that one on, so going back later must not run
+  # 1.0.0 (Increment 2.8 item 1, D-653).
+  Send-Line ''
+  $file = Join-Path $Agent 'juno-package.jsonc'
+  [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace('"version": "1.0.0"', '"version": "1.1.0"'), $Utf8)
+  Send-Line '/install'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Send-Keys 'note-keeper'
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'Note keeper (note-keeper) went from version 1.0.0 to 1.1.0.'
   Send-Line '1'
   Wait-Terminal 'Note keeper (note-keeper) is on in this project.'
   Send-Line '/agent'
   Wait-Terminal '1. Note keeper (note-keeper): Keeps your notes'
   Send-Line '1'
-  Wait-Terminal 'It works as the agent Note keeper (note-keeper) 1.0.0.'
+  Wait-Terminal 'It works as the agent Note keeper (note-keeper) 1.1.0.'
   Test-That '/agent starts a session as the agent he picks by its number (2.3 item 2)' $true
   Send-Line '/extensions'
-  Wait-Terminal '1. Note keeper (note-keeper) 1.0.0 (agent): on in shop-site'
+  Wait-Terminal '1. Note keeper (note-keeper) 1.1.0 (agent): on in shop-site'
   Send-Line '1'
+  Wait-Terminal '4. go back to version 1.0.0, which you never turned on: it will be off until you do'
   Send-Line '4'
+  Wait-Terminal 'You never turned that version on, so it is off and nothing of it runs.'
+  Wait-Terminal 'Note keeper (note-keeper) 1.0.0 (agent): off'
+  Wait-Terminal '2. turn it on in every project Type a number, or press Enter to go back.'
+  $said = Read-Terminal
+  Test-That 'Going back to a version he never turned on leaves it off, shows what it is and offers to turn it on (2.8 item 1)' ($said.LastIndexOf('1. turn it on in this project') -gt $said.IndexOf('Note keeper (note-keeper) 1.0.0 (agent): off')) $said
+  Send-Line ''
+  Wait-Terminal '1. Note keeper (note-keeper) 1.0.0 (agent): off'
+  Send-Line '1'
+  Wait-Terminal '3. remove it'
+  Send-Line '3'
   Wait-Terminal 'Remove Note keeper (note-keeper) from JUNO, with all of its files here?'
   Send-Line '1'
   Wait-Terminal 'Removed: nothing of Note keeper (note-keeper) is left in JUNO'
