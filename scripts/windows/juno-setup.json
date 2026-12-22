@@ -13,12 +13,6 @@
     "terms": "https://www.anthropic.com/legal/consumer-terms",
     "signin_check": "Claude Code's sign-in as the agent account"
   },
-  "free_key": {
-    "providers": "groq, openrouter or gemini",
-    "keys": "Groq: https://console.groq.com/keys\nOpenRouter: https://openrouter.ai/settings/keys\nGoogle Gemini: https://aistudio.google.com/apikey",
-    "models": "Groq: https://console.groq.com/docs/models\nOpenRouter: https://openrouter.ai/models?max_price=0 (openrouter/free lets OpenRouter pick)\nGoogle Gemini: https://ai.google.dev/gemini-api/docs/models",
-    "ceiling": "internal"
-  },
   "shortcut_name": "JUNO",
   "update": {
     "comment": "JUNO Setup brings the Windows JUNO folder to this repository's branch before it installs (D-583).",

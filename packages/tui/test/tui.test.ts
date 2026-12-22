@@ -8,9 +8,9 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
-import { runTui } from "../src/index.js";
+import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
 
 /**
@@ -62,6 +62,44 @@ class ScriptedChanges implements ChangeKeeper {
 
 let keeper: ScriptedChanges;
 
+/** A provider's key as the operator pastes it (no real key), and an engine package's providers, scripted. */
+const KEY = "not-a-real-key-ZQ7-0123456789";
+class ScriptedProviders implements ProviderControl {
+  readonly given: (string | null)[] = [];
+  models: string[] | null = null;
+  readonly live = Array.from({ length: 60 }, (_, index) => `model-${String(index + 1)}`);
+
+  list(): readonly ProviderView[] {
+    return [this.#view(), { name: "other", title: "Other AI", key_page: "https://other.example/keys", added: false, models: [] }];
+  }
+
+  #view(): ProviderView {
+    return { name: "acme", title: "Acme AI", key_page: "https://acme.example/keys", added: this.models !== null, models: (this.models ?? []).map((model) => ({ engine: "open", model: `acme/${model}`, ceiling: "internal" })) };
+  }
+
+  offer(provider: string, key: string | null): Promise<ProviderOffer> {
+    this.given.push(key);
+    if (key === "wrong") return Promise.reject(new Error("nothing was saved: Acme AI: it refused your key (HTTP 401)"));
+    return Promise.resolve({ offer: "o1", provider, models: this.live.map((model) => ({ model, chosen: this.models?.includes(model) ?? false })) });
+  }
+
+  add(_offer: string, models: readonly string[]): ProviderView {
+    this.models = [...models];
+    return this.#view();
+  }
+
+  test(): Promise<{ ok: boolean; detail: string }> {
+    return Promise.resolve({ ok: true, detail: "its address answered your key" });
+  }
+
+  remove(): void {
+    this.models = null;
+  }
+}
+let providers: ScriptedProviders;
+/** The engine offers no model (as an install with no key yet). */
+let unusable: boolean;
+
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-tui-"));
   work = join(dir, "work");
@@ -83,10 +121,12 @@ beforeEach(async () => {
     newId: () => `s${String((next += 1))}`,
     trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal, anchorText: ANCHOR_TEXT },
     clock: () => T0,
-    models: scriptModels(),
+    models: () => (unusable ? new Map() : scriptModels()()),
     changes: keeper,
   });
-  server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
+  unusable = false;
+  providers = new ScriptedProviders();
+  server = new ServiceApiServer(layer, { manager, parameters: () => store.current, providers });
   await server.listen(socket);
   // The project, at `edit`, its grant signed with the operator's (test) key, as `juno project add` does.
   const client = await connectService(socket);
@@ -102,7 +142,7 @@ afterEach(async () => {
 });
 
 /** Runs `juno` in `cwd` with the operator's lines; answers its exit code and everything it printed, the temporary folder named <tmp> and the grant's id <grant>. */
-async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string; readonly args?: readonly string[] } = {}): Promise<{ code: number; screen: string }> {
+async function juno(lines: readonly string[], options: { readonly cwd?: string; readonly config?: string; readonly args?: readonly string[]; readonly windows?: TuiIo["windows"] } = {}): Promise<{ code: number; screen: string }> {
   const input = new PassThrough();
   const output = new PassThrough();
   let screen = "";
@@ -110,7 +150,7 @@ async function juno(lines: readonly string[], options: { readonly cwd?: string; 
   input.end(lines.map((line) => `${line}\n`).join(""));
   const config = join(dir, "tui.jsonc");
   if (options.config !== undefined) writeFileSync(config, options.config);
-  const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: connectService });
+  const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: connectService, ...(options.windows === undefined ? {} : { windows: options.windows }) });
   // A grant's id holds its signing time and a random part: shown as <grant>.
   return { code, screen: screen.split(dir).join("<tmp>").replace(/\bapp\.edit\.[a-z0-9]+\.[0-9a-f]+\b/g, "<grant>") };
 }
@@ -141,7 +181,7 @@ describe("Increment 1.5: the terminal app `juno`, against a scripted session (sn
   // proves item 3: the commands /help, /grant, /profile, /model, /params (a free one set, an operator one refused), /sessions,
   // /new, /undo (Increment 1.7: here with nothing to undo) and an unknown one
   it("answers its commands", async () => {
-    const { code, screen } = await juno(["/help", "/grant", "/profile", "/model", "/model script script-model", "/profile careful", "/params", "/params set service.view.diff_lines 2", "edit /work/app/a.txt", "/params set service.api.history_page 9", "/sessions", "/new", "/undo", "/nope"]);
+    const { code, screen } = await juno(["/help", "/grant", "/profile", "/model", "/model 7", "/model 1", "/profile careful", "/params", "/params set service.view.diff_lines 2", "edit /work/app/a.txt", "/params set service.api.history_page 9", "/sessions", "/new", "/undo", "/nope"]);
     expect(code).toBe(0);
     await expect(screen).toMatchFileSnapshot("__snapshots__/commands.txt");
   });
@@ -199,33 +239,191 @@ describe("Increment 1.12: the app the JUNO shortcut opens (D-576)", () => {
     expect(readFileSync(last, "utf8")).toBe("app\n");
   });
 
-  // proves items 3 and 4: /add, /send-back, /renew, /trust and /projects are handed to the Windows app, which reads the request
-  // and does the step (Windows' folder picker and Hello are there); the terminal app ends so the Windows app goes on
-  it("hands /add, /send-back, /renew and /trust to the Windows app, and ends", async () => {
-    const request = join(dir, "app-request.json");
-    for (const [line, expected] of [
-      ["/send-back", { action: "sendback", project: "app" }],
-      ["/renew", { action: "renew", project: "app" }],
-      ["/trust build", { action: "trust", project: "app", level: "build" }],
-      ["/add", { action: "add" }],
-      ["/projects", { action: "projects" }],
-    ] as const) {
-      rmSync(request, { force: true });
-      const { code, screen } = await juno([line, "this line is never read"], { args: ["--app-request", request] });
-      expect(code).toBe(0);
-      expect(JSON.parse(readFileSync(request, "utf8"))).toEqual(expected);
-      expect(screen).toContain(`Over to Windows for ${line.split(" ")[0] ?? ""}`);
-    }
-    // /add from the project list too.
-    rmSync(request, { force: true });
-    expect((await juno(["/add"], { cwd: work, args: ["--app-request", request, "--last", join(dir, "none")] })).code).toBe(0);
-    expect(JSON.parse(readFileSync(request, "utf8"))).toEqual({ action: "add" });
-  });
-
-  // proves item 3: outside the JUNO app (no request file), the Windows actions say where they work and change nothing
+  // proves item 3: outside the JUNO app, the Windows actions say where they work and change nothing
   it("says the Windows actions work from the JUNO app when it was not started by it", async () => {
     const { code, screen } = await juno(["/renew", "/quit"]);
     expect(code).toBe(0);
     expect(screen).toContain("/renew works from the JUNO app on Windows (the JUNO shortcut)");
   });
 });
+
+describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during a Windows action (D-592)", () => {
+  /** A second project, as Windows brings one in: its folder and its signed grant. */
+  const bringIn = async (name: string): Promise<void> => {
+    mkdirSync(join(work, name));
+    const client = await connectService(socket);
+    const draft = (await client.request("grants.draft", { name, path: join(work, name), trust: "build" }))["result"] as DraftAnswer;
+    await client.request("grants.sign", { draft: draft.draft, signature: sshsigSign(new Uint8Array(Buffer.from(draft.signing_bytes, "base64")), TEST_OPERATOR_KEY) });
+    client.close();
+  };
+
+  // proves item 1: each action says what it is waiting for, then shows its result, and the app goes on in the same
+  // window: /add opens the new project, the others stay in this one; a cancel or a problem returns to where he was
+  it("asks Windows, says what it waits for, shows the result, and goes on", async () => {
+    const asked: unknown[] = [];
+    const answers: WindowsResult[] = [
+      { status: "done", text: "Sent back.", project: null },
+      { status: "cancelled", text: "Nothing was approved and nothing changed.", project: null },
+      { status: "problem", text: "It failed.\nThe details are in C:\\juno.log", project: null },
+      { status: "done", text: "Project second is in JUNO.", project: "second" },
+    ];
+    const { code, screen } = await juno(["/send-back", "/renew", "/trust build", "/add", "/quit"], {
+      windows: async (request) => {
+        asked.push(request);
+        if (request["action"] === "add") await bringIn("second");
+        return answers.shift() ?? { status: "problem", text: "?", project: null };
+      },
+    });
+    expect(code).toBe(0);
+    expect(asked).toEqual([{ action: "sendback", project: "app" }, { action: "renew", project: "app" }, { action: "trust", project: "app", level: "build" }, { action: "add" }]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/windows-actions.txt");
+  });
+
+  // proves item 1: from the project list too: a cancelled /add comes back to the list, a done one opens the project; and
+  // /projects goes to the list and back into a project, in the same window
+  it("adds from the project list, and /projects goes back to it", async () => {
+    const last = join(dir, "last-project");
+    let times = 0;
+    const { code, screen } = await juno(["/add", "/add", "/projects", "app", "/quit"], {
+      cwd: work,
+      args: ["--last", last],
+      windows: async () => {
+        times += 1;
+        if (times === 1) return { status: "cancelled", text: "You chose no folder, so nothing changed.", project: null };
+        await bringIn("second");
+        return { status: "done", text: "Project second is in JUNO.", project: "second" };
+      },
+    });
+    expect(code).toBe(0);
+    expect(screen.match(/^(Your projects:|JUNO, project \S+|You chose no folder.*)/gm)).toEqual(["Your projects:", "You chose no folder, so nothing changed.", "Your projects:", "JUNO, project second", "Your projects:", "JUNO, project app"]);
+    expect(readFileSync(last, "utf8")).toBe("app\n");
+  });
+
+  // proves item 1 (never a wait without an end): Ctrl+C stops the waiting, and he is back where he was
+  it("stops waiting on Ctrl+C", async () => {
+    const keyboard = new Terminal();
+    const run = keyboard.run({
+      windows: (_request, signal) =>
+        new Promise((resolve) => {
+          signal.addEventListener("abort", () => resolve({ status: "cancelled", text: "", project: null }));
+          keyboard.type("\u0003");
+        }),
+    });
+    await keyboard.shows("JUNO, project app");
+    keyboard.type("/renew\r");
+    await keyboard.shows("JUNO no longer waits for Windows");
+    keyboard.type("/quit\r");
+    expect(await run).toBe(0);
+  });
+});
+
+/** A terminal the operator types at: what the app shows on it, waited for by its own words, never by time (D-465). */
+class Terminal {
+  /** Whether the app reads each key itself (raw), or the terminal edits and echoes the line. */
+  raw = false;
+  readonly input = Object.assign(new PassThrough(), { setRawMode: (raw: boolean) => (this.raw = raw) });
+  readonly output = Object.assign(new PassThrough(), { isTTY: true, columns: 200 });
+  screen = "";
+  #from = 0;
+  readonly #waiting = new Set<() => void>();
+
+  constructor() {
+    this.output.on("data", (chunk: Buffer) => {
+      this.screen += chunk.toString("utf8");
+      for (const look of this.#waiting) look();
+    });
+  }
+
+  type(text: string): void {
+    this.input.write(text);
+  }
+
+  /** Resolves once the app has shown `words` after everything waited for before. */
+  shows(words: string): Promise<void> {
+    return new Promise((resolve) => {
+      const look = (): void => {
+        const at = this.screen.indexOf(words, this.#from);
+        if (at === -1) return;
+        this.#from = at + words.length;
+        this.#waiting.delete(look);
+        resolve();
+      };
+      this.#waiting.add(look);
+      look();
+    });
+  }
+
+  run(options: { readonly windows?: TuiIo["windows"] } = {}): Promise<number> {
+    return runTui(["--api", socket, "--config", join(dir, "none.jsonc")], { input: this.input, output: this.output, cwd: join(work, "app"), env: { NO_COLOR: "1" }, home: dir, connect: connectService, ...(options.windows === undefined ? {} : { windows: options.windows }) });
+  }
+}
+
+describe("The ruling of 2026-12-22 item 2: API keys in JUNO, /keys (D-594, D-595)", () => {
+  // proves item 2: /keys inside a project: the providers and models listed (never a key); a provider by its number, a key
+  // the provider refuses says why and saves nothing; a good one, then its models by number, a page at a time; then
+  // choose others, test, and remove (asked once more); no provider or model name is typed
+  it("adds, changes, tests and removes a key with numbers only", async () => {
+    const lines = ["/keys", "1", "wrong", "1", KEY, "99", "m", "2 30", "1", "3", "1", "1", "1", "1", "4", "", "1", "4", "1", "", "/quit"];
+    const { code, screen } = await juno(lines);
+    expect(code).toBe(0);
+    expect(providers.given).toEqual(["wrong", KEY, null]);
+    expect(screen).not.toContain(KEY);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/keys.txt");
+  });
+
+  // proves item 2: from the project list too, and Enter alone goes back at each step with nothing saved
+  it("opens from the project list, and Enter goes back", async () => {
+    const { code, screen } = await juno(["/keys", "2", "", "1", KEY, "", "", "1", "/quit"], { cwd: work, args: ["--last", join(dir, "last-project")] });
+    expect(code).toBe(0);
+    expect(providers.models).toBeNull();
+    expect(screen).toContain("Nothing was saved.");
+    expect(screen).toContain("JUNO, project app (edit)");
+  });
+
+  // proves item 2 ("with no usable model, JUNO opens anyway and points to /keys"), and that it does not when there is one
+  it("opens with no usable model, and points to /keys", async () => {
+    expect((await juno(["/quit"])).screen).not.toContain("Type /keys to add");
+    unusable = true;
+    const { code, screen } = await juno(["/quit"]);
+    expect(code).toBe(0);
+    expect(screen).toContain("JUNO, project app (edit)");
+    expect(screen).toContain("JUNO has no AI model it can use yet. Type /keys to add a provider's API key and pick its models.");
+  });
+
+  // proves item 2 (the key is hidden): on a terminal the pasted key is never echoed, is not in the reader's history (the
+  // up arrow), and what was pasted after it in the same go is not read as the next answer nor sent to an AI
+  it("never shows the pasted key on the terminal, nor keeps it in the history", async () => {
+    const keyboard = new Terminal();
+    const run = keyboard.run();
+    await keyboard.shows("JUNO, project app");
+    keyboard.type("/keys\r");
+    await keyboard.shows("go back.");
+    keyboard.type("1\r");
+    await keyboard.shows("Enter alone goes back.");
+    // Cut and put back first, so the reader's own store of cut text holds it too (Ctrl+U, Ctrl+Y).
+    keyboard.type(`${KEY}\u0015\u0019\r${KEY}\r`);
+    await keyboard.shows("to go back.");
+    expect(keyboard.raw).toBe(true);
+    keyboard.type("1\r");
+    await keyboard.shows("Saved.");
+    await keyboard.shows("go back.");
+    keyboard.type("\r");
+    keyboard.type("\u001b[A\u001b[A\u001b[A\u001b[A\u001b[A");
+    keyboard.type("\u0019");
+    keyboard.type("\u0015/quit\r");
+    expect(await run).toBe(0);
+    expect(providers.given).toEqual([KEY]);
+    expect(providers.models).toEqual(["model-1"]);
+    expect(keyboard.screen).not.toContain(KEY.slice(0, 12));
+    expect((await sessionsOf())).toEqual([]);
+  });
+});
+
+async function sessionsOf(): Promise<unknown> {
+  const client = await connectService(socket);
+  try {
+    return (await client.request("sessions.list"))["result"];
+  } finally {
+    client.close();
+  }
+}

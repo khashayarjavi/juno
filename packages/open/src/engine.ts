@@ -4,12 +4,13 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
-import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage } from "../../engine/src/index.js";
+import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, NeedsNewRun } from "../../engine/src/index.js";
 import { type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
 import { ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
 import { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
 import type { OpenCodeHost, OpenCodeServer, OpenMessage } from "./opencode.js";
 import { OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_START_DEADLINE, withSampling } from "./parameters.js";
+import { OpenProvider } from "./providers-file.js";
 import { fromKernel, toKernel } from "./translate.js";
 
 /**
@@ -72,9 +73,9 @@ export interface OpenKernel {
   addGrants(sessionId: string, grantIds: readonly string[]): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] };
 }
 
-/** One provider, in OpenCode's own configuration terms (its `providers` entries), as the operator configures it. */
-export const OpenProvider = z.object({ name: z.string().optional(), package: z.string().optional(), settings: z.record(z.string(), z.unknown()).optional(), models: z.record(z.string(), z.unknown()) });
-export type OpenProvider = z.infer<typeof OpenProvider>;
+export { OpenProvider };
+
+type Providers = Readonly<Record<string, OpenProvider>>;
 
 export type OpenEngineOptions = {
   /** OpenCode's server: `openCodeHost` on the agent account's launcher (R2, D-511), or the scripted fake OpenCode in CI (D-002). */
@@ -86,8 +87,11 @@ export type OpenEngineOptions = {
   readonly journal: { observeEntries(observer: (entry: TrajectoryEntry, payload: Uint8Array) => void): () => void };
   /** The effective parameters of the service hosting the engine (its registry holds `OPEN_PARAMETERS`). */
   readonly parameters: EffectiveParameters;
-  /** The operator's providers, by id: a session's model is `<provider>/<model>` of one of them. */
-  readonly providers: Readonly<Record<string, OpenProvider>>;
+  /**
+   * The operator's providers, by id: a session's model is `<provider>/<model>` of one of them. A function when they may
+   * change while the engine runs (/keys, D-594): it is asked each time.
+   */
+  readonly providers: Providers | (() => Providers);
   /**
    * The folder where each server's governor channel is made (D-511): the service's, its group the agent account's
    * (made by the installer, mode 2750), so the governor plugin, running in OpenCode as the agent account, can reach the
@@ -96,10 +100,14 @@ export type OpenEngineOptions = {
   readonly exchangeFolder: string;
   /**
    * Where the operator's provider keys are read (default: this process's environment): each `{env:NAME}` a provider's
-   * settings name. None of it reaches OpenCode: the engine's gateway holds the keys (D-511).
+   * settings name, or a function that gives a key now. None of it reaches OpenCode: the engine's gateway reads each key
+   * as it passes a request on (D-511, D-594).
    */
-  readonly environment?: Readonly<Record<string, string | undefined>>;
+  readonly environment?: Readonly<Record<string, string | undefined>> | ((name: string) => string | undefined);
 };
+
+/** The options, with the providers and keys as they are now. */
+type LiveOptions = Omit<OpenEngineOptions, "providers" | "environment"> & { readonly providers: () => Providers; readonly key: (name: string) => string | undefined };
 
 /** A session's settings: the folder OpenCode works in, and the operator's mode C request less its id (the session's). */
 const Settings = z.strictObject({ cwd: z.string().startsWith("/"), session: z.record(z.string(), z.unknown()) });
@@ -107,16 +115,18 @@ const Settings = z.strictObject({ cwd: z.string().startsWith("/"), session: z.re
 const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
 
 export class OpenEngine implements Engine {
-  readonly #options: OpenEngineOptions;
+  readonly #options: LiveOptions;
 
-  constructor(options: OpenEngineOptions) {
-    for (const [id, provider] of Object.entries(options.providers)) {
+  constructor(given: OpenEngineOptions) {
+    const { providers, environment = process.env, ...rest } = given;
+    const options: LiveOptions = { ...rest, providers: typeof providers === "function" ? providers : () => providers, key: typeof environment === "function" ? environment : (name) => environment[name] };
+    for (const [id, provider] of Object.entries(options.providers())) {
       if (!/^[a-z0-9][a-z0-9_-]*$/.test(id)) throw new EngineError(`engine open's provider id ${JSON.stringify(id)} must be lower-case letters, digits, - and _`);
       OpenProvider.parse(provider);
     }
     // Every provider that names a key is routed through the gateway (D-511); one that cannot be is refused here.
     try {
-      gatewayRoutes(options.providers, () => "checked");
+      gatewayRoutes(options.providers(), () => "checked");
     } catch (error: unknown) {
       throw new EngineError(error instanceof Error ? error.message : String(error));
     }
@@ -129,7 +139,7 @@ export class OpenEngine implements Engine {
       version: OPEN_ENGINE_VERSION,
       contract: ENGINE_CONTRACT_VERSION,
       // Every model a session may name: `<provider>/<model>` of the operator's providers (D-542).
-      models: Object.entries(this.#options.providers)
+      models: Object.entries(this.#options.providers())
         .flatMap(([provider, configured]) => Object.keys(configured.models).map((model) => `${provider}/${model}`))
         .sort(),
       interceptToolCall: "OpenCode's execute.before plugin hook hands every tool call (the main agent's, a sub-agent's and Code Mode's) to JUNO's governor plugin, which blocks it unless JUNO's kernel (mode C's judgement, through the tool table) allowed it",
@@ -150,7 +160,8 @@ export class OpenEngine implements Engine {
     const slash = name.indexOf("/");
     const provider = slash > 0 ? name.slice(0, slash) : "";
     const model = slash > 0 ? name.slice(slash + 1) : "";
-    const configured = Object.hasOwn(this.#options.providers, provider) ? this.#options.providers[provider] : undefined;
+    const providers = this.#options.providers();
+    const configured = Object.hasOwn(providers, provider) ? providers[provider] : undefined;
     return configured === undefined || !Object.hasOwn(configured.models, model) ? null : { providerID: provider, id: model };
   }
 
@@ -168,7 +179,7 @@ const deny = (reason: string): PluginAnswer => ({ decision: "deny", reason });
 
 class OpenSession implements EngineSession {
   readonly id: string;
-  readonly #options: OpenEngineOptions;
+  readonly #options: LiveOptions;
   #model: { readonly providerID: string; readonly id: string };
   readonly #engine: OpenEngine;
   readonly #settings: z.output<typeof Settings>;
@@ -177,7 +188,7 @@ class OpenSession implements EngineSession {
   readonly #listeners = new Set<() => void>();
   #state: EngineState = "ready";
   #admitted = false;
-  #server: { readonly opencode: OpenCodeServer; readonly channel: GovernorChannel; readonly gateway: ProviderGateway } | null = null;
+  #server: { readonly opencode: OpenCodeServer; readonly channel: GovernorChannel; readonly gateway: ProviderGateway; readonly knows: (model: { readonly providerID: string; readonly id: string }) => boolean } | null = null;
   /** OpenCode's session, once created; a later input or a resume goes on with it. */
   #conversation: string | null = null;
   #stopping = false;
@@ -201,7 +212,7 @@ class OpenSession implements EngineSession {
   #currency = 0;
   #unobserve: (() => void) | null = null;
 
-  constructor(options: OpenEngineOptions, id: string, model: { readonly providerID: string; readonly id: string }, settings: z.output<typeof Settings>, engine: OpenEngine) {
+  constructor(options: LiveOptions, id: string, model: { readonly providerID: string; readonly id: string }, settings: z.output<typeof Settings>, engine: OpenEngine) {
     this.id = id;
     this.#options = options;
     this.#model = model;
@@ -293,6 +304,8 @@ class OpenSession implements EngineSession {
     const model = this.#engine.model(name);
     if (model === null) throw new EngineError(this.#engine.noModel(name));
     if (this.#state === "running") throw new EngineError(`session ${this.id} is running; switch its model when its turn has ended`);
+    // D-595: OpenCode was started before the operator added this model in /keys, so its server does not have it.
+    if (this.#server !== null && !this.#server.knows(model)) throw new NeedsNewRun(`the running OpenCode was started before ${name} was added`);
     if (this.#server !== null && this.#conversation !== null) await this.#server.opencode.setModel(this.#conversation, model);
     this.#model = model;
   }
@@ -310,8 +323,9 @@ class OpenSession implements EngineSession {
     if (this.#server !== null) return;
     const { parameters } = this.#options;
     const deadline = parameters.read(OPEN_START_DEADLINE);
-    const source = this.#options.environment ?? process.env;
-    const routes = gatewayRoutes(this.#options.providers, (name) => source[name]);
+    // The providers as they are now; a server keeps those it was started with (`knows`), its gateway asks for each key anew.
+    const providers = this.#options.providers();
+    const routes = gatewayRoutes(providers, this.#options.key);
     const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
     let channel: GovernorChannel | null = null;
     let opencode: OpenCodeServer | null = null;
@@ -321,8 +335,8 @@ class OpenSession implements EngineSession {
       const config = {
         ...OPEN_FIXED_CONFIG,
         model: `${this.#model.providerID}/${this.#model.id}`,
-        providers: withSampling(gatewayProviders(this.#options.providers, routes, gateway.address), parameters),
-        plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden() } }],
+        providers: withSampling(gatewayProviders(providers, routes, gateway.address), parameters),
+        plugins: [{ package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden(providers) } }],
         agents: { build: { steps: parameters.read(OPEN_MAX_TURNS) } },
       };
       opencode = await this.#options.host.launch({ program: this.#options.program, cwd: this.#settings.cwd, config, password: randomBytes(24).toString("hex"), deadline });
@@ -335,19 +349,19 @@ class OpenSession implements EngineSession {
       await gateway.close().catch(() => undefined);
       throw error;
     }
-    this.#server = { opencode, channel, gateway };
+    this.#server = { opencode, channel, gateway, knows: (model) => Object.hasOwn(providers, model.providerID) && Object.hasOwn(providers[model.providerID]?.models ?? {}, model.id) };
   }
 
   /** The variables the operator's providers name (`{env:NAME}`): their keys. */
-  #providerVariables(): string[] {
+  #providerVariables(providers: Providers): string[] {
     const names: string[] = [];
-    for (const match of JSON.stringify(this.#options.providers).matchAll(/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g)) if (match[1] !== undefined && match[1] !== "PATH") names.push(match[1]);
+    for (const match of JSON.stringify(providers).matchAll(/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g)) if (match[1] !== undefined && match[1] !== "PATH") names.push(match[1]);
     return names;
   }
 
   /** D-505: what no command OpenCode starts may see: OpenCode's own secrets and the provider keys' variables. */
-  #hidden(): string[] {
-    return [...new Set([...OPEN_HIDDEN_VARIABLES, ...this.#providerVariables()])];
+  #hidden(providers: Providers): string[] {
+    return [...new Set([...OPEN_HIDDEN_VARIABLES, ...this.#providerVariables(providers)])];
   }
 
   /** One input, until OpenCode's agent stops: ended, parked or stopped. */

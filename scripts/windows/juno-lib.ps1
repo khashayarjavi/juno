@@ -3,7 +3,8 @@
 #
 #   - Invoke-Juno: JUNO's own command in WSL, as juno-runner (or root for Setup), with bytes in and out through wsl.exe's
 #     standard input and output. WSL never mounts a Windows drive (D-178): files cross only this way.
-#   - The windows the operator sees: a progress window, problems, a folder picker, the trust levels, a yes/no, a text box.
+#   - The windows the operator sees: a progress window, problems, a folder picker, the trust levels, a yes/no; each
+#     opens in front of everything, with the focus (D-593).
 #   - How the operator approves (approval.method, D-584): Windows Hello, or the device method (D-585).
 #   - Windows Hello (D-573): a key Windows holds, made and used through Windows' KeyCredentialManager
 #     (https://learn.microsoft.com/en-us/windows/apps/develop/security/windows-hello), turned into an OpenSSH SSHSIG
@@ -43,7 +44,10 @@ $script:StateDir = Get-Setting 'JUNO_STATE_DIR' $(if ($env:LOCALAPPDATA) { Join-
 
 . (Join-Path $PSScriptRoot 'juno-start.ps1')
 
-# JUNO's own command in WSL, as an account (juno-runner unless named), in the projects folder.
+# JUNO's own command in WSL as its service account, in the projects folder: the arguments every call starts with.
+$script:JunoCall = @('-d', $script:Distro, '-u', 'juno-runner', '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno')
+
+# The same, as an account (juno-runner unless named).
 function Invoke-Juno([string[]]$arguments, [string]$User = 'juno-runner', [string]$InputFile = '', [string]$InputText = $null, [string]$OutputFile = '') {
   $all = @('-d', $script:Distro, '-u', $User, '--cd', '/srv/juno-work', '--exec', '/usr/local/bin/juno') + $arguments
   return Invoke-Program $script:Wsl $all -InputFile $InputFile -InputText $InputText -OutputFile $OutputFile
@@ -55,8 +59,8 @@ function Invoke-InWsl([string]$User, [string[]]$arguments, [string]$InputFile = 
   return Invoke-Program $script:Wsl $all -InputFile $InputFile -InputText $InputText
 }
 
-function Invoke-Git([string[]]$arguments, [string]$OutputFile = '') {
-  return Invoke-Program $script:Git (@('-c', 'core.hooksPath=NUL', '-c', 'commit.gpgsign=false') + $arguments) -OutputFile $OutputFile
+function Invoke-Git([string[]]$arguments, [string]$OutputFile = '', [string]$InputText = $null) {
+  return Invoke-Program $script:Git (@('-c', 'core.hooksPath=NUL', '-c', 'commit.gpgsign=false') + $arguments) -OutputFile $OutputFile -InputText $InputText
 }
 
 # THE words for a refusal from JUNO's side: its own words, else the exit code.
@@ -75,6 +79,19 @@ function New-ScratchFolder {
   $folder = Join-Path ([IO.Path]::GetTempPath()) ('juno-' + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $folder | Out-Null
   return $folder
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The log: every problem, and what went wrong behind it, with its time. No key, password or login is ever written there.
+
+function Get-LogFile { return (Join-Path $script:StateDir 'juno.log') }
+
+function Write-JunoLog([string]$text) {
+  try {
+    if (-not (Test-Path -LiteralPath $script:StateDir)) { New-Item -ItemType Directory -Path $script:StateDir | Out-Null }
+    $clean = $text -replace '://[^/\s@]+@', '://'
+    [IO.File]::AppendAllText((Get-LogFile), "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $clean`r`n", $script:Utf8)
+  } catch { }
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -100,14 +117,60 @@ function Get-Answer([string]$name) {
   return $property.Value
 }
 
-function Show-Info([string]$title, [string]$text) {
-  if ($null -ne $script:Answers) { Write-UiLog 'info' "$title | $text"; return }
-  [System.Windows.Forms.MessageBox]::Show($text, $title, 'OK', 'Information') | Out-Null
+# THE way a window of JUNO's comes to the front with the focus (D-593). Windows lets only the program that received the
+# last input take the foreground, and /add was typed into the terminal, another program: an empty mouse event of this
+# program's own makes it that one (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow).
+function Set-Front($form) {
+  if ($null -eq ('JunoFront' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class JunoFront {
+  [StructLayout(LayoutKind.Sequential)] struct MouseInput { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] struct Input { public uint type; public MouseInput mouse; }
+  [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, Input[] inputs, int size);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+  public static void Take(IntPtr window) {
+    SendInput(1, new Input[1], Marshal.SizeOf(typeof(Input)));
+    SetForegroundWindow(window);
+  }
+  // Lets the next window that opens, whatever program's it is, take the front from this one (ASFW_ANY).
+  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
+  public static void Give() { AllowSetForegroundWindow(-1); }
+}
+'@
+  }
+  [JunoFront]::Take($form.Handle)
+  $form.Activate()
 }
 
+# The window every message, question and folder picker belongs to: in front of everything, nothing to see of its own.
+function New-FrontOwner {
+  $form = New-Object System.Windows.Forms.Form
+  $form.Text = 'JUNO'; $form.FormBorderStyle = 'None'; $form.StartPosition = 'CenterScreen'
+  $form.Width = 1; $form.Height = 1; $form.Opacity = 0; $form.TopMost = $true
+  $form.Show()
+  Set-Front $form
+  [System.Windows.Forms.Application]::DoEvents()
+  return $form
+}
+
+function Show-Message([string]$title, [string]$text, [string]$buttons, [string]$icon) {
+  $owner = New-FrontOwner
+  try { return [System.Windows.Forms.MessageBox]::Show($owner, $text, $title, $buttons, $icon) } finally { $owner.Dispose() }
+}
+
+function Show-Info([string]$title, [string]$text) {
+  if ($null -ne $script:Answers) { Write-UiLog 'info' "$title | $text"; return }
+  Show-Message $title $text 'OK' 'Information' | Out-Null
+}
+
+# Every problem shown is in the log too, and its window says where.
 function Show-Problem([string]$title, [string]$text) {
-  if ($null -ne $script:Answers) { Write-UiLog 'problem' "$title | $text"; return }
-  [System.Windows.Forms.MessageBox]::Show($text, $title, 'OK', 'Warning') | Out-Null
+  Write-JunoLog "${title}: $text"
+  $words = if ($text.Contains((Get-LogFile))) { $text } else { "$text`n`nThis is also written in $(Get-LogFile)." }
+  if ($null -ne $script:Answers) { Write-UiLog 'problem' "$title | $words"; return }
+  Show-Message $title $words 'OK' 'Warning' | Out-Null
 }
 
 function Confirm-Step([string]$title, [string]$text, [string]$answerName) {
@@ -115,7 +178,7 @@ function Confirm-Step([string]$title, [string]$text, [string]$answerName) {
     Write-UiLog 'confirm' "$title | $text"
     return ((Get-Answer $answerName) -eq $true)
   }
-  return ([System.Windows.Forms.MessageBox]::Show($text, $title, 'YesNo', 'Question') -eq 'Yes')
+  return ((Show-Message $title $text 'YesNo' 'Question') -eq 'Yes')
 }
 
 # A Windows folder picker; the folder, or $null when he cancels.
@@ -124,7 +187,8 @@ function Select-Folder([string]$text) {
   $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
   $dialog.Description = $text
   $dialog.ShowNewFolderButton = $false
-  if ($dialog.ShowDialog() -eq 'OK') { return $dialog.SelectedPath }
+  $owner = New-FrontOwner
+  try { if ($dialog.ShowDialog($owner) -eq 'OK') { return $dialog.SelectedPath } } finally { $dialog.Dispose(); $owner.Dispose() }
   return $null
 }
 
@@ -146,16 +210,25 @@ function Select-Trust($levels, [string]$folder) {
   $buttons = @{}
   foreach ($level in $levels) {
     $radio = New-Object System.Windows.Forms.RadioButton
-    $radio.Text = "$($level.name)`n" + (($level.says | ForEach-Object { "  - $_" }) -join "`n")
-    $radio.AutoSize = $true; $radio.MaximumSize = New-Object System.Drawing.Size 700, 0
+    $radio.Text = $level.name; $radio.AutoSize = $true
     $panel.Controls.Add($radio)
+    # What it allows, in a label of its own: a radio button cuts long words off, a label shows every one (D-593).
+    $says = New-Object System.Windows.Forms.Label
+    $says.Text = ($level.says | ForEach-Object { "- $_" }) -join "`n"
+    $says.UseMnemonic = $false; $says.AutoSize = $true; $says.MaximumSize = New-Object System.Drawing.Size 660, 0
+    $says.Margin = New-Object System.Windows.Forms.Padding 20, 0, 0, 10
+    $panel.Controls.Add($says)
     $buttons[$level.name] = $radio
+    # The first level, the one that allows least, is chosen as the window opens and has the keyboard: the arrow keys
+    # choose another, Enter is Next. (With none chosen, Enter would leave with no level at all.)
+    if ($buttons.Count -eq 1) { $radio.Checked = $true; $first = $radio }
   }
   $ok = New-Object System.Windows.Forms.Button
   $ok.Text = 'Next'; $ok.DialogResult = 'OK'
   $panel.Controls.Add($ok)
   $form.Controls.Add($panel)
-  $form.AcceptButton = $ok
+  $form.AcceptButton = $ok; $form.ActiveControl = $first
+  $form.add_Shown({ param($sender) Set-Front $sender })
   if ($form.ShowDialog() -ne 'OK') { return $null }
   foreach ($name in $buttons.Keys) { if ($buttons[$name].Checked) { return $name } }
   return $null
@@ -196,27 +269,8 @@ function Show-Approval([string]$project, [string]$action, [string]$trust, [strin
     return ((Get-Answer 'approve') -eq $true)
   }
   $form = New-ApprovalForm $project $action $trust $says
-  $form.add_Shown({ param($sender) $sender.Activate() })
+  $form.add_Shown({ param($sender) Set-Front $sender })
   try { return ($form.ShowDialog() -eq 'OK') } finally { $form.Dispose() }
-}
-
-# A box to type or paste into (a key is not shown); the text, or $null when he cancels.
-function Read-Text([string]$title, [string]$text, [string]$answerName, [switch]$Secret) {
-  if ($null -ne $script:Answers) { Write-UiLog 'ask' "$title | $text"; return (Get-Answer $answerName) }
-  $form = New-Object System.Windows.Forms.Form
-  $form.Text = $title; $form.Width = 620; $form.Height = 220; $form.StartPosition = 'CenterScreen'; $form.TopMost = $true
-  $label = New-Object System.Windows.Forms.Label
-  $label.Text = $text; $label.Left = 12; $label.Top = 12; $label.Width = 580; $label.Height = 60
-  $box = New-Object System.Windows.Forms.TextBox
-  $box.Left = 12; $box.Top = 80; $box.Width = 580; $box.UseSystemPasswordChar = [bool]$Secret
-  $ok = New-Object System.Windows.Forms.Button
-  $ok.Text = 'OK'; $ok.Left = 420; $ok.Top = 120; $ok.DialogResult = 'OK'
-  $cancel = New-Object System.Windows.Forms.Button
-  $cancel.Text = 'Skip'; $cancel.Left = 510; $cancel.Top = 120; $cancel.DialogResult = 'Cancel'
-  $form.Controls.AddRange(@($label, $box, $ok, $cancel))
-  $form.AcceptButton = $ok; $form.CancelButton = $cancel
-  if ($form.ShowDialog() -ne 'OK') { return $null }
-  return $box.Text
 }
 
 # A progress window (not a terminal of text) while a program runs, its seconds counting up; the program's result.
@@ -234,6 +288,7 @@ function Invoke-WithProgress([string]$title, [string]$program, [string[]]$argume
   $bar.Style = 'Marquee'; $bar.Left = 16; $bar.Top = 64; $bar.Width = 410
   $form.Controls.AddRange(@($label, $bar))
   $form.Show()
+  Set-Front $form
   $start = New-StartInfo $program $arguments
   $start.RedirectStandardInput = $true
   $start.RedirectStandardOutput = $true
@@ -451,12 +506,20 @@ function Test-DeviceKeyMade {
 function Show-DeviceOwner {
   if ($null -ne $script:Answers) { return $null }
   $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'JUNO'; $form.Width = 420; $form.Height = 110; $form.StartPosition = 'CenterScreen'; $form.ControlBox = $false
+  $form.Text = 'JUNO'; $form.Width = 420; $form.Height = 110; $form.ControlBox = $false
+  # At the top of the screen and never "always on top": Windows' own window opens in the middle, and must be the one in
+  # front, with nothing of JUNO's over it (D-593; seen on a real Windows by the end-to-end check, D-598).
+  $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $form.StartPosition = 'Manual'
+  $form.Location = New-Object System.Drawing.Point ($area.Left + [int](($area.Width - $form.Width) / 2)), $area.Top
   $label = New-Object System.Windows.Forms.Label
   $label.Text = 'Windows is asking you about JUNO''s key, in its own window.'; $label.Left = 16; $label.Top = 20; $label.Width = 380
   $form.Controls.Add($label)
-  $form.Show(); $form.Activate()
+  $form.Show(); Set-Front $form
   [System.Windows.Forms.Application]::DoEvents()
+  # Windows' own window comes from another program, which may take the front only if the program in front lets it
+  # (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-allowsetforegroundwindow).
+  [JunoFront]::Give()
   return $form
 }
 
@@ -555,5 +618,5 @@ function Get-ProjectMap {
 
 function Save-ProjectMap($map) {
   if (-not (Test-Path -LiteralPath $script:StateDir)) { New-Item -ItemType Directory -Path $script:StateDir | Out-Null }
-  [IO.File]::WriteAllText((Join-Path $script:StateDir 'projects.json'), ($map | ConvertTo-Json -Depth 4), $script:Utf8)
+  [IO.File]::WriteAllText((Join-Path $script:StateDir 'projects.json'), ($map | ConvertTo-Json -Depth 6), $script:Utf8)
 }

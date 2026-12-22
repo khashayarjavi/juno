@@ -11,7 +11,7 @@ import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { type DraftAnswer, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels } from "../../service/src/index.js";
-import { IMPORT_SECRET_NAMES, cleanOrigin, secretNamed, secretPatterns } from "../src/project-import.js";
+import { cleanOrigin, nameRules, nameVerdict } from "../src/project-import.js";
 import { runProjectCli } from "../src/project-cli.js";
 
 
@@ -113,11 +113,12 @@ async function bundleOf(repo: string): Promise<Buffer> {
 describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () => {
   // proves item 3: THE secret rule names .env files and anything named like a secret, and only those
   it("names .env files and anything named like a secret", async () => {
-    const patterns = secretPatterns(IMPORT_SECRET_NAMES.default);
-    for (const path of [".env", "config/.env.local", "deploy/id_rsa", "certs/server.pem", "my-secrets/a.txt", "aws_credentials.json", ".npmrc", "infra/prod.tfvars"]) expect(secretNamed(path, patterns), path).toBe(true);
-    for (const path of ["src/app.ts", "README.md", "environment.ts", "keyboard.ts", "package.json"]) expect(secretNamed(path, patterns), path).toBe(false);
+    const rules = nameRules();
+    const secretNamed = (path: string): boolean => nameVerdict(path, rules) === "secret";
+    for (const path of [".env", "config/.env.local", "deploy/id_rsa", "certs/server.pem", "my-secrets/a.txt", "aws_credentials.json", ".npmrc", "infra/prod.tfvars"]) expect(secretNamed(path), path).toBe(true);
+    for (const path of ["src/app.ts", "README.md", "environment.ts", "keyboard.ts", "package.json"]) expect(secretNamed(path), path).toBe(false);
     // Line breaks and separators inside a name do not hide it (PR #121 review round 3), nor a backslash.
-    for (const path of ["a\nb.key", "x\u2028y.pem", ".env.\u2029x", "a\rb.key", "id_rsa\u2028", "dir\\c.pem"]) expect(secretNamed(path, patterns), JSON.stringify(path)).toBe(true);
+    for (const path of ["a\nb.key", "x\u2028y.pem", ".env.\u2029x", "a\rb.key", "id_rsa\u2028", "dir\\c.pem"]) expect(secretNamed(path), JSON.stringify(path)).toBe(true);
     const ran = await juno(["secrets"], "src/app.ts\n.env\nconfig\\.env.prod\nREADME.md\n");
     expect(ran.code).toBe(0);
     expect(JSON.parse(ran.out)).toEqual([".env", "config\\.env.prod"]);
@@ -191,6 +192,23 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
 
   // proves item 3 (PR #121 review round 1): a secret-named file that enters only in a merge commit is named too, and
   // nothing of the project reaches the workspace
+  // proves D-596: a bundle carrying a file that no commit reaches (which no check of the history can see) leaves it behind
+  it("brings in nothing that the history does not reach", async () => {
+    const repo = await operatorRepo();
+    writeFileSync(join(dir, "stray"), "a file no commit holds\n");
+    const stray = (await git(repo, "hash-object", "-w", join(dir, "stray"))).trim();
+    const reached = (await git(repo, "rev-list", "--objects", "--all", "--no-object-names")).trim();
+    const packing = runFile(GIT, ["pack-objects", "--stdout", "-q"], { cwd: repo, encoding: "buffer" });
+    packing.child.stdin?.end(`${reached}\n${stray}\n`);
+    const honest = await bundleOf(repo);
+    const whole = Buffer.concat([honest.subarray(0, honest.indexOf("\n\n") + 2), (await packing).stdout]);
+    expect((await juno(["prepare", "myapp"])).code).toBe(0);
+    await sign("myapp");
+    expect((await juno(["receive", "myapp", "--kind", "git"], whole)).code).toBe(0);
+    const held = await git(join(work, "myapp"), "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+    expect(held).toContain((await git(repo, "rev-parse", "HEAD")).trim());
+    expect(held).not.toContain(stray);
+  });
   it("keeps nothing of a repository whose merge alone adds a secret-named file", async () => {
     const repo = await operatorRepo();
     await git(repo, "merge", "-q", "--no-ff", "--no-commit", "feature");

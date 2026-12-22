@@ -1,6 +1,7 @@
 import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
 import type { AgentLauncher, ConformanceSubject, Engine } from "../../engine/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
+import type { ProviderControl } from "../../service/src/index.js";
 import type { ScratchLayers } from "./conformance-kernel.js";
 import type { MediatedSessions } from "./session.js";
 
@@ -26,10 +27,19 @@ export type EngineHostContext = {
   readonly exchange: string;
   /** Opens the scratch journals the engine's conformance worlds run on (D-549). */
   readonly layers: ScratchLayers;
+  /** The operator's model catalogue file, when the service has one: `changed` has the service read it again (D-594). */
+  readonly models?: ModelsFile;
 };
 
+export type ModelsFile = { readonly path: string; readonly changed: () => void };
+
 /** An engine ready to register: the engine the service runs sessions on, and the conformance subject that proves it. */
-export type HostedEngine = { readonly engine: Engine; readonly subject: ConformanceSubject };
+export type HostedEngine = {
+  readonly engine: Engine;
+  readonly subject: ConformanceSubject;
+  /** The operator's providers and their keys, when the engine has them (D-594). */
+  readonly providers?: ProviderControl;
+};
 
 /** What an engine package exports for the service. */
 export type EngineHostModule = {

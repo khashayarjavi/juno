@@ -1,13 +1,28 @@
 # STATE
 
 **Current phase:** Phase 1, the JUNO agent, terminal (`docs/plans/phase-1-juno-agent.md`). Time box 5 weeks, 2026-12-14 to 2027-01-17. Layers L0, L2, L3, L4, L8.
-**Current increment:** approvals without Windows Hello (the director's ruling, operator decision of 2026-12-22, D-584 to D-588). Branch `claude/project-thread-hq3j3p`, PR #123. After its merge: "Report for the director", and stop.
+**Current increment:** the field failures at ad2a68d (the director's ruling of 2026-12-22, D-590 to D-598). Branch `claude/project-thread-jqqme2`, PR #124. After its merge: "Report for the director", and stop.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Phase 0, Reset: done, accepted by the director (2026-12-13)
 
 Increments 0.1 to 0.5 merged as PRs #103 to #107 (main `67890e6`); their records are under "Merge records" below. The open "For the director" item of 0.4 (the Claude Agent SDK's licence) is ruled by R1 (D-506).
+
+## Field fix after 1.12: /add, keys in JUNO, ordinary repositories (D-590 to D-598)
+
+On the operator's PC at ad2a68d, /add closed JUNO's window and nothing happened, twice, and Setup asked for an API key. The director's ruling (quoted in D-590) has five items.
+
+**Done (on the branch):**
+- Item 1 (D-591 to D-593): reproduced first with the real Windows Terminal (run 50932595977): `wt.exe` returns at once, so the Windows app ended before he typed. JUNO's own window now says when it opened and ended; it stays open during a Windows action and shows the result; every window opens in front; every failure is shown and written to `%LOCALAPPDATA%\JUNO\juno.log`.
+- Item 2 (D-594, D-595): `/keys` in the app; Setup asks for no key; Service API 1.5.0 (`providers.*`).
+- Item 3 (D-596, D-597): templates and source files are judged by their content; a real secret in the history gives the offer of the current files without the history; /send-back works for those too.
+- Item 4 (D-598): CI job `verify-windows-app` runs the whole path on a real Windows with a real Ubuntu and no scripted answers; it fails on ad2a68d. The branch list: docs/evidence/phase-1-windows-real-path.md.
+- Item 5: docs/using-juno.md and docs/operator-install.md §4.
+
+**NOT PROVEN (goes at the top of the report):** see docs/evidence/phase-1-windows-real-path.md.
+
+**Remaining:** CI green on the head; review; the merge gate; then "Report for the director", and stop.
 
 ## Field fix after 1.12: approvals without Windows Hello (D-584 to D-588)
 
@@ -23,7 +38,7 @@ JUNO Setup at 7c091c0 stopped on the operator's PC because Windows Hello is not 
 
 - CI (D-589): an older phone test whose limit was never sized for the slow disk (B-157) failed twice there; its hang guard is now sized from its measured work, as D-510 did for its neighbour.
 
-**Remaining:** CI green on the head; review; the merge gate; then "Report for the director", and stop.
+**Merged** as PR #123 (record below).
 
 ## Field fix after 1.12: JUNO Setup on Windows PowerShell 5.1 (D-580 to D-583)
 
@@ -59,7 +74,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, merged: real repositories, real install); L0, L8 (1.11, merged: the operator's real path); L8, L0, L1 (1.12, merged: JUNO opens like an app); L8, L0 (the field fix, merged: JUNO Setup on Windows PowerShell 5.1); L8, L0, L1 (in progress: approvals without Windows Hello) |
+| Layers moved | L0 (1.0, merged: R1's removal check, every optional engine removable in CI); L2, L1 (1.1, merged: engines run as the agent account); L0, L6 (1.2, merged: Service API v1 and the session manager); L1, L0 (1.3, merged: projects and grants from trust levels); L4, L1 (1.4, merged: the coding tools); L8, L0, L2 (1.5, merged: the terminal app `juno`); L3, L2 (1.6, merged: models, switching and routing); L1, L8 (1.7, merged: undo and checkpoints); L0, L2, L6 (1.8, merged: install); all of Phase 1 (1.9, merged: acceptance); L1, L0, L2 (1.10, merged: real repositories, real install); L0, L8 (1.11, merged: the operator's real path); L8, L0, L1 (1.12, merged: JUNO opens like an app); L8, L0 (the field fix, merged: JUNO Setup on Windows PowerShell 5.1); L8, L0, L1 (merged: approvals without Windows Hello); L8, L0, L3, L1 (in progress: the field failures at ad2a68d) |
 | Days used | 8 of 35 (5 weeks from 2026-12-14); work began 2026-12-13 |
 | Operator use | Not yet: the exit gate is a week of his real work with JUNO, after 1.12 (run JUNO Setup, click JUNO, add a project). |
 
@@ -68,13 +83,23 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - Read `spec/north-star.md` first; it outranks everything. JUNO is the mothership harness; the old "governance layer" framing is void (NS-1).
 - Review policy is NS-5: only safety, regression and North Star findings block; everything else goes to `BACKLOG.md`.
 - One increment per thread. Increment 1.1 (engine isolation, R2) must merge before any later increment starts (the operator, 2026-12-13). No step needs the operator's PC until the director says so; 1.8's install is written and proven in CI, and runs on his PC only then.
-- The merge gate reads seven verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal, verify-windows) and the `north-star` job.
+- The merge gate reads eight verify jobs (verify, verify-rootless, verify-rootless-operator, verify-slow, verify-slow-disk, verify-removal, verify-windows, verify-windows-app) and the `north-star` job.
 - Engine `claude-sdk` loads the SDK from the operator's path (R1: never a dependency); its proof runs only on his machine (`packages/claude-sdk/test/proof/`, docs/evidence/phase-0-claude-sdk.md).
 - Engine `open` starts the operator's `opencode` program (2.5.1, pinned; never a dependency); `packages/open/test/proof/open.proof.ts` proves it against the real program with no key (re-run on any OpenCode upgrade).
 - Engines run as the agent account through its launcher (D-511): the real-program proofs need the launcher's variables (docs/evidence/phase-1-isolation.md).
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 1, field fix after 1.12: approvals without Windows Hello, PR #123
+- **PR:** [khashayarjavi/juno#123](https://github.com/khashayarjavi/juno/pull/123), merged 2026-12-21 (UTC) as `ad2a68d357dddc2281a428ea8a3e3359bd6d1a33`, pinned to head `6a1e4b40c43228626e9e65aee26dece480de9559`, branch `claude/project-thread-hq3j3p` from main 7c091c0. Main's tree equals the head (`git diff --stat` empty).
+- **Ruling:** the director's, operator decision of 2026-12-22 (D-584, quoted). Decisions D-584 to D-589. Parameter: `approval.method`. Service API 1.4.0.
+- **Reviewer:** round 1 MERGE on 6199848 (fresh context; notes B-308 to B-314); confirmed MERGE on db7e0cc (documents), 4b68e16 (D-589's hang guard) and 6a1e4b4 (wording).
+- **CI on the head 6a1e4b4:** verify run 50915560529, all seven jobs green on the first attempt (verify 157171149518, verify-rootless 157171148974, verify-rootless-operator 157171149091, verify-slow 157171149424, verify-slow-disk 157171148803, verify-removal 157171148998, verify-windows 157171148308). North-star run 50915560513 green, and its re-run after the description edit, run 50922088494, green.
+- **CI on superseded heads:** verify-slow-disk failed on 6199848 (157163038461) and db7e0cc (157166452608): phone.test.ts against vitest's 5 s default, outside the change; D-589 sizes its guard (closes B-157).
+- **Fails with the feature removed:** Windows, run 50910046778 (seven of eight removals fail; the eighth is recorded in D-585); thirteen one-line removals in the other tests; D-588's fix, six tests.
+- **CI on main for ad2a68d:** verify run 50922292068, all seven jobs green on the first attempt (verify 157193757924, verify-rootless 157193757422, verify-rootless-operator 157193757999, verify-slow 157193758244, verify-slow-disk 157193758019, verify-removal 157193758135, verify-windows 157193758068).
+- BACKLOG: B-305 to B-314; B-157 closed.
 
 ### Phase 1, field fix after 1.12: JUNO Setup on Windows PowerShell 5.1, PR #122
 - **PR:** [khashayarjavi/juno#122](https://github.com/khashayarjavi/juno/pull/122), merged 2026-12-21 as `7c091c0614e30a79476f3c416de457949f71b448`, pinned to head `e2d54c7bc0f420d538a39d37464b600201321223`, branch `claude/project-thread-ylo4rz` from main d67a9ba. Main's tree equals the head (`git diff --stat e2d54c7 origin/main` empty).

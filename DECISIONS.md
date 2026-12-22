@@ -7655,3 +7655,95 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **Measured:** 1,575 file flushes for its 300 cases (`strace -f -c -e trace=fsync,fdatasync`, the test alone). At the operator's disk shape (D-469, 300 writes a second) that is about 5.25 s: the default cannot be relied on there. It is a synchronous property with no event to wait on (D-465's other remedy does not apply); its cost is the journal's durability (D-510).
 - **The guard:** the slowest measured run, 7.655 s, × about 3 = 23 s, rounded up to 25 s, with the arithmetic beside the test. The 300 cases and every assertion stay.
 - Reason: D-471, D-465, D-510.
+
+## D-590 — Field failures at ad2a68d: actions, keys in JUNO, ordinary repositories, tests of the real path (director ruling)
+- Date: 2026-12-22
+- Status: director ruling, Phase 1, field fix after Increment 1.12; D-591 to D-598 carry it out
+- **The ruling, quoted:**
+
+> Director ruling, field failures on the operator's PC at ad2a68d, 2026-12-22 (record as D-numbers, quoting this message). The operator: Setup must not ask for API keys, "the user has to be able to add and manage api keys IN juno"; and /add closed JUNO's window and nothing happened, twice. One branch, one PR. Carry in approvals-merge-record.md first.
+>
+> 1. /add, /renew, /trust, /send-back, /projects. Probable cause: juno-app.ps1 Open-App uses Start-Process wt.exe -Wait; wt.exe hands the window to WindowsTerminal.exe and returns, so `juno app request` reads {} and the loop exits before he types. Reproduce it on the Windows runner with the real wt.exe BEFORE fixing; if the cause is different, say so and fix the real one.
+>    - Never infer that the app ended from a terminal process. Use an explicit signal from JUNO's own side.
+>    - JUNO's window stays open during a Windows action: it says what it is waiting for, then shows the result and opens the project. Cancel returns to where he was.
+>    - Every window JUNO shows on Windows opens in front, with focus (the folder picker has no owner window today).
+>    - The helper never ends silently: any error is shown in plain words and written to a log file whose place is named.
+> 2. API keys live in JUNO. Remove the key step from Setup and every text that sends him to Setup for a key.
+>    - /keys in the app, from the project list and inside a project: list providers and models (never a key), add, replace, test, remove.
+>    - Adding: pick the provider from a numbered list, paste the key (hidden), JUNO checks it with the provider, then he picks models from the provider's live list. No provider or model name is ever typed; a failed check says why and saves nothing.
+>    - It takes effect without him restarting anything, and running sessions are not lost.
+>    - The key never reaches a transcript, the journal, a log, a command line or an AI process. Tests prove each. Existing keys are kept. The ceiling rules (D-551) stay.
+>    - With no usable model, JUNO opens anyway and points to /keys.
+> 3. Import must accept ordinary repositories. Today any secret-like NAME anywhere in history refuses the whole repository, so .env.example or forgot-password.tsx blocks a normal Next.js project.
+>    - Stop treating templates (.env.example, .env.sample, .env.template) and ordinary source files as secrets because of their name alone. Scan the content of the exempted files with JUNO's existing secret detection.
+>    - When history holds a real match, offer to bring in the current files without the history and without those files, in plain words, instead of refusing. /send-back must still work for such a project.
+>    - Fixture: a realistic Next.js repository with these names, Persian file names and a real .env in an old commit.
+> 4. Tests that use the real path. List every branch in scripts/windows that behaves differently under JUNO_UI_SCRIPT or a fake, and say for each what now proves its real side.
+>    - Add an end-to-end check on the Windows runner with no JUNO_UI_SCRIPT: start from the shortcut, real Windows Terminal, type /add, drive the real folder picker, trust window, approval window and Windows' own key window, and see the project open. Then /keys against a fake provider, /send-back, and /quit. Only wsl.exe's far side may be stood in for. It must fail on ad2a68d.
+>    - Anything that still cannot be run for real goes at the top of the report as "NOT PROVEN", not in the backlog.
+> 5. Update docs/using-juno.md. Then "Report for the director" and stop.
+
+- **Autopilot readings:** (a) "Windows' own key window" is the device method's (D-585); the runner has no Windows Hello. (b) "Only wsl.exe's far side may be stood in for": the check keeps wsl.exe itself real, with a real Ubuntu, and stands in only for what that Ubuntu cannot have on a runner (D-598). (c) The Windows folder picker is the one the operator gets on his PC, given an owner window.
+
+## D-591 — JUNO says itself when its window opened and ended (director ruling, item 1)
+- Date: 2026-12-22
+- Status: director ruling (D-590), item 1; the mechanism is an autopilot ruling
+- **Reproduced first, on the unchanged code of ad2a68d:** windows-latest with the real Windows Terminal, run 50932595977. `wt.exe` returned while JUNO's window was open; `juno-app.ps1` asked for a request 0.9 s after opening it, read `{}`, and had ended 2.8 s after its start. /add was typed 12 s after the start, to nobody. The probable cause in the ruling is the real one.
+- **The signal:** the Windows app gives JUNO's window a random token (`juno app open --window <token>`). JUNO's window writes its own process id and the start time the kernel gives that process (so a reused id is not taken for it), and a mark when it is left in order. `juno app wait <token>` answers a request, `ended` or `missing`; `juno app answer <token> <id>` gives a result back. `windowOpen` (packages/runner/src/windows-link.ts) is the one judgement of "open". No terminal program's process is asked anywhere; closing the window with its X, or a crash, reads as ended too.
+- **`juno app request` is gone** with the loop that inferred the end.
+- **Proof:** app-host.test.ts ("says the window ended only from JUNO's own process", "says when the window never opened"); windows-app.test.ts; the whole path (D-598).
+
+## D-592 — JUNO's window stays open during a Windows action (director ruling, item 1)
+- Date: 2026-12-22
+- Status: director ruling (D-590), item 1; the mechanism is an autopilot ruling
+- /add, /renew, /trust and /send-back leave JUNO's window open: it says what it waits for in Windows, then shows the result in it. /add opens the new project; a cancel returns to where he was; Ctrl+C stops the waiting. /projects is not a Windows action any more: it goes back to the list inside the same window (closes B-276).
+- **Neither side waits for ever for a side that is not there:** `app.windows_link_seconds` (60) and `app.windows_link_poll_ms` (200). A request that Windows took up has no limit: he may take as long as he likes in a window.
+- **Changed tests:** Increment 1.12's tests that JUNO's window closes for a Windows action, and `juno app request`, now prove the new behaviour; the ruling replaces the old.
+
+## D-593 — Windows open in front with the keyboard; no silent end (director ruling, item 1)
+- Date: 2026-12-22
+- Status: director ruling (D-590), item 1; the mechanism is an autopilot ruling
+- Every window JUNO shows, the folder picker among them, has an owner window that takes the front (`New-FrontOwner`, `Set-Front` in scripts/windows/juno-lib.ps1).
+- **Errors:** whatever stops the Windows app is shown in plain words, in JUNO's window when it is open and in a Windows one otherwise, with the log file's place: `%LOCALAPPDATA%\JUNO\juno.log`.
+- **Three more faults, found only by the real path (D-598) and fixed:** (1) Windows' own key window did not come to the front; JUNO's small window kept it. This corrects D-585, which said it opens in front with and without that window. JUNO's window is now at the top of the screen and hands the front over (`AllowSetForegroundWindow`). (2) The trust window opened with no level chosen and the keyboard on Next, so Enter cancelled /add; the level that allows least is now chosen as it opens. (3) That window cut off the end of each level's words.
+
+## D-594 — API keys live in JUNO: `/keys` (director ruling, item 2)
+- Date: 2026-12-22
+- Status: director ruling (D-590), item 2; the mechanism is an autopilot ruling
+- **`/keys`** works from the project list and inside a project. It lists the providers and their models, never a key; it adds, replaces, tests, changes the models of, and removes one. Everything is chosen by number; no provider or model name is typed. `/model` picks by number too.
+- **Adding:** the key is pasted hidden; the service checks it with the provider and reads the provider's live model list; he picks; only then is anything written. A failed check says why and saves nothing. Which providers there are, and how each is checked and its list read, is data (packages/open/providers/presets.jsonc): adding a provider is not a code change.
+- **Behind the contract:** the Service API gains `providers.list`, `offer`, `add`, `test` and `remove` (1.5.0, minor), answered by the engine package that has providers (`ProviderControl`). Without package `open` the service says there are none; the core does not import it.
+- **Parameters:** `engine.open.provider_ceiling` (public or internal; default internal), `engine.open.provider_check_seconds` (20), `engine.open.provider_offer_minutes` (30: how long a checked key waits, in memory, for him to pick).
+- **D-551 stays:** a free provider's model never gets a ceiling above `internal`; there is no choice in `/keys` that raises it. A model that stays when he changes the models or replaces the key keeps the entry he has for it, a stricter ceiling included; only a new model gets the parameter's. `juno provider` stays as the support command and uses the same store.
+- **Setup asks for no key** (this replaces D-579's step 5 and closes B-274), and no text sends him to Setup for one: the doctor and the app point to `/keys`. With no usable model JUNO opens and says so.
+- **Changed tests:** Setup's free-key test now proves that Setup asks for none and keeps the keys there; the doctor's fix names `/keys`.
+
+## D-595 — A key goes to its file and its provider, nowhere else, and takes effect at once (director ruling, item 2)
+- Date: 2026-12-22
+- Status: director ruling (D-590), item 2; the mechanism is an autopilot ruling
+- **Where it goes:** from the terminal (not echoed, not in the line history) in one request on the service's socket, which the operator's account alone opens; then to the provider's check over HTTPS; then to a file of its own, mode 0600, of the service's account. AI processes run as another account (D-511) and reach the provider through JUNO's gateway, which adds the key.
+- **At once, without a restart:** the engine reads the providers from the running service, and its gateways read the key at each request. Running sessions go on; a replaced key serves their next request, a removed one serves none.
+- **Proof, each with its own assertion:** live-keys.test.ts ("lets the key into its own file and nowhere else": transcript, journal, logs, command lines, the AI process's environment and files; "takes effect in the running service without losing a running session"; "keeps the keys he already has"); tui.test.ts ("never shows the pasted key on the terminal, nor keeps it in the history"); and on real Windows, no file outside the key's own holds it (D-598).
+
+## D-596 — A name alone does not make a template or a source file a secret (director ruling, item 3)
+- Date: 2026-12-22
+- Status: director ruling (D-590), item 3; the mechanism is an autopilot ruling. It narrows D-574
+- **One name rule, three answers** (`nameVerdict`, packages/runner/src/project-import.ts): `clear`; `secret`; and `read`, for a name that looks like a secret's but whose file is a template (`project.import.template_names`) or an ordinary source, page, image or font file (`project.import.source_names`). A `read` file's content decides, by JUNO's existing secret detection (spec §1.4, D-291), in every version the history holds. A file larger than `project.import.scan_bytes` (5 MiB) counts as holding one: it is never taken in unread. A link with such a name counts as a secret.
+- **One place decides:** the Windows app asks JUNO (`juno project check`, `juno project scan`) instead of having a rule of its own, and `juno project receive` judges again before anything is taken in. Only what the history reaches comes in (`git clone --no-local`), so nothing the checks could not see is carried along. The limit: a file with an ordinary name that no rule names (a secret saved as `notes.txt`) is not read, as before.
+- **Proof:** windows-app.test.ts, "ordinary repositories come in": a realistic Next.js repository with `.env.example`, `forgot-password.tsx`, Persian file names and, in the second case, a real `.env` in an old commit.
+
+## D-597 — The current files without the history (director ruling, item 3)
+- Date: 2026-12-22
+- Status: director ruling (D-590), item 3; the mechanism is an autopilot ruling. It replaces D-574's refusal
+- When the history holds a real match, JUNO names the files and offers the current files, without the history and without those files. No (or closing the window) brings nothing in.
+- **/send-back** for such a project has no commit in common with the Windows folder. JUNO's commits are therefore replayed, in the Windows clone, on top of the commit the files were copied from, and land as the same kind of new branch, `juno/<project>-<date>`. His checked-out branch and unsaved work are untouched, and the files left out stay as they are there.
+- **Proof:** windows-app.test.ts (the same section) and, on real Windows, the whole path (D-598).
+
+## D-598 — The real path, end to end, on a real Windows and a real Ubuntu (director ruling, item 4)
+- Date: 2026-12-22
+- Status: director ruling (D-590), item 4; the mechanism is an autopilot ruling
+- **CI job `verify-windows-app`** (packages/open/test/windows-real/run.ps1, windows-latest, Windows PowerShell 5.1): JUNO Setup by double click, JUNO from its shortcut in the real Windows Terminal, then /add (cancelled, then whole, with a real `.env` in the history), /keys against a scripted provider (a wrong key, then a good one), /model, /send-back, a failure shown and logged, /quit, the last project reopened, /renew, /trust, and a start that fails. Every window is real, must be in front, and is answered from the keyboard. No `JUNO_UI_SCRIPT` and no fake key. `wsl.exe` is real too, with a real Ubuntu 24.04.
+- **It fails on ad2a68d** (runs 50946230974 and 50946740040).
+- **The list of every branch that behaves differently under `JUNO_UI_SCRIPT` or a fake, with what proves its real side, what is stood in for, and what is NOT PROVEN:** docs/evidence/phase-1-windows-real-path.md.
+- **The hang guard:** 10 minutes for a job measured at about 2 (D-471). The limits inside the check are on a step that never comes (90 s; the slowest measured step takes about 9 s) and on installing Ubuntu (300 s; about 34 s measured).
+- **Kept beside it:** job `verify-windows` (D-581, D-587), now also proving that JUNO opens in a plain console when Windows Terminal is not there.

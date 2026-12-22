@@ -249,7 +249,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     // The workspace is the agent account's: its access list is set as that account, never as root (D-226).
     await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-m", `u:${L.runner}:rwx,u:${L.agent}:rwx`, p(L.workspace)]);
     await must("/usr/sbin/runuser", ["-u", L.agent, "--", "/usr/bin/setfacl", "-d", "-m", `u:${L.runner}:rwx,u:${L.agent}:rwx`, p(L.workspace)]);
-    if (!existsSync(p(L.models))) await runnerFile(L.models, '// Your model catalogue (D-540): `juno provider add` adds its entries here.\n{ "schema": 1, "models": {} }\n', "0600");
+    if (!existsSync(p(L.models))) await runnerFile(L.models, '// Your model catalogue (D-540): `/keys` in JUNO adds its entries here.\n{ "schema": 1, "models": {} }\n', "0600");
 
     // 6. OpenCode at its pinned version, root's (R1, D-501).
     const pin = readOpenCodePin(p(L.code));
@@ -278,7 +278,7 @@ export async function install(options: InstallOptions, io: InstallIo): Promise<n
     if (claude !== null) engines["claude-sdk"] = { sdk: claude.sdk, program: claude.program };
     const enginesFile = { schema: 1, launcher: { socket: L.launcherSocket, account: agent.uid }, exchange: L.exchange, scratch: `/run/user/${String(runner.uid)}`, engines };
     await rootFile(L.engines, `// JUNO's engines (juno install writes this file, D-549, D-552).\n${JSON.stringify(enginesFile, null, 2)}\n`, 0o644);
-    if (openCode !== null && !existsSync(p(L.providers))) await runnerFile(L.providers, '// Your providers (`juno provider add` writes this file, D-551).\n{ "schema": 1, "providers": {}, "keys": {} }\n', "0600");
+    if (openCode !== null && !existsSync(p(L.providers))) await runnerFile(L.providers, '// Your providers (`/keys` in JUNO writes this file, D-551, D-594).\n{ "schema": 1, "providers": {}, "keys": {} }\n', "0600");
 
     // 9. Rootless Docker for the service's account, and the sealed image its undo runs in (D-228).
     say("rootless Docker for JUNO's service, and the sealed container it copies and undoes your files in");

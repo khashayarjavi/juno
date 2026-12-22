@@ -8,6 +8,7 @@ export {
   type Engine,
   type EngineDescription,
   EngineError,
+  NeedsNewRun,
   type EngineEvent,
   type ToolCallInput,
   type EngineOutcome,

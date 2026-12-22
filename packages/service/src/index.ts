@@ -11,3 +11,4 @@ export { type Continuation, type GrantStatus, ID, type ProjectAccess, type Proje
 export { API_PRINCIPAL, type Operation, SERVICE_API_VERSION, SERVICE_OPERATIONS, ServiceApiServer, type ServiceApiOptions, type ServiceClient, connectService } from "./server.js";
 export { GRANT_PRINCIPAL, SHIPPED_TRUST_LEVELS, TRUST_SCHEMA_VERSION, type TrustAccess, type TrustLevel, TrustLevelError, accessHash, accessMatches, accessOf, draftGrant, grantPlainWords, loadTrustLevels, parkRemedy, readTrustLevels, type RunValues, runRequest, sessionAccess, workPathOf } from "./trust.js";
 export { type DiffLine, type DiffView, type EntryView, entryView, screenLines, toolDiff } from "./view.js";
+export type { ProviderControl, ProviderOffer, ProviderView } from "./providers.js";

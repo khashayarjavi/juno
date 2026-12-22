@@ -11,12 +11,11 @@
 #   3. Claude (optional): if Anthropic's Claude Agent SDK and Claude Code are not installed, asks whether to install them;
 #   4. installs or upgrades JUNO from this folder (root's own copy, as `juno install` needs), with your approval key
 #      added to JUNO's trust anchor and the engines you set up kept (D-578);
-#   5. a free model key (optional): a box to paste it into; it goes to JUNO through standard input, never a command line;
-#   6. keep-up: JUNO stays up from Windows logon to logoff (juno-keepup.ps1), then restarts WSL so it applies, and starts
+#   5. keep-up: JUNO stays up from Windows logon to logoff (juno-keepup.ps1), then restarts WSL so it applies, and starts
 #      JUNO, recording the start for `juno doctor` (juno-up.ps1);
-#   7. Claude's sign-in, when Claude is set up and not yet signed in: your browser opens; you only sign in;
-#   8. the JUNO shortcut, in the Start menu and on the desktop, with its icon;
-#   9. opens JUNO.
+#   6. Claude's sign-in, when Claude is set up and not yet signed in: your browser opens; you only sign in;
+#   7. the JUNO shortcut, in the Start menu and on the desktop, with its icon;
+#   8. opens JUNO. AI model keys are never asked for here: they are added and managed inside JUNO, with /keys (D-594).
 # Running it again upgrades JUNO and keeps everything: your journal, grants, projects, keys and engines.
 #
 # For tests (D-579), besides juno-lib.ps1's stand-ins: JUNO_REPO names the JUNO folder to install from, JUNO_SHORTCUT_DIR
@@ -56,7 +55,7 @@ function Send-File([string]$from, [string]$to) {
   if ($sent.Code -ne 0) { Stop-Setup "JUNO Setup could not copy a file into Ubuntu: $(Get-Said $sent)" }
 }
 
-if (-not $Updated -and -not (Confirm-Step $Title "JUNO Setup installs JUNO on this PC, or upgrades it, and keeps everything you have: your projects, their history, your keys and your engines.`n`nIt takes a few minutes. It makes the key you approve JUNO's work with: with Windows Hello (your PIN, fingerprint or face) if this PC has it, or without it if not.`n`nStart?" 'setup')) { exit 0 }
+if (-not $Updated -and -not (Confirm-Step $Title "JUNO Setup installs JUNO on this PC, or upgrades it, and keeps everything you have: your projects, their history, your AI model keys and your engines.`n`nIt takes a few minutes. It makes the key you approve JUNO's work with: with Windows Hello (your PIN, fingerprint or face) if this PC has it, or without it if not.`n`nStart?" 'setup')) { exit 0 }
 
 # 0. This folder, brought up to date before anything is installed (D-583): GitHub names the commit its main branch is at
 # (git ls-remote); git fetches main; the copy is used only when it is exactly that commit. The folder is moved to it,
@@ -153,7 +152,7 @@ try {
   $claude = $Plan.claude
   $hasClaude = ((Invoke-Root @('/usr/bin/test', '-f', [string]$claude.sdk_module)).Code -eq 0) -and ((Invoke-Root @('/usr/bin/test', '-x', [string]$claude.code_program)).Code -eq 0)
   if (-not $hasClaude) {
-    $want = Confirm-Step $Title "Use Claude in JUNO?`n`nJUNO can run Claude on your own Claude plan, through Anthropic's Claude Agent SDK and Claude Code. They are Anthropic's, under Anthropic's own terms ($($claude.terms)). JUNO Setup installs them now (a few minutes) and then opens your browser for you to sign in to Claude.`n`nNo: JUNO uses only the free model key you give it next." 'claude'
+    $want = Confirm-Step $Title "Use Claude in JUNO?`n`nJUNO can run Claude on your own Claude plan, through Anthropic's Claude Agent SDK and Claude Code. They are Anthropic's, under Anthropic's own terms ($($claude.terms)). JUNO Setup installs them now (a few minutes) and then opens your browser for you to sign in to Claude.`n`nNo: JUNO uses the AI models you add inside JUNO, with /keys." 'claude'
     if ($want) {
       $path = "PATH=$($Plan.node_bin):/usr/bin:/bin"
       foreach ($install in @(@([string]$claude.sdk_prefix, [string]$claude.sdk_package), @([string]$claude.code_prefix, [string]$claude.code_package))) {
@@ -182,20 +181,7 @@ try {
   $installed = Invoke-WithProgress 'Installing JUNO (a few minutes; it ends with a check that JUNO works)...' $script:Wsl $install
   if ($installed.Code -ne 0) { Stop-Setup "JUNO did not install. It said:`n$(Get-LastLines $installed 15)" }
 
-  # 5. A free model key, optional: pasted into a box, handed to JUNO through standard input.
-  $free = $Plan.free_key
-  if (Confirm-Step $Title "Add a free AI model key?`n`nJUNO's OpenCode engine needs a model to talk to. A free key from $($free.providers) is enough to start. Get one (sign in, copy the key; it is shown once):`n$($free.keys)`n`nYou can skip this and add one later by running JUNO Setup again." 'freekey') {
-    $provider = Read-Text $Title "Which provider is the key from? Type $($free.providers)." 'provider'
-    $model = Read-Text $Title "Which model? Copy its name exactly as the provider's page writes it:`n$($free.models)" 'model'
-    $key = Read-Text $Title 'Paste the key (it is not shown):' 'key' -Secret
-    if (-not [string]::IsNullOrWhiteSpace($provider) -and -not [string]::IsNullOrWhiteSpace($model) -and -not [string]::IsNullOrWhiteSpace($key)) {
-      $added = Invoke-Juno @('provider', 'add', $provider.Trim(), '--model', $model.Trim(), '--ceiling', [string]$free.ceiling) -InputText ($key.Trim() + "`n")
-      $key = $null
-      if ($added.Code -ne 0) { Show-Problem $Title "JUNO did not take the key: $(Get-LastLines $added 3)`n`nSetup goes on; run JUNO Setup again to add it." }
-    }
-  }
-
-  # 6. Keep JUNO up from logon to logoff, then restart WSL so the setting (and a new provider) apply, and start JUNO.
+  # 5. Keep JUNO up from logon to logoff, then restart WSL so the setting applies, and start JUNO.
   $keepUp = & (Join-Path $PSScriptRoot 'juno-keepup.ps1') '--no-restart' 2>&1
   if ($LASTEXITCODE -ne 0) {
     # Some PCs let only an administrator add a logon task: ask Windows for that permission, for this one step.
@@ -210,7 +196,7 @@ try {
   $up = Invoke-WithProgress 'Starting JUNO...' $PowerShell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'juno-up.ps1'))
   if ($up.Code -ne 0) { Stop-Setup "JUNO did not start: $(Get-LastLines $up 8)" }
 
-  # 7. Claude's sign-in, when Claude is set up and JUNO's check says it is not signed in.
+  # 6. Claude's sign-in, when Claude is set up and JUNO's check says it is not signed in.
   if ($hasClaude) {
     $health = Get-Json (Invoke-Juno @('doctor', '--problems'))
     $signIn = @($health | Where-Object { $null -ne $_ -and $_.check -eq [string]$claude.signin_check })
@@ -225,7 +211,7 @@ try {
   Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# 8. The JUNO shortcut, in the Start menu and on the desktop: one click opens JUNO (juno-app.ps1), with no terminal.
+# 7. The JUNO shortcut, in the Start menu and on the desktop: one click opens JUNO (juno-app.ps1), with no terminal.
 $app = Join-Path $PSScriptRoot 'juno-app.ps1'
 $appArguments = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', $app)
 $shortcut = @{
@@ -251,8 +237,8 @@ foreach ($place in $places) {
   }
 }
 
-# 9. Done: JUNO opens.
-Show-Info $Title "JUNO is set up.`n`n$($approval.Says)`n`nFrom now on, click JUNO (Start menu or desktop) and work. To bring a project in, choose Add project in JUNO."
+# 8. Done: JUNO opens.
+Show-Info $Title "JUNO is set up.`n`n$($approval.Says)`n`nFrom now on, click JUNO (Start menu or desktop) and work. To add an AI model key, type /keys in JUNO; to bring a project in, type /add."
 if ($null -ne $script:Answers) { Write-UiLog 'open' "$($shortcut.target) $($shortcut.arguments)" }
 else { Start-Process -FilePath $shortcut.target -ArgumentList (ConvertTo-WindowsCommandLine $appArguments) -WorkingDirectory $shortcut.folder }
 exit 0

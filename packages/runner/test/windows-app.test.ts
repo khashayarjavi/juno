@@ -15,6 +15,7 @@ import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
 import { SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels } from "../../service/src/index.js";
 import { runAppHost } from "../src/app-host.js";
+import type { WindowsAnswer, WindowsRequest } from "../src/windows-link.js";
 import { runProjectCli } from "../src/project-cli.js";
 
 
@@ -31,6 +32,8 @@ const runFile = promisify(execFile);
  *     (JUNO_DEVICE_FAKE) and a named answer for Windows' own question; its public half joins the trust anchor;
  *   - the folder picker, the trust-level window and the yes/no: a file of answers (JUNO_UI_SCRIPT), every window's
  *     words logged (JUNO_UI_LOG);
+ *   - Windows Terminal: a wt.exe that, like the real one, hands the window to another process and returns at once
+ *     (D-591); the real one is driven in packages/runner/test/windows-native;
  *   - git on Windows: the real git, on the operator's repository in a test folder.
  * CI provides pwsh and requires it (JUNO_PWSH_REQUIRED=1 in the verify job).
  *
@@ -94,7 +97,10 @@ let env: NodeJS.ProcessEnv;
 /** The trust anchor's key lines, the current one last, as `juno install` keeps them (D-586). */
 let anchorLines: string[];
 /** What the stand-in answers for `juno up`, `juno doctor --problems` and `juno app open` (the parts not under test here). */
-let machine: { up: number; problems: string; opens: number; requestOnOpen: (Record<string, string> | null)[] };
+let machine: { up: number; problems: string; opens: number };
+/** What the operator asks of Windows in JUNO's window, in order, and what came of each. */
+let asks: WindowsRequest[];
+let told: WindowsAnswer[];
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-windows-app-"));
@@ -120,9 +126,10 @@ beforeEach(async () => {
   const store = new ParameterStore(REGISTRY, []);
   server = new ServiceApiServer(layer, { manager, parameters: () => store.current });
   await server.listen(socket);
-  machine = { up: 0, problems: "[]", opens: 0, requestOnOpen: [] };
+  machine = { up: 0, problems: "[]", opens: 0 };
+  asks = [];
+  told = [];
   calls = [];
-  const requestFile = join(dir, "runner-config", "app-request.json");
   const wslSocket = join(dir, "wsl.sock");
   wslServer = createServer({ allowHalfOpen: true }, (connection) => {
     const chunks: Buffer[] = [];
@@ -138,12 +145,6 @@ beforeEach(async () => {
       calls.push({ argv, stdin });
       if (argv[0] === "up") return answer("", "", machine.up);
       if (argv[0] === "doctor") return answer(`${machine.problems}\n`, "", machine.problems === "[]" ? 0 : 1);
-      if (argv[0] === "app" && argv[1] === "open") {
-        machine.opens += 1;
-        const request = machine.requestOnOpen.shift() ?? null;
-        if (request !== null) writeFileSync(requestFile, JSON.stringify(request));
-        return answer("", "", 0);
-      }
       let out = "";
       let err = "";
       const bytes: Buffer[] = [];
@@ -151,7 +152,18 @@ beforeEach(async () => {
       stdout.on("data", (chunk: Buffer) => bytes.push(chunk));
       const done = (code: number): void => answer(Buffer.concat([Buffer.from(out), ...bytes]), err, code);
       if (argv[0] === "app") {
-        void runAppHost(argv.slice(1), { requestFile, lastFile: join(dir, "runner-config", "last"), out: (t) => (out += t), err: (t) => (err += t), openApp: () => Promise.resolve(0) }).then(done);
+        void runAppHost(argv.slice(1), {
+          link: { folder: join(dir, "runner-config", "windows"), now: () => Date.now(), pause: () => new Promise((resolve) => setImmediate(resolve)), started: () => "1", pid: 1 },
+          lastFile: join(dir, "runner-config", "last"),
+          out: (t) => (out += t),
+          err: (t) => (err += t),
+          input: () => Promise.resolve(stdin.toString("utf8")),
+          openApp: async (_args, windows) => {
+            machine.opens += 1;
+            for (const request of asks) if (windows !== null) told.push(await windows(request, new AbortController().signal));
+            return 0;
+          },
+        }).then(done);
         return;
       }
       if (argv[0] !== "project") return answer("", `unexpected ${argv.join(" ")}`, 98);
@@ -171,7 +183,13 @@ beforeEach(async () => {
     `#!${process.execPath}\nconst chunks = [];\nprocess.stdin.on("data", (d) => chunks.push(d));\nprocess.stdin.on("end", () => {\n  const c = require("node:net").connect(${JSON.stringify(wslSocket)});\n  const back = [];\n  c.on("data", (d) => back.push(d));\n  c.on("end", () => { const a = JSON.parse(Buffer.concat(back).toString()); process.stdout.write(Buffer.from(a.out, "base64")); process.stderr.write(a.err); process.exitCode = a.code; });\n  c.end(JSON.stringify({ argv: process.argv.slice(2), stdin: Buffer.concat(chunks).toString("base64") }));\n});\n`,
   );
   chmodSync(wsl, 0o755);
-  env = { PATH: process.env["PATH"], HOME: join(dir, "profile"), TMPDIR: dir, JUNO_WSL: wsl, JUNO_GIT: GIT, JUNO_HELLO_FAKE: join(dir, "hello.xml"), JUNO_HELLO_FAKE_LOG: join(dir, "hello.log"), JUNO_DEVICE_FAKE: join(dir, "device.xml"), JUNO_DEVICE_FAKE_LOG: join(dir, "device.log"), JUNO_POWERSHELL: PWSH ?? "pwsh", JUNO_UI_LOG: join(dir, "ui.log"), JUNO_STATE_DIR: join(dir, "state"), JUNO_TODAY: "2026-12-21", GIT_CONFIG_GLOBAL: join(dir, "gitconfig"), DOTNET_CLI_TELEMETRY_OPTOUT: "1", POWERSHELL_TELEMETRY_OPTOUT: "1" };
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(
+    join(dir, "bin", "wt.exe"),
+    `#!${process.execPath}\nconst args = process.argv.slice(2);\nconst at = args.indexOf("JUNO") + 1;\nrequire("node:child_process").spawn(args[at], args.slice(at + 1), { detached: true, stdio: "ignore" }).unref();\n`,
+  );
+  chmodSync(join(dir, "bin", "wt.exe"), 0o755);
+  env = { PATH: `${join(dir, "bin")}${delimiter}${process.env["PATH"] ?? ""}`, HOME: join(dir, "profile"), TMPDIR: dir, JUNO_WSL: wsl, JUNO_GIT: GIT, JUNO_HELLO_FAKE: join(dir, "hello.xml"), JUNO_HELLO_FAKE_LOG: join(dir, "hello.log"), JUNO_DEVICE_FAKE: join(dir, "device.xml"), JUNO_DEVICE_FAKE_LOG: join(dir, "device.log"), JUNO_POWERSHELL: PWSH ?? "pwsh", JUNO_UI_LOG: join(dir, "ui.log"), JUNO_STATE_DIR: join(dir, "state"), JUNO_TODAY: "2026-12-21", GIT_CONFIG_GLOBAL: join(dir, "gitconfig"), DOTNET_CLI_TELEMETRY_OPTOUT: "1", POWERSHELL_TELEMETRY_OPTOUT: "1" };
   writeFileSync(join(dir, "gitconfig"), "[user]\n\tname = Operator\n\temail = op@example.com\n[init]\n\tdefaultBranch = main\n");
 });
 
@@ -233,7 +251,7 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
       expect(ui()).toMatch(/^level: build: /m);
       expect(ui()).toContain("Approve with Windows Hello?");
       expect(ui()).toMatch(/info: JUNO: project added \| Project myapp is in JUNO, at trust level "build"\./);
-      expect(ui()).toContain("named like a secret (they stay only on Windows):\n  .env");
+      expect(ui()).toContain("Left out, because they are, or look like, secrets (they stay only on Windows):\n  .env");
       expect(gestures()).toEqual(["sign:ok"]);
       expect(grants.ids()).toHaveLength(1);
       const copy = join(work, "myapp");
@@ -266,9 +284,10 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
     GUARD_MS,
   );
 
-  // proves item 3: a repository with a secret-named file anywhere in its history is not brought in, and he is told
+  // proves item 3 (D-597): a repository with a secret-named file anywhere in its history is offered without that history;
+  // on his No nothing is brought in, nothing is approved and nothing is left behind
   it(
-    "does not bring in a repository with a secret-named file in its history",
+    "brings in nothing of a repository with a secret-named file in its history when he says no",
     async () => {
       if (!pwshHere()) return;
       const repo = await operatorRepo();
@@ -277,7 +296,8 @@ describe("Increment 1.12 items 2 and 3: Add project from the app, with Windows H
       await git(repo, "commit", "-q", "-m", "oops");
       const result = await app(["add"], { folder: repo, trust: "build", approve: true });
       expect(result.code).toBe(0);
-      expect(ui()).toContain("problem: JUNO did not add this project | Files named like a secret are in this repository's history");
+      expect(ui()).toContain("confirm: JUNO: this project holds secrets | This project's git history holds files that are, or look like, secrets:");
+      expect(ui()).toContain("info: JUNO | You chose No, so the project was not added.");
       expect(ui()).toContain("prod.pem");
       expect(gestures()).toEqual([]);
       expect(readdirSync(work)).toEqual([]);
@@ -440,19 +460,17 @@ describe("Increment 1.12 items 3 and 4: renew, change trust, and send back, from
 });
 
 describe("Increment 1.12 item 1: one click opens JUNO (D-577)", () => {
-  // proves item 1: the shortcut starts JUNO in a progress window, shows only problems with what to do, opens the app,
-  // does what the app hands to Windows (here /renew), and opens the app again on that project
+  // proves item 1 (D-577, D-591, D-592): the shortcut starts JUNO in a progress window, shows only problems with what to
+  // do, and opens JUNO's window once, through a terminal that returns at once; each thing he asks there is done on
+  // Windows while that window stays open, and its result comes back to it: done with the project, cancelled, a problem
   it(
-    "starts JUNO, shows only problems, opens the app and does what it hands over",
+    "keeps JUNO's window open and gives it what came of each Windows action",
     async () => {
       if (!pwshHere()) return;
       const repo = await operatorRepo();
-      expect((await app(["add"], { folder: repo, trust: "edit", approve: true })).code).toBe(0);
-      rmSync(join(dir, "ui.log"));
-      calls = [];
       machine.problems = JSON.stringify([{ check: "Your provider keys", problem: "groq: the key was refused", fix: "add a new key" }]);
-      machine.requestOnOpen = [{ action: "renew", project: "myapp" }, { action: "projects" }, null];
-      const result = await app([], { approve: true });
+      asks = [{ action: "add" }, { action: "renew", project: "myapp" }, { action: "sendback", project: "myapp" }, { action: "sendback", project: "nothing" }];
+      const result = await app([], { folder: repo, trust: "edit", approve: true });
       expect(result.err).toBe("");
       expect(result.code).toBe(0);
       const log = ui();
@@ -460,10 +478,38 @@ describe("Increment 1.12 item 1: one click opens JUNO (D-577)", () => {
       expect(log).toMatch(/^progress: Checking JUNO\.\.\.$/m);
       expect(log).toContain("problem: JUNO: something needs your attention | JUNO opens anyway.");
       expect(log).toContain("- Your provider keys: groq: the key was refused.\n  What to do: add a new key.");
-      // /renew, then back on the project, then /projects: the list.
-      expect(log.match(/^app: .* app open.*$/gm)?.map((line) => line.replace(/^.* app open/, "open"))).toEqual(["open", "open --project myapp", "open --list"]);
-      expect(machine.opens).toBe(3);
-      expect(calls.map((call) => call.argv.slice(0, 2).join(" "))).toEqual(["up", "doctor --problems", "app open", "app request", "project draft", "project sign", "app open", "app request", "app open", "app request"]);
+      expect(machine.opens).toBe(1);
+      expect(told.map((answer) => [answer.status, answer.project])).toEqual([["done", "myapp"], ["done", "myapp"], ["done", null], ["problem", null]]);
+      expect(told[0]?.text).toContain('Project myapp is in JUNO, at trust level "edit".');
+      expect(told[1]?.text).toBe('Done: project myapp is at trust level "edit".');
+      expect(told[2]?.text).toContain("on the new branch juno/myapp-2026-12-21.");
+      expect(told[3]?.text).toContain("Project nothing did not come from a git repository on this PC");
+      // The results are shown in JUNO's window, not in a window of Windows' as well.
+      expect(log).not.toContain("info: ");
+      const app1 = calls.filter((call) => call.argv[0] === "app").map((call) => call.argv);
+      expect(app1.filter((argv) => argv[1] === "open")).toHaveLength(1);
+      const token = app1.find((argv) => argv[1] === "open")?.[3] ?? "";
+      expect(token).toMatch(/^[0-9a-f]{32}$/);
+      expect(app1.filter((argv) => argv[1] === "wait")).toEqual([["app", "wait", token], ...asks.map(() => ["app", "wait", token, "--opened"])]);
+    },
+    GUARD_MS,
+  );
+
+  // proves item 1 (D-593): an error in the middle of an action never ends the Windows side: JUNO's window is told in
+  // plain words, the log names what happened, and the next action still works
+  it(
+    "survives an error in an action, says it in JUNO's window and writes it to the log",
+    async () => {
+      if (!pwshHere()) return;
+      const repo = await operatorRepo();
+      mkdirSync(join(dir, "state"));
+      writeFileSync(join(dir, "state", "projects.json"), "not json");
+      asks = [{ action: "sendback", project: "myapp" }, { action: "sendback", project: "myapp" }];
+      const result = await app([], { folder: repo });
+      expect(result.code).toBe(0);
+      expect(told.map((answer) => answer.status)).toEqual(["problem", "problem"]);
+      expect(told[0]?.text).toContain(`What happened is written in ${join(dir, "state", "juno.log")}.`);
+      expect(readFileSync(join(dir, "state", "juno.log"), "utf8")).toContain("Get-ProjectMap");
     },
     GUARD_MS,
   );
@@ -480,8 +526,129 @@ describe("Increment 1.12 item 1: one click opens JUNO (D-577)", () => {
       expect((await app([], {})).code).toBe(1);
       expect(ui()).toContain("problem: JUNO did not start");
       expect(ui()).toContain("What to do:");
-      expect(ui()).not.toMatch(/^app:/m);
+      expect(machine.opens).toBe(1);
     },
     GUARD_MS,
+  );
+});
+
+describe("The ruling of 2026-12-22, item 3: ordinary repositories come in (D-596, D-597)", () => {
+  /** A key of the shape JUNO's own detection knows, made here so that no key-like text is in the repository. */
+  const KEY = `gsk-not-real ${"AKIA"}${"ABCDEFGHIJKLMNOP"}`;
+  const files: Record<string, string> = {
+    "package.json": '{ "name": "shop", "private": true, "dependencies": { "next": "16.0.0" } }\n',
+    ".env.example": "# Copy to .env.local\nDATABASE_URL=\nNEXTAUTH_SECRET=\nSTRIPE_KEY=your-key-here\n",
+    ".gitignore": "node_modules\n.next\n.env*.local\n",
+    "app/layout.tsx": "export default function Layout({ children }) { return children; }\n",
+    "app/forgot-password/page.tsx": "export default function Page() { return null; }\n",
+    "app/api/credentials/route.ts": "export const POST = () => new Response();\n",
+    "components/forgot-password.tsx": "export const ForgotPassword = () => null;\n",
+    "lib/secrets.test.ts": "test('none', () => {});\n",
+    "public/password.svg": "<svg/>\n",
+    "content/\u0631\u0627\u0647\u0646\u0645\u0627.md": "# \u0633\u0644\u0627\u0645\n",
+    "content/\u0628\u0627\u0632\u06cc\u0627\u0628\u06cc password.mdx": "# \u06af\u0630\u0631\u0648\u0627\u0698\u0647\n",
+  };
+  async function nextRepo(): Promise<string> {
+    const repo = join(dir, "windows", "\u0641\u0631\u0648\u0634\u06af\u0627\u0647", "shop");
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(repo, path, ".."), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    }
+    await git(repo, "init", "-q");
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-q", "-m", "\u0634\u0631\u0648\u0639");
+    return repo;
+  }
+  const tracked = async (repo: string, commit = "HEAD"): Promise<string[]> => (await git(repo, "ls-tree", "-r", "-z", "--name-only", commit)).split("\0").filter(Boolean).sort();
+
+  // proves item 3: templates and source files with secret-like names, and Persian names, come in with the whole history
+  it(
+    "brings in an ordinary Next.js repository whole",
+    async () => {
+      if (!pwshHere()) return;
+      const repo = await nextRepo();
+      const result = await app(["add"], { folder: repo, trust: "edit", approve: true });
+      expect(result.err).toBe("");
+      expect(ui()).toMatch(/info: JUNO: project added \| Project shop is in JUNO/);
+      expect(ui()).not.toMatch(/^confirm: JUNO: this project holds secrets/m);
+      expect(await tracked(join(work, "shop"))).toEqual(Object.keys(files).sort());
+      expect((await git(join(work, "shop"), "rev-parse", "HEAD")).trim()).toBe((await git(repo, "rev-parse", "HEAD")).trim());
+    },
+    GUARD_MS,
+  );
+
+  // proves item 3: the content of an exempted name is read, in every commit: a template that once held a real key is a
+  // real match, so the history stays behind while its current, clean version comes in
+  it(
+    "reads the exempted files' contents, in the history too",
+    async () => {
+      if (!pwshHere()) return;
+      const repo = await nextRepo();
+      writeFileSync(join(repo, ".env.example"), `AWS=${KEY}\n`);
+      await git(repo, "commit", "-q", "-am", "oops");
+      writeFileSync(join(repo, ".env.example"), "AWS=\n");
+      await git(repo, "commit", "-q", "-am", "clean");
+      expect((await app(["add"], { folder: repo, trust: "edit", approve: true, current_files: true })).code).toBe(0);
+      expect(ui()).toMatch(/^confirm: JUNO: this project holds secrets \| .*\n {2}\.env\.example\n/m);
+      expect(readFileSync(join(work, "shop", ".env.example"), "utf8")).toBe("AWS=\n");
+      expect((await git(join(work, "shop"), "rev-list", "--count", "--all")).trim()).toBe("1");
+      for (const call of calls) expect(call.argv[1] === "receive" && call.stdin.toString("latin1").includes("AKIA")).toBe(false);
+    },
+    GUARD_MS,
+  );
+
+  // proves item 3: with a real .env in an old commit and secrets still in the current files, the current files come in
+  // without the history and without them; /send-back puts JUNO's commits, words, authors and merges kept, on top of his
+  // own commit, with the files left out as they were, on a new branch, his branch and work untouched
+  it(
+    "brings in the current files without the history, and sends JUNO's commits back onto his own",
+    async () => {
+      if (!pwshHere()) return;
+      const repo = await nextRepo();
+      writeFileSync(join(repo, ".env"), "DATABASE_PASSWORD=hunter2-not-real\n");
+      await git(repo, "add", "-f", ".env");
+      await git(repo, "commit", "-q", "-m", "oops");
+      await git(repo, "rm", "-q", ".env");
+      await git(repo, "commit", "-q", "-m", "removed");
+      mkdirSync(join(repo, "\u06a9\u0644\u06cc\u062f"));
+      writeFileSync(join(repo, "\u06a9\u0644\u06cc\u062f", "prod.pem"), "not a real key\n");
+      await git(repo, "add", "-A");
+      await git(repo, "commit", "-q", "-m", "still there");
+      const mine = (await git(repo, "rev-parse", "HEAD")).trim();
+      const result = await app(["add"], { folder: repo, trust: "edit", approve: true, current_files: true });
+      expect(result.err).toBe("");
+      expect(ui()).toContain("It holds the current files, as of your last commit, without the history.");
+      expect(ui()).toContain("(they stay only on Windows):\n  \u06a9\u0644\u06cc\u062f/prod.pem");
+      const copy = join(work, "shop");
+      expect(await tracked(copy)).toEqual(Object.keys(files).sort());
+      expect((await git(copy, "rev-list", "--count", "--all")).trim()).toBe("1");
+      for (const call of calls) expect(call.stdin.toString("latin1")).not.toContain("hunter2");
+
+      // JUNO's work: two lines of commits and a merge, with words git keeps as they are.
+      writeFileSync(join(copy, "juno.ts"), "export {};\n");
+      await git(copy, "add", "-A");
+      await git(copy, "commit", "-q", "-m", "\u06a9\u0627\u0631 JUNO\n\nSecond paragraph.");
+      await git(copy, "checkout", "-q", "-b", "side", "HEAD~1");
+      writeFileSync(join(copy, "side.ts"), "export {};\n");
+      await git(copy, "add", "-A");
+      await git(copy, "commit", "-q", "-m", "side");
+      await git(copy, "checkout", "-q", "main");
+      await git(copy, "merge", "-q", "--no-ff", "-m", "merge", "side");
+      writeFileSync(join(repo, "app", "layout.tsx"), "mine, not committed\n");
+      const back = await app(["send-back", "shop"], {});
+      expect(back.err).toBe("");
+      expect(ui()).toContain("on the new branch juno/shop-2026-12-21.");
+      const branch = "juno/shop-2026-12-21";
+      expect((await git(repo, "rev-list", "--count", `${mine}..${branch}`)).trim()).toBe("3");
+      await git(repo, "merge-base", "--is-ancestor", mine, branch);
+      expect((await git(repo, "log", "-1", "--format=%B", `${branch}^1`)).trim()).toBe("\u06a9\u0627\u0631 JUNO\n\nSecond paragraph.");
+      expect((await git(repo, "log", "-1", "--format=%an %aI", `${branch}^1`)).trim()).toBe((await git(copy, "log", "-1", "--format=%an %aI", "main^1")).trim());
+      expect((await git(repo, "diff", "--name-status", mine, branch)).trim()).toBe("A\tjuno.ts\nA\tside.ts");
+      expect((await git(repo, "branch", "--show-current")).trim()).toBe("main");
+      expect((await git(repo, "rev-parse", "HEAD")).trim()).toBe(mine);
+      expect(readFileSync(join(repo, "app", "layout.tsx"), "utf8")).toBe("mine, not committed\n");
+      await git(repo, "fsck", "--strict");
+    },
+    2 * GUARD_MS,
   );
 });

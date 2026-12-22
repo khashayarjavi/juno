@@ -152,3 +152,11 @@ export interface Engine {
 export class EngineError extends Error {
   override readonly name = "EngineError";
 }
+
+/**
+ * A switch of model that only a new run of the engine can serve (D-595): the run that lives was started before the
+ * operator added that model. The service then continues the session in a new one, as it does for another engine (D-544).
+ */
+export class NeedsNewRun extends Error {
+  override readonly name = "NeedsNewRun";
+}

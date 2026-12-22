@@ -25,6 +25,40 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "app": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "windows_link_poll_ms": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 5000,
+              "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
+              "default": 200
+            },
+            "windows_link_seconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 600,
+              "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 60
+            }
+          }
+        },
+        "app.windows_link_poll_ms": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 5000,
+          "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
+          "default": 200
+        },
+        "app.windows_link_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 600,
+          "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 60
+        },
         "approval": {
           "type": "object",
           "additionalProperties": false,
@@ -215,6 +249,28 @@
                   "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                   "default": 50
                 },
+                "provider_ceiling": {
+                  "enum": [
+                    "public",
+                    "internal"
+                  ],
+                  "description": "The most sensitive data a model you pick in /keys may be sent: public or internal. A free provider may keep what it is sent, so JUNO goes no higher. Governance: operator. Layers: operator.",
+                  "default": "internal"
+                },
+                "provider_check_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 300,
+                  "description": "How long JUNO waits for a provider to answer when it checks a key or reads the provider's models. Governance: operator. Layers: operator. Unit: seconds.",
+                  "default": 20
+                },
+                "provider_offer_minutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1440,
+                  "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
+                  "default": 30
+                },
                 "reasoning_effort": {
                   "enum": [
                     "provider",
@@ -311,6 +367,28 @@
           "maximum": 1000,
           "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
           "default": 50
+        },
+        "engine.open.provider_ceiling": {
+          "enum": [
+            "public",
+            "internal"
+          ],
+          "description": "The most sensitive data a model you pick in /keys may be sent: public or internal. A free provider may keep what it is sent, so JUNO goes no higher. Governance: operator. Layers: operator.",
+          "default": "internal"
+        },
+        "engine.open.provider_check_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300,
+          "description": "How long JUNO waits for a provider to answer when it checks a key or reads the provider's models. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 20
+        },
+        "engine.open.provider_offer_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440,
+          "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
+          "default": 30
         },
         "engine.open.reasoning_effort": {
           "enum": [
@@ -492,12 +570,33 @@
                   "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
                   "default": 8589934592
                 },
+                "scan_bytes": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "maximum": 268435456,
+                  "description": "The largest file JUNO reads to see whether it holds a secret when it brings a project in; a larger one is left out. Governance: operator. Layers: operator. Unit: bytes.",
+                  "default": 5242880
+                },
                 "secret_names": {
                   "type": "string",
                   "pattern": "^[^\\s]+( [^\\s]+)*$",
                   "maxLength": 4096,
                   "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
                   "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
+                },
+                "source_names": {
+                  "type": "string",
+                  "pattern": "^[^\\s]+( [^\\s]+)*$",
+                  "maxLength": 4096,
+                  "description": "Ordinary source, page, image and font file names JUNO takes in although their name or folder looks like a secret's (forgot-password.tsx), once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+                  "default": "*.ts *.tsx *.mts *.cts *.js *.jsx *.mjs *.cjs *.vue *.svelte *.astro *.html *.htm *.css *.scss *.sass *.less *.md *.mdx *.py *.go *.rs *.java *.kt *.swift *.dart *.rb *.php *.cs *.c *.h *.cc *.cpp *.hpp *.sql *.prisma *.graphql *.gql *.snap *.svg *.png *.jpg *.jpeg *.gif *.webp *.avif *.ico *.woff *.woff2 *.ttf *.otf"
+                },
+                "template_names": {
+                  "type": "string",
+                  "pattern": "^[^\\s]+( [^\\s]+)*$",
+                  "maxLength": 4096,
+                  "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+                  "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
                 }
               }
             }
@@ -538,12 +637,33 @@
           "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
           "default": 8589934592
         },
+        "project.import.scan_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 268435456,
+          "description": "The largest file JUNO reads to see whether it holds a secret when it brings a project in; a larger one is left out. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 5242880
+        },
         "project.import.secret_names": {
           "type": "string",
           "pattern": "^[^\\s]+( [^\\s]+)*$",
           "maxLength": 4096,
           "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
           "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
+        },
+        "project.import.source_names": {
+          "type": "string",
+          "pattern": "^[^\\s]+( [^\\s]+)*$",
+          "maxLength": 4096,
+          "description": "Ordinary source, page, image and font file names JUNO takes in although their name or folder looks like a secret's (forgot-password.tsx), once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+          "default": "*.ts *.tsx *.mts *.cts *.js *.jsx *.mjs *.cjs *.vue *.svelte *.astro *.html *.htm *.css *.scss *.sass *.less *.md *.mdx *.py *.go *.rs *.java *.kt *.swift *.dart *.rb *.php *.cs *.c *.h *.cc *.cpp *.hpp *.sql *.prisma *.graphql *.gql *.snap *.svg *.png *.jpg *.jpeg *.gif *.webp *.avif *.ico *.woff *.woff2 *.ttf *.otf"
+        },
+        "project.import.template_names": {
+          "type": "string",
+          "pattern": "^[^\\s]+( [^\\s]+)*$",
+          "maxLength": 4096,
+          "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+          "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
         },
         "router": {
           "type": "object",
@@ -998,6 +1118,40 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "app": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "windows_link_poll_ms": {
+                "type": "integer",
+                "minimum": 20,
+                "maximum": 5000,
+                "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
+                "default": 200
+              },
+              "windows_link_seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 600,
+                "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 60
+              }
+            }
+          },
+          "app.windows_link_poll_ms": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 5000,
+            "description": "How often JUNO's window and the Windows app look for each other's requests and results. Governance: operator. Layers: operator. Unit: milliseconds.",
+            "default": 200
+          },
+          "app.windows_link_seconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 600,
+            "description": "How long the Windows app waits for JUNO's window to open, and JUNO's window for the Windows app to take up a request, before saying that it did not. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 60
+          },
           "approval": {
             "type": "object",
             "additionalProperties": false,
@@ -1188,6 +1342,28 @@
                     "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
                     "default": 50
                   },
+                  "provider_ceiling": {
+                    "enum": [
+                      "public",
+                      "internal"
+                    ],
+                    "description": "The most sensitive data a model you pick in /keys may be sent: public or internal. A free provider may keep what it is sent, so JUNO goes no higher. Governance: operator. Layers: operator.",
+                    "default": "internal"
+                  },
+                  "provider_check_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 300,
+                    "description": "How long JUNO waits for a provider to answer when it checks a key or reads the provider's models. Governance: operator. Layers: operator. Unit: seconds.",
+                    "default": 20
+                  },
+                  "provider_offer_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
+                    "default": 30
+                  },
                   "reasoning_effort": {
                     "enum": [
                       "provider",
@@ -1284,6 +1460,28 @@
             "maximum": 1000,
             "description": "The most model turns the open engine takes for one input before OpenCode must answer without tools. Governance: bounded. Layers: operator, project, agent, session, request. Unit: turns.",
             "default": 50
+          },
+          "engine.open.provider_ceiling": {
+            "enum": [
+              "public",
+              "internal"
+            ],
+            "description": "The most sensitive data a model you pick in /keys may be sent: public or internal. A free provider may keep what it is sent, so JUNO goes no higher. Governance: operator. Layers: operator.",
+            "default": "internal"
+          },
+          "engine.open.provider_check_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300,
+            "description": "How long JUNO waits for a provider to answer when it checks a key or reads the provider's models. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 20
+          },
+          "engine.open.provider_offer_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "How long JUNO holds a key it has checked, in memory only, while you pick the provider's models. Governance: operator. Layers: operator. Unit: minutes.",
+            "default": 30
           },
           "engine.open.reasoning_effort": {
             "enum": [
@@ -1465,12 +1663,33 @@
                     "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
                     "default": 8589934592
                   },
+                  "scan_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 268435456,
+                    "description": "The largest file JUNO reads to see whether it holds a secret when it brings a project in; a larger one is left out. Governance: operator. Layers: operator. Unit: bytes.",
+                    "default": 5242880
+                  },
                   "secret_names": {
                     "type": "string",
                     "pattern": "^[^\\s]+( [^\\s]+)*$",
                     "maxLength": 4096,
                     "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
                     "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
+                  },
+                  "source_names": {
+                    "type": "string",
+                    "pattern": "^[^\\s]+( [^\\s]+)*$",
+                    "maxLength": 4096,
+                    "description": "Ordinary source, page, image and font file names JUNO takes in although their name or folder looks like a secret's (forgot-password.tsx), once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+                    "default": "*.ts *.tsx *.mts *.cts *.js *.jsx *.mjs *.cjs *.vue *.svelte *.astro *.html *.htm *.css *.scss *.sass *.less *.md *.mdx *.py *.go *.rs *.java *.kt *.swift *.dart *.rb *.php *.cs *.c *.h *.cc *.cpp *.hpp *.sql *.prisma *.graphql *.gql *.snap *.svg *.png *.jpg *.jpeg *.gif *.webp *.avif *.ico *.woff *.woff2 *.ttf *.otf"
+                  },
+                  "template_names": {
+                    "type": "string",
+                    "pattern": "^[^\\s]+( [^\\s]+)*$",
+                    "maxLength": 4096,
+                    "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+                    "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
                   }
                 }
               }
@@ -1511,12 +1730,33 @@
             "description": "The largest project, as a git bundle, that JUNO brings in from Windows. Governance: operator. Layers: operator. Unit: bytes.",
             "default": 8589934592
           },
+          "project.import.scan_bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 268435456,
+            "description": "The largest file JUNO reads to see whether it holds a secret when it brings a project in; a larger one is left out. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 5242880
+          },
           "project.import.secret_names": {
             "type": "string",
             "pattern": "^[^\\s]+( [^\\s]+)*$",
             "maxLength": 4096,
             "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
             "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
+          },
+          "project.import.source_names": {
+            "type": "string",
+            "pattern": "^[^\\s]+( [^\\s]+)*$",
+            "maxLength": 4096,
+            "description": "Ordinary source, page, image and font file names JUNO takes in although their name or folder looks like a secret's (forgot-password.tsx), once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+            "default": "*.ts *.tsx *.mts *.cts *.js *.jsx *.mjs *.cjs *.vue *.svelte *.astro *.html *.htm *.css *.scss *.sass *.less *.md *.mdx *.py *.go *.rs *.java *.kt *.swift *.dart *.rb *.php *.cs *.c *.h *.cc *.cpp *.hpp *.sql *.prisma *.graphql *.gql *.snap *.svg *.png *.jpg *.jpeg *.gif *.webp *.avif *.ico *.woff *.woff2 *.ttf *.otf"
+          },
+          "project.import.template_names": {
+            "type": "string",
+            "pattern": "^[^\\s]+( [^\\s]+)*$",
+            "maxLength": 4096,
+            "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+            "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
           },
           "router": {
             "type": "object",

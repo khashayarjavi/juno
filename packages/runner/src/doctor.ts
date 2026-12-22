@@ -225,9 +225,9 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
   await check("Your provider keys", async () => {
     const reached = await io.providers();
     if (reached === null) return { ok: true, says: "engine open is not part of this copy of JUNO, so it has no providers" };
-    if (reached.length === 0) return { ok: true, says: "no provider keys are configured yet (`juno provider add` adds one)" };
+    if (reached.length === 0) return { ok: true, says: "no provider keys are configured yet (`/keys` in JUNO adds one)" };
     const failed = reached.filter((provider) => !provider.ok);
-    if (failed.length > 0) return { ok: false, problem: failed.map((provider) => `${provider.name}: ${provider.detail}`).join("; "), fix: `for a refused key, \`juno provider add ${failed[0]?.name ?? "<name>"} --model <id> --ceiling internal\` with a new key; for an address that does not answer, check this machine's internet connection` };
+    if (failed.length > 0) return { ok: false, problem: failed.map((provider) => `${provider.name}: ${provider.detail}`).join("; "), fix: `for a refused key, type \`/keys\` in JUNO and replace it; for an address that does not answer, check this machine's internet connection` };
     return { ok: true, says: reached.map((provider) => `${provider.name}: ${provider.detail}`).join("; ") };
   });
 

@@ -24,7 +24,7 @@ export { projectNameOf };
  *   juno project list [--api <api.sock>]                                                  projects, levels and expiry warnings
  *   juno project levels [--api <api.sock>]                                                the trust levels and what each allows
  *   (list and levels take --json: one JSON line, for the Windows app)
- *   juno project secrets | prepare <name> | discard <name> | receive <name> --kind git|folder [--origin <url>] |
+ *   juno project secrets | check | scan | prepare <name> | discard <name> | receive <name> --kind git|folder [--origin <url>] |
  *     export <name>                     Increment 1.12 items 3 and 4 (D-574, D-575): bringing a project in from Windows
  *                                       and sending its commits back; project-import.ts
  */
@@ -49,10 +49,10 @@ export function systemProjectIo(): ProjectCliIo {
 }
 
 const USAGE =
-  "usage: juno project draft add <folder> --trust <level> [--name <name>] | juno project draft trust <project> <level> | juno project draft renew <project> | juno project sign <draft> <signature> | juno project list [--json] | juno project levels [--json] | juno project secrets | juno project prepare|discard|export <name> | juno project receive <name> --kind git|folder [--origin <url>]  (each takes --api <api.sock>; the service's own socket by default)\n";
+  "usage: juno project draft add <folder> --trust <level> [--name <name>] | juno project draft trust <project> <level> | juno project draft renew <project> | juno project sign <draft> <signature> | juno project list [--json] | juno project levels [--json] | juno project secrets|check|scan | juno project prepare|discard|export <name> | juno project receive <name> --kind git|folder [--origin <url>]  (each takes --api <api.sock>; the service's own socket by default)\n";
 
 /** Increment 1.12 (D-574, D-575): the import commands and how many words each takes. */
-const IMPORT_COMMANDS: Readonly<Record<string, number>> = Object.freeze({ secrets: 0, prepare: 1, discard: 1, receive: 1, export: 1 });
+const IMPORT_COMMANDS: Readonly<Record<string, number>> = Object.freeze({ secrets: 0, check: 0, scan: 0, prepare: 1, discard: 1, receive: 1, export: 1 });
 
 /** What the draft line carries beyond the service's answer: how long the Windows side may let ssh-keygen sign (D-271). */
 export type DraftLine = DraftAnswer & { readonly sign_seconds: number };
