@@ -17,7 +17,7 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
-## Phase 2, Increment 2.0: adoption and carry-in (D-599 to D-606)
+## Phase 2, Increment 2.0: adoption and carry-in (D-599 to D-607)
 
 **Done (on the branch):**
 - Item 1 (D-599): the director's patch applied word for word with `git am` (NS-7, NS-8, the roadmap, architecture 1.0.1, the Phase 2 plan).
@@ -25,6 +25,7 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Item 3: P2-R1 to P2-R6 are D-600 to D-605.
 - Item 4: the README says what works today.
 - Item 5 (D-606): no live document names Phase 3 or Phase 4 by its old meaning.
+- Found by CI (D-607): two races in the Windows end-to-end check, fixed by waiting for the event itself.
 
 **Remaining:** CI green on the head; review; the merge gate.
 

@@ -7816,3 +7816,12 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Every tracked file was searched for "Phase 3" and "Phase 4". Outside `spec/` and the Phase 2 plan, which use the new order, the old meaning stands in two places only: the Phase 1 plan (its 1.4 item 3 and "Out of scope") and two entries here (D-530 and D-576). Both are history: a finished phase's plan and past decisions. They stay as written, and the roadmap's change log says how to read them. No live document used the old names, so none needed that correction.
 - What live documents did say of the old order in other words is corrected: `STATE.md`'s "a week of his real work" as Phase 1's gate, and the README's account of the phases.
 - **Read D-530 and D-576 so:** sub-agents stay off until Phase 4 (orchestration); the desktop app is Phase 3.
+
+## D-607 — The Windows end-to-end check waits for what it depends on: the key window's buttons and the pasted key (autopilot ruling, D-465)
+- Date: 2026-12-22
+- Status: autopilot ruling, found by CI on PR #125 (documents only), in the check of D-598
+- `verify-windows-app` failed on this pull request's first two heads at two different steps, each a race in the check, not in what it checks:
+  - **c8809fc** (job 157347220414): Windows' own key window was there with its words, but not yet its OK button, and the check pressed nothing ("a null-valued expression").
+  - **1f16984** (job 157348414995): Windows Terminal pastes in its own time, and Enter overtook the key: JUNO took an empty line, went back to its list, and the key arrived at the next prompt.
+- **Fix:** `Get-Part` waits until the part is there and can be pressed. After Ctrl+V the check waits until JUNO's window has read at least the key's length, by the kernel's count for that process (`/proc/<pid>/io`), and only then presses Enter. No limit is raised, no fixed wait is added, and no check is removed.
+- **The second race can meet a person too**, if he presses Enter at once after Ctrl+V: recorded as B-327.

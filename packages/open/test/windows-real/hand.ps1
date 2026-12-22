@@ -101,7 +101,14 @@ function Wait-KeyWindow([string]$words) {
     return $window
   }
 }
-function Get-Part($window, [string]$id) { return $window.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition $Element::AutomationIdProperty, $id)) }
+# A part of that window. Windows shows the window, and its words, before its buttons are there to press (D-607).
+function Get-Part($window, [string]$id) {
+  return Wait-Until "its part $id is there" {
+    $part = $window.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition $Element::AutomationIdProperty, $id))
+    if ($null -eq $part -or -not $part.Current.IsEnabled) { return $null }
+    return $part
+  }
+}
 function Invoke-Part($window, [string]$id) { (Get-Part $window $id).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
 
 # What is on the screen, for a step that failed.
