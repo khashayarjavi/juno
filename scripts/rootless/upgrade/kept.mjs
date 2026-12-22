@@ -41,10 +41,12 @@ if (what === "take") {
   // The check must not pass because there was nothing to keep.
   const names = Object.keys(now.same);
   const has = (start) => names.some((name) => name.startsWith(start) && !now.same[name].endsWith("folder"));
-  const missing = SAME.filter((root) => !has(root));
+  // An approved project's grant is in the journal and in JUNO's own list; the grants folder is for grants written by hand.
+  const missing = SAME.filter((root) => !has(root) && root !== `${STATE}/grants`);
+  if (now.projects.length === 0) missing.push("the projects");
   if (missing.length > 0 || Object.keys(now.grows).length === 0 || Object.keys(now.engines).length !== 2) throw new Error(`nothing to keep in: ${missing.join(", ")} (engines: ${Object.keys(now.engines).join(", ")})`);
   writeFileSync(file, JSON.stringify(now));
-  process.stdout.write(`kept.mjs: ${String(names.length)} files and folders, ${String(Object.keys(now.grows).length)} journal files, engines ${Object.keys(now.engines).join(" and ")}\n`);
+  process.stdout.write(`kept.mjs: projects ${JSON.stringify(now.projects)}\nkept.mjs: ${String(names.length)} files and folders, ${String(Object.keys(now.grows).length)} journal files, engines ${Object.keys(now.engines).join(" and ")}\n`);
 } else if (what === "compare") {
   const before = JSON.parse(readFileSync(file, "utf8"));
   const now = take();
