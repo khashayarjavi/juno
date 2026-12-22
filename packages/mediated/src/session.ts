@@ -1028,6 +1028,10 @@ export class MediatedSessions {
     if (mapped.kind === "reject") return this.#reject(session, mapped.reason, input.tool_name, undefined, input.tool_use_id);
     if (mapped.kind === "park") return this.#park(session, mapped.reason, mapped.detail, mapped.overridable);
 
+    // Phase 2 Increment 2.5: the operator's plugins are asked first, and the boundary joins their answer to its own. They
+    // take their time, so whatever the boundary judges by (the session, its class, where each path leads) is read after it.
+    const restriction = await this.#askPlugins(session, input);
+    if (this.#ended(session) !== null) return deny("this session ended while JUNO asked your plugins about the call, so it does not run");
     // §4.3 V6-7: a read of a source classified above the provider's clearance parks before it runs. The boundary judges it
     // at step 5, after integrity, scope and effects, so a park that cannot be overridden always wins (D-150). What the call
     // reads comes from the tool table, and its class from the one classification function (D-162).
@@ -1037,8 +1041,6 @@ export class MediatedSessions {
     const base: TaskContext = { task: { ...session.task, sensitivity_floor: session.floor }, constants, synthesis: { sensitivity: session.floor }, reversible: session.reversible, unrestorable: await this.#unrestorable(session), readGate: { reads, clearance: session.request.provider_clearance } };
     const canonical: CanonicalPaths = await this.#resolver.resolve(built.boundary.pathsToResolve(base, mapped.proposal));
     const ignored = this.#ignored(session, canonical);
-    // Phase 2 Increment 2.5: the operator's plugins are asked before the boundary judges, which joins their answer to its own.
-    const restriction = await this.#askPlugins(session, input);
     const verdict: Verdict = built.boundary.authorize({ ...base, canonical, ...(Object.keys(ignored).length === 0 ? {} : { ignored }), ...(restriction === null ? {} : { restriction }) }, mapped.proposal);
     if (verdict.outcome === "proceed") {
       session.governed.clearRejections();
@@ -1864,6 +1866,7 @@ export class MediatedSessions {
     if (maxSensitivity(reading.sensitivity, session.request.provider_clearance) !== session.request.provider_clearance) return refuse(`skills count as ${reading.sensitivity} (the parameter service.skills.sensitivity), above what this session's model may be given`);
     // The operator's plugins judge this read too, joined by THE combining function (Phase 2 Increment 2.5).
     const said = await this.#askPlugins(session, input);
+    if (this.#ended(session) !== null) return deny("this session ended while JUNO asked your plugins about the call, so it does not run");
     const outcome = said === null ? "proceed" : stricter("proceed", said.outcome);
     if (said !== null && outcome === "reject") return refuse(said.says);
     if (said !== null && outcome === "park") return this.#hold(session, input, said, input.tool_use_id === undefined ? {} : { tool_use_id: input.tool_use_id });

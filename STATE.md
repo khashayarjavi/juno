@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.4, MCP servers (layers L5, L1, L2). Branch `claude/project-thread-7z3cup`, PR #129, started from 2.3's (PR #128), which started from 2.2's (PR #127). Both are merged, and main is merged in. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
+**Current increment:** 2.4, MCP servers (branch `claude/project-thread-7z3cup`, PR #129, in its merge gate) and 2.5, plugins and the monotonic rule (layers L5, L0, L1; branch `claude/project-thread-mjh59u`, started from 2.4's). After them, 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -16,6 +16,20 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 > Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it.
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
+
+## Phase 2, Increment 2.5: plugins and the monotonic rule (D-633 to D-638)
+
+**NOT PROVEN:** nothing was tried on the operator's PC, no published plugin was used, and no real AI model has worked with one: both engines are proven with scripted models (D-002). A plugin's attempt on a file or a socket is refused by Linux and is not in JUNO's journal; only what it tries over the contract is. All plugins and local tool servers share one account, so a hostile plugin could disturb another plugin's check, though never the kernel's (B-401).
+
+**Done (on the branch):**
+- Items 1 and 2 (D-633, D-635, D-636): plugins run as `juno-extension` over contract 1.0.0, at four points: watch a session, add to the instructions, change how a result is shown, stop or hold a call.
+- Item 3 (D-634): one combining function; every attack fails and is journalled. The one-line removals: `docs/evidence/phase-2-plugins.md`. The two plugins of `packages/runner/test/plugins` work, and are stopped, on `claude-sdk` and on `open`.
+- Items 4 and 5 (D-637, D-638): what a failure means; the order. Service API 1.10.0.
+- The rootless jobs prove that a plugin's process reads neither the journal nor a key (`packages/extensions/test/tool-servers.rootless.ts`).
+- `verify-windows-app` installs a plugin, sees its words and its denial, and removes it, with no scripted answers.
+- His actions: install and turn on a plugin 3; let a held call pass 1 (/resume); turn one off 3 (/extensions, its number, a number).
+
+**Remaining:** the pull request, its review, CI green, the merge gate.
 
 ## Phase 2, Increment 2.4: MCP servers (D-626 to D-632)
 

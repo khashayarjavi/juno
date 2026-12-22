@@ -92,7 +92,7 @@ function ownProgram(path: string, runs: string, file: (path: string) => Buffer |
   if (runs.startsWith("-") || runs.split("/").includes("..") || file(runs) === null) throw new PackageRefusal(`its ${path} runs ${runs}, which is no file of the package`);
 }
 
-const runWords = ({ program, file, args }: PluginDefinition["run"]): string => `run a program on this PC: ${program} ${[file, ...args].join(" ")}`;
+const runWords = ({ program, file, args }: PluginDefinition["run"]): string => `run a program on this PC: ${program} ${[file, ...args].join(" ")} (JUNO does not control what the program itself does there)`;
 
 function readServer(file: (path: string) => Buffer | null): ServerDefinition {
   const { $schema: _schema, ...server } = read(ServerFile, SERVER_FILE, file(SERVER_FILE));

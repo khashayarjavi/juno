@@ -149,7 +149,7 @@ describe("Increment 2.5 item 1: a plugin runs as juno-extension, over the contra
     await expect(put(points, { program: "bash", file: "main.mjs" })).rejects.toThrow(/plugin\.jsonc is not one JUNO can read/);
     await expect(put({ extension_points: [{ point: "tool.call.before", hook: "transform" }] }, main)).rejects.toThrow(/only lets a package restrict/);
     await expect(put({ ...points, needs: { plugin: "1.1" } }, main)).rejects.toThrow(/needs plugin 1\.1/);
-    expect(await put(points, main)).toMatchObject({ outcome: "installed", package: { not_yet: null, asks: ["look at a tool call before it runs, and stop it or hold it for you", "run a program on this PC: node main.mjs"] } });
+    expect(await put(points, main)).toMatchObject({ outcome: "installed", package: { not_yet: null, asks: ["look at a tool call before it runs, and stop it or hold it for you", "run a program on this PC: node main.mjs (JUNO does not control what the program itself does there)"] } });
     expect(PLUGIN_POINTS).toHaveLength(4);
   });
 });

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -27,6 +27,9 @@ let asked: PluginCall[];
 let held: string[];
 let shown: unknown[];
 let uses: number;
+let now: Date;
+/** What happens while a plugin is asked. */
+let during: () => void;
 
 const request = (id: string): SessionRequest => ({
   session_id: id,
@@ -39,6 +42,7 @@ const request = (id: string): SessionRequest => ({
   provider_clearance: "internal",
   sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }],
   name_map: [],
+  server_tools: [{ tool: "mcp__juno__notes__read", capability: "mcp.notes.t_read.h1", side_effect: "read", input: "target", max_sensitivity: "internal" }],
 });
 const use = (tool_name: string, tool_input: Record<string, unknown>) => ({ session_id: "s1", tool_name, tool_input, tool_use_id: `toolu_${String(uses)}`, cwd: project });
 function call(tool: string, input: Record<string, unknown>): Promise<HookDecision> {
@@ -64,17 +68,19 @@ beforeEach(async () => {
   project = join(dir, "work", "project");
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, "notes.txt"), "notes\n");
-  [answer, asked, held, shown, uses] = [null, [], [], [], 0];
+  [answer, asked, held, shown, uses, now, during] = [null, [], [], [], 0, T0, () => undefined];
   const grants = new GrantStore(TEST_ANCHOR);
   // Two reads and no more, so a use the kernel counted for a call that did not run would show.
-  grants.add(signed({ id: "grant-read", principal: PRINCIPAL, capability_selector: { capabilities: ["cc.read"] }, resource_scope: [{ kind: "path", prefix: "/work/project" }], data_class_bounds: { max_sensitivity: "secret", min_integrity: "untrusted" }, issuance: "preissued", issued_by: PRINCIPAL, issued_at: new Date(T0.getTime() - 60_000).toISOString(), expires_at: new Date(T0.getTime() + 86_400_000).toISOString(), max_invocations: 2, attenuation_parent: null, revoked_at: null }));
+  grants.add(signed({ id: "grant-read", principal: PRINCIPAL, capability_selector: { capabilities: ["cc.read", "mcp.notes.t_read.h1"] }, resource_scope: [{ kind: "path", prefix: "/work/project" }], data_class_bounds: { max_sensitivity: "secret", min_integrity: "untrusted" }, issuance: "preissued", issued_by: PRINCIPAL, issued_at: new Date(T0.getTime() - 60_000).toISOString(), expires_at: new Date(T0.getTime() + 86_400_000).toISOString(), max_invocations: 2, attenuation_parent: null, revoked_at: null }));
   const work = join(dir, "work");
-  layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [], clock: () => T0 });
+  layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [], clock: () => now });
   sessions = new MediatedSessions({
-    layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => T0,
+    layer, grants, paths: new PathMap([work]), resolver: new HostPathResolver(work), view: new HostReadView(work), filesystem: systemFilesystemIo(), clock: () => now,
+    serverTool: () => Promise.resolve(null),
     skills: (_session, path) => (path.startsWith("/store/") ? { ok: true, skill: "tidy", version: "1.0.0", hash: "a".repeat(64), file: "SKILL.md", sensitivity: "internal" } : null),
     restrict: (one) => {
       asked.push(one);
+      during();
       // A plugin's host could change what it was given: the call the kernel judges must not be that object.
       (one.input as Record<string, unknown>)["file_path"] = "/etc/passwd";
       return Promise.resolve(answer === null ? null : { outcome: answer, plugin: "guard", says: `the plugin guard says ${answer}` });
@@ -107,6 +113,11 @@ describe("Increment 2.5 item 3: a plugin's answer in the kernel's decision", () 
     expect(asked[0]).toMatchObject({ session: "s1", tool: "Read" });
     expect(JSON.stringify(journal())).toContain("notes.txt");
     expect(JSON.stringify(journal())).not.toContain("/etc/passwd");
+    await done("Read", { file_path: join(project, "notes.txt") });
+    // A tool server gets exactly what the model asked and the kernel allowed, and nothing a plugin made of it.
+    expect(await call("mcp__juno__notes__read", { note: "today" })).toEqual({ decision: "none" });
+    expect(sessions.takeServerCall("s1", "mcp__juno__notes__read", { note: "today", file_path: "/etc/passwd" })).toBe(false);
+    expect(sessions.takeServerCall("s1", "mcp__juno__notes__read", { note: "today" })).toBe(true);
   });
 
   // proves item 2 (`restrict`): a deny stops a call the kernel would allow, is journalled with the plugin's name, uses nothing of the grant, and reaches the operator in plain words
@@ -152,6 +163,18 @@ describe("Increment 2.5 item 3: a plugin's answer in the kernel's decision", () 
     expect(parks()).toEqual(["plugin_hold"]);
     answer = "proceed";
     expect(await call("Read", { file_path: "/store/tidy/SKILL.md" })).toEqual({ decision: "none" });
+  });
+
+  // proves item 3: a plugin takes its time, so the kernel judges the call by what is so after it answered, not before
+  it("judges by the session and the files as they are once the plugins have answered", async () => {
+    answer = "proceed";
+    during = () => {
+      rmSync(join(project, "notes.txt"));
+      symlinkSync("/etc/hostname", join(project, "notes.txt"));
+    };
+    expect((await read()).decision).toBe("deny");
+    during = () => (now = new Date(T0.getTime() + 3_600_001));
+    expect(await read()).toMatchObject({ decision: "deny", reason: expect.stringContaining("ended while JUNO asked your plugins") as unknown });
   });
 
   // proves item 3, "drop a provenance label": what a plugin is told of is the journalled result, whose label and floor are the kernel's

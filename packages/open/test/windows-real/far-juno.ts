@@ -19,8 +19,9 @@ import { FAKE_KEY, FAKE_MODELS, FAKE_PROVIDER } from "./fake-provider.js";
  *   juno up                 JUNO's own waiting, but the service is started by this program instead of by systemd
  *   juno doctor --problems  answers that there is no problem: what it checks (Docker, OpenCode, the anchors) is not here
  *   the service             the engine's scripted OpenCode (D-002), a scripted provider at Groq's address, anchors kept in
- *                           memory, and no sealed container; a local tool server runs as the service's own account, not
- *                           juno-extension (Phase 2 Increment 2.4; the rootless jobs run it as that account)
+ *                           memory, and no sealed container; a local tool server or a plugin runs as the service's own
+ *                           account, not juno-extension (Phase 2 Increments 2.4 and 2.5; the rootless jobs run both as
+ *                           that account)
  */
 
 const SERVICE = "far-service";
@@ -36,7 +37,7 @@ const provider: ReachFetch = (url, headers) => {
   return Promise.resolve(headers["authorization"] === `Bearer ${FAKE_KEY}` ? { status: 200, body: JSON.stringify({ data: FAKE_MODELS.map((id) => ({ id })) }) } : { status: 401, body: "invalid key" });
 };
 
-/** Starts a tool server's program as this account. */
+/** Starts a tool server's or a plugin's program as this account. */
 const toolLauncher: AgentLauncher = {
   account: process.getuid?.() ?? 0,
   launch({ program, args: given, cwd, env }): AgentProcess {
@@ -58,7 +59,9 @@ async function serve(): Promise<number> {
   // Then a tool server's (Increment 2.4): it reads the note, sends it (which waits for him), sends it once he approved.
   const sends: FakeTurn = { calls: [{ id: "call_3", tool: "juno_notebook__send_note", input: { to: "a friend" } }], tokens };
   const notes: readonly FakeTurn[] = [{ calls: [{ id: "call_2", tool: "juno_notebook__read_note", input: {} }], tokens }, sends, sends, { calls: [], tokens, text: "Your note went to a friend." }];
-  const opencode: FakeOpenCode = new FakeOpenCode([opens, { calls: [], tokens, text: "Your notes are in order." }, ...notes], () => undefined);
+  // Then a plugin's (Increment 2.5): it reads the file the plugin keeps private.
+  const reads: readonly FakeTurn[] = [{ calls: [{ id: "call_4", tool: "read", input: { path: `${L.workspace}/shop-site/private.txt` } }], tokens }, { calls: [], tokens, text: "I may not read that file." }];
+  const opencode: FakeOpenCode = new FakeOpenCode([opens, { calls: [], tokens, text: "Your notes are in order." }, ...notes, ...reads], () => undefined);
   const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine(context, provider, opencode) };
   const hosting = await engineHosting(L.engines, { host: ordinaryHost(), modules: () => Promise.resolve(module) });
   const packages = await extensionsHosting(undefined, { local: { launcher: toolLauncher, programs: { node: process.execPath } } });
