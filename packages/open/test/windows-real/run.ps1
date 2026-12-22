@@ -152,9 +152,20 @@ try {
   # -------------------------------------------------------------------------------------------------------------------
   # 3. /keys, inside the project: a wrong key saves nothing; a good one takes effect at once and is seen nowhere.
   $Key = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fake-provider.ts')), 'FAKE_KEY = "([^"]+)"').Groups[1].Value
+  # How much JUNO's window has read so far, by the kernel's own count for its process (none when it is not the only one).
+  function Get-WindowRead {
+    $counts = @((Invoke-Ubuntu 'root' @('/bin/sh', '-c', 'for p in /proc/[0-9]*; do if tr ''\000'' '' '' < $p/cmdline | grep -q ''far-juno.js ap[p] open --window''; then sed -n ''s/^rchar: //p'' $p/io; fi; done 2>/dev/null; true')) -split "`n" | Where-Object { $_ -match '^\d+$' })
+    if ($counts.Count -ne 1) { return $null }
+    return [long]$counts[0]
+  }
+  # Windows Terminal pastes in its own time, so Enter can overtake the key (D-607); a hidden key cannot be seen arriving.
+  # So Enter waits until JUNO's window has read as much as was pasted.
   function Send-Key([string]$key) {
+    $before = Wait-Until "JUNO's window is one process, waiting for the key" { return Get-WindowRead }
     [System.Windows.Forms.Clipboard]::SetText($key)
     Send-Keys '^v'
+    Wait-Until "JUNO's window has read the pasted key" { $now = Get-WindowRead; return $null -ne $now -and $now -ge $before + $key.Length } | Out-Null
+    Wait-Terminal ''
     Send-Keys '{ENTER}'
     [System.Windows.Forms.Clipboard]::Clear()
   }

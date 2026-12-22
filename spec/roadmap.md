@@ -6,7 +6,7 @@ Every phase has a goal the operator can feel, a time box, the layers it advances
 
 **Phase rules**
 1. Only the current phase is worked on. Nothing is built "for later", except the extension points and parameters the architecture requires.
-2. A phase is done when its exit gate is met: CI green, merged, and **the operator has used the result as stated**.
+2. A phase is done when its exit gate is met: CI green, merged, and **the operator has used the result as stated**. Until the desktop app exists, that use is a try of about 10 minutes on his PC (NS-7).
 3. Running more than 30% over the time box: the director stops and reports to the operator (North Star §7).
 4. Each phase starts with a short plan, `docs/plans/phase-<n>-<name>.md`, written by the director: increments, acceptance tests and parameters introduced.
 
@@ -52,7 +52,7 @@ These form layer L1 and the guest engines. They are not reopened unless a phase 
 - A one-command install path for the operator's PC; the full test suite stays in CI.
 
 **Out of scope:** skills and plugins; multiple simultaneous agents; Bots; the desktop app.
-**Exit gate:** the operator does a week of real work on his own repositories with `juno`, on Claude and on a free model, without opening Claude Code.
+**Exit gate (amended by NS-7):** met on 2026-12-22, when the operator added a real project on his PC and Claude answered in it. The week of real work moved to Phase 3's gate.
 
 ## Phase 2: skills and systems (time box: 3 weeks) — L5
 
@@ -63,22 +63,30 @@ These form layer L1 and the guest engines. They are not reopened unless a phase 
 - DPBDS installed as the first system.
 
 **Exit gate:** the operator installs a skill and DPBDS, a session uses both, and he removes one cleanly.
+**Plan:** `docs/plans/phase-2-skills-and-systems.md`.
 
-## Phase 3: orchestration and Bots (time box: 5 weeks) — L6, L7
+## Phase 3: the desktop app (time box: 6 weeks) — L8, L0
+
+**Goal:** JUNO is an app like any other: the operator opens it with one click and does everything in it.
+**Deliver:**
+- One window for projects, conversations, diffs, undo, approvals, API keys, models, profiles and the library of skills and systems from Phase 2. It replaces the terminal and the separate Windows windows for daily use.
+- **The shortest path to work** (NS-8): one click opens JUNO; no more than three clicks from a new project to its first message. The first installation is counted and shortened too.
+- Several conversations open at once, each its own session.
+- The app talks to the service through the Service API only, and holds no logic of its own. The terminal app keeps working.
+
+**Out of scope:** the board of many agents, budgets per Bot and the memory view, which arrive with Phase 4; the parameter control plane (Phase 5).
+**Exit gate:** the full week (NS-7): the operator does a week of real work on his own projects from the app, on Claude and on a free model, without opening Claude Code. This carries Phase 1's week.
+
+## Phase 4: orchestration and Bots (time box: 5 weeks) — L6, L7, L8
 
 **Goal:** many agents at once, and agents that work while the operator is away.
 **Deliver:**
-- Parallel sessions across engines; sub-agents and teams with handoffs and delegation provenance (D-006).
+- Agents working in parallel across engines; sub-agents and teams with handoffs and delegation provenance (D-006).
 - Standing tasks (Bots): schedules and triggers, per-period budgets, governed memory (view, edit, delete), the phone link.
+- In the app: the agents board, the Bots, their budgets, and memory.
 - First Bots: a JVPN server watcher, a کارآگاه گجت price watcher, and a VPN Academy post drafter (publishing always gated).
 
 **Exit gate:** the three Bots run for a week within fewer than 5 interruptions a day, and the operator runs two agents in parallel on real work.
-
-## Phase 4: the mothership app (time box: 6 weeks) — L8
-
-**Goal:** the operator runs his day from a desktop app.
-**Deliver:** an agents board, conversations, artifacts, the approval queue, budgets, memory, a skills library and model and profile selection. It talks to the service over its private socket, and holds no logic of its own.
-**Exit gate:** a week of daily use from the app.
 
 ## Phase 5: control planes and multimodal (time box: 5 weeks) — L3, L5, L8 (Group K)
 
@@ -101,3 +109,4 @@ Licence choice; installer and documentation; multiple users; the hosted service;
 | Date | Change |
 |---|---|
 | 2026-12-13 | Adopted (NS-1 to NS-6). |
+| 2026-12-22 | NS-7 and NS-8. The desktop app is now Phase 3; orchestration and Bots are now Phase 4. In documents written before this date, "Phase 3" means orchestration and "Phase 4" means the desktop app. The week of real use moved from Phase 1 to Phase 3. |
