@@ -241,6 +241,7 @@ export async function manageExtensions(at: At): Promise<void> {
       packages.forEach((view, index) => {
         say("text", "ext_line", { number: index + 1, package: shown(view), version: view.version, kind: view.kind, where: where(at, view) });
         for (const ask of view.asks) say("dim", "ext_asks", { ask });
+        if (view.order !== null) say("dim", "ext_order", view.order);
         sayTrouble(at.painter, at.write, view);
       });
       say("text", "ext_number");
@@ -265,6 +266,7 @@ async function one(at: At, view: PackageView): Promise<void> {
   const { place, commit } = view.source;
   say("dim", commit === null ? "ext_source" : "ext_source_commit", { place, commit: commit ?? "" });
   showAsks(at, view);
+  if (view.order !== null) say("dim", "ext_order", view.order);
   sayTrouble(at.painter, at.write, view);
   if (view.waiting !== null) showChanges(at, view.waiting.changes);
   await choose(at, view, [

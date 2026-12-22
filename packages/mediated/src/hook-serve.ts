@@ -392,6 +392,10 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       parameters: () => parameterStore.current,
       skills: (session, path) => manager?.skillRead(session, path) ?? null,
       serverTool: async (session, tool) => (manager === null ? "JUNO is still starting" : manager.toolRefusal(session, tool)),
+      // Phase 2 Increment 2.5: the operator's plugins, asked of the session manager; without one no session is JUNO's own.
+      restrict: async ({ session, ...call }) => (manager !== null ? manager.restrict(session, call) : apiSocket === undefined ? null : { outcome: "reject", plugin: "", says: "JUNO is still starting" }),
+      held: ({ session, ...call }, says) => manager?.pluginHeld(session, call, says),
+      result: ({ session, ...result }) => manager?.toolResult(session, result),
       ...(gateway === undefined ? {} : { gateway: { server: gateway } }),
       locks,
       ...(io.clock === undefined ? {} : { clock: io.clock }),
@@ -440,6 +444,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // back (interrupting the runs a stop of the service ended), behind the runner-only control socket (§3.6).
   let apiService: ServiceApiServer | null = null;
   let extensions: ExtensionControl | null = null;
+  let packagesOff: string | null = null;
   if (apiSocket !== undefined) {
     let hosted: HostedEngines;
     try {
@@ -458,7 +463,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         extensions = await io.extensions({ root: extensionsDir, keys: join(dirname(journal), "tool-keys"), journal: layerJournal(layer), parameters: () => parameterStore.current, base });
         if (extensions === null) io.err("juno hook: packages cannot be installed: this copy of JUNO has no extensions part\n");
       } catch (error: unknown) {
-        io.err(`juno hook: packages are off until the next start: ${displayLine(operatorText(error instanceof Error ? error.message : String(error)))}\n`);
+        packagesOff = displayLine(operatorText(error instanceof Error ? error.message : String(error)));
+        io.err(`juno hook: packages are off until the next start: ${packagesOff}\n`);
       }
     }
     try {
@@ -477,6 +483,8 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // and the operator's undo of them.
         changes: sessions,
         ...(extensions === null ? {} : { extensions, readFolder: projectFolderReader(sealed) }),
+        ...(packagesOff === null ? {} : { packagesOff }),
+        sensitivityOf: (run) => sessions.sensitivityOf(run),
         // Phase 2 Increment 2.4: the tool servers' calls, passed on only as the kernel allowed them.
         ...(hosted.exchange === undefined ? {} : { doors: new ToolDoorService(layer, { exchange: hosted.exchange, ...(io.toolShim === undefined ? {} : { shim: io.toolShim }), take: (run, tool, input) => sessions.takeServerCall(run, tool, input) }) }),
         clock: () => new Date(layer.now()),

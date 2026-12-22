@@ -41,6 +41,10 @@ export type EntryView =
   | { readonly seq: number; readonly kind: "skills"; readonly listed: readonly string[]; readonly left_off: readonly string[]; readonly bytes: number }
   /** A file of a skill the kernel let the model open. */
   | { readonly seq: number; readonly kind: "skill"; readonly skill: string; readonly version: string; readonly file: string }
+  /** A plugin that failed, was skipped, was turned off, or was sent nothing (Phase 2 Increment 2.5). */
+  | { readonly seq: number; readonly kind: "plugin"; readonly plugin: string; readonly outcome: string; readonly why: string }
+  /** A plugin's own words: added to the model's instructions, or (with `tool`) shown for a tool's result. */
+  | { readonly seq: number; readonly kind: "plugin_words"; readonly plugin: string; readonly tool: string | null; readonly lines: readonly string[]; readonly hidden: number }
   | { readonly seq: number; readonly kind: "undo"; readonly outcome: string; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[] };
 
 /** Text as lines a screen may show (D-249). */
@@ -161,6 +165,12 @@ export function entryView(entry: NoteEntry, maxDiffLines: number): EntryView | n
       return { seq, kind: "input", lines: note.skill === undefined || note.text !== "" ? screenLines(note.text) : [], ...(note.skill === undefined ? {} : { skill: one(note.skill.name) }) };
     case "service_skills":
       return note.listed.length + note.left_off.length === 0 ? null : { seq, kind: "skills", listed: note.listed.map(({ name }) => one(name)), left_off: note.left_off.map(({ name }) => one(name)), bytes: note.bytes };
+    case "service_plugin":
+      return { seq, kind: "plugin", plugin: note.plugin, outcome: note.outcome, why: one(note.why) };
+    case "service_plugin_words": {
+      const lines = screenLines(note.text);
+      return { seq, kind: "plugin_words", plugin: note.plugin, tool: note.tool === null ? null : one(note.tool), lines: lines.slice(0, maxDiffLines), hidden: Math.max(0, lines.length - maxDiffLines) };
+    }
     case "service_outcome":
       return { seq, kind: "outcome", state: note.state, reason: note.reason === null ? null : one(note.reason) };
     case "service_decision":

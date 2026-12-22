@@ -39,7 +39,7 @@ const open = async (): Promise<void> => {
     models: scriptModels(),
     clock: () => T0,
     trust: { levels: () => [], grants, workspace: work, checkCommand: () => null, anchorText: `ssh-ed25519 ${sshPublicKeyBlob(TEST_OPERATOR_KEY).toString("base64")} JUNO device key\n` },
-    extensions: { servers: () => on, keys: () => [], connect: () => ({ tools: () => Promise.resolve({ tools: listed, refused: [] }), call: () => Promise.reject(new Error("no call")), close: () => undefined }) } as unknown as ExtensionControl,
+    extensions: { servers: () => on, plugins: () => [], keys: () => [], connect: () => ({ tools: () => Promise.resolve({ tools: listed, refused: [] }), call: () => Promise.reject(new Error("no call")), close: () => undefined }) } as unknown as ExtensionControl,
     doors: { open: (run, tools) => (doors.set(run, tools), Promise.resolve({ command: "", args: [], close: () => undefined })) },
   });
 };

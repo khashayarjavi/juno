@@ -1,21 +1,23 @@
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
-import { AgentDefinition, AgentTool, ID, type PackageKind, ParameterValues, ServerDefinition } from "../../service/src/index.js";
+import { AgentDefinition, AgentTool, ID, type PackageKind, ParameterValues, PluginDefinition, ServerDefinition } from "../../service/src/index.js";
 import { plainLine } from "./hidden.js";
 import { PackageRefusal } from "./refusal.js";
 
 /**
- * What an agent, a profile or a tool server package holds (Phase 2 Increments 2.3 and 2.4), part of the package format: data only.
+ * What an agent, a profile, a tool server or a plugin package holds (Phase 2 Increments 2.3 to 2.5), part of the package format: data only.
  *
  *   an agent     agent.jsonc  { role, engine?, model?, tools?, skills?, parameters? }, and agent.md, its prompt
  *   a profile    profile.jsonc  { values }
  *   a server     server.jsonc  { run: { program, file, args? }, keys? } or { url, keys? } (Phase 2 Increment 2.4)
+ *   a plugin     plugin.jsonc  { run: { program, file, args? } } (Phase 2 Increment 2.5); where it plugs in is in its manifest
  */
 
 export const AGENT_FILE = "agent.jsonc";
 export const AGENT_PROMPT_FILE = "agent.md";
 export const PROFILE_FILE = "profile.jsonc";
 export const SERVER_FILE = "server.jsonc";
+export const PLUGIN_FILE = "plugin.jsonc";
 /** The most characters one value of a parameter may hold as JSON: part of the format, so every value can be shown whole. */
 const VALUE_MAX = 1_000;
 
@@ -34,8 +36,10 @@ const ProfileFile = z.strictObject({ $schema: z.string().max(500).optional(), va
 
 const [LocalServer, RemoteServer] = ServerDefinition.options;
 const schemaLine = { $schema: z.string().max(500).optional() };
+const Run = LocalServer.shape.run.extend({ args: LocalServer.shape.run.shape.args.default([]) });
+const PluginFile = PluginDefinition.extend({ ...schemaLine, run: Run });
 const ServerFile = z.union([
-  LocalServer.extend({ ...schemaLine, run: LocalServer.shape.run.extend({ args: LocalServer.shape.run.shape.args.default([]) }), keys: LocalServer.shape.keys.default([]) }),
+  LocalServer.extend({ ...schemaLine, run: Run, keys: LocalServer.shape.keys.default([]) }),
   RemoteServer.extend({ ...schemaLine, keys: RemoteServer.shape.keys.default([]) }),
 ]);
 /** The variables a key may not be: they are the launcher's, or change how a program starts. */
@@ -43,7 +47,7 @@ const TAKEN_VARIABLE = /^(HOME|USER|LOGNAME|PATH|SHELL|JUNO_.*|XDG_.*|LD_.*|NODE
 /** The headers a key may not go in: they are the protocol's own. */
 const TAKEN_HEADER = /^(host|connection|content-.*|accept.*|transfer-encoding|mcp-.*|cookie2?|origin|te|trailer|upgrade|expect|keep-alive|proxy-.*|sec-.*)$/i;
 
-export type Definition = { readonly kind: "mcp-server"; readonly server: ServerDefinition } | { readonly kind: "agent"; readonly agent: AgentDefinition } | { readonly kind: "profile"; readonly values: Readonly<Record<string, unknown>> };
+export type Definition = { readonly kind: "plugin"; readonly plugin: PluginDefinition } | { readonly kind: "mcp-server"; readonly server: ServerDefinition } | { readonly kind: "agent"; readonly agent: AgentDefinition } | { readonly kind: "profile"; readonly values: Readonly<Record<string, unknown>> };
 
 function read<T>(schema: z.ZodType<T>, path: string, bytes: Buffer | null): T {
   if (bytes === null) throw new PackageRefusal(`it holds no ${path}`);
@@ -68,6 +72,12 @@ export function readDefinition(kind: PackageKind, file: (path: string) => Buffer
     return { kind, values };
   }
   if (kind === "mcp-server") return { kind, server: readServer(file) };
+  if (kind === "plugin") {
+    const { run } = read(PluginFile, PLUGIN_FILE, file(PLUGIN_FILE));
+    showable(PLUGIN_FILE, [run.file, ...run.args], {});
+    ownProgram(PLUGIN_FILE, run.file, file);
+    return { kind, plugin: { run } };
+  }
   if (kind !== "agent") return null;
   const { role, engine, model, tools = null, skills = null, parameters } = read(AgentFile, AGENT_FILE, file(AGENT_FILE));
   showable(AGENT_FILE, [role, engine ?? "", model ?? ""], parameters);
@@ -76,6 +86,13 @@ export function readDefinition(kind: PackageKind, file: (path: string) => Buffer
   if (prompt.trim() === "") throw new PackageRefusal(`it holds no ${AGENT_PROMPT_FILE} with the agent's instructions`);
   return { kind, agent: { role, prompt, prefers: engine === undefined || model === undefined ? null : { engine, model }, tools, skills, parameters } };
 }
+
+/** A program's file is one of the package's own, so what runs is what he installed. */
+function ownProgram(path: string, runs: string, file: (path: string) => Buffer | null): void {
+  if (runs.startsWith("-") || runs.split("/").includes("..") || file(runs) === null) throw new PackageRefusal(`its ${path} runs ${runs}, which is no file of the package`);
+}
+
+const runWords = ({ program, file, args }: PluginDefinition["run"]): string => `run a program on this PC: ${program} ${[file, ...args].join(" ")}`;
 
 function readServer(file: (path: string) => Buffer | null): ServerDefinition {
   const { $schema: _schema, ...server } = read(ServerFile, SERVER_FILE, file(SERVER_FILE));
@@ -93,8 +110,7 @@ function readServer(file: (path: string) => Buffer | null): ServerDefinition {
   if (server.keys.some(({ header, prefix }) => header !== undefined || prefix !== undefined)) throw new PackageRefusal(`its ${SERVER_FILE} names a header, which only a server at an address has`);
   const taken = server.keys.find(({ name }) => TAKEN_VARIABLE.test(name));
   if (taken !== undefined) throw new PackageRefusal(`its ${SERVER_FILE} names a key ${taken.name}, a name JUNO keeps for the program's own settings`);
-  // The program's file is one of the package's own, so what runs is what he installed.
-  if (server.run.file.startsWith("-") || server.run.file.split("/").includes("..") || file(server.run.file) === null) throw new PackageRefusal(`its ${SERVER_FILE} runs ${server.run.file}, which is no file of the package`);
+  ownProgram(SERVER_FILE, server.run.file, file);
   return server;
 }
 
@@ -104,8 +120,9 @@ export function definitionAsks(definition: Definition): string[] {
   if (definition.kind === "mcp-server") {
     const { server } = definition;
     const keys = server.keys.map(({ name, says }) => `be given a key you have for it, ${name}${says === undefined ? "" : ` (${says})`}`);
-    return ["url" in server ? `use the tool server at ${server.url}` : `run a program on this PC: ${server.run.program} ${[server.run.file, ...server.run.args].join(" ")}`, ...keys];
+    return ["url" in server ? `use the tool server at ${server.url}` : runWords(server.run), ...keys];
   }
+  if (definition.kind === "plugin") return [runWords(definition.plugin.run)];
   if (definition.kind === "profile") return ["add a profile", ...sets(definition.values)];
   const { prefers, tools, skills, parameters } = definition.agent;
   return [

@@ -6,14 +6,15 @@ import { z } from "zod";
 import { type Grant, Sensitivity, maxSensitivity, parseAtBoundary } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
-import { type GrantStore, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
+import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
-import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { EXTENSIONS_RECORD, ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import type { ExtensionControl, FolderReading, Found, LoadedPackage, ProjectFolder } from "./extensions.js";
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
+import { type JudgedCall, PluginRuns } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
 import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
@@ -28,7 +29,7 @@ import { isAbsolute, join as joinPath, relative as relativePath } from "node:pat
 
 /** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544), and the skills'. */
 export const SERVICE_PROMPTS_FILE = new URL("../prompts/service.json", import.meta.url);
-const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1) });
+const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1), plugin: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`the service's prompts ${SERVICE_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
 
 /** A prompt's `{name}` places filled once each, left to right (a value's own braces are never read again). */
@@ -106,6 +107,10 @@ export type ManagerOptions = {
   /** Phase 2 Increment 2.4: opens an engine run's way to the tool servers, with `extensions` and `trust`. Without it a session has none. */
   readonly doors?: ToolDoors;
   readonly readFolder?: (path: string) => Promise<FolderReading | null>;
+  /** Phase 2 Increment 2.5: how sensitive an engine run's data is so far, as the kernel holds it; a plugin is told nothing without it. */
+  readonly sensitivityOf?: (run: string) => Sensitivity | null;
+  /** Why the packages could not be opened at this start, when they should have been: a plugin that checks calls may be among them. */
+  readonly packagesOff?: string;
 };
 
 /** A skill on in a project, as `skills.list` shows it; `listed`: whether the model is told of it by itself. */
@@ -169,6 +174,25 @@ function packagedName({ name }: SessionProfile): string {
   return `package_${name}`;
 }
 
+/**
+ * Whether the packages' record says a plugin may be on: turned on, and not since turned off everywhere or removed. A
+ * record that does not read may say so.
+ */
+function pluginMayBeOn(journal: ServiceJournal): boolean {
+  try {
+    const plugins = new Set<string>();
+    const on = new Set<string>();
+    for (const { note } of journal.read(EXTENSIONS_RECORD)) {
+      if (note.type === "service_package_installed" && note.kind === "plugin") plugins.add(note.package);
+      if (note.type === "service_package_enabled" && plugins.has(note.package)) on.add(note.package);
+      if ((note.type === "service_package_disabled" && note.project === null) || note.type === "service_package_removed") on.delete(note.package);
+    }
+    return on.size > 0;
+  } catch {
+    return true;
+  }
+}
+
 export type Watcher = (entry: NoteEntry) => void;
 
 export class SessionManager {
@@ -183,10 +207,15 @@ export class SessionManager {
 
   readonly #toolDrafts = new Map<string, ToolDraft & { readonly answer: DraftAnswer; readonly expiresAt: Date }>();
   readonly #tools: ToolRuns | null;
+  readonly #plugins: PluginRuns | null;
+  /** Why no call may run: the packages could not be opened, and a plugin may be on among them (Phase 2 Increment 2.5 item 4). */
+  readonly #pluginsLost: string | null;
 
   private constructor(options: ManagerOptions) {
     this.#options = options;
     this.#tools = options.doors === undefined || options.extensions === undefined || options.trust === undefined ? null : new ToolRuns({ extensions: options.extensions, grants: options.trust.grants, doors: options.doors, project: (id) => this.project(id), now: () => this.#now() });
+    this.#plugins = options.extensions === undefined ? null : new PluginRuns({ extensions: options.extensions, limits: () => ({ sensitivity: Sensitivity.parse(this.#parameters().read(SERVICE_PLUGINS_SENSITIVITY)), maxFailures: this.#parameters().read(SERVICE_PLUGINS_MAX_FAILURES) }) });
+    this.#pluginsLost = options.packagesOff === undefined || !pluginMayBeOn(options.journal) ? null : `JUNO could not open your packages at this start (${options.packagesOff}), and a plugin that is on may check calls, so no call runs. Start JUNO again; if this stays, run JUNO Setup again`;
     this.#index = [...options.journal.read(INDEX_RECORD)];
     for (const id of sessionsOf(this.#index)) this.#sessions.set(id, [...options.journal.read(sessionRecord(id))]);
     // D-520: every project's current signed grant joins the service's grant store again (a restart loses nothing); a
@@ -551,6 +580,7 @@ export class SessionManager {
   /** Stops every tool server; the service's own stop. */
   closeTools(): void {
     this.#tools?.closeAll();
+    this.#plugins?.closeAll();
   }
 
   /** THE status of a project's grant now (plan item 3), with the warning days the operator configured. */
@@ -880,12 +910,14 @@ export class SessionManager {
       const offered = engine.describe().tools === true ? this.#toolsFor(project, view.agent) : [];
       const sensitivity = this.#toolSensitivity();
       const settings = this.#options.settings(view.engine, { id: run, project, session: view, tools: { grants: [...new Set(offered.map(({ grant }) => grant))], offered: offered.map(({ tool }) => runTool(tool, sensitivity)) } });
+      this.#plugins?.open(run, project.id, (note) => this.#write(id, note));
       const door = offered.length === 0 ? undefined : await this.#tools?.open(run, project.id, offered);
       const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(door === undefined ? {} : { tools: { name: TOOL_DOOR, command: door.command, args: door.args } }), ...(engine.describe().instructions === true ? { instructions: () => this.#instructionsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
       this.#tools?.close(run);
+      this.#plugins?.close(run);
       this.#write(id, { type: "service_run", run, cause, refused: `the engine did not start the run: ${error instanceof Error ? error.message : String(error)}` });
     }
   }
@@ -939,8 +971,14 @@ export class SessionManager {
     if (agent !== null && this.#options.engines.engine(engine)?.describe().instructions !== true) throw new ServiceError("refused", `the engine ${engine} does not run agents; pick another model`);
   }
 
-  /** What an engine gives its model before each input: the session's agent, then the skills. */
+  /** What an engine gives its model before each input: JUNO's own text, then what each plugin adds, in their order. */
   #instructionsText(id: string, run: string): string {
+    const added = (this.#plugins?.additions(run) ?? []).map(({ title, text }) => fill(PROMPTS.plugin, { title, text }));
+    return [this.#ownInstructions(id, run), ...added].filter((text) => text !== "").join("\n\n");
+  }
+
+  /** JUNO's own part of it: the session's agent, then the skills. */
+  #ownInstructions(id: string, run: string): string {
     const { agent } = this.#view(id);
     const words = agent === null ? [] : [fill(PROMPTS.agent, { title: agent.title, role: agent.role, prompt: agent.prompt.trim() }), ...(agent.tools === null ? [] : [agent.tools.length === 0 ? PROMPTS.agent_no_tools : fill(PROMPTS.agent_tools, { tools: agent.tools.join(", ") })])];
     return [...words, this.#skillsText(id, run)].filter((text) => text !== "").join("\n\n");
@@ -1022,8 +1060,45 @@ export class SessionManager {
     const named = skill === null ? null : this.#namedSkill(view, skill);
     const sent = this.#seeded(id, named === null ? text : fill(text === "" ? PROMPTS.begin_skill : PROMPTS.use_skill, { name: named.name, file: skillFile(named), input: text }));
     this.#write(id, { type: "service_input", text, ...(named === null ? {} : { skill: { name: named.name, version: named.version, hash: named.hash } }) });
-    await this.#drive(id, live, () => live.send(sent));
+    await this.#drive(id, live, async () => {
+      if (this.#plugins?.adds(live.id) === true) {
+        await this.#plugins.prompt(live.id, this.#ownInstructions(id, live.id), this.#options.sensitivityOf?.(live.id) ?? null, this.#mayTell(this.project(view.project)));
+        if (this.#stopAsked.has(id)) return { session: live.id, state: "stopped", reason: "the operator stopped it" };
+      }
+      return live.send(sent);
+    });
     return this.#view(id);
+  }
+
+  // Plugins (Phase 2 Increment 2.5).
+
+  /** Whether a model of this project may be given a plugin's words: they count as sensitive as what a plugin may be sent. */
+  #mayTell(project: ProjectView): boolean {
+    const most = sessionSensitivity(project);
+    return maxSensitivity(Sensitivity.parse(this.#parameters().read(SERVICE_PLUGINS_SENSITIVITY)), most) === most;
+  }
+
+  /** The session an engine run is of, or null for a run that is none of JUNO's. */
+  #sessionOf(run: string): string | null {
+    return [...this.#sessions.keys()].find((id) => run.startsWith(`${id}-r`) && /^[0-9]+$/.test(run.slice(id.length + 2))) ?? null;
+  }
+
+  /** What the plugins say of a call of an engine run, for the kernel to join to its own answer; null: none is asked. */
+  async restrict(run: string, call: JudgedCall): Promise<Restriction | null> {
+    const id = this.#sessionOf(run);
+    if (id === null) return null;
+    if (this.#pluginsLost !== null) return { outcome: "reject", plugin: "", says: this.#pluginsLost };
+    return this.#plugins?.before(run, call, this.#mayTell(this.project(this.#view(id).project))) ?? null;
+  }
+
+  /** The kernel parked a call because a plugin holds it. */
+  pluginHeld(run: string, call: Pick<JudgedCall, "tool" | "input">, says: string): void {
+    this.#plugins?.held(run, call, says);
+  }
+
+  /** The kernel journalled a tool's result: the plugins may say how it is shown. One too long to journal with its event is not sent. */
+  toolResult(run: string, result: Parameters<PluginRuns["result"]>[1]): void {
+    if (Buffer.byteLength(JSON.stringify(result.result) ?? "", "utf8") <= this.#parameters().read(SERVICE_EVENT_INPUT_BYTES)) void this.#plugins?.result(run, result);
   }
 
   /**
@@ -1062,6 +1137,7 @@ export class SessionManager {
     if (allowed.resume === "park") {
       const live = this.#live_(id);
       this.#write(id, { type: "service_decision", decision: "resume", grants: [...grants] });
+      this.#plugins?.release(live.id);
       await this.#drive(id, live, () => live.resume(grants.length === 0 ? {} : { grants: [...grants] }));
       return this.#view(id);
     }
@@ -1077,7 +1153,11 @@ export class SessionManager {
     // whatever it has not reported by the call's end is journalled then, in order, as for an engine without `observe`.
     const flush = (): void => {
       const events = live.events();
-      for (const event of events.slice(written)) this.#write(id, { type: "service_event", event: this.#kept(event) });
+      for (const event of events.slice(written)) {
+        const kept = this.#kept(event);
+        this.#write(id, { type: "service_event", event: kept });
+        this.#plugins?.event(live.id, kept, this.#options.sensitivityOf?.(live.id) ?? null);
+      }
       written = Math.max(written, events.length);
     };
     const unobserve = live.observe?.(flush) ?? null;
@@ -1112,11 +1192,13 @@ export class SessionManager {
     this.#endRun(id);
   }
 
-  /** A session's run is over: the service lets it go, and stops the tool servers it used. */
+  /** A session's run is over: the service lets it go, and stops the tool servers and plugins it used. */
   #endRun(id: string): void {
     const run = this.#live.get(id)?.id;
     this.#live.delete(id);
-    if (run !== undefined) this.#tools?.close(run);
+    if (run === undefined) return;
+    this.#tools?.close(run);
+    this.#plugins?.close(run);
   }
 
   /** A session's history: its record's notes from `from`, at most `limit`. */
@@ -1145,6 +1227,8 @@ export class SessionManager {
 
   /** THE remedy of a session's park (plan item 4), where the service knows the trust levels. */
   #remedy(view: SessionView): string | null {
+    const held = view.reason === "plugin_hold" ? (this.#plugins?.holds(view.runs.at(-1) ?? "") ?? null) : null;
+    if (held !== null) return held;
     const trust = this.#options.trust;
     const project = this.projects().find((candidate) => candidate.id === view.project);
     return trust === undefined || project === undefined ? null : parkRemedy(view, project, trust.levels());

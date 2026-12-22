@@ -383,6 +383,8 @@ export type MediatedOptions = {
    * `sensitivity` is that of the session's data so far. Whatever it answers can only make the call stricter.
    */
   readonly restrict?: (call: PluginCall) => Promise<Restriction | null>;
+  /** Phase 2 Increment 2.5: told of each call parked because a plugin holds it. */
+  readonly held?: (call: PluginCall, says: string) => void;
   /** Phase 2 Increment 2.5: told of each result once it is journalled, for how it is shown. It answers nothing. */
   readonly result?: (call: { readonly session: string; readonly tool: string; readonly failed: boolean; readonly result: unknown; readonly sensitivity: Sensitivity }) => void;
 };
@@ -504,6 +506,7 @@ export class MediatedSessions {
   readonly #skills: NonNullable<MediatedOptions["skills"]>;
   readonly #serverTool: NonNullable<MediatedOptions["serverTool"]>;
   readonly #restrict: NonNullable<MediatedOptions["restrict"]>;
+  readonly #heldByPlugin: NonNullable<MediatedOptions["held"]>;
   readonly #result: NonNullable<MediatedOptions["result"]>;
   /** The timer that releases ended sessions' locks, running only while a lock is held (D-445). */
   #sweep: ReturnType<typeof setInterval> | null = null;
@@ -555,6 +558,7 @@ export class MediatedSessions {
     this.#skills = options.skills ?? (() => null);
     this.#serverTool = options.serverTool ?? (() => Promise.resolve("this service has no tool servers"));
     this.#restrict = options.restrict ?? (() => Promise.resolve(null));
+    this.#heldByPlugin = options.held ?? (() => undefined);
     this.#result = options.result ?? (() => undefined);
     // D-201: every session the journal admitted is reopened exactly as its journal leaves it, before any call is judged.
     for (const record of this.#layer.recovered()) {
@@ -1093,7 +1097,7 @@ export class MediatedSessions {
       return { decision: "allow", updatedInput: mapped.updated.input };
     }
     if (verdict.outcome === "reject") return this.#reject(session, verdict.detail.reason === "plugin_deny" ? verdict.detail.says : verdict.detail.reason, input.tool_name, verdict.call_seq);
-    if (verdict.detail.reason === "plugin_hold") return this.#hold(session, verdict.detail, { call_seq: verdict.call_seq, tool: input.tool_name });
+    if (verdict.detail.reason === "plugin_hold") return this.#hold(session, input, verdict.detail, { call_seq: verdict.call_seq });
     const grantOnly = verdict.detail.reason === "scope_violation" && verdict.detail.untrusted.length > 0;
     return this.#park(session, verdict.detail.reason, { call_seq: verdict.call_seq, tool: input.tool_name, detail: verdict.detail }, !grantOnly);
   }
@@ -1862,7 +1866,7 @@ export class MediatedSessions {
     const said = await this.#askPlugins(session, input);
     const outcome = said === null ? "proceed" : stricter("proceed", said.outcome);
     if (said !== null && outcome === "reject") return refuse(said.says);
-    if (said !== null && outcome === "park") return this.#hold(session, said, { tool: input.tool_name, ...(input.tool_use_id === undefined ? {} : { tool_use_id: input.tool_use_id }) });
+    if (said !== null && outcome === "park") return this.#hold(session, input, said, input.tool_use_id === undefined ? {} : { tool_use_id: input.tool_use_id });
     session.governed.clearRejections();
     const { skill, version, hash, file, sensitivity } = reading;
     const seq = this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "skill_read", call_seq: null, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null, skill, version, hash, file, reads: sensitivity });
@@ -1872,13 +1876,18 @@ export class MediatedSessions {
 
   /** What the operator's plugins say of a call, asked with a copy of it: nothing they do reaches the call itself. */
   #askPlugins(session: Session, input: HookInput): Promise<Restriction | null> {
-    return this.#restrict({ session: session.request.session_id, tool: input.tool_name, input: structuredClone(input.tool_input), sensitivity: session.floor });
+    return this.#restrict(this.#pluginCall(session, input));
   }
 
   /** A call a plugin holds for the operator (Phase 2 Increment 2.5): no Override clears it; resuming the session does. */
-  #hold(session: Session, { plugin, says }: Pick<Restriction, "plugin" | "says">, call: Record<string, unknown>): HookDecision {
-    session.governed.park("plugin_hold", false, this.#class(session), SESSION_ACTOR, { ...call, plugin, says });
-    return deny(`JUNO holds this ${String(call["tool"])} call for the operator: ${says}`);
+  #hold(session: Session, input: HookInput, { plugin, says }: Pick<Restriction, "plugin" | "says">, call: Record<string, unknown>): HookDecision {
+    session.governed.park("plugin_hold", false, this.#class(session), SESSION_ACTOR, { ...call, tool: input.tool_name, plugin, says });
+    this.#heldByPlugin(this.#pluginCall(session, input), says);
+    return deny(`JUNO holds this ${input.tool_name} call for the operator: ${says}`);
+  }
+
+  #pluginCall(session: Session, input: HookInput): PluginCall {
+    return { session: session.request.session_id, tool: input.tool_name, input: structuredClone(input.tool_input), sensitivity: session.floor };
   }
 
   /** How sensitive a session's data is so far, or null for a session this service does not hold. */

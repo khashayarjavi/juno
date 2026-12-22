@@ -483,6 +483,34 @@
               "description": "The most files a zip file or git project may hold when JUNO looks for packages in it. Governance: operator. Layers: operator. Unit: files.",
               "default": 20000
             },
+            "plugin_answer_ms": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 60000,
+              "description": "How long a plugin may take to answer JUNO. One that takes longer has failed: if it checks calls, the call is denied; otherwise it is skipped. Governance: operator. Layers: operator. Unit: milliseconds.",
+              "default": 2000
+            },
+            "plugin_max_answer_bytes": {
+              "type": "integer",
+              "minimum": 256,
+              "maximum": 1048576,
+              "description": "The longest message JUNO takes from a plugin. It stops a plugin that sends a longer one. Governance: operator. Layers: operator. Unit: bytes.",
+              "default": 16384
+            },
+            "plugin_order": {
+              "type": "string",
+              "pattern": "^([a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*)?$",
+              "maxLength": 4096,
+              "description": "The order JUNO uses your plugins in: their names, first to last, separated by spaces. Plugins you do not name follow, by name. /extensions shows the order. Governance: operator. Layers: operator.",
+              "default": ""
+            },
+            "plugin_start_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600,
+              "description": "How long a plugin may take to start. One that takes longer has failed. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 10
+            },
             "project_skills": {
               "type": "string",
               "pattern": "^([A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*( [A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*)*)?$",
@@ -575,6 +603,34 @@
           "maximum": 200000,
           "description": "The most files a zip file or git project may hold when JUNO looks for packages in it. Governance: operator. Layers: operator. Unit: files.",
           "default": 20000
+        },
+        "extensions.plugin_answer_ms": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 60000,
+          "description": "How long a plugin may take to answer JUNO. One that takes longer has failed: if it checks calls, the call is denied; otherwise it is skipped. Governance: operator. Layers: operator. Unit: milliseconds.",
+          "default": 2000
+        },
+        "extensions.plugin_max_answer_bytes": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 1048576,
+          "description": "The longest message JUNO takes from a plugin. It stops a plugin that sends a longer one. Governance: operator. Layers: operator. Unit: bytes.",
+          "default": 16384
+        },
+        "extensions.plugin_order": {
+          "type": "string",
+          "pattern": "^([a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*)?$",
+          "maxLength": 4096,
+          "description": "The order JUNO uses your plugins in: their names, first to last, separated by spaces. Plugins you do not name follow, by name. /extensions shows the order. Governance: operator. Layers: operator.",
+          "default": ""
+        },
+        "extensions.plugin_start_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "How long a plugin may take to start. One that takes longer has failed. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 10
         },
         "extensions.project_skills": {
           "type": "string",
@@ -1012,6 +1068,29 @@
                 }
               }
             },
+            "plugins": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_failures": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "How many times in a row a plugin may fail before JUNO turns it off in that project. A plugin that checks calls is not turned off: while it fails, its calls are denied. Governance: operator. Layers: operator. Unit: failures.",
+                  "default": 3
+                },
+                "sensitivity": {
+                  "enum": [
+                    "public",
+                    "internal",
+                    "confidential",
+                    "secret"
+                  ],
+                  "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
+                  "default": "internal"
+                }
+              }
+            },
             "run": {
               "type": "object",
               "additionalProperties": false,
@@ -1137,6 +1216,23 @@
           "maximum": 1048576,
           "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
           "default": 16384
+        },
+        "service.plugins.max_failures": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How many times in a row a plugin may fail before JUNO turns it off in that project. A plugin that checks calls is not turned off: while it fails, its calls are denied. Governance: operator. Layers: operator. Unit: failures.",
+          "default": 3
+        },
+        "service.plugins.sensitivity": {
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "secret"
+          ],
+          "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
+          "default": "internal"
         },
         "service.run.internet_sensitivity": {
           "enum": [
@@ -1844,6 +1940,34 @@
                 "description": "The most files a zip file or git project may hold when JUNO looks for packages in it. Governance: operator. Layers: operator. Unit: files.",
                 "default": 20000
               },
+              "plugin_answer_ms": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 60000,
+                "description": "How long a plugin may take to answer JUNO. One that takes longer has failed: if it checks calls, the call is denied; otherwise it is skipped. Governance: operator. Layers: operator. Unit: milliseconds.",
+                "default": 2000
+              },
+              "plugin_max_answer_bytes": {
+                "type": "integer",
+                "minimum": 256,
+                "maximum": 1048576,
+                "description": "The longest message JUNO takes from a plugin. It stops a plugin that sends a longer one. Governance: operator. Layers: operator. Unit: bytes.",
+                "default": 16384
+              },
+              "plugin_order": {
+                "type": "string",
+                "pattern": "^([a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*)?$",
+                "maxLength": 4096,
+                "description": "The order JUNO uses your plugins in: their names, first to last, separated by spaces. Plugins you do not name follow, by name. /extensions shows the order. Governance: operator. Layers: operator.",
+                "default": ""
+              },
+              "plugin_start_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600,
+                "description": "How long a plugin may take to start. One that takes longer has failed. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 10
+              },
               "project_skills": {
                 "type": "string",
                 "pattern": "^([A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*( [A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*)*)?$",
@@ -1936,6 +2060,34 @@
             "maximum": 200000,
             "description": "The most files a zip file or git project may hold when JUNO looks for packages in it. Governance: operator. Layers: operator. Unit: files.",
             "default": 20000
+          },
+          "extensions.plugin_answer_ms": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 60000,
+            "description": "How long a plugin may take to answer JUNO. One that takes longer has failed: if it checks calls, the call is denied; otherwise it is skipped. Governance: operator. Layers: operator. Unit: milliseconds.",
+            "default": 2000
+          },
+          "extensions.plugin_max_answer_bytes": {
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 1048576,
+            "description": "The longest message JUNO takes from a plugin. It stops a plugin that sends a longer one. Governance: operator. Layers: operator. Unit: bytes.",
+            "default": 16384
+          },
+          "extensions.plugin_order": {
+            "type": "string",
+            "pattern": "^([a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*)?$",
+            "maxLength": 4096,
+            "description": "The order JUNO uses your plugins in: their names, first to last, separated by spaces. Plugins you do not name follow, by name. /extensions shows the order. Governance: operator. Layers: operator.",
+            "default": ""
+          },
+          "extensions.plugin_start_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "How long a plugin may take to start. One that takes longer has failed. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 10
           },
           "extensions.project_skills": {
             "type": "string",
@@ -2373,6 +2525,29 @@
                   }
                 }
               },
+              "plugins": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "max_failures": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "How many times in a row a plugin may fail before JUNO turns it off in that project. A plugin that checks calls is not turned off: while it fails, its calls are denied. Governance: operator. Layers: operator. Unit: failures.",
+                    "default": 3
+                  },
+                  "sensitivity": {
+                    "enum": [
+                      "public",
+                      "internal",
+                      "confidential",
+                      "secret"
+                    ],
+                    "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
+                    "default": "internal"
+                  }
+                }
+              },
               "run": {
                 "type": "object",
                 "additionalProperties": false,
@@ -2498,6 +2673,23 @@
             "maximum": 1048576,
             "description": "The most bytes of an earlier session's transcript summary that a session switched to another engine starts with. Governance: free. Layers: operator, project, session. Unit: bytes.",
             "default": 16384
+          },
+          "service.plugins.max_failures": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How many times in a row a plugin may fail before JUNO turns it off in that project. A plugin that checks calls is not turned off: while it fails, its calls are denied. Governance: operator. Layers: operator. Unit: failures.",
+            "default": 3
+          },
+          "service.plugins.sensitivity": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "secret"
+            ],
+            "description": "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call. Governance: operator. Layers: operator.",
+            "default": "internal"
           },
           "service.run.internet_sensitivity": {
             "enum": [

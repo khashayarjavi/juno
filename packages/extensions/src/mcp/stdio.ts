@@ -1,5 +1,5 @@
-import { StringDecoder } from "node:string_decoder";
 import type { AgentProcess } from "../../../engine/src/index.js";
+import { readLines } from "../lines.js";
 import { type Answer, ServerProblem, type Transport, said } from "./protocol.js";
 
 /**
@@ -21,21 +21,9 @@ export class StdioTransport implements Transport {
     process.on("error", (error) => this.#end(new ServerProblem(`its program could not be started: ${error.message}`)));
     process.on("exit", (code) => this.#end(new ServerProblem(`its program ended${code === null ? "" : ` (exit ${String(code)})`}`)));
     process.stdin.on("error", () => undefined);
-    const decoder = new StringDecoder("utf8");
-    let held: string[] = [];
-    let size = 0;
-    process.stdout.on("data", (chunk: Buffer) => {
-      if (this.#ended !== null) return;
-      const [first = "", ...rest] = decoder.write(chunk).split("\n");
-      held.push(first);
-      size += first.length;
-      for (const part of rest) {
-        const line = held.join("");
-        held = [part];
-        size = part.length;
-        if (line.trim() !== "") this.#receive(line);
-      }
-      if (size > this.#limits().bytes) this.#stop(new ServerProblem(`it sent more than ${String(this.#limits().bytes)} bytes in one answer (the parameter extensions.server_max_answer_bytes)`));
+    readLines(process.stdout, () => this.#limits().bytes, {
+      line: (line) => this.#receive(line),
+      tooLong: () => this.#stop(new ServerProblem(`it sent more than ${String(this.#limits().bytes)} bytes in one answer (the parameter extensions.server_max_answer_bytes)`)),
     });
   }
 
@@ -70,6 +58,7 @@ export class StdioTransport implements Transport {
   }
 
   #receive(line: string): void {
+    if (this.#ended !== null) return;
     let message: unknown;
     try {
       message = JSON.parse(line);

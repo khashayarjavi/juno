@@ -111,6 +111,7 @@ const packageView = (over: Partial<PackageView> = {}): PackageView => ({
   on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] },
   damaged: null,
   not_yet: null,
+  order: null,
   waiting: null,
   before: null,
   files: ["SKILL.md"],
@@ -191,6 +192,12 @@ class ScriptedExtensions implements ExtensionControl {
   }
   connect(): ToolConnection {
     return { tools: () => Promise.resolve({ tools: this.listed, refused: [] }), call: () => Promise.reject(new Error("no call is scripted")), close: () => undefined };
+  }
+  plugins(): readonly [] {
+    return [];
+  }
+  connectPlugin(): never {
+    throw new Error("no plugin is scripted");
   }
   keys(name: string): ReturnType<ExtensionControl["keys"]> {
     return (this.toolServers.find((server) => server.name === name)?.server.keys ?? []).map((key) => ({ name: key.name, says: key.says ?? "", set: typeof this.given[key.name] === "string" }));

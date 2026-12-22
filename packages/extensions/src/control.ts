@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type LoadedServer, type ToolConnection, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
+import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type PluginConnection, RESTRICT_POINT, type ToolConnection, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
 import { type Definition, readDefinition } from "./definition.js";
 import { type GitPrograms, fetchPackage } from "./git.js";
-import { type Manifest, asksOf, notYet } from "./manifest.js";
+import { type PluginHost, connectPlugin } from "./plugin.js";
+import { type Manifest, asksOf, notYet, pluginPoints } from "./manifest.js";
 import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, packageFolders, sha256 } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
 import { inProject, projectPlace, readingTree } from "./project.js";
@@ -35,6 +36,8 @@ export type ExtensionsOptions = {
   readonly git: GitPrograms;
   /** What starts and reaches tool servers, and keeps their keys (Phase 2 Increment 2.4). */
   readonly servers: ServerHost;
+  /** What starts plugins, their bounds and their order (Phase 2 Increment 2.5). */
+  readonly plugins: PluginHost;
 };
 
 /**
@@ -127,10 +130,10 @@ export class Extensions implements ExtensionControl {
     });
   }
 
-  disable(name: string, project: string | null): Promise<PackageView> {
+  disable(name: string, project: string | null, why?: string): Promise<PackageView> {
     return this.#change(() => {
       this.#installed(name);
-      this.#record({ type: "service_package_disabled", package: name, project });
+      this.#record({ type: "service_package_disabled", package: name, project, ...(why === undefined ? {} : { why }) });
       return this.show(name);
     });
   }
@@ -201,6 +204,33 @@ export class Extensions implements ExtensionControl {
 
   connect(loaded: LoadedServer): ToolConnection {
     return connectServer(loaded, this.#options.servers);
+  }
+
+  /**
+   * THE plugins on in a project, in THE order (item 5): the names the operator put in order, then the others by name. One
+   * that cannot run stays, with why; when its own word of where it plugs in is lost, it counts as one that checks calls.
+   */
+  plugins(project: string): readonly LoadedPlugin[] {
+    return this.#pluginsWhere((installed) => isOn(installed, project)).map((installed) => {
+      const { name, current } = installed;
+      const checked = this.#store.check(current.hash);
+      const definition = checked.ok ? this.#defined(current) : null;
+      const plugin = definition?.kind === "plugin" ? definition.plugin : null;
+      const broken = this.#damage(installed) ?? (plugin === null ? "it holds no program this version of JUNO can run; install it again" : null);
+      const { title, description } = checked.ok ? checked.index.manifest : { title: name, description: "" };
+      return { name, title: title ?? name, description, kind: current.kind, version: current.version, hash: current.hash, folder: this.#store.files(current.hash), plugin, points: broken === null && checked.ok ? pluginPoints(checked.index.manifest) : [RESTRICT_POINT], broken };
+    });
+  }
+
+  connectPlugin(loaded: LoadedPlugin, to: { readonly project: string; readonly broke: (why: string) => void }): PluginConnection {
+    return connectPlugin(loaded, this.#options.plugins, to);
+  }
+
+  /** The plugins of the packages that are `on`, in THE order. */
+  #pluginsWhere(on: (installed: Installed) => boolean): Installed[] {
+    const named = this.#options.plugins.order();
+    const place = ({ name }: Installed): number => (named.includes(name) ? named.indexOf(name) : named.length);
+    return this.#sorted().filter((installed) => installed.current.kind === "plugin" && on(installed)).sort((a, b) => place(a) - place(b));
   }
 
   keys(name: string): ReturnType<ExtensionControl["keys"]> {
@@ -386,7 +416,7 @@ export class Extensions implements ExtensionControl {
     const judged = await judgePackage(opened.tree, folder, { limits: this.#options.limits(), secret: this.#options.secret, fallback: opened.fallback });
     if (opened.source.kind === "project" && judged.manifest.kind !== "skill") throw new PackageRefusal(`it is a ${judged.manifest.kind}, and only skills are taken from a project's own folder`);
     const { definition } = judged;
-    if (definition !== null && definition.kind !== "mcp-server") {
+    if (definition?.kind === "agent" || definition?.kind === "profile") {
       const refusals = definition.kind === "agent" ? this.#options.values("agent", "the agent", definition.agent.parameters) : this.#options.values("session", "the profile", definition.values);
       if (refusals.length > 0) throw new PackageRefusal(`it sets parameters it may not set: ${refusals.join("; ")}`);
     }
@@ -439,6 +469,13 @@ export class Extensions implements ExtensionControl {
     };
   }
 
+  /** Where a plugin stands among the plugins on in the project asked about, or (with none) among those on anywhere. */
+  #place({ name }: Installed, project: string | null): PackageView["order"] {
+    const plugins = this.#pluginsWhere((other) => (project === null ? isOnAnywhere(other) : isOn(other, project)));
+    const at = plugins.findIndex((other) => other.name === name);
+    return at === -1 ? null : { at: at + 1, of: plugins.length };
+  }
+
   #view(installed: Installed, project: string | null): PackageView {
     const { name, current, waiting, before } = installed;
     const damaged = this.#damage(installed);
@@ -456,6 +493,7 @@ export class Extensions implements ExtensionControl {
       on: { here: project === null ? null : isOn(installed, project), anywhere: isOnAnywhere(installed), everywhere: installed.everywhere, projects: named(true), except: installed.everywhere ? named(false) : [] },
       damaged,
       not_yet: notYet(current.kind),
+      order: this.#place(installed, project),
       waiting: waiting === null ? null : { version: waiting.version, hash: waiting.hash, source: waiting.source, changes: this.#changes(current, waiting) },
       before: before?.version ?? null,
       files: checked.ok ? checked.index.files.map(({ path }) => path) : [],
