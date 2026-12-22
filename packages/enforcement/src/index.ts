@@ -1,5 +1,6 @@
 export * from "./binding.js";
 export * from "./boundary.js";
+export * from "./restriction.js";
 export * from "./delivery.js";
 export * from "./grants.js";
 export * from "./proposal.js";

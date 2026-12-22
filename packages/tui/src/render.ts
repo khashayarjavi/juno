@@ -70,6 +70,10 @@ export class Painter {
         ];
       case "skill":
         return [this.say("tool", "skill_used", { skill: view.skill, version: view.version, file: view.file })];
+      case "plugin":
+        return [this.say(view.outcome === "withheld" ? "park" : "error", view.outcome === "turned_off" ? "plugin_off" : view.outcome === "skipped" ? "plugin_skipped" : view.outcome === "withheld" ? "plugin_withheld" : "plugin_failed", { plugin: view.plugin, why: view.why })];
+      case "plugin_words":
+        return [view.tool === null ? this.say("dim", "plugin_adds", { plugin: view.plugin }) : this.say("dim", "plugin_shows", { plugin: view.plugin, tool: view.tool }), ...view.lines.map((line) => this.paint("dim", `  ${line}`)), ...(view.hidden === 0 ? [] : [this.say("dim", "diff_hidden", { count: view.hidden })])];
       case "tool_result":
         return [this.say("dim", "tool_result", { tool: view.tool })];
       case "usage":

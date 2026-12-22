@@ -19,8 +19,9 @@ export class ServiceJournalError extends Error {
   override readonly name = "ServiceJournalError";
 }
 
-/** The operator's own words (input, decisions, settings) are `operator`; what an engine reported is `derived` (§1.2). */
+/** The operator's own words (input, decisions, settings) are `operator`; what an engine reported is `derived` (§1.2); what came from a plugin is `untrusted`. */
 function dataClassOf(note: ServiceNote): DataClass {
+  if (note.type === "service_plugin" || note.type === "service_plugin_words") return { sensitivity: "internal", integrity: "untrusted" };
   return note.type === "service_event" ? { sensitivity: "internal", integrity: "derived" } : { sensitivity: "internal", integrity: "operator" };
 }
 

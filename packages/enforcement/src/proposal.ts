@@ -2,6 +2,7 @@ import type { CanonicalPaths } from "./canonical.js";
 import { z } from "zod";
 import { CapabilityId, type DataClass, type Integrity, type NonEmpty, type Sensitivity, type Task } from "../../contracts/src/index.js";
 import type { CallScalar } from "../../registry/src/index.js";
+import type { Restriction } from "./restriction.js";
 
 /**
  * What reaches the enforcement boundary for one capability call (spec §2.6,
@@ -113,4 +114,9 @@ export type TaskContext = {
    * clearance. Judged at step 5, after integrity, scope and effects, so a park that cannot be overridden always wins.
    */
   readonly readGate?: { readonly reads: Sensitivity; readonly clearance: Sensitivity };
+  /**
+   * Phase 2 Increment 2.5: what the operator's plugins said of this very call. The boundary joins it to its own answer
+   * through THE combining function (`stricter`), so it can stop or hold the call and never let one run.
+   */
+  readonly restriction?: Restriction;
 };

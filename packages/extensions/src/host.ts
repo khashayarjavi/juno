@@ -5,19 +5,19 @@ import { type GitPrograms, SYSTEM_GIT } from "./git.js";
 import type { RemoteCall } from "./mcp/http.js";
 import { ServerKeys } from "./mcp/keys.js";
 import type { LocalServers } from "./mcp/servers.js";
-import { EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_PROJECT_SKILLS, packageLimits, serverLimits } from "./parameters.js";
+import { EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_PLUGIN_ORDER, EXTENSIONS_PROJECT_SKILLS, packageLimits, pluginBounds, serverLimits } from "./parameters.js";
 import type { SecretCheck } from "./package.js";
 import { PackageStore } from "./store.js";
 import { receiveUpload } from "./upload.js";
 
 /** The packages of the store at `root`, for the service that hosts them; its parameters are read on every use. */
-export function hostExtensions(host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[]; readonly secret: SecretCheck; readonly git?: GitPrograms; /** The tool servers' keys' folder, what starts a local one (none: they do not run here), and the call to a remote one. */ readonly keys: string; readonly local: LocalServers | null; readonly remote?: RemoteCall }): ExtensionControl {
+export function hostExtensions(host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[]; readonly secret: SecretCheck; readonly git?: GitPrograms; /** The tool servers' keys' folder, what starts a local one and the plugins (none: they do not run here), and the call to a remote one. */ readonly keys: string; readonly local: LocalServers | null; readonly remote?: RemoteCall }): ExtensionControl {
   const servers = { local: host.local, remote: host.remote ?? ((url, init) => fetch(url, init)), keys: new ServerKeys(host.keys), limits: () => serverLimits(host.parameters()) };
   return new Extensions({ root: host.root, journal: host.journal, limits: () => packageLimits(host.parameters()), projectSkills: () => host.parameters().read(EXTENSIONS_PROJECT_SKILLS).split(" ").filter((folder) => folder !== ""), values: (layer, source, values) => {
     // The registry's own rule, with the operator's bounds: an agent's values at the agent's layer, a profile's at the session's.
     const resolution = resolveParameters(host.parameters().registry, [...host.base(), { layer, source, values }]);
     return resolution.ok ? [] : resolution.refusals.filter((refusal) => refusal.source === source).map(({ field, reason }) => `${field.replace(/^parameters\./, "")}: ${reason}`);
-  }, secret: host.secret, git: host.git ?? SYSTEM_GIT, servers });
+  }, secret: host.secret, git: host.git ?? SYSTEM_GIT, servers, plugins: { local: host.local, limits: () => pluginBounds(host.parameters()), order: () => host.parameters().read(EXTENSIONS_PLUGIN_ORDER).split(" ").filter((name) => name !== "") } });
 }
 
 export type ExtensionsCliIo = { readonly root: string; readonly parameters: EffectiveParameters; readonly stdin: AsyncIterable<Buffer>; readonly out: (text: string) => void; readonly err: (text: string) => void };

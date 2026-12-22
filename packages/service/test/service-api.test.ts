@@ -117,7 +117,7 @@ describe("Increment 1.2 item 4: the control socket serves only the principal (sp
 
   // proves item 1: the greeting names the version and every operation; another major is refused; so is an unknown op
   it("greets with its version and operations, and refuses another major version and an unknown operation", async () => {
-    expect(client?.api).toEqual({ version: "1.9.0", operations: SERVICE_OPERATIONS });
+    expect(client?.api).toEqual({ version: "1.10.0", operations: SERVICE_OPERATIONS });
     expect(SERVICE_OPERATIONS).toEqual(["agents.list", "engines.list", "extensions.back", "extensions.decide", "extensions.disable", "extensions.enable", "extensions.install", "extensions.list", "extensions.remove", "extensions.show", "grants.draft", "grants.held", "grants.levels", "grants.sign", "models.list", "parameters.effective", "parameters.schema", "parameters.set", "profiles.list", "projects.add", "projects.find", "projects.list", "projects.show", "providers.add", "providers.list", "providers.offer", "providers.remove", "providers.test", "queue.decide", "queue.list", "sessions.changes", "sessions.create", "sessions.history", "sessions.list", "sessions.resume", "sessions.send", "sessions.show", "sessions.stop", "sessions.switch", "sessions.undo", "sessions.unwatch", "sessions.watch", "skills.found", "skills.list", "tools.draft", "tools.draft_call", "tools.key", "tools.list", "tools.look"]);
     const other = await client?.request("projects.list", {}, 2);
     expect(other).toMatchObject({ ok: false, error: { code: "bad_request", message: expect.stringMatching(/speaks Service API 1/) } });

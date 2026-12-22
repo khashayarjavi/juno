@@ -5,6 +5,7 @@ import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
 import { ID, PACKAGE_HASH } from "./ids.js";
+import { PLUGIN_POINTS } from "./plugins.js";
 import { ENGINE_STATES } from "../../engine/src/index.js";
 import { type ProjectTools, ToolsApproval, approvalHash } from "./tools.js";
 
@@ -98,6 +99,13 @@ export const ServiceNote = z.discriminatedUnion("type", [
    * written as the engine takes them for an input, when they differ from the last ones.
    */
   z.strictObject({ type: z.literal("service_skills"), run: z.string().min(1), listed: z.array(SkillNamed), left_off: z.array(SkillNamed), bytes: z.number().int() }),
+  /**
+   * A plugin that failed (Phase 2 Increment 2.5 item 4), and what JUNO did about it: skipped its other points, turned it
+   * off, or withheld the session's data from it. `point`: where, or null when it was asked nothing.
+   */
+  z.strictObject({ type: z.literal("service_plugin"), plugin: Package, version: z.string(), hash: PackageHash, point: z.enum(PLUGIN_POINTS).nullable(), outcome: z.enum(["failed", "skipped", "turned_off", "withheld"]), why: z.string() }),
+  /** A plugin's own words: what it adds to the model's instructions, or shows for a tool's result. */
+  z.strictObject({ type: z.literal("service_plugin_words"), plugin: Package, version: z.string(), hash: PackageHash, point: z.enum(["prompt.system", "tool.result.display"]), tool: z.string().nullable(), text: z.string() }),
   /** One event the engine reported (the contract's `EngineEvent`), in order. */
   z.strictObject({ type: z.literal("service_event"), event: EngineEventNote }),
   /** Where the engine's send, resume or stop ended. */
@@ -131,7 +139,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
   packageNote({ type: "service_package_back" }, { package: Package, hash: PackageHash }),
   /** He turned a version on, having seen what it asks for: in one project, or (null) in every project. */
   packageNote({ type: "service_package_enabled" }, { package: Package, hash: PackageHash, project: z.string().regex(ID).nullable(), asks: z.array(z.string().min(1).max(2000)) }),
-  packageNote({ type: "service_package_disabled" }, { package: Package, project: z.string().regex(ID).nullable() }),
+  packageNote({ type: "service_package_disabled" }, { package: Package, project: z.string().regex(ID).nullable(), /** Set when JUNO turned it off itself, after repeated failures. */ why: z.string().optional() }),
   /** Its stored content is not what was installed: it is not loaded, and the operator is told. */
   packageNote({ type: "service_package_damaged" }, { package: Package, hash: PackageHash, reason: z.string() }),
   packageNote({ type: "service_package_removed" }, { package: Package }),
@@ -278,6 +286,8 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
       case "service_route":
       case "service_undo":
       case "service_skills":
+      case "service_plugin":
+      case "service_plugin_words":
         break;
       case "service_switched":
         model = note.model;
@@ -313,6 +323,29 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
  */
 export function sessionSensitivity(project: ProjectView): Sensitivity {
   return project.grant?.grant.data_class_bounds.max_sensitivity ?? "public";
+}
+
+/**
+ * THE work a session's record holds so far (Phase 2 Increment 2.5): the session it goes on from, whose words it was seeded
+ * with, and each engine run that was sent input. `admitted`: false when the run's first input was refused, so the kernel
+ * admitted no session for it and it read nothing.
+ */
+export function earlierWork(entries: readonly NoteEntry[]): { readonly from: string | null; readonly runs: readonly { readonly run: string; readonly admitted: boolean }[] } {
+  let from: string | null = null;
+  let run: string | null = null;
+  const inputs = new Map<string, number>();
+  const unread = new Set<string>();
+  for (const { note } of entries) {
+    if (note.type === "service_handoff" && note.from !== undefined) from = note.from;
+    if (note.type === "service_run") run = note.run;
+    if (run === null) continue;
+    if (note.type === "service_input") {
+      inputs.set(run, (inputs.get(run) ?? 0) + 1);
+      unread.delete(run);
+    }
+    if (note.type === "service_outcome" && note.state === "refused" && inputs.get(run) === 1) unread.add(run);
+  }
+  return { from, runs: [...inputs.keys()].map((name) => ({ run: name, admitted: !unread.has(name) })) };
 }
 
 /**

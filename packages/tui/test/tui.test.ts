@@ -8,7 +8,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -111,6 +111,7 @@ const packageView = (over: Partial<PackageView> = {}): PackageView => ({
   on: { here: null, anywhere: false, everywhere: false, projects: [], except: [] },
   damaged: null,
   not_yet: null,
+  order: null,
   waiting: null,
   before: null,
   files: ["SKILL.md"],
@@ -152,6 +153,11 @@ class ScriptedExtensions implements ExtensionControl {
     this.asked.push({ disable: name, project });
     return this.#turn({ here: null, anywhere: false, everywhere: false, projects: [], except: [] });
   }
+  disableFailing(name: string, _hash: string, project: string): Promise<boolean> {
+    this.asked.push({ failing: name, project });
+    this.plugged = this.plugged.filter((plugin) => plugin.name !== name);
+    return Promise.resolve(true);
+  }
   decide(name: string, hash: string, accept: boolean): Promise<PackageView> {
     this.asked.push({ decide: name, hash, accept });
     this.packages = [packageView({ ...this.packages[0], waiting: null, ...(accept ? { version: "2.0.0", before: "1.0.0" } : {}) })];
@@ -191,6 +197,14 @@ class ScriptedExtensions implements ExtensionControl {
   }
   connect(): ToolConnection {
     return { tools: () => Promise.resolve({ tools: this.listed, refused: [] }), call: () => Promise.reject(new Error("no call is scripted")), close: () => undefined };
+  }
+  /** The plugins on in the project; each answers what a plugin of its name is scripted to. */
+  plugged: LoadedPlugin[] = [];
+  plugins(): readonly LoadedPlugin[] {
+    return this.plugged;
+  }
+  connectPlugin({ name }: LoadedPlugin): PluginConnection {
+    return { ask: () => (name === "broken" ? Promise.reject(new Error("its program ended (exit 1)")) : Promise.resolve({ add: "Write short lines.\nLeave the drafts alone." } as never)), close: () => undefined };
   }
   keys(name: string): ReturnType<ExtensionControl["keys"]> {
     return (this.toolServers.find((server) => server.name === name)?.server.keys ?? []).map((key) => ({ name: key.name, says: key.says ?? "", set: typeof this.given[key.name] === "string" }));
@@ -242,6 +256,7 @@ beforeEach(async () => {
     models: () => (unusable ? new Map() : scriptModels()()),
     changes: keeper,
     extensions: packages,
+    sensitivityOf: () => null,
     // No engine run here is offered a tool; what he approved is judged all the same.
     doors: { open: () => Promise.reject(new Error("no door is scripted")) },
   });
@@ -556,7 +571,7 @@ describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /exten
   // proves item 7: /install asks Windows for a folder or a zip file, or takes an address; what the package wants is
   // shown, then it is turned on by a number with the hash he was shown; nothing needs a name typed
   it("installs from Windows' picker, a zip file and an address, and turns on what he saw", async () => {
-    packages.answers = [{ outcome: "installed", package: packageView(), changes: null }, "the file notes.txt holds a secret", { outcome: "installed", package: packageView({ asks: [], kind: "plugin", not_yet: "JUNO does not use plugins yet" }), changes: null }];
+    packages.answers = [{ outcome: "installed", package: packageView(), changes: null }, "the file notes.txt holds a secret", { outcome: "installed", package: packageView({ asks: [], kind: "system", not_yet: "JUNO does not use systems yet" }), changes: null }];
     const windows: unknown[] = [];
     const { code, screen } = await juno(["/install", "1", "/install zip", "/install https://example.com/tidy#main", "", "/install tidy", "/install zip", "/quit"], {
       windows: (request) => {
@@ -634,6 +649,21 @@ describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
     expect(code).toBe(0);
     expect(packages.asked).toEqual([{ project: expect.objectContaining({ id: "app" }) as unknown, path: ".claude/skills/count", hash: HASH("c") }, { enable: "count-in-app", hash: HASH("a"), project: "app" }]);
     await expect(screen).toMatchFileSnapshot("__snapshots__/skill-found.txt");
+  });
+});
+
+describe("Phase 2 Increment 2.5: plugins in the app", () => {
+  const plugged = (name: string): LoadedPlugin => ({ name, title: name, description: "", kind: "plugin", version: "1.0.0", hash: HASH(name === "broken" ? "b" : "c"), folder: `/store/${name}`, plugin: null, points: ["prompt.system"], broken: null });
+
+  // proves items 4 and 5 on his screen: what a plugin adds, each failure with its reason, that JUNO turned it off and how to turn it on again, and the plugins' order
+  it("shows what plugins add, which one failed and was turned off, and their order", async () => {
+    packages.plugged = [plugged("style"), plugged("broken")];
+    packages.packages = [packageView({ name: "style", title: "Style", kind: "plugin", asks: ["add to the model's standing instructions"], order: { at: 1, of: 2 } })];
+    const { code, screen } = await juno(["/model script script-model", "one", "two", "three", "four", "/extensions", "1", "", "/quit"]);
+    expect(code).toBe(0);
+    expect(engine.told[0]).toMatch(/style[^]*Write short lines\./);
+    expect(packages.asked).toEqual([{ failing: "broken", project: "app" }]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/plugins.txt");
   });
 });
 

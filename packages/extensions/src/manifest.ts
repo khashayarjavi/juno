@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { type ParameterDefinition, definitionRefusal, parseJsonc } from "../../config/src/index.js";
 import { ENGINE_CONTRACT_VERSION } from "../../engine/src/index.js";
-import { ID, PACKAGE_KINDS, type PackageKind, SERVICE_API_VERSION } from "../../service/src/index.js";
+import { ID, PACKAGE_KINDS, PLUGIN_POINTS, type PackageKind, type PluginPoint, SERVICE_API_VERSION } from "../../service/src/index.js";
 import { type Definition, definitionAsks } from "./definition.js";
 import { hiddenCharacter, plainLine } from "./hidden.js";
+import { PLUGIN_CONTRACT_VERSION } from "./plugin.js";
 import { PackageRefusal } from "./refusal.js";
 
 /**
@@ -22,7 +23,7 @@ export const SKILL_FILE = "SKILL.md";
 
 /** The package format's own version, and every contract a package may need, each at the version this JUNO has. */
 export const PACKAGE_CONTRACT_VERSION = "1.0.0";
-export const CONTRACTS: Readonly<Record<string, string>> = Object.freeze({ package: PACKAGE_CONTRACT_VERSION, "service-api": SERVICE_API_VERSION, engine: ENGINE_CONTRACT_VERSION });
+export const CONTRACTS: Readonly<Record<string, string>> = Object.freeze({ package: PACKAGE_CONTRACT_VERSION, "service-api": SERVICE_API_VERSION, engine: ENGINE_CONTRACT_VERSION, plugin: PLUGIN_CONTRACT_VERSION });
 
 /** What a hook at a point may do (architecture §5.4: a hook never widens what is allowed). */
 export const HOOK_KINDS = ["provide", "observe", "transform", "restrict"] as const;
@@ -90,6 +91,11 @@ function contractRefusal(name: string, needed: string): string | null {
   return `it needs ${name} ${needed}, and this copy of JUNO has ${have}`;
 }
 
+/** THE points JUNO asks a plugin at (D-413): the ones its manifest declares. */
+export function pluginPoints({ extension_points }: Pick<Manifest, "extension_points">): PluginPoint[] {
+  return PLUGIN_POINTS.filter((wanted) => extension_points.some(({ point }) => point === wanted));
+}
+
 /** The start of every parameter id a package may add. */
 export function parameterPrefix(name: string): string {
   return `package.${name.replaceAll("-", "_")}.`;
@@ -114,6 +120,7 @@ export function judgeManifest(value: unknown): Manifest {
     const refusal = contractRefusal(name, needed);
     if (refusal !== null) throw new PackageRefusal(refusal);
   }
+  if (manifest.kind === "plugin" && pluginPoints(manifest).length === 0) throw new PackageRefusal(`it is a plugin that plugs into none of the places JUNO asks one at (${PLUGIN_POINTS.join(", ")})`);
   const ids = new Set<string>();
   for (const parameter of manifest.parameters) {
     if (!parameter.id.startsWith(parameterPrefix(manifest.name))) throw new PackageRefusal(`its parameter ${parameter.id} must be named ${parameterPrefix(manifest.name)}...`);
@@ -143,7 +150,6 @@ export function asksOf(manifest: Manifest, definition: Definition | null = null)
 
 /** What JUNO does not do with a kind yet; an increment that brings a kind takes its line out. */
 const NOT_YET: Readonly<Partial<Record<PackageKind, string>>> = {
-  plugin: "JUNO keeps plugins, but does not run them yet",
   system: "JUNO keeps systems, but does not start them yet",
 };
 

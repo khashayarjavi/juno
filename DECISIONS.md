@@ -7989,3 +7989,42 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - A second launcher, with its own account, socket, configuration and homes, starts them. `juno install` makes it on a fresh install and on an upgrade; doctor check 11 checks it. The workspace refuses that account by an access list.
 - All local servers share the account, so one could read another's key while both run. The enable screen says so (B-375).
 - A step back to a copy of JUNO without tool servers leaves them out of the engines file, so that copy still starts.
+
+## D-633 — The plugin contract (items 1 and 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.5
+- Version 1.0.0: one JSON message a line, over the socket the launcher of `juno-extension` opens for the plugin's process (its standard input and output). JUNO asks and the plugin answers; a message JUNO did not ask for, or an answer with a field its point does not take, breaks the contract, is journalled, and ends the process.
+- The points are `session.events` (observe), `prompt.system` and `tool.result.display` (transform), `tool.call.before` (restrict). `plugin.jsonc` holds what it runs, as a local tool server's; one process for each session run, started at its first use, with nothing of JUNO's in its environment.
+- A new version of a plugin that is on waits until he accepts it, whatever it asks for: it is other code (as D-630).
+
+## D-634 — The combining function (item 3; architecture §5.4) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.5
+- `stricter` (`packages/enforcement/src/restriction.ts`) is the only place two answers about a call are joined. A plugin's answer holds an outcome, its name and its words, and nothing else can be written in it.
+- The boundary joins it where it decides: a plugin's deny also replaces a park the operator could lift, but not a park nothing lifts (`integrity_floor`, `adapter_quarantined`), which is as strict and stops the session. No use of a grant is counted for a call a plugin stopped.
+- The plugins get a copy of the call, and are asked before the kernel reads the session, its data class and where each path leads.
+
+## D-635 — A call a plugin holds (item 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.5
+- It parks with `plugin_hold`, JUNO's own reason beside the kernel specification's list (§6.2), which stays as it is. No grant or Override lifts it.
+- When he resumes, that exact call passes once, if the model makes it again and no plugin denies it. Another call, or a second one like it, is asked about anew.
+
+## D-636 — What a plugin may add or show (item 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.5
+- A plugin only adds to the model's instructions, after JUNO's own text and under its name; it cannot change that text. What it shows for a tool's result is written beside the result; the model and the journal keep the result as it was.
+- A plugin is sent nothing of a session that has read more than `service.plugins.sensitivity` (default `internal`), and a check there denies the call. Its words count as that sensitive, so a model that may not have them is not given them. The short reason a check gives (up to 500 characters) reaches the model with the denial, under the same rule.
+- The kernel counts each engine run from nothing, so a run also counts as sensitive as the earlier work it goes on from (its session's runs, and the session it was switched from), as the kernel holds them; a run it no longer holds counts as the highest class.
+
+## D-637 — A plugin that fails (item 4) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.5
+- `extensions.plugin_start_seconds` and `extensions.plugin_answer_ms` are its limits. A plugin that checks calls denies the call and is never turned off by JUNO, since that would lift its check. Any other is skipped, and turned off in the project after `service.plugins.max_failures` in a row; one that does both keeps only its check. Only the version that failed is turned off: one he accepted meanwhile stays on, and a question JUNO itself cut off counts as no failure.
+- A plugin whose stored content changed counts as one that checks calls. When JUNO cannot open its packages at a start and a plugin may be on, no call of its own sessions runs. With the extensions part removed, nothing is asked and nothing is denied.
+
+## D-638 — Order, and which sessions (item 5) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.5
+- `extensions.plugin_order` names the plugins that go first; the rest follow by name. `/extensions` shows each one's place. Order decides whose words come first and which plugin is named; the strictest answer stands whatever the order.
+- Plugins are asked in JUNO's own sessions on every engine, and not for another program's session that only uses JUNO's hook or gateway.

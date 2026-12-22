@@ -6,6 +6,7 @@
  */
 
 import type { LoadedAgent, LoadedProfile } from "./agents.js";
+import type { LoadedPlugin, PluginConnection } from "./plugins.js";
 import type { LoadedServer, ToolConnection } from "./tools.js";
 
 /** The kinds of package this phase knows (architecture §7). */
@@ -53,6 +54,8 @@ export type PackageView = {
   readonly damaged: string | null;
   /** What JUNO does not do with this kind yet, or null once it does. */
   readonly not_yet: string | null;
+  /** A plugin's place among the plugins on where it is (Phase 2 Increment 2.5 item 5), or null when it is off or no plugin. */
+  readonly order: { readonly at: number; readonly of: number } | null;
   /** An upgrade that asks for more than he turned on; the version in use keeps working until he decides. */
   readonly waiting: { readonly version: string; readonly hash: string; readonly source: PackageSource; readonly changes: PackageChanges } | null;
   /** The version before, which `extensions.back` returns to, or null. */
@@ -97,7 +100,10 @@ export interface ExtensionControl {
   install(from: InstallFrom): Promise<InstallResult>;
   /** Turns the version `hash` on, in one project or (null) in every project. */
   enable(name: string, hash: string, project: string | null): Promise<PackageView>;
+  /** `why`: set when JUNO turned it off itself. */
   disable(name: string, project: string | null): Promise<PackageView>;
+  /** Turns off, in a project, the version that keeps failing (Phase 2 Increment 2.5 item 4); false when another version is on by now. */
+  disableFailing(name: string, hash: string, project: string, why: string): Promise<boolean>;
   /** Decides the waiting upgrade `hash`. */
   decide(name: string, hash: string, accept: boolean): Promise<PackageView>;
   back(name: string): Promise<PackageView>;
@@ -111,6 +117,10 @@ export interface ExtensionControl {
   servers(project: string): readonly LoadedServer[];
   /** A connection to the server of `loaded`, which starts it on its first use. Throws when its program cannot be started here. */
   connect(loaded: LoadedServer): ToolConnection;
+  /** THE plugins on in a project now, in their order (Phase 2 Increment 2.5), the ones that cannot run included, with why. */
+  plugins(project: string): readonly LoadedPlugin[];
+  /** A connection to a plugin, which starts it on its first question. `broke`: told once when it breaks the contract unasked. */
+  connectPlugin(loaded: LoadedPlugin, to: { readonly project: string; readonly broke: (why: string) => void }): PluginConnection;
   /** The keys a server asks for, each with whether he gave it; never a key itself. */
   keys(name: string): readonly { readonly name: string; readonly says: string; readonly set: boolean }[];
   /** Keeps a server's key, or (null) deletes it. */

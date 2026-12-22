@@ -245,5 +245,32 @@ export const SERVICE_TOOLS_CALL_MINUTES = defineParameter({
   doc: "How long your approval of one call of a tool that cannot be undone lasts, from when JUNO asks you for it.",
 });
 
+/** What a plugin may be sent (Phase 2 Increment 2.5): nothing of a session that read something more sensitive. */
+export const SERVICE_PLUGINS_SENSITIVITY = defineParameter({
+  id: "service.plugins.sensitivity",
+  type: "enum",
+  values: [...SENSITIVITY_LEVELS],
+  default: "internal",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "The most sensitive session a plugin is asked in. Once a session has read anything above it, its plugins are sent nothing, and a plugin that checks calls stops every call.",
+});
+
+/** When a plugin that only observes or transforms is turned off (Phase 2 Increment 2.5 item 4). */
+export const SERVICE_PLUGINS_MAX_FAILURES = defineParameter({
+  id: "service.plugins.max_failures",
+  type: "integer",
+  range: { min: 1, max: 100 },
+  default: 3,
+  unit: "failures",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "How many times in a row a plugin may fail before JUNO turns it off in that project. A plugin that checks calls is not turned off: while it fails, its calls are denied.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES]);

@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type InstallResult, type NoteEntry, PACKAGE_KINDS, type PackageKind, type ServiceJournal, serverIdentity } from "../../service/src/index.js";
-import { type FixtureFile, noServers } from "../src/conformance.js";
+import { type FixtureFile, noPlugins, noServers } from "../src/conformance.js";
 import { Extensions, type GitPrograms, SYSTEM_GIT, asksOf, hiddenCharacter, manifestSchema, packZip, readAddress, runExtensionsCli, runPackageConformance } from "../src/index.js";
 import { DEFAULTS, LIMITS, MARKED_SECRET, fixture, secret, values, writeFiles } from "./support.js";
 
@@ -22,7 +22,7 @@ let extensions: Extensions;
 let git: GitPrograms;
 
 const journal: ServiceJournal = { record: (_record, note) => entries.push({ seq: entries.length, note }), read: () => entries };
-const open = (limits = LIMITS): Extensions => new Extensions({ root, journal, limits: () => limits, values, secret, git, servers: noServers(root) });
+const open = (limits = LIMITS): Extensions => new Extensions({ root, journal, limits: () => limits, values, secret, git, servers: noServers(root), plugins: noPlugins() });
 
 /** Sends bytes as the Windows app does, through the command it runs. */
 async function send(bytes: Buffer, kind = "folder", place = "C:\\Users\\me\\notes"): Promise<string> {
@@ -42,7 +42,7 @@ async function installed(files: readonly FixtureFile[]): Promise<Exclude<Install
   return result;
 }
 
-const manifest = (over: Record<string, unknown> = {}): FixtureFile => ({ path: "juno-package.jsonc", content: JSON.stringify({ format: 1, name: "thing", kind: "plugin", version: "1.0.0", ...over }) });
+const manifest = (over: Record<string, unknown> = {}): FixtureFile => ({ path: "juno-package.jsonc", content: JSON.stringify({ format: 1, name: "thing", kind: "system", version: "1.0.0", ...over }) });
 const SKILL: FixtureFile = { path: "SKILL.md", content: "---\nname: small\ndescription: A small skill.\n---\nDo it.\n" };
 const packagesIn = (): string[] => readdirSync(join(root, "kept"));
 
@@ -349,7 +349,7 @@ describe("Increment 2.1: the life cycle (items 5 and 6)", () => {
   it("refuses the same content again, and another kind under the same name", async () => {
     await install([manifest()]);
     await expect(install([manifest()])).rejects.toThrow(/installed already/);
-    await expect(install([manifest({ kind: "agent" }), { path: "agent.jsonc", content: `{ "role": "Works" }` }, { path: "agent.md", content: "Work.\n" }])).rejects.toThrow(/installed as a plugin, and this one is a agent/);
+    await expect(install([manifest({ kind: "agent" }), { path: "agent.jsonc", content: `{ "role": "Works" }` }, { path: "agent.md", content: "Work.\n" }])).rejects.toThrow(/installed as a system, and this one is a agent/);
   });
 
   it("journals where it came from and its hash, and is the replay of that record", async () => {

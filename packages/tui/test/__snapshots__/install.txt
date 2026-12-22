@@ -16,9 +16,9 @@ JUNO has a copy.
 JUNO is looking at it. Nothing in it is run...
 JUNO refused: the file notes.txt holds a secret
 JUNO is looking at it. Nothing in it is run...
-Tidy notes (tidy-notes) 1.0.0 (plugin) is installed, and turned off.
+Tidy notes (tidy-notes) 1.0.0 (system) is installed, and turned off.
   It asks for nothing.
-  Note: JUNO does not use plugins yet.
+  Note: JUNO does not use systems yet.
   1. turn it on in this project
   2. turn it on in every project
 Type a number, or press Enter to go back.
