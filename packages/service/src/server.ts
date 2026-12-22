@@ -419,7 +419,11 @@ export class ServiceApiServer {
       case "extensions.back":
         return this.#withExtensions((extensions) => extensions.back(text("package")));
       case "extensions.remove":
-        await this.#withExtensions((extensions) => extensions.remove(text("package")));
+        await this.#withExtensions((extensions) => {
+          // First, so a removal cut short leaves the tools off, never an approval of a package that is gone.
+          manager.endTools(text("package"));
+          return extensions.remove(text("package"));
+        });
         return { removed: text("package") };
       case "agents.list":
         return { agents: manager.agents(text("project")) };

@@ -353,7 +353,8 @@ try {
   Send-Keys 'note-keeper'
   Send-Keys '{ENTER}'
   Wait-Terminal 'Note keeper (note-keeper) 1.0.0 (agent) is installed, and turned off.'
-  Test-That 'An agent says what it wants before it is on (2.3 item 1)' ((Read-Terminal).Contains('It wants to: use the tool Read'))
+  Wait-Terminal 'It wants to: use the tool Read'
+  Test-That 'An agent says what it wants before it is on (2.3 item 1)' $true
   Send-Line '1'
   Wait-Terminal 'Note keeper (note-keeper) is on in this project.'
   Send-Line '/agent'

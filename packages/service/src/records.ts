@@ -140,6 +140,8 @@ export const ServiceNote = z.discriminatedUnion("type", [
    * gave it. The grant's id carries the approval's hash. A later approval for the same server supersedes it.
    */
   packageNote({ type: "service_tools" }, { project: z.string().regex(ID), approval: ToolsApproval, grant: z.record(z.string(), z.unknown()), method: z.enum(APPROVAL_METHODS) }),
+  /** In the index: every approval of a server's tools, in every project, ended with its package. */
+  packageNote({ type: "service_tools_ended" }, { package: Package }),
 ]);
 export type ServiceNote = z.infer<typeof ServiceNote>;
 
@@ -174,6 +176,7 @@ export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
         project.tools = [...project.tools.filter((tools) => tools !== had), { ...note.approval, grant: grant.data, superseded: had === undefined ? [] : [...had.superseded, had.grant.id] }];
       }
     }
+    if (note.type === "service_tools_ended") for (const project of projects.values()) project.tools = project.tools.filter((tools) => tools.package !== note.package);
     if (note.type === "service_grant") {
       const project = projects.get(note.project);
       const grant = Grant.safeParse(note.grant);

@@ -401,3 +401,10 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-380 | 2026-12-22 | Increment 2.4 | L1 | Between the look at a tool and the call a server could still change what the tool does; no client can see that. Say it in the guide. |
 | B-381 | 2026-12-22 | Increment 2.4 | L8 | `/grant` shows the project's trust grant, not the tool approvals beside it; show them, with when they end, and warn before they do. |
 | B-382 | 2026-12-22 | Increment 2.4 | L8 | A one-call approval holds at most 4096 characters of input, so a longer call that cannot be undone can only be stopped. |
+| B-383 | 2026-12-22 | PR #129 review round 1 | L1 | One failed listing closes the connection a run shares, so another call to that server in flight ends with an unknown outcome (`packages/service/src/tool-runs.ts`). |
+| B-384 | 2026-12-22 | PR #129 review round 1 | L1 | A server's own error text, quoted and cut at 300 characters, stands inside the reason a denied call gives the model; give the model fixed words and keep the server's for the screen. |
+| B-385 | 2026-12-22 | PR #129 review round 1 | L1 | The door does not ask again whether the approval is still live between the kernel's allow and the call; the time is that of one local message. |
+| B-386 | 2026-12-22 | PR #129 review round 1 | L8 | The approval window lists tool names and classes, not what each tool says of itself; that is in JUNO's window only. |
+| B-387 | 2026-12-22 | PR #127 review round 3 | L5 | `packages/extensions/src/project.ts` `inProject`: 32 bits of hash tell two such names apart; a longer part would stop a deliberate clash (today at most a confusing "changed" offer). |
+| B-388 | 2026-12-22 | PR #127 rounds 3 and 4, PR #128 round 3 | L0 | `packages/open/test/windows-real/hand.ps1` `Send-FileName` accepts any focused `Edit` control and any part of the picker that holds the name, not only the picker's own field; a wrong match fails at the next wait, never passes falsely. |
+| B-389 | 2026-12-22 | PR #127 review round 4 | L2 | `packages/service/src/view.ts`: the comment about undo stands above the `skills` entry. |

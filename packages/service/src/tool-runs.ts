@@ -92,11 +92,13 @@ export class ToolRuns {
   }
 
   async #judge(run: string, offered: string): Promise<{ readonly ok: true; readonly tool: ServerTool } | { readonly ok: false; readonly reason: string }> {
-    const no = (reason: string): { readonly ok: false; readonly reason: string } => ({ ok: false, reason });
     const opened = this.#runs.get(run);
+    const no = (reason: string): { readonly ok: false; readonly reason: string } => {
+      opened?.seen.delete(offered);
+      return { ok: false, reason };
+    };
     const wanted = opened?.tools.get(offered);
     if (opened === undefined || wanted === undefined) return no("that tool was not offered to this session");
-    opened.seen.delete(offered);
     const { server, tool } = wanted;
     if (!this.approved(opened.project).some((now) => now.tool.capability === tool.capability)) return no(`the tool ${tool.name} of ${server} is not on in this project any more`);
     const loaded = this.#extensions.servers(opened.project).find(({ name }) => name === server);
@@ -106,7 +108,7 @@ export class ToolRuns {
       const { tools } = await connection.tools();
       const now = tools.find(({ name }) => name === tool.name);
       if (now === undefined) return no(`${server} has no tool ${tool.name} any more`);
-      if (!isApproved(server, tool, now)) return no(`the tool ${tool.name} of ${server} changed since the operator turned it on, so it is off until he looks at it again (/extensions in the JUNO app)`);
+      if (!isApproved(loaded, tool, now)) return no(`the tool ${tool.name} of ${server} changed since the operator turned it on, so it is off until he looks at it again (/extensions in the JUNO app)`);
       opened.seen.set(offered, { connection, tool: now });
       return { ok: true, tool: now };
     } catch (error: unknown) {
