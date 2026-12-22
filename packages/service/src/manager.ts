@@ -15,7 +15,7 @@ import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile 
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
 import type { ExtensionControl, FolderReading, Found, LoadedDocument, LoadedPackage, ProjectFolder } from "./extensions.js";
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
-import { type JudgedCall, PluginRuns } from "./plugin-runs.js";
+import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
 import { ApprovedTool, CLASS_WORDS, DOOR_TOOL_PREFIX, type LoadedServer, type ProjectTools, type RunTool, type ServerTool, TOOL_DOOR, type ToolClass, type ToolsApproval, approvedTools, draftCallGrant, draftToolsGrant, isApproved, runTool, seenHash, serverWords, shownInput, toolsWords } from "./tools.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
@@ -877,7 +877,7 @@ export class SessionManager {
     const effective = this.#resolution(this.#inputs({ project, session: view })).snapshot();
     const next = this.#newSession({ project, chosen, profile: view.profile, packaged: view.packaged, agent: view.agent, attended: view.attended, effective, decided, cause: "switch" });
     if (Object.keys(view.values).length > 0) this.#write(next, { type: "service_values", scope: "session", target: next, values: { ...view.values }, effective });
-    this.#write(next, { type: "service_handoff", from: view.id, summary });
+    this.#write(next, { type: "service_handoff", from: view.id, summary, sensitivity: maxSensitivity(sessionSensitivity(project), this.#carried(view)) });
     this.#write(view.id, { type: "service_handoff", to: next });
     // The earlier session's run is no longer needed: it stops, as the operator's stop would stop it.
     if (holdsRun(view) && this.#live.has(view.id)) await this.#stopSession(view.id);
@@ -1070,7 +1070,7 @@ export class SessionManager {
     this.#write(id, { type: "service_input", text, ...(named === null ? {} : { skill: { name: named.name, version: named.version, hash: named.hash } }) });
     await this.#drive(id, live, async () => {
       if (this.#plugins?.adds(live.id) === true) {
-        await this.#plugins.prompt(live.id, this.#ownInstructions(id, live.id), this.#wordsAs(this.#dataOf(live.id)), this.#mayTell(this.project(view.project)));
+        await this.#plugins.prompt(live.id, this.#ownInstructions(id, live.id), this.#wordsAs(this.#dataOf(id, live.id)), this.#mayTell(this.project(view.project)));
         if (this.#stopAsked.has(id)) return { session: live.id, state: "stopped", reason: "the operator stopped it" };
       }
       return live.send(sent);
@@ -1189,9 +1189,23 @@ export class SessionManager {
 
   // Plugins (Phase 2 Increment 2.5).
 
-  /** How sensitive a run's data is so far; a run the kernel has admitted no session for yet has read nothing. Null: not known. */
-  #dataOf(run: string): Sensitivity | null {
-    return this.#options.sensitivityOf === undefined ? null : (this.#options.sensitivityOf(run) ?? "public");
+  /**
+   * THE answer to how sensitive the data in a session's run may be so far, for its plugins: what the kernel holds of the
+   * run (nothing read before it admits the run's session), and what the session was given of earlier work. Null: not known.
+   */
+  #dataOf(id: string, run: string): Sensitivity | null {
+    return this.#options.sensitivityOf === undefined ? null : maxSensitivity(this.#options.sensitivityOf(run) ?? "public", this.#carried(this.#view(id)));
+  }
+
+  /**
+   * What a session's work before this run may have held: a switched session is seeded with the earlier one's words, and a
+   * later run follows an earlier one. The kernel counts each run from nothing, so the most the project lets in is assumed.
+   */
+  #carried(view: SessionView): Sensitivity {
+    const seeds = (this.#sessions.get(view.id) ?? []).flatMap(({ note }) => (note.type === "service_handoff" && note.from !== undefined ? [note.sensitivity ?? null] : []));
+    const most = sessionSensitivity(this.project(view.project));
+    const known = seeds.map((sensitivity) => sensitivity ?? most);
+    return [...known, ...(view.runs.length > 1 ? [most] : [])].reduce<Sensitivity>((held, next) => maxSensitivity(held, next), "public");
   }
 
   /** The same, with the words of the skills and the agent, which JUNO's own instructions hold. */
@@ -1215,7 +1229,8 @@ export class SessionManager {
     const id = this.#sessionOf(run);
     if (id === null) return null;
     if (this.#pluginsLost !== null) return { outcome: "reject", plugin: "", says: this.#pluginsLost };
-    return this.#plugins?.before(run, call, this.#mayTell(this.project(this.#view(id).project))) ?? null;
+    const view = this.#view(id);
+    return this.#plugins?.before(run, { ...call, sensitivity: maxSensitivity(call.sensitivity, this.#carried(view)) }, this.#mayTell(this.project(view.project))) ?? null;
   }
 
   /** The kernel parked a call because a plugin holds it. */
@@ -1224,8 +1239,10 @@ export class SessionManager {
   }
 
   /** The kernel journalled a tool's result: the plugins may say how it is shown. One too long to journal with its event is not sent. */
-  toolResult(run: string, result: Parameters<PluginRuns["result"]>[1]): void {
-    if (Buffer.byteLength(JSON.stringify(result.result) ?? "", "utf8") <= this.#parameters().read(SERVICE_EVENT_INPUT_BYTES)) void this.#plugins?.result(run, result);
+  toolResult(run: string, result: Shown): void {
+    const id = this.#sessionOf(run);
+    if (id === null || Buffer.byteLength(JSON.stringify(result.result) ?? "", "utf8") > this.#parameters().read(SERVICE_EVENT_INPUT_BYTES)) return;
+    void this.#plugins?.result(run, { ...result, sensitivity: maxSensitivity(result.sensitivity, this.#carried(this.#view(id))) });
   }
 
   /**
@@ -1285,7 +1302,7 @@ export class SessionManager {
         const kept = this.#kept(event);
         this.#write(id, { type: "service_event", event: kept });
         if (event.type === "skill") this.#documentOpened(id, event);
-        this.#plugins?.event(live.id, kept, this.#dataOf(live.id));
+        this.#plugins?.event(live.id, kept, this.#dataOf(id, live.id));
       }
       written = Math.max(written, events.length);
     };

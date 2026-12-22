@@ -136,7 +136,8 @@ describe("Increment 2.6 item 1: a system is one package", () => {
     expect(extensions.keys("desk")).toMatchObject([{ set: true }]);
 
     await expect(extensions.disable("guard", "app")).rejects.toThrow("guard is a part of studio; turn studio off");
-    await extensions.disable("guard", "app", "it failed 3 times");
+    expect(await extensions.disableFailing("guard", "0".repeat(64), "app", "an old version failed")).toBe(false);
+    expect(await extensions.disableFailing("guard", extensions.show("studio").hash, "app", "it failed 3 times")).toBe(true);
     expect([extensions.plugins("app"), names()]).toEqual([[], ["studio", "writer", "draft", "desk"]]);
     expect(extensions.show("studio").parts.find(({ name }) => name === "guard")?.off_in).toEqual(["app"]);
     const { hash } = extensions.show("studio");

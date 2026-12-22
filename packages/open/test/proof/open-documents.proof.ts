@@ -54,7 +54,7 @@ it("gives the model a large document whole when the standing instructions get it
     const text = handbook("first edition");
     instructions = `The handbook is here:\n${text}\nThe end.`;
     // OpenCode 2.5.1 tells the model a change of the instructions in a message of its own, where it writes `&`, `<` and `>`
-    // as `&amp;`, `&lt;` and `&gt;` (B-408). So the whole text is there, and those three signs are written its way.
+    // as `&amp;`, `&lt;` and `&gt;` (B-414). So the whole text is there, and those three signs are written its way.
     const written = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     for (const at of ["the turn it is given", "the turn after"]) expect((await turn()).some((words) => words.includes(written)), at).toBe(true);
     process.stdout.write(`PASS a document of ${String(text.length)} characters reached the model whole, twice\n`);

@@ -8014,12 +8014,13 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.5
 - A plugin only adds to the model's instructions, after JUNO's own text and under its name; it cannot change that text. What it shows for a tool's result is written beside the result; the model and the journal keep the result as it was.
-- A plugin is sent nothing of a session that has read more than `service.plugins.sensitivity` (default `internal`), and a check there denies the call. Its words count as that sensitive, so a model that may not have them is not given them.
+- A plugin is sent nothing of a session that has read more than `service.plugins.sensitivity` (default `internal`), and a check there denies the call. Its words count as that sensitive, so a model that may not have them is not given them. The short reason a check gives (up to 500 characters) reaches the model with the denial, under the same rule.
+- A session that goes on from another, or in a later run, counts as at least as sensitive as its project lets in, since the kernel counts each run from nothing and the model has the earlier words.
 
 ## D-637 — A plugin that fails (item 4) (autopilot ruling)
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.5
-- `extensions.plugin_start_seconds` and `extensions.plugin_answer_ms` are its limits. A plugin that checks calls denies the call and is never turned off by JUNO, since that would lift its check. Any other is skipped, and turned off in the project after `service.plugins.max_failures` in a row; one that does both keeps only its check.
+- `extensions.plugin_start_seconds` and `extensions.plugin_answer_ms` are its limits. A plugin that checks calls denies the call and is never turned off by JUNO, since that would lift its check. Any other is skipped, and turned off in the project after `service.plugins.max_failures` in a row; one that does both keeps only its check. Only the version that failed is turned off: one he accepted meanwhile stays on, and a question JUNO itself cut off counts as no failure.
 - A plugin whose stored content changed counts as one that checks calls. When JUNO cannot open its packages at a start and a plugin may be on, no call of its own sessions runs. With the extensions part removed, nothing is asked and nothing is denied.
 
 ## D-638 — Order, and which sessions (item 5) (autopilot ruling)
@@ -8027,3 +8028,30 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling, Phase 2 Increment 2.5
 - `extensions.plugin_order` names the plugins that go first; the rest follow by name. `/extensions` shows each one's place. Order decides whose words come first and which plugin is named; the strictest answer stands whatever the order.
 - Plugins are asked in JUNO's own sessions on every engine, and not for another program's session that only uses JUNO's hook or gateway.
+
+## D-639 — A system package (items 1, 3 and 5) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.6
+- `system.jsonc` names the folders of its parts, its reference documents, and what is not active yet. Each part is judged by the rule of its own kind, and the whole has one hash, so it is installed, turned on, upgraded and removed as one. Package contract 1.1.0.
+- No two installed packages or parts share a name. A part is not turned off alone by him; JUNO turns off a plugin of a system that keeps failing (D-637), and turning the system on again brings it back.
+- `works_with` names a version range for another part or document. One outside it is refused at install, with the reason, inside the system and beside what is installed; one that is not there is not refused.
+
+## D-640 — A reference document is given whole (item 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.6
+- A session starts with a line about each document. The model asks by opening its file, which the kernel judges as any read; the turn ends, JUNO puts the whole text in the standing instructions and has the model go on. It stays there for the run. The kernel is unchanged.
+- A document that changed or is off is taken out, and the model is told. A later run starts without it.
+- An agent that names its skills gets only the documents of the systems that bring it or one of them.
+
+## D-641 — The room a model has left (item 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.6
+- Needed: what the model last said it was sent, and what was added since, the document at `service.documents.bytes_per_token`, and `service.documents.working_tokens` left free. It is counted when the model asks and again before the text is given. If it does not fit, nothing of it is read, and JUNO names the project's models where it does.
+- A model's size comes from the catalogue (`context`), which `/keys` fills from the provider's own list; one that names none counts as `router.model.unlisted_context`, a small one, so JUNO errs by refusing.
+- A switch to a model that has no room for the documents in use is refused.
+
+## D-642 — Upgrading a system (item 4) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.6
+- An upgrade keeps where it is on, its keys and his approvals of its tools, by the rules of D-612, D-630 and D-631, and lists each part and document that is new, gone or at another version. One that asks for more, or that changes a tool server that is on, waits for him.
+- "Not active yet" names memory and teams of agents, both of Phase 4 (`spec/roadmap.md`). A system that needs anything else JUNO does not know is refused.

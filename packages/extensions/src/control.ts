@@ -139,13 +139,22 @@ export class Extensions implements ExtensionControl {
     });
   }
 
-  disable(name: string, project: string | null, why?: string): Promise<PackageView> {
+  disable(name: string, project: string | null): Promise<PackageView> {
     return this.#change(() => {
       const system = this.#packages.has(name) ? undefined : this.#used(name)?.installed.name;
-      if (system === undefined) this.#installed(name);
-      else if (why === undefined || project === null) throw new PackageRefusal(`${name} is a part of ${system}; turn ${system} off`);
-      this.#record({ type: "service_package_disabled", package: system ?? name, project, ...(system === undefined ? {} : { part: name }), ...(why === undefined ? {} : { why }) });
-      return this.show(system ?? name);
+      if (system !== undefined) throw new PackageRefusal(`${name} is a part of ${system}; turn ${system} off`);
+      this.#installed(name);
+      this.#record({ type: "service_package_disabled", package: name, project });
+      return this.show(name);
+    });
+  }
+
+  disableFailing(name: string, hash: string, project: string, why: string): Promise<boolean> {
+    return this.#change(() => {
+      const used = this.#used(name);
+      if (used?.installed.current.hash !== hash) return false;
+      this.#record({ type: "service_package_disabled", package: used.installed.name, project, ...(used.part ? { part: name } : {}), why });
+      return true;
     });
   }
 

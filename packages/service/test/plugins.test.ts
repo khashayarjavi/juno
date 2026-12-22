@@ -7,19 +7,23 @@ import { ParameterRegistry } from "../../config/src/index.js";
 import { ENFORCEMENT_PARAMETERS, GrantStore, type SessionLayer, sshsigSign } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
-import { ROUTER_PARAMETERS } from "../../router/src/index.js";
+import { ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
 import { EXTENSIONS_RECORD, type EntryView, type ExtensionControl, type LoadedPlugin, type ManagerOptions, PLUGIN_POINTS, type PluginConnection, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, SessionManager, entryView, layerJournal, readTrustLevels, sessionRecord } from "../src/index.js";
-import { ScriptEngine, scriptModels, scriptRegistry } from "./script-engine.js";
+import { ScriptEngine, scriptRegistry } from "./script-engine.js";
 
 /**
  * Phase 2 Increment 2.5 at the session manager, with scripted plugins and the scripted engine. Real plugins are in
  * packages/extensions/test/plugins.test.ts, and whole sessions in packages/runner/test/plugin-acceptance.ts.
  */
 
+const listed = { says: "The scripted model.", ceiling: "confidential" };
+const CATALOGUE = readModelCatalogue([{ source: "the test's catalogue", text: JSON.stringify({ schema: 1, models: { "script/script-model": listed, "other/script-model": listed } }) }]);
+
 let dir: string;
 let work: string;
 let layer: SessionLayer;
 let engine: ScriptEngine;
+let other: ScriptEngine;
 let manager: SessionManager;
 let on: string[];
 /** What was asked, and what each plugin answers at a point. */
@@ -38,7 +42,8 @@ const extensions = {
 
 async function open(over: Partial<ManagerOptions> = { extensions, sensitivityOf: () => sensitivity }): Promise<void> {
   engine = new ScriptEngine("script", { instructed: true });
-  manager = SessionManager.open({ journal: layerJournal(layer), engines: await scriptRegistry(engine), settings: () => ({}), registry: new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]), base: () => [], models: scriptModels(), trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal }, ...over });
+  other = new ScriptEngine("other", { instructed: true });
+  manager = SessionManager.open({ journal: layerJournal(layer), engines: await scriptRegistry(engine, other), settings: () => ({}), registry: new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]), base: () => [], models: () => CATALOGUE, trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: work, checkCommand: fixedCommandRefusal }, ...over });
 }
 const session = async (project = "app"): Promise<{ id: string; run: string }> => {
   const { id, runs } = await manager.create({ project, engine: "script", model: "script-model" });
@@ -113,6 +118,22 @@ describe("Increment 2.5 items 2 and 4: a call, asked of the session's plugins", 
     await manager.send(id, "again");
     expect(events()).toBe(told);
     expect(views(id).filter(({ kind }) => kind === "plugin")).toMatchObject([{ plugin: "one", outcome: "withheld" }, { plugin: "two", outcome: "withheld" }]);
+  });
+
+  // proves item 2 across a switch: the new session is seeded with the earlier one's words, so its plugins are told nothing the earlier one's were not, though the kernel counts the new run from nothing
+  it("sends nothing of a session that goes on from a more sensitive one", async () => {
+    await open({ extensions, sensitivityOf: () => null, base: () => [{ layer: "operator", source: "operator.jsonc", values: { "service.plugins.sensitivity": "public" } }] });
+    const { id } = await session();
+    await manager.send(id, "hello");
+    expect(asked.some(({ point }) => point === "session.events")).toBe(true);
+    const next = await manager.switchModel(id, { engine: "other", model: "script-model" });
+    expect(next.id).not.toBe(id);
+    asked = [];
+    await manager.send(next.id, "again");
+    expect(engine.sent.concat(other.sent).at(-1)).toContain("hello");
+    manager.toolResult(next.runs[0] ?? "", { tool: "Read", failed: false, result: "x", sensitivity: "public" });
+    expect(await manager.restrict(next.runs[0] ?? "", call)).toMatchObject({ outcome: "reject", says: expect.stringContaining("more sensitive than a plugin may be sent") as unknown });
+    expect(asked).toEqual([]);
   });
 
   // proves item 2: a result too long to be journalled with its event is not sent to a plugin either

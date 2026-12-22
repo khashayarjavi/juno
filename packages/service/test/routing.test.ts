@@ -199,7 +199,7 @@ describe("Increment 1.6 item 2: switching (D-542, D-544)", () => {
     expect(next).toMatchObject({ engine: "other", model: "other-model", state: "ready", handoff: { from: made.id, to: null } });
     expect(next.id).not.toBe(made.id);
     expect(await ok("sessions.show", { session: made.id })).toMatchObject({ state: "stopped", handoff: { from: null, to: next.id } });
-    expect(notes(sessionRecord(next.id))).toContainEqual({ type: "service_handoff", from: made.id, summary: "operator: make the button blue\nmodel: done" });
+    expect(notes(sessionRecord(next.id))).toContainEqual({ type: "service_handoff", from: made.id, sensitivity: "public", summary: "operator: make the button blue\nmodel: done" });
     await ok("sessions.send", { session: next.id, text: "and the border" });
     const seeded = other.sent[0] ?? "";
     expect(seeded).toContain(made.id);

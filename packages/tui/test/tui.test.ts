@@ -154,8 +154,12 @@ class ScriptedExtensions implements ExtensionControl {
   }
   disable(name: string, project: string | null): Promise<PackageView> {
     this.asked.push({ disable: name, project });
-    this.plugged = this.plugged.filter((plugin) => plugin.name !== name);
     return this.#turn({ here: null, anywhere: false, everywhere: false, projects: [], except: [] });
+  }
+  disableFailing(name: string, _hash: string, project: string): Promise<boolean> {
+    this.asked.push({ failing: name, project });
+    this.plugged = this.plugged.filter((plugin) => plugin.name !== name);
+    return Promise.resolve(true);
   }
   decide(name: string, hash: string, accept: boolean): Promise<PackageView> {
     this.asked.push({ decide: name, hash, accept });
@@ -691,7 +695,7 @@ describe("Phase 2 Increment 2.5: plugins in the app", () => {
     const { code, screen } = await juno(["/model script script-model", "one", "two", "three", "four", "/extensions", "1", "", "/quit"]);
     expect(code).toBe(0);
     expect(engine.told[0]).toMatch(/style[^]*Write short lines\./);
-    expect(packages.asked).toEqual([{ disable: "broken", project: "app" }]);
+    expect(packages.asked).toEqual([{ failing: "broken", project: "app" }]);
     await expect(screen).toMatchFileSnapshot("__snapshots__/plugins.txt");
   });
 });
