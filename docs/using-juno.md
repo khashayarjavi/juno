@@ -33,7 +33,7 @@ Type **/keys** to add, replace, test or remove an API key. Pick the provider by 
 
 ## Installing and removing
 
-- **Install:** type **/install** and pick a folder (or **/install zip** for a zip file, or **/install** and an https address for a git project). JUNO shows what it asks for. Nothing in it runs, and it stays off until you type **1**: in this project, or in every project if you are in the project list. Installing a newer version keeps where it is on and shows what changed.
+- **Install:** type **/install** and pick a folder (or **/install zip** for a zip file, or **/install** and an https address for a git project). JUNO shows what it asks for. Nothing in it runs, and it stays off until you type **1**: in this project, or in every project if you are in the project list. Installing a newer version keeps where it is on and shows what changed; one that asks for more waits for your yes.
 - **Turn off, go back a version, remove:** type **/extensions**, the package's number, then the number of what you want. After "remove it", only JUNO's record that it was there stays.
 
 What a package can be:

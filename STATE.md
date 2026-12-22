@@ -28,25 +28,28 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Item 5: the manifest's schema and the example system are with the project's files, `phase-2/for-the-director`.
 - His actions, for the exit gate: install and turn on a skill 3, and a system 3; use the skill 3; remove one 4.
 
-**Review:** round 1 MERGE on 5fc06cb; three notes fixed since, two are B-424 and B-425. A later head is reviewed again.
+**Review:** round 1 MERGE on 5fc06cb; three notes fixed since, two are B-432 and B-433. A later head is reviewed again.
 
 **Remaining:** CI green, the merge gate on the final head (PR #132, after PRs #130 and #131); then "Report for the director".
 
 ## Phase 2, Increment 2.6: systems (D-639 to D-642)
 
-**NOT PROVEN:** nothing was tried on the operator's PC, and DPBDS was not used (P2-R6): the system in the tests is invented. No real AI model has worked from a large document: both engines are proven with scripted models (D-002). That a document reaches the model whole is proven on the real OpenCode 2.5.1, outside CI, with three signs written its own way (B-414); for Claude Code it is not. Whether a document fits is an estimate from its size (B-417).
+**NOT PROVEN:** nothing was tried on the operator's PC, and DPBDS was not used (P2-R6): the system in the tests is invented. No real AI model has worked from a large document: both engines are proven with scripted models (D-002). That a document reaches the model whole is proven on the real OpenCode 2.5.1, outside CI, with three signs written its own way (B-417); for Claude Code it is not. Whether a document fits is an estimate from its size (B-420).
 
 **Done (on the branch):**
 - Items 1, 3 and 5 (D-639): a system is one package with parts, documents, declared version ranges, and what is not active yet with its phase.
 - Item 2 (D-640, D-641): a document is not in a session until the model asks for it; then the whole of it, or none, with a model named where it fits.
-- Item 4 (D-642): an upgrade keeps where it is on, its keys and his approvals, and shows each part that changed. A package cannot bring settings of its own yet (B-418).
+- Item 4 (D-642): an upgrade keeps where it is on, its keys and his approvals, and shows each part that changed. A package cannot bring settings of its own yet (B-421).
 - Item 6 and done when: `packages/runner/test/systems/night-watch` works on `claude-sdk` and on `open` (`packages/runner/test/system-acceptance.ts`; `docs/evidence/phase-2-systems.md`). Service API 1.11.0, package contract 1.1.0.
 - `verify-windows-app` installs a system, sees a document refused on a small model and given on a larger one, upgrades it and removes it, with no scripted answers.
 - His actions: install and turn on a system 3, as any package; a model with room 1 (/model and its number); upgrade 2 (/install, the folder); remove 4.
+- Fixed on the way, found by `verify-windows-app` on 1943549: what he typed while an answer was ending was read out of order (`/model 2` as `del 2/mo`, sent to the AI). `packages/tui/test/lines.test.ts`.
 
-**Review:** round 1 DO NOT MERGE on a73578a: with the store unreadable, a plugin that an upgrade brought to a system was not counted as on, and an upgrade that dropped a plugin lifted its check without his word. Both fixed, each with a test; the rest are B-419 to B-423.
+**Review:** round 1 DO NOT MERGE on a73578a: with the store unreadable, a plugin that an upgrade brought to a system was not counted as on, and an upgrade that dropped a plugin lifted its check without his word. Both fixed, each with a test; the rest are B-422 to B-426.
 
-**Remaining:** review round 2, CI green, the merge gate (after PR #130).
+Round 2 DO NOT MERGE on 1943549: a part JUNO turned off for failing stayed off in another version, so a check he accepted, or went back to, did not run. Fixed: it is off in the version that failed only; the rest is B-427.
+
+**Remaining:** review round 3, CI green, the merge gate (after PR #130).
 
 ## Phase 2, Increment 2.5: plugins and the monotonic rule (D-633 to D-638)
 
@@ -62,7 +65,9 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 **Review:** round 1 DO NOT MERGE on 41392cd, two findings, both fixed: after a switch to another engine the plugins were sent a session's words as if nothing sensitive had been read; and an old version's failures could turn off a version he had just accepted (`packages/service/test/plugins.test.ts`, `packages/extensions/test/plugins.test.ts`).
 
-**Remaining:** review round 2, CI green on the head, the merge gate.
+Round 2 DO NOT MERGE on 94bb69b: the first fix judged earlier work by the project's grant now, so a trust level lowered before the switch hid what had been read. Fixed: it is what the kernel holds of each earlier run.
+
+**Remaining:** review round 3, CI green on the head, the merge gate.
 
 ## Phase 2, Increment 2.4: MCP servers (D-626 to D-632)
 

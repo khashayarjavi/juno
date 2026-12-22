@@ -8015,7 +8015,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling, Phase 2 Increment 2.5
 - A plugin only adds to the model's instructions, after JUNO's own text and under its name; it cannot change that text. What it shows for a tool's result is written beside the result; the model and the journal keep the result as it was.
 - A plugin is sent nothing of a session that has read more than `service.plugins.sensitivity` (default `internal`), and a check there denies the call. Its words count as that sensitive, so a model that may not have them is not given them. The short reason a check gives (up to 500 characters) reaches the model with the denial, under the same rule.
-- A session that goes on from another, or in a later run, counts as at least as sensitive as its project lets in, since the kernel counts each run from nothing and the model has the earlier words.
+- The kernel counts each engine run from nothing, so a run also counts as sensitive as the earlier work it goes on from (its session's runs, and the session it was switched from), as the kernel holds them; a run it no longer holds counts as the highest class.
 
 ## D-637 — A plugin that fails (item 4) (autopilot ruling)
 - Date: 2026-12-22
@@ -8033,7 +8033,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.6
 - `system.jsonc` names the folders of its parts, its reference documents, and what is not active yet. Each part is judged by the rule of its own kind, and the whole has one hash, so it is installed, turned on, upgraded and removed as one. Package contract 1.1.0.
-- No two installed packages or parts share a name. A part is not turned off alone by him; JUNO turns off a plugin of a system that keeps failing (D-637), and turning the system on again brings it back.
+- No two installed packages or parts share a name. A part is not turned off alone by him; JUNO turns off a plugin of a system that keeps failing (D-637), in that version only; turning the system on again brings it back.
 - `works_with` names a version range for another part or document. One outside it is refused at install, with the reason, inside the system and beside what is installed; one that is not there is not refused.
 
 ## D-640 — A reference document is given whole (item 2) (autopilot ruling)
