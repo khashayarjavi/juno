@@ -106,6 +106,14 @@ export const ServiceNote = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("service_plugin"), plugin: Package, version: z.string(), hash: PackageHash, point: z.enum(PLUGIN_POINTS).nullable(), outcome: z.enum(["failed", "skipped", "turned_off", "withheld"]), why: z.string() }),
   /** A plugin's own words: what it adds to the model's instructions, or shows for a tool's result. */
   z.strictObject({ type: z.literal("service_plugin_words"), plugin: Package, version: z.string(), hash: PackageHash, point: z.enum(["prompt.system", "tool.result.display"]), tool: z.string().nullable(), text: z.string() }),
+  /**
+   * A system's reference document in a run (Phase 2 Increment 2.6 item 2): the model opened it; the whole of it was given;
+   * it did not fit, so none of it was (`fits`: the models it does fit); or it is not on any more as it was. `need` and
+   * `context`: the tokens wanted and the tokens `model` takes, at the check that decided.
+   */
+  z.strictObject({ type: z.literal("service_document"), run: z.string().min(1), system: Package, name: Package, title: z.string(), version: z.string(), hash: PackageHash, bytes: z.number().int(), outcome: z.enum(["opened", "given", "no_room", "taken_back", "dropped"]), model: z.string(), need: z.number().int(), context: z.number().int(), fits: z.array(z.string()) }),
+  /** JUNO had the model go on by itself, in these words: what it was given, or why it was not. */
+  z.strictObject({ type: z.literal("service_continued"), run: z.string().min(1), text: z.string() }),
   /** One event the engine reported (the contract's `EngineEvent`), in order. */
   z.strictObject({ type: z.literal("service_event"), event: EngineEventNote }),
   /** Where the engine's send, resume or stop ended. */
@@ -132,6 +140,8 @@ export const ServiceNote = z.discriminatedUnion("type", [
     source: z.strictObject({ kind: z.enum(PACKAGE_SOURCES), place: z.string().max(4096), commit: z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/).nullable() }),
     asks: z.array(z.string().min(1).max(2000)),
     waits: z.boolean(),
+    /** The packages a system brings (Phase 2 Increment 2.6), as its content names them. */
+    parts: z.array(z.strictObject({ name: Package, kind: z.enum(PACKAGE_KINDS) })).optional(),
   }),
   /** The operator's decision on a version that waited. */
   packageNote({ type: "service_package_decided" }, { package: Package, hash: PackageHash, accepted: z.boolean() }),
@@ -139,7 +149,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
   packageNote({ type: "service_package_back" }, { package: Package, hash: PackageHash }),
   /** He turned a version on, having seen what it asks for: in one project, or (null) in every project. */
   packageNote({ type: "service_package_enabled" }, { package: Package, hash: PackageHash, project: z.string().regex(ID).nullable(), asks: z.array(z.string().min(1).max(2000)) }),
-  packageNote({ type: "service_package_disabled" }, { package: Package, project: z.string().regex(ID).nullable(), /** Set when JUNO turned it off itself, after repeated failures. */ why: z.string().optional() }),
+  packageNote({ type: "service_package_disabled" }, { package: Package, project: z.string().regex(ID).nullable(), /** One part of a system, when only that was turned off. */ part: Package.optional(), /** Set when JUNO turned it off itself, after repeated failures. */ why: z.string().optional() }),
   /** Its stored content is not what was installed: it is not loaded, and the operator is told. */
   packageNote({ type: "service_package_damaged" }, { package: Package, hash: PackageHash, reason: z.string() }),
   packageNote({ type: "service_package_removed" }, { package: Package }),
@@ -267,6 +277,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
         [state, reason] = note.refused === null ? ["ready", null] : ["failed", note.refused];
         break;
       case "service_input":
+      case "service_continued":
         state = "running";
         reason = null;
         break;
@@ -286,6 +297,7 @@ export function sessionView(entries: readonly NoteEntry[]): SessionView | null {
       case "service_route":
       case "service_undo":
       case "service_skills":
+      case "service_document":
       case "service_plugin":
       case "service_plugin_words":
         break;
@@ -339,7 +351,8 @@ export function earlierWork(entries: readonly NoteEntry[]): { readonly from: str
     if (note.type === "service_handoff" && note.from !== undefined) from = note.from;
     if (note.type === "service_run") run = note.run;
     if (run === null) continue;
-    if (note.type === "service_input") {
+    // JUNO's own word to go on (a document it gave) follows an input of his, so a refusal of it is never of the run's first.
+    if (note.type === "service_input" || note.type === "service_continued") {
       inputs.set(run, (inputs.get(run) ?? 0) + 1);
       unread.delete(run);
     }

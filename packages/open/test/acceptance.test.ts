@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import type { EngineHostModule } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPluginAcceptance, runSkillAcceptance, runToolAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
 import { OPEN_PARAMETERS, OpenEngine, FakeOpenCode, type FakeCall, type FakeTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, openSubject } from "../src/index.js";
 
 /**
@@ -134,5 +134,12 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine open (D-556)", ()
   it("asks its plugins, which only ever make a call stricter, and turns them off", async () => {
     await runPluginAcceptance(open);
     // Hang guard (D-471): as the skill's above: one service start with the engine's conformance suite, fewer model turns.
+  }, 90_000);
+
+  // proves Phase 2 Increment 2.6, done when, on engine open: an invented system with a document of over 23,000 words (the
+  // steps are in packages/runner/test/system-acceptance.ts)
+  it("works with a system, its large document given whole when it is used and not at all where it does not fit", async () => {
+    await runSystemAcceptance(open);
+    // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
   }, 90_000);
 });

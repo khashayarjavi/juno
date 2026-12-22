@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { RecordingLauncher } from "../../engine/src/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
-import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPluginAcceptance, runSkillAcceptance, runToolAcceptance } from "../../runner/test/index.js";
+import { type AcceptanceRan, type AcceptanceStep, type ToolEngine, runAcceptance, runAgentAcceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../runner/test/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_PROVIDER, ClaudeSdkEngine, type FakeCall, FakeClaudeSdk, type FakeTurn, claudeSdkSubject } from "../src/index.js";
 
 /**
@@ -136,5 +136,12 @@ describe("Increment 1.9 item 1: Phase 1's acceptance on engine claude-sdk (D-556
   it("asks its plugins, which only ever make a call stricter, and turns them off", async () => {
     await runPluginAcceptance(claude);
     // Hang guard (D-471): as the skill's above: one service start with the engine's conformance suite, fewer model turns.
+  }, 90_000);
+
+  // proves Phase 2 Increment 2.6, done when, on engine claude-sdk: an invented system with a document of over 23,000 words (the
+  // steps are in packages/runner/test/system-acceptance.ts)
+  it("works with a system, its large document given whole when it is used and not at all where it does not fit", async () => {
+    await runSystemAcceptance(claude);
+    // Hang guard (D-471): as the skill's above: two service starts with the engine's conformance suite, fewer model turns.
   }, 90_000);
 });

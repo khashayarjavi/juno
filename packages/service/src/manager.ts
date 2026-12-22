@@ -4,15 +4,16 @@ import { resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
 import { type Grant, SENSITIVITY_LEVELS, Sensitivity, maxSensitivity, parseAtBoundary } from "../../contracts/src/index.js";
-import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
+import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
 import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
-import type { ExtensionControl, FolderReading, Found, LoadedPackage, ProjectFolder } from "./extensions.js";
+import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
+import type { ExtensionControl, FolderReading, Found, LoadedDocument, LoadedPackage, ProjectFolder } from "./extensions.js";
 import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 import { type JudgedCall, PluginRuns, type Shown } from "./plugin-runs.js";
 import { type OfferedTool, type ToolDoors, ToolRuns } from "./tool-runs.js";
@@ -29,7 +30,7 @@ import { isAbsolute, join as joinPath, relative as relativePath } from "node:pat
 
 /** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544), and the skills'. */
 export const SERVICE_PROMPTS_FILE = new URL("../prompts/service.json", import.meta.url);
-const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1), plugin: z.string().min(1) });
+const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1), plugin: z.string().min(1), documents: z.string().min(1), document: z.string().min(1), document_text: z.string().min(1), document_given: z.string().min(1), document_opened: z.string().min(1), document_here: z.string().min(1), document_no_room: z.string().min(1), document_taken_back: z.string().min(1), document_fits: z.string().min(1), document_fits_none: z.string().min(1), document_dropped: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`the service's prompts ${SERVICE_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
 
 /** A prompt's `{name}` places filled once each, left to right (a value's own braces are never read again). */
@@ -180,14 +181,15 @@ function packagedName({ name }: SessionProfile): string {
  */
 function pluginMayBeOn(journal: ServiceJournal): boolean {
   try {
+    // Kept apart: an upgrade can bring a system that is on its first plugin.
     const plugins = new Set<string>();
     const on = new Set<string>();
     for (const { note } of journal.read(EXTENSIONS_RECORD)) {
-      if (note.type === "service_package_installed" && note.kind === "plugin") plugins.add(note.package);
-      if (note.type === "service_package_enabled" && plugins.has(note.package)) on.add(note.package);
-      if ((note.type === "service_package_disabled" && note.project === null) || note.type === "service_package_removed") on.delete(note.package);
+      if (note.type === "service_package_installed" && (note.kind === "plugin" || note.parts?.some(({ kind }) => kind === "plugin") === true)) plugins.add(note.package);
+      if (note.type === "service_package_enabled") on.add(note.package);
+      if ((note.type === "service_package_disabled" && note.project === null && note.part === undefined) || note.type === "service_package_removed") on.delete(note.package);
     }
-    return on.size > 0;
+    return [...on].some((name) => plugins.has(name));
   } catch {
     return true;
   }
@@ -811,6 +813,10 @@ export class SessionManager {
     const running = live !== undefined && holdsRun(view);
     if (chosen.engine === view.engine && (!running || live.switchModel !== undefined)) {
       if (running) {
+        // The documents in use stay whole, so a model without the room for them does not take the session on (Phase 2 Increment 2.6).
+        const inUse = documentsNow(this.#sessions.get(id) ?? []).filter(({ outcome }) => outcome === "given");
+        const room = this.#room(view, 0, chosen);
+        if (inUse.length > 0 && !room.fits) throw new ServiceError("refused", `${inUse.map(({ title }) => title).join(", ")} is in use here and does not fit ${room.model}: it needs about ${String(room.need)} tokens and that model takes ${String(room.context)}. Start a new session on it, or pick another model`);
         try {
           await live.switchModel?.(chosen.model);
         } catch (error: unknown) {
@@ -974,17 +980,17 @@ export class SessionManager {
     if (agent !== null && this.#options.engines.engine(engine)?.describe().instructions !== true) throw new ServiceError("refused", `the engine ${engine} does not run agents; pick another model`);
   }
 
-  /** What an engine gives its model before each input: JUNO's own text, then what each plugin adds, in their order. */
+  /** What an engine gives its model before each input: JUNO's own text, the documents in use, then what each plugin adds, in their order. */
   #instructionsText(id: string, run: string): string {
     const added = (this.#plugins?.additions(run) ?? []).map(({ title, text }) => fill(PROMPTS.plugin, { title, text }));
-    return [this.#ownInstructions(id, run), ...added].filter((text) => text !== "").join("\n\n");
+    return [this.#ownInstructions(id, run), ...this.#documentTexts(id), ...added].filter((text) => text !== "").join("\n\n");
   }
 
-  /** JUNO's own part of it: the session's agent, then the skills. */
+  /** JUNO's own part of it: the session's agent, then the skills, then the names of the reference documents. */
   #ownInstructions(id: string, run: string): string {
     const { agent } = this.#view(id);
     const words = agent === null ? [] : [fill(PROMPTS.agent, { title: agent.title, role: agent.role, prompt: agent.prompt.trim() }), ...(agent.tools === null ? [] : [agent.tools.length === 0 ? PROMPTS.agent_no_tools : fill(PROMPTS.agent_tools, { tools: agent.tools.join(", ") })])];
-    return [...words, this.#skillsText(id, run)].filter((text) => text !== "").join("\n\n");
+    return [...words, this.#skillsText(id, run), this.#documentsText(id)].filter((text) => text !== "").join("\n\n");
   }
 
   // Skills (Phase 2 Increment 2.2).
@@ -1037,8 +1043,11 @@ export class SessionManager {
     const view = [...this.#sessions.keys()].filter((id) => run.startsWith(`${id}-r`)).map((id) => this.#view(id)).find(({ runs }) => runs.includes(run));
     if (view === undefined) return null;
     const reading = this.#options.extensions?.skillAt(view.project, path) ?? null;
-    if (reading?.ok === true && !this.#skillsOf(view.project, view.agent).some(({ name }) => name === reading.skill)) return { ok: false, reason: `the skill ${reading.skill} is not one this session's agent works with` };
-    return reading?.ok === true ? { ...reading, sensitivity: Sensitivity.parse(this.#parameters().read(SERVICE_SKILLS_SENSITIVITY)) } : reading;
+    if (reading?.ok === true && reading.document !== undefined) {
+      const refusal = this.#documentRefusal(view, reading.skill, reading.document);
+      if (refusal !== null) return { ok: false, reason: refusal };
+    } else if (reading?.ok === true && !this.#skillsOf(view.project, view.agent).some(({ name }) => name === reading.skill)) return { ok: false, reason: `the skill ${reading.skill} is not one this session's agent works with` };
+    return reading?.ok === true ? { ok: true, skill: reading.skill, version: reading.version, hash: reading.hash, file: reading.file, sensitivity: Sensitivity.parse(this.#parameters().read(SERVICE_SKILLS_SENSITIVITY)) } : reading;
   }
 
   /** A skill the operator named, which must be on in the session's project and used by its engine. */
@@ -1070,7 +1079,118 @@ export class SessionManager {
       }
       return live.send(sent);
     });
+    await this.#giveDocuments(id, live);
     return this.#view(id);
+  }
+
+  // Reference documents (Phase 2 Increment 2.6).
+
+  /** THE documents a session may be given: those of the systems on in its project, or, where its agent names its skills, of the ones that bring that agent or one of those skills. */
+  #documentsOf(view: SessionView): readonly LoadedDocument[] {
+    const { extensions } = this.#options;
+    if (extensions === undefined || this.#options.engines.engine(view.engine)?.describe().instructions !== true) return [];
+    const documents = extensions.documents(view.project);
+    if (documents.length === 0 || view.agent?.skills == null) return documents;
+    const own = new Set([view.agent.name, ...view.agent.skills]);
+    const systems = new Set(extensions.loaded(view.project).filter(({ name }) => own.has(name)).map(({ system }) => system));
+    return documents.filter(({ system }) => systems.has(system));
+  }
+
+  /** What the model is told of the documents: a line each, never their text. */
+  #documentsText(id: string): string {
+    const lines = this.#documentsOf(this.#view(id)).map(({ title, version, description, file }) => fill(PROMPTS.document, { title, version, description, file }));
+    return lines.length === 0 ? "" : fill(PROMPTS.documents, { list: lines.join("\n") });
+  }
+
+  /** The whole text of each document this run was given, while its system is on as it was. */
+  #documentTexts(id: string): string[] {
+    const { project } = this.#view(id);
+    return documentsNow(this.#sessions.get(id) ?? []).flatMap((note) => {
+      if (note.outcome !== "given") return [];
+      const text = this.#options.extensions?.documentText(project, note) ?? null;
+      if (text !== null) return [fill(PROMPTS.document_text, { title: note.title, version: note.version, text })];
+      this.#write(id, { ...note, outcome: "dropped" });
+      return [fill(PROMPTS.document_dropped, { title: note.title })];
+    });
+  }
+
+  /** The check of the room for documents of `bytes` on a model of this session (`roomFor`), before any of them is given. */
+  #room(view: SessionView, bytes: number, choice: ModelChoice = view): Pick<DocumentNote, "model" | "need" | "context"> & { readonly fits: boolean } {
+    const entries = this.#sessions.get(view.id) ?? [];
+    const parameters = this.#resolution(this.#inputs({ project: this.project(view.project), session: view }));
+    const { need, context, fits } = roomFor({ ...takenBy(entries), wanted: bytes, bytesPerToken: parameters.read(SERVICE_DOCUMENTS_BYTES_PER_TOKEN), working: parameters.read(SERVICE_DOCUMENTS_WORKING_TOKENS), context: contextOf(choice, this.#catalogue(), parameters) });
+    return { model: keyOf(choice), need, context, fits };
+  }
+
+  /** The models that may serve this session and have that much room, by their names. */
+  #modelsWithRoom(view: SessionView, need: number): string[] {
+    const project = this.project(view.project);
+    const parameters = this.#resolution(this.#inputs({ project, session: view }));
+    const routing = this.#routing(project, view.attended, parameters);
+    return this.#options.engines.names().flatMap((engine) => (this.#options.engines.engine(engine)?.describe().models ?? []).map((model) => ({ engine, model }))).filter((choice) => modelRefusal(choice, routing) === null && contextOf(choice, routing.catalogue, parameters) >= need).map(keyOf);
+  }
+
+  #documentNote(view: SessionView, { system, name, title, version, hash, bytes }: LoadedDocument, outcome: DocumentNote["outcome"], { model, need, context }: Pick<DocumentNote, "model" | "need" | "context">): DocumentNote {
+    const note: DocumentNote = { type: "service_document", run: view.runs.at(-1) ?? "", system, name, title, version, hash, bytes, outcome, model, need, context, fits: outcome === "no_room" || outcome === "taken_back" ? this.#modelsWithRoom(view, need) : [] };
+    this.#write(view.id, note);
+    return note;
+  }
+
+  #noRoomWords({ outcome, title, version, need, model, context, fits }: DocumentNote): string {
+    return fill(outcome === "taken_back" ? PROMPTS.document_taken_back : PROMPTS.document_no_room, { title, version, need: String(need), model, context: String(context), fits: fits.length === 0 ? PROMPTS.document_fits_none : fill(PROMPTS.document_fits, { models: fits.join(", ") }) });
+  }
+
+  /** Why the model may not open a document now, or null when it may, once: whatever does not fit whole is not read at all. */
+  #documentRefusal(view: SessionView, system: string, name: string): string | null {
+    const document = this.#documentsOf(view).find((loaded) => loaded.system === system && loaded.name === name);
+    if (document === undefined) return `the document ${name} of ${system} is not one this session works with`;
+    const { title } = document;
+    const now = documentsNow(this.#sessions.get(view.id) ?? []);
+    const had = now.find((note) => documentKey(note) === documentKey(document));
+    if (had?.outcome === "opened") return fill(PROMPTS.document_opened, { title });
+    if (had?.outcome === "given") return fill(PROMPTS.document_here, { title });
+    const waiting = now.filter(({ outcome }) => outcome === "opened").reduce((sum, note) => sum + note.bytes, 0);
+    const room = this.#room(view, waiting + document.bytes);
+    return room.fits ? null : this.#noRoomWords(this.#documentNote(view, document, "no_room", room));
+  }
+
+  /** The kernel let the model open a file: when it is a document's, the whole of it is given once the turn ends. */
+  #documentOpened(id: string, { hash, file }: { readonly hash: string; readonly file: string }): void {
+    const view = this.#view(id);
+    const document = this.#documentsOf(view).find((loaded) => loaded.hash === hash && loaded.file.endsWith(`/${hash}/files/${file}`));
+    if (document === undefined || documentsNow(this.#sessions.get(id) ?? []).some((note) => documentKey(note) === documentKey(document) && (note.outcome === "opened" || note.outcome === "given"))) return;
+    this.#documentNote(view, document, "opened", this.#room(view, document.bytes));
+  }
+
+  /**
+   * Gives the model the documents it opened, each whole or not at all, and has it go on. Checked again here: what it was
+   * told and did since it opened one takes room too. A document is opened once, so this ends.
+   */
+  async #giveDocuments(id: string, live: EngineSession): Promise<void> {
+    for (;;) {
+      const view = this.#view(id);
+      const opened = documentsNow(this.#sessions.get(id) ?? []).filter(({ outcome }) => outcome === "opened");
+      if (opened.length === 0 || !continuation(view).send || this.#live.get(id) !== live) return;
+      // As for any input of his: a session goes on as its agent only while that agent is on.
+      if (view.agent !== null && this.#agentRefusal(this.project(view.project), view.agent.name, false) !== null) return;
+      const given: string[] = [];
+      const words: string[] = [];
+      for (const note of opened) {
+        const document = this.#documentsOf(view).find((loaded) => documentKey(loaded) === documentKey(note));
+        if (document === undefined) {
+          this.#write(id, { ...note, outcome: "dropped" });
+          words.push(fill(PROMPTS.document_dropped, { title: note.title }));
+          continue;
+        }
+        const room = this.#room(view, document.bytes);
+        const settled = this.#documentNote(view, document, room.fits ? "given" : "taken_back", room);
+        if (room.fits) given.push(`${note.title} ${note.version}`);
+        else words.push(this.#noRoomWords(settled));
+      }
+      const text = [...(given.length === 0 ? [] : [fill(PROMPTS.document_given, { titles: given.join(", ") })]), ...words].join("\n\n");
+      this.#write(id, { type: "service_continued", run: live.id, text });
+      await this.#drive(id, live, () => live.send(text));
+    }
   }
 
   // Plugins (Phase 2 Increment 2.5).
@@ -1165,6 +1285,7 @@ export class SessionManager {
       this.#write(id, { type: "service_decision", decision: "resume", grants: [...grants] });
       this.#plugins?.release(live.id);
       await this.#drive(id, live, () => live.resume(grants.length === 0 ? {} : { grants: [...grants] }));
+      await this.#giveDocuments(id, live);
       return this.#view(id);
     }
     if (grants.length > 0) throw new ServiceError("bad_request", "grants are brought in only on resuming a park");
@@ -1182,6 +1303,7 @@ export class SessionManager {
       for (const event of events.slice(written)) {
         const kept = this.#kept(event);
         this.#write(id, { type: "service_event", event: kept });
+        if (event.type === "skill") this.#documentOpened(id, event);
         this.#plugins?.event(live.id, kept, this.#dataOf(live.id));
       }
       written = Math.max(written, events.length);

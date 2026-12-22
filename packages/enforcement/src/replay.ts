@@ -219,6 +219,8 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:service_tools": { not_counted: "the operator's approved tools of a server, by class and hash, for a project (Phase 2 Increment 2.4)" },
   "note:service_tools_ended": { not_counted: "the operator's approvals of a tool server's tools, ended when its package was removed (Phase 2 Increment 2.4)" },
   "note:service_skills": { not_counted: "the skills a session's model was told of, and those left off the list (Phase 2 Increment 2.2)" },
+  "note:service_document": { not_counted: "a system's reference document in a session: opened, given whole, or not given and why (Phase 2 Increment 2.6); the read that opened it is counted where the kernel judged it" },
+  "note:service_continued": { not_counted: "JUNO had the model go on by itself once a reference document was given, or was not (Phase 2 Increment 2.6)" },
   "note:service_plugin": { not_counted: "a plugin that failed or broke its contract, and what JUNO did about it: skipped, turned off, or sent nothing (Phase 2 Increment 2.5); a call it stopped is counted where the kernel judged it" },
   "note:service_plugin_words": { not_counted: "what a plugin adds to the model's instructions, or shows for a tool's result (Phase 2 Increment 2.5)" },
   "note:service_package_damaged": { not_counted: "a package whose stored content is not what was installed, so it is not loaded" },

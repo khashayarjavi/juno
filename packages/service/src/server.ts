@@ -60,10 +60,14 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * Version 1.10 (Phase 2 Increment 2.5), additive: a package's view has its `order` among the plugins, and a session's
  * history the views `plugin` (one that failed, and what JUNO did) and `plugin_words` (what one adds or shows).
  *
+ * Version 1.11 (Phase 2 Increment 2.6), additive: a system is a package. Its view has its `parts`, its `documents` and
+ * what is not active yet (`later`); an upgrade's changes name the parts that changed; and a session's history has the
+ * view `document` (a reference document opened, given whole, or not read because the model has no room for it).
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.10.0";
+export const SERVICE_API_VERSION = "1.11.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -424,8 +428,10 @@ export class ServiceApiServer {
       case "extensions.remove":
         await this.#withExtensions((extensions) => {
           // First, so a removal cut short leaves the tools off; and again, for one signed while the removal waited its turn.
-          manager.endTools(text("package"));
-          return extensions.remove(text("package")).then(() => manager.endTools(text("package")));
+          const names = extensions.names(text("package"));
+          const end = (): void => names.forEach((name) => manager.endTools(name));
+          end();
+          return extensions.remove(text("package")).then(end);
         });
         return { removed: text("package") };
       case "agents.list":

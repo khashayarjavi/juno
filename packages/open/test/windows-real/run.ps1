@@ -179,8 +179,8 @@ try {
   Wait-Until "JUNO asks for the key again" { return ([regex]::Matches((Read-Terminal), 'Paste your Groq API key')).Count -eq 2 } | Out-Null
   Send-Key $Key
   Wait-Terminal 'Groq accepted the key. It offers 2 model(s)'
-  Send-Line '1'
-  Wait-Terminal 'Saved. JUNO can use Groq now: groq/model-a.'
+  Send-Line '1 2'
+  Wait-Terminal 'Saved. JUNO can use Groq now: groq/model-a, groq/model-b.'
   Send-Line ''
   Send-Line '/model'
   Wait-Terminal '1. open groq/model-a: data up to internal'
@@ -368,6 +368,55 @@ try {
   Wait-Terminal 'Removed: nothing of Guard (guard) is left in JUNO'
   Invoke-Ubuntu 'juno-runner' @('/usr/bin/rm', '/srv/juno-work/shop-site/private.txt') | Out-Null
   Test-That 'Nothing of the plugin stays once it is removed' ((Get-Store) -eq $empty)
+
+  # A system (Phase 2 Increment 2.6): one folder with an agent, two skills and a document of over 24,000 words. It is
+  # installed, turned on, upgraded and removed once, by numbers. The document does not fit the small model, and JUNO names
+  # the one it fits; there the model gets the whole of it and goes on by itself.
+  $Night = Join-Path $Desktop 'night-watch'
+  Copy-Item -LiteralPath (Join-Path $Root 'packages\runner\test\systems\night-watch') -Destination $Night -Recurse
+  $rules = 1..2000 | ForEach-Object { "Rule ${_}: at hour $($_ % 24) the keeper looks at the light again." }
+  [IO.File]::WriteAllText((Join-Path $Night 'handbook.md'), (($rules -join "`n") + "`nThe last rule: the light never goes out.`n"), $Utf8)
+  Send-Line '/install'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Send-Keys 'night-watch'
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'Night watch (night-watch) 1.0.0 (system) is installed, and turned off.'
+  Wait-Terminal 'It brings Night keeper (night-keeper) 1.0.0 (agent).'
+  Wait-Terminal "Not active yet: The keeper's memory."
+  Test-That 'A system is installed as one: its parts, its document and what is not active yet are listed (2.6 items 1, 5)' $true
+  Send-Line '1'
+  Wait-Terminal 'Night watch (night-watch) is on in this project.'
+  Send-Line '/new'
+  Send-Line '/model 1'
+  Send-Line 'What does the handbook say of the light?'
+  Wait-Terminal 'I could not get the handbook.'
+  $said = Read-Terminal
+  Test-That 'A document that does not fit the model is not used, not even in part, and JUNO names the model it fits (2.6 item 2)' ($said.Contains("Reference document The keeper's handbook 2.0.0 is not used, not even in part") -and $said.Contains('It fits: open/groq/model-b.')) $said
+  Send-Line '/model 2'
+  Wait-Terminal 'This session now runs on '
+  Send-Line 'Look in the handbook again'
+  Wait-Terminal 'The handbook says: The last rule: the light never goes out.'
+  Test-That 'On a model with room it is given whole, and the model goes on by itself (2.6 item 2)' ((Read-Terminal).Contains('JUNO gives open/groq/model-b the whole of it')) (Read-Terminal)
+  $file = Join-Path $Night 'system.jsonc'
+  [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace('"version": "2.0.0"', '"version": "2.1.0"'), $Utf8)
+  $file = Join-Path $Night 'juno-package.jsonc'
+  [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace('"version": "1.0.0"', '"version": "1.1.0"'), $Utf8)
+  Send-Line '/install'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Send-Keys 'night-watch'
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'Night watch (night-watch) went from version 1.0.0 to 1.1.0.'
+  Wait-Terminal "The keeper's handbook (handbook) (document): 2.0.0 to 2.1.0"
+  Send-Line '/extensions'
+  Wait-Terminal '1. Night watch (night-watch) 1.1.0 (system): on in shop-site'
+  Test-That 'A new version of a system says what changed and stays on where it was on (2.6 item 4)' $true
+  Send-Line '1'
+  Wait-Terminal '5. remove it'
+  Send-Line '5'
+  Wait-Terminal 'Remove Night watch (night-watch) from JUNO, with all of its files here?'
+  Send-Line '1'
+  Wait-Terminal 'Removed: nothing of Night watch (night-watch) is left in JUNO'
+  Test-That 'Nothing of the system stays once it is removed' ((Get-Store) -eq $empty)
 
   # /agent (Phase 2 Increment 2.3): an agent's folder through the real folder picker, then a session as it, by numbers.
   $Agent = Join-Path $Desktop 'note-keeper'

@@ -97,6 +97,19 @@
         "additionalProperties": false
       }
     },
+    "works_with": {
+      "description": "Other packages by name, each with the versions this one works with, such as >=1.2.0 <2.0.0. JUNO refuses it beside another version of them.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 500,
+        "pattern": "^(?:>=|<=|>|<|=)?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?(?: (?:>=|<=|>|<|=)?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?){0,9}$"
+      }
+    },
     "parameters": {
       "default": [],
       "description": "The parameters it adds, each under package.<its name>.",

@@ -1,0 +1,12 @@
+{
+  "parts": [
+    { "folder": "keeper", "works_with": { "handbook": ">=2.0.0 <3.0.0", "night-rounds": ">=1.0.0 <2.0.0" } },
+    { "folder": "rounds" },
+    { "folder": "handover" }
+  ],
+  // The tests write handbook.md themselves (packages/runner/test/system-acceptance.ts): at least 23,000 words.
+  "documents": [
+    { "name": "handbook", "title": "The keeper's handbook", "description": "Every rule of the lighthouse. Use it for any question about the light.", "version": "2.0.0", "file": "handbook.md" }
+  ],
+  "later": [{ "title": "The keeper's memory", "description": "What each night taught it.", "needs": "memory" }]
+}

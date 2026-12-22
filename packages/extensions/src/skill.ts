@@ -1,10 +1,13 @@
-import { FRONT_CHARACTERS, type Manifest, PACKAGE_CONTRACT_VERSION, judgeManifest } from "./manifest.js";
+import { FRONT_CHARACTERS, type Manifest, judgeManifest } from "./manifest.js";
 import { PackageRefusal } from "./refusal.js";
 
 /**
  * A plain Agent Skills folder as a package (plan item 1): the folder installs unchanged, and JUNO writes the manifest
  * around it from what SKILL.md's front matter says. The same SKILL.md always gives the same manifest.
  */
+
+/** The package format a written manifest names: the first, so the same skill keeps its content hash when the format grows. */
+const WRITTEN_FORMAT = "1.0.0";
 
 type Front = { readonly values: ReadonlyMap<string, string>; readonly lists: ReadonlyMap<string, readonly string[]> };
 
@@ -109,6 +112,6 @@ export function skillManifest(text: string, folder: string): Manifest {
     version: /^\d{1,9}(\.\d{1,9}){0,2}$/.test(version) ? [...version.split("."), "0", "0"].slice(0, 3).map((part) => String(Number(part))).join(".") : "0.0.0",
     extension_points: [{ point: "skills", hook: "provide" }],
     capabilities: tools.map((tool) => ({ name: tool, why: "" })),
-    needs: { package: PACKAGE_CONTRACT_VERSION },
+    needs: { package: WRITTEN_FORMAT },
   });
 }

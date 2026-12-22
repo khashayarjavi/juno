@@ -1,1 +1,11 @@
-{ "members": [] }
+// What the system brings.
+{
+  "parts": [
+    { "folder": "writer", "works_with": { "review": ">=1.0.0 <2.0.0" } },
+    { "folder": "review" }
+  ],
+  "documents": [
+    { "name": "house-style", "title": "House style", "description": "How this studio writes.", "version": "1.0.0", "file": "house-style.md", "works_with": { "small-studio": ">=1.0.0 <2.0.0" } }
+  ],
+  "later": [{ "title": "Studio memory", "description": "What the studio learned.", "needs": "memory" }]
+}

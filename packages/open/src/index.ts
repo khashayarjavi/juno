@@ -13,7 +13,7 @@ export { OpenWorld, SCRIPTED_MODEL, SCRIPTED_PROVIDERS, type WorldOptions as Ope
 export { type FakeCall, type FakeFlaw, FakeOpenCode, type FakeRun, type FakeRunContext, type FakeTurn } from "./scripted-opencode.js";
 export { ScriptedModel } from "./scripted-model.js";
 export { ENGINE_PARAMETERS, OpenHostSettings, hostEngine, keysFolder } from "./host.js";
-export { LiveProviders, type LiveProvidersOptions, offeredModels } from "./live.js";
+export { LiveProviders, type LiveProvidersOptions, listedContexts, offeredModels } from "./live.js";
 export { OpenProvidersFile, providerKeys, readOpenProviders } from "./providers-file.js";
 export { type ProviderCliIo, runProviderCli } from "./provider-cli.js";
 export { type KeyCheck, type ProviderReach, type ReachFetch, checkKey, machineReachFetch, providerReach, reachWithin } from "./reach.js";

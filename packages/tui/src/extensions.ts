@@ -59,7 +59,7 @@ async function choose(at: At, view: PackageView, choices: readonly Choice[]): Pr
   const choice = chosen === null ? undefined : choices[chosen];
   if (choice === undefined) return false;
   if (choice.op === "tools.look") {
-    await approveTools(at, view.name);
+    await approveTools(at, typeof choice.args["package"] === "string" ? choice.args["package"] : view.name);
     return true;
   }
   if (choice.op === "extensions.remove") {
@@ -69,15 +69,16 @@ async function choose(at: At, view: PackageView, choices: readonly Choice[]): Pr
       return true;
     }
   }
-  await call(at, choice.op, { package: view.name, ...choice.args });
+  const after = await call<PackageView | { readonly removed: string }>(at, choice.op, { package: view.name, ...choice.args });
   say("allow", choice.done, { package: shown(view), ...choice.values });
-  // What he turned on may be a tool server: its tools need his approval in this project (Increment 2.4 item 3).
-  if (view.kind === "mcp-server" && (choice.op === "extensions.enable" || (choice.op === "extensions.decide" && choice.args["decision"] === "accept"))) await approveTools(at, view.name);
+  // What he turned on may be a tool server, or a system that brings some: their tools need his approval in this project (Increment 2.4 item 3).
+  const turnedOn = choice.op === "extensions.enable" || (choice.op === "extensions.decide" && choice.args["decision"] === "accept");
+  if (turnedOn && "kind" in after) for (const { name } of [after, ...after.parts].filter(({ kind }) => kind === "mcp-server")) await approveTools(at, name);
   return true;
 }
 
 const turnOn = (at: At, view: PackageView): Choice[] => [
-  ...(at.project === null || view.on.here === true ? [] : [{ word: "ext_do_here", op: "extensions.enable", args: { hash: view.hash, project: at.project }, done: "ext_done_here" } as const]),
+  ...(at.project === null || (view.on.here === true && !view.parts.some(({ off_in }) => off_in.includes(at.project ?? ""))) ? [] : [{ word: "ext_do_here", op: "extensions.enable", args: { hash: view.hash, project: at.project }, done: "ext_done_here" } as const]),
   ...(view.on.everywhere && view.on.except.length === 0 ? [] : [{ word: "ext_do_all", op: "extensions.enable", args: { hash: view.hash }, done: "ext_done_all" } as const]),
 ];
 
@@ -97,6 +98,18 @@ function where(at: At, view: PackageView): string {
   return projects.length === 0 ? words.ext_off : words.ext_only.replace("{projects}", projects.join(", "));
 }
 
+/** What a system brings, and what of it waits for a later JUNO (Phase 2 Increment 2.6). */
+function showParts(at: At, view: PackageView): void {
+  const say = saying(at);
+  for (const part of view.parts) {
+    say("text", "ext_part", { part: shown(part), version: part.version, kind: part.kind, description: part.description });
+    if (part.order !== null) say("dim", "ext_order", part.order);
+    if (part.off_in.length > 0) say("park", "ext_part_off", { part: shown(part), projects: part.off_in.join(", "), package: shown(view) });
+  }
+  for (const document of view.documents) say("text", "ext_document", { document: document.title, version: document.version, description: document.description });
+  for (const later of view.later) say("dim", "ext_later", later);
+}
+
 /** What it wants, what that means, and what JUNO does not do with it yet. */
 function showAsks(at: At, view: PackageView): void {
   const say = saying(at);
@@ -112,6 +125,7 @@ function showChanges(at: At, changes: PackageChanges): void {
   if (changes.moved_from !== null) say("park", "ext_change_moved", { place: changes.moved_from });
   for (const ask of changes.asks_more) say("park", "ext_asks_more", { ask });
   for (const ask of changes.asks_less) say("text", "ext_asks_less", { ask });
+  for (const { name, title, kind, from, to } of changes.parts) say("text", from === null ? "ext_change_part_new" : to === null ? "ext_change_part_gone" : "ext_change_part", { part: shown({ name, title }), kind, from: from ?? "", to: to ?? "" });
   say("text", "ext_change_files", { added: changes.added.length, changed: changes.changed.length, removed: changes.removed.length });
   const files = [...changes.added.map((path) => ({ how: words.ext_new, path })), ...changes.changed.map((path) => ({ how: words.ext_changed, path })), ...changes.removed.map((path) => ({ how: words.ext_gone, path }))];
   for (const { how, path } of files.slice(0, page)) say("dim", "ext_change_file", { how, path });
@@ -158,6 +172,7 @@ async function settle(at: At, result: Exclude<InstallResult, { readonly outcome:
   say(outcome === "waiting" ? "park" : "allow", outcome === "installed" ? "ext_installed" : outcome === "waiting" ? waits : "ext_upgraded", facts);
   if (changes !== null) showChanges(at, changes);
   if (outcome === "waiting") return void (await choose(at, view, decideWaiting(view)));
+  showParts(at, view);
   showAsks(at, view);
   if (!view.on.anywhere) await choose(at, view, turnOn(at, view));
 }
@@ -265,14 +280,18 @@ async function one(at: At, view: PackageView): Promise<void> {
   if (view.description !== "") say("text", "ext_description", { description: view.description });
   const { place, commit } = view.source;
   say("dim", commit === null ? "ext_source" : "ext_source_commit", { place, commit: commit ?? "" });
+  showParts(at, view);
   showAsks(at, view);
   if (view.order !== null) say("dim", "ext_order", view.order);
   sayTrouble(at.painter, at.write, view);
   if (view.waiting !== null) showChanges(at, view.waiting.changes);
+  const servers: Choice[] = [];
+  for (const part of view.parts) if (part.kind === "mcp-server" && (await isToolServer(at, part.name))) servers.push({ word: "ext_do_tools_of", values: { part: shown(part) }, op: "tools.look", args: { package: part.name }, done: "ext_do_tools" });
   await choose(at, view, [
     ...decideWaiting(view),
     ...(view.damaged === null ? turnOn(at, view) : []),
     ...((await isToolServer(at, view.name)) ? [{ word: "ext_do_tools", op: "tools.look", args: {}, done: "ext_do_tools" } as const] : []),
+    ...servers,
     ...(view.on.here === true ? [{ word: "ext_do_off_here", op: "extensions.disable", args: { project: at.project }, done: "ext_done_off_here" } as const] : []),
     ...(view.on.anywhere ? [{ word: "ext_do_off", op: "extensions.disable", args: {}, done: "ext_done_off" } as const] : []),
     ...(view.before === null ? [] : [{ word: "ext_do_back", values: { version: view.before }, op: "extensions.back", args: {}, done: "ext_done_back" } as const]),

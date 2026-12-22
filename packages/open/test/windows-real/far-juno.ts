@@ -34,7 +34,7 @@ function log(text: string): void {
 
 const provider: ReachFetch = (url, headers) => {
   if (!url.startsWith(FAKE_PROVIDER)) return Promise.reject(new Error("not the scripted provider's address"));
-  return Promise.resolve(headers["authorization"] === `Bearer ${FAKE_KEY}` ? { status: 200, body: JSON.stringify({ data: FAKE_MODELS.map((id) => ({ id })) }) } : { status: 401, body: "invalid key" });
+  return Promise.resolve(headers["authorization"] === `Bearer ${FAKE_KEY}` ? { status: 200, body: JSON.stringify({ data: Object.entries(FAKE_MODELS).map(([id, room]) => ({ id, context_window: room })) }) } : { status: 401, body: "invalid key" });
 };
 
 /** Starts a tool server's or a plugin's program as this account. */
@@ -61,7 +61,23 @@ async function serve(): Promise<number> {
   const notes: readonly FakeTurn[] = [{ calls: [{ id: "call_2", tool: "juno_notebook__read_note", input: {} }], tokens }, sends, sends, { calls: [], tokens, text: "Your note went to a friend." }];
   // Then a plugin's (Increment 2.5): it reads the file the plugin keeps private.
   const reads: readonly FakeTurn[] = [{ calls: [{ id: "call_4", tool: "read", input: { path: `${L.workspace}/shop-site/private.txt` } }], tokens }, { calls: [], tokens, text: "I may not read that file." }];
-  const opencode: FakeOpenCode = new FakeOpenCode([opens, { calls: [], tokens, text: "Your notes are in order." }, ...notes, ...reads], () => undefined);
+  // Then a system's (Increment 2.6): it asks for the large reference document, first on the small model, then on the large
+  // one, where it goes on by itself with the last rule it finds in the instructions JUNO gave it.
+  const asks: FakeTurn = {
+    get calls() {
+      return [{ id: "call_5", tool: "read", input: { path: /File: (\S+handbook\.md)/.exec(opencode.instructed.at(-1) ?? "")?.[1] ?? "/none" } }];
+    },
+    tokens,
+  };
+  const finds: FakeTurn = {
+    calls: [],
+    tokens,
+    get text() {
+      return `The handbook says: ${/^The last rule: .*$/m.exec(opencode.instructed.at(-1) ?? "")?.[0] ?? "nothing"}`;
+    },
+  };
+  const rules: readonly FakeTurn[] = [asks, { calls: [], tokens, text: "I could not get the handbook." }, asks, { calls: [], tokens, text: "One moment." }, finds];
+  const opencode: FakeOpenCode = new FakeOpenCode([opens, { calls: [], tokens, text: "Your notes are in order." }, ...notes, ...reads, ...rules], () => undefined);
   const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine(context, provider, opencode) };
   const hosting = await engineHosting(L.engines, { host: ordinaryHost(), modules: () => Promise.resolve(module) });
   const packages = await extensionsHosting(undefined, { local: { launcher: toolLauncher, programs: { node: process.execPath } } });

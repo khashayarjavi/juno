@@ -6,6 +6,7 @@ import { type Definition, definitionAsks } from "./definition.js";
 import { hiddenCharacter, plainLine } from "./hidden.js";
 import { PLUGIN_CONTRACT_VERSION } from "./plugin.js";
 import { PackageRefusal } from "./refusal.js";
+import { WorksWith } from "./system.js";
 
 /**
  * The package format, version 1 (architecture §7; Phase 2 Increment 2.1 item 1): a folder with `juno-package.jsonc`,
@@ -22,7 +23,7 @@ export const FRONT_CHARACTERS = 16_384;
 export const SKILL_FILE = "SKILL.md";
 
 /** The package format's own version, and every contract a package may need, each at the version this JUNO has. */
-export const PACKAGE_CONTRACT_VERSION = "1.0.0";
+export const PACKAGE_CONTRACT_VERSION = "1.1.0";
 export const CONTRACTS: Readonly<Record<string, string>> = Object.freeze({ package: PACKAGE_CONTRACT_VERSION, "service-api": SERVICE_API_VERSION, engine: ENGINE_CONTRACT_VERSION, plugin: PLUGIN_CONTRACT_VERSION });
 
 /** What a hook at a point may do (architecture §5.4: a hook never widens what is allowed). */
@@ -71,6 +72,8 @@ export const Manifest = z.strictObject({
   version: Version,
   extension_points: z.array(z.strictObject({ point: Line(100), hook: Line(20) })).max(50).default([]).describe("Where it plugs into JUNO, and what its hook does there."),
   capabilities: z.array(z.strictObject({ name: Line(500), why: z.string().max(500).default("") })).max(100).default([]).describe("What it wants to be allowed. Shown to the operator; it gives the package nothing."),
+  // Optional, never defaulted: a package that has none keeps the content hash it had.
+  works_with: WorksWith.optional().describe("Other packages by name, each with the versions this one works with, such as >=1.2.0 <2.0.0. JUNO refuses it beside another version of them."),
   parameters: z.array(PackageParameter).max(100).default([]).describe("The parameters it adds, each under package.<its name>."),
   needs: z.record(z.string(), z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)(\.(0|[1-9]\d*))?$/)).default({}).describe("The JUNO contracts it needs, each at the lowest version that will do."),
 });
@@ -140,18 +143,21 @@ export function readManifest(text: string): Manifest {
 
 /**
  * THE things a package asks for, in plain words (D-413; plan item 5): what an install shows, what turning it on records,
- * and what an upgrade is compared by.
+ * and what an upgrade is compared by. A system asks for what each of its parts does, under the part's title.
  */
-export function asksOf(manifest: Manifest, definition: Definition | null = null): string[] {
+/** A part as its asks name it: two parts may have one title, never one name. */
+function asked({ name, title }: Manifest): string {
+  return title === undefined || title === name ? name : `${title} (${name})`;
+}
+
+export function asksOf(manifest: Manifest, definition: Definition | null = null, parts: readonly { readonly manifest: Manifest; readonly definition: Definition | null }[] = []): string[] {
   const points = manifest.extension_points.map(({ point, hook }) => EXTENSION_POINTS[point]?.[hook as HookKind] ?? `${hook} at ${point}`);
   const wants = manifest.capabilities.map(({ name, why }) => (why === "" ? `use ${name}` : `use ${name} (${why})`));
-  return [...new Set([...points, ...(definition === null ? [] : definitionAsks(definition)), ...wants])];
+  return [...new Set([...points, ...(definition === null ? [] : definitionAsks(definition)), ...wants, ...parts.flatMap((part) => asksOf(part.manifest, part.definition).map((ask) => `${asked(part.manifest)}: ${ask}`))])];
 }
 
 /** What JUNO does not do with a kind yet; an increment that brings a kind takes its line out. */
-const NOT_YET: Readonly<Partial<Record<PackageKind, string>>> = {
-  system: "JUNO keeps systems, but does not start them yet",
-};
+const NOT_YET: Readonly<Partial<Record<PackageKind, string>>> = {};
 
 export function notYet(kind: PackageKind): string | null {
   return NOT_YET[kind] ?? null;

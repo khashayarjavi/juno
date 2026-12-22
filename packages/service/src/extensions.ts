@@ -29,9 +29,16 @@ export type PackageChanges = {
   /** What it asks for now and did not before, in plain words. */
   readonly asks_more: readonly string[];
   readonly asks_less: readonly string[];
+  /** What changed of what a system brings (Phase 2 Increment 2.6): `from` null for a new one, `to` null for one that is gone. */
+  readonly parts: readonly { readonly name: string; readonly title: string; readonly kind: PackageKind | "document"; readonly from: string | null; readonly to: string | null }[];
   /** Set when the new version came from another place than the one before. */
   readonly moved_from: string | null;
 };
+
+/** One part of a system, as a surface shows it. `off_in`: the projects JUNO turned this one part off in, after repeated failures. */
+export type PartView = { readonly name: string; readonly title: string; readonly description: string; readonly kind: PackageKind; readonly version: string; readonly order: PackageView["order"]; readonly off_in: readonly string[] };
+/** A reference document of a system; `bytes`: its size. */
+export type DocumentView = { readonly name: string; readonly title: string; readonly description: string; readonly version: string; readonly bytes: number };
 
 /** One installed package, as every surface shows it. */
 export type PackageView = {
@@ -56,6 +63,10 @@ export type PackageView = {
   readonly not_yet: string | null;
   /** A plugin's place among the plugins on where it is (Phase 2 Increment 2.5 item 5), or null when it is off or no plugin. */
   readonly order: { readonly at: number; readonly of: number } | null;
+  /** What a system brings (Phase 2 Increment 2.6), and what of it waits for something JUNO does not have yet, with why. */
+  readonly parts: readonly PartView[];
+  readonly documents: readonly DocumentView[];
+  readonly later: readonly { readonly title: string; readonly description: string; readonly why: string }[];
   /** An upgrade that asks for more than he turned on; the version in use keeps working until he decides. */
   readonly waiting: { readonly version: string; readonly hash: string; readonly source: PackageSource; readonly changes: PackageChanges } | null;
   /** The version before, which `extensions.back` returns to, or null. */
@@ -89,8 +100,11 @@ export type Found = { readonly skills: readonly FoundSkill[]; readonly refused: 
  */
 export type InstallFrom = { readonly address: string } | { readonly upload: string } | { readonly offer: string; readonly path: string } | { readonly project: ProjectFolder; readonly path: string; readonly hash: string };
 
-/** A package an engine may be given in a project: on there, and its content just checked against its hash. */
-export type LoadedPackage = { readonly name: string; readonly title: string; readonly description: string; readonly kind: PackageKind; readonly version: string; readonly hash: string; readonly folder: string };
+/** A package an engine may be given in a project: on there, and its content just checked against its hash. A part of a system has the system's hash, and `system` names it. */
+export type LoadedPackage = { readonly name: string; readonly title: string; readonly description: string; readonly kind: PackageKind; readonly version: string; readonly hash: string; readonly folder: string; readonly system?: string };
+
+/** A reference document a session may be given whole (Phase 2 Increment 2.6): `file` is its absolute path, `system` the package that brings it. */
+export type LoadedDocument = { readonly system: string; readonly name: string; readonly title: string; readonly description: string; readonly version: string; readonly hash: string; readonly file: string; readonly bytes: number };
 
 /** Every refusal is thrown as an error whose message is the reason, in plain words. */
 export interface ExtensionControl {
@@ -100,16 +114,24 @@ export interface ExtensionControl {
   install(from: InstallFrom): Promise<InstallResult>;
   /** Turns the version `hash` on, in one project or (null) in every project. */
   enable(name: string, hash: string, project: string | null): Promise<PackageView>;
-  /** `why`: set when JUNO turned it off itself. */
+  /** A part of a system is not turned off alone. */
   disable(name: string, project: string | null): Promise<PackageView>;
-  /** Turns off, in a project, the version that keeps failing (Phase 2 Increment 2.5 item 4); false when another version is on by now. */
+  /**
+   * Turns off, in a project, the version that keeps failing (Phase 2 Increment 2.5 item 4); false when another version is
+   * on by now. `name` may be one part of a system: only that part is turned off, and `hash` is the system's.
+   */
   disableFailing(name: string, hash: string, project: string, why: string): Promise<boolean>;
   /** Decides the waiting upgrade `hash`. */
   decide(name: string, hash: string, accept: boolean): Promise<PackageView>;
   back(name: string): Promise<PackageView>;
   remove(name: string): Promise<void>;
+  /** THE names whose approvals and keys end with a package: its own, and every part it ever brought that no other package is now. */
+  names(name: string): readonly string[];
   /** THE packages on in a project (D-413), each checked now; a damaged one is left out. */
   loaded(project: string): readonly LoadedPackage[];
+  /** THE reference documents of the systems on in a project, and one's whole text, checked now; null when it is not on there as `hash` any more. */
+  documents(project: string): readonly LoadedDocument[];
+  documentText(project: string, document: Pick<LoadedDocument, "system" | "name" | "hash">): string | null;
   /** THE agents, and the profiles, of the packages on in a project, each read from its checked content. */
   agents(project: string): readonly LoadedAgent[];
   profiles(project: string): readonly LoadedProfile[];
@@ -126,7 +148,7 @@ export interface ExtensionControl {
   /** Keeps a server's key, or (null) deletes it. */
   setKey(name: string, key: string, value: string | null): void;
   /** What a path is to the skills on in a project now; null for one outside the store. */
-  skillAt(project: string, path: string): { readonly ok: true; readonly skill: string; readonly version: string; readonly hash: string; readonly file: string } | { readonly ok: false; readonly reason: string } | null;
+  skillAt(project: string, path: string): { readonly ok: true; readonly skill: string; readonly version: string; readonly hash: string; readonly file: string; /** The reference document it is, by name; `skill` is then its system. */ readonly document?: string } | { readonly ok: false; readonly reason: string } | null;
   /** The skills in a project's own folder that he has not turned on as they are now. Finding one loads nothing. */
   found(project: ProjectFolder): Promise<Found>;
   close(): Promise<void>;

@@ -8,7 +8,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -112,6 +112,9 @@ const packageView = (over: Partial<PackageView> = {}): PackageView => ({
   damaged: null,
   not_yet: null,
   order: null,
+  parts: [],
+  documents: [],
+  later: [],
   waiting: null,
   before: null,
   files: ["SKILL.md"],
@@ -172,6 +175,15 @@ class ScriptedExtensions implements ExtensionControl {
     this.asked.push({ remove: name });
     this.packages = [];
     return Promise.resolve();
+  }
+  names(name: string): readonly string[] {
+    return [name];
+  }
+  documents(): readonly LoadedDocument[] {
+    return [];
+  }
+  documentText(): string | null {
+    return null;
   }
   /** The skills on in the project, and what its own folder offers. */
   skills: LoadedPackage[] = [];
@@ -565,7 +577,7 @@ async function sessionsOf(): Promise<unknown> {
 }
 
 describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /extensions", () => {
-  const upgrade = { from: "1.0.0", to: "2.0.0", added: ["b.md"], removed: ["old.md"], changed: ["SKILL.md"], asks_more: ["reach https://example.com"], asks_less: [], moved_from: null };
+  const upgrade = { from: "1.0.0", to: "2.0.0", added: ["b.md"], removed: ["old.md"], changed: ["SKILL.md"], asks_more: ["reach https://example.com"], asks_less: [], parts: [], moved_from: null };
   const waiting = { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null }, changes: upgrade } as const;
 
   // proves item 7: /install asks Windows for a folder or a zip file, or takes an address; what the package wants is
@@ -649,6 +661,27 @@ describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
     expect(code).toBe(0);
     expect(packages.asked).toEqual([{ project: expect.objectContaining({ id: "app" }) as unknown, path: ".claude/skills/count", hash: HASH("c") }, { enable: "count-in-app", hash: HASH("a"), project: "app" }]);
     await expect(screen).toMatchFileSnapshot("__snapshots__/skill-found.txt");
+  });
+});
+
+describe("Phase 2 Increment 2.6: a system in the app", () => {
+  const system = (over: Partial<PackageView> = {}): PackageView => packageView({
+    name: "studio", title: "Studio", kind: "system", description: "Writes and reviews.", asks: ["bring the reference document Rules, which a session is given whole when it uses it"],
+    parts: [{ name: "writer", title: "Writer", description: "Writes a draft.", kind: "agent", version: "1.0.0", order: null, off_in: [] }, { name: "log", title: "log", description: "", kind: "plugin", version: "1.0.0", order: { at: 1, of: 1 }, off_in: ["app"] }],
+    documents: [{ name: "rules", title: "Rules", description: "How it all works.", version: "2.1.0", bytes: 150_000 }],
+    later: [{ title: "Studio memory", description: "What it learned.", why: "it needs a memory of its own, which JUNO gets in Phase 4" }],
+    ...over,
+  });
+
+  // proves items 1, 4 and 5 on his screen: what the system brings, what is not active yet and why, a part JUNO turned
+  // off and how to turn it on again, and what an upgrade changes part by part; three numbers, nothing typed by name
+  it("shows what it brings, what waits, and what an upgrade changes", async () => {
+    const changes = { from: "1.0.0", to: "2.0.0", added: [], removed: [], changed: ["rules.md"], asks_more: [], asks_less: [], parts: [{ name: "rules", title: "Rules", kind: "document", from: "2.1.0", to: "3.0.0" }, { name: "polish", title: "polish", kind: "skill", from: null, to: "1.0.0" }, { name: "log", title: "log", kind: "plugin", from: "1.0.0", to: null }], moved_from: null } as const;
+    packages.packages = [system({ on: { here: null, anywhere: true, everywhere: false, projects: ["app"], except: [] }, waiting: { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\studio", commit: null }, changes } })];
+    const { code, screen } = await juno(["/extensions", "1", "3", "", "/quit"]);
+    expect(code).toBe(0);
+    expect(packages.asked).toEqual([{ enable: "studio", hash: HASH("a"), project: "app" }]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/system.txt");
   });
 });
 

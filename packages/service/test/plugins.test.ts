@@ -33,6 +33,7 @@ let sensitivity: Sensitivity | null;
 
 const extensions = {
   loaded: () => [],
+  documents: () => [],
   servers: () => [],
   skillAt: () => null,
   plugins: () => on.map((name): LoadedPlugin => ({ name, title: `The ${name}`, description: "", kind: "plugin", version: "1.0.0", hash: (name === "one" ? "1" : "2").repeat(64), folder: `/store/${name}`, plugin: { run: { program: "node", file: "p.mjs", args: [] } }, points: PLUGIN_POINTS, broken: null })),
@@ -191,5 +192,20 @@ describe("Increment 2.5 items 2 and 4: a call, asked of the session's plugins", 
     record({ type: "service_package_disabled", package: "guard", project: null } as never);
     await open({ packagesOff: "the disk is full" });
     expect(await manager.restrict((await session()).run, call)).toBeNull();
+  });
+
+  // proves the same for a system (Increment 2.6) that is on and gets its first plugin by an upgrade he accepts
+  it("lets no call run then either when an upgrade brought the plugin", async () => {
+    await open();
+    const record = (note: Parameters<ReturnType<typeof layerJournal>["record"]>[1]): unknown => layerJournal(layer).record(EXTENSIONS_RECORD, note);
+    const version = (hash: string, waits: boolean, parts: readonly unknown[]): unknown => record({ type: "service_package_installed", package: "studio", kind: "system", version: "1.0.0", hash, source: { kind: "folder", place: "C:\\studio", commit: null }, asks: [], waits, parts } as never);
+    version("a".repeat(64), false, [{ name: "draft", kind: "skill" }]);
+    record({ type: "service_package_enabled", package: "studio", hash: "a".repeat(64), project: "app", asks: [] } as never);
+    await open({ packagesOff: "the disk is full" });
+    expect(await manager.restrict((await session()).run, call)).toBeNull();
+    version("b".repeat(64), true, [{ name: "draft", kind: "skill" }, { name: "guard", kind: "plugin" }]);
+    record({ type: "service_package_decided", package: "studio", hash: "b".repeat(64), accepted: true } as never);
+    await open({ packagesOff: "the disk is full" });
+    expect(await manager.restrict((await session()).run, call)).toMatchObject({ outcome: "reject" });
   });
 });

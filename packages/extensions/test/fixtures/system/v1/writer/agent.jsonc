@@ -1,0 +1,6 @@
+{
+  "role": "Writes release notes",
+  // What it may call; the project's grant still judges every call.
+  "tools": ["Read", "Grep"],
+  "parameters": {}
+}

@@ -1,18 +1,19 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type PluginConnection, RESTRICT_POINT, type ToolConnection, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
-import { type Definition, readDefinition } from "./definition.js";
+import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type PluginConnection, RESTRICT_POINT, type ToolConnection, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
+import { type Definition, documentText, readDefinition } from "./definition.js";
 import { type GitPrograms, fetchPackage } from "./git.js";
 import { type PluginHost, connectPlugin } from "./plugin.js";
 import { type Manifest, asksOf, notYet, pluginPoints } from "./manifest.js";
-import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, packageFolders, sha256 } from "./package.js";
+import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, membersOf, packageFolders, sha256 } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
 import { inProject, projectPlace, readingTree } from "./project.js";
 import { type ServerHost, connectServer } from "./mcp/servers.js";
 import { PackageRefusal } from "./refusal.js";
-import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, namedHashes } from "./replay.js";
+import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, isPartOn, namedHashes, namesOf } from "./replay.js";
 import { PackageStore } from "./store.js";
+import { type SystemDefinition, laterWords, misfit } from "./system.js";
 import { type PackageTree, judgeEntries, pathRefusal } from "./tree.js";
 import { dropUpload, readUpload } from "./upload.js";
 import { openZip } from "./zip.js";
@@ -22,6 +23,15 @@ type Opened = { readonly tree: PackageTree; readonly source: PackageSource; read
 
 /** A project's skill folder, opened, with what JUNO could not read in it. */
 type FoundPlace = { readonly opened: Opened; readonly unread: readonly { readonly path: string; readonly why: string }[] };
+
+/**
+ * One package as JUNO uses it: an installed one, or a part a system brings (Phase 2 Increment 2.6). `within`: its folder in
+ * the stored content, "" for the whole; `manifest` and `paths` are null when that content is damaged.
+ */
+type Used = { readonly installed: Installed; readonly name: string; readonly kind: PackageView["kind"]; readonly within: string; readonly part: boolean; readonly manifest: Manifest | null; readonly paths: ReadonlySet<string> | null };
+
+/** The kinds that run as programs: a new version of one is other code that would run (P2-R3). */
+const RUNS: readonly PackageView["kind"][] = ["mcp-server", "plugin"];
 
 export type ExtensionsOptions = {
   readonly root: string;
@@ -60,7 +70,7 @@ export class Extensions implements ExtensionControl {
     this.#store = new PackageStore(options.root);
     this.#packages = installedPackages(options.journal.read(EXTENSIONS_RECORD));
     this.#store.sweep(namedHashes(this.#packages), true);
-    options.servers.keys.sweep(new Set(this.#packages.keys()));
+    options.servers.keys.sweep(new Set([...this.#packages.values()].flatMap((installed) => [...namesOf(installed)])));
   }
 
   list(project: string | null = null): readonly PackageView[] {
@@ -131,6 +141,8 @@ export class Extensions implements ExtensionControl {
 
   disable(name: string, project: string | null): Promise<PackageView> {
     return this.#change(() => {
+      const system = this.#packages.has(name) ? undefined : this.#used(name)?.installed.name;
+      if (system !== undefined) throw new PackageRefusal(`${name} is a part of ${system}; turn ${system} off`);
       this.#installed(name);
       this.#record({ type: "service_package_disabled", package: name, project });
       return this.show(name);
@@ -139,18 +151,21 @@ export class Extensions implements ExtensionControl {
 
   disableFailing(name: string, hash: string, project: string, why: string): Promise<boolean> {
     return this.#change(() => {
-      if (this.#installed(name).current.hash !== hash) return false;
-      this.#record({ type: "service_package_disabled", package: name, project, why });
+      const used = this.#used(name);
+      if (used?.installed.current.hash !== hash) return false;
+      this.#record({ type: "service_package_disabled", package: used.installed.name, project, ...(used.part ? { part: name } : {}), why });
       return true;
     });
   }
 
   decide(name: string, hash: string, accept: boolean): Promise<PackageView> {
     return this.#change(() => {
-      const { waiting } = this.#installed(name);
+      const installed = this.#installed(name);
+      const { waiting } = installed;
       if (waiting?.hash !== hash) throw new PackageRefusal(`${name} has no such version waiting for you`);
       const checked = this.#store.check(hash);
       if (accept && !checked.ok) throw new PackageRefusal(`the new version's stored content is not what was installed (${checked.reason}); install it again`);
+      if (accept) this.#fits(installed.name, waiting);
       this.#record({ type: "service_package_decided", package: name, hash, accepted: accept });
       return this.show(name);
     });
@@ -165,6 +180,7 @@ export class Extensions implements ExtensionControl {
       if (!checked.ok) throw new PackageRefusal(`the version before's stored content is not what was installed (${checked.reason}); install it again`);
       const more = asksBeyond(installed, before);
       if (isOnAnywhere(installed) && more.length > 0) throw new PackageRefusal(`the version before asks for more than you turned on: ${more.join("; ")}. Turn ${name} off, go back, then turn it on`);
+      this.#fits(name, before);
       this.#record({ type: "service_package_back", package: name, hash: before.hash });
       return this.show(name);
     });
@@ -172,41 +188,51 @@ export class Extensions implements ExtensionControl {
 
   remove(name: string): Promise<void> {
     return this.#change(() => {
-      this.#installed(name);
+      const names = this.names(name);
       this.#record({ type: "service_package_removed", package: name });
-      this.#options.servers.keys.forget(name);
+      for (const gone of names) this.#options.servers.keys.forget(gone);
     });
   }
 
+  /** A name another package holds now stays that one's. */
+  names(name: string): readonly string[] {
+    const installed = this.#installed(name);
+    const others = new Set([...this.#packages.values()].filter((other) => other.name !== name).flatMap((other) => [...namesOf(other)]));
+    return [name, ...[...installed.brought].filter((part) => part !== name && !others.has(part))];
+  }
+
   loaded(project: string): readonly LoadedPackage[] {
-    return this.#sorted()
-      .filter((installed) => isOn(installed, project) && this.#damage(installed) === null)
-      .map((installed) => {
-        const { name, current } = installed;
-        const { title, description } = this.#view(installed, project);
-        return { name, title, description, kind: current.kind, version: current.version, hash: current.hash, folder: this.#store.files(current.hash) };
-      });
+    return this.#inUse(project).map((used) => this.#asLoaded(used));
   }
 
   agents(project: string): readonly LoadedAgent[] {
-    return this.loaded(project).flatMap((loaded) => {
-      const definition = this.#defined(loaded);
-      return definition?.kind === "agent" ? [{ ...loaded, agent: definition.agent }] : [];
+    return this.#inUse(project).flatMap((used) => {
+      const definition = this.#defined(used);
+      return definition?.kind === "agent" ? [{ ...this.#asLoaded(used), agent: definition.agent }] : [];
     });
   }
 
   profiles(project: string): readonly LoadedProfile[] {
-    return this.loaded(project).flatMap((loaded) => {
-      const definition = this.#defined(loaded);
-      return definition?.kind === "profile" ? [{ ...loaded, values: definition.values }] : [];
+    return this.#inUse(project).flatMap((used) => {
+      const definition = this.#defined(used);
+      return definition?.kind === "profile" ? [{ ...this.#asLoaded(used), values: definition.values }] : [];
     });
   }
 
   servers(project: string): readonly LoadedServer[] {
-    return this.loaded(project).flatMap((loaded) => {
-      const definition = this.#defined(loaded);
-      return definition?.kind === "mcp-server" ? [{ ...loaded, server: definition.server, source: this.#installed(loaded.name).current.source }] : [];
+    return this.#inUse(project).flatMap((used) => {
+      const definition = this.#defined(used);
+      return definition?.kind === "mcp-server" ? [{ ...this.#asLoaded(used), server: definition.server, source: used.installed.current.source }] : [];
     });
+  }
+
+  documents(project: string): readonly LoadedDocument[] {
+    return this.#inUse(project).flatMap((used) => (used.kind === "system" && !used.part ? this.#documents(used) : []));
+  }
+
+  documentText(project: string, { system, name, hash }: Pick<LoadedDocument, "system" | "name" | "hash">): string | null {
+    const document = this.documents(project).find((loaded) => loaded.system === system && loaded.name === name && loaded.hash === hash);
+    return document === undefined ? null : documentText(readFileSync(document.file));
   }
 
   connect(loaded: LoadedServer): ToolConnection {
@@ -218,14 +244,11 @@ export class Extensions implements ExtensionControl {
    * that cannot run stays, with why; when its own word of where it plugs in is lost, it counts as one that checks calls.
    */
   plugins(project: string): readonly LoadedPlugin[] {
-    return this.#pluginsWhere((installed) => isOn(installed, project)).map((installed) => {
-      const { name, current } = installed;
-      const checked = this.#store.check(current.hash);
-      const definition = checked.ok ? this.#defined(current) : null;
+    return this.#pluginsWhere(({ installed, name, part }) => (part ? isPartOn(installed, name, project) : isOn(installed, project))).map((used) => {
+      const definition = this.#defined(used);
       const plugin = definition?.kind === "plugin" ? definition.plugin : null;
-      const broken = this.#damage(installed) ?? (plugin === null ? "it holds no program this version of JUNO can run; install it again" : null);
-      const { title, description } = checked.ok ? checked.index.manifest : { title: name, description: "" };
-      return { name, title: title ?? name, description, kind: current.kind, version: current.version, hash: current.hash, folder: this.#store.files(current.hash), plugin, points: broken === null && checked.ok ? pluginPoints(checked.index.manifest) : [RESTRICT_POINT], broken };
+      const broken = this.#damage(used.installed) ?? (plugin === null ? "it holds no program this version of JUNO can run; install it again" : null);
+      return { ...this.#asLoaded(used), plugin, points: broken === null && used.manifest !== null ? pluginPoints(used.manifest) : [RESTRICT_POINT], broken };
     });
   }
 
@@ -233,36 +256,104 @@ export class Extensions implements ExtensionControl {
     return connectPlugin(loaded, this.#options.plugins, to);
   }
 
-  /** The plugins of the packages that are `on`, in THE order. */
-  #pluginsWhere(on: (installed: Installed) => boolean): Installed[] {
+  /** The plugins that are `on`, in THE order. */
+  #pluginsWhere(on: (used: Used) => boolean): Used[] {
     const named = this.#options.plugins.order();
-    const place = ({ name }: Installed): number => (named.includes(name) ? named.indexOf(name) : named.length);
-    return this.#sorted().filter((installed) => installed.current.kind === "plugin" && on(installed)).sort((a, b) => place(a) - place(b));
+    const place = ({ name }: Used): number => (named.includes(name) ? named.indexOf(name) : named.length);
+    return this.#sorted().flatMap((installed) => this.#uses(installed)).filter((used) => used.kind === "plugin" && on(used)).sort((a, b) => place(a) - place(b) || (a.name < b.name ? -1 : 1));
   }
 
   keys(name: string): ReturnType<ExtensionControl["keys"]> {
-    const { current } = this.#installed(name);
-    const definition = this.#defined(current);
-    return definition?.kind === "mcp-server" ? definition.server.keys.map(({ name: key, says = "" }) => ({ name: key, says, set: this.#options.servers.keys.has({ name, server: definition.server, source: current.source }, key) })) : [];
+    const asked = this.#keyed(name);
+    return asked === null ? [] : asked.server.keys.map(({ name: key, says = "" }) => ({ name: key, says, set: this.#options.servers.keys.has(asked, key) }));
   }
 
   setKey(name: string, key: string, value: string | null): void {
-    const { current } = this.#installed(name);
-    const definition = this.#defined(current);
-    if (definition?.kind !== "mcp-server" || !definition.server.keys.some((asked) => asked.name === key)) throw new PackageRefusal(`${name} asks for no key named ${key}`);
+    const asked = this.#keyed(name);
+    if (asked?.server.keys.some((wanted) => wanted.name === key) !== true) throw new PackageRefusal(`${name} asks for no key named ${key}`);
     if (value === null) this.#options.servers.keys.drop(name, key);
-    else this.#options.servers.keys.keep({ name, server: definition.server, source: current.source }, key, value);
+    else this.#options.servers.keys.keep(asked, key, value);
   }
 
-  /** What a stored version defines, or null for a kind that defines nothing and a version from before JUNO read them. */
-  #defined({ kind, hash }: Pick<InstalledVersion, "kind" | "hash">): Definition | null {
-    const checked = this.#store.check(hash);
-    if (!checked.ok) return null;
+  /** The tool server of that name, as its keys are kept; null when it is none. */
+  #keyed(name: string): Pick<LoadedServer, "name" | "server" | "source"> | null {
+    const used = this.#used(name);
+    if (used === undefined) throw new PackageRefusal(`no package named ${name} is installed`);
+    const definition = this.#defined(used);
+    return definition?.kind === "mcp-server" ? { name, server: definition.server, source: used.installed.current.source } : null;
+  }
+
+  /** An installed package and, for a system, its parts. Of a damaged one only what its journal note names. */
+  #uses(installed: Installed): Used[] {
+    const { name, current } = installed;
+    const checked = this.#store.check(current.hash);
+    if (!checked.ok) return [{ name, kind: current.kind, part: false }, ...current.parts.map((part) => ({ ...part, part: true }))].map((used) => ({ ...used, installed, within: "", manifest: null, paths: null }));
+    const paths = new Set(checked.index.files.map(({ path }) => path));
+    return [
+      { installed, name, kind: current.kind, within: "", part: false, manifest: checked.index.manifest, paths },
+      ...(checked.index.parts ?? []).map(({ folder, manifest }): Used => ({ installed, name: manifest.name, kind: manifest.kind, within: `${folder}/`, part: true, manifest, paths })),
+    ];
+  }
+
+  /** The package or part of that name; no two have one (`#keep`). */
+  #used(name: string): Used | undefined {
+    return this.#sorted().flatMap((installed) => this.#uses(installed)).find((used) => used.name === name);
+  }
+
+  /** THE packages and parts in use in a project, each system before its parts; a damaged package's are left out. */
+  #inUse(project: string): Used[] {
+    return this.#sorted()
+      .filter((installed) => isOn(installed, project) && this.#damage(installed) === null)
+      .flatMap((installed) => this.#uses(installed))
+      .filter(({ installed, name, part }) => !part || isPartOn(installed, name, project));
+  }
+
+  #asLoaded({ installed, name, kind, within, part, manifest }: Used): LoadedPackage {
+    const { hash, version } = installed.current;
+    return { name, title: manifest?.title ?? name, description: manifest?.description ?? "", kind, version: manifest?.version ?? version, hash, folder: join(this.#store.files(hash), within).replace(/\/$/, ""), ...(part ? { system: installed.name } : {}) };
+  }
+
+  #documents(used: Used): LoadedDocument[] {
+    const definition = this.#defined(used);
+    const { name: system, current: { hash } } = used.installed;
+    return definition?.kind !== "system" ? [] : definition.system.documents.map(({ name, title, description, version, file }) => {
+      const at = join(this.#store.files(hash), file);
+      return { system, name, title, description, version, hash, file: at, bytes: statSync(at).size };
+    });
+  }
+
+  /** What a stored package or part defines, or null for a kind that defines nothing and a version from before JUNO read them. */
+  #defined({ installed, kind, within, paths }: Pick<Used, "installed" | "kind" | "within" | "paths">): Definition | null {
+    if (paths === null) return null;
+    return this.#definition(kind, installed.current.hash, within, paths);
+  }
+
+  #definition(kind: PackageView["kind"], hash: string, within: string, paths: ReadonlySet<string>): Definition | null {
     try {
-      return readDefinition(kind, (path) => (checked.index.files.some((file) => file.path === path) ? readFileSync(join(this.#store.files(hash), path)) : null));
+      return readDefinition(kind, (path) => (paths.has(`${within}${path}`) ? readFileSync(join(this.#store.files(hash), `${within}${path}`)) : null));
     } catch (error: unknown) {
       if (error instanceof PackageRefusal) return null;
       throw error;
+    }
+  }
+
+  /** The members of a stored version, as another package may name them; none when it is damaged. */
+  #members(hash: string): ReturnType<typeof membersOf> & { readonly parts: readonly Manifest[]; readonly system: SystemDefinition | null } {
+    const checked = this.#store.check(hash);
+    if (!checked.ok) return { packages: [], documents: [], parts: [], system: null };
+    const { manifest, parts, files } = checked.index;
+    const definition = manifest.kind === "system" ? this.#definition("system", hash, "", new Set(files.map(({ path }) => path))) : null;
+    const system = definition?.kind === "system" ? definition.system : null;
+    return { ...membersOf(manifest, parts, system), parts: (parts ?? []).map((part) => part.manifest), system };
+  }
+
+  /** Refuses a version that cannot be used beside the other packages: a name one of them holds, or a version outside a declared range. */
+  #fits(name: string, version: InstalledVersion): void {
+    const mine = this.#members(version.hash);
+    for (const other of this.#sorted().filter((installed) => installed.name !== name)) {
+      const theirs = this.#members(other.current.hash);
+      const outside = misfit([...mine.packages, ...mine.documents], theirs.packages) ?? misfit([...theirs.packages, ...theirs.documents], mine.packages);
+      if (outside !== null) throw new PackageRefusal(`it cannot be used beside ${other.name}: ${outside}`);
     }
   }
 
@@ -270,13 +361,18 @@ export class Extensions implements ExtensionControl {
   skillAt(project: string, path: string): ReturnType<ExtensionControl["skillAt"]> {
     const place = this.#store.locate(path);
     if (place === undefined) return null;
-    const installed = [...this.#packages.values()].find(({ current }) => current.kind === "skill" && current.hash === place?.hash);
+    const installed = [...this.#packages.values()].find(({ current }) => current.hash === place?.hash);
     if (place === null || installed === undefined || !isOn(installed, project)) return { ok: false, reason: "that is no file of a skill that is on in this project now" };
+    const { hash, file } = place;
     const damaged = this.#damage(installed);
-    if (damaged !== null) return { ok: false, reason: `the skill ${installed.name} cannot be used: ${damaged}` };
-    const checked = this.#store.check(place.hash);
-    if (!checked.ok || !checked.index.files.some((file) => file.path === place.file)) return { ok: false, reason: `the skill ${installed.name} has no file ${place.file}` };
-    return { ok: true, skill: installed.name, version: installed.current.version, hash: place.hash, file: place.file };
+    if (damaged !== null) return { ok: false, reason: `the ${installed.current.kind} ${installed.name} cannot be used: ${damaged}` };
+    const uses = this.#uses(installed);
+    const document = uses.flatMap((used) => (used.kind === "system" ? this.#documents(used) : [])).find((loaded) => loaded.file === path);
+    if (document !== undefined) return { ok: true, skill: installed.name, version: document.version, hash, file, document: document.name };
+    const skill = uses.find(({ kind, within }) => kind === "skill" && file.startsWith(within));
+    if (skill === undefined) return { ok: false, reason: "that is no file of a skill that is on in this project now" };
+    if (skill.paths?.has(file) !== true) return { ok: false, reason: `the skill ${skill.name} has no file ${file.slice(skill.within.length)}` };
+    return { ok: true, skill: skill.name, version: skill.manifest?.version ?? installed.current.version, hash, file };
   }
 
   /** The skills in a project's own folder, judged as an install judges them; none is stored, turned on or loaded here. */
@@ -424,8 +520,8 @@ export class Extensions implements ExtensionControl {
   async #judge(opened: Opened, folder: string): Promise<JudgedPackage> {
     const judged = await judgePackage(opened.tree, folder, { limits: this.#options.limits(), secret: this.#options.secret, fallback: opened.fallback });
     if (opened.source.kind === "project" && judged.manifest.kind !== "skill") throw new PackageRefusal(`it is a ${judged.manifest.kind}, and only skills are taken from a project's own folder`);
-    const { definition } = judged;
-    if (definition?.kind === "agent" || definition?.kind === "profile") {
+    for (const definition of [judged.definition, ...judged.parts.map((part) => part.definition)]) {
+      if (definition?.kind !== "agent" && definition?.kind !== "profile") continue;
       const refusals = definition.kind === "agent" ? this.#options.values("agent", "the agent", definition.agent.parameters) : this.#options.values("session", "the profile", definition.values);
       if (refusals.length > 0) throw new PackageRefusal(`it sets parameters it may not set: ${refusals.join("; ")}`);
     }
@@ -442,16 +538,21 @@ export class Extensions implements ExtensionControl {
     const { name, kind, version } = judged.manifest;
     const had = this.#packages.get(name);
     if (had !== undefined && had.current.kind !== kind) throw new PackageRefusal(`${name} is installed as a ${had.current.kind}, and this one is a ${kind}; remove the installed one first`);
+    const taken = this.#sorted().filter((other) => other.name !== name).flatMap((other) => [name, ...judged.parts.map((part) => part.manifest.name)].filter((mine) => namesOf(other).has(mine)).map((mine) => ({ mine, other: other.name })))[0];
+    if (taken !== undefined) throw new PackageRefusal(`${taken.mine === name ? "it is" : "it brings a part"} named ${taken.mine}, and ${taken.mine === taken.other ? "a package of that name is installed" : `the installed ${taken.other} brings one of that name`}; remove ${taken.other} first`);
     const wasDamaged = had !== undefined && !this.#store.check(had.current.hash).ok;
     const hash = this.#store.put(judged);
-    const made: InstalledVersion = { hash, kind, version, source, asks: asksOf(judged.manifest, judged.definition) };
+    const made: InstalledVersion = { hash, kind, version, source, asks: asksOf(judged.manifest, judged.definition, judged.parts), parts: judged.parts.map((part) => ({ name: part.manifest.name, kind: part.manifest.kind })) };
     if (had?.current.hash === hash && !wasDamaged) throw new PackageRefusal(`${name} ${version} is installed already, with this very content`);
     const same = had?.current.hash === hash;
-    // A new version of a tool server or a plugin is other code that would run: it waits, whatever it asks for (P2-R3).
-    const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || kind === "mcp-server" || kind === "plugin" || asksBeyond(had, made).length > 0);
+    // A new version of a tool server or a plugin is other code that would run: it waits, whatever it asks for (P2-R3). So
+    // does one that no longer brings one: what a plugin denied or held would be allowed without his word (§5.4).
+    const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || [kind, ...[...had.current.parts, ...made.parts].map((part) => part.kind)].some((one) => RUNS.includes(one)) || asksBeyond(had, made).length > 0);
     const changes = had === undefined || same ? null : this.#changes(had.current, made);
+    const { parts, ...facts } = made;
     try {
-      this.#record({ type: "service_package_installed", package: name, ...made, asks: [...made.asks], waits });
+      this.#fits(name, made);
+      this.#record({ type: "service_package_installed", package: name, ...facts, asks: [...made.asks], waits, ...(parts.length === 0 ? {} : { parts: [...parts] }) });
     } catch (error: unknown) {
       this.#store.sweep(namedHashes(this.#packages), false);
       throw error;
@@ -475,15 +576,40 @@ export class Extensions implements ExtensionControl {
       changed: [...now].filter(([path, content]) => old.has(path) && old.get(path) !== content).map(([path]) => path),
       asks_more: to.asks.filter((ask) => !from.asks.includes(ask)),
       asks_less: from.asks.filter((ask) => !to.asks.includes(ask)),
+      parts: this.#partChanges(from.hash, to.hash),
       moved_from: from.source.kind === to.source.kind && from.source.place === to.source.place ? null : from.source.place,
     };
   }
 
+  /** What of a system is another version, new or gone (plan item 4). */
+  #partChanges(from: string, to: string): PackageChanges["parts"] {
+    const brought = (hash: string): Map<string, { readonly name: string; readonly title: string; readonly kind: PackageChanges["parts"][number]["kind"]; readonly version: string }> => {
+      const { parts, system } = this.#members(hash);
+      return new Map([...parts.map(({ name, title = name, kind, version }) => ({ name, title, kind, version })), ...(system?.documents ?? []).map(({ name, title, version }) => ({ name, title, kind: "document" as const, version }))].map((one) => [one.name, one]));
+    };
+    const [old, now] = [brought(from), brought(to)];
+    return [...new Map([...old, ...now]).values()].map(({ name, title, kind }) => ({ name, title, kind, from: old.get(name)?.version ?? null, to: now.get(name)?.version ?? null })).filter((change) => change.from !== change.to);
+  }
+
   /** Where a plugin stands among the plugins on in the project asked about, or (with none) among those on anywhere. */
-  #place({ name }: Installed, project: string | null): PackageView["order"] {
-    const plugins = this.#pluginsWhere((other) => (project === null ? isOnAnywhere(other) : isOn(other, project)));
+  #place(name: string, project: string | null): PackageView["order"] {
+    const plugins = this.#pluginsWhere(({ installed, name: other, part }) => (project === null ? isOnAnywhere(installed) : part ? isPartOn(installed, other, project) : isOn(installed, project)));
     const at = plugins.findIndex((other) => other.name === name);
     return at === -1 ? null : { at: at + 1, of: plugins.length };
+  }
+
+  /** What a system brings, for a surface; nothing for any other package. */
+  #brings(installed: Installed, project: string | null): Pick<PackageView, "parts" | "documents" | "later"> {
+    const uses = this.#uses(installed);
+    const { system } = this.#members(installed.current.hash);
+    return {
+      parts: uses.filter(({ part }) => part).map((used) => {
+        const { name, title, description, kind, version } = this.#asLoaded(used);
+        return { name, title, description, kind, version, order: this.#place(name, project), off_in: [...(installed.partsOff.get(name) ?? [])].sort() };
+      }),
+      documents: uses.flatMap((used) => (used.kind === "system" ? this.#documents(used) : [])).map(({ name, title, description, version, bytes }) => ({ name, title, description, version, bytes })),
+      later: (system?.later ?? []).map((one) => ({ title: one.title, description: one.description ?? "", why: laterWords(one) })),
+    };
   }
 
   #view(installed: Installed, project: string | null): PackageView {
@@ -503,7 +629,8 @@ export class Extensions implements ExtensionControl {
       on: { here: project === null ? null : isOn(installed, project), anywhere: isOnAnywhere(installed), everywhere: installed.everywhere, projects: named(true), except: installed.everywhere ? named(false) : [] },
       damaged,
       not_yet: notYet(current.kind),
-      order: this.#place(installed, project),
+      order: this.#place(name, project),
+      ...this.#brings(installed, project),
       waiting: waiting === null ? null : { version: waiting.version, hash: waiting.hash, source: waiting.source, changes: this.#changes(current, waiting) },
       before: before?.version ?? null,
       files: checked.ok ? checked.index.files.map(({ path }) => path) : [],

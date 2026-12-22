@@ -272,5 +272,33 @@ export const SERVICE_PLUGINS_MAX_FAILURES = defineParameter({
   doc: "How many times in a row a plugin may fail before JUNO turns it off in that project. A plugin that checks calls is not turned off: while it fails, its calls are denied.",
 });
 
+/** How JUNO sizes a reference document before it loads it (Phase 2 Increment 2.6 item 2): too few bytes a token only asks for more room than is needed. */
+export const SERVICE_DOCUMENTS_BYTES_PER_TOKEN = defineParameter({
+  id: "service.documents.bytes_per_token",
+  type: "integer",
+  range: { min: 1, max: 8 },
+  default: 3,
+  unit: "bytes",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "How many bytes of a reference document JUNO counts as one token when it checks that the whole document fits the model. English text is near 4; a lower number is more careful.",
+});
+
+/** The room a session keeps for its own work beside its documents (Phase 2 Increment 2.6 item 2). */
+export const SERVICE_DOCUMENTS_WORKING_TOKENS = defineParameter({
+  id: "service.documents.working_tokens",
+  type: "integer",
+  range: { min: 0, max: 10_000_000 },
+  default: 20_000,
+  unit: "tokens",
+  scope: ["operator", "project", "agent"],
+  governance: "free",
+  hot: true,
+  owner: "service",
+  doc: "How many tokens JUNO keeps free for the work itself when it checks that a reference document fits the model.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_TOOLS_SENSITIVITY, SERVICE_TOOLS_CALL_MINUTES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS]);
