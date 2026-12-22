@@ -19,6 +19,11 @@ export function hookEngineEvents(entry: TrajectoryEntry, bytes: Uint8Array): { r
     if (judgement?.kind === "call") events.push({ type: "tool_decision", tool, decision: kernelDecisionOf(judgement.outcome), reason: typeof verdict["reason"] === "string" ? verdict["reason"] : null });
     else if (judgement?.kind === "rejection") events.push({ type: "tool_decision", tool, decision: "deny", reason: typeof body["reason"] === "string" ? body["reason"] : null });
     else if (judgement?.kind === "park" && !judgement.judged) events.push({ type: "tool_decision", tool, decision: "park", reason: typeof judgement.reason === "string" ? judgement.reason : null });
+    else if (judgement?.kind === "skill_read") {
+      const [skill, version, hash, file] = [body["skill"], body["version"], body["hash"], body["file"]];
+      events.push({ type: "tool_decision", tool, decision: "allow", reason: null });
+      if (typeof skill === "string" && typeof version === "string" && typeof hash === "string" && typeof file === "string") events.push({ type: "skill", skill, version, hash, file });
+    }
     // Increment 1.10 (D-558): what a shell command's capture could not keep, said before the command runs. Each path is
     // a name the agent chose, escaped as a name (D-249); its reason was escaped when the sealed program answered.
     if (entry.kind === "note" && body["type"] === "shell_uncaptured" && Array.isArray(body["files"])) {

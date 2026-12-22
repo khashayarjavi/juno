@@ -54,6 +54,8 @@ export class FakeOpenCode implements OpenCodeHost {
   readonly stopped: string[] = [];
   /** What happened, in order: `stopped:<shell>` when a command was stopped, `result:<call>` once a call's `execute.after` hooks returned. */
   readonly order: string[] = [];
+  /** JUNO's standing instructions as each prompt found them, in order (Phase 2 Increment 2.2). */
+  readonly instructed: string[] = [];
   /** The model each prompt ran on, in order, as `<provider>/<model>` (D-542: a switch in place takes the next prompt). */
   readonly prompted: string[] = [];
   /** A test's OpenCode that cannot stop a shell command (`DELETE /api/shell/:id` fails). */
@@ -122,6 +124,7 @@ class FakeServer implements OpenCodeServer {
   readonly #messages: OpenMessage[] = [];
   #sessions = 0;
   #model = "";
+  #instructions = "";
   #running: Promise<void> = Promise.resolve();
   #interrupted = false;
   #ids = 0;
@@ -150,8 +153,14 @@ class FakeServer implements OpenCodeServer {
     return Promise.resolve();
   }
 
+  setInstructions(_session: string, text: string): Promise<void> {
+    this.#instructions = text;
+    return Promise.resolve();
+  }
+
   prompt(session: string): Promise<void> {
     this.#host.prompted.push(this.#model);
+    this.#host.instructed.push(this.#instructions);
     this.#interrupted = false;
     this.#running = this.#agent(session);
     return Promise.resolve();

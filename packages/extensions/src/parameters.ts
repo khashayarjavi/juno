@@ -70,7 +70,21 @@ export const EXTENSIONS_FETCH_SECONDS = defineParameter({
   doc: "How long one git step of fetching a package may run before it is stopped.",
 });
 
-export const EXTENSIONS_PARAMETERS = Object.freeze([EXTENSIONS_MAX_BYTES, EXTENSIONS_MAX_FILE_BYTES, EXTENSIONS_MAX_FILES, EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_FETCH_SECONDS]);
+/** Where a project's own skills are looked for (Phase 2 Increment 2.2 item 5), relative to its folder. */
+export const EXTENSIONS_PROJECT_SKILLS = defineParameter({
+  id: "extensions.project_skills",
+  type: "string",
+  pattern: "^([A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*( [A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*)*)?$",
+  max_length: 4_096,
+  default: ".claude/skills .agents/skills",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "extensions",
+  doc: "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere.",
+});
+
+export const EXTENSIONS_PARAMETERS = Object.freeze([EXTENSIONS_MAX_BYTES, EXTENSIONS_MAX_FILE_BYTES, EXTENSIONS_MAX_FILES, EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_FETCH_SECONDS, EXTENSIONS_PROJECT_SKILLS]);
 
 /** The bounds in force now. */
 export type PackageLimits = { readonly bytes: number; readonly fileBytes: number; readonly files: number; readonly sourceBytes: number; readonly fetchMs: number };

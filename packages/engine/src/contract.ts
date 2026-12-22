@@ -8,7 +8,7 @@ import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
  * Versioned: a change that a conforming engine could fail is a new major version; an engine names the version it
  * implements in `describe().contract`, and registration refuses another major (`EngineRegistry`).
  */
-export const ENGINE_CONTRACT_VERSION = "1.2.0";
+export const ENGINE_CONTRACT_VERSION = "1.3.0";
 
 /** The major version of a contract version string (`"1.0.0"` → 1), or null when it is not one. */
 export function contractMajor(version: string): number | null {
@@ -49,6 +49,11 @@ export type EngineDescription = {
   readonly interceptToolCall: string;
   /** Every parameter the engine reads (architecture §5.2); the conformance suite proves each is applied. */
   readonly parameters: readonly Parameter[];
+  /**
+   * Optional (contract 1.3, Phase 2 Increment 2.2): the engine gives the model a session's `instructions` and its own
+   * Read tool reads absolute paths. JUNO offers skills only on an engine that says so.
+   */
+  readonly instructions?: true;
 };
 
 /** `start(session, config)`: one session's request. */
@@ -68,6 +73,12 @@ export type EngineSessionSpec = {
    * parameters. An engine reads its parameters from these when given, else from its own construction's.
    */
   readonly parameters?: EffectiveParameters;
+  /**
+   * Optional (contract 1.3): JUNO's standing instructions for the session, beside the engine's own: the skills it may
+   * use. Read anew before each input and each resume, so what the operator turned off is gone from the next one. Empty
+   * when there is nothing to say.
+   */
+  readonly instructions?: () => string;
 };
 
 /**
@@ -94,6 +105,8 @@ export type EngineEvent =
   | { readonly type: "tool_call"; readonly call: string; readonly tool: string; readonly input?: ToolCallInput }
   /** The kernel's decision on a tool call, which the engine obeyed. */
   | { readonly type: "tool_decision"; readonly tool: string; readonly decision: KernelDecision; readonly reason: string | null }
+  /** The kernel allowed the reading of a skill's file (contract 1.3): which skill, at which content hash, and the file. */
+  | { readonly type: "skill"; readonly skill: string; readonly version: string; readonly hash: string; readonly file: string }
   /** An allowed tool call ran. */
   | { readonly type: "tool_result"; readonly tool: string }
   /** One model turn's tokens. */

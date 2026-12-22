@@ -51,7 +51,8 @@
     "/projects": { "action": "projects", "help": "go to the project list: another project, or add one" },
     "/keys": { "action": "keys", "help": "your AI providers: add, replace, test or remove an API key, and choose their models" },
     "/install": { "action": "install", "help": "install a skill or another package: choose its folder on Windows; /install zip for a zip file; /install <https address>" },
-    "/extensions": { "action": "extensions", "help": "your installed packages: what each may do, where it is on; turn on or off, go back, remove" }
+    "/extensions": { "action": "extensions", "help": "your installed packages: what each may do, where it is on; turn on or off, go back, remove" },
+    "/skill": { "action": "skill", "help": "use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
   "words": {
@@ -211,7 +212,21 @@
     "ext_unavailable": "This copy of JUNO cannot install packages. Run JUNO Setup again.",
     "ext_new": "new",
     "ext_changed": "changed",
-    "ext_gone": "gone"
+    "ext_gone": "gone",
+    "ext_waiting_changed": "{package} changed in this project, so its new version waits for you. The version you turned on works on meanwhile.",
+    "skill_heading": "Skills:",
+    "skill_line": "  {number}. {skill}: {description}",
+    "skill_not_listed": "     The model is not told of it by itself: its list of skills is full. Naming it here works.",
+    "skill_found": "  {number}. {skill}: {description} (in this project's folder, not turned on)",
+    "skill_found_changed": "  {number}. {skill}: {description} (changed in this project's folder since you installed it)",
+    "skill_refused": "     {path} cannot be used: {why}",
+    "skill_none": "No skill is on in this project. Type {command} to install one, or {manage} to turn one on.",
+    "skill_what": "What should the model do with {skill}? Type it, or press Enter alone to just begin.",
+    "skill_offer": "This project's folder holds {count} skill(s) that are not in use as they are now. Type {command} to see them; none is used until you turn it on.",
+    "input_skill": "With the skill {skill}:",
+    "skills_told": "Skills the model may use: {skills}",
+    "skills_left": "Left off the model's list, which holds at most {bytes} bytes: {skills}. {command} still uses them.",
+    "skill_used": "  Skill {skill} {version}: the model reads {file}."
   },
   // What the app says while Windows does each action.
   "waiting": {

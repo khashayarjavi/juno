@@ -44,9 +44,10 @@ export const OPEN_PLUGIN_FOLDER = fileURLToPath(new URL("../plugin/", import.met
  * Configuration the engine always sets, whatever the operator's: OpenCode features that would act without a tool call
  * JUNO judges (formatters and language servers run programs after an edit; automations run work on a timer; sharing
  * uploads a session), or that reach the network on their own (update checks). Not parameters: each would open a way
- * around the kernel (North Star P4).
+ * around the kernel (North Star P4). `policies`: OpenCode's own skills, its built-in ones too, are not used; JUNO loads
+ * skills (P2-R1).
  */
-export const OPEN_FIXED_CONFIG = Object.freeze({ formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false });
+export const OPEN_FIXED_CONFIG = Object.freeze({ formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false, policies: Object.freeze([Object.freeze({ action: "skill.use", resource: "*", effect: "deny" })]) });
 
 /**
  * D-505: the variables of OpenCode's own process that no command it starts may see: the server's password (with it a
@@ -144,6 +145,7 @@ export class OpenEngine implements Engine {
         .sort(),
       interceptToolCall: "OpenCode's execute.before plugin hook hands every tool call (the main agent's, a sub-agent's and Code Mode's) to JUNO's governor plugin, which blocks it unless JUNO's kernel (mode C's judgement, through the tool table) allowed it",
       parameters: OPEN_PARAMETERS,
+      instructions: true,
     };
   }
 
@@ -152,7 +154,7 @@ export class OpenEngine implements Engine {
     if (model === null) return Promise.reject(new EngineError(this.#noModel(session.model)));
     const settings = Settings.safeParse(session.settings);
     if (!settings.success) return Promise.reject(new EngineError(`engine open takes the settings { cwd, session }: ${settings.error.message}`));
-    return Promise.resolve(new OpenSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, model, settings.data, this));
+    return Promise.resolve(new OpenSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, model, settings.data, this, session.instructions));
   }
 
   /** THE reading of a session's model, `<provider>/<model>` of the operator's providers, in OpenCode's terms; or null. */
@@ -211,9 +213,13 @@ class OpenSession implements EngineSession {
   readonly #turns: { tokens_in: number; tokens_out: number; tokens_cached: number }[] = [];
   #currency = 0;
   #unobserve: (() => void) | null = null;
+  readonly #instructions: () => string;
+  /** The instructions OpenCode's session holds now. */
+  #instructed = "";
 
-  constructor(options: LiveOptions, id: string, model: { readonly providerID: string; readonly id: string }, settings: z.output<typeof Settings>, engine: OpenEngine) {
+  constructor(options: LiveOptions, id: string, model: { readonly providerID: string; readonly id: string }, settings: z.output<typeof Settings>, engine: OpenEngine, instructions: () => string = () => "") {
     this.id = id;
+    this.#instructions = instructions;
     this.#options = options;
     this.#model = model;
     this.#engine = engine;
@@ -370,6 +376,10 @@ class OpenSession implements EngineSession {
     if (server === null) return this.#finish("failed", "the session has no OpenCode server");
     try {
       this.#conversation ??= await server.opencode.createSession(this.#settings.cwd, this.#model);
+      // Contract 1.3: the instructions as they are now; told to OpenCode only when they changed.
+      const instructions = this.#instructions();
+      if (instructions !== this.#instructed) await server.opencode.setInstructions(this.#conversation, instructions);
+      this.#instructed = instructions;
       await server.opencode.prompt(this.#conversation, text);
       await server.opencode.wait(this.#conversation);
       // D-504: the agent has stopped, so no command of this input may run on: any still running is stopped.

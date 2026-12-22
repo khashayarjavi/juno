@@ -45,10 +45,14 @@ import { PACKAGE_HASH } from "./records.js";
  * address, files sent from the operator's machine, or a choice of several found), list, show, enable, disable, decide a
  * waiting upgrade, go back, and remove.
  *
+ * Version 1.7 (Phase 2 Increment 2.2), additive: `skills.list` (the skills on in a project), `skills.found` (the ones in
+ * the project's own folder that he has not turned on as they are now), `extensions.install` of one of those at the
+ * content he was shown, and `sessions.send` with the `skill` the operator names; with one, `text` may be empty.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.6.0";
+export const SERVICE_API_VERSION = "1.7.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -75,7 +79,7 @@ const OPERATIONS = {
   "sessions.switch": z.strictObject({ session: Id, engine: Text.optional(), model: Text }),
   "sessions.list": z.strictObject({ project: Id.optional() }),
   "sessions.show": z.strictObject({ session: Id }),
-  "sessions.send": z.strictObject({ session: Id, text: z.string().min(1) }),
+  "sessions.send": z.union([z.strictObject({ session: Id, text: z.string().min(1) }), z.strictObject({ session: Id, text: z.string(), skill: Id })]),
   "sessions.watch": z.strictObject({ session: Id }),
   "sessions.unwatch": z.strictObject({ watch: Id }),
   "sessions.stop": z.strictObject({ session: Id }),
@@ -92,12 +96,14 @@ const OPERATIONS = {
   "providers.remove": z.strictObject({ provider: Id }),
   "extensions.list": z.strictObject({ project: Id.optional() }),
   "extensions.show": z.strictObject({ package: Id, project: Id.optional() }),
-  "extensions.install": z.union([z.strictObject({ address: z.string().min(1).max(2048) }), z.strictObject({ upload: Id }), z.strictObject({ offer: Id, path: z.string().max(4096) })]),
+  "extensions.install": z.union([z.strictObject({ address: z.string().min(1).max(2048) }), z.strictObject({ upload: Id }), z.strictObject({ offer: Id, path: z.string().max(4096) }), z.strictObject({ project: Id, path: z.string().min(1).max(4096), hash: z.string().regex(PACKAGE_HASH) })]),
   "extensions.enable": z.strictObject({ package: Id, hash: z.string().regex(PACKAGE_HASH), project: Id.optional() }),
   "extensions.disable": z.strictObject({ package: Id, project: Id.optional() }),
   "extensions.decide": z.strictObject({ package: Id, hash: z.string().regex(PACKAGE_HASH), decision: z.enum(["accept", "refuse"]) }),
   "extensions.back": z.strictObject({ package: Id }),
   "extensions.remove": z.strictObject({ package: Id }),
+  "skills.list": z.strictObject({ project: Id }),
+  "skills.found": z.strictObject({ project: Id }),
   "parameters.schema": z.strictObject({}),
   "parameters.effective": z.strictObject({ scope: z.enum(["service", ...API_LAYERS]), target: Id.optional() }),
   "parameters.set": z.strictObject({ scope: Text, target: Id, id: Text, value: z.unknown() }),
@@ -338,7 +344,7 @@ export class ServiceApiServer {
       case "sessions.show":
         return manager.detail(text("session"));
       case "sessions.send":
-        return manager.send(text("session"), text("text"));
+        return manager.send(text("session"), text("text"), args["skill"] === undefined ? null : text("skill"));
       case "sessions.watch": {
         const watch = `w${randomBytes(6).toString("hex")}`;
         const session = text("session");
@@ -387,7 +393,7 @@ export class ServiceApiServer {
       case "extensions.show":
         return this.#withExtensions((extensions) => extensions.show(text("package"), project()));
       case "extensions.install":
-        return this.#withExtensions((extensions) => extensions.install(args as InstallFrom));
+        return this.#withExtensions((extensions) => extensions.install(args["project"] === undefined ? (args as InstallFrom) : { project: manager.projectFolder(text("project")), path: text("path"), hash: text("hash") }));
       case "extensions.enable":
         return this.#withExtensions((extensions) => extensions.enable(text("package"), text("hash"), project()));
       case "extensions.disable":
@@ -399,6 +405,10 @@ export class ServiceApiServer {
       case "extensions.remove":
         await this.#withExtensions((extensions) => extensions.remove(text("package")));
         return { removed: text("package") };
+      case "skills.list":
+        return { skills: manager.skills(text("project")) };
+      case "skills.found":
+        return manager.foundSkills(text("project"));
       case "parameters.schema":
         return manager.schema();
       case "parameters.effective":

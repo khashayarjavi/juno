@@ -40,6 +40,7 @@ import {
   enforcementDefaults,
 } from "../../enforcement/src/index.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
+import type { SkillReading } from "../../service/src/index.js";
 import { LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
 import { JournalIntegrityError } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
@@ -343,6 +344,11 @@ export type MediatedOptions = {
    * declared defaults when none is given.
    */
   readonly parameters?: () => EffectiveParameters;
+  /**
+   * Phase 2 Increment 2.2: what a path is to the skills on in a session's project now: a skill's file, a path of the
+   * packages' store the session may not read and why, or null for any other path. None: no path is a skill's.
+   */
+  readonly skills?: (sessionId: string, path: string) => SkillReading | null;
 };
 
 export class MediatedError extends Error {
@@ -457,6 +463,7 @@ export class MediatedSessions {
   readonly #locks: LockTable;
   readonly #lockSweepMs: number;
   readonly #parameters: () => EffectiveParameters;
+  readonly #skills: NonNullable<MediatedOptions["skills"]>;
   /** The timer that releases ended sessions' locks, running only while a lock is held (D-445). */
   #sweep: ReturnType<typeof setInterval> | null = null;
   #closed = false;
@@ -504,6 +511,7 @@ export class MediatedSessions {
     this.#locks = options.locks ?? new MemoryLockTable("hook");
     this.#lockSweepMs = options.lockSweepMs ?? 1000;
     this.#parameters = options.parameters ?? enforcementDefaults;
+    this.#skills = options.skills ?? (() => null);
     // D-201: every session the journal admitted is reopened exactly as its journal leaves it, before any call is judged.
     for (const record of this.#layer.recovered()) {
       if (!record.id.startsWith("session-")) continue;
@@ -962,6 +970,8 @@ export class MediatedSessions {
     }
     if (!started.ok) return deny(parkText("budget_exceeded", "", true));
     if (input.tool_name.startsWith("mcp__")) return this.#mcp(session, input);
+    const skill = this.#skillCall(session, input);
+    if (skill !== null) return skill;
 
     const mapped = await this.#map(session, input);
     if (mapped.kind === "reject") return this.#reject(session, mapped.reason, input.tool_name, undefined, input.tool_use_id);
@@ -1727,6 +1737,30 @@ export class MediatedSessions {
     const reads = await this.#classify(session, [{ kind: "tool_result", tool: input.tool_name }]);
     const seq = this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "gateway_call", tool: input.tool_name, tool_use_id: input.tool_use_id ?? null, mcp_server: server, judged_by: "gateway", reads });
     session.pending.set(input.tool_use_id ?? `gateway-${String(seq)}`, { call_seq: null, reads, gateway: true });
+    return { decision: "none" };
+  }
+
+  /**
+   * THE judgement of a skill's file (Phase 2 Increment 2.2): a Read of one path in the packages' store, which no grant's
+   * scope reaches. Allowed only for a file of a skill on in the session's project now, whose content was just checked
+   * against its hash, while the session holds a grant that lets it read files, and never above its provider's clearance.
+   * Journalled with the skill's hash; its result is untrusted like any other (P2-R5). Null for a call that is none.
+   */
+  #skillCall(session: Session, input: HookInput): HookDecision | null {
+    const path = input.tool_input[input.tool_name === "Read" ? "file_path" : "path"];
+    if (!["Read", "Glob", "Grep"].includes(input.tool_name) || typeof path !== "string") return null;
+    const reading = this.#skills(session.request.session_id, path);
+    if (reading === null) return null;
+    const refuse = (reason: string): HookDecision => this.#reject(session, reason, input.tool_name, undefined, input.tool_use_id);
+    if (input.tool_name !== "Read") return refuse("a skill's files are opened one at a time, with Read, by the paths its SKILL.md names");
+    if (Object.keys(input.tool_input).some((field) => !(TOOLS["Read"]?.fields ?? []).includes(field))) return refuse("malformed_call: unknown fields for Read");
+    if (!reading.ok) return refuse(reading.reason);
+    if (this.#grants.coverage(session.task, "cc.read", this.#clock()).covering.length === 0) return refuse("this session holds no grant that lets it read files, so it opens no skill");
+    if (maxSensitivity(reading.sensitivity, session.request.provider_clearance) !== session.request.provider_clearance) return refuse(`skills count as ${reading.sensitivity} (the parameter service.skills.sensitivity), above what this session's model may be given`);
+    session.governed.clearRejections();
+    const { skill, version, hash, file, sensitivity } = reading;
+    const seq = this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "skill_read", call_seq: null, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null, skill, version, hash, file, reads: sensitivity });
+    session.pending.set(input.tool_use_id ?? `skill-${String(seq)}`, { call_seq: null, reads: sensitivity });
     return { decision: "none" };
   }
 

@@ -461,6 +461,13 @@
               "maximum": 4294967295,
               "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
               "default": 268435456
+            },
+            "project_skills": {
+              "type": "string",
+              "pattern": "^([A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*( [A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*)*)?$",
+              "maxLength": 4096,
+              "description": "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere. Governance: operator. Layers: operator.",
+              "default": ".claude/skills .agents/skills"
             }
           }
         },
@@ -498,6 +505,13 @@
           "maximum": 4294967295,
           "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
           "default": 268435456
+        },
+        "extensions.project_skills": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*( [A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*)*)?$",
+          "maxLength": 4096,
+          "description": "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere. Governance: operator. Layers: operator.",
+          "default": ".claude/skills .agents/skills"
         },
         "install": {
           "type": "object",
@@ -930,6 +944,29 @@
                 }
               }
             },
+            "skills": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "list_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 262144,
+                  "description": "The most bytes of skill names and descriptions a session's model starts with. A skill that does not fit is left off and JUNO says so; you can still name it with /skill. Governance: free. Layers: operator, project, session. Unit: bytes.",
+                  "default": 8192
+                },
+                "sensitivity": {
+                  "enum": [
+                    "public",
+                    "internal",
+                    "confidential",
+                    "secret"
+                  ],
+                  "description": "How sensitive JUNO counts the files of the skills you turned on. Governance: operator. Layers: operator.",
+                  "default": "internal"
+                }
+              }
+            },
             "view": {
               "type": "object",
               "additionalProperties": false,
@@ -1003,6 +1040,23 @@
           "maximum": 100000,
           "description": "The most tool calls one run of a session may make; past it the kernel parks the session. Governance: operator. Layers: operator. Unit: calls.",
           "default": 500
+        },
+        "service.skills.list_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 262144,
+          "description": "The most bytes of skill names and descriptions a session's model starts with. A skill that does not fit is left off and JUNO says so; you can still name it with /skill. Governance: free. Layers: operator, project, session. Unit: bytes.",
+          "default": 8192
+        },
+        "service.skills.sensitivity": {
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "secret"
+          ],
+          "description": "How sensitive JUNO counts the files of the skills you turned on. Governance: operator. Layers: operator.",
+          "default": "internal"
         },
         "service.view.diff_lines": {
           "type": "integer",
@@ -1630,6 +1684,13 @@
                 "maximum": 4294967295,
                 "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
                 "default": 268435456
+              },
+              "project_skills": {
+                "type": "string",
+                "pattern": "^([A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*( [A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*)*)?$",
+                "maxLength": 4096,
+                "description": "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere. Governance: operator. Layers: operator.",
+                "default": ".claude/skills .agents/skills"
               }
             }
           },
@@ -1667,6 +1728,13 @@
             "maximum": 4294967295,
             "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
             "default": 268435456
+          },
+          "extensions.project_skills": {
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*( [A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*)*)?$",
+            "maxLength": 4096,
+            "description": "The folders inside a project where JUNO looks for the project's own skills, separated by spaces. It offers what it finds and loads none until you turn it on; empty looks nowhere. Governance: operator. Layers: operator.",
+            "default": ".claude/skills .agents/skills"
           },
           "install": {
             "type": "object",
@@ -2099,6 +2167,29 @@
                   }
                 }
               },
+              "skills": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "list_bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 262144,
+                    "description": "The most bytes of skill names and descriptions a session's model starts with. A skill that does not fit is left off and JUNO says so; you can still name it with /skill. Governance: free. Layers: operator, project, session. Unit: bytes.",
+                    "default": 8192
+                  },
+                  "sensitivity": {
+                    "enum": [
+                      "public",
+                      "internal",
+                      "confidential",
+                      "secret"
+                    ],
+                    "description": "How sensitive JUNO counts the files of the skills you turned on. Governance: operator. Layers: operator.",
+                    "default": "internal"
+                  }
+                }
+              },
               "view": {
                 "type": "object",
                 "additionalProperties": false,
@@ -2172,6 +2263,23 @@
             "maximum": 100000,
             "description": "The most tool calls one run of a session may make; past it the kernel parks the session. Governance: operator. Layers: operator. Unit: calls.",
             "default": 500
+          },
+          "service.skills.list_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 262144,
+            "description": "The most bytes of skill names and descriptions a session's model starts with. A skill that does not fit is left off and JUNO says so; you can still name it with /skill. Governance: free. Layers: operator, project, session. Unit: bytes.",
+            "default": 8192
+          },
+          "service.skills.sensitivity": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "secret"
+            ],
+            "description": "How sensitive JUNO counts the files of the skills you turned on. Governance: operator. Layers: operator.",
+            "default": "internal"
           },
           "service.view.diff_lines": {
             "type": "integer",

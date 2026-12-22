@@ -3,14 +3,16 @@ import { readFileSync, statSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
-import { type Grant, parseAtBoundary } from "../../contracts/src/index.js";
+import { type Grant, Sensitivity, parseAtBoundary } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
 import { type GrantStore, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
-import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
+import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
 import { ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
+import type { ExtensionControl, FolderReading, Found, LoadedPackage, ProjectFolder } from "./extensions.js";
+import { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
 import { type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
 import { type TrustAccess, type TrustLevel, draftGrant, grantPlainWords, hostPathOf, parkRemedy, workPathOf } from "./trust.js";
 import { isAbsolute, join as joinPath, relative as relativePath } from "node:path";
@@ -21,9 +23,9 @@ import { isAbsolute, join as joinPath, relative as relativePath } from "node:pat
  * replay in `records.ts`; the manager holds only the journal's notes and each live session's engine run.
  */
 
-/** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544). */
+/** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544), and the skills'. */
 export const SERVICE_PROMPTS_FILE = new URL("../prompts/service.json", import.meta.url);
-const Prompts = z.strictObject({ handoff: z.string().min(1) });
+const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`the service's prompts ${SERVICE_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
 
 /** A prompt's `{name}` places filled once each, left to right (a value's own braces are never read again). */
@@ -93,7 +95,16 @@ export type ManagerOptions = {
    * maps a project's files to /work. Without it, the service keeps no change and refuses every undo.
    */
   readonly changes?: ChangeKeeper;
+  /**
+   * Phase 2 Increment 2.2: the installed packages, whose skills each session's model is offered, and the reading of a
+   * folder of a project (its absolute path; null when it is not there). Without them a session has no skills.
+   */
+  readonly extensions?: ExtensionControl;
+  readonly readFolder?: (path: string) => Promise<FolderReading | null>;
 };
+
+/** A skill on in a project, as `skills.list` shows it; `listed`: whether the model is told of it by itself. */
+export type SkillView = { readonly package: string; readonly title: string; readonly description: string; readonly version: string; readonly hash: string; readonly listed: boolean };
 
 /**
  * Increment 1.7 (D-547): the kernel's record of what each engine run of a session changed, and the operator's undo of it.
@@ -632,7 +643,7 @@ export class SessionManager {
       const refusal = modelRefusal({ engine: view.engine, model: view.model }, this.#routing(project, view.attended, parameters));
       if (refusal !== null) throw new Error(`the router refuses ${keyOf({ engine: view.engine, model: view.model })} now: ${refusal}`);
       const settings = this.#options.settings(view.engine, { id: run, project, session: view });
-      const started = await engine.start({ id: run, model: view.model, settings, parameters });
+      const started = await engine.start({ id: run, model: view.model, settings, parameters, ...(engine.describe().instructions === true ? { instructions: () => this.#skillsText(id, run) } : {}) });
       this.#live.set(id, started);
       this.#write(id, { type: "service_run", run, cause, refused: null });
     } catch (error: unknown) {
@@ -647,13 +658,74 @@ export class SessionManager {
     return live;
   }
 
-  /** Sends the operator's input; answers once the engine's turn ends (it parks, ends, stops or fails). */
-  async send(id: string, text: string): Promise<SessionView> {
-    const allowed = continuation(this.session(id));
+  // Skills (Phase 2 Increment 2.2).
+
+  /** THE skills a session's model is told of now (plan item 2), within the bound its own parameters set. */
+  #skills(project: ProjectView, parameters: EffectiveParameters): SkillList {
+    return skillList(this.#options.extensions?.loaded(project.id) ?? [], parameters.read(SERVICE_SKILLS_LIST_BYTES), (skill) => fill(PROMPTS.skill, skill));
+  }
+
+  /** What an engine gives its model of the skills, before each input; journalled when it is not what it was. */
+  #skillsText(id: string, run: string): string {
+    const view = this.#view(id);
+    const project = this.project(view.project);
+    const parameters = this.#resolution(this.#inputs({ project, session: view }));
+    const { lines, listed, left_off } = this.#skills(project, parameters);
+    const named = ({ name, version, hash }: LoadedPackage): { name: string; version: string; hash: string } => ({ name, version, hash });
+    const told = { listed: listed.map(named), left_off: left_off.map(named), bytes: parameters.read(SERVICE_SKILLS_LIST_BYTES) };
+    const last = this.#sessions.get(id)?.findLast(({ note }) => note.type === "service_skills")?.note;
+    const before = last?.type === "service_skills" ? last : { listed: [], left_off: [] };
+    if (JSON.stringify([before.listed, before.left_off]) !== JSON.stringify([told.listed, told.left_off])) this.#write(id, { type: "service_skills", run, ...told });
+    return lines.length === 0 ? "" : fill(PROMPTS.skills, { list: lines.join("\n") });
+  }
+
+  /** The skills on in a project, for the operator to name one. */
+  skills(projectId: string): SkillView[] {
+    const project = this.project(projectId);
+    const { listed, left_off } = this.#skills(project, this.#resolution(this.#inputs({ project })));
+    const view = (told: boolean) => ({ name, title, description, version, hash }: LoadedPackage): SkillView => ({ package: name, title, description, version, hash, listed: told });
+    return [...listed.map(view(true)), ...left_off.map(view(false))].sort((a, b) => (a.package < b.package ? -1 : 1));
+  }
+
+  /** A project, for the packages' part to read a folder of it. */
+  projectFolder(id: string): ProjectFolder {
+    const { path } = this.project(id);
+    return { id, read: (folder) => this.#options.readFolder?.(joinPath(path, folder)) ?? Promise.resolve(null) };
+  }
+
+  /** The skills in a project's own folder that he has not turned on as they are now. */
+  foundSkills(id: string): Promise<Found> {
+    return this.#options.extensions?.found(this.projectFolder(id)) ?? Promise.resolve({ skills: [], refused: [] });
+  }
+
+  /** What a path is to the skills of an engine run's session now, for the kernel to judge a read of it; null: none of theirs. */
+  skillRead(run: string, path: string): SkillReading | null {
+    const view = [...this.#sessions.keys()].filter((id) => run.startsWith(`${id}-r`)).map((id) => this.#view(id)).find(({ runs }) => runs.includes(run));
+    if (view === undefined) return null;
+    const reading = this.#options.extensions?.skillAt(view.project, path) ?? null;
+    return reading?.ok === true ? { ...reading, sensitivity: Sensitivity.parse(this.#parameters().read(SERVICE_SKILLS_SENSITIVITY)) } : reading;
+  }
+
+  /** A skill the operator named, which must be on in the session's project and used by its engine. */
+  #namedSkill(view: SessionView, name: string): LoadedPackage {
+    const skill = this.#options.extensions?.loaded(view.project).find((loaded) => loaded.kind === "skill" && loaded.name === name);
+    if (skill === undefined) throw new ServiceError("refused", `no skill named ${name} is on in this project; turn it on first`);
+    if (this.#options.engines.engine(view.engine)?.describe().instructions !== true) throw new ServiceError("refused", `the engine ${view.engine} does not use skills; pick another model`);
+    return skill;
+  }
+
+  /**
+   * Sends the operator's input; answers once the engine's turn ends (it parks, ends, stops or fails). `skill`: the one he
+   * named, which the model is asked to open itself, so its reading is judged and journalled like any other.
+   */
+  async send(id: string, text: string, skill: string | null = null): Promise<SessionView> {
+    const view = this.session(id);
+    const allowed = continuation(view);
     if (!allowed.send) throw new ServiceError("refused", `the input is refused: ${allowed.why}`);
     const live = this.#live_(id);
-    const sent = this.#seeded(id, text);
-    this.#write(id, { type: "service_input", text });
+    const named = skill === null ? null : this.#namedSkill(view, skill);
+    const sent = this.#seeded(id, named === null ? text : fill(text === "" ? PROMPTS.begin_skill : PROMPTS.use_skill, { name: named.name, file: skillFile(named), input: text }));
+    this.#write(id, { type: "service_input", text, ...(named === null ? {} : { skill: { name: named.name, version: named.version, hash: named.hash } }) });
     await this.#drive(id, live, () => live.send(sent));
     return this.#view(id);
   }

@@ -139,7 +139,6 @@ export function asksOf(manifest: Manifest): string[] {
 
 /** What JUNO does not do with a kind yet; an increment that brings a kind takes its line out. */
 const NOT_YET: Readonly<Partial<Record<PackageKind, string>>> = {
-  skill: "JUNO keeps skills, but does not give them to a model yet",
   agent: "JUNO keeps agents, but does not run them yet",
   profile: "JUNO keeps profiles from packages, but does not use them yet",
   "mcp-server": "JUNO keeps tool servers, but does not start them yet",

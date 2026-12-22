@@ -14,7 +14,7 @@ import { ENTRY_PLACEMENT, replaySession } from "../../enforcement/src/index.js";
  * the same word in any other file must be placed (or pinned here, with a reason).
  */
 const NOT_JOURNAL: Readonly<Record<string, { readonly files: readonly string[]; readonly why: string }>> = {
-  string: { files: ["packages/runner/src/groq.ts", "packages/config/src/schema.ts", "packages/config/src/parameter.ts", "packages/router/src/parameters.ts", "packages/enforcement/src/parameters.ts", "packages/runner/src/project-import.ts"], why: "a JSON Schema type in the provider's tool definitions and the configuration schema (D-483), and a parameter's declared type (D-558)" },
+  string: { files: ["packages/runner/src/groq.ts", "packages/config/src/schema.ts", "packages/config/src/parameter.ts", "packages/router/src/parameters.ts", "packages/enforcement/src/parameters.ts", "packages/runner/src/project-import.ts", "packages/extensions/src/parameters.ts"], why: "a JSON Schema type in the provider's tool definitions and the configuration schema (D-483), and a parameter's declared type (D-558)" },
   object: { files: ["packages/runner/src/groq.ts", "packages/config/src/schema.ts"], why: "a JSON Schema type" },
   function: { files: ["packages/runner/src/groq.ts", "packages/open/src/scripted-model.ts"], why: "the provider's tool kind" },
   number: { files: ["packages/runner/src/groq.ts", "packages/config/src/parameter.ts", "packages/config/src/schema.ts", "packages/enforcement/src/parameters.ts", "packages/open/src/parameters.ts"], why: "a JSON Schema type, and a parameter's declared type (D-484)" },
@@ -38,6 +38,7 @@ const NOT_JOURNAL: Readonly<Record<string, { readonly files: readonly string[]; 
   result: { files: ["packages/claude-sdk/src/sdk.ts", "packages/claude-sdk/src/scripted-sdk.ts"], why: "a Claude Agent SDK message's kind (D-495)" },
   text: { files: ["packages/mediated/src/gateway.ts", "packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/claude-sdk/src/engine.ts", "packages/claude-sdk/src/sdk.ts", "packages/open/src/engine.ts", "packages/claude-sdk/src/scripted-sdk.ts", "packages/open/src/scripted-opencode.ts"], why: "an MCP content item's type, and an engine session's event (D-489)" },
   tool_call: { files: ["packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/claude-sdk/src/engine.ts", "packages/open/src/engine.ts"], why: "an engine session's event (D-489, D-499)" },
+  skill: { files: ["packages/engine/src/contract.ts", "packages/mediated/src/engine-events.ts"], why: "an engine session's event: the kernel gave it a skill's file (its journal entry is `skill_read`)" },
   tool_decision: { files: ["packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/mediated/src/engine-events.ts"], why: "an engine session's event (D-489, D-499)" },
   tool_result: { files: ["packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/open/src/engine.ts", "packages/mediated/src/engine-events.ts"], why: "an engine session's event (D-489, D-499)" },
   usage: { files: ["packages/engine/src/contract.ts", "packages/runner/src/native-engine.ts", "packages/claude-sdk/src/engine.ts", "packages/open/src/engine.ts"], why: "an engine session's event (D-489, D-499)" },
@@ -83,6 +84,7 @@ const COUNTED_EXAMPLES: Readonly<Record<string, () => { entry: TrajectoryEntry; 
   "note:gateway_error": () => entry("note", { type: "gateway_error", method: "tools/call", error: "x" }),
   "note:updated_input": () => entry("note", { type: "updated_input", call_seq: 1, tool_use_id: "t", command: "/usr/bin/cat 'x'", reads: "internal" }),
   "note:lock_denied": () => entry("note", { type: "lock_denied", call_seq: 1, tool: "Write", resources: [{ kind: "path", path: "/work/a" }], held_by: ["runner:1/task-1"] }),
+  "note:skill_read": () => entry("note", { type: "skill_read", call_seq: null, tool: "Read", tool_use_id: "t", skill: "s", version: "1.0.0", hash: "a", file: "SKILL.md", reads: "internal" }),
   "note:change_refused": () => entry("note", { type: "change_refused", call_seq: 1, tool: "Write", why: "the file holds more than 8388608 bytes" }),
 };
 

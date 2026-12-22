@@ -1,11 +1,12 @@
-import type { InstallResult, PackageChanges, PackageView, ServiceClient } from "../../service/src/index.js";
-import type { TuiConfig, Words } from "./config.js";
+import type { Found, InstallResult, PackageChanges, PackageView, ServiceClient, SkillView } from "../../service/src/index.js";
+import { type TuiConfig, type Words, commandFor } from "./config.js";
 import type { Lines } from "./lines.js";
 import type { Painter } from "./render.js";
 
 /**
  * `/install` and `/extensions` (Phase 2 Increment 2.1 item 7), from the project list and inside a project. Numbered
- * lists only: no package's name is ever typed. Everything it shows and does is the service's (`extensions.*`).
+ * lists only: no package's name is ever typed. Everything it shows and does is the service's (`extensions.*`). `/skill`
+ * (Increment 2.2) names a skill for the model, and offers the ones in the project's own folder.
  */
 
 export type At = {
@@ -130,18 +131,63 @@ export async function installPackage(at: At, word: string, args: readonly string
       if (chosen === null) return say("text", "ext_none_installed");
       result = await call<InstallResult>(at, "extensions.install", { offer, path: packages[chosen]?.path ?? "" });
     }
-    const { outcome, changes } = result;
-    const view = at.project === null ? result.package : await call<PackageView>(at, "extensions.show", { package: result.package.name, project: at.project });
-    const facts = { package: view.title, kind: view.kind, version: view.version, from: changes?.from ?? "", to: changes?.to ?? "" };
-    if (outcome === "repaired") return say("allow", "ext_repaired", facts);
-    say(outcome === "waiting" ? "park" : "allow", outcome === "installed" ? "ext_installed" : outcome === "waiting" ? "ext_waiting" : "ext_upgraded", facts);
-    if (changes !== null) showChanges(at, changes);
-    if (outcome === "waiting") return void (await choose(at, view, decideWaiting(view)));
-    showAsks(at, view);
-    if (!view.on.anywhere) await choose(at, view, turnOn(at, view));
+    await settle(at, result);
   } catch (error: unknown) {
     if (!(error instanceof Refused)) throw error;
   }
+}
+
+/** What an install did, and what he may do about it now. */
+async function settle(at: At, result: Exclude<InstallResult, { readonly outcome: "choose" }>): Promise<void> {
+  const say = saying(at);
+  const { outcome, changes } = result;
+  const view = at.project === null ? result.package : await call<PackageView>(at, "extensions.show", { package: result.package.name, project: at.project });
+  const facts = { package: view.title, kind: view.kind, version: view.version, from: changes?.from ?? "", to: changes?.to ?? "" };
+  if (outcome === "repaired") return say("allow", "ext_repaired", facts);
+  const waits = changes?.asks_more.length === 0 ? "ext_waiting_changed" : "ext_waiting";
+  say(outcome === "waiting" ? "park" : "allow", outcome === "installed" ? "ext_installed" : outcome === "waiting" ? waits : "ext_upgraded", facts);
+  if (changes !== null) showChanges(at, changes);
+  if (outcome === "waiting") return void (await choose(at, view, decideWaiting(view)));
+  showAsks(at, view);
+  if (!view.on.anywhere) await choose(at, view, turnOn(at, view));
+}
+
+/**
+ * `/skill`: the skills on in this project, and those in its own folder that are not in use as they are now. Picking one
+ * that is on answers it with what he wants done; picking one of the folder's installs it and offers to turn it on.
+ */
+export async function pickSkill(at: At, project: string): Promise<{ readonly skill: string; readonly text: string } | null> {
+  const say = saying(at);
+  try {
+    const { skills } = await call<{ skills: SkillView[] }>(at, "skills.list", { project });
+    const { skills: found, refused } = await call<Found>(at, "skills.found", { project });
+    if (skills.length + found.length > 0) say("heading", "skill_heading");
+    skills.forEach(({ title, description, listed }, index) => {
+      say("text", "skill_line", { number: index + 1, skill: title, description });
+      if (!listed) say("dim", "skill_not_listed");
+    });
+    found.forEach(({ title, description, changed }, index) => say("park", changed ? "skill_found_changed" : "skill_found", { number: skills.length + index + 1, skill: title, description }));
+    for (const { path, reason } of refused) say("dim", "skill_refused", { path, why: reason });
+    if (skills.length === 0) say("text", "skill_none", { command: commandFor(at.config, "install"), manage: commandFor(at.config, "extensions") });
+    if (skills.length + found.length === 0) return null;
+    say("text", "ext_number");
+    const chosen = await pick(at, skills.length + found.length);
+    if (chosen === null) return null;
+    const skill = skills[chosen];
+    if (skill !== undefined) {
+      say("text", "skill_what", { skill: skill.title });
+      const text = await at.lines.next();
+      return text === null ? null : { skill: skill.package, text: text.trim() };
+    }
+    const offered = found[chosen - skills.length];
+    if (offered === undefined) return null;
+    say("dim", "ext_looking");
+    const result = await call<InstallResult>(at, "extensions.install", { project, path: offered.path, hash: offered.hash });
+    if (result.outcome !== "choose") await settle(at, result);
+  } catch (error: unknown) {
+    if (!(error instanceof Refused)) throw error;
+  }
+  return null;
 }
 
 /** `/extensions`: every installed package, where it is on and what it wants; then one of them, and what to do with it. */
@@ -151,7 +197,7 @@ export async function manageExtensions(at: At): Promise<void> {
     for (;;) {
       const { packages, available } = await call<{ packages: PackageView[]; available: boolean }>(at, "extensions.list", at.project === null ? {} : { project: at.project });
       if (!available) return say("error", "ext_unavailable");
-      if (packages.length === 0) return say("text", "ext_empty", { command: Object.entries(at.config.commands).find(([, { action }]) => action === "install")?.[0] ?? "" });
+      if (packages.length === 0) return say("text", "ext_empty", { command: commandFor(at.config, "install") });
       say("heading", "ext_heading");
       packages.forEach((view, index) => {
         say("text", "ext_line", { number: index + 1, package: view.title, version: view.version, kind: view.kind, where: where(at, view) });
@@ -198,9 +244,13 @@ function sayTrouble(painter: Painter, write: (line: string) => void, view: Packa
   if (view.waiting !== null) write(painter.say("park", "ext_has_waiting", { package: view.title, version: view.waiting.version }));
 }
 
-/** As the app opens: only the packages that need the operator, if any. */
-export async function sayPackages(client: ServiceClient, painter: Painter, write: (line: string) => void): Promise<void> {
+/** As a project opens: only the packages that need the operator, if any, and that its folder holds skills not in use. */
+export async function sayPackages(client: ServiceClient, project: string | null, config: TuiConfig, painter: Painter, write: (line: string) => void): Promise<void> {
   if (!client.api.operations.includes("extensions.list")) return;
   const listed = await client.request("extensions.list");
   if (listed["ok"] === true) for (const view of (listed["result"] as { packages: PackageView[] }).packages) sayTrouble(painter, write, view);
+  if (project === null || !client.api.operations.includes("skills.found")) return;
+  const found = await client.request("skills.found", { project });
+  const count = found["ok"] === true ? (found["result"] as Found).skills.length : 0;
+  if (count > 0) write(painter.say("park", "skill_offer", { count, command: commandFor(config, "skill") }));
 }

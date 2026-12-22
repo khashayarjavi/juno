@@ -191,5 +191,32 @@ export const APPROVAL_METHOD = defineParameter({
   doc: "How you approve JUNO's grants: hello (Windows Hello), device (JUNO's approval window, with a key Windows keeps for you), or auto (Windows Hello when this PC has it set up, else device). JUNO Setup applies it each time it runs.",
 });
 
+/** The bound of the list of skills a model starts with (Phase 2 Increment 2.2 item 2). */
+export const SERVICE_SKILLS_LIST_BYTES = defineParameter({
+  id: "service.skills.list_bytes",
+  type: "integer",
+  range: { min: 0, max: 262_144 },
+  default: 8_192,
+  unit: "bytes",
+  scope: ["operator", "project", "session"],
+  governance: "free",
+  hot: true,
+  owner: "service",
+  doc: "The most bytes of skill names and descriptions a session's model starts with. A skill that does not fit is left off and JUNO says so; you can still name it with /skill.",
+});
+
+/** How sensitive a skill's files count (Phase 2 Increment 2.2 item 4): a model may read them only within its own ceiling. */
+export const SERVICE_SKILLS_SENSITIVITY = defineParameter({
+  id: "service.skills.sensitivity",
+  type: "enum",
+  values: [...SENSITIVITY_LEVELS],
+  default: "internal",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "service",
+  doc: "How sensitive JUNO counts the files of the skills you turned on.",
+});
+
 /** Every parameter the service package declares (D-485). */
-export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD]);
+export const SERVICE_PARAMETERS = Object.freeze([SERVICE_API_MAX_REQUEST_BYTES, SERVICE_HISTORY_PAGE, PROJECT_GRANT_DAYS, PROJECT_GRANT_WARN_DAYS, PROJECT_DRAFT_MINUTES, SERVICE_EVENT_INPUT_BYTES, SERVICE_VIEW_DIFF_LINES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, SERVICE_INTERNET_SENSITIVITY, APPROVAL_METHOD, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY]);

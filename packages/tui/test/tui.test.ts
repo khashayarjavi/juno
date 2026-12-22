@@ -8,7 +8,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type InstallFrom, type InstallResult, type PackageView, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedPackage, type PackageView, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -166,8 +166,17 @@ class ScriptedExtensions implements ExtensionControl {
     this.packages = [];
     return Promise.resolve();
   }
-  loaded(): readonly [] {
-    return [];
+  /** The skills on in the project, and what its own folder offers. */
+  skills: LoadedPackage[] = [];
+  offers: Found = { skills: [], refused: [] };
+  loaded(): readonly LoadedPackage[] {
+    return this.skills;
+  }
+  skillAt(): null {
+    return null;
+  }
+  found(): Promise<Found> {
+    return Promise.resolve(this.offers);
   }
   close(): Promise<void> {
     return Promise.resolve();

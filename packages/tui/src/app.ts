@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
 import type { EntryView, ServiceClient } from "../../service/src/index.js";
 import { type TuiAction, type TuiConfig, TuiConfigError, fill, loadTuiConfig } from "./config.js";
-import { installPackage, manageExtensions, sayPackages } from "./extensions.js";
+import { installPackage, manageExtensions, pickSkill, sayPackages } from "./extensions.js";
 import { manageKeys } from "./keys.js";
 import { Lines, type TerminalOutput } from "./lines.js";
 import { Painter } from "./render.js";
@@ -64,6 +64,7 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
   keys: ["providers.list", "providers.offer", "providers.add", "providers.test", "providers.remove"],
   install: ["extensions.install", "extensions.enable"],
   extensions: ["extensions.list", "extensions.enable", "extensions.disable", "extensions.decide", "extensions.back", "extensions.remove"],
+  skill: ["skills.list", "skills.found", "extensions.install", "extensions.enable", "sessions.create", "sessions.send"],
 };
 
 /** Where the operator goes after a line: on in this project, out of the app, to the project list, or to a project. */
@@ -155,16 +156,17 @@ export class TerminalApp {
     return "on";
   }
 
-  async #say(text: string): Promise<void> {
+  /** Sends his words to the session, a new one when there is none; `skill`: the one he named for them. */
+  async #say(text: string, skill: string | null = null): Promise<void> {
     if (this.#session !== null) {
       const detail = await this.#detail(this.#session);
-      if (detail.offer !== null) return this.#decide(text.trim(), detail);
+      if (detail.offer !== null) return skill === null ? this.#decide(text.trim(), detail) : this.#offer(detail);
       if (!detail.next.send) {
         this.#print([this.#p.say("error", "cannot_send", { why: detail.next.why, session: detail.id })]);
         return;
       }
     } else if (!(await this.#newSession())) return;
-    await this.#turn("sessions.send", { session: this.#session, text });
+    await this.#turn("sessions.send", { session: this.#session, text, ...(skill === null ? {} : { skill }) });
   }
 
   /** A request that runs a turn; its notes stream as they are journalled, then what the session offers is shown. */
@@ -278,6 +280,11 @@ export class TerminalApp {
       case "extensions":
         await manageExtensions({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id });
         return "on";
+      case "skill": {
+        const picked = await pickSkill({ client: this.#client, config: this.#config, painter: this.#p, write: this.#out, lines: this.#lines, project: this.#project.id }, this.#project.id);
+        if (picked !== null) await this.#say(picked.text, picked.skill);
+        return "on";
+      }
       case "install": {
         const stop = new AbortController();
         this.#waiting = stop;
@@ -556,7 +563,7 @@ export async function runTui(args: readonly string[], io: TuiIo): Promise<number
       const app = new TerminalApp(client, config, p, write, project, lines(), io.output.isTTY === true, windows);
       app.opened();
       await sayWithoutModel(client, project.id, p, write);
-      await sayPackages(client, p, write);
+      await sayPackages(client, project.id, config, p, write);
       const going = await drive(app, lines());
       await app.close();
       if (going === "leave") return 0;
@@ -597,7 +604,7 @@ async function pick(client: ServiceClient, listProjects: () => Promise<Project[]
       if (project.grant_status?.warning !== null && project.grant_status?.warning !== undefined) write(p.say("park", "grant_warning", { warning: project.grant_status.warning }));
     });
     await sayWithoutModel(client, null, p, write);
-    await sayPackages(client, p, write);
+    await sayPackages(client, null, config, p, write);
     write(p.say("text", "project_pick"));
   };
   await show();
