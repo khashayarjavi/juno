@@ -84,7 +84,7 @@ try {
   $Desktop = [Environment]::GetFolderPath('Desktop')
   $Shop = Join-Path $Desktop 'shop-site'
   $persian = 'content\' + (-join [char[]](0x0631, 0x0627, 0x0647, 0x0646, 0x0645, 0x0627)) + '.md'
-  $files = @{ 'package.json' = '{ "name": "shop-site", "private": true }'; '.env.example' = "DATABASE_URL=`nNEXTAUTH_SECRET="; '.gitignore' = "node_modules`n.env*.local"; 'app\forgot-password\page.tsx' = 'export default function Page() { return null; }'; $persian = '# ' + (-join [char[]](0x0633, 0x0644, 0x0627, 0x0645)); '.env' = 'SESSION=an-old-secret-of-his' }
+  $files = @{ 'package.json' = '{ "name": "shop-site", "private": true }'; '.env.example' = "DATABASE_URL=`nNEXTAUTH_SECRET="; '.gitignore' = "node_modules`n.env*.local"; 'app\forgot-password\page.tsx' = 'export default function Page() { return null; }'; $persian = '# ' + (-join [char[]](0x0633, 0x0644, 0x0627, 0x0645)); '.env' = 'SESSION=an-old-secret-of-his'; '.claude\skills\count\SKILL.md' = "---`nname: count`ndescription: Counts words.`n---`nCount them." }
   foreach ($name in $files.Keys) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent (Join-Path $Shop $name)) | Out-Null
     [IO.File]::WriteAllText((Join-Path $Shop $name), "$($files[$name])`n", $Utf8)
@@ -240,6 +240,25 @@ try {
   $kept = Get-Store
   Test-That '/install through the real folder picker puts the skill in the store, and a number turns it on (2.1 items 2, 3, 7)' ($kept.Contains('files/SKILL.md 444 juno-runner') -and @($kept -split "`n" | Where-Object { $_ -like '*/reference/*.md 444 juno-runner' }).Count -eq 1) $kept
 
+  # /skill (Phase 2 Increment 2.2): the skill in the project's own folder is offered and not used until he turns it on by
+  # its number; then he names a skill by its number and says what to do, and sees the model read it.
+  Send-Line '/skill'
+  Wait-Terminal "2. count (count-in-shop-site): Counts words. (in this project's folder, not turned on)"
+  Test-That "/skill lists the skill that is on, and offers the one in the project's folder without using it (2.2 items 3, 5)" ((Read-Terminal).Contains('1. tidy-notes: Puts rough notes in order.') -and (Get-Store) -eq $kept)
+  Send-Line '2'
+  Wait-Terminal 'count (count-in-shop-site) 1.0.0 (skill) is installed, and turned off.'
+  Send-Line '1'
+  Wait-Terminal 'count (count-in-shop-site) is on in this project.'
+  Send-Line '/model 1'
+  Send-Line '/skill'
+  Wait-Terminal '2. tidy-notes: Puts rough notes in order.'
+  Send-Line '2'
+  Wait-Terminal 'What should the model do with tidy-notes?'
+  Send-Line 'Tidy my notes'
+  Wait-Terminal 'Your notes are in order.'
+  $said = Read-Terminal
+  Test-That 'A skill named by its number: the screen says which skills the model may use, and that it reads this one (2.2 items 2, 3, 4)' ($said.Contains('With the skill tidy-notes:') -and $said.Contains('Skills the model may use: count-in-shop-site, tidy-notes') -and $said.Contains('Skill tidy-notes 1.0.0: the model reads SKILL.md.')) $said
+
   $next = Join-Path $Desktop 'tidy-next.zip'
   [IO.File]::WriteAllText((Join-Path $Skill 'SKILL.md'), $words.Replace('allowed-tools: Read', 'allowed-tools: Read, Bash').Replace('"1.0"', '"1.1"'), $Utf8)
   Compress-Archive -LiteralPath (Join-Path $Skill 'SKILL.md') -DestinationPath $next
@@ -253,6 +272,12 @@ try {
   Test-That 'A new version that asks for more, through the real file picker, waits for his number (2.1 item 5)' $true
 
   Send-Line '/extensions'
+  Wait-Terminal '1. count (count-in-shop-site) 1.0.0 (skill): on in shop-site'
+  Send-Line '1'
+  Wait-Terminal '4. remove it'
+  Send-Line '4'
+  Wait-Terminal 'Remove count (count-in-shop-site) from JUNO, with all of its files here?'
+  Send-Line '1'
   Wait-Terminal '1. tidy-notes 1.1.0 (skill): on in shop-site'
   Send-Line '1'
   Wait-Terminal '5. remove it'

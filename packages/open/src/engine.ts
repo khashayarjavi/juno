@@ -47,7 +47,7 @@ export const OPEN_PLUGIN_FOLDER = fileURLToPath(new URL("../plugin/", import.met
  * around the kernel (North Star P4). `policies`: OpenCode's own skills, its built-in ones too, are not used; JUNO loads
  * skills (P2-R1).
  */
-export const OPEN_FIXED_CONFIG = Object.freeze({ formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false, policies: Object.freeze([Object.freeze({ action: "skill.use", resource: "*", effect: "deny" })]) });
+export const OPEN_FIXED_CONFIG = Object.freeze({ formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false, policies: Object.freeze([Object.freeze({ action: "skill.use", resource: "*", effect: "deny" })]), permissions: Object.freeze([Object.freeze({ action: "skill", resource: "*", effect: "deny" })]) });
 
 /**
  * D-505: the variables of OpenCode's own process that no command it starts may see: the server's password (with it a

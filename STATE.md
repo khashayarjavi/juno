@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.1, packages and the store (layers L5, L0). Branch `claude/project-thread-9ruk2i`. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
+**Current increment:** 2.2, skills (layers L5, L2). Branch `claude/project-thread-ur8bny`, started from 2.1's (PR #126, `claude/project-thread-9ruk2i`), which merges first. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -16,6 +16,19 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 > Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it.
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
+
+## Phase 2, Increment 2.2: skills (D-615 to D-620)
+
+**NOT PROVEN:** nothing was tried on the operator's PC. No real AI model has used a skill: both engines are proven with scripted models (D-002). That OpenCode loads nothing by itself is proven on the real OpenCode 2.5.1; the same for Claude Code rests on its options (`settingSources` empty, `strictMcpConfig` on), which tests check, not on the real program, because it needs a sign-in.
+
+**Done (on the branch):**
+- Items 1 to 4 (D-615, D-616, D-618): a session's model starts with a list of the skills that are on, opens one with its ordinary Read tool, and the kernel judges and journals each file with the skill's hash. The same package, with a script and a reference file, works on `claude-sdk` and on `open` (`packages/runner/test/skill-acceptance.ts`); its `allowed-tools` gives it nothing.
+- Item 3: `/skill` in a project. Item 5 (D-617): skills in a project's folder are offered, never loaded unasked; a changed one waits.
+- P2-R1 (D-619): `docs/evidence/phase-2-skills.md`. Service API 1.7.0 (`skills.*`), Engine contract 1.3.
+- `verify-windows-app` turns on a project's own skill and uses one by its number, with no scripted answers.
+- His actions: use a skill 3 (/skill, its number, what to do); turn on one from the project's folder 3 (/skill, its number, a number).
+
+**Remaining:** CI green on the head; review; PR #126 merged first; the merge gate.
 
 ## Phase 2, Increment 2.1: packages and the store (D-608 to D-614)
 

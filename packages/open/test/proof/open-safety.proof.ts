@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
 import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
-import { type Server, createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
 import { parametersWith } from "../../../config/test/index.js";
 import { agentLauncherFromEnvironment, exchangeFromEnvironment } from "../../../engine/test/index.js";
+import { scriptedModel } from "./scripted-provider.js";
 import { OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OpenEngine, type OpenKernel, openCodeHost } from "../../src/index.js";
 
 // Engine `open`'s own guards against the real OpenCode program (Phase 0 Increment 0.5, review round 1; D-504, D-505;
@@ -22,36 +22,6 @@ import { OPEN_HIDDEN_VARIABLES, OPEN_PARAMETERS, OpenEngine, type OpenKernel, op
 // part of CI (CI does not install the OpenCode program). `JUNO_OPENCODE_PROGRAM`: the absolute path of `opencode`.
 
 const PROVIDER_KEY = "proof-provider-key-value";
-
-/** A model that asks for `calls`, one turn each, then answers text; it keeps every tool result it is sent. */
-async function scriptedModel(calls: readonly { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }[], results: string[]): Promise<{ readonly url: string; readonly server: Server }> {
-  const queue = [...calls];
-  const server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { tools?: unknown[]; messages?: { role: string; content: unknown }[] };
-      for (const message of body.messages ?? []) if (message.role === "tool") results.push(JSON.stringify(message.content));
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      const send = (chunk: unknown): void => void response.write(`data: ${JSON.stringify(chunk)}\n\n`);
-      const base = { id: "scripted", object: "chat.completion.chunk", created: 1, model: "model" };
-      const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
-      const call = Array.isArray(body.tools) && body.tools.length > 0 ? queue.shift() : undefined;
-      if (call !== undefined) {
-        send({ ...base, choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, id: `call_${String(queue.length)}`, type: "function", function: { name: call.tool, arguments: JSON.stringify(call.input) } }] }, finish_reason: null }] });
-        send({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }], usage });
-      } else {
-        send({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: "done" }, finish_reason: null }] });
-        send({ ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage });
-      }
-      response.end("data: [DONE]\n\n");
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  const address = server.address();
-  if (typeof address !== "object" || address === null) throw new Error("the scripted model did not listen");
-  return { url: `http://127.0.0.1:${String(address.port)}/v1`, server };
-}
 
 it("stops a command moved to the background, and hides the secrets from every command", async () => {
   if (process.env["CI"] !== undefined || process.env["GITHUB_ACTIONS"] !== undefined) throw new Error("the open proof never runs in CI (D-002)");
@@ -70,7 +40,7 @@ it("stops a command moved to the background, and hides the secrets from every co
   const model = await scriptedModel([
     { tool: "shell", input: { command: `read line < ${pipe}; echo late > ${late}`, timeout: 200 } },
     { tool: "shell", input: { command: "env" } },
-  ], results);
+  ], { results });
   const recorded: unknown[] = [];
   // A kernel that allows every call: the guards proven here are the engine's own.
   const kernel: OpenKernel = {
