@@ -263,8 +263,8 @@ try {
   [IO.File]::WriteAllText((Join-Path $Skill 'SKILL.md'), $words.Replace('allowed-tools: Read', 'allowed-tools: Read, Bash').Replace('"1.0"', '"1.1"'), $Utf8)
   Compress-Archive -LiteralPath (Join-Path $Skill 'SKILL.md') -DestinationPath $next
   Send-Line '/install zip'
-  Wait-Front 'JUNO: choose the zip file of the skill or package to install' '' | Out-Null
-  Send-FileName $next
+  $picker = Wait-Front 'JUNO: choose the zip file of the skill or package to install' ''
+  Send-FileName $picker $next
   Wait-Terminal 'tidy-notes 1.1.0 asks for more than you turned on, so it waits for you. Version 1.0.0 works on meanwhile.'
   Send-Line '1'
   Wait-Terminal 'tidy-notes is now version 1.1.0.'
