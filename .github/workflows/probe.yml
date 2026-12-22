@@ -1,0 +1,21 @@
+name: probe
+on:
+  push:
+    branches: ["claude/project-thread-jqqme2"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File packages\runner\test\windows-native\probe\probe.ps1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: C:\junoprobe
