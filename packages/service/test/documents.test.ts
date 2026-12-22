@@ -9,6 +9,7 @@ import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS, readModelCatalogue } from "../../router/src/index.js";
 import { type AgentDefinition, type EntryView, type ExtensionControl, type LoadedAgent, type LoadedDocument, type LoadedPackage, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, type ServiceNote, SessionManager, entryView, layerJournal, readTrustLevels, sessionRecord } from "../src/index.js";
 import { roomFor, takenBy } from "../src/documents.js";
+import { earlierWork } from "../src/records.js";
 import { ScriptEngine, scriptRegistry } from "./script-engine.js";
 
 /**
@@ -68,6 +69,14 @@ beforeEach(async () => {
 afterEach(async () => {
   await layer.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe("Increment 2.6 item 2 with Increment 2.5: what a run read, once JUNO had it go on", () => {
+  // proves that a refusal of JUNO's own follow-up never makes a run that read something count as one that read nothing
+  it("counts a run whose follow-up was refused as one that worked", () => {
+    const notes = [{ type: "service_run", run: "s1-r1" }, { type: "service_input", text: "read it" }, { type: "service_outcome", state: "ended" }, { type: "service_continued", run: "s1-r1", text: "go on" }, { type: "service_outcome", state: "refused" }];
+    expect(earlierWork(notes.map((note, seq) => ({ seq, note })) as never).runs).toEqual([{ run: "s1-r1", admitted: true }]);
+  });
 });
 
 describe("Increment 2.6 item 2: a reference document in a session", () => {

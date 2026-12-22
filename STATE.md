@@ -49,7 +49,9 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 Round 2 DO NOT MERGE on 1943549: a part JUNO turned off for failing stayed off in another version, so a check he accepted, or went back to, did not run. Fixed: it is off in the version that failed only; the rest is B-427.
 
-**Remaining:** review round 3, CI green, the merge gate (after PR #130).
+Round 3 MERGE on d62d63c, no blocking finding; its notes are B-428 to B-431. CI on it: all green but verify-removal, a 5 s timeout this increment does not touch (B-441). The head then moved with 2.5's.
+
+**Remaining:** the review of the last merge, CI green, the merge gate (after PR #130).
 
 ## Phase 2, Increment 2.5: plugins and the monotonic rule (D-633 to D-638)
 
@@ -67,7 +69,9 @@ Round 2 DO NOT MERGE on 1943549: a part JUNO turned off for failing stayed off i
 
 Round 2 DO NOT MERGE on 94bb69b: the first fix judged earlier work by the project's grant now, so a trust level lowered before the switch hid what had been read. Fixed: it is what the kernel holds of each earlier run.
 
-**Remaining:** review round 3, CI green on the head, the merge gate.
+Round 3 DO NOT MERGE on a28c640: a call he let pass once, when it ran with no plugin holding it, left its "once" for a later hold. Fixed: the call's next pass spends it.
+
+**Remaining:** review round 4, CI green on the head, the merge gate.
 
 ## Phase 2, Increment 2.4: MCP servers (D-626 to D-632)
 
