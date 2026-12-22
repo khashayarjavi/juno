@@ -259,6 +259,10 @@ jobs:
       - name: The phone property's hang guard, the operator's disk
         run: npx vitest run packages/enforcement/test/phone.test.ts --reporter=verbose
 
+      # D-471 (D-654): the decision queue's hang guards hold on the operator's disk; their times are printed for the record.
+      - name: The decision queue's hang guards, the operator's disk
+        run: npx vitest run packages/enforcement/test/queue.test.ts --reporter=verbose
+
       # D-471 (D-560): a real repository's admission and sessions hold their hang guards on the operator's disk; the
       # fixture's write, admission and removal times are printed for the record.
       - name: A real repository's admission and sessions, the operator's disk

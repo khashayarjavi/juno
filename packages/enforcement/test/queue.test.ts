@@ -113,7 +113,9 @@ describe("§12, D9, D-280, D-295: the interruption ceiling", () => {
     expect(digests[0]?.waiting).toBe(40 - 10);
     // No park is lost: each is still in the queue (D-311: being presented removes nothing).
     expect(q.items().map((item) => item.id).sort()).toEqual([...parks].sort());
-  });
+    // The hang guard is the measured work, not a machine's speed (D-471, D-654): 695 file flushes, counted with strace; at
+    // 300 writes a second (the operator's disk shape, D-469) that is about 2.3 s, and three times that is 7 s.
+  }, 10_000);
 
   // proves §12: a batch larger than the maximum is split; the pieces are counted; a piece the budget cannot hold waits
   it("splits a batch above the maximum and sends only the pieces the budget holds", () => {
@@ -415,7 +417,10 @@ describe("D-297, D-302: the rolling day and the digest's moment", () => {
     }
     expect(sent.length).toBeGreaterThan(5);
     expect(maxInAnyDay(sent)).toBeLessThanOrEqual(5);
-  });
+    // The hang guard is the measured work, not a machine's speed (D-471, D-654): 144 parks over three days are 2,557 file
+    // flushes, counted with strace. Each is at least one write on the disk; at 300 writes a second (the operator's disk
+    // shape, D-469) that is about 8.5 s, more than vitest's 5 s default, and three times that is 26 s.
+  }, 30_000);
 
   // proves D-280, D-302, D-317: a day's digest due less than 24 hours after the last one waits until the 24 hours have
   // passed, the same day, and is never dropped
@@ -593,7 +598,9 @@ describe("D-322: a step reads only what was appended since the last one", () => 
       j.layer.releaseLock();
       rmSync(j.dir, { recursive: true, force: true });
     }
-  });
+    // The hang guard is the measured work (D-471, D-654): no disk writes (the journal is in memory, base()), and 2.0 s of
+    // computing at half of one CPU, the slowest supported machine (verify-slow); three times that is 6 s.
+  }, 7_000);
 
   // proves D-322, D-404 (round 13 of PR #80: round 12's F3 closed): a running task's record grows every step, and the
   // queue weighs its irreversible item every step; yet it asks the task's plan only when an entry the plan reads is
@@ -628,7 +635,9 @@ describe("D-322: a step reads only what was appended since the last one", () => 
     const expected = [...Array.from({ length: 30 }, () => 0), 1];
     expect(await work(30)).toEqual(expected);
     expect(await work(3000)).toEqual(expected);
-  });
+    // The hang guard is the measured work (D-471, D-654): no disk writes (the journal is in memory, base()), and 2.0 s of
+    // computing at half of one CPU, the slowest supported machine (verify-slow); three times that is 6 s.
+  }, 7_000);
 
   // proves D-322: a restarted queue reads the verified journal once, then only what is new
   it("rebuilds once from the journal after a restart, then reads only what is new", async () => {
