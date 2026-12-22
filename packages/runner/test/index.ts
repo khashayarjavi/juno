@@ -4,5 +4,5 @@ export { type Harness, SHELL_RUN_FILE, grant, harness, request, standInAdapter, 
 export { HostingWorld } from "./engine-hosting.js";
 export { type AcceptanceEngine, type AcceptanceRan, type AcceptanceStep, EXTRA_COMMAND, EXTRA_LEVEL, runAcceptance } from "./acceptance.js";
 export { runAgentAcceptance } from "./agent-acceptance.js";
-export { type ToolEngine, runToolAcceptance } from "./tool-acceptance.js";
+export { PlainLauncher, type ToolEngine, runToolAcceptance } from "./tool-acceptance.js";
 export { type SkillEngine, runSkillAcceptance } from "./skill-acceptance.js";
