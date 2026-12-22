@@ -48,9 +48,11 @@ function Get-Words($window) {
   return ($words -join "`n")
 }
 
+function Get-Saying([string]$says) { if ($says) { return ", saying '$says'" }; return '' }
+
 # A window of JUNO's (or Windows' own, for JUNO) that is in front and has the keyboard.
 function Wait-Front([string]$title, [string]$says, [int]$seconds = $StepSeconds) {
-  $window = Wait-Until "in front, with the keyboard: `"$title`"$(if ($says) { ", saying `"$says`"" })" {
+  $window = Wait-Until ("in front, with the keyboard: '$title'" + (Get-Saying $says)) {
     $front = [Eyes]::Front()
     if ([Eyes]::Title($front) -cne $title -or [Eyes]::Keyboard() -ne $front) { return $null }
     $found = $Element::FromHandle($front)
@@ -64,7 +66,7 @@ function Send-Keys([string]$keys) { [System.Windows.Forms.SendKeys]::SendWait($k
 
 # JUNO's window: the Windows Terminal window in front, titled JUNO, with the keyboard.
 function Wait-Terminal([string]$says, [int]$seconds = $StepSeconds) {
-  Wait-Until "JUNO's window, in front$(if ($says) { ", saying `"$says`"" })" {
+  Wait-Until ("JUNO's window, in front" + (Get-Saying $says)) {
     $front = [Eyes]::Front()
     if ([Eyes]::Class($front) -ne $TerminalClass -or [Eyes]::Title($front) -notlike '*JUNO') { return $false }
     return (-not $says) -or (Read-Terminal).Contains($says)
