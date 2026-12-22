@@ -25,7 +25,7 @@ jobs:
           T 'node' { node --version; npm --version; tar --version }
           $f = (Invoke-WebRequest -UseBasicParsing https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/SHA256SUMS).Content
           if ($f -is [byte[]]) { $f = [Text.Encoding]::UTF8.GetString($f) }
-          $name = [regex]::Matches($f, 'ubuntu-base-24\.04[.0-9]*-base-amd64\.tar\.gz')[-1].Value
+          $name = ([regex]::Matches($f, 'ubuntu-base-24\.04[.0-9]*-base-amd64\.tar\.gz') | Select-Object -Last 1).Value; $name
           T 'download' { curl.exe -sSfLo C:\base.tar.gz "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/$name" }
           T 'import' { wsl.exe --import Ubuntu-24.04 C:\wsl C:\base.tar.gz --version ${{ matrix.v }} }
           T 'first' { wsl.exe -d Ubuntu-24.04 -u root --exec /usr/bin/uname -a }
