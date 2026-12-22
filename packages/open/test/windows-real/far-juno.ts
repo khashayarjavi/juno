@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { appendFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { MemoryAnchorSink, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../../enforcement/test/index.js";
 import { type EngineHostModule, runHookServeCli, systemFilesystemIo } from "../../../mediated/src/index.js";
@@ -36,20 +36,13 @@ const provider: ReachFetch = (url, headers) => {
 };
 
 async function serve(): Promise<number> {
-  const uid = statSync(L.agentHome).uid;
-  const scratch = `${L.state}/scratch`;
-  const pin = `${L.state}/pin.json`;
-  mkdirSync(scratch, { recursive: true, mode: 0o700 });
-  writeFileSync(pin, JSON.stringify({ url: `${L.state}/no-anchors.git`, branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals: [{ path: L.journal, recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
-  const engines = `${L.state}/engines.jsonc`;
-  writeFileSync(engines, JSON.stringify({ schema: 1, launcher: { socket: L.launcherSocket, account: uid }, exchange: L.exchange, scratch, engines: { open: { program: `${L.openCodePrefix}/bin/opencode`, providers: L.providers } } }), { mode: 0o644 });
   const opencode = new FakeOpenCode([], () => undefined);
   const module: EngineHostModule = { ENGINE_PARAMETERS, hostEngine: (context) => hostEngine(context, provider, opencode) };
-  const hosting = await engineHosting(engines, { host: ordinaryHost(), modules: () => Promise.resolve(module) });
+  const hosting = await engineHosting(L.engines, { host: ordinaryHost(), modules: () => Promise.resolve(module) });
   return runHookServeCli(
     [
       ...["--socket", L.hookSocket, "--control", L.admitSocket, "--api", L.apiSocket, "--journal", L.journal, "--journal-key", L.journalKey, "--checkpoints", L.checkpoints],
-      ...["--anchor", L.operatorKey, "--anchors", L.anchors, "--anchor-pin", pin, "--workspace", L.workspace, "--engines", engines, "--models", L.models, "--config", L.operatorConfig],
+      ...["--anchor", L.operatorKey, "--anchors", L.anchors, "--anchor-pin", L.anchorPin, "--workspace", L.workspace, "--engines", L.engines, "--models", L.models, "--config", L.operatorConfig],
     ],
     {
       host: ordinaryHost(),

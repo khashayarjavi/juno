@@ -6,31 +6,18 @@ permissions:
   contents: read
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        v: ["1", "2"]
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
-      - shell: powershell
-        timeout-minutes: 7
-        run: |
-          $ErrorActionPreference = 'Continue'
-          $env:WSL_UTF8 = '1'
-          function T($n, $b) { $w = [Diagnostics.Stopwatch]::StartNew(); & $b 2>&1 | Out-Host; "--- $n : $([int]$w.Elapsed.TotalSeconds) s, exit $LASTEXITCODE" }
-          T 'status' { wsl.exe --status }
-          T 'version' { wsl.exe --version }
-          T 'list' { wsl.exe -l -v }
-          T 'node' { node --version; npm --version; tar --version }
-          $f = (Invoke-WebRequest -UseBasicParsing https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/SHA256SUMS).Content
-          if ($f -is [byte[]]) { $f = [Text.Encoding]::UTF8.GetString($f) }
-          $name = ([regex]::Matches($f, 'ubuntu-base-24\.04[.0-9]*-base-amd64\.tar\.gz') | Select-Object -Last 1).Value; $name
-          T 'download' { curl.exe -sSfLo C:\base.tar.gz "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/$name" }
-          T 'import' { wsl.exe --import Ubuntu-24.04 C:\wsl C:\base.tar.gz --version ${{ matrix.v }} }
-          T 'first' { wsl.exe -d Ubuntu-24.04 -u root --exec /usr/bin/uname -a }
-          T 'apt' { wsl.exe -d Ubuntu-24.04 -u root --exec /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -c 'apt-get update -q && apt-get install -yq --no-install-recommends git ca-certificates' }
-          T 'nodedl' { curl.exe -sSfLo C:\node.tar.gz https://nodejs.org/dist/v22.13.0/node-v22.13.0-linux-x64.tar.gz }
-          T 'node in' { cmd /c "wsl.exe -d Ubuntu-24.04 -u root --exec /usr/bin/tar -xz -C /opt -f - < C:\node.tar.gz" }
-          T 'node run' { wsl.exe -d Ubuntu-24.04 -u root --exec /opt/node-v22.13.0-linux-x64/bin/node -p "process.version + require('fs').readFileSync('/proc/self/stat','utf8').slice(0,80)" }
-          T 'again' { wsl.exe -d Ubuntu-24.04 -u root --exec /usr/bin/true }
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - shell: cmd
+        env:
+          JUNO_E2E_SHOTS: C:\shots.png
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\open\test\windows-real\run.ps1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: C:\shots.png

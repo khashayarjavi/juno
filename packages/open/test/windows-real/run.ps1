@@ -1,0 +1,239 @@
+# JUNO on a real Windows, from end to end (the director's ruling of 2026-12-22, item 4; D-598). CI's verify-windows-app
+# job runs it on windows-latest with powershell.exe 5.1. Nothing is answered by a script (no JUNO_UI_SCRIPT) and nothing
+# of Windows' is stood in for: "JUNO Setup.cmd" is double-clicked, JUNO is opened from its shortcut in the real Windows
+# Terminal, and hand.ps1 types into the windows that are really in front: the folder picker, the trust window, the
+# approval window, JUNO's window; and answers Windows' own window about JUNO's key.
+#
+# wsl.exe is the real one, with a real Ubuntu 24.04 in WSL 2. Behind it runs JUNO's own code (its service, its journal,
+# the terminal app, `juno project`, `juno app`), set up by far-install.sh; far-juno.ts names what is stood in for there:
+# systemd, Docker, the anchors on GitHub, OpenCode, and the AI provider. GitHub is a local repository (JUNO_UPDATE_REPO).
+#
+# Each check names what it proves; the run ends at the first step that fails, since each builds on the one before.
+$ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSVersion.Major -ne 5) { throw "run.ps1 must run under Windows PowerShell 5.1 (powershell.exe), not $($PSVersionTable.PSVersion)" }
+$Clock = [Diagnostics.Stopwatch]::StartNew()
+. (Join-Path $PSScriptRoot 'hand.ps1')
+$Root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\..'))
+$Utf8 = New-Object System.Text.UTF8Encoding $false
+$Distro = 'Ubuntu-24.04'
+$env:WSL_UTF8 = '1'
+$Work = Join-Path ([IO.Path]::GetTempPath()) ('juno real ' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $Work | Out-Null
+$JunoLog = Join-Path $env:LOCALAPPDATA 'JUNO\juno.log'
+$Passed = 0
+
+function Test-That([string]$proves, [bool]$ok, [string]$detail = '') {
+  if (-not $ok) { throw "FAIL $proves`n     $detail" }
+  $script:Passed++
+  Write-Output "ok   $proves" | Out-Host
+}
+# A program's output; its error stream is only words, unless it failed.
+function Invoke-Checked([string]$program, [string[]]$arguments) {
+  $ErrorActionPreference = 'Continue'
+  $output = @(& $program @arguments 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  if ($LASTEXITCODE -ne 0) { throw "$program $($arguments -join ' '): exit $LASTEXITCODE`n$output" }
+  return $output
+}
+function Invoke-TestGit([string[]]$arguments) { return Invoke-Checked 'git.exe' (@('-c', 'user.name=Operator', '-c', 'user.email=op@example.com', '-c', 'init.defaultBranch=main', '-c', 'core.autocrlf=false', '-c', 'core.quotePath=false') + $arguments) }
+function Invoke-Ubuntu([string]$user, [string[]]$arguments) { return Invoke-Checked 'wsl.exe' (@('-d', $Distro, '-u', $user, '--exec') + $arguments) }
+function Get-Download([string]$url, [string]$sha256, [string]$to) {
+  Invoke-Checked 'curl.exe' @('-sSfL', '--retry', '3', '-o', $to, $url) | Out-Null
+  $got = (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($got -ne $sha256) { throw "$url is not the file expected (SHA-256 $got)" }
+}
+function Get-Helpers { return @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like '*juno-app.ps1*' }) }
+function Wait-Gone([string]$what) {
+  Wait-Until "$what is gone, and JUNO's Windows side has ended with it" { return (-not (Test-Terminal)) -and (Get-Helpers).Count -eq 0 } | Out-Null
+}
+
+try {
+  # -------------------------------------------------------------------------------------------------------------------
+  # The operator's PC as JUNO Setup finds it: WSL with Ubuntu 24.04, git and node 22 in it.
+  $base = Join-Path $Work 'ubuntu.tar.gz'
+  $node = Join-Path $Work 'node.tar.gz'
+  Get-Download 'https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-amd64.tar.gz' 'e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86' $base
+  Get-Download 'https://nodejs.org/dist/v22.13.0/node-v22.13.0-linux-x64.tar.gz' '9a33e89093a0d946c54781dcb3ccab4ccf7538a7135286528ca41ca055e9b38f' $node
+  Invoke-Checked 'wsl.exe' @('--import', $Distro, (Join-Path $Work 'ubuntu'), $base, '--version', '2') | Out-Null
+  Invoke-Ubuntu 'root' @('/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive', '/usr/bin/apt-get', 'update', '-q') | Out-Null
+  Invoke-Ubuntu 'root' @('/usr/bin/env', 'DEBIAN_FRONTEND=noninteractive', '/usr/bin/apt-get', 'install', '-yq', '--no-install-recommends', 'git', 'ca-certificates') | Out-Null
+  $inUbuntu = (Invoke-Ubuntu 'root' @('/usr/bin/wslpath', '-u', $node)).Trim()
+  Invoke-Ubuntu 'root' @('/usr/bin/install', '-d', '/opt/node22') | Out-Null
+  Invoke-Ubuntu 'root' @('/usr/bin/tar', '-xzf', $inUbuntu, '-C', '/opt/node22', '--strip-components=1') | Out-Null
+  Write-Output "     [$([int]$Clock.Elapsed.TotalSeconds) s] Ubuntu is ready"
+
+  # JUNO's repository as GitHub holds it, one commit ahead of the operator's folder; its installer is far-install.sh.
+  $source = Join-Path $Work 'source'
+  New-Item -ItemType Directory -Path $source | Out-Null
+  $archive = Join-Path $Work 'source.tar'
+  Invoke-TestGit @('-C', $Root, 'archive', '--format=tar', '-o', $archive, 'HEAD') | Out-Null
+  Invoke-Checked "$env:SystemRoot\System32\tar.exe" @('-xf', $archive, '-C', $source) | Out-Null
+  $farInstall = [IO.File]::ReadAllText((Join-Path $source 'packages\open\test\windows-real\far-install.sh')) -replace "`r`n", "`n"
+  [IO.File]::WriteAllText((Join-Path $source 'scripts\install\juno-install.sh'), $farInstall, $Utf8)
+  Invoke-TestGit @('-C', $source, 'init', '-q') | Out-Null
+  Invoke-TestGit @('-C', $source, 'add', '-A') | Out-Null
+  Invoke-TestGit @('-C', $source, 'commit', '-q', '-m', 'JUNO as the operator cloned it') | Out-Null
+  $Folder = Join-Path $Work 'JUNO folder'
+  Invoke-TestGit @('clone', '-q', $source, $Folder) | Out-Null
+  [IO.File]::WriteAllText((Join-Path $source 'MERGED.txt'), "the latest merged main`n", $Utf8)
+  Invoke-TestGit @('-C', $source, 'add', '-A') | Out-Null
+  Invoke-TestGit @('-C', $source, 'commit', '-q', '-m', 'merged after the operator cloned') | Out-Null
+  $env:JUNO_UPDATE_REPO = $source
+
+  # A Next.js project on the desktop, with the names of item 3, Persian file names, and a real .env in an old commit.
+  $Desktop = [Environment]::GetFolderPath('Desktop')
+  $Shop = Join-Path $Desktop 'shop-site'
+  $persian = 'content\' + (-join [char[]](0x0631, 0x0627, 0x0647, 0x0646, 0x0645, 0x0627)) + '.md'
+  $files = @{ 'package.json' = '{ "name": "shop-site", "private": true }'; '.env.example' = "DATABASE_URL=`nNEXTAUTH_SECRET="; '.gitignore' = "node_modules`n.env*.local"; 'app\forgot-password\page.tsx' = 'export default function Page() { return null; }'; $persian = '# ' + (-join [char[]](0x0633, 0x0644, 0x0627, 0x0645)); '.env' = 'SESSION=an-old-secret-of-his' }
+  foreach ($name in $files.Keys) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent (Join-Path $Shop $name)) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $Shop $name), "$($files[$name])`n", $Utf8)
+  }
+  Invoke-TestGit @('-C', $Shop, 'init', '-q') | Out-Null
+  Invoke-TestGit @('-C', $Shop, 'add', '-A') | Out-Null
+  Invoke-TestGit @('-C', $Shop, 'commit', '-q', '-m', 'first') | Out-Null
+  Invoke-TestGit @('-C', $Shop, 'rm', '-q', '.env') | Out-Null
+  Invoke-TestGit @('-C', $Shop, 'commit', '-q', '-m', 'no .env in git') | Out-Null
+  $ShopHead = Invoke-TestGit @('-C', $Shop, 'rev-parse', 'HEAD')
+
+  # -------------------------------------------------------------------------------------------------------------------
+  # 1. JUNO Setup, double-clicked. It never asks for an API key: its windows are these and no other.
+  Start-Process -FilePath (Join-Path $Folder 'JUNO Setup.cmd') -WindowStyle Hidden
+  Wait-Front 'JUNO Setup' 'Start?' | Out-Null
+  Send-Keys '{ENTER}'
+  Wait-Front 'JUNO Setup' 'To make the key, Windows now shows its own window' | Out-Null
+  Send-Keys '{ENTER}'
+  $window = Wait-KeyWindow 'create a cryptographic key'
+  $box = (Get-Part $window 'CheckBoxField_2').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+  if ($box.Current.ToggleState -eq 'On') { $box.Toggle() }
+  Invoke-Part $window 'OkButton'
+  Wait-Front 'JUNO Setup' 'Use Claude in JUNO?' | Out-Null
+  Send-Keys 'n'
+  Wait-Front 'JUNO Setup' 'JUNO is set up.' $InstallSeconds | Out-Null
+  $link = Join-Path $Desktop 'JUNO.lnk'
+  Test-That 'JUNO Setup runs to its end with real windows, each in front, and asks for no key (items 1, 2)' ((Test-Path -LiteralPath $link) -and (Test-Path -LiteralPath (Join-Path $Folder 'MERGED.txt')))
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'JUNO has no AI model it can use yet. Type /keys'
+  Test-That 'Setup opens JUNO, which opens with no model and points to /keys (item 2)' $true
+  Send-Line '/quit'
+  Wait-Gone "JUNO's window"
+
+  # -------------------------------------------------------------------------------------------------------------------
+  # 2. From the shortcut: /add. JUNO's window stays, says what it waits for, and each window opens in front of it.
+  Invoke-Item -LiteralPath $link
+  Wait-Terminal 'Type /add to add one'
+  Send-Line '/add'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Test-That "JUNO's window stays open during /add and says how to stop waiting (item 1)" ((Read-Terminal).Contains('This window stays open. Ctrl+C stops waiting.')) (Read-Terminal)
+  Send-Keys '{ESC}'
+  Wait-Terminal 'You chose no folder, so nothing was added.'
+  Test-That 'Cancel in the folder picker returns to the project list, in front (item 1)' $true
+
+  Send-Line '/add'
+  Wait-Front 'Browse For Folder' '' | Out-Null
+  Send-Keys 'shop-site'
+  Send-Keys '{ENTER}'
+  Wait-Front 'JUNO: this project holds secrets' '.env' | Out-Null
+  Send-Keys '{ENTER}'
+  $trust = Wait-Front 'JUNO: how much may JUNO do in this project?' $Shop
+  Send-Keys ' '
+  Wait-Until 'the trust level edit is chosen' {
+    foreach ($part in $trust.FindAll('Descendants', $Everything)) {
+      $state = $null
+      if ($part.Current.Name -like 'edit*' -and $part.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$state) -and $state.Current.IsSelected) { return $true }
+    }
+    Send-Keys '{DOWN}'
+    return $false
+  } | Out-Null
+  Send-Keys '{ENTER}'
+  Wait-Front 'JUNO: do you approve this?' 'Trust level: edit' | Out-Null
+  Send-Keys '{TAB}'
+  Send-Keys ' '
+  Invoke-Part (Wait-KeyWindow 'access your private key') 'OkButton'
+  Wait-Terminal 'JUNO, project shop-site (edit)'
+  $said = Read-Terminal
+  Test-That '/add through the real folder picker, trust window, approval window and Windows'' own key window opens the project, in front (items 1, 4)' ($said.Contains('Project shop-site is in JUNO, at trust level "edit".') -and $said.Contains('without the history')) $said
+  $inside = Invoke-Ubuntu 'juno-runner' @('/usr/bin/git', '-c', 'core.quotePath=false', '-C', '/srv/juno-work/shop-site', 'log', '--all', '--format=', '--name-only')
+  Test-That 'The project in JUNO holds .env.example and forgot-password, and its history holds no .env (item 3)' ($inside.Contains('.env.example') -and $inside.Contains('app/forgot-password/page.tsx') -and @($inside -split "`n" | Where-Object { $_ -eq '.env' }).Count -eq 0) $inside
+
+  # -------------------------------------------------------------------------------------------------------------------
+  # 3. /keys, inside the project: a wrong key saves nothing; a good one takes effect at once and is seen nowhere.
+  $Key = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fake-provider.ts')), 'FAKE_KEY = "([^"]+)"').Groups[1].Value
+  function Send-Key([string]$key) {
+    [System.Windows.Forms.Clipboard]::SetText($key)
+    Send-Keys '^v'
+    Send-Keys '{ENTER}'
+    [System.Windows.Forms.Clipboard]::Clear()
+  }
+  Send-Line '/keys'
+  Wait-Terminal '2. Groq: no key yet'
+  Send-Line '2'
+  Wait-Terminal 'Paste your Groq API key'
+  Send-Key 'stand-in-key-that-is-wrong'
+  Wait-Terminal 'nothing was saved: Groq: it refused your key'
+  Send-Line '2'
+  Wait-Until "JUNO asks for the key again" { return ([regex]::Matches((Read-Terminal), 'Paste your Groq API key')).Count -eq 2 } | Out-Null
+  Send-Key $Key
+  Wait-Terminal 'Groq accepted the key. It offers 2 model(s)'
+  Send-Line '1'
+  Wait-Terminal 'Saved. JUNO can use Groq now: groq/model-a.'
+  Send-Line ''
+  Send-Line '/model'
+  Wait-Terminal '1. open groq/model-a: data up to internal'
+  $said = Read-Terminal
+  Test-That 'The pasted key is never shown (item 2)' (-not $said.Contains($Key) -and -not $said.Contains('stand-in-key')) $said
+  $holding = Invoke-Ubuntu 'root' @('/bin/sh', '-c', "grep -rlaF -- '$Key' /var/lib/juno-runner /var/lib/juno-engines /srv/juno-work /home /etc /tmp || true")
+  Test-That 'The key is in its own file and in nothing else JUNO wrote (item 2)' ($holding.Trim() -eq '/var/lib/juno-runner/providers/keys/groq.key') $holding
+  $running = Invoke-Ubuntu 'root' @('/bin/sh', '-c', "grep -laF -- 'WINDOWS-3f9c' /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | grep -v /proc/self | wc -l")
+  Test-That 'No running program was given the key on its command line or in its environment (item 2)' ([int]$running.Trim() -le 1) $running
+  Test-That "The key is not in the Windows side's log" (-not (Test-Path -LiteralPath $JunoLog) -or -not [IO.File]::ReadAllText($JunoLog).Contains($Key))
+
+  # -------------------------------------------------------------------------------------------------------------------
+  # 4. /send-back: a commit made in JUNO arrives on top of the operator's own commit, on a new branch.
+  Invoke-Ubuntu 'juno-runner' @('/bin/sh', '-c', 'cd /srv/juno-work/shop-site && echo done > made-in-juno.txt && git add -A && git -c user.name=JUNO -c user.email=juno@localhost commit -q -m work') | Out-Null
+  Send-Line '/send-back'
+  Wait-Terminal 'on the new branch juno/shop-site-'
+  $branch = (Invoke-TestGit @('-C', $Shop, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/juno')).Trim()
+  $parent = Invoke-TestGit @('-C', $Shop, 'rev-parse', "$branch^")
+  $changed = Invoke-TestGit @('-C', $Shop, 'diff', '--name-only', $ShopHead, $branch)
+  Test-That "/send-back puts JUNO's commit on top of his own, and his branch stays (items 1, 3)" ($parent -eq $ShopHead -and $changed.Trim() -eq 'made-in-juno.txt' -and (Invoke-TestGit @('-C', $Shop, 'rev-parse', 'HEAD')) -eq $ShopHead) "$branch on $parent changes $changed"
+
+  # A problem is said in JUNO's window, in plain words, and written to the log.
+  Rename-Item -LiteralPath $Shop -NewName 'shop-moved'
+  Send-Line '/send-back'
+  Wait-Terminal 'is no longer there.'
+  Rename-Item -LiteralPath (Join-Path $Desktop 'shop-moved') -NewName 'shop-site'
+  Test-That "A Windows action that fails says why in JUNO's window and in juno.log (item 1)" ([IO.File]::ReadAllText($JunoLog).Contains('is no longer there.'))
+  Send-Line '/quit'
+  Wait-Gone "JUNO's window"
+  Test-That "/quit closes JUNO's window, and its Windows side ends (item 1)" $true
+
+  # -------------------------------------------------------------------------------------------------------------------
+  # 5. The shortcut again: the last project opens; /renew cancelled changes nothing; /trust gives another level.
+  Invoke-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'JUNO.lnk')
+  Wait-Terminal 'JUNO, project shop-site (edit)'
+  Send-Line '/renew'
+  Wait-Front 'JUNO: do you approve this?' "Renew project shop-site's grant" | Out-Null
+  Send-Keys '{ENTER}'
+  Wait-Terminal 'You chose Cancel, so nothing was approved and nothing changed.'
+  Test-That "/renew: Enter in the approval window never approves, and JUNO's window says so (item 1)" $true
+  Send-Line '/trust read'
+  Wait-Front 'JUNO: do you approve this?' 'Trust level: read' | Out-Null
+  Send-Keys '{TAB}'
+  Send-Keys ' '
+  Invoke-Part (Wait-KeyWindow 'access your private key') 'OkButton'
+  Wait-Terminal 'Done: project shop-site is at trust level "read".'
+  Test-That '/trust with his approval changes the level (item 1)' $true
+  Send-Line '/quit'
+  Wait-Gone "JUNO's window"
+  Write-Output "$Passed checks passed in $([int]$Clock.Elapsed.TotalSeconds) s: JUNO works on Windows from end to end."
+  exit 0
+} catch {
+  Write-Output "$($_.Exception.Message)" "$($_.ScriptStackTrace)"
+  Write-Screen $Work
+  if (Test-Path -LiteralPath $JunoLog) { Write-Output 'juno.log:' ([IO.File]::ReadAllText($JunoLog)) }
+  Get-Helpers | ForEach-Object { Write-Output "running: $($_.CommandLine)" }
+  try { Write-Output "the service's log:" (Invoke-Ubuntu 'root' @('/usr/bin/tail', '-n', '40', '/var/lib/juno-runner/service.log')) } catch { }
+  if ($env:JUNO_E2E_SHOTS) { Copy-Item -LiteralPath (Join-Path $Work 'screen.png') -Destination $env:JUNO_E2E_SHOTS -ErrorAction SilentlyContinue }
+  Write-Output "$Passed checks passed before the one that failed."
+  exit 1
+}

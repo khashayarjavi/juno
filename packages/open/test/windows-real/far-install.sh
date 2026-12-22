@@ -6,6 +6,7 @@
 # (packages/runner/src/layout.ts). What it leaves out, because the runner's Ubuntu has none of it: systemd, rootless
 # Docker, the anchors repository on GitHub, OpenCode and Claude Code. far-juno.ts says what stands in for them.
 set -euo pipefail
+umask 022
 
 [ "$#" = 2 ] && [ "$1" = --add-anchor ] || { echo "far-install: JUNO Setup gave $*, not --add-anchor <file>" >&2; exit 2; }
 anchor="$2"
@@ -23,9 +24,15 @@ for account in juno-runner juno-agent; do id "$account" >/dev/null 2>&1 || usera
 install -d -m 0755 /etc/juno /srv
 install -m 0444 "$anchor" /etc/juno/operator.pub
 printf '{ "schema": 1, "parameters": {} }\n' > /etc/juno/operator.jsonc
+cat > /etc/juno/anchors.json <<'PIN'
+{ "url": "/var/lib/juno-runner/no-anchors.git", "branch": "main", "host_key_fingerprint": null, "known_hosts": null, "push_key": null, "git": "/usr/bin/git", "journals": [{ "path": "/var/lib/juno-runner/journal", "recovery_epoch": "2020-01-01T00:00:00Z" }] }
+PIN
+cat > /etc/juno/engines.jsonc <<ENGINES
+{ "schema": 1, "launcher": { "socket": "/run/juno-agent-launcher/launcher.sock", "account": $(id -u juno-agent) }, "exchange": "/var/lib/juno-engines", "scratch": "/var/lib/juno-runner/scratch", "engines": { "open": { "program": "/opt/opencode/bin/opencode", "providers": "/var/lib/juno-runner/providers/providers.jsonc" } } }
+ENGINES
 runner() { install -o juno-runner -g juno-runner "$@"; }
 runner -d -m 0750 /srv/juno-work /var/lib/juno-hook /var/lib/juno-engines
-runner -d -m 0700 /var/lib/juno-runner /var/lib/juno-runner/providers /var/lib/juno-runner/providers/keys /home/juno-runner/.config /home/juno-runner/.config/juno
+runner -d -m 0700 /var/lib/juno-runner /var/lib/juno-runner/scratch /var/lib/juno-runner/providers /var/lib/juno-runner/providers/keys /home/juno-runner/.config /home/juno-runner/.config/juno
 scratch="$(mktemp -d)"
 printf '{ "schema": 1, "providers": {}, "keys": {} }\n' > "$scratch/providers"
 printf '{ "schema": 1, "models": {} }\n' > "$scratch/models"
