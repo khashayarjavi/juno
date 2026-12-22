@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -385,12 +385,19 @@ describe("Increment 2.1: the sources (item 2)", () => {
   // proves the service's own stop never waits for the network: a fetch that would never end is ended by close()
   it("ends a running download when the service stops", async () => {
     const endless = join(dir, "endless-git");
-    writeFileSync(endless, "#!/bin/sh\nexec /usr/bin/tail -f /dev/null\n", { mode: 0o755 });
+    writeFileSync(endless, `#!/bin/sh\n: > ${join(dir, "started")}\nexec /usr/bin/tail -f /dev/null\n`, { mode: 0o755 });
+    // Told by the system when git has started.
+    const started = new Promise<void>((resolve) => {
+      const watcher = watch(dir, (_event, name) => {
+        if (name !== "started") return;
+        watcher.close();
+        resolve();
+      });
+    });
     git = { ...SYSTEM_GIT, git: endless };
     extensions = open();
     const fetching = expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/JUNO stopped while it was fetching it/);
-    // Its scratch folder is made in the same step that starts git.
-    while (!readdirSync(join(root, "inbox")).some((name) => name.startsWith("git-"))) await new Promise((resolve) => setImmediate(resolve));
+    await started;
     await extensions.close();
     await fetching;
     await expect(install([SKILL])).rejects.toThrow(/JUNO is stopping/);
