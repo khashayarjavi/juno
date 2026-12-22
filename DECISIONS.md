@@ -8014,12 +8014,13 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.5
 - A plugin only adds to the model's instructions, after JUNO's own text and under its name; it cannot change that text. What it shows for a tool's result is written beside the result; the model and the journal keep the result as it was.
-- A plugin is sent nothing of a session that has read more than `service.plugins.sensitivity` (default `internal`), and a check there denies the call. Its words count as that sensitive, so a model that may not have them is not given them.
+- A plugin is sent nothing of a session that has read more than `service.plugins.sensitivity` (default `internal`), and a check there denies the call. Its words count as that sensitive, so a model that may not have them is not given them. The short reason a check gives (up to 500 characters) reaches the model with the denial, under the same rule.
+- A session that goes on from another, or in a later run, counts as at least as sensitive as its project lets in, since the kernel counts each run from nothing and the model has the earlier words.
 
 ## D-637 — A plugin that fails (item 4) (autopilot ruling)
 - Date: 2026-12-22
 - Status: autopilot ruling, Phase 2 Increment 2.5
-- `extensions.plugin_start_seconds` and `extensions.plugin_answer_ms` are its limits. A plugin that checks calls denies the call and is never turned off by JUNO, since that would lift its check. Any other is skipped, and turned off in the project after `service.plugins.max_failures` in a row; one that does both keeps only its check.
+- `extensions.plugin_start_seconds` and `extensions.plugin_answer_ms` are its limits. A plugin that checks calls denies the call and is never turned off by JUNO, since that would lift its check. Any other is skipped, and turned off in the project after `service.plugins.max_failures` in a row; one that does both keeps only its check. Only the version that failed is turned off: one he accepted meanwhile stays on, and a question JUNO itself cut off counts as no failure.
 - A plugin whose stored content changed counts as one that checks calls. When JUNO cannot open its packages at a start and a plugin may be on, no call of its own sessions runs. With the extensions part removed, nothing is asked and nothing is denied.
 
 ## D-638 — Order, and which sessions (item 5) (autopilot ruling)

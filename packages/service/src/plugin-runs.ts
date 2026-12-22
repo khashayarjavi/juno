@@ -11,6 +11,8 @@ export type JudgedCall = { readonly tool: string; readonly input: Readonly<Recor
 /** The bounds in force now: the most sensitive session a plugin is asked in, and the failures in a row that turn one off. */
 export type PluginLimits = { readonly sensitivity: Sensitivity; readonly maxFailures: number };
 type PluginNote = Extract<ServiceNote, { type: "service_plugin" | "service_plugin_words" }>;
+/** A tool's result, for the plugins that say how it is shown. */
+export type Shown = { readonly tool: string; readonly failed: boolean; readonly result: unknown; readonly sensitivity: Sensitivity };
 type Addition = { readonly plugin: string; readonly title: string; readonly text: string };
 
 type Run = {
@@ -25,6 +27,8 @@ type Run = {
   /** The plugins whose other points are skipped until the run ends, by hash, and the ones told of once. */
   readonly muted: Set<string>;
   readonly withheld: Set<string>;
+  /** The connections JUNO closed itself, since their plugin is not on any more: a question cut off so is no failure of it. */
+  readonly closed: Set<PluginConnection>;
 };
 
 /** The words that turn a plugin off, in every message that names one. */
@@ -54,7 +58,7 @@ export class PluginRuns {
   }
 
   open(run: string, project: string, write: (note: PluginNote) => void): void {
-    this.#runs.set(run, { project, write, connections: new Map(), additions: [], held: new Map(), released: new Set(), muted: new Set(), withheld: new Set() });
+    this.#runs.set(run, { project, write, connections: new Map(), additions: [], held: new Map(), released: new Set(), muted: new Set(), withheld: new Set(), closed: new Set() });
   }
 
   /**
@@ -131,14 +135,18 @@ export class PluginRuns {
   event(run: string, event: Readonly<Record<string, unknown>>, sensitivity: Sensitivity | null): void {
     const opened = this.#runs.get(run);
     if (opened === undefined) return;
-    for (const plugin of this.#tellable(opened, "session.events", sensitivity)) void this.#ask(run, opened, plugin, "session.events", { event });
+    for (const plugin of this.#tellable(opened, "session.events", sensitivity)) void this.#unwaited(this.#ask(run, opened, plugin, "session.events", { event }));
   }
 
   /**
    * Asks how a tool's result is shown (item 2, `transform`), one plugin after another. What they show is written beside
    * the result; the result, in the journal and with the model, stays as it was.
    */
-  async result(run: string, { tool, failed, result, sensitivity }: { readonly tool: string; readonly failed: boolean; readonly result: unknown; readonly sensitivity: Sensitivity }): Promise<void> {
+  result(run: string, asked: Shown): Promise<void> {
+    return this.#unwaited(this.#result(run, asked));
+  }
+
+  async #result(run: string, { tool, failed, result, sensitivity }: Shown): Promise<void> {
     const opened = this.#runs.get(run);
     if (opened === undefined) return;
     const shown: { readonly plugin: LoadedPlugin; readonly text: string }[] = [];
@@ -148,6 +156,11 @@ export class PluginRuns {
     }
     const last = shown.at(-1);
     if (last !== undefined) this.#words(run, opened, last.plugin, "tool.result.display", tool, last.text);
+  }
+
+  /** Work nothing waits for: a note that cannot be journalled must not end the service; the session's own next entry fails for the same reason, and is told. */
+  async #unwaited(work: Promise<unknown>): Promise<void> {
+    await work.catch(() => undefined);
   }
 
   close(run: string): void {
@@ -166,6 +179,7 @@ export class PluginRuns {
     for (const [name, { hash, connection }] of opened.connections) {
       if (plugins.some((plugin) => plugin.name === name && plugin.hash === hash)) continue;
       opened.connections.delete(name);
+      opened.closed.add(connection);
       connection.close();
     }
     return plugins.filter(({ points, hash }) => points.includes(point) && (point === RESTRICT_POINT || !opened.muted.has(hash)));
@@ -198,6 +212,7 @@ export class PluginRuns {
       // Its next use starts it again.
       if (connection !== null && opened.connections.get(plugin.name)?.connection === connection) opened.connections.delete(plugin.name);
       connection?.close();
+      if (connection !== null && opened.closed.has(connection) && point !== RESTRICT_POINT) return null;
       if (this.#runs.get(run) === opened) await this.#failed(opened, plugin, point, key, error);
       return null;
     }
@@ -231,8 +246,10 @@ export class PluginRuns {
     const often = `it failed ${String(maxFailures)} times in a row (the parameter ${SERVICE_PLUGINS_MAX_FAILURES.id}); the last time: ${why}`;
     if (plugin.points.includes(RESTRICT_POINT)) return this.#note(opened, plugin, point, "skipped", `${often}. It also checks calls, so JUNO keeps it on for that. ${TURN_OFF}`);
     try {
-      await this.#extensions.disable(plugin.name, opened.project, often);
+      // Only this version: one he accepted meanwhile is other code, and may check calls.
+      const off = await this.#extensions.disableFailing(plugin.name, plugin.hash, opened.project, often);
       this.#failures.delete(key);
+      if (!off) return;
       opened.muted.delete(plugin.hash);
       this.#note(opened, plugin, point, "turned_off", `${often}. Turn it on again: /extensions in the JUNO app`);
     } catch (refused: unknown) {

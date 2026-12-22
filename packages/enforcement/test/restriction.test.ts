@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type CallOutcome, strictest, stricter } from "../src/index.js";
 
-/** Phase 2 Increment 2.5 item 3: THE combining function. The boundary's use of it is in restriction-boundary.test.ts. */
+/** Phase 2 Increment 2.5 item 3: THE combining function. The boundary's use of it is in packages/mediated/test/plugins.test.ts. */
 const ORDER: readonly CallOutcome[] = ["proceed", "park", "reject"];
 
 describe("Increment 2.5 item 3: the stricter answer wins", () => {

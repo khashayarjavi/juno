@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { z } from "zod";
-import { Grant, SIDE_EFFECTS, type Sensitivity, instant } from "../../contracts/src/index.js";
+import { Grant, SIDE_EFFECTS, Sensitivity, instant } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
@@ -89,7 +89,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
    * A switch across engines (Increment 1.6 item 2; D-544): in the new session, the session it continues and the
    * transcript summary it was seeded with; in the earlier session, the session that continues it.
    */
-  z.strictObject({ type: z.literal("service_handoff"), from: z.string().regex(ID).optional(), to: z.string().regex(ID).optional(), summary: z.string().optional() }),
+  z.strictObject({ type: z.literal("service_handoff"), from: z.string().regex(ID).optional(), to: z.string().regex(ID).optional(), summary: z.string().optional(), /** How sensitive what the summary holds may be (Phase 2 Increment 2.5); a record from before then has none. */ sensitivity: Sensitivity.optional() }),
   /** An engine run started for the session (at its creation, or on a resume), or refused by the engine. */
   z.strictObject({ type: z.literal("service_run"), run: z.string().min(1), cause: z.enum(["created", "resumed"]), refused: z.string().nullable() }),
   /** The operator's input, sent to the engine; `skill` (Phase 2 Increment 2.2): the one he named for it. */

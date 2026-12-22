@@ -223,6 +223,26 @@ describe("Increment 2.5 item 4: a plugin that fails or is slow", () => {
     expect(launcher.launches).toHaveLength(3);
   });
 
+  // proves item 4: a failure never lifts a check: the version he accepted while the old one was still being asked stays on, whatever the old one's failures come to
+  it("never turns off a newly accepted version for what the old one did", async () => {
+    await plugin("notes", "crash", ["session.events"]);
+    const told = (): void => runs.event("r1", { type: "text" }, "public");
+    for (let round = 1; round <= 2; round += 1) {
+      told();
+      await until(round);
+    }
+    // The third question is open, with the old version's process, when he accepts a version that checks calls.
+    const made = await put("notes", "deny", ["session.events", "tool.call.before"]);
+    told();
+    await extensions.decide("notes", made.package.waiting?.hash ?? "", true);
+    expect(await before()).toMatchObject({ outcome: "reject", says: expect.stringContaining("denies it") as unknown });
+    await until(2);
+    expect(await extensions.disableFailing("notes", "0".repeat(64), "app", "an old version failed")).toBe(false);
+    expect(extensions.show("notes", "app").on.here).toBe(true);
+    expect(outcomes()).not.toContain("notes turned_off");
+    expect(await before()).toMatchObject({ outcome: "reject" });
+  });
+
   // proves item 4: a failure never lifts a check: a plugin that also checks calls stays on for that
   it("keeps a plugin that also checks calls on, and skips its other points", async () => {
     await plugin("both", "crash", ["prompt.system", "tool.call.before"]);

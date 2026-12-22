@@ -101,7 +101,9 @@ export interface ExtensionControl {
   /** Turns the version `hash` on, in one project or (null) in every project. */
   enable(name: string, hash: string, project: string | null): Promise<PackageView>;
   /** `why`: set when JUNO turned it off itself. */
-  disable(name: string, project: string | null, why?: string): Promise<PackageView>;
+  disable(name: string, project: string | null): Promise<PackageView>;
+  /** Turns off, in a project, the version that keeps failing (Phase 2 Increment 2.5 item 4); false when another version is on by now. */
+  disableFailing(name: string, hash: string, project: string, why: string): Promise<boolean>;
   /** Decides the waiting upgrade `hash`. */
   decide(name: string, hash: string, accept: boolean): Promise<PackageView>;
   back(name: string): Promise<PackageView>;

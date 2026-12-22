@@ -129,11 +129,19 @@ export class Extensions implements ExtensionControl {
     });
   }
 
-  disable(name: string, project: string | null, why?: string): Promise<PackageView> {
+  disable(name: string, project: string | null): Promise<PackageView> {
     return this.#change(() => {
       this.#installed(name);
-      this.#record({ type: "service_package_disabled", package: name, project, ...(why === undefined ? {} : { why }) });
+      this.#record({ type: "service_package_disabled", package: name, project });
       return this.show(name);
+    });
+  }
+
+  disableFailing(name: string, hash: string, project: string, why: string): Promise<boolean> {
+    return this.#change(() => {
+      if (this.#installed(name).current.hash !== hash) return false;
+      this.#record({ type: "service_package_disabled", package: name, project, why });
+      return true;
     });
   }
 

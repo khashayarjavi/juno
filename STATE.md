@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.4, MCP servers (branch `claude/project-thread-7z3cup`, PR #129, in its merge gate) and 2.5, plugins and the monotonic rule (layers L5, L0, L1; branch `claude/project-thread-mjh59u`, started from 2.4's). After them, 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
+**Current increment:** 2.5, plugins and the monotonic rule (layers L5, L0, L1). Branch `claude/project-thread-mjh59u`, PR #130, with main (2.4, PR #129) merged in. After it, 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -29,7 +29,9 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - `verify-windows-app` installs a plugin, sees its words and its denial, and removes it, with no scripted answers.
 - His actions: install and turn on a plugin 3; let a held call pass 1 (type resume); turn one off 3 (/extensions, its number, a number).
 
-**Remaining:** the pull request, its review, CI green, the merge gate.
+**Review:** round 1 DO NOT MERGE on 41392cd, two findings, both fixed: after a switch to another engine the plugins were sent a session's words as if nothing sensitive had been read; and an old version's failures could turn off a version he had just accepted (`packages/service/test/plugins.test.ts`, `packages/extensions/test/plugins.test.ts`).
+
+**Remaining:** review round 2, CI green on the head, the merge gate.
 
 ## Phase 2, Increment 2.4: MCP servers (D-626 to D-632)
 
@@ -50,7 +52,7 @@ Round 2 DO NOT MERGE on 839e683: the same by another route, a package installed 
 
 **CI on superseded heads:** f950323 (run 50997316466): the two tool acceptance tests left the store's read-only folders behind, which an ordinary user cannot clear; they now remove their packages, and prove that no key and no tool stays. verify-slow-disk timed out in tests this increment does not touch (B-390).
 
-**Remaining:** CI green on the head; review round 3; the merge gate.
+Merged as PR #129. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.3: agents and profiles as packages (D-622 to D-625)
 
@@ -186,6 +188,15 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 2, Increment 2.4: MCP servers, PR #129
+- **PR:** [khashayarjavi/juno#129](https://github.com/khashayarjavi/juno/pull/129), merged 2026-12-22 as `cda41cd7377b20afe8a49e99d20cee9085d594c2`, pinned to head `76c5b745cb54da0ada15938b623ef52fe9ff7a84`, branch `claude/project-thread-7z3cup`, with main d159d5f merged in. Main's tree equals the head (`git diff --stat` empty).
+- Decisions D-626 to D-632 (D-630 narrows D-612). Service API 1.9.0, Engine contract 1.4.
+- **Reviewer (fresh context each round):** round 1 DO NOT MERGE on 494ae6e (an approval also covered another server with the same package name); a review of f950323 was cut off by the usage limit without a verdict; round 2 DO NOT MERGE on 839e683 (a package installed over the approved one from another place kept the approval and got its key); round 3 MERGE on 76c5b74.
+- **CI on the head 76c5b74:** verify run 51065793153, all eight jobs green on the first attempt (verify 157673618870, verify-rootless 157673619060, verify-rootless-operator 157673619094, verify-slow 157673618624, verify-slow-disk 157673619256, verify-removal 157673619319, verify-windows 157673619237, verify-windows-app 157673618936). North-star 157673451711 and, after the description edit, 157698863639 green.
+- **CI on superseded heads:** 494ae6e: a test expected the key JUNO now takes out of a server's answer. f950323: tests left read-only folders behind; verify-slow-disk timed out on a busy disk (B-390).
+- **CI on main for cda41cd:** verify run 51073644336, PENDING.
+- BACKLOG: B-375 to B-386, B-390 to B-395; carried in B-387 to B-389. Round 3's five notes: B-396 to B-400.
 
 ### Phase 2, Increment 2.3: agents and profiles as packages, PR #128
 - **PR:** [khashayarjavi/juno#128](https://github.com/khashayarjavi/juno/pull/128), merged 2026-12-22 as `d159d5f809200d3e444d89d22bae3d60dbb6f387`, pinned to head `c772350ef990ebc006c797d2e331e28b557a1067`, branch `claude/project-thread-7h0x9q`, built on PR #127's head 208d0ef. Main's tree equals the head (`git diff --stat` empty).
