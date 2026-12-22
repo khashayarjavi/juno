@@ -441,6 +441,13 @@
               "description": "The largest package JUNO installs, all its files together. Governance: operator. Layers: operator. Unit: bytes.",
               "default": 67108864
             },
+            "max_choices": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000,
+              "description": "The most packages JUNO offers a choice between when one place holds several. Governance: operator. Layers: operator. Unit: packages.",
+              "default": 200
+            },
             "max_file_bytes": {
               "type": "integer",
               "minimum": 1024,
@@ -461,6 +468,13 @@
               "maximum": 4294967295,
               "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
               "default": 268435456
+            },
+            "max_source_files": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200000,
+              "description": "The most files a zip file or git project may hold when JUNO looks for packages in it. Governance: operator. Layers: operator. Unit: files.",
+              "default": 20000
             }
           }
         },
@@ -477,6 +491,13 @@
           "maximum": 1073741824,
           "description": "The largest package JUNO installs, all its files together. Governance: operator. Layers: operator. Unit: bytes.",
           "default": 67108864
+        },
+        "extensions.max_choices": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000,
+          "description": "The most packages JUNO offers a choice between when one place holds several. Governance: operator. Layers: operator. Unit: packages.",
+          "default": 200
         },
         "extensions.max_file_bytes": {
           "type": "integer",
@@ -498,6 +519,13 @@
           "maximum": 4294967295,
           "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
           "default": 268435456
+        },
+        "extensions.max_source_files": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200000,
+          "description": "The most files a zip file or git project may hold when JUNO looks for packages in it. Governance: operator. Layers: operator. Unit: files.",
+          "default": 20000
         },
         "install": {
           "type": "object",
@@ -1610,6 +1638,13 @@
                 "description": "The largest package JUNO installs, all its files together. Governance: operator. Layers: operator. Unit: bytes.",
                 "default": 67108864
               },
+              "max_choices": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2000,
+                "description": "The most packages JUNO offers a choice between when one place holds several. Governance: operator. Layers: operator. Unit: packages.",
+                "default": 200
+              },
               "max_file_bytes": {
                 "type": "integer",
                 "minimum": 1024,
@@ -1630,6 +1665,13 @@
                 "maximum": 4294967295,
                 "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
                 "default": 268435456
+              },
+              "max_source_files": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200000,
+                "description": "The most files a zip file or git project may hold when JUNO looks for packages in it. Governance: operator. Layers: operator. Unit: files.",
+                "default": 20000
               }
             }
           },
@@ -1646,6 +1688,13 @@
             "maximum": 1073741824,
             "description": "The largest package JUNO installs, all its files together. Governance: operator. Layers: operator. Unit: bytes.",
             "default": 67108864
+          },
+          "extensions.max_choices": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000,
+            "description": "The most packages JUNO offers a choice between when one place holds several. Governance: operator. Layers: operator. Unit: packages.",
+            "default": 200
           },
           "extensions.max_file_bytes": {
             "type": "integer",
@@ -1667,6 +1716,13 @@
             "maximum": 4294967295,
             "description": "The largest zip file or git download JUNO opens to look for packages in. Governance: operator. Layers: operator. Unit: bytes.",
             "default": 268435456
+          },
+          "extensions.max_source_files": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200000,
+            "description": "The most files a zip file or git project may hold when JUNO looks for packages in it. Governance: operator. Layers: operator. Unit: files.",
+            "default": 20000
           },
           "install": {
             "type": "object",

@@ -32,7 +32,13 @@ export function packageFolders(tree: PackageTree, within = ""): string[] {
   const marks = new Set<string>([...MANIFEST_FILES, SKILL_FILE]);
   const inside = within === "" ? "" : `${within}/`;
   const found = [...new Set(tree.entries.filter(({ path }) => path.startsWith(inside) && marks.has(posix.basename(path))).map(({ path }) => (path.includes("/") ? posix.dirname(path) : "")))];
-  return found.filter((folder) => !found.some((other) => other !== folder && (other === "" || folder.startsWith(`${other}/`)))).sort();
+  const all = new Set(found);
+  const insideAnother = (folder: string): boolean => {
+    if (folder !== "" && all.has("")) return true;
+    for (let at = folder.indexOf("/"); at !== -1; at = folder.indexOf("/", at + 1)) if (all.has(folder.slice(0, at))) return true;
+    return false;
+  };
+  return found.filter((folder) => !insideAnother(folder)).sort();
 }
 
 const within = (folder: string, path: string): string => (folder === "" ? path : path.slice(folder.length + 1));
@@ -68,7 +74,7 @@ function tooLarge(path: string, limits: PackageLimits): string {
 const TEXT_NAMES = /\.(md|mdx|txt|rst|jsonc?|ya?ml|toml|ini|cfg|csv|tsv|xml|html?|css|svg|[cm]?[jt]sx?|py|rb|go|rs|java|kt|php|pl|lua|sql|sh|bash|zsh|fish|ps1|psm1|bat|cmd)$/i;
 
 /** Pictures, sounds, fonts and packed files: by their nature random bytes, in which a "character" means nothing. */
-const BINARY_NAMES = /\.(png|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|pdf|woff2?|ttf|otf|eot|zip|gz|tgz|bz2|xz|zst|7z|jar|wasm|mp[34]|m4a|ogg|wav|flac|webm|mov|docx|xlsx|pptx|odt|ods|odp|sqlite|db)$/i;
+const BINARY_NAMES = /\.(png|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|pdf|woff2?|ttf|otf|eot|zip|gz|tgz|bz2|xz|zst|7z|jar|wasm|mp[34]|m4a|ogg|wav|flac|webm|mov|docx|xlsx|pptx|odt|ods|odp|sqlite|db|npy|npz|so|dll|exe|dylib|bin|psd|heic|doc|xls|ppt|class|pyc|onnx)$/i;
 
 /** What of a file a model could read as text, or null for one that is not text at all: it holds NULs and is named as such. */
 function textOf(path: string, bytes: Buffer): string | null {
@@ -116,6 +122,7 @@ export async function judgePackage(tree: PackageTree, folder: string, options: {
   for (const { path, bytes } of files) {
     const text = textOf(path, bytes);
     const hidden = text === null ? null : hiddenCharacter(text);
+    if (hidden !== null && bytes.includes(0)) throw new PackageRefusal(`its file ${path} is not plain text, nor of a kind JUNO knows by its name, and it holds a character that does not show (${hidden.character})`);
     if (hidden !== null) throw new PackageRefusal(`its file ${path} holds a character that does not show (${hidden.character}, line ${String(hidden.line)}); such a character can hide words from you that a model still reads`);
     if (await options.secret(bytes)) throw new PackageRefusal(`its file ${path} holds a secret (a key, a token or a password)`);
   }

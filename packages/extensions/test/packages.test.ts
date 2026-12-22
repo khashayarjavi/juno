@@ -125,7 +125,9 @@ describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
     ["hidden Unicode in a file name", plugin("no\u200Btes.md", "x"), /file name with a character that does not show \(U\+200B\)/],
     ["hidden Unicode in the manifest's own text", [manifest({ title: "a\u200Bb" })], /does not show/],
     ["hidden Unicode behind a NUL in a text file", plugin("notes.md", "a\0\u200Bb"), /named as text but is not plain UTF-8/],
-    ["hidden Unicode behind a NUL in a file of no known kind", plugin("README", "a\0\u202Eb"), /README holds a character that does not show \(U\+202E/],
+    ["hidden Unicode behind a NUL in a file of no known kind", plugin("README", "a\0\u202Eb"), /README is not plain text, .* a character that does not show \(U\+202E/],
+    ["a code point that never shows, with no letter of its own", plugin("notes.md", "a\u2065b"), /U\+2065/],
+    ["a path without end", plugin(`${"d/".repeat(64)}x`, "x"), /more than 64 folders deep/],
     ["a link as long as a file", plugin("link", "a".repeat(5_000), 0o120777), /link link is too long/],
     ["a file name no disk takes", plugin(`${"n".repeat(256)}.md`, "x"), /longer than 255 bytes/],
     ["a secret in a file's name", plugin(`${MARKED_SECRET}.txt`, "x"), /name of one of its files holds a secret/],
@@ -162,6 +164,7 @@ describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
     ["a package", { bytes: 1_024 }, /larger than 1024 bytes \(the parameter extensions\.max_bytes\)/],
     ["a file", { fileBytes: 1_024 }, /a\.txt is larger than 1024 bytes \(the parameter extensions\.max_file_bytes\)/],
     ["a count of files", { files: 1 }, /2 files, more than 1 \(the parameter extensions\.max_files\)/],
+    ["files at the source", { sourceFiles: 1 }, /more than 1 \(the parameter extensions\.max_source_files\)/],
     ["a source", { sourceBytes: 1_024 }, /larger than 1024 bytes \(the parameter extensions\.max_source_bytes\)/],
   ])("refuses %s over its bound", async (_what, over, reason) => {
     extensions = open({ ...LIMITS, ...over });
@@ -353,6 +356,12 @@ describe("Increment 2.1: the sources (item 2)", () => {
     await expect(extensions.install({ offer: asked.offer, path: "skills/two" })).rejects.toThrow(/no longer open/);
   });
 
+  it("offers no more packages than its bound", async () => {
+    await commit([{ path: "one/SKILL.md", content: "a" }, { path: "two/SKILL.md", content: "b" }]);
+    extensions = open({ ...LIMITS, choices: 1 });
+    await expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/2 packages there, more than 1 \(the parameter extensions\.max_choices\)/);
+  });
+
   it("refuses links and other projects inside a git package as in a zip file", async () => {
     await commit([SKILL]);
     symlinkSync("../../etc/passwd", join(dir, "origin", "link"));
@@ -380,8 +389,11 @@ describe("Increment 2.1: the sources (item 2)", () => {
     git = { ...SYSTEM_GIT, git: endless };
     extensions = open();
     const fetching = expect(extensions.install({ address: "https://git.example/me/skills" })).rejects.toThrow(/JUNO stopped while it was fetching it/);
+    // Its scratch folder is made in the same step that starts git.
+    while (!readdirSync(join(root, "inbox")).some((name) => name.startsWith("git-"))) await new Promise((resolve) => setImmediate(resolve));
     await extensions.close();
     await fetching;
+    await expect(install([SKILL])).rejects.toThrow(/JUNO is stopping/);
     extensions = open();
   });
 

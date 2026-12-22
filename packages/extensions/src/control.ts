@@ -67,14 +67,20 @@ export class Extensions implements ExtensionControl {
       const opened = "address" in from ? await this.#download(from.address) : this.#opened(from.upload);
       let keep = false;
       try {
+        const { sourceFiles, choices } = this.#options.limits();
+        const held = opened.tree.entries.length;
+        if (held > sourceFiles) throw new PackageRefusal(`there are ${String(held)} files there, more than ${String(sourceFiles)} (the parameter extensions.max_source_files)`);
         judgeEntries(opened.tree.entries);
         const folders = packageFolders(opened.tree, opened.within);
         const [only] = folders;
         if (only === undefined) throw new PackageRefusal("JUNO found no package there: a package has a SKILL.md or a juno-package.jsonc in its folder");
         if (folders.length === 1) return await this.#take(opened, only);
+        if (folders.length > choices) throw new PackageRefusal(`there are ${String(folders.length)} packages there, more than ${String(choices)} (the parameter extensions.max_choices); choose the folder of one of them`);
         const packages: { path: string; name: string; kind: PackageView["kind"]; description: string }[] = [];
         const refused: { path: string; reason: string }[] = [];
         for (const path of folders) {
+          // The service answers others between two packages.
+          await new Promise((resolve) => setImmediate(resolve));
           try {
             const { name, kind, description } = await describePackage(opened.tree, path, this.#options.limits(), opened.fallback);
             packages.push({ path, name, kind, description });
@@ -153,13 +159,16 @@ export class Extensions implements ExtensionControl {
   /** Stops a fetch that is running, so the service's own stop never waits for the network. */
   close(): Promise<void> {
     this.#stop.abort();
-    return this.#change(() => {
+    return this.#turn.then(() => {
       this.#dropOffer();
     });
   }
 
   #change<T>(work: () => T | Promise<T>): Promise<T> {
-    const done = this.#turn.then(work);
+    const done = this.#turn.then(() => {
+      if (this.#stop.signal.aborted) throw new PackageRefusal("JUNO is stopping; try again when it runs");
+      return work();
+    });
     this.#turn = done.catch(() => undefined);
     return done;
   }
