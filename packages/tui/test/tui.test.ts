@@ -8,7 +8,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedPackage, type PackageView, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type PackageView, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -172,6 +172,15 @@ class ScriptedExtensions implements ExtensionControl {
   offers: Found = { skills: [], refused: [] };
   loaded(): readonly LoadedPackage[] {
     return this.skills;
+  }
+  /** The agents and the profiles on in the project. */
+  working: LoadedAgent[] = [];
+  bundles: LoadedProfile[] = [];
+  agents(): readonly LoadedAgent[] {
+    return this.working;
+  }
+  profiles(): readonly LoadedProfile[] {
+    return this.bundles;
   }
   skillAt(): null {
     return null;
@@ -607,5 +616,42 @@ describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
     expect(code).toBe(0);
     expect(packages.asked).toEqual([{ project: expect.objectContaining({ id: "app" }) as unknown, path: ".claude/skills/count", hash: HASH("c") }, { enable: "count-in-app", hash: HASH("a"), project: "app" }]);
     await expect(screen).toMatchFileSnapshot("__snapshots__/skill-found.txt");
+  });
+});
+
+describe("Phase 2 Increment 2.3: agents in the app, /agent", () => {
+  const loaded = (name: string, title: string, kind: LoadedPackage["kind"]): LoadedPackage => ({ name, title, description: "", kind, version: "1.0.0", hash: HASH("a"), folder: `/store/${name}` });
+  const agent = (name: string, title: string, over: Partial<LoadedAgent["agent"]> = {}): LoadedAgent => ({ ...loaded(name, title, "agent"), agent: { role: "Reads your notes", prompt: "Read them.", prefers: null, tools: null, skills: null, parameters: {}, ...over } });
+
+  // proves item 2: he picks an agent by its number and works with it, also in a new session; the last number goes back to
+  // none; one that cannot start says why; no agent's name is ever typed
+  it("starts a session as the agent he picks, and goes back to none", async () => {
+    packages.working = [agent("reader", "Notes reader", { tools: ["Read", "Grep"], prefers: { engine: "script", model: "script-model" } }), agent("talker", "talker", { tools: [] }), agent("editor", "Editor", { skills: ["tidy-notes"] })];
+    const { code, screen } = await juno(["/agent", "9", "1", "hello", "/new", "/agent", "3", "/agent", "", "/quit"], { config: `{ "schema": 1, "engine": "script", "model": "script-model" }` });
+    expect(code).toBe(0);
+    expect(engine.started.map(({ instructions }) => instructions?.().includes("Read them."))).toEqual([true, true, false]);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/agent.txt");
+  });
+
+  it("says how to get an agent when none is on", async () => {
+    const { screen } = await juno(["/agent", "/quit"]);
+    expect(screen).toContain("No agent is on in this project. Type /install to install one, or /extensions to turn one on.");
+  });
+
+  // proves item 2 across a return: going back to a session goes back to its agent
+  it("goes on as the session's agent after /resume", async () => {
+    packages.working = [agent("reader", "Notes reader")];
+    const { screen } = await juno(["/model 1", "/model", "/model 1", "/agent", "1", "/quit"]);
+    expect(screen).toContain("It works as the agent Notes reader (reader) 1.0.0.");
+    await juno(["/resume s2", "/new", "/quit"]);
+    expect(engine.started.at(-1)?.instructions?.()).toContain("Read them.");
+  });
+
+  // proves item 3 in the app: a package's profile is in the list beside his own, picked by its number
+  it("lists a package's profile, and starts a session with it by its number", async () => {
+    packages.bundles = [{ ...loaded("calm-review", "Calm review", "profile"), values: { "service.view.diff_lines": 2 } }];
+    const { screen } = await juno(["/model", "/model 1", "/profile", "/profile 1", "/quit"]);
+    expect(screen).toContain("  1. Calm review (calm-review)\n  2. careful\n");
+    expect(screen).toContain("profile calm-review.");
   });
 });

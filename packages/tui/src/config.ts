@@ -16,7 +16,7 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
  * D-576) are the Windows app's (juno-app.ps1): the terminal app asks it and waits, in its own window (D-592); so is the
  * picker of `install` (Phase 2 Increment 2.1).
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -45,6 +45,7 @@ const Words = z.strictObject({
   next_model: z.string(),
   new_session: z.string(),
   created: z.string(),
+  created_agent: z.string(),
   run: z.string(),
   run_refused: z.string(),
   tool_call: z.string(),
@@ -195,6 +196,14 @@ const Words = z.strictObject({
   skills_told: z.string(),
   skills_left: z.string(),
   skill_used: z.string(),
+  agent_heading: z.string(),
+  agent_line: z.string(),
+  agent_model: z.string(),
+  agent_tools: z.string(),
+  agent_no_tools: z.string(),
+  agent_refused: z.string(),
+  agent_leave: z.string(),
+  agent_none: z.string(),
 });
 export type Words = z.infer<typeof Words>;
 

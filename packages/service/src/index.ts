@@ -3,6 +3,7 @@
  * session manager behind it (Phase 1 Increment 1.2; D-514 to D-517). The package's public entry point (D-481).
  */
 export { CHALLENGE_TIMEOUT_MS, type ChallengeTimer, answersChallenge, nothingAnswers, readChallengeFile, realChallengeTimer, removeChallenge, writeChallenge } from "./challenge.js";
+export { AgentDefinition, AgentTool, type AgentView, type LoadedAgent, type LoadedProfile, ParameterValues, type ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 export { APPROVAL_METHODS, type ApprovalMethod, approvalWords, approvedWith, currentApproval } from "./approval.js";
 export { type ServiceJournal, ServiceJournalError, layerJournal } from "./journal.js";
 export { API_LAYERS, type ApiLayer, type ChangeKeeper, type ChangeView, type DraftAnswer, type UndoView, ERROR_CODES, type ErrorCode, type ManagerOptions, SERVICE_PROMPTS_FILE, ServiceError, SessionManager, type SessionSettings, type SkillView, type Watcher, describeParameter } from "./manager.js";

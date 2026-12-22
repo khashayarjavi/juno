@@ -35,7 +35,7 @@
   "commands": {
     "/help": { "action": "help", "help": "show the commands" },
     "/model": { "action": "model", "help": "list the AI models; /model <number> works on that one from now on" },
-    "/profile": { "action": "profile", "help": "list profiles; /profile <name> starts a session with one" },
+    "/profile": { "action": "profile", "help": "list profiles; /profile <number> starts a session with one" },
     "/params": { "action": "params", "help": "show the effective parameters; /params set <id> <value> sets one for this session" },
     "/sessions": { "action": "sessions", "help": "list this project's sessions" },
     "/resume": { "action": "resume", "help": "/resume <session>: go back to a session (a stopped one starts a new run)" },
@@ -52,7 +52,8 @@
     "/keys": { "action": "keys", "help": "your AI providers: add, replace, test or remove an API key, and choose their models" },
     "/install": { "action": "install", "help": "install a skill or another package: choose its folder on Windows; /install zip for a zip file; /install <https address>" },
     "/extensions": { "action": "extensions", "help": "your installed packages: what each may do, where it is on; turn on or off, go back, remove" },
-    "/skill": { "action": "skill", "help": "use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder" }
+    "/skill": { "action": "skill", "help": "use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder" },
+    "/agent": { "action": "agent", "help": "start a session as one of your agents: pick it from the list; also goes back to working without one" }
   },
   // Every sentence the app prints. {name} is filled in; nothing else is.
   "words": {
@@ -77,6 +78,7 @@
     "next_model": "The next session: engine {engine}, model {model}, profile {profile}.",
     "new_session": "Session {session} on {engine} / {model}.",
     "created": "Session {session} started: engine {engine}, model {model}, profile {profile}.",
+    "created_agent": "  It works as the agent {agent} {version}.",
     "run": "The engine started a run ({cause}).",
     "run_refused": "The engine did not start a run:",
     "tool_call": "{tool}",
@@ -102,8 +104,8 @@
     "session_line": "  {session}  {engine} / {model}  {state}",
     "params_line": "  {id} = {value}  ({layer})",
     "params_set": "{id} is now {value} for this session.",
-    "profiles_none": "No profiles are defined in the operator's configuration.",
-    "profile_line": "  {name}",
+    "profiles_none": "There are no profiles: none in your configuration, and none from a package that is on in this project.",
+    "profile_line": "  {number}. {profile}",
     "grant_none": "This project has no signed grant, so every call its sessions make waits for you.",
     "grant_status": "Grant {grant}: {trust}, expires {expires} ({days} day(s) left).",
     "grant_line": "  {line}",
@@ -226,7 +228,15 @@
     "input_skill": "With the skill {skill}:",
     "skills_told": "Skills the model may use: {skills}",
     "skills_left": "Left off the model's list, which holds at most {bytes} bytes: {skills}. {command} still uses them.",
-    "skill_used": "  Skill {skill} {version}: the model reads {file}."
+    "skill_used": "  Skill {skill} {version}: the model reads {file}.",
+    "agent_heading": "Agents:",
+    "agent_line": "  {number}. {agent}: {role}",
+    "agent_model": "     It starts on {engine} / {model}, unless you pick another with {command} afterwards.",
+    "agent_tools": "     It may use only: {tools}",
+    "agent_no_tools": "     It uses no tools.",
+    "agent_refused": "  {agent}: cannot start here now: {why}",
+    "agent_leave": "  {number}. No agent: work with the model alone",
+    "agent_none": "No agent is on in this project. Type {command} to install one, or {manage} to turn one on."
   },
   // What the app says while Windows does each action.
   "waiting": {

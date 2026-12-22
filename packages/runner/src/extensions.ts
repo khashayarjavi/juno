@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import process from "node:process";
-import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
+import type { EffectiveParameters, LayerInput, Parameter } from "../../config/src/index.js";
 import { ContentScanner, loadSecretPatterns } from "../../enforcement/src/index.js";
 import type { HookServeIo } from "../../mediated/src/index.js";
 import type { ExtensionControl, ServiceJournal } from "../../service/src/index.js";
@@ -17,7 +17,7 @@ const EXTENSIONS_MODULE = "../../extensions/src/index.js";
 
 type ExtensionsModule = {
   readonly EXTENSIONS_PARAMETERS: readonly Parameter[];
-  readonly hostExtensions: (host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly secret: (content: Buffer) => Promise<boolean> }) => ExtensionControl;
+  readonly hostExtensions: (host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[]; readonly secret: (content: Buffer) => Promise<boolean> }) => ExtensionControl;
   readonly runExtensionsCli: (args: readonly string[], io: { readonly root: string; readonly parameters: EffectiveParameters; readonly stdin: AsyncIterable<Buffer>; readonly out: (text: string) => void; readonly err: (text: string) => void }) => Promise<number>;
 };
 

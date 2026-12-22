@@ -1,7 +1,7 @@
 JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /help  show the commands
   /model  list the AI models; /model <number> works on that one from now on
-  /profile  list profiles; /profile <name> starts a session with one
+  /profile  list profiles; /profile <number> starts a session with one
   /params  show the effective parameters; /params set <id> <value> sets one for this session
   /sessions  list this project's sessions
   /resume  /resume <session>: go back to a session (a stopped one starts a new run)
@@ -19,6 +19,7 @@ JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /install  install a skill or another package: choose its folder on Windows; /install zip for a zip file; /install <https address>
   /extensions  your installed packages: what each may do, where it is on; turn on or off, go back, remove
   /skill  use a skill: pick it from the list, then say what to do; also shows the skills in this project's folder
+  /agent  start a session as one of your agents: pick it from the list; also goes back to working without one
 Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   Trust level "edit" for the folder <tmp>/work/app (and everything under it), and nothing outside it.
   Read, list and search every file in the project folder, and keep a to-do list. Search the web: each search's words go to the engine's search service (for Claude, Anthropic's; for other models, the one OpenCode uses), and nothing more sensitive than the project's own files may be in them. Fetch the web addresses this level lists (any other address waits for you, and only a new grant that lists it can allow it).
@@ -28,7 +29,7 @@ Grant <grant>: edit, expires 2027-01-13T09:00:00.000Z (30 day(s) left).
   It is valid from 2026-12-14T09:00:00.000Z until 2027-01-13T09:00:00.000Z; JUNO warns you before then and renews it with one signature.
 Approved with JUNO's approval window and Windows' own confirmation (a key Windows keeps for you).
 You approve now with JUNO's approval window and Windows' own confirmation (a key Windows keeps for you). JUNO Setup changes it.
-  careful
+  1. careful
 The next session: engine -, model -, profile -.
   1. script script-model: data up to confidential
 Type /model and a number to work on that model from now on.

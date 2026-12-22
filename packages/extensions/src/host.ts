@@ -1,4 +1,4 @@
-import type { EffectiveParameters } from "../../config/src/index.js";
+import { type EffectiveParameters, type LayerInput, resolveParameters } from "../../config/src/index.js";
 import type { ExtensionControl, ServiceJournal } from "../../service/src/index.js";
 import { Extensions } from "./control.js";
 import { type GitPrograms, SYSTEM_GIT } from "./git.js";
@@ -8,8 +8,12 @@ import { PackageStore } from "./store.js";
 import { receiveUpload } from "./upload.js";
 
 /** The packages of the store at `root`, for the service that hosts them; its parameters are read on every use. */
-export function hostExtensions(host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly secret: SecretCheck; readonly git?: GitPrograms }): ExtensionControl {
-  return new Extensions({ root: host.root, journal: host.journal, limits: () => packageLimits(host.parameters()), projectSkills: () => host.parameters().read(EXTENSIONS_PROJECT_SKILLS).split(" ").filter((folder) => folder !== ""), secret: host.secret, git: host.git ?? SYSTEM_GIT });
+export function hostExtensions(host: { readonly root: string; readonly journal: ServiceJournal; readonly parameters: () => EffectiveParameters; readonly base: () => readonly LayerInput[]; readonly secret: SecretCheck; readonly git?: GitPrograms }): ExtensionControl {
+  return new Extensions({ root: host.root, journal: host.journal, limits: () => packageLimits(host.parameters()), projectSkills: () => host.parameters().read(EXTENSIONS_PROJECT_SKILLS).split(" ").filter((folder) => folder !== ""), values: (layer, source, values) => {
+    // The registry's own rule, with the operator's bounds: an agent's values at the agent's layer, a profile's at the session's.
+    const resolution = resolveParameters(host.parameters().registry, [...host.base(), { layer, source, values }]);
+    return resolution.ok ? [] : resolution.refusals.filter((refusal) => refusal.source === source).map(({ field, reason }) => `${field.replace(/^parameters\./, "")}: ${reason}`);
+  }, secret: host.secret, git: host.git ?? SYSTEM_GIT });
 }
 
 export type ExtensionsCliIo = { readonly root: string; readonly parameters: EffectiveParameters; readonly stdin: AsyncIterable<Buffer>; readonly out: (text: string) => void; readonly err: (text: string) => void };

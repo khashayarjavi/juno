@@ -7917,3 +7917,30 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-22
 - Status: autopilot ruling, found by CI on PR #127 (c71df18, job 157411345970), in the check of D-598
 - The picker was in front before its file name field was ready, and the first letter typed was lost. The check now waits for the field, and presses Enter only when it holds the whole name. No limit is raised and no check is removed.
+
+## D-622 — What an agent package and a profile package hold (items 1, 3) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.3
+- An agent is `agent.jsonc` (role, engine with model, tools, skills, parameters) and `agent.md` (its prompt, at most `extensions.max_agent_prompt_bytes`). A profile is `profile.jsonc` (`values`). Both are data; a field JUNO does not know refuses the package.
+- Every value is judged at install by `resolveParameters`, with the operator's bounds: an agent's at the agent's layer, a profile's at the session's. It is judged again whenever a session uses it.
+- What it asks for lists each tool, skill, model and value, so a new version that wants one more waits for the operator.
+
+## D-623 — An agent's tools are a limit in the kernel, beside the grant (item 1) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.3
+- The session's request may carry `tools` (`packages/mediated/src/session.ts`): a call to any other tool is rejected, whichever engine asks. A tool it names is judged by the grant as before, so naming one gives nothing. With no list, nothing changes. This is the one kernel change of the increment, and it can only refuse.
+- The limit is journalled with the admission, so a restart keeps it. A patch needs Patch, or both Write and Edit. A Bash command JUNO cannot read still waits first, as with no agent (§2.7.1 D5).
+- An agent that names skills has only those skills: in the model's list, by `/skill`, and when it opens a file.
+
+## D-624 — A session keeps its agent, whole, at its version (item 2) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.3
+- The session's record holds the agent itself, so an upgrade changes only new sessions. A switch to another engine keeps the agent. Turning the agent off ends its use: the session takes no more input.
+- The model is the one the session is started with, then the agent's, then the project's default. In the app, picking an agent that prefers a model drops an earlier `/model`; a later `/model` wins. An engine that gives its model no instructions runs no agent.
+- An agent's words count as sensitive as a skill's files (`service.skills.sensitivity`), so a project whose models may not have them starts no agent.
+
+## D-625 — A package's profile applies to the session that names it (item 3) (autopilot ruling)
+- Date: 2026-12-22
+- Status: autopilot ruling, Phase 2 Increment 2.3
+- It is offered only in projects where its package is on, with the session's authority and never the operator's (D-488). The operator's own profile keeps its name when a package brings the same one.
+- The session's record holds its values, so it works on when the package changes or goes.

@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.2, skills (layers L5, L2). Branch `claude/project-thread-ur8bny`, started from 2.1's; main `e446acc` (PR #126) is merged into it. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
+**Current increment:** 2.3, agents and profiles as packages (layers L5, L3, L1, L8). Branch `claude/project-thread-7h0x9q`, started from 2.2's (PR #127, `claude/project-thread-ur8bny`), which merges first. After it, Increments 2.2 to 2.5 do not depend on each other; 2.6 needs 2.2 and 2.3; 2.7 needs all of them.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -16,6 +16,20 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 > Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it.
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
+
+## Phase 2, Increment 2.3: agents and profiles as packages (D-622 to D-625)
+
+**NOT PROVEN:** nothing was tried on the operator's PC. No real AI model has worked as an agent: both engines are proven with scripted models (D-002).
+
+**Done (on the branch):**
+- Item 1 (D-622, D-623): an agent is `agent.jsonc` and `agent.md`. The tools it names are a limit the kernel keeps beside the grant (`tools` in the session's request); naming one gives nothing.
+- Item 2 (D-624): `/agent`; the session's record holds the agent whole at its version. Service API 1.8.0 (`agents.list`, `sessions.create` with `agent`, `profiles.list` of a project).
+- Item 3 (D-622, D-625): a profile package's values are judged at install by the rule every layer has; `/profile` lists it by number.
+- Done when: one package (`packages/runner/test/agents/note-keeper`) works on `claude-sdk` and on `open` (`packages/runner/test/agent-acceptance.ts`): its command beyond the grant parks as without the agent, and its edit is refused though the grant allows it.
+- `verify-windows-app` installs an agent through the folder picker and starts a session as it.
+- His actions: start as an agent 2 (/agent, its number); install and turn on one 3, as any package; a profile 2 (/profile, then /profile and its number).
+
+**Remaining:** CI green on the head; review; PR #127 merged first; the merge gate.
 
 ## Phase 2, Increment 2.2: skills (D-615 to D-621)
 
@@ -111,7 +125,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 | | |
 |---|---|
-| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, on its branch: skills) |
+| Layers moved | L0 (2.0, merged: adoption and carry-in); L5, L0 (2.1, merged: packages and the store); L5, L2 (2.2, on its branch: skills); L5, L3, L1, L8 (2.3, on its branch: agents and profiles) |
 | Days used | 0 of 21 (3 weeks from 2026-12-23); work began 2026-12-22 |
 | Operator use | Not yet: a try of about 10 minutes on his PC after 2.7 (NS-7), when the director says so. |
 

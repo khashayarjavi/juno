@@ -36,7 +36,7 @@ async function start(): Promise<void> {
     base: () => [],
     trust: { levels: () => readTrustLevels([{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }]), grants: new GrantStore(TEST_ANCHOR), workspace: join(dir, "work"), checkCommand: fixedCommandRefusal },
   });
-  server = new ServiceApiServer(layer, { manager, parameters: () => parameters, extensions: hostExtensions({ root, journal: layerJournal(layer), parameters: () => parameters, secret }) });
+  server = new ServiceApiServer(layer, { manager, parameters: () => parameters, extensions: hostExtensions({ root, journal: layerJournal(layer), parameters: () => parameters, base: () => [], secret }) });
   await server.listen(socket);
   client = await connectService(socket);
 }

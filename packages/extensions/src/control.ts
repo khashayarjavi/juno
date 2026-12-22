@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedPackage, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { EXTENSIONS_RECORD, type ExtensionControl, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedProfile, type PackageChanges, type PackageSource, type PackageView, type ProjectFolder, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
+import { type Definition, readDefinition } from "./definition.js";
 import { type GitPrograms, fetchPackage } from "./git.js";
 import { type Manifest, asksOf, notYet } from "./manifest.js";
 import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, packageFolders, sha256 } from "./package.js";
@@ -24,6 +27,8 @@ export type ExtensionsOptions = {
   readonly limits: () => PackageLimits;
   /** The folders of a project where its own skills are looked for; none when not given. */
   readonly projectSkills?: () => readonly string[];
+  /** Why the values a package brings may not be set at that layer, each in plain words; empty when they may. */
+  readonly values: (layer: "agent" | "session", source: string, values: Readonly<Record<string, unknown>>) => readonly string[];
   readonly secret: SecretCheck;
   readonly git: GitPrograms;
 };
@@ -165,6 +170,32 @@ export class Extensions implements ExtensionControl {
         const { title, description } = this.#view(installed, project);
         return { name, title, description, kind: current.kind, version: current.version, hash: current.hash, folder: this.#store.files(current.hash) };
       });
+  }
+
+  agents(project: string): readonly LoadedAgent[] {
+    return this.loaded(project).flatMap((loaded) => {
+      const definition = this.#defined(loaded);
+      return definition?.kind === "agent" ? [{ ...loaded, agent: definition.agent }] : [];
+    });
+  }
+
+  profiles(project: string): readonly LoadedProfile[] {
+    return this.loaded(project).flatMap((loaded) => {
+      const definition = this.#defined(loaded);
+      return definition?.kind === "profile" ? [{ ...loaded, values: definition.values }] : [];
+    });
+  }
+
+  /** What a stored version defines, or null for a kind that defines nothing and a version from before JUNO read them. */
+  #defined({ kind, hash }: Pick<InstalledVersion, "kind" | "hash">): Definition | null {
+    const checked = this.#store.check(hash);
+    if (!checked.ok) return null;
+    try {
+      return readDefinition(kind, (path) => (checked.index.files.some((file) => file.path === path) ? readFileSync(join(this.#store.files(hash), path)) : null));
+    } catch (error: unknown) {
+      if (error instanceof PackageRefusal) return null;
+      throw error;
+    }
   }
 
   /** THE judgement whether a path is a skill's file a session of `project` may open now (D-413; Increment 2.2 item 4). */
@@ -325,6 +356,11 @@ export class Extensions implements ExtensionControl {
   async #judge(opened: Opened, folder: string): Promise<JudgedPackage> {
     const judged = await judgePackage(opened.tree, folder, { limits: this.#options.limits(), secret: this.#options.secret, fallback: opened.fallback });
     if (opened.source.kind === "project" && judged.manifest.kind !== "skill") throw new PackageRefusal(`it is a ${judged.manifest.kind}, and only skills are taken from a project's own folder`);
+    const { definition } = judged;
+    if (definition !== null) {
+      const refusals = definition.kind === "agent" ? this.#options.values("agent", "the agent", definition.agent.parameters) : this.#options.values("session", "the profile", definition.values);
+      if (refusals.length > 0) throw new PackageRefusal(`it sets parameters it may not set: ${refusals.join("; ")}`);
+    }
     return opened.named === undefined ? judged : { ...judged, manifest: opened.named(judged.manifest) };
   }
 
@@ -340,7 +376,7 @@ export class Extensions implements ExtensionControl {
     if (had !== undefined && had.current.kind !== kind) throw new PackageRefusal(`${name} is installed as a ${had.current.kind}, and this one is a ${kind}; remove the installed one first`);
     const wasDamaged = had !== undefined && !this.#store.check(had.current.hash).ok;
     const hash = this.#store.put(judged);
-    const made: InstalledVersion = { hash, kind, version, source, asks: asksOf(judged.manifest) };
+    const made: InstalledVersion = { hash, kind, version, source, asks: asksOf(judged.manifest, judged.definition) };
     if (had?.current.hash === hash && !wasDamaged) throw new PackageRefusal(`${name} ${version} is installed already, with this very content`);
     const same = had?.current.hash === hash;
     const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || asksBeyond(had, made).length > 0);

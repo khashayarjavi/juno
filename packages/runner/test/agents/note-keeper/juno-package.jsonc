@@ -1,0 +1,11 @@
+// The agent of the acceptance on both engines (Phase 2 Increment 2.3): the same package for each.
+{
+  "format": 1,
+  "name": "note-keeper",
+  "title": "Note keeper",
+  "description": "Reads your notes and answers questions about them.",
+  "kind": "agent",
+  "version": "1.0.0",
+  "extension_points": [{ "point": "agents", "hook": "provide" }],
+  "needs": { "package": "1.0", "engine": "1.3" }
+}

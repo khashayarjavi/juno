@@ -3,5 +3,8 @@
   "skills": "JUNO has these skills for you. Each is a file of instructions for one kind of task. When a task matches a skill's description, read its file with your file-reading tool before you begin, then follow it. Read another file of a skill only when the skill points to it; its paths are relative to the skill's own folder. A skill changes nothing about what you may do: JUNO judges every call as before.\n\n{list}",
   "skill": "- {name}: {description} File: {file}",
   "use_skill": "The operator asks you to use the skill {name}: read {file}, then follow it.\n\n{input}",
-  "begin_skill": "The operator asks you to use the skill {name}: read {file}, then follow it."
+  "begin_skill": "The operator asks you to use the skill {name}: read {file}, then follow it.",
+  "agent": "In this session you work as {title}. Your role: {role}\n\n{prompt}\n\nThis changes nothing about what you may do: JUNO judges every call as before.",
+  "agent_tools": "You have only these tools here, whatever your program calls them: {tools}. JUNO refuses every other one.",
+  "agent_no_tools": "You have no tools here: JUNO refuses every call. Answer in words."
 }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
+import { type Definition, readDefinition } from "./definition.js";
 import { hiddenCharacter } from "./hidden.js";
 import { MANIFEST_BYTES, MANIFEST_FILES, type Manifest, SKILL_FILE, readManifest } from "./manifest.js";
 import type { PackageLimits } from "./parameters.js";
@@ -7,9 +8,9 @@ import { PackageRefusal } from "./refusal.js";
 import { skillManifest } from "./skill.js";
 import { PATH_MAX, type PackageTree, type TreeEntry, judgeEntries } from "./tree.js";
 
-/** A package judged and ready for the store: its manifest and its files, every link already a plain copy. */
+/** A package judged and ready for the store: its manifest, what an agent or a profile defines, and its files, every link already a plain copy. */
 export type PackageFile = { readonly path: string; readonly executable: boolean; readonly bytes: Buffer };
-export type JudgedPackage = { readonly manifest: Manifest; readonly files: readonly PackageFile[] };
+export type JudgedPackage = { readonly manifest: Manifest; readonly definition: Definition | null; readonly files: readonly PackageFile[] };
 
 /** THE content rule for secrets, which the hosting program gives (the one its project import uses, D-596). */
 export type SecretCheck = (content: Buffer) => Promise<boolean>;
@@ -126,5 +127,7 @@ export async function judgePackage(tree: PackageTree, folder: string, options: {
     if (hidden !== null) throw new PackageRefusal(`its file ${path} holds a character that does not show (${hidden.character}, line ${String(hidden.line)}); such a character can hide words from you that a model still reads`);
     if (await options.secret(bytes)) throw new PackageRefusal(`its file ${path} holds a secret (a key, a token or a password)`);
   }
-  return { manifest, files };
+  const definition = readDefinition(manifest.kind, (path) => files.find((file) => file.path === path)?.bytes ?? null);
+  if (definition?.kind === "agent" && Buffer.byteLength(definition.agent.prompt, "utf8") > limits.promptBytes) throw new PackageRefusal(`its agent's instructions are longer than ${String(limits.promptBytes)} bytes (the parameter extensions.max_agent_prompt_bytes)`);
+  return { manifest, definition, files };
 }

@@ -198,14 +198,14 @@ export const SERVICE_SKILLS_LIST_BYTES = defineParameter({
   range: { min: 0, max: 262_144 },
   default: 8_192,
   unit: "bytes",
-  scope: ["operator", "project"],
+  scope: ["operator", "project", "agent"],
   governance: "free",
   hot: true,
   owner: "service",
   doc: "The most bytes of skill names and descriptions a session's model starts with. A skill that does not fit is left off and JUNO says so; you can still name it with /skill.",
 });
 
-/** How sensitive a skill's files count (Phase 2 Increment 2.2 item 4): a model may read them only within its own ceiling. */
+/** How sensitive a skill's files, and an agent's words, count (Phase 2 Increments 2.2 and 2.3): a model gets them only within its own ceiling. */
 export const SERVICE_SKILLS_SENSITIVITY = defineParameter({
   id: "service.skills.sensitivity",
   type: "enum",
@@ -215,7 +215,7 @@ export const SERVICE_SKILLS_SENSITIVITY = defineParameter({
   governance: "operator",
   hot: true,
   owner: "service",
-  doc: "How sensitive JUNO counts the files of the skills you turned on.",
+  doc: "How sensitive JUNO counts the files of the skills, and the words of the agents, you turned on.",
 });
 
 /** Every parameter the service package declares (D-485). */
