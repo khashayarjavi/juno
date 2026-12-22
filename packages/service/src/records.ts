@@ -338,6 +338,30 @@ export function sessionSensitivity(project: ProjectView): Sensitivity {
 }
 
 /**
+ * THE work a session's record holds so far (Phase 2 Increment 2.5): the session it goes on from, whose words it was seeded
+ * with, and each engine run that was sent input. `admitted`: false when the run's first input was refused, so the kernel
+ * admitted no session for it and it read nothing.
+ */
+export function earlierWork(entries: readonly NoteEntry[]): { readonly from: string | null; readonly runs: readonly { readonly run: string; readonly admitted: boolean }[] } {
+  let from: string | null = null;
+  let run: string | null = null;
+  const inputs = new Map<string, number>();
+  const unread = new Set<string>();
+  for (const { note } of entries) {
+    if (note.type === "service_handoff" && note.from !== undefined) from = note.from;
+    if (note.type === "service_run") run = note.run;
+    if (run === null) continue;
+    // JUNO's own word to go on (a document it gave) follows an input of his, so a refusal of it is never of the run's first.
+    if (note.type === "service_input" || note.type === "service_continued") {
+      inputs.set(run, (inputs.get(run) ?? 0) + 1);
+      unread.delete(run);
+    }
+    if (note.type === "service_outcome" && note.state === "refused" && inputs.get(run) === 1) unread.add(run);
+  }
+  return { from, runs: [...inputs.keys()].map((name) => ({ run: name, admitted: !unread.has(name) })) };
+}
+
+/**
  * THE transcript summary a session hands to the session that continues it on another engine (D-413; Increment 1.6 item
  * 2; D-544): the operator's inputs and the model's texts, in order, each a line `operator: ...` or `model: ...`, the
  * newest kept whole up to `bytes` (UTF-8) and the oldest dropped first, with a count of what was left out.

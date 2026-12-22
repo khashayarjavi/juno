@@ -9,7 +9,7 @@ import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineS
 import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { PROJECT_DRAFT_MINUTES, PROJECT_GRANT_DAYS, SERVICE_DOCUMENTS_BYTES_PER_TOKEN, SERVICE_DOCUMENTS_WORKING_TOKENS, SERVICE_TOOLS_CALL_MINUTES, SERVICE_TOOLS_SENSITIVITY, PROJECT_GRANT_WARN_DAYS, SERVICE_EVENT_INPUT_BYTES, SERVICE_HANDOFF_SUMMARY_BYTES, SERVICE_PLUGINS_MAX_FAILURES, SERVICE_PLUGINS_SENSITIVITY, SERVICE_SKILLS_LIST_BYTES, SERVICE_SKILLS_SENSITIVITY, SERVICE_VIEW_DIFF_LINES } from "./parameters.js";
-import { EXTENSIONS_RECORD, ID, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
+import { EXTENSIONS_RECORD, ID, earlierWork, holdsRun, type Continuation, type GrantStatus, type NoteEntry, INDEX_RECORD, type ParkOffer, type ProjectView, type ServiceNote, type SessionView, continuation, grantStatus, parkOffer, projectAt, projectsOf, sessionRecord, sessionSensitivity, sessionView, sessionsOf, transcriptSummary } from "./records.js";
 import { type EntryView, entryView } from "./view.js";
 import type { AgentView, LoadedAgent, ProfileView, SessionAgent, SessionProfile } from "./agents.js";
 import { type DocumentNote, documentKey, documentsNow, roomFor, takenBy } from "./documents.js";
@@ -1205,19 +1205,12 @@ export class SessionManager {
 
   /**
    * How sensitive the data in a session's work so far may be: the kernel counts each run from nothing, so this is the most
-   * it holds of any run of the session, and of the session it goes on from, whose words it was seeded with. A run that was
-   * sent input and that the kernel no longer holds counts as the highest class.
+   * it holds of any run of the session, and of the session it goes on from, whose words it was seeded with. A run that
+   * worked and that the kernel no longer holds counts as the highest class.
    */
   #workOf(id: string): Sensitivity {
-    let from: string | null = null;
-    let run: string | null = null;
-    const worked = new Set<string>();
-    for (const { note } of this.#sessions.get(id) ?? []) {
-      if (note.type === "service_handoff" && note.from !== undefined) from = note.from;
-      if (note.type === "service_run") run = note.run;
-      if (note.type === "service_input" && run !== null) worked.add(run);
-    }
-    return [...worked].reduce<Sensitivity>((held, next) => maxSensitivity(held, this.#options.sensitivityOf?.(next) ?? HIGHEST), from === null ? "public" : this.#workOf(from));
+    const { from, runs } = earlierWork(this.#sessions.get(id) ?? []);
+    return runs.reduce<Sensitivity>((held, { run, admitted }) => maxSensitivity(held, this.#options.sensitivityOf?.(run) ?? (admitted ? HIGHEST : "public")), from === null ? "public" : this.#workOf(from));
   }
 
   /** The same, with the words of the skills and the agent, which JUNO's own instructions hold. */

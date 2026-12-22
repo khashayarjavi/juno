@@ -75,8 +75,10 @@ export class PluginRuns {
     if (opened === undefined) return { outcome: "reject", plugin: "", says: "that session's run is over, so JUNO asks its plugins nothing and lets no call of it run" };
     const answers = await Promise.all(this.#at(opened, RESTRICT_POINT).map((plugin) => this.#judged(run, opened, plugin, call, mayTell)));
     const said = strictest(answers);
-    // He let this very call through, once: a hold no longer stands in its way, and a denial still does.
-    if (said?.outcome === "park" && opened.released.delete(callKey(call))) return { ...said, outcome: "proceed" };
+    // He let this very call through, once: a hold no longer stands in its way, and a denial still does. The once is spent
+    // by the call's next pass, held or not, so it never lifts a later hold.
+    const once = said?.outcome !== "reject" && opened.released.delete(callKey(call));
+    if (said?.outcome === "park" && once) return { ...said, outcome: "proceed" };
     return said;
   }
 
@@ -232,7 +234,7 @@ export class PluginRuns {
       // It broke the contract while nothing was asked of it: journalled, and its process is gone.
       broke: (why) => {
         if (opened.connections.get(plugin.name)?.connection === connection) opened.connections.delete(plugin.name);
-        if (this.#runs.get(run) === opened) this.#note(opened, plugin, null, "failed", why);
+        if (this.#runs.get(run) === opened) void this.#unwaited((async () => this.#note(opened, plugin, null, "failed", why))());
       },
     });
     opened.connections.set(plugin.name, { hash: plugin.hash, connection });
