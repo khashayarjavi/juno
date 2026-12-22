@@ -13,7 +13,7 @@ export type { SecretCheck } from "./package.js";
 export { EXTENSIONS_FETCH_SECONDS, EXTENSIONS_MAX_AGENT_PROMPT_BYTES, EXTENSIONS_MAX_BYTES, EXTENSIONS_MAX_FILES, EXTENSIONS_MAX_FILE_BYTES, EXTENSIONS_MAX_SOURCE_BYTES, EXTENSIONS_PARAMETERS, EXTENSIONS_PROJECT_SKILLS, EXTENSIONS_SERVER_CALL_SECONDS, EXTENSIONS_SERVER_MAX_ANSWER_BYTES, EXTENSIONS_SERVER_MAX_TOOLS, EXTENSIONS_SERVER_START_SECONDS, type PackageLimits, packageLimits } from "./parameters.js";
 export { PackageRefusal } from "./refusal.js";
 export { HttpTransport, type RemoteCall } from "./mcp/http.js";
-export { ServerKeys } from "./mcp/keys.js";
+export { ServerKeys, keyAddress } from "./mcp/keys.js";
 export { MCP_OLDER_VERSIONS, MCP_VERSION, McpClient, ServerProblem } from "./mcp/protocol.js";
 export { type LocalServers, type ServerHost, connectServer, proposedClass } from "./mcp/servers.js";
 export { StdioTransport } from "./mcp/stdio.js";

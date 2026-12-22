@@ -112,10 +112,11 @@ function prerequisites(): void {
 }
 
 /** The operator's machine as 68c7fa8's guide left it: accounts, his state, his own change to the unit. */
-function existingInstall(): void {
+function existingInstall(tools = true): void {
   groups.add(L.hookGroup);
   accounts.set(L.runner, { uid: 1001, gid: 1001, home: "/home/juno-runner" });
   accounts.set(L.agent, { uid: 1002, gid: 1002, home: "/home/juno-agent" });
+  if (tools) accounts.set(L.extension, { uid: 1003, gid: 1003, home: L.extensionHome });
   put("/opt/juno/dist/build-manifest.json", '{"old":true}\n');
   put("/opt/juno/docs/examples/juno-hook.service", readFileSync(join(ROOT, "docs", "examples", "juno-hook.service"), "utf8"));
   put("/opt/juno/containers/docker-compose.yml", "services: {}\n");
@@ -209,6 +210,32 @@ describe("Increment 1.8 item 1: juno install upgrades the existing install in pl
     expect(await install({ from: "/opt/juno", claudeSdk: "/opt/claude-agent-sdk/sdk.mjs", claude: "/opt/claude-agent-sdk/cli.js" }, io())).toBe(1);
     expect(ran.join("\n")).toMatch(/must be root's and writable by nobody else/);
     expect(ran.filter((line) => !line.startsWith("ERR") && !line.includes("juno-build-check"))).toEqual([]);
+  });
+});
+
+describe("Phase 2 Increment 2.4 item 8: the tool servers' own account (P2-R4)", () => {
+  // proves item 8 on an upgrade and P2-R4: the account is made in no other group, with no login; it has its own launcher
+  // with node and python alone in its list, and may not enter the workspace
+  it("makes juno-extension and its launcher on an upgrade, and names them in the engines file", async () => {
+    existingInstall(false);
+    put("/opt/juno.next/dist/mediated/src/tool-door.js", "");
+    put(L.python, "", 0o755);
+    expect(await install({ from: "/opt/juno.next" }, io()), ran.join("\n")).toBe(0);
+    expect(ran).toContain("/usr/sbin/useradd --create-home --home-dir /home/juno-extension --user-group --shell /usr/sbin/nologin juno-extension");
+    expect(ran).toContain("/usr/sbin/usermod -G  juno-extension");
+    expect(ran).toContain("/usr/bin/passwd -l juno-extension");
+    expect(ran).toContain(`/usr/sbin/runuser -u juno-agent -- /usr/bin/setfacl -m u:juno-extension:--- ${at(L.workspace)}`);
+    const { servers, launcher } = JSON.parse(read(L.engines).split("\n").slice(1).join("\n")) as { servers: { account: number; socket: string }; launcher: { account: number } };
+    expect(servers).toEqual({ socket: L.extensionLauncherSocket, account: accounts.get(L.extension)?.uid, programs: { node: L.node, python3: L.python } });
+    expect(servers.account).not.toBe(launcher.account);
+    expect(JSON.parse(read(L.extensionLauncherConfig))).toEqual({ socket: L.extensionLauncherSocket, homes: L.extensionHomes, account_home: L.extensionHome, programs: [L.node, L.python] });
+    expect(read(L.extensionLauncherUnit)).toMatch(/^User=juno-extension$/m);
+    expect(read(L.extensionLauncherUnit)).toMatch(/^NoNewPrivileges=yes$/m);
+    expect(ran).toContain("/usr/bin/systemctl restart juno-extension-launcher.service");
+    // A second run makes no second account.
+    ran = [];
+    expect(await install({ from: "/opt/juno" }, io())).toBe(0);
+    expect(ran.filter((line) => line.includes("useradd"))).toEqual([]);
   });
 });
 

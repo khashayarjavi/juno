@@ -153,8 +153,9 @@ const COMMAND_SITES: readonly { readonly file: string; readonly holds: string; r
   { file: "packages/runner/src/up.ts", holds: "commandText(serviceLogCommand())", from: "the service unit's fixed name (D-569)" },
   { file: "packages/runner/src/doctor.ts", holds: 'commandText(serviceCommand("restart"))', from: "the service unit's fixed name (D-564)" },
   { file: "packages/runner/src/doctor.ts", holds: 'commandText(launcherServiceCommand("restart"))', from: "the launcher unit's fixed name (D-564)" },
+  { file: "packages/runner/src/doctor.ts", holds: 'commandText(launcherServiceCommand("restart", "extension"))', from: "the tool servers' launcher unit's fixed name (Phase 2 Increment 2.4)" },
   { file: "packages/runner/src/doctor.ts", holds: "commandText(JOURNAL_REPORT)", from: "the install layout's fixed journal, anchors and journal key (D-564)" },
-  { file: "packages/runner/src/install.ts", holds: "`ExecStartPre=+/usr/bin/rm -f ${L.launcherSocket}`,", from: "a line of the launcher's systemd unit, not a message: the install layout's fixed launcher socket (D-552)" },
+  { file: "packages/runner/src/install.ts", holds: "`ExecStartPre=+/usr/bin/rm -f ${socket}`,", from: "a line of the launcher's systemd unit, not a message: the install layout's fixed launcher sockets (D-552)" },
 ];
 
 describe("no command a message gives holds a value from a workspace (operator ruling D-251)", () => {

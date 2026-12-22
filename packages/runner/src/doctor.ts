@@ -257,6 +257,19 @@ export async function doctorChecks(io: DoctorIo): Promise<readonly { readonly na
     const differs = setting !== "auto" && setting !== now;
     return { ok: true, says: `with ${approvalWords(now)}${differs ? `; your setting asks for ${setting}: ${setting === "hello" ? "set up a Windows PIN if this PC has none, then " : ""}run JUNO Setup to switch` : ""}` };
   });
+  // 11. The account local tool servers run as (P2-R4; Phase 2 Increment 2.4), by starting one program there.
+  await check("The account your tool servers run as", async () => {
+    if (file === null) return { ok: false, problem: "not checked: the engines file did not read (check 1)", fix: "fix check 1 first" };
+    const { servers } = file as EnginesFile;
+    const account = io.account(L.extension);
+    if (account === null || servers === undefined) return { ok: false, problem: account === null ? `the account ${L.extension} is missing, so no tool server can run on this PC` : `the engines file names no launcher for ${L.extension}, so no tool server can run on this PC`, fix: REINSTALL };
+    if (servers.account !== account.uid || servers.account === (file as EnginesFile).launcher.account) return { ok: false, problem: `the engines file names uid ${String(servers.account)} for tool servers, but ${L.extension} is uid ${String(account.uid)}`, fix: REINSTALL };
+    if (!io.isSocket(servers.socket)) return { ok: false, problem: `the tool servers' launcher is not running (no socket at ${servers.socket})`, fix: `${commandText(launcherServiceCommand("restart", "extension"))} (from your admin account)` };
+    const { node } = servers.programs;
+    if (node === undefined) return { ok: false, problem: "the engines file names no program to run a tool server with", fix: REINSTALL };
+    const ran = await runAsAgent(io.launcher(servers.socket, servers.account), node, ["--version"], "private");
+    return ran.code === 0 ? { ok: true, says: `${L.extension} (uid ${String(ran.uid)}): neither JUNO's service nor your AI programs run as it, and it may not enter ${L.workspace}` } : { ok: false, problem: `a program did not run as ${L.extension} (it exited ${String(ran.code)})`, fix: REINSTALL };
+  });
   return results;
 }
 
