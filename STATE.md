@@ -76,6 +76,16 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 1, field fix after 1.12: approvals without Windows Hello, PR #123
+- **PR:** [khashayarjavi/juno#123](https://github.com/khashayarjavi/juno/pull/123), merged 2026-12-21 (UTC) as `ad2a68d357dddc2281a428ea8a3e3359bd6d1a33`, pinned to head `6a1e4b40c43228626e9e65aee26dece480de9559`, branch `claude/project-thread-hq3j3p` from main 7c091c0. Main's tree equals the head (`git diff --stat` empty).
+- **Ruling:** the director's, operator decision of 2026-12-22 (D-584, quoted). Decisions D-584 to D-589. Parameter: `approval.method`. Service API 1.4.0.
+- **Reviewer:** round 1 MERGE on 6199848 (fresh context; notes B-308 to B-314); confirmed MERGE on db7e0cc (documents), 4b68e16 (D-589's hang guard) and 6a1e4b4 (wording).
+- **CI on the head 6a1e4b4:** verify run 50915560529, all seven jobs green on the first attempt (verify 157171149518, verify-rootless 157171148974, verify-rootless-operator 157171149091, verify-slow 157171149424, verify-slow-disk 157171148803, verify-removal 157171148998, verify-windows 157171148308). North-star run 50915560513 green, and its re-run after the description edit, run 50922088494, green.
+- **CI on superseded heads:** verify-slow-disk failed on 6199848 (157163038461) and db7e0cc (157166452608): phone.test.ts against vitest's 5 s default, outside the change; D-589 sizes its guard (closes B-157).
+- **Fails with the feature removed:** Windows, run 50910046778 (seven of eight removals fail; the eighth is recorded in D-585); thirteen one-line removals in the other tests; D-588's fix, six tests.
+- **CI on main for ad2a68d:** verify run 50922292068, all seven jobs green on the first attempt (verify 157193757924, verify-rootless 157193757422, verify-rootless-operator 157193757999, verify-slow 157193758244, verify-slow-disk 157193758019, verify-removal 157193758135, verify-windows 157193758068).
+- BACKLOG: B-305 to B-314; B-157 closed.
+
 ### Phase 1, field fix after 1.12: JUNO Setup on Windows PowerShell 5.1, PR #122
 - **PR:** [khashayarjavi/juno#122](https://github.com/khashayarjavi/juno/pull/122), merged 2026-12-21 as `7c091c0614e30a79476f3c416de457949f71b448`, pinned to head `e2d54c7bc0f420d538a39d37464b600201321223`, branch `claude/project-thread-ylo4rz` from main d67a9ba. Main's tree equals the head (`git diff --stat e2d54c7 origin/main` empty).
 - **Ruling:** the director's of 2026-12-21 (D-580, quoted). Decisions D-580 to D-583.
