@@ -137,7 +137,7 @@ repository, its journal, its logs or a message.
 **What these models may see:** at most your projects' docs and code (`internal`), never anything more sensitive.
 
 For support, `juno provider add <name> --model <id> --ceiling public|internal`, `juno provider list` and
-`juno provider remove <name>` do the same from the JUNO command prompt; JUNO reads a change made that way when it next
+`juno provider remove <name>` do the same from the **JUNO command prompt**; JUNO reads a change made that way when it next
 starts.
 
 ## 5. Open JUNO from Windows, and keep it up
