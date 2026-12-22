@@ -138,6 +138,14 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window and the Windows app (D-
       expect(await windows?.({ action: "add" }, stop.signal)).toEqual({ status: "cancelled", text: "", project: null });
       input = JSON.stringify({ status: "done", text: "late", project: null });
       expect(await run("answer", TOKEN, id)).toEqual({ heard: false });
+      // Given up on twice: the first one's late result is not taken for heard either.
+      const again = new AbortController();
+      steps.push(async () => {
+        await run("wait", TOKEN);
+        again.abort();
+      });
+      expect((await windows?.({ action: "add" }, again.signal))?.status).toBe("cancelled");
+      expect(await run("answer", TOKEN, id)).toEqual({ heard: false });
       return 0;
     };
     expect(await runAppHost(["open", "--window", TOKEN], io())).toBe(0);

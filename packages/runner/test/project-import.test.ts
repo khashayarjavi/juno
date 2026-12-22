@@ -192,6 +192,23 @@ describe("Increment 1.12 item 3: a project comes in from Windows (D-574)", () =>
 
   // proves item 3 (PR #121 review round 1): a secret-named file that enters only in a merge commit is named too, and
   // nothing of the project reaches the workspace
+  // proves D-596: a bundle carrying a file that no commit reaches (which no check of the history can see) leaves it behind
+  it("brings in nothing that the history does not reach", async () => {
+    const repo = await operatorRepo();
+    writeFileSync(join(dir, "stray"), "a file no commit holds\n");
+    const stray = (await git(repo, "hash-object", "-w", join(dir, "stray"))).trim();
+    const reached = (await git(repo, "rev-list", "--objects", "--all", "--no-object-names")).trim();
+    const packing = runFile(GIT, ["pack-objects", "--stdout", "-q"], { cwd: repo, encoding: "buffer" });
+    packing.child.stdin?.end(`${reached}\n${stray}\n`);
+    const honest = await bundleOf(repo);
+    const whole = Buffer.concat([honest.subarray(0, honest.indexOf("\n\n") + 2), (await packing).stdout]);
+    expect((await juno(["prepare", "myapp"])).code).toBe(0);
+    await sign("myapp");
+    expect((await juno(["receive", "myapp", "--kind", "git"], whole)).code).toBe(0);
+    const held = await git(join(work, "myapp"), "cat-file", "--batch-all-objects", "--batch-check=%(objectname)");
+    expect(held).toContain((await git(repo, "rev-parse", "HEAD")).trim());
+    expect(held).not.toContain(stray);
+  });
   it("keeps nothing of a repository whose merge alone adds a secret-named file", async () => {
     const repo = await operatorRepo();
     await git(repo, "merge", "-q", "--no-ff", "--no-commit", "feature");

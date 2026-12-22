@@ -42,7 +42,7 @@ export type LiveProvidersOptions = {
   readonly store: ProviderStore;
   readonly presets: Readonly<Record<string, ProviderPreset>>;
   readonly call: ReachFetch;
-  /** The ceiling a picked model is given (`engine.open.provider_ceiling`). */
+  /** The ceiling a newly picked model is given (`engine.open.provider_ceiling`). */
   readonly ceiling: string;
   /** How long a checked key waits for its models to be picked (`engine.open.provider_offer_minutes`). */
   readonly offerMs: number;
@@ -123,7 +123,7 @@ export class LiveProviders implements ProviderControl {
     const strange = models.find((model) => !held.models.includes(model));
     if (strange !== undefined) throw new Error(`nothing was saved: ${JSON.stringify(strange)} is not one of the models offered`);
     const preset = this.#preset(held.provider);
-    this.#options.store.save(held.provider, preset, held.key, [...new Set(models)], this.#options.ceiling);
+    this.#options.store.save(held.provider, preset, held.key, [...new Set(models)], this.#options.ceiling, true);
     this.#offers.delete(offer);
     this.#read();
     this.#options.changed();

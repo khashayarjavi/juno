@@ -414,7 +414,8 @@ export async function runProjectImport(command: string, words: readonly string[]
         const secrets = [...new Set([...judged.named, ...judged.scan.filter((file) => found.has(file.oid)).map((file) => file.path)])];
         if (secrets.length > 0) throw new ImportRefusal(`it holds files that are, or look like, secrets (${secrets.slice(0, 10).join(", ")}${secrets.length > 10 ? ", ..." : ""}), so nothing of it was kept`);
         try {
-          await git(io, ["clone", "--quiet", check, folder], gitMs);
+          // Not a local copy (git's default for a path), which would carry in objects no ref reaches, so none of the checks saw.
+          await git(io, ["clone", "--quiet", "--no-local", check, folder], gitMs);
           const safe = ["-c", `safe.directory=${folder}`, "-C", folder];
           if (kind === "folder") {
             rmSync(join(folder, ".git"), { recursive: true, force: true });

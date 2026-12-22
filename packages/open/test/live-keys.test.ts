@@ -79,11 +79,12 @@ async function turn(client: ServiceClient, session: string, text: string): Promi
 }
 
 /** Adds the scripted provider as `/keys` does: the key once, then models from the offer. */
-async function add(client: ServiceClient, key: string | null, chosen: string[]): Promise<void> {
+async function add(client: ServiceClient, key: string | null, chosen: string[]): Promise<Record<string, unknown>> {
   const offered = await ask(client, "providers.offer", { provider: "groq", ...(key === null ? {} : { key }) });
   expect(offered.error).toBe("");
   const added = await ask(client, "providers.add", { offer: offered.result["offer"], models: chosen });
   expect(added.error).toBe("");
+  return added.result;
 }
 
 /** Every file under `folder`, with its bytes. */
@@ -218,6 +219,14 @@ describe("The ruling of 2026-12-22, item 2: API keys live in JUNO (D-594, D-595)
       expect((await ask(client, "providers.test", { provider: "groq" })).result["ok"]).toBe(true);
       const offered = await ask(client, "providers.offer", { provider: "groq" });
       expect(offered.result["models"]).toEqual([{ model: "a-model", chosen: true }, { model: "model-b", chosen: false }]);
+      // Choosing models, then replacing the key: the model that stays keeps the stricter ceiling he set, a new one gets the parameter's.
+      const both = [{ engine: "open", model: "groq/a-model", ceiling: "public" }, { engine: "open", model: "groq/model-b", ceiling: "internal" }];
+      expect((await ask(client, "providers.add", { offer: offered.result["offer"], models: ["a-model", "model-b"] })).result["models"]).toEqual(both);
+      good = [FIRST];
+      expect((await add(client, FIRST, ["a-model", "model-b"]))["models"]).toEqual(both);
+      const catalogue = JSON.parse(readFileSync(join(world.dir, "state", "models.jsonc"), "utf8").replace(/^\/\/.*$/gm, "")) as { models: Record<string, unknown> };
+      expect(catalogue.models["open/groq/a-model"]).toEqual({ says: "mine", ceiling: "public", fallback: [] });
+      expect(catalogue.models["claude-sdk/claude"]).toEqual({ says: "mine", ceiling: "internal", fallback: [] });
     });
     expect(keysFolder(INSTALL_LAYOUT.providers)).toBe(INSTALL_LAYOUT.providerKeys);
   }, 60_000);

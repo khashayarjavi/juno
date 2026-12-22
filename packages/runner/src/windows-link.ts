@@ -16,6 +16,7 @@ import { EffectiveParameters, ParameterRegistry, defineParameter } from "../../c
  *
  *   <folder>/<token>/window.json    the process that is JUNO's window
  *   <folder>/<token>/request.json   what the operator asked, until the Windows app takes it (it is then removed)
+ *   <folder>/<token>/waiting.json   the one request JUNO's window waits for now; no other's result is taken
  *   <folder>/<token>/answer.json    what came of the request it names
  *   <folder>/<token>/ended          JUNO's window was left in order
  */
@@ -150,22 +151,26 @@ export class WindowsLink {
     const id = randomBytes(8).toString("hex");
     const asked = join(this.#place, "request.json");
     const answered = join(this.#place, "answer.json");
+    const waiting = join(this.#place, "waiting.json");
     rmSync(answered, { force: true });
+    put(waiting, { id });
     put(asked, { ...request, id });
     const since = this.#io.now();
     for (;;) {
       const answer = take(answered);
       if (answer !== null && answer["id"] === id) {
         rmSync(answered, { force: true });
+        rmSync(waiting, { force: true });
         return { status: answer["status"] as WindowsAnswer["status"], text: String(answer["text"]), project: (answer["project"] as string | null | undefined) ?? null };
       }
       if (signal.aborted) {
         rmSync(asked, { force: true });
-        put(join(this.#place, "given-up.json"), { id });
+        rmSync(waiting, { force: true });
         return { status: "cancelled", text: "", project: null };
       }
       if (existsSync(asked) && this.#io.now() - since >= waitMs) {
         rmSync(asked, { force: true });
+        rmSync(waiting, { force: true });
         return { status: "problem", text: `JUNO's Windows side did not take this up in ${String(seconds)} seconds (the parameter ${APP_LINK_SECONDS.id}).\nIf one of JUNO's windows is still open in Windows, finish it and try again. Otherwise close JUNO and open it again from the JUNO shortcut.`, project: null };
       }
       await this.#io.pause(pollMs);
@@ -218,7 +223,7 @@ export function giveAnswer(io: LinkIo, token: string, id: string, text: string):
   const project = answer["project"] ?? null;
   if (!["done", "cancelled", "problem"].includes(String(answer["status"])) || typeof answer["text"] !== "string" || answer["text"].length > TEXT_MAX || !(project === null || (typeof project === "string" && PROJECT.test(project)))) throw new Error('an answer is {"status": "done" | "cancelled" | "problem", "text": "...", "project": "<name>" or null}');
   const place = join(io.folder, token);
-  if (!windowOpen(io, place) || take(join(place, "given-up.json"))?.["id"] === id) return false;
+  if (!windowOpen(io, place) || take(join(place, "waiting.json"))?.["id"] !== id) return false;
   put(join(place, "answer.json"), { id, status: answer["status"], text: answer["text"], project });
   return true;
 }

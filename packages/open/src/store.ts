@@ -136,8 +136,12 @@ export class ProviderStore {
     return strange === undefined ? null : `${JSON.stringify(strange)} is not a model name (letters, digits and . _ : / @ + - only)`;
   }
 
-  /** Keeps a provider's key and these models of it (replacing what was kept of it); answers the key's file. Throws, before anything is written, on a refusal. */
-  save(name: string, preset: ProviderPreset, key: string, models: readonly string[], ceiling: string): string {
+  /**
+   * Keeps a provider's key and these models of it (replacing what was kept of it); answers the key's file. `ceiling` is
+   * each model's, or, with `keep`, only a new model's: one that stays keeps the entry the operator has for it, so a
+   * stricter ceiling he set is never raised without his say (D-594). Throws, before anything is written, on a refusal.
+   */
+  save(name: string, preset: ProviderPreset, key: string, models: readonly string[], ceiling: string, keep = false): string {
     const refused = this.refusal(name, models, ceiling) ?? keyRefusal(key);
     if (refused !== null) throw new Error(refused);
     const keyName = providerKeyName(name);
@@ -150,7 +154,10 @@ export class ProviderStore {
     const entry = { name: preset.name, package: preset.package, settings: { baseURL: preset.baseURL, apiKey: `{env:${keyName}}` }, models: Object.fromEntries(models.map((model) => [model, { name: model }])) };
     writeProviders(this.#paths.providers, { ...providers, providers: { ...providers.providers, [name]: entry }, keys: { ...providers.keys, [keyName]: keyFile } });
     const kept = Object.fromEntries(Object.entries(catalogue.models).filter(([existing]) => !existing.startsWith(`open/${name}/`)));
-    for (const model of models) kept[keyOf({ engine: "open", model: `${name}/${model}` })] = { says: `${model}, on your ${preset.name} key. Free tiers have daily limits and may keep what they are sent.`, ceiling, fallback: [] };
+    for (const model of models) {
+      const entry = keyOf({ engine: "open", model: `${name}/${model}` });
+      kept[entry] = keep && Object.hasOwn(catalogue.models, entry) ? catalogue.models[entry] : { says: `${model}, on your ${preset.name} key. Free tiers have daily limits and may keep what they are sent.`, ceiling, fallback: [] };
+    }
     writeCatalogue(this.#paths.models, { ...catalogue, models: kept });
     return keyFile;
   }

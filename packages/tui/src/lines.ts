@@ -10,13 +10,17 @@ import { Writable } from "node:stream";
 export type TerminalOutput = NodeJS.WritableStream & { readonly isTTY?: boolean; readonly columns?: number };
 
 export class Lines {
-  readonly #lines: Interface;
+  #lines: Interface;
+  readonly #input: NodeJS.ReadableStream;
+  readonly #shown: Writable;
   readonly #terminal: boolean;
   readonly #prompt: string;
   #muted = false;
   /** Lines arriving now are thrown away: the rest of a paste after a secret line. */
   #dropping = false;
   #ended = false;
+  /** The reader is being replaced by a new one (`secret`): its closing is not the end of the input. */
+  #renewing = false;
   readonly #waiting: string[] = [];
   #taker: ((line: string | null) => void) | null = null;
   /** What Ctrl+C does now; false: nothing was running, so the app is left. */
@@ -33,25 +37,33 @@ export class Lines {
     });
     Object.defineProperty(shown, "columns", { get: () => output.columns });
     output.on("resize", () => shown.emit("resize"));
-    this.#lines = createInterface({ input, output: shown, terminal: this.#terminal });
-    this.#lines.setPrompt(prompt);
+    this.#input = input;
+    this.#shown = shown;
+    this.#lines = this.#open([]);
+  }
+
+  #open(kept: string[]): Interface {
+    const lines = createInterface({ input: this.#input, output: this.#shown, terminal: this.#terminal, history: kept });
+    lines.setPrompt(this.#prompt);
     // A secret line never stays in the reader's history, where the arrow keys would show it.
-    this.#lines.on("history", (history: string[]) => {
+    lines.on("history", (history: string[]) => {
       if (this.#muted) history.shift();
     });
-    this.#lines.on("line", (line) => {
+    lines.on("line", (line) => {
       if (this.#dropping) return;
       if (this.#muted) this.#dropping = true;
       if (this.#taker === null) this.#waiting.push(line);
       else this.#give(line);
     });
-    this.#lines.on("SIGINT", () => {
+    lines.on("SIGINT", () => {
       if (!this.onInterrupt()) this.close();
     });
-    this.#lines.on("close", () => {
+    lines.on("close", () => {
+      if (this.#renewing) return;
       this.#ended = true;
       this.#give(null);
     });
+    return lines;
   }
 
   #give(line: string | null): void {
@@ -85,6 +97,16 @@ export class Lines {
       await new Promise((resolve) => setImmediate(resolve));
       return line;
     } finally {
+      // The reader also keeps what was cut or undone while typing (Ctrl+Y would show it): a new one goes on, with the
+      // earlier lines only.
+      if (!this.#ended) {
+        const old = this.#lines as Interface & { readonly history: string[] };
+        // Closed first: closing gives the terminal its own line editing back, which the new reader then turns off again.
+        this.#renewing = true;
+        old.close();
+        this.#renewing = false;
+        this.#lines = this.#open([...old.history]);
+      }
       this.#muted = false;
       this.#dropping = false;
     }

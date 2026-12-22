@@ -65,5 +65,4 @@ Only say yes to these windows right after you asked JUNO for something. **/grant
 ## Good to know
 
 - JUNO never asks you for a password. (If you kept the password box when the key was made, Windows asks for it each time.)
-- If something is wrong and JUNO's advice does not fix it, run JUNO Setup again: it loses nothing. The message names
-  the file that says what went wrong.
+- If something is wrong and JUNO's advice does not fix it, run JUNO Setup again (it loses nothing).

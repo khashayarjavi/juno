@@ -319,7 +319,9 @@ describe("The ruling of 2026-12-22 item 1: JUNO's window stays open during a Win
 
 /** A terminal the operator types at: what the app shows on it, waited for by its own words, never by time (D-465). */
 class Terminal {
-  readonly input = new PassThrough();
+  /** Whether the app reads each key itself (raw), or the terminal edits and echoes the line. */
+  raw = false;
+  readonly input = Object.assign(new PassThrough(), { setRawMode: (raw: boolean) => (this.raw = raw) });
   readonly output = Object.assign(new PassThrough(), { isTTY: true, columns: 200 });
   screen = "";
   #from = 0;
@@ -398,13 +400,16 @@ describe("The ruling of 2026-12-22 item 2: API keys in JUNO, /keys (D-594, D-595
     await keyboard.shows("go back.");
     keyboard.type("1\r");
     await keyboard.shows("Enter alone goes back.");
-    keyboard.type(`${KEY}\r${KEY}\r`);
+    // Cut and put back first, so the reader's own store of cut text holds it too (Ctrl+U, Ctrl+Y).
+    keyboard.type(`${KEY}\u0015\u0019\r${KEY}\r`);
     await keyboard.shows("to go back.");
+    expect(keyboard.raw).toBe(true);
     keyboard.type("1\r");
     await keyboard.shows("Saved.");
     await keyboard.shows("go back.");
     keyboard.type("\r");
     keyboard.type("\u001b[A\u001b[A\u001b[A\u001b[A\u001b[A");
+    keyboard.type("\u0019");
     keyboard.type("\u0015/quit\r");
     expect(await run).toBe(0);
     expect(providers.given).toEqual([KEY]);
