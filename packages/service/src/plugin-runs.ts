@@ -17,6 +17,8 @@ type Addition = { readonly plugin: string; readonly title: string; readonly text
 
 type Run = {
   readonly project: string;
+  /** How sensitive what the run was given of earlier work may be; the kernel counts each run from nothing. */
+  readonly given: Sensitivity;
   readonly write: (note: PluginNote) => void;
   readonly connections: Map<string, { readonly hash: string; readonly connection: PluginConnection }>;
   /** What the plugins add to the model's instructions, as last asked. */
@@ -35,7 +37,8 @@ type Run = {
 const TURN_OFF = "To turn it off: /extensions in the JUNO app";
 
 const callKey = ({ tool, input }: Pick<JudgedCall, "tool" | "input">): string => canonicalJson([tool, input]);
-const within = (sensitivity: Sensitivity | null, most: Sensitivity): boolean => sensitivity !== null && maxSensitivity(sensitivity, most) === most;
+/** Whether what a run read, with what it was given of earlier work, may be sent to a plugin; not known: no. */
+const within = ({ given }: Run, sensitivity: Sensitivity | null, most: Sensitivity): boolean => sensitivity !== null && maxSensitivity(maxSensitivity(sensitivity, given), most) === most;
 
 /**
  * The plugins of each engine run (Phase 2 Increment 2.5 items 2 to 5): started on their first use, for one run only, and
@@ -57,8 +60,8 @@ export class PluginRuns {
     this.#limits = options.limits;
   }
 
-  open(run: string, project: string, write: (note: PluginNote) => void): void {
-    this.#runs.set(run, { project, write, connections: new Map(), additions: [], held: new Map(), released: new Set(), muted: new Set(), withheld: new Set(), closed: new Set() });
+  open(run: string, { project, given, write }: Pick<Run, "project" | "given" | "write">): void {
+    this.#runs.set(run, { project, given, write, connections: new Map(), additions: [], held: new Map(), released: new Set(), muted: new Set(), withheld: new Set(), closed: new Set() });
   }
 
   /**
@@ -79,7 +82,7 @@ export class PluginRuns {
     const { name, title } = plugin;
     const denied = (why: string): Restriction => ({ outcome: "reject", plugin: name, says: `the plugin ${title} (${name}) checks calls here, and ${why}, so the call is denied. ${TURN_OFF}` });
     const { sensitivity: most } = this.#limits();
-    if (!within(sensitivity, most)) return denied(`this session has read data more sensitive than a plugin may be sent (${most}, the parameter ${SERVICE_PLUGINS_SENSITIVITY.id})`);
+    if (!within(opened, sensitivity, most)) return denied(`this session has read data more sensitive than a plugin may be sent (${most}, the parameter ${SERVICE_PLUGINS_SENSITIVITY.id})`);
     const answer = await this.#ask(run, opened, plugin, RESTRICT_POINT, { tool, input });
     if (answer === null) return denied("it failed (why is in the session's history)");
     const { decision, why } = answer;
@@ -189,7 +192,7 @@ export class PluginRuns {
   #tellable(opened: Run, point: PluginPoint, sensitivity: Sensitivity | null): readonly LoadedPlugin[] {
     const { sensitivity: most } = this.#limits();
     const plugins = this.#at(opened, point).filter(({ broken }) => broken === null);
-    if (within(sensitivity, most)) return plugins;
+    if (within(opened, sensitivity, most)) return plugins;
     for (const plugin of plugins) {
       if (sensitivity === null || opened.withheld.has(plugin.hash)) continue;
       opened.withheld.add(plugin.hash);

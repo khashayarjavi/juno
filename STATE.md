@@ -31,7 +31,9 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 **Review:** round 1 DO NOT MERGE on 41392cd, two findings, both fixed: after a switch to another engine the plugins were sent a session's words as if nothing sensitive had been read; and an old version's failures could turn off a version he had just accepted (`packages/service/test/plugins.test.ts`, `packages/extensions/test/plugins.test.ts`).
 
-**Remaining:** review round 2, CI green on the head, the merge gate.
+Round 2 DO NOT MERGE on 94bb69b: the first fix judged earlier work by the project's grant now, so a trust level lowered before the switch hid what had been read. Fixed: it is what the kernel holds of each earlier run.
+
+**Remaining:** review round 3, CI green on the head, the merge gate.
 
 ## Phase 2, Increment 2.4: MCP servers (D-626 to D-632)
 

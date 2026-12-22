@@ -73,9 +73,13 @@ afterEach(async () => {
 });
 
 function open(run: string): void {
-  runs.open(run, "app", (note) => {
-    notes.push(note);
-    wake?.();
+  runs.open(run, {
+    project: "app",
+    given: "public",
+    write: (note) => {
+      notes.push(note);
+      wake?.();
+    },
   });
 }
 

@@ -8015,7 +8015,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling, Phase 2 Increment 2.5
 - A plugin only adds to the model's instructions, after JUNO's own text and under its name; it cannot change that text. What it shows for a tool's result is written beside the result; the model and the journal keep the result as it was.
 - A plugin is sent nothing of a session that has read more than `service.plugins.sensitivity` (default `internal`), and a check there denies the call. Its words count as that sensitive, so a model that may not have them is not given them. The short reason a check gives (up to 500 characters) reaches the model with the denial, under the same rule.
-- A session that goes on from another, or in a later run, counts as at least as sensitive as its project lets in, since the kernel counts each run from nothing and the model has the earlier words.
+- The kernel counts each engine run from nothing, so a run also counts as sensitive as the earlier work it goes on from (its session's runs, and the session it was switched from), as the kernel holds them; a run it no longer holds counts as the highest class.
 
 ## D-637 — A plugin that fails (item 4) (autopilot ruling)
 - Date: 2026-12-22

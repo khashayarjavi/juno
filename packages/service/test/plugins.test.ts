@@ -119,20 +119,43 @@ describe("Increment 2.5 items 2 and 4: a call, asked of the session's plugins", 
     expect(views(id).filter(({ kind }) => kind === "plugin")).toMatchObject([{ plugin: "one", outcome: "withheld" }, { plugin: "two", outcome: "withheld" }]);
   });
 
-  // proves item 2 across a switch: the new session is seeded with the earlier one's words, so its plugins are told nothing the earlier one's were not, though the kernel counts the new run from nothing
-  it("sends nothing of a session that goes on from a more sensitive one", async () => {
-    await open({ extensions, sensitivityOf: () => null, base: () => [{ layer: "operator", source: "operator.jsonc", values: { "service.plugins.sensitivity": "public" } }] });
+  // proves item 2 (review rounds 1 and 2): what a session was given of earlier work counts, by what the kernel holds of that work and never by the grant in force now: across switches, a resume, and a run the kernel no longer holds
+  it("sends nothing of a session whose earlier work read more than a plugin may be sent", async () => {
+    const read = new Map<string, Sensitivity>();
+    await open({ extensions, sensitivityOf: (run) => read.get(run) ?? null });
+    /** Sends one input, and says whether the plugins were asked anything of the session. */
+    const told = async (id: string): Promise<boolean> => {
+      asked = [];
+      await manager.send(id, "again");
+      const run = manager.session(id).runs.at(-1) ?? "";
+      if (!read.has(run)) read.set(run, "public");
+      manager.toolResult(run, { tool: "Read", failed: false, result: "x", sensitivity: "public" });
+      const said = await manager.restrict(run, call);
+      expect(said?.outcome).toBe(asked.length > 0 ? "proceed" : "reject");
+      return asked.length > 0;
+    };
+    const switched = async (id: string): Promise<string> => (await manager.switchModel(id, { engine: manager.session(id).engine === "script" ? "other" : "script", model: "script-model" })).id;
+
     const { id } = await session();
-    await manager.send(id, "hello");
-    expect(asked.some(({ point }) => point === "session.events")).toBe(true);
-    const next = await manager.switchModel(id, { engine: "other", model: "script-model" });
-    expect(next.id).not.toBe(id);
-    asked = [];
-    await manager.send(next.id, "again");
-    expect(engine.sent.concat(other.sent).at(-1)).toContain("hello");
-    manager.toolResult(next.runs[0] ?? "", { tool: "Read", failed: false, result: "x", sensitivity: "public" });
-    expect(await manager.restrict(next.runs[0] ?? "", call)).toMatchObject({ outcome: "reject", says: expect.stringContaining("more sensitive than a plugin may be sent") as unknown });
-    expect(asked).toEqual([]);
+    // Nothing was sent before the first switch, so there is nothing it carries.
+    const fresh = await switched(id);
+    expect(await told(fresh)).toBe(true);
+    // Each of these reads nothing itself; what it goes on from did.
+    read.set(manager.session(fresh).runs[0] ?? "", "confidential");
+    const second = await switched(fresh);
+    expect(await told(second)).toBe(false);
+    expect(engine.sent.at(-1)).toContain("operator: again");
+    const third = await switched(second);
+    expect(await told(third)).toBe(false);
+    await manager.stop(third);
+    await manager.resume(third, []);
+    expect(manager.session(third).runs).toHaveLength(2);
+    expect(await told(third)).toBe(false);
+    // The kernel holds nothing of this one's first run, though it was sent input.
+    const lost = await session();
+    expect(await told(lost.id)).toBe(true);
+    read.delete(lost.run);
+    expect(await told(await switched(lost.id))).toBe(false);
   });
 
   // proves item 2: a result too long to be journalled with its event is not sent to a plugin either
