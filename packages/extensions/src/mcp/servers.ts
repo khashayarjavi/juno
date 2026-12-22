@@ -34,6 +34,8 @@ class ServerConnection implements ToolConnection {
   #client: McpClient | null = null;
   #listing: Promise<Listing> | null = null;
   #closed = false;
+  /** The keys this server was given. */
+  #given: readonly string[] = [];
 
   constructor(loaded: LoadedServer, host: ServerHost) {
     this.#loaded = loaded;
@@ -45,12 +47,22 @@ class ServerConnection implements ToolConnection {
     this.#listing ??= this.#ask().tools().finally(() => {
       this.#listing = null;
     });
-    const { tools, refused } = await this.#listing;
+    const { tools, refused } = await this.#withheld(this.#listing);
     return { tools: tools.map((tool): ServerTool => ({ name: tool.name, description: tool.description, input_schema: tool.input_schema, proposed: proposedClass(tool) })), refused };
   }
 
   async call({ name, description, input_schema }: ServerTool, input: Readonly<Record<string, unknown>>): Promise<ToolAnswer> {
-    return this.#ask().call({ name, description, input_schema, hints: {} }, input);
+    return this.#withheld(this.#ask().call({ name, description, input_schema, hints: {} }, input));
+  }
+
+  /** What the server answered, or why it failed, with any key it was given taken out: a key reaches its server only (item 6). */
+  async #withheld<T>(answer: Promise<T>): Promise<T> {
+    const clean = (text: string): string => this.#given.reduce((left, key) => left.replaceAll(key, "[a key JUNO took out]"), text);
+    try {
+      return JSON.parse(this.#given.map((key) => JSON.stringify(key).slice(1, -1)).reduce((left, key) => left.replaceAll(key, "[a key JUNO took out]"), JSON.stringify(await answer))) as T;
+    } catch (error: unknown) {
+      throw error instanceof ServerProblem ? new ServerProblem(clean(error.message)) : error;
+    }
   }
 
   close(): void {
@@ -72,6 +84,8 @@ class ServerConnection implements ToolConnection {
       if (value === null) throw new ServerProblem(`it needs its key ${key.name}, which you have not given it yet`);
       return [{ ...key, value }];
     });
+    // A key shorter than this is found in ordinary words, and is no secret.
+    this.#given = given.map(({ value }) => value).filter((value) => value.length >= 8);
     if ("url" in server) return new HttpTransport(server.url, { keys: () => Object.fromEntries(given.map(({ header = "Authorization", prefix = "", value }) => [header, `${prefix}${value}`])), call: this.#host.remote, limits });
     const program = local?.programs[server.run.program];
     if (local === null || program === undefined) throw new ServerProblem(local === null ? "this copy of JUNO has no account to run a local tool server in; run JUNO Setup again" : `this PC has no ${server.run.program} JUNO may start it with`);

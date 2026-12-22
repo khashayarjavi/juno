@@ -490,6 +490,8 @@ type ClassProbe = {
   readonly build: (layer: unknown, socket?: string) => Promise<unknown>;
   /** The state a layer for it must judge (its socket, for a service). */
   readonly state: readonly { what: string; path: string; kind: "socket" }[];
+  /** Why the start-up check cannot judge the place this class serves, and which test holds it instead. None for a class it judges. */
+  readonly unjudged?: string;
 };
 
 function sessionsOn(layer: unknown, work = fx.work): MediatedSessions {
@@ -567,6 +569,9 @@ const CLASS_PROBES: Readonly<Record<string, ClassProbe>> = {
       return service;
     },
     state: [],
+    // One new folder for each engine run, in the exchange folder (as the engines' own channels, D-511), so none is there
+    // when the service starts; packages/mediated/test/tool-door.test.ts holds who may enter it and that it goes.
+    unjudged: "a new folder for each engine run",
   },
   "class.GatewayService": {
     build: async (layer, socket = fx.socket) => {
@@ -639,6 +644,13 @@ describe("D-194 C: every registered class runs only on a layer the shared check 
         const other = await openTestLayer("hook", { journal: fx.journal, workspaces: [fx.work], state: stateOf(probe) });
         await expect(probe.build(other)).rejects.toThrow(/was opened for the .* service, not the/);
       });
+    }
+
+    if (probe.unjudged !== undefined) {
+      it(`${entry.id}: is the only class whose place the start-up check cannot judge (${probe.unjudged})`, () => {
+        expect(Object.entries(CLASS_PROBES).filter(([, { unjudged }]) => unjudged !== undefined).map(([id]) => id)).toEqual(["class.ToolDoorService"]);
+      });
+      continue;
     }
 
     // proves D-148 / D-194: a layer whose check did not judge the workspace (or socket) this class uses is refused
