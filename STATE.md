@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.7, acceptance (all layers of Phase 2), the last of the phase. Branch `claude/project-thread-503s0d`, PR #132, with main (2.6, PR #131) merged in. After it: "Report for the director", and stop.
+**Current increment:** none. Increments 2.0 to 2.7 are merged (PRs #125 to #132), and a fix to the slow-disk check after them (PR #133, D-650). Next: "Report for the director", and stop; the director writes the Phase 3 plan.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -21,7 +21,7 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 **NOT PROVEN:** nothing was tried on the operator's PC; no real AI model has used a package (D-002); DPBDS was not used (P2-R6).
 
-**Done (on the branch):**
+**Done:**
 - Item 1: a skill, a tool server, a plugin and the invented system in one session, on `claude-sdk` and on `open`, across a restart, an upgrade and a step back; then all removed, JUNO as it was, and the journal verifies (`packages/runner/test/phase-2-acceptance.ts`; `docs/evidence/phase-2-acceptance.md`).
 - Items 2 and 3: held by `verify-windows-app` and `verify-removal`, which have run them since 2.1 and 2.2.
 - Item 4: `docs/using-juno.md`, "Installing and removing".
@@ -32,7 +32,7 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 **CI on superseded heads:** a191b98: verify-slow-disk 157730662811 timed out in tests 2.7 does not touch, after the copy took 149 s to reach the disk (B-390).
 
-**Remaining:** CI green, the merge gate on the final head (PR #132); then "Report for the director".
+Merged as PR #132. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.6: systems (D-639 to D-642)
 
@@ -231,13 +231,23 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 2, Increment 2.7: acceptance, PR #132
+- **PR:** [khashayarjavi/juno#132](https://github.com/khashayarjavi/juno/pull/132), merged 2026-12-22 as `d31de3fb7c8dade4dbe71294893f2f410364414d`, pinned to head `271a10216abf998e4b07e9a4558571553329b277`, branch `claude/project-thread-503s0d`, on main 29cfff0. Main's tree equals the head (`git diff --stat` empty).
+- Decision D-643. No parameter, no change of a contract, no change to JUNO's own code.
+- **Reviewer (fresh context each round):** round 1 MERGE on 5fc06cb; round 2 MERGE on 271a102, after 2.5 and 2.6 had merged.
+- **CI on the head 271a102:** verify run 51093207961, all eight jobs green on the first attempt (verify 157768406350, verify-rootless 157768406878, verify-rootless-operator 157768406893, verify-slow 157768406956, verify-slow-disk 157768406997, verify-removal 157768406991, verify-windows 157768407234, verify-windows-app 157768407003). North-star 157768433264 and, after the description edit, 157899450283 green (157768408290 was cancelled by an edit).
+- **CI on superseded heads:** a191b98: verify-slow-disk 157730662811 timed out in tests 2.7 does not touch (B-390).
+- **CI on main for the merges this record closes:** cda41cd (2.4) run 51073644336, green on attempt 2 (attempt 1: verify-slow-disk, B-390); 00bde0e (2.5) run 51089544912, green on the re-run (first: verify-removal 157755642434, `queue.test.ts` at vitest's 5 s, of the B-297 kind); 29cfff0 (2.6) run 51093036378, all eight green.
+- **CI on main for d31de3f:** still running when this was written (18:05Z); its result goes in with PR #133's record.
+- BACKLOG: B-432, B-433; carried in B-442 to B-448. Round 2's two notes: B-449, B-450.
+
 ### Phase 2, Increment 2.6: systems, PR #131
 - **PR:** [khashayarjavi/juno#131](https://github.com/khashayarjavi/juno/pull/131), merged 2026-12-22 as `29cfff08e0bceac79f7173ac966ff6a841be06cc`, pinned to head `08c233480c4d5de23bffeffa0e97a63459c2279e`, branch `claude/project-thread-59osfy`, on main 00bde0e. Main's tree equals the head (`git diff --stat` empty).
 - Decisions D-639 to D-642. Service API 1.11.0, package contract 1.1.0. Parameters: `service.documents.bytes_per_token`, `service.documents.working_tokens`, `router.model.unlisted_context`.
 - **Reviewer (fresh context each round):** round 1 DO NOT MERGE on a73578a (a plugin an upgrade brought was not counted as on when the store could not be opened; an upgrade that dropped a plugin lifted its check without his word); round 2 DO NOT MERGE on 1943549 (a part turned off for failing stayed off in another version); round 3 MERGE on d62d63c; round 4 MERGE on 08c2334, after 2.5's newer head was merged in.
 - **CI on the head 08c2334:** verify run 51081633545, attempt 2, all eight jobs green (verify 157756254749, verify-rootless 157756148670, verify-rootless-operator 157756275874, verify-slow 157756275908, verify-slow-disk 157756145265, verify-removal 157756263612, verify-windows 157756150028, verify-windows-app 157756250483). Attempt 1: the same, but verify-slow-disk 157728244695 timed out in tests 2.6 does not touch (B-390). North-star 157728047445 and, after the description edit, 157767143060 green (157728014799 was cancelled by an edit).
 - **CI on superseded heads:** 1943549: verify-windows-app 157712628233 failed on a real defect of the terminal app (typed-ahead text read out of order), fixed. d62d63c: verify-removal 157717283701 timed out in native-engine.test.ts (B-441).
-- **CI on main for the merge commit:** PENDING.
+- **CI on main for 29cfff0:** verify run 51093036378, all eight jobs green.
 - BACKLOG: B-417 to B-431, B-441; B-442 and B-443 from round 4 were carried in by 2.7.
 
 ### Phase 2, Increment 2.5: plugins and the monotonic rule, PR #130
@@ -246,7 +256,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - **Reviewer (fresh context each round):** round 1 DO NOT MERGE on 41392cd (after a model switch plugins were sent a sensitive session's words; an old version's failures could turn off a newly accepted version); round 2 DO NOT MERGE on 94bb69b (the first of these, when the trust level was lowered before the switch); round 3 DO NOT MERGE on a28c640 (a call let pass once could lift a later hold); round 4 MERGE on 3725e85.
 - **CI on the head 3725e85:** verify run 51079409250, all eight jobs green on the first attempt (verify 157720517765, verify-rootless 157720517117, verify-rootless-operator 157720518073, verify-slow 157720517965, verify-slow-disk 157720517741, verify-removal 157720517995, verify-windows 157720517806, verify-windows-app 157720517914). North-star 157720296767 and, after the description edit, 157755177832 green (157720281270 was cancelled by an edit).
 - **CI on superseded heads:** 41392cd, 94bb69b and a28c640 were cancelled by the next push; every job that had finished on 41392cd and 94bb69b was green.
-- **CI on main for 00bde0e:** PENDING.
+- **CI on main for 00bde0e:** verify run 51089544912, green on the re-run (first: verify-removal 157755642434, `queue.test.ts` at vitest's 5 s, of the B-297 kind).
 - BACKLOG: B-396 to B-416, B-440. Round 4's five notes: B-444 to B-448.
 
 ### Phase 2, Increment 2.4: MCP servers, PR #129
@@ -255,7 +265,7 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - **Reviewer (fresh context each round):** round 1 DO NOT MERGE on 494ae6e (an approval also covered another server with the same package name); a review of f950323 was cut off by the usage limit without a verdict; round 2 DO NOT MERGE on 839e683 (a package installed over the approved one from another place kept the approval and got its key); round 3 MERGE on 76c5b74.
 - **CI on the head 76c5b74:** verify run 51065793153, all eight jobs green on the first attempt (verify 157673618870, verify-rootless 157673619060, verify-rootless-operator 157673619094, verify-slow 157673618624, verify-slow-disk 157673619256, verify-removal 157673619319, verify-windows 157673619237, verify-windows-app 157673618936). North-star 157673451711 and, after the description edit, 157698863639 green.
 - **CI on superseded heads:** 494ae6e: a test expected the key JUNO now takes out of a server's answer. f950323: tests left read-only folders behind; verify-slow-disk timed out on a busy disk (B-390).
-- **CI on main for cda41cd:** verify run 51073644336, PENDING.
+- **CI on main for cda41cd:** verify run 51073644336: attempt 1 seven of eight jobs green, verify-slow-disk failed (157700370991: the tests started on a busy disk); attempt 2 green (157733399841). PR #133 removes the likely cause (D-650).
 - BACKLOG: B-375 to B-386, B-390 to B-395; carried in B-387 to B-389. Round 3's five notes: B-396 to B-400.
 
 ### Phase 2, Increment 2.3: agents and profiles as packages, PR #128
