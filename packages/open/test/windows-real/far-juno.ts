@@ -1,10 +1,9 @@
 import { execFile } from "node:child_process";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { MemoryAnchorSink, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../../enforcement/test/index.js";
 import { type EngineHostModule, runHookServeCli, systemFilesystemIo } from "../../../mediated/src/index.js";
-import { INSTALL_LAYOUT as L, dispatch, engineHosting, runUp } from "../../../runner/src/index.js";
-import { connectService } from "../../../service/src/index.js";
+import { INSTALL_LAYOUT as L, dispatch, engineHosting, runUp, systemUpIo } from "../../../runner/src/index.js";
 import { ENGINE_PARAMETERS, hostEngine } from "../../src/host.js";
 import { FakeOpenCode, type ReachFetch } from "../../src/index.js";
 import { FAKE_KEY, FAKE_MODELS, FAKE_PROVIDER } from "./fake-provider.js";
@@ -59,15 +58,6 @@ async function serve(): Promise<number> {
   );
 }
 
-async function answers(): Promise<boolean> {
-  try {
-    (await connectService(L.apiSocket)).close();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** The service, in a session of its own, so it outlives this command and its wsl.exe, as systemd's does. */
 function startService(): Promise<number> {
   return new Promise((resolve) => {
@@ -92,19 +82,7 @@ async function main(): Promise<number> {
     return 0;
   }
   if (args[0] === "up") {
-    const text = (stream: NodeJS.WriteStream) => (words: string): void => void stream.write(words);
-    return runUp(args.slice(1), {
-      answers,
-      start: startService,
-      tick: () => new Promise((resolve) => setTimeout(resolve, 1_000)),
-      record: (value) => {
-        writeFileSync(L.keepUp, JSON.stringify(value), { mode: 0o600 });
-      },
-      now: () => new Date(),
-      seconds: 60,
-      out: text(process.stdout),
-      err: text(process.stderr),
-    });
+    return runUp(args.slice(1), { ...systemUpIo(), start: startService });
   }
   return dispatch(args);
 }

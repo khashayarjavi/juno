@@ -6,19 +6,11 @@ permissions:
   contents: read
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        script: [packages\open\test\windows-real\run.ps1, packages\runner\test\windows-native\run.ps1]
-        n: [1, 2, 3]
-        exclude:
-          - { script: 'packages\runner\test\windows-native\run.ps1', n: 2 }
-          - { script: 'packages\runner\test\windows-native\run.ps1', n: 3 }
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ${{ matrix.script }}
+        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\runner\test\windows-native\run.ps1

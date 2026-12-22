@@ -13,6 +13,7 @@ export { INSTALL_LAYOUT } from "./layout.js";
 export { INSTALL_PARAMETERS, INSTALL_SERVICE_START, type InstallIo, type InstallOptions, install, launcherUnit, serviceUnit } from "./install.js";
 export { DOCTOR_CHECK_SECONDS, DOCTOR_PARAMETERS, type DoctorIo, type Verdict, doctorChecks, runDoctor } from "./doctor.js";
 export { SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp, startingLine } from "./up.js";
+export { systemUpIo } from "./optional-commands.js";
 export { type ClaudeLoginPlan, claudeLoginPlan, runClaudeLoginCli } from "./claude-login.js";
 export { IMPORT_GIT_SECONDS, IMPORT_MAX_BYTES, IMPORT_PARAMETERS, IMPORT_SCAN_BYTES, IMPORT_SECRET_NAMES, IMPORT_SOURCE_NAMES, IMPORT_TEMPLATE_NAMES, type ImportIo, checkHistory, cleanOrigin, nameRules, nameVerdict, runProjectImport, scanFiles } from "./project-import.js";
 export { type AppHostIo, type AskWindows, runAppHost } from "./app-host.js";

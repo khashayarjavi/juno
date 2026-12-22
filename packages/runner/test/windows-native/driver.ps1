@@ -23,6 +23,7 @@ public static class Hand {
 '@
 $A = [System.Windows.Automation.AutomationElement]
 $All = [System.Windows.Automation.Condition]::TrueCondition
+$IsWindow = New-Object System.Windows.Automation.PropertyCondition ($A::ControlTypeProperty), ([System.Windows.Automation.ControlType]::Window)
 $KeyDown = 0x100; $KeyUp = 0x101; $Click = 0xF5; $Tab = 9; $Enter = 13
 
 function Write-Hand([string]$line) { [IO.File]::AppendAllText($Log, "$line`n") }
@@ -77,7 +78,11 @@ while (-not (Test-Path -LiteralPath $Stop)) {
     $rule = [IO.File]::ReadAllText($Rules) | ConvertFrom-Json
     foreach ($window in $A::RootElement.FindAll('Children', $All)) {
       # A window can close while it is being read; the next pass sees what is there then.
-      try { Answer-Window $window $rule } catch { Write-Hand "passed over: $($_.Exception.Message)" }
+      # UI Automation gives a window that another one owns as that one's child: JUNO's message boxes have an owner (D-593).
+      try {
+        Answer-Window $window $rule
+        foreach ($owned in $window.FindAll('Children', $IsWindow)) { Answer-Window $owned $rule }
+      } catch { Write-Hand "passed over: $($_.Exception.Message)" }
     }
   } catch { }
   Start-Sleep -Milliseconds 300
