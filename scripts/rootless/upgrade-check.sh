@@ -34,8 +34,10 @@ say() { echo "upgrade-check: [$SECONDS s] $*"; }
 fail() { echo "upgrade-check: FAILED: $*" >&2; exit 1; }
 
 say "1. the machine as it was before 2.4"
-# GitHub's runner image gives these folders to everyone, and new files in them an access list; a plain Ubuntu does not.
+# GitHub's runner image gives these folders to everyone, and new files in them an access list; and it points every
+# account's programs at its own user's folders (XDG_*). A plain Ubuntu does neither.
 umask 022
+sed -i '/^XDG_/d' /etc/environment
 setfacl -b -k /opt /srv /home
 chmod 0755 /opt /srv /home
 for user in juno-extension juno-agent; do
