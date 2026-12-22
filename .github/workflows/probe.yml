@@ -6,12 +6,27 @@ permissions:
   contents: read
 jobs:
   probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [whole, with-new-setup]
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: ad2a68d, with this check laid over it
+        shell: bash
+        run: |
+          git config core.autocrlf false
+          new=$(git rev-parse HEAD)
+          git checkout -q -f ad2a68d
+          git checkout -q $new -- packages/open/test/windows-real
+          if [ "${{ matrix.variant }}" = with-new-setup ]; then git checkout -q $new -- scripts/windows/juno-setup.ps1 scripts/windows/juno-setup.json; fi
+          sed -i 's#^npx tsc -p .*#npx tsc -p packages/open/test/windows-real/tsconfig.json || true#' packages/open/test/windows-real/far-install.sh
+          git add -A; git -c user.name=x -c user.email=x@example.com commit -qm overlay; git log --oneline -2; git diff --stat HEAD~1 | tail -12
       - shell: cmd
         env:
           JUNO_E2E_SHOTS: C:\shots.png
@@ -19,5 +34,5 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shots
+          name: shots-${{ matrix.variant }}
           path: C:\shots.png
