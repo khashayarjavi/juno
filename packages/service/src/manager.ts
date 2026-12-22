@@ -183,9 +183,9 @@ function pluginMayBeOn(journal: ServiceJournal): boolean {
     const plugins = new Set<string>();
     const on = new Set<string>();
     for (const { note } of journal.read(EXTENSIONS_RECORD)) {
-      if (note.type === "service_package_installed" && note.kind === "plugin") plugins.add(note.package);
+      if (note.type === "service_package_installed" && (note.kind === "plugin" || note.parts?.some(({ kind }) => kind === "plugin") === true)) plugins.add(note.package);
       if (note.type === "service_package_enabled" && plugins.has(note.package)) on.add(note.package);
-      if ((note.type === "service_package_disabled" && note.project === null) || note.type === "service_package_removed") on.delete(note.package);
+      if ((note.type === "service_package_disabled" && note.project === null && note.part === undefined) || note.type === "service_package_removed") on.delete(note.package);
     }
     return on.size > 0;
   } catch {

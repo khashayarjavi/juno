@@ -97,14 +97,14 @@ export async function runPackageConformance(fixture: PackageFixture, options: { 
     check("its files are kept as they came", fixture.files.every((file) => kept[file.path] === Buffer.from(file.content).toString("base64")), "a file differs from what was sent");
     check("it is listed", extensions.list().some((view) => view.name === name && view.version === version), "the list does not name it");
     await extensions.enable(name, hash, "a-project");
-    check("it is on where it was turned on, and nowhere else", extensions.loaded("a-project").length === 1 && extensions.loaded("another").length === 0, "it is on in the wrong place");
+    check("it is on where it was turned on, and nowhere else", extensions.loaded("a-project")[0]?.name === name && extensions.loaded("a-project").every((loaded) => loaded.hash === hash) && extensions.loaded("another").length === 0, "it is on in the wrong place");
     const second = await install(fixture.next);
     if (second.outcome === "waiting") {
       check("the old version works on while an upgrade that asks for more waits", extensions.loaded("a-project")[0]?.hash === hash, "the old version stopped");
       await extensions.decide(name, second.package.waiting?.hash ?? "", true);
     }
     const upgraded = extensions.show(name);
-    check("it upgrades", upgraded.hash !== hash && upgraded.before === version && extensions.loaded("a-project")[0]?.hash === upgraded.hash, "the new version is not in use");
+    check("it upgrades", upgraded.hash !== hash && upgraded.before === version && extensions.loaded("a-project")[0]?.hash === upgraded.hash && extensions.loaded("a-project").every((loaded) => loaded.hash === upgraded.hash), "the new version is not in use");
     const before = extensions.show(name);
     extensions = open();
     check("a restart changes nothing", isDeepStrictEqual(extensions.show(name), before), "the package reads differently after a restart");

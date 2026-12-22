@@ -14,7 +14,7 @@ export { GRANT_PRINCIPAL, SHIPPED_TRUST_LEVELS, TRUST_SCHEMA_VERSION, type Trust
 export { type DiffLine, type DiffView, type EntryView, entryView, screenLines, toolDiff } from "./view.js";
 export type { ProviderControl, ProviderOffer, ProviderView } from "./providers.js";
 export { type SkillList, type SkillReading, skillFile, skillList } from "./skills.js";
-export { type ExtensionControl, type FolderReading, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedPackage, PACKAGE_KINDS, PACKAGE_SOURCES, type ProjectFolder, type PackageChanges, type PackageKind, type PackageSource, type PackageView } from "./extensions.js";
+export { type ExtensionControl, type FolderReading, type Found, type FoundSkill, type InstallFrom, type InstallResult, type LoadedDocument, type LoadedPackage, PACKAGE_KINDS, PACKAGE_SOURCES, type ProjectFolder, type PackageChanges, type PackageKind, type PackageSource, type PackageView } from "./extensions.js";
 export { type DoorTools, type OfferedTool, type OpenDoor, type ToolDoors, ToolRuns } from "./tool-runs.js";
 export { type JudgedCall, type PluginLimits, PluginRuns } from "./plugin-runs.js";
 export { type LoadedPlugin, PLUGIN_ANSWERS, PLUGIN_POINTS, type PluginAnswers, type PluginConnection, PluginDefinition, type PluginPoint, type PluginQuestions, RESTRICT_POINT } from "./plugins.js";

@@ -132,6 +132,8 @@ export const ServiceNote = z.discriminatedUnion("type", [
     source: z.strictObject({ kind: z.enum(PACKAGE_SOURCES), place: z.string().max(4096), commit: z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/).nullable() }),
     asks: z.array(z.string().min(1).max(2000)),
     waits: z.boolean(),
+    /** The packages a system brings (Phase 2 Increment 2.6), as its content names them. */
+    parts: z.array(z.strictObject({ name: Package, kind: z.enum(PACKAGE_KINDS) })).optional(),
   }),
   /** The operator's decision on a version that waited. */
   packageNote({ type: "service_package_decided" }, { package: Package, hash: PackageHash, accepted: z.boolean() }),
@@ -139,7 +141,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
   packageNote({ type: "service_package_back" }, { package: Package, hash: PackageHash }),
   /** He turned a version on, having seen what it asks for: in one project, or (null) in every project. */
   packageNote({ type: "service_package_enabled" }, { package: Package, hash: PackageHash, project: z.string().regex(ID).nullable(), asks: z.array(z.string().min(1).max(2000)) }),
-  packageNote({ type: "service_package_disabled" }, { package: Package, project: z.string().regex(ID).nullable(), /** Set when JUNO turned it off itself, after repeated failures. */ why: z.string().optional() }),
+  packageNote({ type: "service_package_disabled" }, { package: Package, project: z.string().regex(ID).nullable(), /** One part of a system, when only that was turned off. */ part: Package.optional(), /** Set when JUNO turned it off itself, after repeated failures. */ why: z.string().optional() }),
   /** Its stored content is not what was installed: it is not loaded, and the operator is told. */
   packageNote({ type: "service_package_damaged" }, { package: Package, hash: PackageHash, reason: z.string() }),
   packageNote({ type: "service_package_removed" }, { package: Package }),

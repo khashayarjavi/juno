@@ -180,7 +180,7 @@ describe("Increment 2.1: refused at install, with the reason (item 4)", () => {
     ["a hook kind its point does not take", [manifest({ extension_points: [{ point: "tool.call.before", hook: "transform" }] })], /only lets a package restrict/],
     ["a contract JUNO does not have", [manifest({ needs: { cloud: "1.0" } })], /does not have \(cloud 1\.0\)/],
     ["a newer major of a contract", [manifest({ needs: { engine: "9.0" } })], /needs engine 9\.0/],
-    ["a newer minor of a contract", [manifest({ needs: { package: "1.99" } })], /needs package 1\.99, and this copy of JUNO has 1\.0\.0/],
+    ["a newer minor of a contract", [manifest({ needs: { package: "1.99" } })], /needs package 1\.99, and this copy of JUNO has 1\.1\.0/],
     ["an unknown field in the manifest", [manifest({ grants: ["all"] })], /not one JUNO can read/],
     ["a kernel parameter", [manifest({ parameters: [{ id: "package.thing.x", type: "boolean", governance: "kernel", scope: ["operator"], hot: true, default: true, doc: "X." }] })], /not one JUNO can read/],
     ["another module's parameter", [manifest({ parameters: [{ id: "service.run.minutes", type: "boolean", governance: "free", scope: ["operator"], hot: true, default: true, doc: "X." }] })], /must be named package\.thing\./],

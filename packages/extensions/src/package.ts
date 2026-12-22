@@ -6,17 +6,21 @@ import { MANIFEST_BYTES, MANIFEST_FILES, type Manifest, SKILL_FILE, readManifest
 import type { PackageLimits } from "./parameters.js";
 import { PackageRefusal } from "./refusal.js";
 import { skillManifest } from "./skill.js";
+import { type Member, SYSTEM_FILE, type SystemDefinition, misfit } from "./system.js";
+import { readingTree } from "./project.js";
 import { PATH_MAX, type PackageTree, type TreeEntry, judgeEntries } from "./tree.js";
 
 /** A package judged and ready for the store: its manifest, what an agent or a profile defines, and its files, every link already a plain copy. */
 export type PackageFile = { readonly path: string; readonly executable: boolean; readonly bytes: Buffer };
-export type JudgedPackage = { readonly manifest: Manifest; readonly definition: Definition | null; readonly files: readonly PackageFile[] };
+/** A part of a system: a package in a folder of it. */
+export type JudgedPart = { readonly folder: string; readonly manifest: Manifest; readonly definition: Definition | null };
+export type JudgedPackage = { readonly manifest: Manifest; readonly definition: Definition | null; readonly parts: readonly JudgedPart[]; readonly files: readonly PackageFile[] };
 
 /** THE content rule for secrets, which the hosting program gives (the one its project import uses, D-596). */
 export type SecretCheck = (content: Buffer) => Promise<boolean>;
 
-/** What a package's index holds: the manifest JUNO reads it by, and every file with its own hash. Its SHA-256 is the package's hash. */
-export type PackageIndex = { readonly manifest: Manifest; readonly files: readonly { readonly path: string; readonly executable: boolean; readonly sha256: string }[] };
+/** What a package's index holds: the manifest JUNO reads it by, a system's parts with theirs, and every file with its own hash. Its SHA-256 is the package's hash. */
+export type PackageIndex = { readonly manifest: Manifest; readonly files: readonly { readonly path: string; readonly executable: boolean; readonly sha256: string }[]; readonly parts?: readonly { readonly folder: string; readonly manifest: Manifest }[] };
 
 export function sha256(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -25,7 +29,7 @@ export function sha256(bytes: Buffer | string): string {
 /** THE index of a package, as bytes (D-413): the same content always gives the same bytes, and so the same hash. */
 export function indexBytes(judged: JudgedPackage): Buffer {
   const files = judged.files.map(({ path, executable, bytes }) => ({ path, executable, sha256: sha256(bytes) })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return Buffer.from(`${JSON.stringify({ manifest: judged.manifest, files } satisfies PackageIndex)}\n`, "utf8");
+  return Buffer.from(`${JSON.stringify({ manifest: judged.manifest, files, ...(judged.parts.length === 0 ? {} : { parts: judged.parts.map(({ folder, manifest }) => ({ folder, manifest })) }) } satisfies PackageIndex)}\n`, "utf8");
 }
 
 /** The folders of a place that are packages: each holds a manifest or a SKILL.md, and lies inside no other such folder. */
@@ -128,6 +132,44 @@ export async function judgePackage(tree: PackageTree, folder: string, options: {
     if (await options.secret(bytes)) throw new PackageRefusal(`its file ${path} holds a secret (a key, a token or a password)`);
   }
   const definition = readDefinition(manifest.kind, (path) => files.find((file) => file.path === path)?.bytes ?? null);
+  promptFits(definition, limits);
+  const parts = definition?.kind === "system" ? await judgeParts(files, manifest, definition.system, limits) : [];
+  return { manifest, definition, parts, files };
+}
+
+function promptFits(definition: Definition | null, limits: PackageLimits): void {
   if (definition?.kind === "agent" && Buffer.byteLength(definition.agent.prompt, "utf8") > limits.promptBytes) throw new PackageRefusal(`its agent's instructions are longer than ${String(limits.promptBytes)} bytes (the parameter extensions.max_agent_prompt_bytes)`);
-  return { manifest, definition, files };
+}
+
+/** THE members of a package (D-413): itself, a system's parts, and its documents, each with what it says it works with. */
+export function membersOf(manifest: Manifest, parts: PackageIndex["parts"], system: SystemDefinition | null): { readonly packages: readonly Member[]; readonly documents: readonly Member[] } {
+  const member = ({ name, title = name, version, works_with = {} }: Manifest, also: Readonly<Record<string, string>> = {}): Member => ({ name, title, version, works_with: [works_with, also] });
+  const packages = [member(manifest), ...(parts ?? []).map((part) => member(part.manifest, system?.parts.find(({ folder }) => folder === part.folder)?.works_with))];
+  return { packages, documents: (system?.documents ?? []).map(({ name, title, version, works_with }) => ({ name, title, version, works_with: [works_with] })) };
+}
+
+/** Judges each part of a system as the package it is, and the parts beside each other (Phase 2 Increment 2.6). Its files passed `judgePackage` with the system's. */
+async function judgeParts(files: readonly PackageFile[], manifest: Manifest, system: SystemDefinition, limits: PackageLimits): Promise<readonly JudgedPart[]> {
+  const tree = readingTree(files);
+  const parts: JudgedPart[] = [];
+  for (const { folder } of system.parts) {
+    try {
+      const part = await describePackage(tree, folder, limits, "");
+      if (part.kind === "system") throw new PackageRefusal("it is a system itself, and a system brings no other system");
+      const definition = readDefinition(part.kind, (path) => files.find((file) => file.path === `${folder}/${path}`)?.bytes ?? null);
+      promptFits(definition, limits);
+      parts.push({ folder, manifest: part, definition });
+    } catch (error: unknown) {
+      throw error instanceof PackageRefusal ? new PackageRefusal(`its part ${folder} cannot be used: ${error.message}`) : error;
+    }
+  }
+  const unnamed = [...MANIFEST_FILES, SKILL_FILE].flatMap((mark) => files.filter(({ path }) => path.endsWith(`/${mark}`))).find(({ path }) => !system.parts.some(({ folder }) => path.startsWith(`${folder}/`)));
+  if (unnamed !== undefined) throw new PackageRefusal(`it holds a package at ${posix.dirname(unnamed.path)} that its ${SYSTEM_FILE} does not name`);
+  const { packages, documents } = membersOf(manifest, parts, system);
+  const members = [...packages, ...documents];
+  const twice = members.find(({ name }, at) => members.findIndex((other) => other.name === name) !== at);
+  if (twice !== undefined) throw new PackageRefusal(`two things in it are named ${twice.name}`);
+  const outside = misfit(members);
+  if (outside !== null) throw new PackageRefusal(`its parts do not fit together: ${outside}`);
+  return parts;
 }

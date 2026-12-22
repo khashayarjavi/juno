@@ -8,7 +8,7 @@ import { GrantStore, type SessionLayer, sshPublicKeyBlob, sshsigSign } from "../
 import { TEST_ANCHOR, TEST_OPERATOR_KEY, openTestLayer } from "../../enforcement/test/index.js";
 import { fixedCommandRefusal } from "../../mediated/src/index.js";
 import { ROUTER_PARAMETERS } from "../../router/src/index.js";
-import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
+import { type ChangeKeeper, type DraftAnswer, type ExtensionControl, type Found, type InstallFrom, type InstallResult, type LoadedAgent, type LoadedDocument, type LoadedPackage, type LoadedPlugin, type LoadedProfile, type LoadedServer, type ServiceClient, type PackageView, type ServerTool, type PluginConnection, type ToolConnection, type ProviderControl, type ProviderOffer, type ProviderView, SERVICE_PARAMETERS, SHIPPED_TRUST_LEVELS, ServiceApiServer, SessionManager, connectService, layerJournal, readTrustLevels, sessionAccess } from "../../service/src/index.js";
 import { ScriptEngine, scriptModels, scriptRegistry } from "../../service/test/index.js";
 import { type TuiIo, type WindowsResult, runTui } from "../src/index.js";
 import { ENFORCEMENT_PARAMETERS } from "../../enforcement/src/index.js";
@@ -112,6 +112,9 @@ const packageView = (over: Partial<PackageView> = {}): PackageView => ({
   damaged: null,
   not_yet: null,
   order: null,
+  parts: [],
+  documents: [],
+  later: [],
   waiting: null,
   before: null,
   files: ["SKILL.md"],
@@ -168,6 +171,15 @@ class ScriptedExtensions implements ExtensionControl {
     this.asked.push({ remove: name });
     this.packages = [];
     return Promise.resolve();
+  }
+  names(name: string): readonly string[] {
+    return [name];
+  }
+  documents(): readonly LoadedDocument[] {
+    return [];
+  }
+  documentText(): string | null {
+    return null;
   }
   /** The skills on in the project, and what its own folder offers. */
   skills: LoadedPackage[] = [];
@@ -561,7 +573,7 @@ async function sessionsOf(): Promise<unknown> {
 }
 
 describe("Phase 2 Increment 2.1 item 7: packages in the app, /install and /extensions", () => {
-  const upgrade = { from: "1.0.0", to: "2.0.0", added: ["b.md"], removed: ["old.md"], changed: ["SKILL.md"], asks_more: ["reach https://example.com"], asks_less: [], moved_from: null };
+  const upgrade = { from: "1.0.0", to: "2.0.0", added: ["b.md"], removed: ["old.md"], changed: ["SKILL.md"], asks_more: ["reach https://example.com"], asks_less: [], parts: [], moved_from: null };
   const waiting = { version: "2.0.0", hash: HASH("b"), source: { kind: "folder", place: "C:\\Users\\me\\tidy", commit: null }, changes: upgrade } as const;
 
   // proves item 7: /install asks Windows for a folder or a zip file, or takes an address; what the package wants is

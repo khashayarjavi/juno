@@ -3,14 +3,17 @@ import { parseJsonc } from "../../config/src/index.js";
 import { AgentDefinition, AgentTool, ID, type PackageKind, ParameterValues, PluginDefinition, ServerDefinition } from "../../service/src/index.js";
 import { plainLine } from "./hidden.js";
 import { PackageRefusal } from "./refusal.js";
+import { SYSTEM_FILE, type SystemDefinition, SystemFile } from "./system.js";
+import { pathRefusal } from "./tree.js";
 
 /**
- * What an agent, a profile, a tool server or a plugin package holds (Phase 2 Increments 2.3 to 2.5), part of the package format: data only.
+ * What an agent, a profile, a tool server, a plugin or a system package holds (Phase 2 Increments 2.3 to 2.6), part of the package format: data only.
  *
  *   an agent     agent.jsonc  { role, engine?, model?, tools?, skills?, parameters? }, and agent.md, its prompt
  *   a profile    profile.jsonc  { values }
  *   a server     server.jsonc  { run: { program, file, args? }, keys? } or { url, keys? } (Phase 2 Increment 2.4)
  *   a plugin     plugin.jsonc  { run: { program, file, args? } } (Phase 2 Increment 2.5); where it plugs in is in its manifest
+ *   a system     system.jsonc  { parts?, documents?, later? } (Phase 2 Increment 2.6; system.ts)
  */
 
 export const AGENT_FILE = "agent.jsonc";
@@ -47,7 +50,7 @@ const TAKEN_VARIABLE = /^(HOME|USER|LOGNAME|PATH|SHELL|JUNO_.*|XDG_.*|LD_.*|NODE
 /** The headers a key may not go in: they are the protocol's own. */
 const TAKEN_HEADER = /^(host|connection|content-.*|accept.*|transfer-encoding|mcp-.*|cookie2?|origin|te|trailer|upgrade|expect|keep-alive|proxy-.*|sec-.*)$/i;
 
-export type Definition = { readonly kind: "plugin"; readonly plugin: PluginDefinition } | { readonly kind: "mcp-server"; readonly server: ServerDefinition } | { readonly kind: "agent"; readonly agent: AgentDefinition } | { readonly kind: "profile"; readonly values: Readonly<Record<string, unknown>> };
+export type Definition = { readonly kind: "system"; readonly system: SystemDefinition } | { readonly kind: "plugin"; readonly plugin: PluginDefinition } | { readonly kind: "mcp-server"; readonly server: ServerDefinition } | { readonly kind: "agent"; readonly agent: AgentDefinition } | { readonly kind: "profile"; readonly values: Readonly<Record<string, unknown>> };
 
 function read<T>(schema: z.ZodType<T>, path: string, bytes: Buffer | null): T {
   if (bytes === null) throw new PackageRefusal(`it holds no ${path}`);
@@ -78,6 +81,7 @@ export function readDefinition(kind: PackageKind, file: (path: string) => Buffer
     ownProgram(PLUGIN_FILE, run.file, file);
     return { kind, plugin: { run } };
   }
+  if (kind === "system") return { kind, system: readSystem(file) };
   if (kind !== "agent") return null;
   const { role, engine, model, tools = null, skills = null, parameters } = read(AgentFile, AGENT_FILE, file(AGENT_FILE));
   showable(AGENT_FILE, [role, engine ?? "", model ?? ""], parameters);
@@ -85,6 +89,33 @@ export function readDefinition(kind: PackageKind, file: (path: string) => Buffer
   const prompt = file(AGENT_PROMPT_FILE)?.toString("utf8").replace(/^\uFEFF/, "") ?? "";
   if (prompt.trim() === "") throw new PackageRefusal(`it holds no ${AGENT_PROMPT_FILE} with the agent's instructions`);
   return { kind, agent: { role, prompt, prefers: engine === undefined || model === undefined ? null : { engine, model }, tools, skills, parameters } };
+}
+
+/** A system with no `system.jsonc` brings nothing. Its parts are judged as packages by package.ts. */
+function readSystem(file: (path: string) => Buffer | null): SystemDefinition {
+  const { $schema: _schema, ...system } = file(SYSTEM_FILE) === null ? SystemFile.parse({}) : read(SystemFile, SYSTEM_FILE, file(SYSTEM_FILE));
+  void _schema;
+  showable(SYSTEM_FILE, [...system.documents.flatMap(({ title, description }) => [title, description]), ...system.later.flatMap(({ title, description = "" }) => [title, description])], {});
+  const paths = [...system.parts.map(({ folder }) => folder), ...system.documents.map((document) => document.file)];
+  const odd = paths.find((path) => pathRefusal(path) !== null);
+  if (odd !== undefined) throw new PackageRefusal(`its ${SYSTEM_FILE} names ${JSON.stringify(odd)}, which is no path inside the package`);
+  if (paths.some((path, at) => paths.some((other, place) => place !== at && (path === other || path.startsWith(`${other}/`))))) throw new PackageRefusal(`its ${SYSTEM_FILE} names one place twice, or one inside another`);
+  for (const { title, file: path } of system.documents) {
+    const bytes = file(path);
+    if (bytes === null) throw new PackageRefusal(`its document ${title} is not there (${path})`);
+    if (documentText(bytes).trim() === "") throw new PackageRefusal(`its document ${title} is empty (${path})`);
+  }
+  return system;
+}
+
+/** THE text of a document (D-413): every character of the file, unchanged. A file that is not UTF-8 text is refused, never repaired. */
+export function documentText(bytes: Buffer): string {
+  try {
+    if (!bytes.includes(0)) return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    // Refused below.
+  }
+  throw new PackageRefusal("a document of it is not plain UTF-8 text; save it as UTF-8");
 }
 
 /** A program's file is one of the package's own, so what runs is what he installed. */
@@ -122,6 +153,7 @@ export function definitionAsks(definition: Definition): string[] {
     const keys = server.keys.map(({ name, says }) => `be given a key you have for it, ${name}${says === undefined ? "" : ` (${says})`}`);
     return ["url" in server ? `use the tool server at ${server.url}` : runWords(server.run), ...keys];
   }
+  if (definition.kind === "system") return definition.system.documents.map(({ title }) => `bring the reference document ${title}, which a session is given whole when it uses it`);
   if (definition.kind === "plugin") return [runWords(definition.plugin.run)];
   if (definition.kind === "profile") return ["add a profile", ...sets(definition.values)];
   const { prefers, tools, skills, parameters } = definition.agent;
