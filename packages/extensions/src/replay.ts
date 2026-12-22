@@ -15,9 +15,14 @@ export type Installed = {
   readonly approved: ReadonlySet<string>;
   /** Every part any version of it brought, by name. */
   readonly brought: ReadonlySet<string>;
-  /** The parts JUNO turned off alone, each with the projects it did so in. */
+  /** The parts of the version in use that JUNO turned off alone, each with the projects it did so in. */
   readonly partsOff: ReadonlyMap<string, ReadonlySet<string>>;
 };
+
+/** THE change to another version (D-413). What JUNO turned off failed in the old one, so in the new one every part is on again (D-637). */
+function moved(had: Installed, current: InstalledVersion, before: InstalledVersion | null): Installed {
+  return { ...had, current, before, waiting: null, partsOff: new Map() };
+}
 
 /**
  * THE installed packages (D-413; plan item 5): the replay of the packages' record, which a start of the service and each
@@ -33,7 +38,7 @@ export function installedPackages(entries: readonly NoteEntry[]): ReadonlyMap<st
       const brought = new Set([...(had?.brought ?? []), ...parts.map((part) => part.name)]);
       if (had === undefined) packages.set(name, { name, current: made, before: null, waiting: null, everywhere: false, projects: new Map(), approved: new Set(), brought, partsOff: new Map() });
       else if (had.current.hash === hash) packages.set(name, { ...had, current: made, brought });
-      else packages.set(name, waits ? { ...had, waiting: made, brought } : { ...had, before: had.current, current: made, waiting: null, brought });
+      else packages.set(name, waits ? { ...had, waiting: made, brought } : { ...moved(had, made, had.current), brought });
       continue;
     }
     if (!("package" in note)) continue;
@@ -42,10 +47,10 @@ export function installedPackages(entries: readonly NoteEntry[]): ReadonlyMap<st
     switch (note.type) {
       case "service_package_decided":
         if (had.waiting?.hash !== note.hash) break;
-        packages.set(had.name, note.accepted ? { ...had, before: had.current, current: had.waiting, waiting: null, approved: new Set([...had.approved, ...had.waiting.asks]) } : { ...had, waiting: null });
+        packages.set(had.name, note.accepted ? { ...moved(had, had.waiting, had.current), approved: new Set([...had.approved, ...had.waiting.asks]) } : { ...had, waiting: null });
         break;
       case "service_package_back":
-        if (had.before?.hash === note.hash) packages.set(had.name, { ...had, current: had.before, before: null, waiting: null });
+        if (had.before?.hash === note.hash) packages.set(had.name, moved(had, had.before, null));
         break;
       case "service_package_enabled":
         if (had.current.hash !== note.hash) break;

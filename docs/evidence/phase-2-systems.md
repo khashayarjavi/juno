@@ -16,7 +16,7 @@ The rules one by one: `packages/extensions/test/systems.test.ts` and `packages/s
 
 ## On the real OpenCode 2.5.1, outside CI
 
-`packages/open/test/proof/open-documents.proof.ts`: **PASS.** A document of 116,174 characters that JUNO puts in the instructions in the middle of a session reached the model whole, on that turn and on the next. OpenCode writes `&`, `<` and `>` in it as `&amp;`, `&lt;` and `&gt;` (B-414).
+`packages/open/test/proof/open-documents.proof.ts`: **PASS.** A document of 116,174 characters that JUNO puts in the instructions in the middle of a session reached the model whole, on that turn and on the next. OpenCode writes `&`, `<` and `>` in it as `&amp;`, `&lt;` and `&gt;` (B-417).
 
 To run it, as `docs/evidence/phase-2-skills.md` says for the others:
 

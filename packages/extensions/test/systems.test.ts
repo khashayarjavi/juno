@@ -127,6 +127,25 @@ describe("Increment 2.6 item 1: a system is one package", () => {
     expect(extensions.plugins("app")).toEqual([]);
   });
 
+  // proves D-637 for a system: what JUNO turned off failed in one version; the next one, and the one he goes back to, run whole
+  it("turns a failing part off in the version that failed only", async () => {
+    const parts = { parts: [{ folder: "writer" }, { folder: "draft" }, { folder: "guard" }] };
+    const { package: view } = await install(system(parts, plugin("guard")));
+    await extensions.enable("studio", view.hash, "app");
+    const fail = async (): Promise<void> => {
+      expect(await extensions.disableFailing("guard", extensions.show("studio").hash, "app", "it failed 3 times")).toBe(true);
+      expect(extensions.plugins("app")).toEqual([]);
+    };
+    await fail();
+    const next = await install(system(parts, plugin("guard"), { version: "1.0.1" }));
+    await extensions.decide("studio", next.package.waiting?.hash ?? "", true);
+    expect(extensions.plugins("app")).toMatchObject([{ name: "guard" }]);
+    await fail();
+    await extensions.back("studio");
+    expect(extensions.show("studio").version).toBe("1.0.0");
+    expect(extensions.plugins("app")).toMatchObject([{ name: "guard" }]);
+  });
+
   // proves Increment 2.1 item 5 for parts: a new part waits even under the title of one he turned on
   it("asks for a new part that has the title of an old one", async () => {
     const { package: view } = await install(system());
