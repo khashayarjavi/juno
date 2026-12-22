@@ -16,7 +16,7 @@ let dir: string;
 let keys: ServerKeys;
 let asked: { url: string; headers: Headers; body: string; redirect: string }[];
 
-const server = (url = URL_): LoadedServer => ({ name: "notes", title: "Notes", description: "", kind: "mcp-server", version: "1.0.0", hash: "a".repeat(64), folder: dir, server: { url, keys: [{ name: "NOTES_KEY", header: "X-Key" }], args: [] } }) as unknown as LoadedServer;
+const server = (url = URL_): LoadedServer => ({ name: "notes", title: "Notes", description: "", kind: "mcp-server", version: "1.0.0", hash: "a".repeat(64), folder: dir, source: { kind: "folder", place: "C:\\notes" }, server: { url, keys: [{ name: "NOTES_KEY", header: "X-Key" }], args: [] } }) as unknown as LoadedServer;
 const LIMITS = { startMs: 60_000, callMs: 60_000, bytes: 2_000, tools: 3 };
 const connect = (reply: Reply, loaded = server()): ReturnType<typeof connectServer> => {
   const remote: RemoteCall = (url, init) => {
@@ -34,7 +34,7 @@ const current = (tools: unknown[], answer: unknown = {}): Reply => ({ id, method
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "juno-mcp-http-"));
   keys = new ServerKeys(join(dir, "keys"));
-  keys.keep("notes", "NOTES_KEY", URL_, KEY);
+  keys.keep(server(), "NOTES_KEY", KEY);
   asked = [];
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -89,7 +89,7 @@ describe("Increment 2.4 item 6: the key reaches that server only", () => {
     await expect(connect(() => new Response(null, { status: 307, headers: { location: "https://other.example/" } })).tools()).rejects.toThrow("JUNO does not follow");
     expect(asked.map(({ url }) => url)).toEqual([URL_]);
     expect(asked[0]?.headers.get("x-key")).toBe(KEY);
-    keys.keep("notes", "NOTES_KEY", "http://notes.example/mcp", KEY);
+    keys.keep(server("http://notes.example/mcp"), "NOTES_KEY", KEY);
     await expect(connect(current([]), server("http://notes.example/mcp")).tools()).rejects.toThrow("not an https address");
     expect(asked).toHaveLength(1);
   });
@@ -117,13 +117,13 @@ describe("Increment 2.4 item 6: the key reaches that server only", () => {
     const folder = join(dir, "keys", "notes");
     expect(readdirSync(folder)).toHaveLength(1);
     expect([folder, join(folder, readdirSync(folder)[0] ?? "")].map((path) => statSync(path).mode & 0o777)).toEqual([0o700, 0o600]);
-    const refused = (): void => keys.keep("notes", "NOTES_KEY", URL_, "a key with spaces");
+    const refused = (): void => keys.keep(server(), "NOTES_KEY", "a key with spaces");
     expect(refused).toThrow("does not look like a key");
     expect(refused).not.toThrow(/a key with spaces/);
-    expect(keys.read("notes", "NOTES_KEY", URL_)).toBe(KEY);
+    expect(keys.read(server(), "NOTES_KEY")).toBe(KEY);
     keys.sweep(new Set(["notes"]));
-    expect(keys.has("notes", "NOTES_KEY", URL_)).toBe(true);
+    expect(keys.has(server(), "NOTES_KEY")).toBe(true);
     keys.sweep(new Set());
-    expect(keys.has("notes", "NOTES_KEY", URL_)).toBe(false);
+    expect(keys.has(server(), "NOTES_KEY")).toBe(false);
   });
 });

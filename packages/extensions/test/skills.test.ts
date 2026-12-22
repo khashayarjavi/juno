@@ -184,7 +184,7 @@ describe("Increment 2.2 item 5: skills in a project's own folder", () => {
     ["a secret", { "tidy/SKILL.md": skill("tidy", MARKED_SECRET) }, [], /secret/],
     ["a character that does not show", { "tidy/SKILL.md": skill("tidy", String.fromCodePoint(0x202e)) }, [], /does not show/],
     ["a file JUNO could not read", { "tidy/SKILL.md": skill("tidy") }, [{ path: "tidy/link", why: "it is a link" }], /tidy\/link/],
-    ["another kind of package", { "tidy/juno-package.jsonc": JSON.stringify({ format: 1, name: "tidy", kind: "plugin", version: "1.0.0" }) }, [], /only skills/],
+    ["another kind of package", { "tidy/juno-package.jsonc": JSON.stringify({ format: 1, name: "tidy", kind: "system", version: "1.0.0" }) }, [], /only skills/],
   ] as const)("refuses one with %s", async (_what, files, unread, why) => {
     folders.set(".claude/skills", holds(files, [...unread]));
     expect(await extensions.found(project)).toEqual({ skills: [], refused: [{ path: ".claude/skills/tidy", reason: expect.stringMatching(why) }] });

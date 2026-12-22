@@ -1,0 +1,48 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+Session s1 started: engine script, model script-model, profile -.
+The engine started a run (created).
+> one
+  Plugin broken failed: its program ended (exit 1)
+Plugin style adds to the model's instructions:
+  Write short lines.
+  Leave the drafts alone.
+(10 in, 5 out, 0 cached)
+done
+[ended]
+> two
+  Plugin broken failed: its program ended (exit 1)
+(10 in, 5 out, 0 cached)
+done
+[ended]
+> three
+  Plugin broken failed: its program ended (exit 1)
+  Plugin broken is turned off in this project: it failed 3 times in a row (the parameter service.plugins.max_failures); the last time: its program ended (exit 1). Turn it on again: /extensions in the JUNO app
+(10 in, 5 out, 0 cached)
+done
+[ended]
+> four
+(10 in, 5 out, 0 cached)
+done
+[ended]
+Installed packages:
+  1. Style (style) 1.0.0 (plugin): off
+  It wants to: add to the model's standing instructions
+     JUNO asks it as number 1 of 2 plugins (the parameter extensions.plugin_order).
+Type a number, or press Enter to go back.
+Style (style) 1.0.0 (plugin): off
+  Keeps notes in order.
+  From C:\Users\me\tidy
+  It wants to: add to the model's standing instructions
+  Turning it on gives it no permission: your project's grant still decides every action.
+     JUNO asks it as number 1 of 2 plugins (the parameter extensions.plugin_order).
+  1. turn it on in this project
+  2. turn it on in every project
+  3. remove it
+Type a number, or press Enter to go back.
+Installed packages:
+  1. Style (style) 1.0.0 (plugin): off
+  It wants to: add to the model's standing instructions
+     JUNO asks it as number 1 of 2 plugins (the parameter extensions.plugin_order).
+Type a number, or press Enter to go back.
+Type a number from 1 to 1, or press Enter to go back.
+The session goes on in the service; `juno` comes back to it.

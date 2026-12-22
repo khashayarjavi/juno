@@ -9,7 +9,6 @@ import { type Manifest, asksOf, notYet, pluginPoints } from "./manifest.js";
 import { type JudgedPackage, type SecretCheck, describePackage, indexBytes, judgePackage, packageFolders, sha256 } from "./package.js";
 import type { PackageLimits } from "./parameters.js";
 import { inProject, projectPlace, readingTree } from "./project.js";
-import { keyAddress } from "./mcp/keys.js";
 import { type ServerHost, connectServer } from "./mcp/servers.js";
 import { PackageRefusal } from "./refusal.js";
 import { type Installed, type InstalledVersion, asksBeyond, installedPackages, isOn, isOnAnywhere, namedHashes } from "./replay.js";
@@ -198,7 +197,7 @@ export class Extensions implements ExtensionControl {
   servers(project: string): readonly LoadedServer[] {
     return this.loaded(project).flatMap((loaded) => {
       const definition = this.#defined(loaded);
-      return definition?.kind === "mcp-server" ? [{ ...loaded, server: definition.server }] : [];
+      return definition?.kind === "mcp-server" ? [{ ...loaded, server: definition.server, source: this.#installed(loaded.name).current.source }] : [];
     });
   }
 
@@ -234,15 +233,17 @@ export class Extensions implements ExtensionControl {
   }
 
   keys(name: string): ReturnType<ExtensionControl["keys"]> {
-    const definition = this.#defined(this.#installed(name).current);
-    return definition?.kind === "mcp-server" ? definition.server.keys.map(({ name: key, says = "" }) => ({ name: key, says, set: this.#options.servers.keys.has(name, key, keyAddress(definition.server)) })) : [];
+    const { current } = this.#installed(name);
+    const definition = this.#defined(current);
+    return definition?.kind === "mcp-server" ? definition.server.keys.map(({ name: key, says = "" }) => ({ name: key, says, set: this.#options.servers.keys.has({ name, server: definition.server, source: current.source }, key) })) : [];
   }
 
   setKey(name: string, key: string, value: string | null): void {
-    const definition = this.#defined(this.#installed(name).current);
+    const { current } = this.#installed(name);
+    const definition = this.#defined(current);
     if (definition?.kind !== "mcp-server" || !definition.server.keys.some((asked) => asked.name === key)) throw new PackageRefusal(`${name} asks for no key named ${key}`);
     if (value === null) this.#options.servers.keys.drop(name, key);
-    else this.#options.servers.keys.keep(name, key, keyAddress(definition.server), value);
+    else this.#options.servers.keys.keep({ name, server: definition.server, source: current.source }, key, value);
   }
 
   /** What a stored version defines, or null for a kind that defines nothing and a version from before JUNO read them. */
@@ -438,7 +439,8 @@ export class Extensions implements ExtensionControl {
     const made: InstalledVersion = { hash, kind, version, source, asks: asksOf(judged.manifest, judged.definition) };
     if (had?.current.hash === hash && !wasDamaged) throw new PackageRefusal(`${name} ${version} is installed already, with this very content`);
     const same = had?.current.hash === hash;
-    const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || asksBeyond(had, made).length > 0);
+    // A new version of a tool server or a plugin is other code that would run: it waits, whatever it asks for (P2-R3).
+    const waits = had !== undefined && !same && isOnAnywhere(had) && (source.kind === "project" || kind === "mcp-server" || kind === "plugin" || asksBeyond(had, made).length > 0);
     const changes = had === undefined || same ? null : this.#changes(had.current, made);
     try {
       this.#record({ type: "service_package_installed", package: name, ...made, asks: [...made.asks], waits });

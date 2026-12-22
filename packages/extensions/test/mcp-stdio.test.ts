@@ -36,7 +36,7 @@ class Program extends EventEmitter {
   }
 }
 
-const SERVER = { name: "notes", title: "Notes", description: "", kind: "mcp-server", version: "1.0.0", hash: "a".repeat(64), folder: "/store/notes", server: { run: { program: "node", file: "server.mjs", args: ["--quiet"] }, keys: [] } } as unknown as LoadedServer;
+const SERVER = { name: "notes", title: "Notes", description: "", kind: "mcp-server", version: "1.0.0", hash: "a".repeat(64), folder: "/store/notes", source: { kind: "folder", place: "C:\\notes" }, server: { run: { program: "node", file: "server.mjs", args: ["--quiet"] }, keys: [] } } as unknown as LoadedServer;
 const launches: AgentLaunch[] = [];
 const connect = (program: Program): ReturnType<typeof connectServer> =>
   connectServer(SERVER, {

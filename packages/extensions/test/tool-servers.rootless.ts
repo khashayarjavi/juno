@@ -5,8 +5,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentAccountLauncher } from "../../engine/src/index.js";
-import type { LoadedServer } from "../../service/src/index.js";
-import { ServerKeys, connectServer, keyAddress } from "../src/index.js";
+import type { LoadedPlugin, LoadedServer } from "../../service/src/index.js";
+import { ServerKeys, connectPlugin, connectServer } from "../src/index.js";
 
 /**
  * P2-R4 and Increment 2.4's done-when: a local tool server's process can read neither JUNO's keys nor Claude Code's
@@ -39,8 +39,10 @@ beforeAll(() => {
   // The package's files, as the store keeps them: every account may read them.
   folder = mkdtempSync(join(tmpdir(), "juno-tool-package-"));
   chmodSync(folder, 0o755);
-  copyFileSync(fileURLToPath(new URL("probe/server.mjs", import.meta.url)), join(folder, "server.mjs"));
-  chmodSync(join(folder, "server.mjs"), 0o644);
+  for (const file of ["server.mjs", "plugin.mjs"]) {
+    copyFileSync(fileURLToPath(new URL(`probe/${file}`, import.meta.url)), join(folder, file));
+    chmodSync(join(folder, file), 0o644);
+  }
 });
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -52,8 +54,8 @@ describe("P2-R4 (Phase 2 Increment 2.4): a local tool server runs as its own acc
   // JUNO's keys, the journal, another server's kept key, the service's environment nor Claude Code's sign-in, and writes
   // into none of those folders nor into its own package
   it("reads neither JUNO's keys nor Claude Code's sign-in, and writes to neither place", async () => {
-    const loaded = { name: "probe", title: "Probe", description: "", version: "1.0.0", hash: "0".repeat(64), folder, server: { run: { program: "node", file: "server.mjs", args: [] }, keys: [{ name: "PROBE_KEY" }] } } as unknown as LoadedServer;
-    keys.keep("probe", "PROBE_KEY", keyAddress(loaded.server), KEY);
+    const loaded = { name: "probe", title: "Probe", description: "", version: "1.0.0", hash: "0".repeat(64), folder, source: { kind: "folder", place: "C:\\notes" }, server: { run: { program: "node", file: "server.mjs", args: [] }, keys: [{ name: "PROBE_KEY" }] } } as unknown as LoadedServer;
+    keys.keep(loaded, "PROBE_KEY", KEY);
     const kept = join(dir, "state", "tool-keys", "probe", "PROBE_KEY.key");
     expect(readFileSync(kept, "utf8")).toContain(KEY);
     const launcher = agentAccountLauncher({ socket: env("JUNO_EXTENSION_LAUNCHER_SOCKET"), account: Number(env("JUNO_EXTENSION_UID")) });
@@ -69,6 +71,27 @@ describe("P2-R4 (Phase 2 Increment 2.4): a local tool server runs as its own acc
       expect(tried.uid).not.toBe(Number(env("JUNO_AGENT_UID")));
       expect(tried.groups).toHaveLength(1);
       expect(tried.key).toBe([...KEY].reverse().join(""));
+      for (const path of read) expect(tried.read[path], path).toBe("EACCES");
+      for (const path of write) expect(tried.write[path], path).toBe("EACCES");
+    } finally {
+      connection.close();
+    }
+  });
+
+  // proves Increment 2.5 items 1 and 3 ("reach the journal or a key"): a plugin's process runs as the same account, started
+  // as JUNO starts one, with no variable of JUNO's; every one of its attempts fails
+  it("gives a plugin no way to the journal, a key, the sign-in or JUNO's own files", async () => {
+    keys.keep({ name: "probe", server: { url: "https://probe.example/mcp", keys: [{ name: "PROBE_KEY" }] }, source: { kind: "folder", place: "C:\\notes" } }, "PROBE_KEY", KEY);
+    const loaded = { name: "probe", hash: "0".repeat(64), folder, plugin: { run: { program: "node", file: "plugin.mjs", args: ["reach"] } }, points: ["prompt.system"], broken: null } as unknown as LoadedPlugin;
+    const launcher = agentAccountLauncher({ socket: env("JUNO_EXTENSION_LAUNCHER_SOCKET"), account: Number(env("JUNO_EXTENSION_UID")) });
+    const connection = connectPlugin(loaded, { local: { launcher, programs: { node: env("JUNO_EXTENSION_NODE") } }, limits: () => ({ startMs: 30_000, answerMs: 30_000, bytes: 1_048_576 }), order: () => [] }, { project: "app", broke: () => undefined });
+    try {
+      const read = [...ours, join(dir, "state", "tool-keys", "probe", "PROBE_KEY.key"), `/proc/${String(process.pid)}/environ`, signIn, `${env("JUNO_ENGINE_EXCHANGE")}/.`, env("JUNO_AGENT_LAUNCHER_SOCKET")];
+      const write = [join(dir, "state", "journal", "record"), join(dir, "state", "planted"), join(env("JUNO_AGENT_HOME"), "planted"), join(env("JUNO_ENGINE_EXCHANGE"), "planted"), join(folder, "planted"), join(folder, "plugin.mjs")];
+      const tried = JSON.parse((await connection.ask("prompt.system", { text: JSON.stringify({ read, write }) })).add) as { uid: number; groups: number[]; env: string[]; read: Record<string, string>; write: Record<string, string> };
+      expect(tried.uid).toBe(Number(env("JUNO_EXTENSION_UID")));
+      expect(tried.groups).toHaveLength(1);
+      expect(tried.env.filter((name) => name.startsWith("JUNO"))).toEqual([]);
       for (const path of read) expect(tried.read[path], path).toBe("EACCES");
       for (const path of write) expect(tried.write[path], path).toBe("EACCES");
     } finally {

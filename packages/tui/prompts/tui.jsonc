@@ -218,7 +218,7 @@
     "ext_new": "new",
     "ext_changed": "changed",
     "ext_gone": "gone",
-    "ext_waiting_changed": "{package} changed in this project, so its new version waits for you. The version you turned on works on meanwhile.",
+    "ext_waiting_changed": "{package} changed, so its new version waits for you. The version you turned on works on meanwhile.",
     "skill_heading": "Skills:",
     "skill_line": "  {number}. {skill}: {description}",
     "skill_not_listed": "     The model is not told of it by itself: its list of skills is full. Naming it here works.",

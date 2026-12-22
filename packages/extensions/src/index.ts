@@ -14,7 +14,7 @@ export { EXTENSIONS_FETCH_SECONDS, EXTENSIONS_MAX_AGENT_PROMPT_BYTES, EXTENSIONS
 export { PLUGIN_CONTRACT_VERSION, type PluginBounds, type PluginHost, connectPlugin } from "./plugin.js";
 export { PackageRefusal } from "./refusal.js";
 export { HttpTransport, type RemoteCall } from "./mcp/http.js";
-export { ServerKeys, keyAddress } from "./mcp/keys.js";
+export { ServerKeys } from "./mcp/keys.js";
 export { MCP_OLDER_VERSIONS, MCP_VERSION, McpClient, ServerProblem } from "./mcp/protocol.js";
 export { type LocalServers, type ServerHost, connectServer, proposedClass } from "./mcp/servers.js";
 export { StdioTransport } from "./mcp/stdio.js";

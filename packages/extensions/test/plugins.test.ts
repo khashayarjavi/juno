@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Sensitivity } from "../../contracts/src/index.js";
 import type { AgentLaunch, AgentLauncher, AgentProcess } from "../../engine/src/index.js";
-import { type NoteEntry, PLUGIN_POINTS, PluginRuns, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
+import { type InstallResult, type NoteEntry, PLUGIN_POINTS, PluginRuns, type ServiceJournal, type ServiceNote } from "../../service/src/index.js";
 import { noServers } from "../src/conformance.js";
 import { Extensions, type PluginBounds, SYSTEM_GIT, packZip } from "../src/index.js";
 import { receiveUpload } from "../src/upload.js";
@@ -81,11 +81,15 @@ function open(run: string): void {
 
 /** Installs a plugin that behaves as told, and turns it on. */
 async function plugin(name: string, behaviour: string, points: readonly Point[] = ["tool.call.before"], log?: string): Promise<void> {
+  const made = await put(name, behaviour, points, log);
+  await extensions.enable(name, made.package.hash, "app");
+}
+async function put(name: string, behaviour: string, points: readonly Point[] = ["tool.call.before"], log?: string): Promise<Exclude<InstallResult, { outcome: "choose" }>> {
   const manifest = { format: 1, name, title: `The ${name}`, kind: "plugin", version: "1.0.0", extension_points: points.map((point) => ({ point, hook: HOOKS[point] })), needs: { plugin: "1.0" } };
   const files = [{ path: "juno-package.jsonc", content: JSON.stringify(manifest) }, { path: "plugin.jsonc", content: JSON.stringify({ run: { program: "node", file: "plugin.mjs", args: [behaviour, ...(log === undefined ? [] : [log])] } }) }, { path: "plugin.mjs", content: PROBE }];
   const made = await extensions.install({ upload: await receiveUpload(Readable.from([packZip(files)]), join(dir, "store", "inbox"), { kind: "folder", place: "C:\\plugins" }, LIMITS.sourceBytes) });
   if (made.outcome === "choose") throw new Error("a choice was asked");
-  await extensions.enable(name, made.package.hash, "app");
+  return made;
 }
 const before = (input: Record<string, unknown> = {}, sensitivity: Sensitivity = "public", mayTell = true) => runs.before("r1", { tool: "Bash", input, sensitivity }, mayTell);
 const outcomes = (): string[] => notes.flatMap((note) => (note.type === "service_plugin" ? [`${note.plugin} ${note.outcome}`] : []));
@@ -122,6 +126,16 @@ describe("Increment 2.5 item 1: a plugin runs as juno-extension, over the contra
     runs.close("r1");
     await ended;
     expect(await before()).toMatchObject({ outcome: "reject" });
+  });
+
+  // proves P2-R3 for a plugin: a new version is other code, so the one that is on goes on until he accepts it, though it asks for nothing more
+  it("runs no new version's code until he accepts it", async () => {
+    await plugin("guard", "deny");
+    const made = await put("guard", "pass");
+    expect(made.outcome).toBe("waiting");
+    expect(await before()).toMatchObject({ outcome: "reject" });
+    await extensions.decide("guard", made.package.waiting?.hash ?? "", true);
+    expect(await before()).toMatchObject({ outcome: "proceed" });
   });
 
   // proves items 1 and 2: what a plugin package must hold, and what the operator reads before he turns it on
