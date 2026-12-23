@@ -8435,3 +8435,9 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Windows takes `..` away from a name before it follows a link; Linux and macOS after. The same words would name two files, so on Windows JUNO refuses a path with `..` after a link. Without a link it is judged as before.
 - Windows replaces no file that is held open. JUNO holds a project's folder through a file in it, so an undo that replaces that very file first holds the folder through the new one.
 - Windows and macOS tell no process number that stays unique. There, one JUNO has one random name in the lock table for as long as it lives, and whether a journal is in use is told by its sign of life. A lock without such a sign ends when nobody has its owner's process number; while another program has it, the lock stays.
+
+## D-697 — A walk up a path ends where the system's root is
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; adds to D-686 and D-690)
+- `juno hook check` walked up from a file until it met `/`. On Windows the top is a drive, so it never ended, and its test held a CI machine until the job's own limit. The walk now ends where a folder is its own parent.
+- Five of that file's ten tests describe a whole Unix installation (owners, modes, Unix paths) and run where the system keeps modes, as D-686 has it. The other five run on Windows and fail by never ending without this fix.
