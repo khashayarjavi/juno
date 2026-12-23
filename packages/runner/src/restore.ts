@@ -1,5 +1,5 @@
 import { platform } from "../../platform/src/index.js";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { statSync } from "node:fs";
 import { z } from "zod";
 import { type HostPath, type DataClass, DataClass as DataClassSchema, isHostPath } from "../../contracts/src/index.js";
@@ -136,7 +136,7 @@ async function compared(workspace: Workspace, root: string, manifest: readonly M
 /**
  * Restores a hook session's checkpoint of a host folder (§2.2.2; DECISIONS.md D-221, D-228), while no service writes
  * the journal (the caller holds the journal's lock). Everything that reads or changes the folder runs in the sealed
- * context (`SealedWorkspace`): a fresh container that can reach the workspace and nothing else of the runner's; the
+ * context (`SealedWorkspace`): a fresh container, or a program of its own (D-684), that can reach the workspace and nothing else of the runner's; the
  * checkpoint's bytes are handed to it on standard input. Refuses, and changes nothing, when:
  *   - the checkpoint does not record the host folder it was taken in, or records another than `workspace` (the service's
  *     `--workspace`, given as its real path), or was not taken in the sealed context;
@@ -178,7 +178,7 @@ export async function restoreHostCheckpoint(
   // the folder is made again and whose case-folding attribute a new folder would inherit. Never the tree the undo moves
   // aside, which it does not look into (D-234): what that tree holds (its size, its depth, a folder the runner cannot
   // list) cannot stop the undo.
-  const hostRoot = workspace + root.slice("/work".length);
+  const hostRoot = join(workspace, root.slice("/work".length));
   const folding = await caseFoldingRefusals([{ what: "the folder holding the session's folder", path: dirname(hostRoot) }], host.filesystem, { tree: false });
   if (folding.length > 0) return refused(`${folding.join("; ")}; nothing was changed`);
   let outcome: Awaited<ReturnType<SealedWorkspace["restore"]>>;
@@ -189,7 +189,7 @@ export async function restoreHostCheckpoint(
   }
   // D-234: the folder as it stood was moved aside, whole, beside it; the journal and the answer say where (a host path).
   // D-248: where the old folder is kept, named on this host from the sealed answer's own field (a plain path under /work).
-  const keptAt = (kept: string | null | undefined): string | undefined => (typeof kept === "string" && kept.startsWith("/work/") && kept.slice("/work/".length).split("/").every((part) => part !== "" && part !== "." && part !== "..") ? operatorPath(workspace + kept.slice("/work".length)) : undefined);
+  const keptAt = (kept: string | null | undefined): string | undefined => (typeof kept === "string" && kept.startsWith("/work/") && kept.slice("/work/".length).split("/").every((part) => part !== "" && part !== "." && part !== "..") ? operatorPath(join(workspace, kept.slice("/work".length))) : undefined);
   if (outcome.ok) {
     const kept = keptAt(outcome.kept);
     record("restored", undefined, kept);
@@ -247,7 +247,7 @@ export type HostRestoreIo = {
   /** The owner of a folder, or null when it is not a folder that exists. */
   readonly ownerOf: (path: string) => number | null;
   readonly filesystem: FilesystemIo;
-  /** The sealed copy context (D-228); in real use a fresh container on the runner's own runtime. */
+  /** The sealed copy context (D-228); in real use what `undoRunsIn` chooses (D-684). */
   readonly launcher: (workspace: string) => Promise<SealedLauncher>;
 };
 const SYSTEM_HOST: HostRestoreIo = {
