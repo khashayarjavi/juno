@@ -112,6 +112,32 @@ describe("Increment 2.4 item 6: the key reaches that server only", () => {
     await expect(connect(() => new Response(null, { status: 401 })).tools()).rejects.toThrow("a key it needs is missing or wrong");
   });
 
+  // proves D-691 (B-392): the key goes before a reason is cut or escaped, so no part of it stays
+  it("leaves no part of a key in a reason that is cut, escaped or not text", async () => {
+    const why = async (message: unknown): Promise<string> => connect(({ id }) => new Response(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32020, message } }))).tools().then(() => "", (error: unknown) => String(error));
+    // Cut in the middle of the key: 300 characters are kept.
+    const cut = await why(`${"x".repeat(290)}${KEY}`);
+    expect(cut).toContain("x".repeat(290));
+    expect(cut).not.toContain(KEY.slice(0, 4));
+    const odd = 'quo"te\\back-31337';
+    keys.keep(server(), "NOTES_KEY", odd);
+    for (const message of [`bad ${odd}`, { held: [odd] }]) {
+      const said = await why(message);
+      expect(said).toContain("[a key JUNO took out]");
+      expect(said).not.toMatch(/quo|31337/);
+    }
+  });
+
+  // proves D-691: a key that begins another one does not leave the rest of it behind
+  it("takes the longer key out first", async () => {
+    const two = { ...server(), server: { url: URL_, keys: [{ name: "NOTES_KEY", header: "X-Key" }, { name: "OTHER_KEY", header: "X-Other" }], args: [] } } as unknown as LoadedServer;
+    keys.keep(two, "NOTES_KEY", KEY);
+    keys.keep(two, "OTHER_KEY", `${KEY}-and-its-longer-end`);
+    const connection = connect(current([tool("read")], { content: [{ type: "text", text: `${KEY}-and-its-longer-end, ${KEY}` }] }), two);
+    const { tools } = await connection.tools();
+    expect(await connection.call(tools[0] as never, {})).toMatchObject({ content: [{ text: "[a key JUNO took out], [a key JUNO took out]" }] });
+  });
+
   // proves item 6: a key is one file only the service's account reads; it goes with its package, and a refusal never repeats it
   it("keeps a key in a file of its own, and deletes it with its package", () => {
     const folder = join(dir, "keys", "notes");
