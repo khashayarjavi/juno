@@ -13,7 +13,7 @@ useSystem({
   at: (folder, name) => (typeof name === "string" ? files.held(folder, name) : Buffer.concat([Buffer.from(files.held(folder, "x")).subarray(0, -1), name])),
   self: (folder) => files.held(folder),
   root: files.openFolder,
-  enter: (folder, name) => files.openFolder(name === "." ? files.held(folder) : files.held(folder, name)),
+  enter: (folder, name) => files.openFolder(files.held(folder, name)),
   read: (folder, name) => files.open(files.held(folder, name), "read-at-once"),
   // What an ordinary program of the person's makes: their own umask decides.
   make: (folder, name) => files.open(files.held(folder, name), "make", 0o666),

@@ -134,6 +134,8 @@ export interface PlatformProcesses {
 export interface PlatformAccounts {
   /** The account this program was started as, the one it acts as now, and its group. */
   readonly self: { readonly started: number; readonly acting: number; readonly group: number; readonly actingGroup: number };
+  /** Whether an install gives JUNO an account of its own beside the operator's here; otherwise it runs as the operator. */
+  readonly separate: boolean;
   /** An account's name; words that say its number when it has none. */
   nameOf(account: number): string;
   /** Whether the account called `name` is in `group`, as a member or by its own first group. */

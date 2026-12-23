@@ -791,8 +791,8 @@ const hashOf = (data) => (data === null ? null : createHash("sha256").update(dat
  * against its hash, and every file there now a regular file with one name in a folder the runner may change. `now`: the
  * content JUNO's own record says the file holds; a file that holds anything else was changed by somebody else since, and
  * nothing is changed (`touched` names each such file; D-685). Without `now`, whatever is there is replaced. Then each file
- * as it stands is read (its bytes are answered, so nothing is lost) and replaced, the files to remove first (so a name
- * that only changed its letter case comes back where two spellings are one file). Answers `{ put, contents }`.
+ * as it stands is read (its bytes are answered, so nothing is lost) and replaced; where two spellings are one file, the
+ * files to remove first, so a name that only changed its letter case comes back. Answers `{ put, contents }`.
  */
 export function putFiles(rootFd, items, content, options = {}) {
   const mayChange = options.mayChange ?? kernelMayChange;
@@ -840,7 +840,7 @@ export function putFiles(rootFd, items, content, options = {}) {
   };
 
   function putEach(put, replaced) {
-    const order = [...named.entries()].sort(([left], [right]) => Number(items[left].sha256 !== null) - Number(items[right].sha256 !== null) || left - right);
+    const order = !system.folds ? named.entries() : [...named.entries()].sort(([left], [right]) => Number(items[left].sha256 !== null) - Number(items[right].sha256 !== null) || left - right);
     for (const [index, { path, parts }] of order) {
       const want = items[index].sha256;
       const parent = openParent(rootFd, parts, top, want !== null);

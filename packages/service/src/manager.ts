@@ -911,8 +911,10 @@ export class SessionManager {
     const settled = this.#options.changes === undefined ? { outcome: "refused" as const, reason: "this service keeps no change, so there is nothing to undo", restored: [] } : await this.#options.changes.undo(view.runs, { count, file, ...(ask.anyway === undefined ? {} : { anyway: ask.anyway }) }, by);
     const files = settled.restored.map((entry) => ({ path: this.#shown(project, entry.path), removed: entry.to === null }));
     const since = (("since" in settled ? settled.since : undefined) ?? []).map((file) => ({ ...file, path: this.#shown(project, file.path) }));
-    this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason: settled.reason, files });
-    return { outcome: settled.outcome, reason: settled.reason, files, since, session: this.#view(id) };
+    // The kernel names files under /work; the operator reads them as his project's.
+    const reason = since.reduce((text, file, index) => text?.replaceAll(("since" in settled ? settled.since?.[index]?.path : undefined) ?? file.path, () => file.path) ?? null, settled.reason);
+    this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason, files });
+    return { outcome: settled.outcome, reason, files, since, session: this.#view(id) };
   }
 
   /** A switch across engines (D-544): a new session continues `view`, seeded with its transcript summary. */

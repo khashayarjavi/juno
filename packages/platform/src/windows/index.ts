@@ -281,6 +281,7 @@ export const windows: Platform = Object.freeze({
   },
   // Windows has no account numbers of this kind; the person's name is all there is to say.
   accounts: {
+    separate: false,
     self: { started: PERSON, acting: PERSON, group: PERSON, actingGroup: PERSON },
     nameOf: (account: number) => (account === PERSON ? userInfo().username : account === ADMINISTRATORS ? "Administrators" : "another person"),
     inGroup: () => false,

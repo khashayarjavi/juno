@@ -88,6 +88,7 @@ export const macos: Platform = Object.freeze({
     accountsOf: (pid: number) => (pid === process.pid ? [id(process.getuid), id(process.geteuid)] : null),
   },
   accounts: {
+    separate: false,
     self: {
       get started() { return id(process.getuid); },
       get acting() { return id(process.geteuid); },

@@ -236,10 +236,10 @@ function ownWorkspaceRefusals(workspace: string): string[] {
  * the account JUNO runs as is handled by JUNO's own program; one that belongs to another account, as in an install with
  * separate accounts, by the container, whose files that account can change. `container` and `program` decide by themselves.
  */
-export function undoRunsIn(workspace: string, chosen: "auto" | "container" | "program"): "container" | "program" {
+export function undoRunsIn(workspace: string, chosen: "auto" | "container" | "program" = "auto"): "container" | "program" {
   if (chosen !== "auto") return chosen;
-  const facts = lstatSync(workspace, { throwIfNoEntry: false });
-  return facts !== undefined && facts.uid === platform().accounts.self.acting ? "program" : "container";
+  const { separate, self } = platform().accounts;
+  return !separate || lstatSync(workspace, { throwIfNoEntry: false })?.uid === self.acting ? "program" : "container";
 }
 
 /** The names of the containers (running or not) whose name contains `fragment`, or null when the runtime cannot be asked. */
@@ -395,7 +395,7 @@ export class SealedWorkspace {
     // D-249: every text of the sealed program's can hold names the agent chose (its own words name entries only through
     // JSON, which escapes line breaks but not backticks or every character a terminal acts on): each is escaped whole, as
     // a name is, before JUNO adds a word of its own.
-    const rest = ("error" in raw ? { error: shownName(raw.error) } : "scanned" in raw ? { ...raw, scanned: { ...raw.scanned, uncaptured: raw.scanned.uncaptured.map((item) => ({ path: item.path, why: shownName(item.why) })) } } : "refusals" in raw ? { refusals: raw.refusals.map(shownName) } : "refused" in raw ? { refused: raw.refused.map(shownName) } : "failed" in raw ? { failed: shownName(raw.failed), kept: raw.kept } : "stopped" in raw ? { ...raw, stopped: shownName(raw.stopped) } : raw) as SealedAnswer;
+    const rest = ("error" in raw ? { error: shownName(raw.error) } : "scanned" in raw ? { ...raw, scanned: { ...raw.scanned, uncaptured: raw.scanned.uncaptured.map((item) => ({ path: item.path, why: shownName(item.why) })) } } : "refusals" in raw ? { refusals: raw.refusals.map(shownName) } : "refused" in raw ? { ...raw, refused: raw.refused.map(shownName) } : "failed" in raw ? { failed: shownName(raw.failed), kept: raw.kept } : "stopped" in raw ? { ...raw, stopped: shownName(raw.stopped) } : raw) as SealedAnswer;
     if (bits === undefined || bits.length === 0) return rest;
     const base = operatorPath(join(this.workspace, root.slice("/work".length)));
     const seen = [...new Set(bits)].some((rel) => {

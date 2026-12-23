@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { EffectiveParameters, ParameterRegistry, type ParameterStore, defineParameter } from "../../config/src/index.js";
 import type { SessionLayer } from "./session-layer.js";
 
@@ -156,6 +157,24 @@ export const CHECKPOINT_GITIGNORE = defineParameter({
   doc: "Whether what a project's own .gitignore lists is also left out of its checkpoint.",
 });
 
+/** Phase 3A Increment 3A.3 (D-684): where a project's checkpoints and undos run. */
+export const CHECKPOINT_RUNS_IN = defineParameter({
+  id: "checkpoint.runs_in",
+  type: "enum",
+  values: ["auto", "container", "program"],
+  default: "auto",
+  scope: ["operator"],
+  governance: "operator",
+  hot: false,
+  owner: "enforcement",
+  doc: "Where JUNO keeps and puts back a project's files: in a container, in a program of its own that can reach only the project, or (auto) in the program when the project's folder belongs to the account JUNO runs as, and in the container otherwise.",
+});
+
+/** THE choice of where checkpoints run, from the effective parameters (D-413, D-684); `undoRunsIn` applies it to a project. */
+export function checkpointRunsIn(parameters: EffectiveParameters): "auto" | "container" | "program" {
+  return z.enum(["auto", "container", "program"]).parse(parameters.read(CHECKPOINT_RUNS_IN));
+}
+
 /** The checkpoint's bounds, as the sealed program and the read view judge by them (D-559). */
 export type CheckpointLimits = { readonly entries: number; readonly bytes: number };
 
@@ -173,7 +192,7 @@ export function checkpointIgnore(parameters: EffectiveParameters): CheckpointIgn
 }
 
 /** Every parameter this package declares, for the registry of the service that hosts it. */
-export const ENFORCEMENT_PARAMETERS = Object.freeze([INTERRUPTION_BUDGET, DIGEST_MINUTE_OF_DAY, DIGEST_MAX_BATCH, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, SCAN_DEADLINE, CHECKPOINT_MAX_ENTRIES, CHECKPOINT_MAX_BYTES, CHECKPOINT_IGNORE, CHECKPOINT_GITIGNORE]);
+export const ENFORCEMENT_PARAMETERS = Object.freeze([INTERRUPTION_BUDGET, DIGEST_MINUTE_OF_DAY, DIGEST_MAX_BATCH, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, SCAN_DEADLINE, CHECKPOINT_MAX_ENTRIES, CHECKPOINT_MAX_BYTES, CHECKPOINT_IGNORE, CHECKPOINT_GITIGNORE, CHECKPOINT_RUNS_IN]);
 
 /** This package's parameters at their declared defaults: what a module reads when its host passes no configuration. */
 export function enforcementDefaults(): EffectiveParameters {

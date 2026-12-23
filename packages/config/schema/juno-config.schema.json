@@ -112,6 +112,15 @@
               "maximum": 1000000,
               "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
               "default": 20000
+            },
+            "runs_in": {
+              "enum": [
+                "auto",
+                "container",
+                "program"
+              ],
+              "description": "Where JUNO keeps and puts back a project's files: in a container, in a program of its own that can reach only the project, or (auto) in the program when the project's folder belongs to the account JUNO runs as, and in the container otherwise. Governance: operator. Layers: operator.",
+              "default": "auto"
             }
           }
         },
@@ -140,6 +149,15 @@
           "maximum": 1000000,
           "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
           "default": 20000
+        },
+        "checkpoint.runs_in": {
+          "enum": [
+            "auto",
+            "container",
+            "program"
+          ],
+          "description": "Where JUNO keeps and puts back a project's files: in a container, in a program of its own that can reach only the project, or (auto) in the program when the project's folder belongs to the account JUNO runs as, and in the container otherwise. Governance: operator. Layers: operator.",
+          "default": "auto"
         },
         "doctor": {
           "type": "object",
@@ -1631,6 +1649,15 @@
                 "maximum": 1000000,
                 "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
                 "default": 20000
+              },
+              "runs_in": {
+                "enum": [
+                  "auto",
+                  "container",
+                  "program"
+                ],
+                "description": "Where JUNO keeps and puts back a project's files: in a container, in a program of its own that can reach only the project, or (auto) in the program when the project's folder belongs to the account JUNO runs as, and in the container otherwise. Governance: operator. Layers: operator.",
+                "default": "auto"
               }
             }
           },
@@ -1659,6 +1686,15 @@
             "maximum": 1000000,
             "description": "The most files and folders, outside the ignored ones, that JUNO lists to keep a project's changes undoable; a larger project is refused in edit and build sessions. Governance: operator. Layers: operator. Unit: files and folders.",
             "default": 20000
+          },
+          "checkpoint.runs_in": {
+            "enum": [
+              "auto",
+              "container",
+              "program"
+            ],
+            "description": "Where JUNO keeps and puts back a project's files: in a container, in a program of its own that can reach only the project, or (auto) in the program when the project's folder belongs to the account JUNO runs as, and in the container otherwise. Governance: operator. Layers: operator.",
+            "default": "auto"
           },
           "doctor": {
             "type": "object",

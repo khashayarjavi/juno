@@ -237,6 +237,43 @@ describe("Increment 1.7: undo (D-547)", () => {
     expect(readFileSync(outside, "utf8")).toBe("outside\n");
   });
 
+  // proves P3A-R4 (D-685): a file the operator changed after JUNO did is never put back unasked: the undo is refused,
+  // names the file and the lines that differ, and changes nothing; his own yes undoes it, and what he wrote is kept
+  it("never takes away what the operator changed since, unasked", async () => {
+    await threeChanges();
+    writeFileSync(join(project, "notes.txt"), "two\nmine\nbeta\n");
+    const asked = await sessions.undo([RUN], { count: 3, file: null }, "operator");
+    expect(asked).toMatchObject({ outcome: "refused", restored: [], reason: expect.stringContaining("somebody changed /work/project/notes.txt after JUNO did"), since: [{ path: "/work/project/notes.txt", known: true, removed: false, lines: { from: 2, left: [], now: ["mine"] } }] });
+    expect(file("notes.txt")).toBe("two\nmine\nbeta\n");
+    expect(existsSync(join(project, "src", "new.ts"))).toBe(true);
+    // A change to a file he did not touch is undone as before.
+    expect(await sessions.undo([RUN], { count: 1, file: "/work/project/src/new.ts" }, "operator")).toMatchObject({ outcome: "undone" });
+    expect(await sessions.undo([RUN], { count: 1, file: null, anyway: true }, "operator")).toMatchObject({ outcome: "undone" });
+    expect(file("notes.txt")).toBe("one\nbeta\n");
+    expect(store.get(sha("two\nmine\nbeta\n")).toString()).toBe("two\nmine\nbeta\n");
+    expect(ofType("change_undo").at(-1)).toMatchObject({ asked: { anyway: true }, outcome: "undone" });
+  });
+
+  // proves D-685: what he changed between two of JUNO's changes is not taken away either when both are undone at once
+  it("asks when the operator changed the file between two changes", async () => {
+    await call("Edit", { file_path: join(project, "notes.txt"), old_string: "alpha", new_string: "one" }, () => writeFileSync(join(project, "notes.txt"), "one\nbeta\n"));
+    writeFileSync(join(project, "notes.txt"), "one\nmine\n");
+    await call("Edit", { file_path: join(project, "notes.txt"), old_string: "one", new_string: "two" }, () => writeFileSync(join(project, "notes.txt"), "two\nmine\n"));
+    expect(await sessions.undo([RUN], { count: 2, file: null }, "operator")).toMatchObject({ outcome: "refused", since: [{ path: "/work/project/notes.txt" }] });
+    expect(await sessions.undo([RUN], { count: 1, file: null }, "operator")).toMatchObject({ outcome: "undone" });
+    expect(file("notes.txt")).toBe("one\nmine\n");
+    expect(await sessions.undo([RUN], { count: 1, file: null }, "operator")).toMatchObject({ outcome: "refused" });
+    expect(file("notes.txt")).toBe("one\nmine\n");
+  });
+
+  // proves D-685: a file he deleted is shown as gone, never made again unasked
+  it("asks before it makes again a file the operator deleted", async () => {
+    await threeChanges();
+    rmSync(join(project, "notes.txt"));
+    expect(await sessions.undo([RUN], { count: 1, file: null }, "operator")).toMatchObject({ outcome: "refused", since: [{ removed: true }] });
+    expect(existsSync(join(project, "notes.txt"))).toBe(false);
+  });
+
   // proves D-547 across runs: a service session's runs are undone newest first, and each undo is journalled in the run
   // whose change it undid
   it("undoes across a session's runs, newest run first", async () => {
@@ -273,7 +310,7 @@ describe("Increment 1.7: THE undo plan (D-413, D-547)", () => {
   // proves D-547: newest first; a file several chosen changes touched goes back to the oldest one's `before`
   it("chooses the newest changes, and the oldest before of each file", () => {
     const plan = undoPlan([{ session: "a", changes: [change(1, "/work/p/x"), change(2, "/work/p/y")] }, { session: "b", changes: [change(3, "/work/p/x")] }], { count: 2, file: null });
-    expect(plan).toEqual({ ok: true, parts: [{ session: "b", call_seq: 3, root: "/work/p", path: "/work/p/x" }, { session: "a", call_seq: 2, root: "/work/p", path: "/work/p/y" }], files: [{ root: "/work/p", path: "/work/p/x", to: sha("30") }, { root: "/work/p", path: "/work/p/y", to: sha("20") }] });
+    expect(plan).toMatchObject({ ok: true, parts: [{ session: "b", call_seq: 3, root: "/work/p", path: "/work/p/x" }, { session: "a", call_seq: 2, root: "/work/p", path: "/work/p/y" }], files: [{ root: "/work/p", path: "/work/p/x", to: sha("30") }, { root: "/work/p", path: "/work/p/y", to: sha("20") }] });
     const all = undoPlan([{ session: "a", changes: [change(1, "/work/p/x"), change(2, "/work/p/y")] }, { session: "b", changes: [change(3, "/work/p/x")] }], { count: 9, file: null });
     expect(all.ok && all.files.find((entry) => entry.path === "/work/p/x")?.to).toBe(sha("10"));
   });

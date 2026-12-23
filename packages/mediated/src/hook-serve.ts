@@ -25,7 +25,10 @@ import {
   StartupRefused,
   type StartupSpec,
   anchoringState,
+  checkpointRunsIn,
   dockerSealedLauncher,
+  programSealedLauncher,
+  undoRunsIn,
   checkpointLimits,
   gitAnchoring,
   parseAnchorInterval,
@@ -332,15 +335,20 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   }
   const anchoring: AnchoringConfig = { journalKeyDir, anchorClone, intervalMs, pin: options.get("--anchor-pin") ?? DEFAULT_ANCHOR_PIN };
   // D-131 (plan Increment 6): a runtime that would ignore the workloads' limits stops the service from starting.
-  let rootless: boolean;
-  try {
-    const runtime = await io.runtime();
-    const why = runtimeRefusal(runtime);
-    if (why !== null) return refused(io, "serve", [why]);
-    rootless = runtime.rootless;
-  } catch (error: unknown) {
-    return refused(io, "serve", [`the container runtime could not be checked: ${error instanceof Error ? error.message : String(error)} (D-131)`]);
+  // Phase 3A Increment 3A.3 (D-684): a project in the operator's own folder needs no container, so none is asked for.
+  let keeper = io.sealed;
+  if (keeper === undefined && undoRunsIn(workspace, checkpointRunsIn(parameterStore.current)) === "program") keeper = programSealedLauncher();
+  if (keeper === undefined || io.sealed !== undefined) {
+    try {
+      const runtime = await io.runtime();
+      const why = runtimeRefusal(runtime);
+      if (why !== null) return refused(io, "serve", [why]);
+      keeper ??= dockerSealedLauncher({ rootless: runtime.rootless });
+    } catch (error: unknown) {
+      return refused(io, "serve", [`the container runtime could not be checked: ${error instanceof Error ? error.message : String(error)} (D-131)`]);
+    }
   }
+  const launcher = keeper;
   // D-178 (plan Increment 6): the workspace must be a case-sensitive Linux file system with no folding folder, checked at
   // start as well as at every admission; a workspace JUNO cannot check is refused.
   const folding = await caseFoldingRefusals([{ what: "the workspace", path: workspace }], io.filesystem);
@@ -377,7 +385,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const gateway = options.get("--gateway");
   let sessions: MediatedSessions;
   let locks: LockStore;
-  const sealed = new SealedWorkspace(workspace, io.sealed ?? dockerSealedLauncher({ rootless }), limits);
+  const sealed = new SealedWorkspace(workspace, launcher, limits);
   // Phase 2 Increment 2.2: the session manager, once it is open, says which skills a session has; until then it has none.
   let manager: SessionManager | null = null;
   try {
@@ -495,7 +503,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       const tasks: EngineTasks = (engine, model, seconds) => {
         const engineOn = hosted.on?.get(engine);
         if (engineOn === undefined) return Promise.reject(new Error(`engine ${engine} is not running in JUNO's service`));
-        return runRealTask({ engineOn, model, seconds, layers: scratchLayers({ folder: tmpdir(), host: io.host }), sealed: io.sealed ?? dockerSealedLauncher({ rootless }), hosted: sessions.hosted });
+        return runRealTask({ engineOn, model, seconds, layers: scratchLayers({ folder: tmpdir(), host: io.host }), sealed: launcher, hosted: sessions.hosted });
       };
       apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, tasks, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(extensions === null ? {} : { extensions }) });
     } catch (error: unknown) {

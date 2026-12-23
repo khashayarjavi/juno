@@ -50,7 +50,7 @@ const REMAINING: readonly { readonly file: string; readonly left: number; readon
   { file: "packages/journal/src/lock.ts", left: 1, why: "the remedy for a lock whose holder ran in another WSL instance", goes: "3A.2" },
   { file: "packages/mediated/src/hook-serve.ts", left: 1, why: "the note after a lock was taken over, whose example is WSL shutting down", goes: "3A.2" },
   { file: "packages/enforcement/src/runtime.ts", left: 3, why: "what the container program must be able to do (D-131)", goes: "3A.3" },
-  { file: "packages/enforcement/src/workspace-copy.mjs", left: 14, why: "the undo's program, run alone inside the sealed container, where it may import nothing", goes: "3A.3" },
+  { file: "packages/enforcement/src/workspace-copy.mjs", left: 11, why: "the undo's program inside the sealed container, where it may import nothing; run by JUNO itself it is given the driver (D-684)", goes: "stays" },
   { file: "packages/registry/src/fs-write.ts", left: 1, why: "the writer's program, run alone inside the workload container, where it may import nothing", goes: "3A.3" },
   { file: "packages/runner/src/restore.ts", left: 2, why: "the undo's usage and remedy, which name the container setup", goes: "3A.3" },
   { file: "packages/mediated/src/install.ts", left: 4, why: "what JUNO says it does not control, about Claude Code under WSL", goes: "3A.5" },

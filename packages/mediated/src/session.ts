@@ -1286,7 +1286,7 @@ export class MediatedSessions {
       // D-685: a file somebody else changed since is never overwritten unasked. What JUNO left there is the record's; the
       // program that puts the files back compares it once more, in the step that changes them.
       const since = ask.anyway === true ? [] : await this.#since(plan.files);
-      if (since === null) return settle("refused", "JUNO could not read the files as they are now, so it cannot tell whether somebody changed them since", [], []);
+      if (typeof since === "string") return settle("refused", `JUNO could not read the files as they are now, so it cannot tell whether somebody changed them since: ${since}`, [], []);
       if (since.length > 0) return settle("refused", sinceText(since), [], [], since);
       const roots = [...new Set(plan.files.map((file) => file.root))];
       for (const root of roots) {
@@ -1316,15 +1316,15 @@ export class MediatedSessions {
 
   /**
    * D-685: which of an undo's files somebody else changed after JUNO did, or between two of its changes, with the lines
-   * that differ; null when a file cannot be read. Empty: each holds what JUNO's own record says.
+   * that differ; or why a file cannot be read. Empty: each holds what JUNO's own record says.
    */
-  async #since(files: readonly PlannedFile[]): Promise<readonly SinceView[] | null> {
+  async #since(files: readonly PlannedFile[]): Promise<readonly SinceView[] | string> {
     const store = this.#checkpoints?.store;
     const found: SinceView[] = [];
     for (const root of new Set(files.map((file) => file.root))) {
       const own = files.filter((file) => file.root === root);
       const read = await this.#kept?.files(root, own.map((file) => file.path.slice(root.length + 1)));
-      if (read === undefined || !read.ok) return null;
+      if (read === undefined || !read.ok) return read?.reason ?? "this service keeps no change";
       for (const file of own) {
         const held = read.files.find((candidate) => `${root}/${candidate.path}` === file.path)?.sha256 ?? null;
         if (file.now !== undefined && held === file.now && !file.between) continue;
