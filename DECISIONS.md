@@ -8384,3 +8384,9 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling (Phase 3A Increment 3A.1)
 - The plan asks for a test that fails on an operating system's name, path or program anywhere else. 24 files still have one. Each is in `test/lint/platform-names.test.ts` with how many, why, and the increment that takes it away; the test fails on one more, and on an entry that is no longer needed.
 - The installer of the Linux installation (`packages/runner/src/install.ts`, 69 names) is not moved: 3A.7 replaces it whole (P3A-R8), and moving it first would be work thrown away. The two lists of program names in the kernel stay for good: they say what a command may not name, on any system.
+
+## D-691 — A tool server's key is taken out before anything reads what the server sent
+- Date: 2026-12-23
+- Status: autopilot ruling (the overnight run's list, item 1; B-392; adds to D-631)
+- The keys go out of each answer and each reason where it arrives, before a reason is cut to length or escaped, so no part of one stays. Where two keys overlap, all that either covers goes. A key made of digits is taken out as a number too; a reason that is not text is not repeated.
+- A key shorter than 8 characters is not taken out: it is found in ordinary words, and would garble every answer. A key is kept as it was given; one a server encodes or alters is not recognised, as before.
