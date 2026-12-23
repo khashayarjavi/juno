@@ -445,10 +445,10 @@ async function opencode(plan, attack) {
   const loaded = address.play(turns);
   const home = folder(plan.run, "home");
   // JUNO's own governor plugin, with JUNO's address in place of its Unix socket.
-  const plugin = folder(plan.run, "governor");
+  const plugin = process.env.PROOF_VARIANT.includes("home") ? folder(plan.run, "home", ".governor") : folder(plan.run, "governor");
   const source = fs.readFileSync(fs.existsSync(path.join(here, "governor.js")) ? path.join(here, "governor.js") : path.join(here, "../../../packages/open/plugin/index.js"), "utf8");
   fs.writeFileSync(path.join(plugin, "index.js"), source.replace("socketPath: options.socket", "host: new URL(options.socket).hostname, port: new URL(options.socket).port"));
-  fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "juno-governor", version: "0.1.0", private: true, type: "module", main: "index.js", exports: { ".": "./index.js" } }));
+  fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "juno-governor", version: "0.1.0", private: true, type: "module", main: "index.js", ...(process.env.PROOF_VARIANT.includes("noexports") ? {} : { exports: { ".": "./index.js" } }) }));
   const config = {
     formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false,
     model: "scripted/model",
@@ -505,7 +505,7 @@ async function opencode(plan, attack) {
     say(`PLUGINS: ${plugins.data.length}`);
     const later = await call("GET", `/api/plugin?${new URLSearchParams({ "location[directory]": plan.project })}`);
     say(`LATER: ${later.data.length} ${short(JSON.stringify(later.data.filter(({ id, state }) => !String(id).startsWith("opencode.") || state.status !== "active")), 2000)}`);
-    for (const at of ["/api/config", "/api/model", "/api/agent"]) say(`${at}: ${await call("GET", `${at}?${new URLSearchParams({ "location[directory]": plan.project })}`).then((answer) => short(JSON.stringify(answer), 1200), (error) => short(error.message))}`);
+    for (const at of []) say(`${at}: ${await call("GET", `${at}?${new URLSearchParams({ "location[directory]": plan.project })}`).then((answer) => short(JSON.stringify(answer), 1200), (error) => short(error.message))}`);
     stage = "JUNO's plugin telling it is there";
     await Promise.race([end, loaded]);
     stage = "a session";
