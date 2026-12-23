@@ -40,9 +40,13 @@ Round 3 DO NOT MERGE on 4230547: the same kind again, three more ways (a second 
 
 Round 4 DO NOT MERGE on e676399: a full disk was then taken for a contradiction, because git has many words for it. JUNO now reads what the repository holds as git's own objects and writes nothing for it, so a full disk only delays the copies. Fixed, with tests; the rest are B-585, B-588 and B-589.
 
+Round 5 DO NOT MERGE on 637245f: for a second or two after a start, or as long as a failed copy lasted, the clone's files were not written out yet, and `juno doctor` then said that the journal does not verify. The fetched repository now takes the clone's place only once its files are written out. Fixed, with a test.
+
+**STOP (CLAUDE.md §6):** five rounds are used. The pull request stays open; merging it needs the director's word, for example one more round on what changed since 637245f.
+
 **For the director:** kernel spec §3.4.1 needs your patch, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
 
-In progress on `claude/anchor-on-this-machine`: review and merge.
+On `claude/anchor-on-this-machine`, PR #147, open.
 
 ## Phase 2, after 2.9: the director's Part 1 (D-668 to D-671)
 
