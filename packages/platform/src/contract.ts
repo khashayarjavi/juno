@@ -41,6 +41,8 @@ export interface PlatformFiles {
   top(path: string): string;
   /** The system's file that is always empty: what a program is given in place of a settings file it must not find. */
   readonly nothing: string;
+  /** Whether two spellings of a name, of another letter case, may be one file here. */
+  readonly folds: boolean;
   /** Whether a file keeps the mark that it is a program (its execute bit): where it does not, nobody can read or change the mark. */
   readonly programMark: boolean;
   /** Opens `path` for `use`; the descriptor. A link at its end is refused with ELOOP. `mode` counts when a file is made. */

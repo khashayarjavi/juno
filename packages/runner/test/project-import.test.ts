@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -23,7 +24,6 @@ const runFile = promisify(execFile);
  */
 
 const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
-const GIT = "/usr/bin/git";
 
 let dir: string;
 let work: string;

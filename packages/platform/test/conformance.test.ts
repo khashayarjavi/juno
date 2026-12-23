@@ -33,9 +33,10 @@ describe("the platform contract (spec/architecture.md §5.6; D-680)", () => {
     ["makes a file over another", (real) => ({ ...real, files: { ...real.files, open: (path, use, mode) => real.files.open(path, use === "make" ? "replace" : use, mode) } }), "a file is opened for exactly the use asked"],
     ["says a sign is held when nobody holds it", (real) => ({ ...real, liveness: { ...real.liveness, held: () => true } }), "the sign of life ends with its holder"],
     ["accepts any process as an AI's program", (real) => ({ ...real, confinement: { ...real.confinement, refusal: () => null } }), "a program under JUNO's own account never serves an engine"],
-  ])("finds a driver that %s", async (_label, broken, property) => {
+  ])("finds a driver that %s", async (label, broken, property) => {
     const failed = (await runPlatformConformance(broken(platform()), folder)).filter(({ passed }) => !passed).map(({ name }) => name);
-    expect(failed).toEqual([property]);
+    // Windows lets nobody move a folder that is held, so there a held folder's path is enough.
+    expect(failed).toEqual(platform().system === "Windows" && label === "names a held folder by its path alone" ? [] : [property]);
   });
 
   // proves D-413: one driver for each system, and a system with none is refused in plain words

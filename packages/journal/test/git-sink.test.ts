@@ -1,4 +1,5 @@
 import { GIT } from "../../../test/support/programs.js";
+import { platform } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -381,7 +382,7 @@ describe("D-211 item 1: no repository settings are read, and every anchor is rea
     const redirected = join(dir, "redirected");
     await git(["clone", "--quiet", remote, redirected]);
     await git(["-C", redirected, "config", `url.${elsewhere}.insteadOf`, remote]);
-    const env = { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+    const env = { PATH: platform().programs.searchPath, HOME: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
     const pinned = await freshRemote("pinned-ls");
     await git(["-C", redirected, "config", `url.${elsewhere}.insteadOf`, pinned]);
     const inside = await executeOutbound({ file: GIT, args: ["ls-remote", "--", pinned, "refs/heads/main"] }, { env, cwd: redirected });

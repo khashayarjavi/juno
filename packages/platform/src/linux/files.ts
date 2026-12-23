@@ -32,7 +32,9 @@ function heldFolder(prefix: string, fd: string): string | null {
 
 export const files: PlatformFiles = {
   ...paths,
+  folds: false,
   programMark: true,
+  heldPaths: Object.freeze(["/proc/self/fd/*"]),
   nothing: "/dev/null",
   open: (path, use, mode = 0o600) => openSync(path, FLAGS[use], mode),
   openFolder: (path) => openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW),
