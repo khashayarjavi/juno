@@ -12,10 +12,11 @@ if (name === "file") { fs.mkdirSync(path.join(config, "plugins"), { recursive: t
 if (name === "readonly") env.XDG_CONFIG_HOME = process.argv[6];
 if (name === "kept") env.XDG_CONFIG_HOME = path.join(home, "kept");
 if (name === "preload") env.BUN_OPTIONS = `--preload=${single}`;
+env.HELD = path.join(own, "held", "real.js");
 const child = execFile(program, ["serve", "--hostname", "127.0.0.1", "--port", "0"], { env, maxBuffer: 1e8 }, (error) => error && console.log("ended", error.code, error.message.slice(0, 300)));
 let said = "";
 const at = await Promise.race([new Promise((resolve) => { const take = (c) => { said += c; const m = /listening on (http:\S+)/.exec(said); if (m) resolve(m[1]); }; child.stdout.on("data", take); child.stderr.on("data", take); }), new Promise((r) => setTimeout(() => r(null), 60000))]);
-if (name === "opencode" || name === "plugins" || name === "json" || name === "config") {
+if (["plainout", "onefile", "twofolders"].includes(name) && process.env.LATE) {
   const t = (n, f) => { try { f(); console.log(name, n, "DONE"); } catch (e) { console.log(name, n, e.code); } };
   t("write plugin", () => fs.appendFileSync(path.join(config, "plugins", "juno.js"), "//"));
   t("new plugin", () => fs.writeFileSync(path.join(config, "plugins", "new.js"), "//"));
@@ -30,5 +31,5 @@ if (at !== null) {
 console.log(name, "listening", at, "LOADED", fs.existsSync(env.MARK), said.slice(0, 500));
 const log = path.join(own, "data", "opencode", "log");
 if (fs.existsSync(log)) for (const f of fs.readdirSync(log)) for (const line of fs.readFileSync(path.join(log, f), "utf8").split("\n")) if (/plugin|WARN|ERROR/i.test(line)) console.log(name, "log", line.slice(0, 1500));
-if (["opencode", "plugins", "json", "config"].includes(name)) { const t = (n, f) => { try { f(); console.log(name, n, "DONE"); } catch (e) { console.log(name, n, e.code); } }; child.kill(); await new Promise((r) => setTimeout(r, 1500)); t("move config", () => { fs.renameSync(config, config + "-was"); fs.renameSync(config + "-was", config); }); t("move above", () => { const a = path.dirname(config); fs.renameSync(a, a + "-was"); fs.renameSync(a + "-was", a); }); }
+if (["plainout", "onefile", "twofolders"].includes(name)) { const t = (n, f) => { try { f(); console.log(name, n, "DONE"); } catch (e) { console.log(name, n, e.code); } }; t("write plugin", () => fs.appendFileSync(path.join(config, "plugins", "juno.js"), "//")); t("replace plugin", () => { fs.writeFileSync(path.join(config, "plugins", "x.tmp"), "//"); fs.renameSync(path.join(config, "plugins", "x.tmp"), path.join(config, "plugins", "juno.js")); }); t("remove plugin", () => fs.rmSync(path.join(config, "plugins", "juno.js"))); console.log(name, "tree", JSON.stringify(fs.readdirSync(path.dirname(config), { recursive: true }))); child.kill(); await new Promise((r) => setTimeout(r, 1500)); t("move config", () => { fs.renameSync(config, config + "-was"); fs.renameSync(config + "-was", config); }); t("move above", () => { const a = path.dirname(config); fs.renameSync(a, a + "-was"); fs.renameSync(a + "-was", a); }); }
 process.exit(0);

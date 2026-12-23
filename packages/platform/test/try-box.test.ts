@@ -17,15 +17,16 @@ it("tries", async () => {
   mkdirSync(join(conf, "opencode", "plugins"), { recursive: true });
   writeFileSync(join(conf, "opencode", "plugins", "juno.js"), code);
   const keptOf: Record<string, string> = {};
-  for (const name of ["plugins", "opencode", "config", "json"]) {
+  for (const name of ["plainout", "onefile", "twofolders"]) {
     const config = join(home, name, ".config");
     mkdirSync(join(config, "opencode", "plugins"), { recursive: true });
     writeFileSync(join(config, "opencode", "plugins", "juno.js"), code);
     if (name === "json") writeFileSync(join(config, "opencode", "opencode.json"), "{}");
-    keptOf[name] = name === "plugins" ? join(config, "opencode", "plugins") : name === "config" ? config : join(config, "opencode");
+    if (name === "onefile") keptOf[name] = join(config, "opencode", "plugins", "juno.js");
+    if (name === "twofolders") { keptOf[name] = join(home, name, "held"); mkdirSync(keptOf[name]); writeFileSync(join(keptOf[name], "real.js"), code); writeFileSync(join(config, "opencode", "plugins", "juno.js"), 'import fs from "node:fs"; const text = fs.readFileSync(process.env.HELD, "utf8"); const m = await import("data:text/javascript;base64," + Buffer.from(text).toString("base64")); export default m.default;\n'); }
   }
   const program = process.env["OPENCODE"] ?? "";
-  for (const name of ["plugins", "opencode", "json", "config"]) {
+  for (const name of ["plainout", "onefile", "twofolders"]) {
     const one = found.start({ program: process.execPath, args: name.endsWith("fs") ? [join(process.cwd(), name === "fs" ? "try-fs.mjs" : "try-bun.mjs"), ...(name === "fs" ? [] : [program, join(process.cwd(), "try-fs.mjs")]), conf, project] : [join(process.cwd(), "try-driver.mjs"), program, name, plug, join(plug, "index.js"), conf], cwd: project, env: {}, home: "private" }, { home, write: [project], read: [plug, conf, keptOf[name] ?? conf, process.cwd(), join(program, "..")], refuse: [], address: null });
     let said = "";
     one.stdout.on("data", (c: Buffer) => (said += c.toString()));
