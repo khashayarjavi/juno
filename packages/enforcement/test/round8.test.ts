@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,6 @@ import { ordinaryHost } from "./layer.js";
  * test switches it on, answers "done" (exit 0, nothing printed) and sends nothing.
  */
 
-const GIT = "/usr/bin/git";
 const LIMITS: SessionLimits = { rejection_limit: 3, ttl: 3_600_000, budget: { tokens: 1, currency: 1, wall_clock_ms: 3_600_000, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" };
 const CLASS = { sensitivity: "internal" as const, integrity: "operator" as const };
 

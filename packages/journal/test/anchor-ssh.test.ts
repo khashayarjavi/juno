@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { generateKeyPairSync } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -90,7 +91,7 @@ describe("D-206 item 2: SSH to the anchor repository uses the pinned host key on
     process.env["JUNO_TEST_LEAK"] = "must-not-reach-git";
     process.env["GIT_SSH_COMMAND"] = "/bin/false";
     try {
-      const sink = new GitAnchorSink({ clone: join(dir, "clone"), pin: { url: "git@anchors.invalid:me/juno-anchors.git", branch: "main", transport: "ssh", knownHosts: "/etc/juno/anchors_known_hosts", pushKey: "/home/juno-runner/.ssh/juno_anchors", git: "/usr/bin/git" }, ssh: { wrapper, program: "/usr/bin/ssh" } });
+      const sink = new GitAnchorSink({ clone: join(dir, "clone"), pin: { url: "git@anchors.invalid:me/juno-anchors.git", branch: "main", transport: "ssh", knownHosts: "/etc/juno/anchors_known_hosts", pushKey: "/home/juno-runner/.ssh/juno_anchors", git: GIT }, ssh: { wrapper, program: "/usr/bin/ssh" } });
       await expect(sink.listMany([])).rejects.toThrow(/pinned anchor repository could not be reached/);
     } finally {
       delete process.env["JUNO_TEST_LEAK"];
@@ -148,7 +149,7 @@ describe("D-206 item 2: the anchor pin file", () => {
     expect(pinnedTransport("/srv/anchors.git")).toEqual({ transport: "local" });
     for (const url of ["https://github.com/me/juno-anchors.git", "git://github.com/me/x.git", "ext::sh -c x", "-oProxyCommand=x", "git@github.com:-x", "file:///srv/x", "relative/path"]) expect(pinnedTransport(url), url).toHaveProperty("refusal");
     const journals = [{ path: "/var/lib/juno-runner/journal", recovery_epoch: "2026-11-13T00:00:00Z" }];
-    const ssh = { url: "git@github.com:me/juno-anchors.git", branch: "main", host_key_fingerprint: sshFingerprint(blob()), known_hosts: "/etc/juno/anchors_known_hosts", push_key: "/home/juno-runner/.ssh/juno_anchors", git: "/usr/bin/git", journals };
+    const ssh = { url: "git@github.com:me/juno-anchors.git", branch: "main", host_key_fingerprint: sshFingerprint(blob()), known_hosts: "/etc/juno/anchors_known_hosts", push_key: "/home/juno-runner/.ssh/juno_anchors", git: GIT, journals };
     expect(parseAnchorPin(JSON.stringify(ssh))).toMatchObject({ transport: "ssh", host: "github.com" });
     expect(() => parseAnchorPin(JSON.stringify({ ...ssh, host_key_fingerprint: null }))).toThrow(/needs host_key_fingerprint/);
     expect(() => parseAnchorPin(JSON.stringify({ ...ssh, journals: [] }))).toThrow();
@@ -165,7 +166,7 @@ describe("D-206 item 2: the anchor pin file", () => {
     const example = readFileSync(new URL("../../../docs/examples/anchors.example.json", import.meta.url), "utf8");
     expect(() => parseAnchorPin(example)).toThrow();
     const filled = example.replace("<you>", "operator").replace(/<the ED25519 fingerprint[^>]*>/, sshFingerprint(blob())).replace(/<an early date[^>]*>/, "2020-01-01T00:00:00Z");
-    expect(parseAnchorPin(filled)).toMatchObject({ transport: "ssh", host: "github.com", known_hosts: "/etc/juno/anchors_known_hosts", push_key: "/home/juno-runner/.ssh/juno_anchors", git: "/usr/bin/git" });
+    expect(parseAnchorPin(filled)).toMatchObject({ transport: "ssh", host: "github.com", known_hosts: "/etc/juno/anchors_known_hosts", push_key: "/home/juno-runner/.ssh/juno_anchors", git: GIT });
   });
 });
 
@@ -198,7 +199,7 @@ if (${JSON.stringify(behaviour)} === "hang") { process.stdin.on("data", () => un
 else {
   const match = /^(git-upload-pack|git-receive-pack) '(.*)'$/.exec(argv.at(-1) ?? "");
   if (match === null) process.exit(252);
-  const child = execFile("/usr/bin/git", [match[1].slice(4), ${JSON.stringify(base)} + "/" + match[2].replace(/^\\//, "")], { encoding: "buffer", maxBuffer: 1 << 28 }, (error) => process.exit(error === null ? 0 : typeof error.code === "number" ? error.code : 253));
+  const child = execFile(${JSON.stringify(GIT)}, [match[1].slice(4), ${JSON.stringify(base)} + "/" + match[2].replace(/^\\//, "")], { encoding: "buffer", maxBuffer: 1 << 28 }, (error) => process.exit(error === null ? 0 : typeof error.code === "number" ? error.code : 253));
   child.stdout.pipe(process.stdout);
   child.stderr.pipe(process.stderr);
   process.stdin.pipe(child.stdin);
@@ -216,7 +217,7 @@ else {
     chmodSync(wrapper, 0o755);
     remote = join(base, "operator", "juno-anchors.git");
     mkdirSync(join(base, "operator"));
-    const git = (args: readonly string[]) => executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...args] });
+    const git = (args: readonly string[]) => executeOutbound({ file: GIT, args: ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...args] });
     await git(["init", "--bare", "--quiet", remote]);
     const seed = join(base, "seed");
     await git(["clone", "--quiet", remote, seed]);
@@ -229,7 +230,7 @@ else {
     rmSync(base, { recursive: true, force: true });
   });
 
-  const sshPin = { url: "git@anchors.test:operator/juno-anchors.git", branch: "main", transport: "ssh" as const, knownHosts: "/etc/juno/anchors_known_hosts", pushKey: "/home/juno-runner/.ssh/juno_anchors", git: "/usr/bin/git" };
+  const sshPin = { url: "git@anchors.test:operator/juno-anchors.git", branch: "main", transport: "ssh" as const, knownHosts: "/etc/juno/anchors_known_hosts", pushKey: "/home/juno-runner/.ssh/juno_anchors", git: GIT };
 
   // proves D-206 item 2 with §3.4.1: a service's start fetches, appends and lists through the pinned SSH transport
   // and the real wrapper; what it pushed is in the repository
@@ -240,7 +241,7 @@ else {
     await sink.append(anchorOf("task-ssh", { seq: 0, hash: `sha256:${"1".repeat(64)}` }, new Date(), key.privateKey));
     expect(((await new GitAnchorSink({ clone: join(base, "clone"), pin: sshPin, ssh: { wrapper, program: ssh } }).list(taskDigest("task-ssh"))) as { seq: number }[]).map((anchor) => anchor.seq)).toEqual([0]);
     const reader = join(base, "reader");
-    await executeOutbound({ file: "/usr/bin/git", args: ["clone", "--quiet", remote, reader] });
+    await executeOutbound({ file: GIT, args: ["clone", "--quiet", remote, reader] });
     expect((readAnchorDirectory(reader, taskDigest("task-ssh")) as { seq: number }[]).map((anchor) => anchor.seq)).toEqual([0]);
     // Every connection went through ssh with the pinned options, to the pinned host.
     const calls = readFileSync(join(base, "ssh-carry.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as string[]);

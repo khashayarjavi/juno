@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { type Stats, chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,7 +75,7 @@ function io(overrides: Partial<HookServeIo> & { stop?: Promise<void> } = {}): Se
 function writePin(dir: string, journal: string): string {
   const path = join(dir, "root-owned", "anchors.json");
   mkdirSync(join(dir, "root-owned"), { recursive: true, mode: 0o755 });
-  writeFileSync(path, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals: [{ path: journal, recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
+  writeFileSync(path, JSON.stringify({ url: join(dir, "pinned-juno-anchors.git"), branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: GIT, journals: [{ path: journal, recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
   return path;
 }
 
@@ -290,7 +291,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
   // the anchoring options are required. D-211 item 1 (D-213): `--git` is not an option of the service.
   it("accepts every anchoring option it advertises, refuses --git, and requires the journal key and the anchor clone", async () => {
     expect(await runHookServeCli(args({ "--anchor-interval": "30" }), io())).toBe(0);
-    expect(await runHookServeCli([...args(), "--git", "/usr/bin/git"], io())).toBe(2);
+    expect(await runHookServeCli([...args(), "--git", GIT], io())).toBe(2);
     for (const option of ["--journal-key", "--anchors"]) {
       const without = args().filter((_value, index, all) => all[index] !== option && all[index - 1] !== option);
       expect(await runHookServeCli(without, io()), option).toBe(2);

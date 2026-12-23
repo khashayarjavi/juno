@@ -1,3 +1,4 @@
+import { resolve as resolvePath } from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
@@ -26,7 +27,7 @@ const raw = (): { capability: { interface: Record<string, Record<string, unknown
   JSON.parse(readFileSync(SHELL_RUN_FILE, "utf8")) as never;
 
 const workloadAdapter = (): WorkloadExecFileAdapter =>
-  new WorkloadExecFileAdapter({ composeFile: "/repo/containers/docker-compose.yml", project: "juno-test", service: "workload" });
+  new WorkloadExecFileAdapter({ composeFile: resolvePath("/repo/containers/docker-compose.yml"), project: "juno-test", service: "workload" });
 
 /** The shipped definition with extra programs added to its enum, and optionally their surfaces. */
 function withPrograms(programs: readonly string[], surfaces: RegistryEntry["program_surfaces"] = []): unknown {

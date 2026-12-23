@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -45,7 +45,7 @@ const T0 = "2026-10-28T09:00:00.000Z";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const workloadAdapter = (): WorkloadExecFileAdapter =>
-  new WorkloadExecFileAdapter({ composeFile: "/repo/containers/docker-compose.yml", project: "juno-test", service: "workload" });
+  new WorkloadExecFileAdapter({ composeFile: resolvePath("/repo/containers/docker-compose.yml"), project: "juno-test", service: "workload" });
 const adapterWith = (plan: (call: CapabilityCall) => OutboundInvocation): Adapter => ({ id: WORKLOAD_EXECFILE, plan });
 const text = (call: CapabilityCall, name: string): string => String(call[name]);
 const list = (call: CapabilityCall, name: string): string[] => (call[name] as readonly unknown[]).map(String);

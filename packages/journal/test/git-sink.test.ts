@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +22,7 @@ const key = generateKeyPairSync("ed25519");
 const head = (n: number): { seq: number; hash: string } => ({ seq: n, hash: `sha256:${String(n).repeat(64).slice(0, 64)}` });
 
 /** The anchor pin's view of a local bare repository standing for `juno-anchors` (D-208). */
-const pinOf = (url: string): PinnedRepository => ({ url, branch: "main", transport: "local", knownHosts: null, pushKey: null, git: "/usr/bin/git" });
+const pinOf = (url: string): PinnedRepository => ({ url, branch: "main", transport: "local", knownHosts: null, pushKey: null, git: GIT });
 
 async function git(args: readonly string[]): Promise<{ exitCode: number | null; stderr: string; stdout: string }> {
   const result = await executeOutbound({ file: "git", args: ["-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "init.defaultBranch=main", ...args] });
@@ -383,9 +384,9 @@ describe("D-211 item 1: no repository settings are read, and every anchor is rea
     const env = { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
     const pinned = await freshRemote("pinned-ls");
     await git(["-C", redirected, "config", `url.${elsewhere}.insteadOf`, pinned]);
-    const inside = await executeOutbound({ file: "/usr/bin/git", args: ["ls-remote", "--", pinned, "refs/heads/main"] }, { env, cwd: redirected });
+    const inside = await executeOutbound({ file: GIT, args: ["ls-remote", "--", pinned, "refs/heads/main"] }, { env, cwd: redirected });
     expect(inside.stdout.toString("utf8")).toBe(""); // the folder's settings sent it to the empty repository
-    const none = await executeOutbound({ file: "/usr/bin/git", args: ["ls-remote", "--", pinned, "refs/heads/main"] }, { env: { ...env, GIT_DIR: "/nonexistent/juno-no-repository" }, cwd: redirected });
+    const none = await executeOutbound({ file: GIT, args: ["ls-remote", "--", pinned, "refs/heads/main"] }, { env: { ...env, GIT_DIR: "/nonexistent/juno-no-repository" }, cwd: redirected });
     expect(none.exitCode).toBe(0);
     expect(none.stdout.toString("utf8")).toMatch(/^[0-9a-f]{40}\trefs\/heads\/main\n$/);
   });
@@ -428,7 +429,7 @@ describe("D-272: which failures of the git destination a start reads again for",
     // A git whose every talk with the repository never ends (a stand-in run by execFile, no shell): the time limit ends
     // it, and that is the repository not answering.
     const hanging = join(dir, "hanging-git");
-    writeFileSync(hanging, `#!${process.execPath}\nconst { execFile } = require("node:child_process");\nconst args = process.argv.slice(2);\nif (args.includes("ls-remote")) setInterval(() => undefined, 1000);\nelse execFile("/usr/bin/git", args, (error, stdout, stderr) => { process.stdout.write(stdout); process.stderr.write(stderr); process.exit(error === null ? 0 : typeof error.code === "number" ? error.code : 1); });\n`, { mode: 0o755 });
+    writeFileSync(hanging, `#!${process.execPath}\nconst { execFile } = require("node:child_process");\nconst args = process.argv.slice(2);\nif (args.includes("ls-remote")) setInterval(() => undefined, 1000);\nelse execFile(${JSON.stringify(GIT)}, args, (error, stdout, stderr) => { process.stdout.write(stdout); process.stderr.write(stderr); process.exit(error === null ? 0 : typeof error.code === "number" ? error.code : 1); });\n`, { mode: 0o755 });
     const slow = new GitAnchorSink({ clone: join(dir, "clone-slow"), pin: { ...pinOf(remote), git: hanging }, timeoutMs: 2_000 });
     const timedOut = await slow.listMany([taskDigest("t")]).then(() => null, (caught: unknown) => caught);
     expect(timedOut).toBeInstanceOf(AnchorUnreachableError);

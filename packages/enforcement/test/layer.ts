@@ -1,4 +1,5 @@
-import { accessSync, constants, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
 import type { JournalWriterOptions } from "../../journal/src/index.js";
 import { type Anchoring, type HostIo, type ServiceName, SessionLayer, type StateItem } from "../src/index.js";
 import { testAnchoring } from "./anchoring.js";
@@ -14,18 +15,19 @@ import { testAnchoring } from "./anchoring.js";
  * under a folder named `root-owned` is root's (and this process cannot write it); anything under `runner-owned` is this
  * process's own. Mode bits are always the real ones.
  */
-const ROOT_OWNED = /\/root-owned(\/|$)/;
-const RUNNER_OWNED = /\/runner-owned(\/|$)/;
+const ROOT_OWNED = /[\\/]root-owned([\\/]|$)/;
+const RUNNER_OWNED = /[\\/]runner-owned([\\/]|$)/;
 export function ordinaryHost(): HostIo {
-  const real = typeof process.geteuid === "function" ? process.geteuid() : 1000;
+  const { files, accounts } = platform();
+  const real = accounts.self.acting;
   const uid = real === 0 ? 4242 : real;
   const lstat = (path: string): ReturnType<HostIo["lstat"]> => {
     try {
       const facts = lstatSync(path);
-      const owner = ROOT_OWNED.test(path) ? 0 : RUNNER_OWNED.test(path) ? uid : null;
-      if (owner === null) return facts;
+      const holder = files.holder(path, facts);
+      const owner = ROOT_OWNED.test(path) ? 0 : RUNNER_OWNED.test(path) ? uid : holder.uid;
       // The same facts, with the owner the folder's name stands for.
-      return Object.assign(Object.create(Object.getPrototypeOf(facts) as object) as typeof facts, facts, { uid: owner });
+      return Object.assign(Object.create(Object.getPrototypeOf(facts) as object) as typeof facts, facts, { uid: owner, mode: holder.mode });
     } catch {
       return null;
     }
@@ -37,14 +39,7 @@ export function ordinaryHost(): HostIo {
     readFile: (path) => readFileSync(path, "utf8"),
     writable: (path) => {
       if (ROOT_OWNED.test(path)) return ((lstat(path)?.mode ?? 0) & 0o002) !== 0;
-      if (real !== 0 && !RUNNER_OWNED.test(path)) {
-        try {
-          accessSync(path, constants.W_OK);
-          return true;
-        } catch {
-          return false;
-        }
-      }
+      if (real !== 0 && !RUNNER_OWNED.test(path)) return files.writable(path);
       const facts = lstat(path);
       if (facts === null) return false;
       return facts.uid === uid ? (facts.mode & 0o200) !== 0 : (facts.mode & 0o002) !== 0;
