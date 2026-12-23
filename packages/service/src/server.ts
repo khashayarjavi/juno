@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { chmodSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -225,7 +226,7 @@ export class ServiceApiServer {
     const challengePath = join(dirname(path), `${CHALLENGE_PREFIX}${randomBytes(16).toString("hex")}`);
     let secret: Buffer | null;
     try {
-      secret = writeChallenge(challengePath, this.#options.uid ?? process.getuid?.() ?? -1);
+      secret = writeChallenge(challengePath, this.#options.uid ?? platform().accounts.self.started);
     } catch {
       removeChallenge(challengePath);
       socket.end(`${JSON.stringify({ refused: "JUNO could not write the challenge, so nothing is served (D-300)" })}\n`);

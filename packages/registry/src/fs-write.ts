@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { AbsolutePath, WORK_NAMESPACE, parseAtBoundary } from "../../contracts/src/index.js";
 import type { Adapter, OutboundInvocation } from "./adapter.js";
@@ -76,7 +77,7 @@ export class WorkloadWriteAdapter implements Adapter {
     const { path, content } = parseAtBoundary("fs.file.write call", WriteCall, call);
     const { composeFile, project, service } = this.#target;
     return {
-      file: "docker",
+      file: platform().programs.containers,
       args: ["compose", "-f", composeFile, "-p", project, "run", "--rm", "--no-deps", "-T", "--entrypoint", WRITER_NODE, service, ...writerArgs(WORK_NAMESPACE, WORK_NAMESPACE, path, content)],
     };
   }

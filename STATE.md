@@ -17,6 +17,12 @@
 
 **Done:** the real Claude Code works inside Windows' own sandbox on Windows 11 ARM64; it and the real OpenCode do on macOS and Ubuntu. An ordinary Next.js project builds inside on all three. No administrator is needed on Windows or macOS. macOS has two holes that 3A.4 must close.
 
+## Phase 3A, Increment 3A.1: the platform contract (D-680, D-681)
+
+**NOT PROVEN:** Windows and macOS have no driver yet (3A.2), so JUNO does not start there. 24 files still name Linux, WSL or Docker; each is listed with the increment that ends it.
+
+**Done:** `packages/platform`: the contract, its conformance suite, and the Linux driver, which holds today's code. Every other package asks it. `test/lint/platform-names.test.ts` fails on a new name elsewhere. Nothing the operator sees changes; no parameter was added.
+
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Phase 0, Reset: done, accepted by the director (2026-12-13)
@@ -50,7 +56,7 @@ Round 3 DO NOT MERGE on 46ac8f3: the same fault once more, with thousands of pro
 
 **CI on superseded heads:** 3982dfd and 6e639db: verify and verify-removal failed in `claude-login.test.ts`, whose cleanup waited for a launcher that was still looking for what is left; the test now ends its launcher's connections, as the others do.
 
-In progress on `claude/project-thread-ignqeu`: review and merge.
+Merged as PR #136. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.9: real work on his PC (D-656 on)
 

@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { tmpdir } from "node:os";
@@ -96,7 +97,7 @@ export async function runProvider(args: readonly string[]): Promise<number> {
   }
   // The keys must be the service's own: only its account may write them (never root's, never the agent account's).
   const owner = statSync(INSTALL_LAYOUT.state, { throwIfNoEntry: false })?.uid;
-  if (owner === undefined || owner !== process.getuid?.()) {
+  if (owner === undefined || owner !== platform().accounts.self.started) {
     err(`juno provider: refused: run it as ${INSTALL_LAYOUT.runner}, the account JUNO's service runs as (in the JUNO command prompt, juno-prompt.cmd on Windows, which opens as that account), so that only the service can read your key\n`);
     return 1;
   }
@@ -202,7 +203,7 @@ function journalVerdict(paths: { readonly journal: string; readonly anchors: str
 export function systemDoctorIo(parameters: EffectiveParameters): DoctorIo {
   const machine = systemInstallIo();
   return {
-    uid: process.getuid?.() ?? -1,
+    uid: platform().accounts.self.started,
     account: (name) => machine.account(name),
     owned: (path) => machine.owned(path),
     isSocket: (path) => lstatSync(path, { throwIfNoEntry: false })?.isSocket() === true,
@@ -284,7 +285,7 @@ export async function runDoctorCommand(args: readonly string[]): Promise<number>
 
 /** The machine as `juno up` reads it (D-569): the service's socket, juno-runner's own service manager, a one-second tick. */
 export function systemUpIo(): UpIo {
-  const uid = process.getuid?.() ?? -1;
+  const uid = platform().accounts.self.started;
   return {
     answers: async () => {
       try {

@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { AbsolutePath, Timestamp, instant } from "../../contracts/src/index.js";
@@ -123,7 +124,7 @@ export function parseAnchorPin(text: string): AnchorPinFile & { readonly transpo
 }
 
 /** D-208: ssh is named by an absolute path, never looked up on PATH; the start-up check judges it for an SSH pin. */
-export const PINNED_SSH = "/usr/bin/ssh";
+export const PINNED_SSH = platform().programs.ssh;
 
 /** The recovery epoch as a time. */
 export function recoveryEpochOf(pin: VerifiedPin): number {

@@ -1,0 +1,176 @@
+/**
+ * THE platform contract (layer L0; spec/architecture.md §5.6, P9; Phase 3A Increment 3A.1; D-680): everything that
+ * differs between operating systems, behind one versioned interface with one driver per system. No other package names an
+ * operating system, a system path, a service manager, an account or a container program
+ * (`test/lint/platform-names.test.ts`). `conformance.ts` is what every driver must pass.
+ *
+ * A driver answers from the system it runs on, or says it cannot: it never guesses, and a caller treats "cannot tell" as
+ * a refusal. Nothing here decides what an AI may do: that is the kernel's (P4), at every protection level.
+ */
+
+export const PLATFORM_CONTRACT = 1;
+
+/** How strongly an AI's program is held (architecture §5.6): the system's sandbox; a separate low account; the kernel alone. */
+export const PROTECTION_LEVELS = ["strong", "medium", "basic"] as const;
+export type ProtectionLevel = (typeof PROTECTION_LEVELS)[number];
+
+/**
+ * What a file is opened for. Never through a link at the end of its path, in any use.
+ *   read           it must be there
+ *   read-at-once   as `read`, and never waiting for another program (a pipe put in a file's place must not hang JUNO)
+ *   change         read and written where it is; it must be there
+ *   add            written at its end; made when missing
+ *   replace        emptied, then written; made when missing
+ *   make           made new; refused when anything is there
+ */
+export type FileUse = "read" | "read-at-once" | "change" | "add" | "replace" | "make";
+
+/** A file or folder as the system itself knows it, whatever it is called now. */
+export type FileIdentity = { readonly dev: number; readonly ino: number };
+
+export type NamedPath = { readonly what: string; readonly path: string };
+
+/** Safe file operations: no link followed, held folders, letter case, and a sign that ends with its holder. */
+export interface PlatformFiles {
+  /** Where every absolute path starts. */
+  readonly root: string;
+  /** The system's file that is always empty: what a program is given in place of a settings file it must not find. */
+  readonly nothing: string;
+  /** Opens `path` for `use`; the descriptor. A link at its end is refused with ELOOP. `mode` counts when a file is made. */
+  open(path: string, use: FileUse, mode?: number): number;
+  /** Opens a folder, never through a link at its end; the descriptor. */
+  openFolder(path: string): number;
+  /** The path of an entry of a folder held open, or of the folder itself: it stays that folder, whatever is renamed. */
+  held(folder: number, name?: string): string;
+  /** `text` with every path of a held folder in it replaced by the folder's own name (D-243, D-247). */
+  withNames(text: string): string;
+  /** Flushes a folder's own entries to the disk, so a file made, renamed or removed in it survives a power loss. */
+  syncFolder(path: string): void;
+  /** Why names in these folders could open a file of another letter case; empty when none can (D-178). `tree: false` judges each folder alone (D-237). */
+  letterCaseRefusals(paths: readonly NamedPath[], options?: { readonly tree?: boolean }): Promise<string[]>;
+  /** Why letter case could be folded later on the file systems holding these paths; empty when it never can (D-242). */
+  fixedLetterCaseRefusals(paths: readonly NamedPath[], rerun?: readonly string[]): string[];
+}
+
+/**
+ * A sign one program holds for as long as it lives, that any other can look for (D-270): the system ends it with its
+ * holder, however the holder ended.
+ */
+export interface PlatformLiveness {
+  /** Makes the sign's file `name` in `folder` (`shown`: the folder's own path) when it is missing; why it could not, or null. */
+  make(folder: string, shown: string, name: string): Promise<string | null>;
+  /** Holds the sign; null when there is none to hold. Closing the descriptor lets go. */
+  hold(folder: string, name: string): { readonly fd: number; readonly pipe: FileIdentity } | null;
+  /** Whether a living program holds this very sign; null when the system cannot tell. */
+  held(folder: string, name: string, recorded: FileIdentity): boolean | null;
+}
+
+/** Who is running, said by the system: what a lock's record is judged by (D-069, D-243). Null: it cannot tell. */
+export interface PlatformProcesses {
+  readonly pid: number;
+  /** This machine, and this copy of the system on it. */
+  hostId(): string | null;
+  /** The machine's current start: another value after every restart. */
+  bootId(): string | null;
+  /** Within which a process number names one process. */
+  pidNamespace(): string | null;
+  isRunning(pid: number): boolean | null;
+  /** When a process started, in the system's own count since the machine's start. */
+  startTime(pid: number): number | null;
+  /** Every account a process holds; null when it is gone. */
+  accountsOf(pid: number): readonly number[] | null;
+}
+
+/** The system's accounts, by number. -1: the system has no such number. */
+export interface PlatformAccounts {
+  /** The account this program was started as, the one it acts as now, and its group. */
+  readonly self: { readonly started: number; readonly acting: number; readonly group: number; readonly actingGroup: number };
+  /** An account's name; words that say its number when it has none. */
+  nameOf(account: number): string;
+  /** Whether the account called `name` is in `group`, as a member or by its own first group. */
+  inGroup(name: string, group: number): boolean;
+  /** The system's own lists, as text: what `juno hook check` judges. Null when one cannot be read. */
+  lists(): { readonly accounts: string | null; readonly groups: string | null };
+}
+
+/** Programs of the system JUNO starts itself, by their full paths: never found through a search path (CLAUDE.md §2 rule 8). */
+export interface PlatformPrograms {
+  readonly git: string;
+  readonly ssh: string;
+  /** Prints the SHA-256 of the files named. */
+  readonly hash: string;
+  /** Lists a folder. */
+  readonly list: string;
+  /** Prints a file. */
+  readonly print: string;
+  /** Runs another program with a limit on the size of the files it makes. */
+  readonly limit: string;
+  /** Answers "no" to whatever it is asked: in place of a program that would ask for a login. */
+  readonly refuse: string;
+  /** The container program, for who wants one (P3A-R4): found through the search path. */
+  readonly containers: string;
+  /** The search path JUNO's own programs get, and nothing else of the caller's. */
+  readonly searchPath: string;
+}
+
+/** How JUNO's own service is run, and what the operator types about it. Argument vectors; JUNO never runs these strings. */
+export interface PlatformService {
+  /** The service's name with the system's service manager. */
+  readonly unit: string;
+  command(verb: "start" | "stop" | "restart" | "status"): readonly string[];
+  /** The last lines of what it said. */
+  logCommand(): readonly string[];
+  /** The program that starts AI programs, or tool servers, under their own account. */
+  launcherCommand(verb: "restart" | "status", which: "agent" | "extension"): readonly string[];
+  /** `argv` as the machine's administrator (D-249). */
+  asAdministrator(argv: readonly string[]): readonly string[];
+  /** Lists running programs whose command line matches; prints nothing when none does. */
+  findPrograms(pattern: string): readonly string[];
+  /** Removes exactly these files. */
+  removeFiles(paths: readonly string[]): readonly string[];
+}
+
+/** What holds an AI's program on this system today, in the words JUNO shows. */
+export interface PlatformConfinement {
+  readonly level: ProtectionLevel;
+  /** What holds it, in plain words. */
+  readonly how: string;
+  /**
+   * Why a started process may not serve an engine; null when it may. `account`: the one it must run as. A driver judges
+   * the process itself, never what a caller says of it (R2, D-511).
+   */
+  refusal(pid: number, account: number): string | null;
+}
+
+/** Where a secret is kept so that only the user's own programs under JUNO read it. */
+export interface PlatformSecrets {
+  /** In plain words, for the operator. */
+  readonly how: string;
+  /** Keeps `text` at `path`, made new and never over another; flushed to the disk before it returns. */
+  keep(path: string, text: string): void;
+}
+
+/** A way the operator approves (D-584): `key` is what JUNO Setup writes after a key it makes for it, null for none. */
+export type ApprovalWay<Id extends string = string> = { readonly id: Id; readonly key: string | null; readonly words: string };
+export interface PlatformApproval {
+  readonly ways: readonly ApprovalWay[];
+}
+
+/** Where an installed JUNO keeps each thing (D-552). */
+export type PlatformPlaces = { readonly [Place in keyof typeof import("./linux/places.js").INSTALL_LAYOUT]: string };
+
+export interface Platform {
+  readonly contract: typeof PLATFORM_CONTRACT;
+  /** The system's name, as the operator reads it. */
+  readonly system: string;
+  readonly files: PlatformFiles;
+  readonly liveness: PlatformLiveness;
+  readonly processes: PlatformProcesses;
+  readonly accounts: PlatformAccounts;
+  readonly programs: PlatformPrograms;
+  readonly service: PlatformService;
+  readonly confinement: PlatformConfinement;
+  readonly secrets: PlatformSecrets;
+  readonly approval: PlatformApproval;
+  readonly places: PlatformPlaces;
+}

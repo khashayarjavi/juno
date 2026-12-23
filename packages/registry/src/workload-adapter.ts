@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { AbsolutePath, parseAtBoundary } from "../../contracts/src/index.js";
 import type { Adapter, OutboundInvocation } from "./adapter.js";
@@ -42,7 +43,7 @@ export class WorkloadExecFileAdapter implements Adapter {
     const { program, argv, cwd } = parseAtBoundary("shell.run call", ShellRunCall, call);
     const { composeFile, project, service } = this.#target;
     return {
-      file: "docker",
+      file: platform().programs.containers,
       args: [
         "compose", "-f", composeFile, "-p", project,
         "run", "--rm", "--no-deps", "-T",

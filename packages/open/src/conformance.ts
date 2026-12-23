@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -156,7 +157,7 @@ export class OpenWorld implements ConformanceWorld {
     }
     const engine = new OpenEngine({
       host,
-      program: options.program ?? options.agentProgram ?? "/opt/opencode/bin/opencode",
+      program: options.program ?? options.agentProgram ?? platform().places.exampleOpenCode,
       kernel: kernel.kernel,
       journal: kernel.layer,
       parameters: openParameters(options.operator),
@@ -247,7 +248,7 @@ export function openSubject(options: WorldOptions): ConformanceSubject {
   // The engine the report names: its world's sessions run on engines built the same way, one per world.
   const engine = new OpenEngine({
     host: new FakeOpenCode([], () => undefined),
-    program: "/opt/opencode/bin/opencode",
+    program: platform().places.exampleOpenCode,
     kernel: { admit: () => Promise.reject(new Error("unused")), preToolUse: () => Promise.reject(new Error("unused")), postToolUse: () => Promise.reject(new Error("unused")), stopping: () => undefined, callsGone: () => undefined, addGrants: () => ({ ok: false, failures: ["unused"] }) },
     journal: { observeEntries: () => () => undefined },
     parameters: openParameters(),

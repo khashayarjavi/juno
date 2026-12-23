@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -217,7 +218,7 @@ export function execFileScript(file: string, prefix: readonly string[]): ScriptR
 /** The scripts in a fresh workload container, with the same isolation as every capability call (D-136). */
 export function workloadWorkspace(target: WorkloadTarget): Workspace {
   const { composeFile, project, service } = parseAtBoundary("workload target", WorkloadTargetSchema, target);
-  return new Workspace(execFileScript("docker", ["compose", "-f", composeFile, "-p", project, "run", "--rm", "--no-deps", "-T", "--entrypoint", WORKLOAD_NODE, service]));
+  return new Workspace(execFileScript(platform().programs.containers, ["compose", "-f", composeFile, "-p", project, "run", "--rm", "--no-deps", "-T", "--entrypoint", WORKLOAD_NODE, service]));
 }
 
 /**

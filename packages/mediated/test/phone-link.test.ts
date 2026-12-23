@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Presentation, type SessionLayer, type SessionLimits, planOfRecord, shownStatus } from "../../enforcement/src/index.js";
 import { openTestLayer } from "../../enforcement/test/index.js";
+import { accountInGroup } from "../../platform/src/index.js";
 import { ConsoleService } from "../src/console-service.js";
-import { PHONE_CHALLENGE_PREFIX, PhoneService, agentInGroup } from "../src/phone-service.js";
+import { PHONE_CHALLENGE_PREFIX, PhoneService } from "../src/phone-service.js";
 import { type TokenFileIo, challengeSecret, linkRelay, relayMessageOf, runTelegramRelayCli, tokenFileRefusals } from "../src/relay-link.js";
 import { type RelayMessage, TelegramRelay } from "../src/telegram-relay.js";
 import { FakeTelegram } from "./fake-telegram.js";
@@ -232,9 +233,9 @@ describe("D-436, D-437: juno-agent is never in the link's group", () => {
   // proves D-437: the phone service refuses a link group holding juno-agent, as a member or as its primary group
   it("finds juno-agent in a group as a member or by its primary group", () => {
     const passwd = "juno-agent:x:1002:1002::/home/juno-agent:/bin/sh\njuno-relay:x:1003:1003::/:/usr/sbin/nologin\n";
-    expect(agentInGroup(1500, "juno-phone:x:1500:juno-relay,juno-runner\n", passwd)).toBe(false);
-    expect(agentInGroup(1500, "juno-phone:x:1500:juno-relay,juno-agent\n", passwd)).toBe(true);
-    expect(agentInGroup(1002, "juno-agent:x:1002:\n", passwd)).toBe(true);
+    expect(accountInGroup("juno-agent", 1500, "juno-phone:x:1500:juno-relay,juno-runner\n", passwd)).toBe(false);
+    expect(accountInGroup("juno-agent", 1500, "juno-phone:x:1500:juno-relay,juno-agent\n", passwd)).toBe(true);
+    expect(accountInGroup("juno-agent", 1002, "juno-agent:x:1002:\n", passwd)).toBe(true);
   });
 });
 

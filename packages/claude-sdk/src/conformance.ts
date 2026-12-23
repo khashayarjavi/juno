@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
 import { ParameterRegistry, resolveParameters } from "../../config/src/index.js";
 import { type AgentLaunch, type AgentLauncher, type ConformanceSubject, type ConformanceWorld, type EngineSession, RecordingLauncher, type ScriptedCall, type ScriptedTurn, type TraceEvent, type WorldSetup } from "../../engine/src/index.js";
@@ -101,7 +102,7 @@ export class ClaudeSdkWorld implements ConformanceWorld {
       journal: kernel.layer,
       parameters: claudeSdkParameters(options.operator),
       launcher,
-      program: options.program ?? "/opt/claude-code/bin/claude",
+      program: options.program ?? platform().places.exampleClaude,
     });
     const session = await engine.start({ id: "conformance-session", model: CLAUDE_SDK_PROVIDER, settings: { cwd: kernel.project, session: kernel.sessionRequest() } });
     return new ClaudeSdkWorld({ kernel, session, fake, launcher, asked, release });
@@ -179,6 +180,6 @@ async function applied(parameter: Parameter, base: WorldOptions): Promise<boolea
 
 export function claudeSdkSubject(options: WorldOptions): ConformanceSubject {
   // The engine the report names: its world's sessions run on engines built the same way, one per world.
-  const engine = new ClaudeSdkEngine({ sdk: new FakeClaudeSdk([], () => undefined), kernel: { admit: () => Promise.reject(new Error("unused")), preToolUse: () => Promise.reject(new Error("unused")), host: () => ({ seen: () => undefined, over: () => undefined, end: () => undefined }), postToolUse: () => Promise.reject(new Error("unused")), stopping: () => undefined, callsGone: () => undefined, addGrants: () => ({ ok: false, failures: ["unused"] }) }, journal: { observeEntries: () => () => undefined }, parameters: claudeSdkParameters(), launcher: new RecordingLauncher(), program: "/opt/claude-code/bin/claude" });
+  const engine = new ClaudeSdkEngine({ sdk: new FakeClaudeSdk([], () => undefined), kernel: { admit: () => Promise.reject(new Error("unused")), preToolUse: () => Promise.reject(new Error("unused")), host: () => ({ seen: () => undefined, over: () => undefined, end: () => undefined }), postToolUse: () => Promise.reject(new Error("unused")), stopping: () => undefined, callsGone: () => undefined, addGrants: () => ({ ok: false, failures: ["unused"] }) }, journal: { observeEntries: () => () => undefined }, parameters: claudeSdkParameters(), launcher: new RecordingLauncher(), program: platform().places.exampleClaude });
   return { engine, world: (setup) => ClaudeSdkWorld.open(setup, options), applies: (parameter) => applied(parameter, options) };
 }

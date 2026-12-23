@@ -67,7 +67,7 @@ AGENT_HOME="$(getent passwd "$AGENT_USER" | cut -d: -f6)"
 
 echo "agent-launcher: 2. code and configuration"
 install -d -o root -g root -m 0755 "$CODE" /etc/juno
-install -o root -g root -m 0644 "$repo/packages/engine/src/agent-launcher.mjs" "$CODE/agent-launcher.mjs"
+install -o root -g root -m 0644 "$repo/packages/platform/src/linux/agent-launcher.mjs" "$CODE/agent-launcher.mjs"
 install -o root -g root -m 0755 "$repo/test/rootless/agent/stand-in.mjs" "$CODE/stand-in.mjs"
 printf '{ "socket": "%s/launcher.sock", "homes": "%s", "programs": [%s] }\n' "$SOCKET_DIR" "$HOMES" "$programs" > "$CONFIG"
 chown root:root "$CONFIG"

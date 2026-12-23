@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { chmodSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -103,7 +104,7 @@ export class ConsoleService {
     this.#layer = SessionLayer.require(layer, "hook");
     this.#surfaces = new Surfaces(this.#layer);
     this.#read = new JournalRead(this.#layer, this.#surfaces);
-    this.#uid = options.uid ?? process.getuid?.() ?? -1;
+    this.#uid = options.uid ?? platform().accounts.self.started;
     this.#queue = options.queue ?? null;
     this.#sideEffect = options.sideEffect ?? (() => null);
     this.#ownLoop = options.ownLoop ?? null;

@@ -1,3 +1,4 @@
+import { devNull } from "node:os";
 import { execFile } from "node:child_process";
 
 /**
@@ -31,7 +32,7 @@ export function sshInvocation(gitArgs: readonly string[], env: Readonly<Record<s
   return {
     file: program,
     args: [
-      "-F", "/dev/null",
+      "-F", devNull,
       "-o", "BatchMode=yes",
       // A server that does not answer ends the session instead of holding the start (D-209).
       "-o", "ConnectTimeout=30",
@@ -39,7 +40,7 @@ export function sshInvocation(gitArgs: readonly string[], env: Readonly<Record<s
       "-o", "ServerAliveCountMax=4",
       "-o", "StrictHostKeyChecking=yes",
       "-o", `UserKnownHostsFile=${knownHosts}`,
-      "-o", "GlobalKnownHostsFile=/dev/null",
+      "-o", `GlobalKnownHostsFile=${devNull}`,
       "-o", "KnownHostsCommand=none",
       "-o", "VerifyHostKeyDNS=no",
       "-o", "UpdateHostKeys=no",

@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { runBoundedProgram } from "../../mediated/src/index.js";
@@ -17,7 +18,7 @@ export type GitPrograms = {
   /** Options put before every git command that reaches the address; a test maps an https address to a local folder here. */
   readonly options?: readonly string[];
 };
-export const SYSTEM_GIT: GitPrograms = Object.freeze({ git: "/usr/bin/git", prlimit: "/usr/bin/prlimit" });
+export const SYSTEM_GIT: GitPrograms = Object.freeze({ git: platform().programs.git, prlimit: platform().programs.limit });
 
 export type Address = { readonly url: string; readonly ref: string | null; readonly folder: string };
 
@@ -69,8 +70,8 @@ export async function fetchPackage(address: string, scratchIn: string, limits: P
     rmSync(scratch, { recursive: true, force: true });
   };
   const git = async (args: readonly string[], reading: { readonly input?: string; readonly encoding?: "latin1"; readonly maxOutput?: number } = {}): Promise<string> => {
-    const argv = [`--fsize=${String(limits.sourceBytes)}`, programs.git, "-C", scratch, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "credential.helper=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "submodule.recurse=false", "-c", "gc.auto=0", ...(programs.options ?? []), ...args];
-    const result = await runBoundedProgram(programs.prlimit, argv, { timeoutMs: limits.fetchMs, signal: stop, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "/bin/false", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" }, ...reading });
+    const argv = [`--fsize=${String(limits.sourceBytes)}`, programs.git, "-C", scratch, "-c", `core.hooksPath=${platform().files.nothing}`, "-c", "core.fsmonitor=false", "-c", "credential.helper=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "submodule.recurse=false", "-c", "gc.auto=0", ...(programs.options ?? []), ...args];
+    const result = await runBoundedProgram(programs.prlimit, argv, { timeoutMs: limits.fetchMs, signal: stop, env: { PATH: platform().programs.searchPath, HOME: "/nonexistent", LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: platform().programs.refuse, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: platform().files.nothing }, ...reading });
     if (stop.aborted) throw new PackageRefusal("JUNO stopped while it was fetching it");
     if (result.code === null) throw new PackageRefusal(`fetching it took longer than ${String(limits.fetchMs / 1000)} s (the parameter extensions.fetch_seconds) or was larger than ${String(limits.sourceBytes)} bytes (extensions.max_source_bytes), so JUNO stopped`);
     if (result.code !== 0) throw new PackageRefusal(`JUNO could not fetch it from ${url}. git says: ${result.stderr.trim().split("\n").slice(-2).join(" / ").replace(/[^\x20-\x7E]/g, "?").slice(0, 500) || "nothing"}`);

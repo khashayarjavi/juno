@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { AbsolutePath, parseAtBoundary } from "../../contracts/src/index.js";
 
@@ -31,6 +32,6 @@ export function parseRunnerConfig(env: unknown): RunnerConfig {
     journalDir: parsed.JUNO_JOURNAL_DIR,
     workDir: parsed.JUNO_WORK_DIR,
     trustAnchor: parsed.JUNO_TRUST_ANCHOR ?? null,
-    anchoring: { journalKeyDir: parsed.JUNO_JOURNAL_KEY_DIR, anchorClone: parsed.JUNO_ANCHOR_CLONE, intervalMs: parsed.JUNO_ANCHOR_INTERVAL_SECONDS === undefined ? 60_000 : Number(parsed.JUNO_ANCHOR_INTERVAL_SECONDS) * 1000, pin: parsed.JUNO_ANCHOR_PIN ?? AbsolutePath.parse("/etc/juno/anchors.json") },
+    anchoring: { journalKeyDir: parsed.JUNO_JOURNAL_KEY_DIR, anchorClone: parsed.JUNO_ANCHOR_CLONE, intervalMs: parsed.JUNO_ANCHOR_INTERVAL_SECONDS === undefined ? 60_000 : Number(parsed.JUNO_ANCHOR_INTERVAL_SECONDS) * 1000, pin: parsed.JUNO_ANCHOR_PIN ?? AbsolutePath.parse(platform().places.anchorPin) },
   };
 }

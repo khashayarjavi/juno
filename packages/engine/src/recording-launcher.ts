@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import type { AgentLaunch, AgentLauncher, AgentProcess } from "./agent-account.js";
-import { IsolationError } from "./agent-account.js";
+import type { AgentLaunch, AgentLauncher, AgentProcess } from "../../platform/src/index.js";
+import { IsolationError } from "../../platform/src/index.js";
 
 /**
  * A recording agent launcher (D-511; in the engine package's own code since Phase 1 Increment 1.8, D-549, for the
