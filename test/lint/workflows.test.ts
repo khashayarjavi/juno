@@ -71,7 +71,7 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
   // Layer and North Star lines, again whenever it is edited, by the script and its self-test, never by interpolating it
   it("runs the North Star check on every pull request, edits included", () => {
     const text = readFileSync(join(DIR, "north-star.yml"), "utf8");
-    expect(text).toContain("on:\n  pull_request:\n    branches: [main]\n    types: [opened, edited, reopened, synchronize]\n");
+    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a]\n    types: [opened, edited, reopened, synchronize]\n");
     expect(text).toContain("\n  north-star:\n");
     expect(text).toContain("run: node tools/check-north-star.mjs --self-test\n");
     expect(text).toContain("run: node tools/check-north-star.mjs\n");
@@ -79,11 +79,11 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
   });
 
   // proves CLAUDE.md §7 (the CI workflow's checks are never loosened): the jobs the merge gate reads still run their
-  // full commands, on pull requests into main and on main; verify-slow (D-465 item 4, D-466) runs them on half a CPU and
+  // full commands, on pull requests into main and phase-3a (D-671), and on both; verify-slow (D-465 item 4, D-466) runs them on half a CPU and
   // checks at the end that the limit held; verify-removal (R1, D-509) runs the core with each optional engine removed
   it("keeps the verify jobs and the commands the merge gate reads", () => {
     const text = readFileSync(join(DIR, "verify.yml"), "utf8");
-    expect(text).toContain("on:\n  pull_request:\n    branches: [main]\n  push:\n    branches: [main]\n");
+    expect(text).toContain("on:\n  pull_request:\n    branches: [main, phase-3a]\n  push:\n    branches: [main, phase-3a]\n");
     for (const [job, command] of [
       ["verify", "run: make verify"],
       ["verify-rootless", 'run: sudo env JUNO_NODE_BIN="$(dirname "$(command -v node)")" bash scripts/rootless/run-verify.sh\n'],
