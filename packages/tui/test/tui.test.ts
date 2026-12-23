@@ -306,7 +306,7 @@ async function juno(lines: readonly string[], options: { readonly cwd?: string; 
   if (options.config !== undefined) writeFileSync(config, options.config);
   const code = await runTui(["--api", socket, "--config", config, ...(options.args ?? [])], { input, output, cwd: options.cwd ?? join(work, "app", "src"), env: {}, home: dir, connect: options.connect ?? connectService, ...(options.windows === undefined ? {} : { windows: options.windows }) });
   // A grant's id holds its signing time and a random part: shown as <grant>.
-  return { code, screen: screen.split(dir).join("<tmp>").replace(/<tmp>[\\\w.-]+/g, (path) => path.replaceAll("\\", "/")).replace(/\bapp\.edit\.[a-z0-9]+\.[0-9a-f]+\b/g, "<grant>") };
+  return { code, screen: screen.split(dir).join("<tmp>").split(join("src", "b.ts")).join("src/b.ts").replace(/<tmp>[\\\w.-]+/g, (path) => path.replaceAll("\\", "/")).replace(/\bapp\.edit\.[a-z0-9]+\.[0-9a-f]+\b/g, "<grant>") };
 }
 
 describe("Increment 1.5: the terminal app `juno`, against a scripted session (snapshots; D-535, D-536)", () => {
