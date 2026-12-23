@@ -8404,3 +8404,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling (Phase 3A Increment 3A.2; CLAUDE.md §2 rule 6)
 - Eight test files prove one driver's own means (the container, the separate Unix account, a program started by its first line). They are listed in `test/support/unix-only.ts`, each with why, and Windows leaves them out. A lint test holds the list to that number. On Linux all of them run, so no test was weakened.
 - A test about a file's mode bits runs where the system keeps them (`KEEPS_MODES`).
+
+## D-687 — The hang guard of a test on Windows is sized from Windows
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
+- Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests that name one get 46 s, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. No assertion changed, and no test judges by time.
