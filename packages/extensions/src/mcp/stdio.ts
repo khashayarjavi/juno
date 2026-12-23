@@ -1,6 +1,6 @@
 import type { AgentProcess } from "../../../engine/src/index.js";
 import { readLines } from "../lines.js";
-import { type Answer, ServerProblem, type Transport, said } from "./protocol.js";
+import { type Answer, ServerProblem, type Transport } from "./protocol.js";
 
 /**
  * A local tool server over its standard input and output, one JSON-RPC message a line (MCP 2026-07-28, stdio). The
@@ -99,7 +99,8 @@ export class StdioTransport implements Transport {
   }
 }
 
+/** A server's own error, whole: its keys are taken out, and only then is it cut and escaped as a reason (`said`, D-691). */
 export function answeredError(error: unknown): Answer {
   const { code, message } = (typeof error === "object" && error !== null ? error : {}) as { code?: unknown; message?: unknown };
-  return { error: { code: typeof code === "number" ? code : 0, message: typeof message === "string" ? message : said(message ?? "no reason given") } };
+  return { error: { code: typeof code === "number" ? code : 0, message: typeof message === "string" ? message : message === undefined ? "no reason given" : "a reason that is not text" } };
 }
