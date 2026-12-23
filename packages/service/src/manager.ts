@@ -132,9 +132,9 @@ export type ChangeView = { readonly run: string; readonly call: number; readonly
 /** An undo's answer (D-547): the outcome, its reason, each file put back or removed, and the session as it is now. */
 export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly session: SessionView };
 
-/** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
 /** What a new session is asked for: the operator's own choices; what he left out is the agent's or the project's. */
 type StartRequest = { readonly engine?: string; readonly model?: string; readonly profile?: string; readonly agent?: string };
+/** A grant drafted for the operator to sign (D-519): its project (new or existing), the unsigned grant and its access. */
 type Drafted = { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly grant: Omit<Grant, "signature"> };
 type Draft = Drafted & { readonly isNew: boolean; readonly access: TrustAccess };
 /** A grant drafted for a tool server's tools, or for one call of one (Phase 2 Increment 2.4). */

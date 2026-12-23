@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HostedCalls, sameCall, settledInput } from "../src/index.js";
+import { HostedCalls, sameCall, settledInput, unclearPath } from "../src/index.js";
 
 /**
  * Phase 2 Increment 2.9 item 1 (D-659): the guest hook, in a conversation JUNO itself is running. Every call is judged
@@ -17,7 +17,7 @@ function hosted(denied: string | null = null) {
   const judged: Readonly<Record<string, unknown>>[] = [];
   const conversation = calls.host(RUN, CONVERSATION, (input) => {
     judged.push(input);
-    return Promise.resolve(denied);
+    return Promise.resolve(denied === null ? { decision: "none" } : { decision: "deny", reason: denied });
   });
   return { calls, conversation, judged, ask: (input: Record<string, unknown>) => calls.answer("PreToolUse", input) };
 }
@@ -82,6 +82,45 @@ describe("Increment 2.9 item 1: the guest hook in JUNO's own conversations (D-65
     expect(await ask(call("t1", "Read", { file_path: "/work/app/a" }))).toEqual(denies(/already answered/));
   });
 
+  // proves review round 1 of PR #135, B2: one judgement lets a call run once, however it is spelled; only the questions
+  // Claude Code itself asks are answered, and none once the call's result came
+  it("denies the same call in any other spelling, and a search asked about twice", async () => {
+    const { calls, conversation, judged, ask } = hosted();
+    conversation.seen({ id: "t1", tool: "Grep", input: { pattern: "x", path: "." } });
+    expect(await ask(call("t1", "Grep", { pattern: "x", path: ".//" }))).toEqual(denies(/written in another way/));
+    expect(await ask(call("t1", "Grep", { pattern: "x", path: "." }))).toEqual({ decision: "none" });
+    for (const path of [".", ".//", "./././", CWD]) expect(await ask(call("t1", "Grep", { pattern: "x", path }))).toEqual(denies(/already answered/));
+    conversation.seen({ id: "t2", tool: "Bash", input: { command: "npm test", timeout: 5000 } });
+    for (const timeout of ["5000", "05000"]) expect(await ask(call("t2", "Bash", { command: "npm test", timeout }))).toEqual(denies(/so it is blocked/));
+    expect(await ask(call("t2", "Bash", { command: "npm test", timeout: 5000 }))).toEqual({ decision: "none" });
+    conversation.seen({ id: "t3", tool: "Read", input: { file_path: "a" } });
+    expect(await ask(call("t3", "Read", { file_path: "a" }))).toEqual({ decision: "none" });
+    expect(await ask(call("t3", "Read", { file_path: "./a" }))).toEqual(denies(/already answered/));
+    await calls.answer("PostToolUse", call("t3", "Read", { file_path: "a" }));
+    expect(await ask(call("t3", "Read", { file_path: "/work/app/a" }))).toEqual(denies(/already answered/));
+    expect(judged).toHaveLength(3);
+  });
+
+  // proves review round 1 of PR #135, B1: a path Claude Code would open as another is never made whole, and is refused
+  it("names a path with white space at an end as one it cannot judge", () => {
+    for (const space of [" ", "\t", "\n", "\u00a0"]) {
+      for (const field of ["path", "file_path", "notebook_path"]) {
+        expect(unclearPath({ [field]: `${space}/etc/x` })).toMatch(/white space/);
+        expect(unclearPath({ [field]: `/work/app/x${space}` })).toMatch(/white space/);
+      }
+      expect(settledInput({ path: `${space}/etc/x` }, CWD)).toEqual({ path: `${space}/etc/x` });
+    }
+    expect(unclearPath({ path: "/work/app/a file.txt", pattern: " x " })).toBeNull();
+  });
+
+  // proves item 1: a command JUNO rebuilt is handed over as rebuilt, whoever asks first
+  it("answers with the command as JUNO rebuilt it", async () => {
+    const calls = new HostedCalls();
+    const rebuilt = { decision: "allow", updatedInput: { command: "'/usr/bin/npm' 'test'" } } as const;
+    calls.host(RUN, CONVERSATION, () => Promise.resolve(rebuilt)).seen({ id: "t1", tool: "Bash", input: { command: "npm test" } });
+    expect(await calls.answer("PreToolUse", call("t1", "Bash", { command: "npm test" }))).toEqual(rebuilt);
+  });
+
   // proves item 1: JUNO's own name for a session is no way in either, during its run and after it
   it("denies a guest that names a session by JUNO's own id", async () => {
     const { calls, conversation, ask } = hosted();
@@ -106,7 +145,7 @@ describe("Increment 2.9 item 1: the guest hook in JUNO's own conversations (D-65
     const conversation = calls.host(RUN, CONVERSATION, () => Promise.reject(new Error("the disk is full")));
     conversation.seen({ id: "t1", tool: "Read", input: {} });
     expect(await calls.answer("PreToolUse", call("t1", "Read", {}))).toEqual(denies(/failed while judging.*the disk is full/));
-    expect(() => calls.host("run-2", CONVERSATION, () => Promise.resolve(null))).toThrow(/running already/);
+    expect(() => calls.host("run-2", CONVERSATION, () => Promise.resolve({ decision: "none" }))).toThrow(/running already/);
   });
 
   // proves that every other conversation is judged as before: the hosted one's rules say nothing of it

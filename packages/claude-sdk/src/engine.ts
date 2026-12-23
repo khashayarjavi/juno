@@ -160,7 +160,7 @@ class ClaudeSdkSession implements EngineSession {
   /** While a conversation runs: what the guest hook is answered by (D-659). */
   #hosted: HostedConversation | null = null;
   /** The one judgement of each call of the running conversation, by its id: the guest hook and the engine's own both use it (D-659). */
-  readonly #judgements = new Map<string, { readonly input: unknown; readonly output: Promise<PreToolUseOutput | Record<string, never>> }>();
+  readonly #judgements = new Map<string, { readonly tool: unknown; readonly input: unknown; readonly output: Promise<PreToolUseOutput | Record<string, never>> }>();
   #abort: AbortController | null = null;
   #stopping = false;
   /** Why the kernel parked the session, from its journal, while it waits for the operator. */
@@ -277,7 +277,8 @@ class ClaudeSdkSession implements EngineSession {
     this.#judgements.clear();
     const hosted = this.#options.kernel.host(this.id, this.#conversation, async (input) => {
       const answer = (await this.#judge(input)).hookSpecificOutput;
-      return answer?.permissionDecision === "deny" ? (answer.permissionDecisionReason ?? "JUNO blocks this call") : null;
+      if (answer?.permissionDecision === "deny") return { decision: "deny", reason: answer.permissionDecisionReason ?? "JUNO blocks this call" };
+      return answer?.updatedInput === undefined ? { decision: "none" } : { decision: "allow", updatedInput: answer.updatedInput };
     });
     this.#hosted = hosted;
     this.#turnError = null;
@@ -385,13 +386,20 @@ class ClaudeSdkSession implements EngineSession {
    * THE judgement of one call (D-413, D-659): made the first time the call is asked about, by the guest hook or by the
    * engine's own interception, and the same answer for every later question about that call. What is judged is the input
    * as Claude Code settles it, which is the one that runs; another input under the same id is another call, and blocked.
+   * A command JUNO rebuilt may come back as rebuilt: the guest hook has handed it over already.
    */
   #judge(input: Readonly<Record<string, unknown>>): Promise<PreToolUseOutput | Record<string, never>> {
     const { tool_use_id: id, tool_name, tool_input, cwd } = input;
     if (typeof id !== "string") return Promise.resolve(deny("the call has no tool use id, so JUNO blocks it"));
     const made = this.#judgements.get(id);
-    if (made !== undefined) return sameCall(made.input, { tool_name, tool_input: settledInput(tool_input, cwd) }, cwd) ? made.output : Promise.resolve(deny("Claude Code changed this call after JUNO judged it, so JUNO blocks it"));
     const settled = settledInput(tool_input, cwd);
+    if (made !== undefined) {
+      return made.output.then((output) => {
+        const rebuilt = output.hookSpecificOutput?.updatedInput;
+        const same = made.tool === tool_name && (sameCall(made.input, settled, cwd) || (rebuilt !== undefined && sameCall(rebuilt, settled, cwd)));
+        return same ? output : deny("Claude Code changed this call after JUNO judged it, so JUNO blocks it");
+      });
+    }
     const output = this.#serial(async () => {
       this.#kernelDenied = false;
       const answer = await this.#preToolUse({ ...input, tool_input: settled });
@@ -402,7 +410,7 @@ class ClaudeSdkSession implements EngineSession {
       }
       return answer;
     });
-    this.#judgements.set(id, { input: { tool_name, tool_input: settled }, output });
+    this.#judgements.set(id, { tool: tool_name, input: settled, output });
     return output;
   }
 

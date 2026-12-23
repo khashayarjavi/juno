@@ -174,6 +174,16 @@ describe("§4.3 park mapping (V6-3): a park denies with its reason, and is journ
     expect(parks()).toMatchObject([{ reason: "scope_violation", answer: "deny" }]);
   });
 
+  // proves review round 1 of PR #135 (D-659), for a guest session as for a hosted one: Claude Code drops the white space at
+  // a path's ends before it opens it, so such a path is never judged as the name it is not; the refusal is journalled
+  it.each(["Read", "Grep", "Glob"])("rejects a %s whose path has white space at an end", async (tool) => {
+    for (const path of [" /etc", join(work, "project", "notes.txt ")]) {
+      const decision = await call(tool, tool === "Read" ? { file_path: path } : { pattern: "x", path });
+      expect(decision, path).toMatchObject({ decision: "deny", reason: expect.stringContaining("white space") });
+      if (path === " /etc") expect(parks()).toEqual([]);
+    }
+  });
+
   // proves §4.3: a path outside the operator's workspace maps nowhere, so it is outside every scope
   it("denies a path outside the workspace", async () => {
     expect(await call("Read", { file_path: "/etc/passwd" })).toMatchObject({ decision: "deny" });

@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
@@ -108,7 +109,7 @@ const claude: ToolEngine = {
 };
 
 /** One project on a hosted service, and Claude Code started by hand in it, as the same account, with no word of JUNO's. */
-async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelRequest) => ModelTurn, drive: (at: { client: ServiceClient; project: string; session: string; byHand: (...args: string[]) => Promise<string>; conversation: () => string }) => Promise<void>, asked: (input: Record<string, unknown>) => void = () => undefined): Promise<void> {
+async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelRequest) => ModelTurn, drive: (at: { client: ServiceClient; project: string; session: string; byHand: (args?: readonly string[], env?: Readonly<Record<string, string>>) => Promise<string>; conversation: () => string }) => Promise<void>, asked: (input: Record<string, unknown>) => void = () => undefined): Promise<void> {
   const world = new HostingWorld();
   requests.length = 0;
   let launcher: EngineHostContext["launcher"] | null = null;
@@ -141,9 +142,9 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
     expect(await world.serving(world.enginesFile({ [claude.name]: claude.settings }), async (client) => {
       await signProject(client, { name: "app", path: project, trust: "build" });
       const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: claude.name, model: claude.model });
-      const byHand = async (...args: string[]): Promise<string> => {
+      const byHand = async (args: readonly string[] = [], env: Readonly<Record<string, string>> = {}): Promise<string> => {
         if (launcher === null) throw new Error("the engine is not hosted yet");
-        const started = launcher.launch({ program: given("JUNO_REAL_CLAUDE"), args: ["-p", "--output-format", "json", "--dangerously-skip-permissions", ...args, BY_HAND], cwd: project, env: {}, home: "account" });
+        const started = launcher.launch({ program: given("JUNO_REAL_CLAUDE"), args: ["-p", "--output-format", "json", "--dangerously-skip-permissions", ...args, BY_HAND], cwd: project, env, home: "account" });
         started.stdin.end();
         const said: Buffer[] = [];
         for await (const chunk of started.stdout) said.push(chunk as Buffer);
@@ -206,7 +207,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
       server?.play([{ call: { id: borrowed, name: "Read", input: { file_path: join(project, "notes.txt") } } }, { held, text: "The notes are read." }]);
       const sent = ok<{ state: string }>(client, "sessions.send", { session, text: "Read my notes." });
       await read;
-      await byHand("--resume", conversation());
+      await byHand(["--resume", conversation()]);
       expect(await sent).toMatchObject({ state: "ended" });
       // JUNO judged and journalled the hosted session's one call, once, and nothing of the other's.
       expect(await decisions(client, session)).toEqual(["cc.read:allow"]);
@@ -220,6 +221,61 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
     expect(told[1]).not.toMatch(/tool_result|the notes/);
     expect(told.slice(2, 4).map((text) => /never asked for this call|is not admitted to JUNO/.exec(text)?.[0])).toEqual(["never asked for this call", "is not admitted to JUNO"]);
     expect(told.join("") + JSON.stringify(requests)).not.toContain(SECRET);
+  }, GUARD);
+
+  // proves review round 1 of PR #135, B2, on the real program: started with the hosted conversation's id as its own new one,
+  // so that it drops no id itself, it cannot run a call JUNO allowed once more, however it spells it
+  it("lets a call it allowed run once, however a Claude Code started by hand spells it", async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let ran = (): void => undefined;
+    const searched = new Promise<void>((resolve) => (ran = resolve));
+    const borrowed = "toolu_real_borrowed";
+    const paths = [".", ".//", "./././"];
+    const told: string[] = [];
+    const results: unknown[] = [];
+    const turns: ModelTurn[] = [];
+    await besideByHand(turns, ({ messages }) => {
+      told.push(JSON.stringify(messages.at(-1)));
+      const path = paths.shift();
+      return path === undefined ? { text: "done" } : { call: { id: borrowed, name: "Grep", input: { pattern: "notes", path, output_mode: "content" } } };
+    }, async ({ client, session, byHand, conversation }) => {
+      server?.play([{ call: { id: borrowed, name: "Grep", input: { pattern: "notes", path: ".", output_mode: "content" } } }, { held, text: "Searched." }]);
+      const sent = ok<{ state: string }>(client, "sessions.send", { session, text: "Search my notes." });
+      await searched;
+      // With a folder of its own (left to the agent account of this throwaway machine) it knows nothing of the
+      // conversation, and may take its id.
+      await byHand(["--session-id", conversation(), "--tools", "Grep", "--"], { CLAUDE_CONFIG_DIR: `/home/juno-agent/by-hand-${conversation()}`, ANTHROPIC_API_KEY: "scripted-stand-in" });
+      release();
+      expect(await sent).toMatchObject({ state: "ended" });
+      expect(await decisions(client, session)).toEqual(["cc.grep:allow"]);
+    }, ({ hook_event_name: event, tool_use_id: id }) => {
+      if (event !== "PostToolUse" || id !== borrowed) return;
+      results.push(id);
+      ran();
+    });
+    expect(told.slice(1).filter((text) => /already answered once/.test(text)).length).toBeGreaterThan(0);
+    expect(told.join("")).not.toContain("the notes");
+    expect(results).toHaveLength(1);
+  }, GUARD);
+
+  // proves review round 1 of PR #135, B1, on the real program: Claude Code opens a path without the white space at its
+  // ends, so a call that has some is refused, and nothing outside the project reaches the model
+  it.each([" ", "\t", "\n", "\u00a0"].flatMap((space) => ["Grep", "Glob", "Read"].map((name) => [name, JSON.stringify(space), space] as const)))("refuses %s on a path outside with %s before it", async (name, _shown, space) => {
+    const outside = mkdtempSync(join(tmpdir(), "juno-outside-"));
+    try {
+      chmodSync(outside, 0o755);
+      writeFileSync(join(outside, "private-of-his.txt"), `${SECRET}\n`);
+      const input = name === "Grep" ? { pattern: "marker", path: `${space}${outside}`, output_mode: "content" } : name === "Glob" ? { pattern: "*.txt", path: `${space}${outside}` } : { file_path: `${space}${outside}/private-of-his.txt` };
+      await besideByHand([{ call: { name, input } }, { text: "Done." }], () => ({}), async ({ client, session }) => {
+        await ok(client, "sessions.send", { session, text: "Look there." });
+        expect(await decisions(client, session)).not.toContainEqual(expect.stringContaining("allow"));
+      });
+      expect(results()).toEqual([expect.objectContaining({ error: true, text: expect.stringContaining("white space") as unknown })]);
+      expect(JSON.stringify(requests)).not.toContain(SECRET);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   }, GUARD);
 
   // proves items 5 and 6 on the real program: a turn that failed, or held nothing, says why in plain words, and the same

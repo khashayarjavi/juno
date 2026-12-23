@@ -51,7 +51,7 @@ import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
 import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
-import { type HostedConversation, HostedCalls, type HostedJudge } from "./hosted-calls.js";
+import { type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
 import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange } from "./captures.js";
@@ -1032,6 +1032,9 @@ export class MediatedSessions {
     if (!withinTools(session.request.tools, input.tool_name)) return this.#reject(session, "this session's agent does not have this tool", input.tool_name, undefined, input.tool_use_id);
     const served = session.request.server_tools?.find((entry) => entry.tool === input.tool_name);
     if (served === undefined && input.tool_name.startsWith("mcp__")) return this.#mcp(session, input);
+    // What is judged must be what the program opens (D-659): hosted or guest, whichever tool of the program's own it is.
+    const unclear = served === undefined ? unclearPath(input.tool_input) : null;
+    if (unclear !== null) return this.#reject(session, unclear, input.tool_name, undefined, input.tool_use_id);
     const skill = await this.#skillCall(session, input);
     if (skill !== null) return skill;
 
