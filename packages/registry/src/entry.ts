@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { AbsolutePath, Capability, FlagSurface, parseAtBoundary } from "../../contracts/src/index.js";
+import { Capability, FlagSurface, ProgramPath, parseAtBoundary } from "../../contracts/src/index.js";
 
 /**
  * A registry entry: one capability definition kept as an operator-authored,
@@ -61,7 +61,7 @@ export const RegistryEntry = z
       return;
     }
     field.type.values.forEach((program, index) => {
-      if (!AbsolutePath.safeParse(program).success) {
+      if (!ProgramPath.safeParse(program).success) {
         ctx.addIssue({
           code: "custom",
           path: ["capability", "interface", programField, "type", "values", index],

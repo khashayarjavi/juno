@@ -3,6 +3,7 @@
   "programs": [
     {
       "program": "/usr/bin/cat",
+      "prints": true,
       "minimum_effect": "read",
       "surface": "shell.run"
     },

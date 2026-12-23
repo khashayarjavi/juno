@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import process from "node:process";
 
@@ -16,4 +16,13 @@ export function foundProgram(name: string, written: string, endings: readonly st
     for (const ending of endings) if (isFile(join(folder, name + ending))) return join(folder, name + ending);
   }
   return null;
+}
+
+/** npm's own program, which Node.js runs (`programs.npm`): what a link beside Node.js leads to, or what lies beside its command file. */
+export function npmProgram(endings: readonly string[], path?: string, separator?: string): string | null {
+  const found = foundProgram("npm", "", endings, path, separator);
+  if (found === null) return null;
+  const real = realpathSync.native(found);
+  const program = real.endsWith(".js") ? real : join(dirname(real), "node_modules", "npm", "bin", "npm-cli.js");
+  return statSync(program, { throwIfNoEntry: false })?.isFile() === true ? program : null;
 }

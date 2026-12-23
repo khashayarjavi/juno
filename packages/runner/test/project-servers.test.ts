@@ -81,7 +81,7 @@ describe("a project's own web server (3A.5)", () => {
   // sees a changed page; and, held, that no secret file is open to it (P3A-R3)
   it.each(["dev", ...(SIX ? ["six"] : [])])("runs the script %s, and the browser finds it", async (script) => {
     const started = await servers.start(project, script);
-    expect(started, started.says.join("\n")).toMatchObject({ project: "shop", script, state: "running", address: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/) as unknown });
+    expect(started, started.says.join("\n")).toMatchObject({ project: "shop", script, alive: true, address: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/) as unknown });
     expect(started.says.join("\n")).not.toContain("\u001b");
     const address = started.address ?? "";
     const first = await asked(`${address}/basket`);
@@ -92,16 +92,16 @@ describe("a project's own web server (3A.5)", () => {
     // One runs already: it stays the one.
     expect((await servers.start(project, null)).address).toBe(address);
     await servers.stop(project.id);
-    expect(servers.show(project.id)).toMatchObject({ state: "ended", address: null });
+    expect(servers.show(project.id)).toMatchObject({ alive: false, address: null });
     await expect(asked(address)).rejects.toThrow(/ECONNREFUSED/);
   }, GUARD);
 
   // proves: a script that ends at once says why, in its own words, and the next start is a new one
   it("says what a server said that ended", async () => {
     const ended = await servers.start(project, "broken");
-    expect(ended).toMatchObject({ state: "ended", address: null });
+    expect(ended).toMatchObject({ alive: false, address: null });
     expect(ended.says.join("\n")).toContain("nothing-here.mjs");
-    expect((await servers.start(project, null)).state).toBe("running");
+    expect((await servers.start(project, null)).alive).toBe(true);
   }, GUARD);
 
   // proves: nothing listens for a project whose server never ran

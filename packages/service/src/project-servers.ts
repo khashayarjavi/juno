@@ -10,7 +10,7 @@ export type ProjectServerView = {
   readonly project: string;
   /** The script of the project's package.json it runs. */
   readonly script: string;
-  readonly state: "starting" | "running" | "ended";
+  readonly alive: boolean;
   /** The address to open in the browser, once the server said where it listens. */
   readonly address: string | null;
   /** The last lines it printed, made safe for a screen. */
