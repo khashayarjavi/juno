@@ -218,6 +218,11 @@ export interface Confines {
   readonly read: readonly string[];
   /** Files in those folders it may not read, change, move or reach by another name. */
   readonly refuse: readonly string[];
+  /**
+   * Files and folders in those it may change that it may read and never change, make, move or remove, whether they are
+   * there or not: what the operator's own programs run outside the box, such as `.git/config` (B-557).
+   */
+  readonly keep: readonly string[];
   /** JUNO's end of a connection to its one address, `JUNO_ADDRESS` in the program's words and environment; null: it has none. */
   readonly address: (() => Duplex) | null;
 }

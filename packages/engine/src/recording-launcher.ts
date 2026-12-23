@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
+import { type Duplex, PassThrough } from "node:stream";
 import type { AgentLaunch, AgentLauncher, AgentProcess } from "../../platform/src/index.js";
 import { IsolationError } from "../../platform/src/index.js";
 
@@ -12,6 +12,7 @@ import { IsolationError } from "../../platform/src/index.js";
  */
 export class RecordingLauncher implements AgentLauncher {
   readonly account = 4242;
+  readonly boxed = false;
   readonly launches: AgentLaunch[] = [];
   readonly processes: StandInProcess[] = [];
   refuse: string | null = null;
@@ -35,6 +36,11 @@ export class StandInProcess extends EventEmitter implements AgentProcess {
   signalCode: NodeJS.Signals | null = null;
   /** Every signal the engine sent, in order. */
   readonly signals: NodeJS.Signals[] = [];
+
+  /** Nothing of a stand-in listens. */
+  reach(): Duplex {
+    return new PassThrough().destroy(new Error("a stand-in serves nothing"));
+  }
 
   constructor(refusal: string | null, uid: number) {
     super();
