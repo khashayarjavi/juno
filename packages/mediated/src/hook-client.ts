@@ -66,7 +66,10 @@ function ask(socketPath: string, request: string, timeoutMs: number): Promise<{ 
 /** The Bash tool input fields an `updatedInput` may carry (D-152): the rebuilt command and the known fields as given. */
 const BASH_FIELDS: ReadonlySet<string> = new Set(["command", "description", "timeout", "run_in_background"]);
 
-/** Asks the service about one hook input and turns the answer into what Claude Code reads. */
+/**
+ * Asks the service about one hook input and turns the answer into what Claude Code reads. `program`: the process that ran
+ * this client, which is Claude Code itself (the hook is in exec form); it tells two of one conversation apart (D-692).
+ */
 export async function runHookClient(stdin: string, socketPath: string, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<ClientResult> {
   if (!socketPath.startsWith("/")) return blocked("the JUNO socket is not an absolute path");
   let input: unknown;
@@ -77,7 +80,7 @@ export async function runHookClient(stdin: string, socketPath: string, timeoutMs
   }
   const event = typeof input === "object" && input !== null && "hook_event_name" in input ? input.hook_event_name : undefined;
   if (event !== "PreToolUse" && event !== "PostToolUse" && event !== "PostToolUseFailure") return blocked("the hook event is not one JUNO handles");
-  const asked = await ask(socketPath, `${JSON.stringify({ event, input })}\n`, timeoutMs);
+  const asked = await ask(socketPath, `${JSON.stringify({ event, input, program: process.ppid })}\n`, timeoutMs);
   if (!asked.ok) return blocked(asked.reason);
   const answer = asked.answer;
   if (typeof answer !== "object" || answer === null || Array.isArray(answer)) return blocked("the JUNO service's answer is not a decision");
