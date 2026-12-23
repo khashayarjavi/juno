@@ -128,9 +128,11 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
       const path = join(made(folder, "program-mark"), "program");
       writeFileSync(path, "");
       chmodSync(path, 0o700);
-      const marked = (lstatSync(path).mode & 0o111) !== 0;
+      const facts = lstatSync(path);
+      const marked = (facts.mode & 0o111) !== 0;
       chmodSync(path, 0o600);
-      must((marked && (lstatSync(path).mode & 0o111) === 0) === files.programMark, "the driver says otherwise");
+      const after = lstatSync(path);
+      must((marked && (after.mode & 0o111) === 0) === files.programMark, "the driver says otherwise");
     },
   },
   {
