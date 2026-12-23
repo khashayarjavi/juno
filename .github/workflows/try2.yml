@@ -23,4 +23,4 @@ jobs:
           find "$USERPROFILE/oc" -name "opencode*.exe" -size +1M | head
           p=$(find "$USERPROFILE/oc" -name "opencode*.exe" -size +1M | grep -v "/cli/bin/" | head -1); [ -n "$p" ] || p=$(find "$USERPROFILE/oc" -name "opencode*.exe" -size +1M | head -1)
           { echo "OPENCODE=$(cygpath -w "$p")"; echo "TEMP=$USERPROFILE\\t"; echo "TMP=$USERPROFILE\\t"; echo "JUNO_TEST_PARTS=$USERPROFILE\\parts"; } >> "$GITHUB_ENV"
-      - run: npx vitest run try-box.test.ts --reporter=verbose --disable-console-intercept
+      - run: npx vitest run packages/platform/test/try-box.test.ts --reporter=verbose --disable-console-intercept

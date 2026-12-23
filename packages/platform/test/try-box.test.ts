@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { it } from "vitest";
-import { platform } from "./packages/platform/src/index.js";
+import { platform } from "../src/index.js";
 it("tries", async () => {
   const found = await platform().confinement.find(process.env["JUNO_TEST_PARTS"] ?? "", realpathSync.native(tmpdir()));
   console.log(found.level, found.why);
