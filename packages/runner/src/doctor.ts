@@ -145,6 +145,8 @@ export function runAsAgent(launcher: AgentLauncher, program: string, args: reado
     });
     started.once("error", reject);
   });
+  // A program that was refused fails `started`, which is what is waited for; its end is then nobody's to wait for.
+  ended.catch(() => undefined);
   return started.started.then(async ({ uid }) => ({ code: await ended, output: Buffer.concat(chunks).toString("utf8"), uid }));
 }
 

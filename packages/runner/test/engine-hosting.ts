@@ -1,7 +1,7 @@
 import process from "node:process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../enforcement/test/index.js";
@@ -76,7 +76,7 @@ export class HostingWorld {
     chmodSync(join(this.dir, "anchor"), 0o755);
     // A test that failed before it removed its packages: the store's folders are read-only, and would hide its own error.
     const kept = join(this.dir, "store", "kept");
-    if (existsSync(kept)) for (const entry of [kept, ...readdirSync(kept, { recursive: true, withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(each.parentPath, each.name))]) chmodSync(entry, 0o755);
+    if (lstatSync(kept, { throwIfNoEntry: false })?.isDirectory() === true) for (const entry of [kept, ...readdirSync(kept, { recursive: true, withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(each.parentPath, each.name))]) chmodSync(entry, 0o755);
     rmSync(this.dir, { recursive: true, force: true });
   }
 

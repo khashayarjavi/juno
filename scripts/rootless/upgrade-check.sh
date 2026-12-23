@@ -94,10 +94,11 @@ echo "127.0.0.1 api.groq.com # upgrade-check" >> /etc/hosts
 "$node" "$here/stand-ins.mjs" provider "$windows/ca.crt" "$windows/tls.key" "$windows/provider.key" &
 provider=$!
 
-# Claude: the files the engine and `juno doctor` need to find, root's; `auth status` answers "signed in".
+# Claude: the files the engine and `juno doctor` need to find, root's; `auth status` answers "signed in". It waits for its
+# input to close, which JUNO does once it has seen whose process it is: one that ended at once could not be checked.
 install -d -m 0755 "$SETUP_SDK" /opt/claude-code/bin
 echo 'export function query() { throw new Error("a stand-in: no Claude here"); }' > "$SETUP_SDK/sdk.mjs"
-printf '#!/bin/sh\n[ "$1 $2" = "auth status" ]\n' > /opt/claude-code/bin/claude
+printf '#!/bin/sh\ncat >/dev/null\n[ "$1 $2" = "auth status" ]\n' > /opt/claude-code/bin/claude
 chmod 0755 /opt/claude-code/bin/claude
 chmod -R go-w /opt/claude-agent-sdk /opt/claude-code
 

@@ -1,3 +1,4 @@
+import process from "node:process";
 import { describe, expect, it } from "vitest";
 import { RecordingLauncher, type StandInProcess } from "../../engine/src/index.js";
 import type { AgentLauncher, LauncherConfig } from "../../engine/src/index.js";
@@ -193,6 +194,34 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
     io.task = () => Promise.reject(new Error("engine claude-sdk is not running in JUNO's service"));
     expect(await runDoctor(["--tasks"], { ...io, out: (text) => (said += text) })).toBe(1);
     expect(said).toContain("is not running in JUNO's service");
+  });
+
+  // proves item 2 (each check prints the exact problem): a program the launcher refuses is that check's problem, and does
+  // not end the doctor (found by the upgrade check, 2026-12-23)
+  it("reports a program the launcher refused, and goes on", async () => {
+    const io = machine();
+    const unhandled: unknown[] = [];
+    const note = (error: unknown): void => void unhandled.push(error);
+    process.on("unhandledRejection", note);
+    try {
+      io.launcher = () => ({
+        account: 4242,
+        launch: (spec) => {
+          const started = new RecordingLauncher().launch(spec);
+          const refused = Object.assign(Object.create(started) as typeof started, { started: Promise.reject(new Error("the agent launcher refused: not in its list")) });
+          void refused.started.catch(() => (started as StandInProcess).emit("error", new Error("the agent launcher refused: not in its list")));
+          return refused;
+        },
+      });
+      const { code, text } = await report(io);
+      expect(code).toBe(1);
+      expect(text.match(/PROBLEM\. the agent launcher refused: not in its list/g)).toHaveLength(3);
+      expect(text).toContain("8. The journal and its anchors: OK");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", note);
+    }
   });
 
   // proves item 2 (in order): a check that needs an earlier one says so instead of running it

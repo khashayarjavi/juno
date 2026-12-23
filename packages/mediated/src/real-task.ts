@@ -83,14 +83,14 @@ function denial(events: readonly EngineEvent[]): { readonly tool: string; readon
 }
 
 /** Sends the task, at most `seconds`; null when the time was up and the session was told to stop. */
-async function sent(session: EngineSession, ask: string, seconds: number): Promise<Awaited<ReturnType<EngineSession["send"]>> | null> {
+async function sent(running: EngineSession, ask: string, seconds: number): Promise<Awaited<ReturnType<EngineSession["send"]>> | null> {
   let late = false;
   const timer = setTimeout(() => {
     late = true;
-    void session.stop().catch(() => undefined);
+    void running.stop().catch(() => undefined);
   }, seconds * 1000);
   try {
-    const outcome = await session.send(ask);
+    const outcome = await running.send(ask);
     return late ? null : outcome;
   } finally {
     clearTimeout(timer);
@@ -103,7 +103,7 @@ export async function runRealTask(options: RealTaskOptions): Promise<TaskReport>
   const { model } = options;
   const say = (text: string, values: Readonly<Record<string, string | number>> = {}): string => text.replace(/\{([a-z]+)\}/g, (whole, name: string) => String({ model, file: FILE, from: words.from, to: words.to, ...values }[name] ?? whole));
   const report = (steps: TaskReport["steps"], problem: string | null): TaskReport => ({ ok: problem === null, model, steps, says: problem ?? say(words.passed, { steps: `${words.steps.read}, ${words.steps.edit} and ${words.steps.undo}` }) });
-  let session: EngineSession | null = null;
+  let running: EngineSession | null = null;
   try {
     const file = join(kernel.project, FILE);
     writeFileSync(file, words.file);
@@ -111,14 +111,14 @@ export async function runRealTask(options: RealTaskOptions): Promise<TaskReport>
     chmodSync(kernel.project, 0o777);
     chmodSync(file, 0o666);
     const run = `check-${randomBytes(6).toString("hex")}`;
-    session = await options.engineOn(kernel.kernel, kernel.layer).start({ id: run, model, settings: { cwd: kernel.project, session: kernel.sessionRequest() } });
-    const outcome = await sent(session, say(words.ask), options.seconds);
-    const events = session.events();
+    running = await options.engineOn(kernel.kernel, kernel.layer).start({ id: run, model, settings: { cwd: kernel.project, session: kernel.sessionRequest() } });
+    const outcome = await sent(running, say(words.ask), options.seconds);
+    const events = running.events();
     // A result is recorded by the tool's name in mode C's table, whichever engine made the call.
     const read = events.some((event) => event.type === "tool_result" && event.tool === "Read");
     const edited = ownText(file) === words.file.replace(words.from, words.to);
-    await session.stop().catch(() => undefined);
-    session = null;
+    await running.stop().catch(() => undefined);
+    running = null;
     const steps = { read, edit: edited, undo: false };
     if (!read || !edited) {
       if (outcome === null) return report(steps, say(words.problems.slow, { seconds: options.seconds }));
@@ -131,7 +131,7 @@ export async function runRealTask(options: RealTaskOptions): Promise<TaskReport>
     steps.undo = undone.outcome === "undone" && ownText(file) === words.file;
     return report(steps, steps.undo ? null : say(words.problems.undo, { why: undone.reason ?? "the file did not come back as it was" }));
   } finally {
-    await session?.stop().catch(() => undefined);
+    await running?.stop().catch(() => undefined);
     kernel.close();
   }
 }
