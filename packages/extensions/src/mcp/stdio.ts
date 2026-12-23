@@ -99,8 +99,8 @@ export class StdioTransport implements Transport {
   }
 }
 
-/** A server's own error as it sent it: its keys are taken out, and only then is it written as a reason (`said`, D-691). */
+/** A server's own error, whole: its keys are taken out, and only then is it cut and escaped as a reason (`said`, D-691). */
 export function answeredError(error: unknown): Answer {
   const { code, message } = (typeof error === "object" && error !== null ? error : {}) as { code?: unknown; message?: unknown };
-  return { error: { code: typeof code === "number" ? code : 0, message: message ?? "no reason given" } };
+  return { error: { code: typeof code === "number" ? code : 0, message: typeof message === "string" ? message : message === undefined ? "no reason given" : "a reason that is not text" } };
 }

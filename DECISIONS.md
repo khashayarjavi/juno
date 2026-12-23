@@ -8388,5 +8388,5 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-691 — A tool server's key is taken out before anything reads what the server sent
 - Date: 2026-12-23
 - Status: autopilot ruling (the overnight run's list, item 1; B-392; adds to D-631)
-- The keys go out of each answer and each reason where it arrives, before a reason is cut to length or escaped, so no part of one stays. The longest key goes first.
-- A key shorter than 8 characters is not taken out: it is found in ordinary words, and would garble every answer. A real key is longer.
+- The keys go out of each answer and each reason where it arrives, before a reason is cut to length or escaped, so no part of one stays. Where two keys overlap, all that either covers goes. A key made of digits is taken out as a number too; a reason that is not text is not repeated.
+- A key shorter than 8 characters is not taken out: it is found in ordinary words, and would garble every answer. A key is kept as it was given; one a server encodes or alters is not recognised, as before.

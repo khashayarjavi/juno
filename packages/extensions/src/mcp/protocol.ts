@@ -20,7 +20,7 @@ export class ServerProblem extends Error {
   override readonly name = "ServerProblem";
 }
 
-export type Answer = { readonly result: unknown } | { readonly error: { readonly code: number; readonly message: unknown } };
+export type Answer = { readonly result: unknown } | { readonly error: { readonly code: number; readonly message: string } };
 
 /** The way to a server: one request, one answer. `headers` are for a remote server's requests only. */
 export interface Transport {
@@ -40,8 +40,8 @@ export type CallAnswer = { readonly content: readonly unknown[]; readonly isErro
 const plainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** What a server said about why, on one short line: its words are untrusted, so they are cut and never read as JUNO's. */
-export function said(text: unknown): string {
-  return JSON.stringify((typeof text === "string" ? text : JSON.stringify(text)).replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 300));
+export function said(text: string): string {
+  return JSON.stringify(text.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 300));
 }
 
 export class McpClient {
