@@ -16,7 +16,8 @@ beforeEach(() => {
   folder = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-confinement-")));
 });
 afterEach(() => {
-  rmSync(folder, { recursive: true, force: true });
+  // Windows lets go of an ended program's folder a moment after the program (seen in run 51360834618).
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
 
 /** Where the programs JUNO brings for its boxes are; and the level a CI machine must give, so none is skipped unseen. */
