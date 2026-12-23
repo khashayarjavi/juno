@@ -136,7 +136,7 @@ export const FIXED_COMMAND_CAPABILITY = "cc.bash.fixed";
  * A program the operator's fixed commands may run (spec §2.3, §4.3; D-521): the name a command's first word gives, and
  * the absolute program it runs. A Bash command starting with that name maps to `cc.bash.fixed`.
  */
-export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: z.string().startsWith("/").max(4096) });
+export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: z.string().max(4096).refine((path) => path.startsWith("/") || isHostPath(path), "must be an absolute path") });
 
 /** One Bash name the operator maps to a program in the workload's program enum, with its declared effect (§2.3.2 V6-10). */
 export const NameMapEntry = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) });
@@ -869,7 +869,7 @@ export class MediatedSessions {
     failures.push(...(await caseFoldingRefusals(located, this.#filesystem)));
     if (request.reversible_workspaces.length > 0 && this.#checkpoints === undefined) failures.push("no checkpoint store is configured, so no workspace can be reversible (D-136)");
     for (const entry of request.name_map) {
-      if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(entry.program.split("/").pop() ?? "")) failures.push(`the name map may not name ${entry.name} (D-131)`);
+      if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(programName(entry.program))) failures.push(`the name map may not name ${entry.name} (D-131)`);
     }
     failures.push(...fixedProgramRefusals(request.fixed_programs, request.name_map));
     let built: { registry: CapabilityRegistry; boundary: EnforcementBoundary } | null = null;
@@ -2197,7 +2197,7 @@ export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram
   const failures: string[] = [];
   const names = new Set<string>();
   for (const entry of fixed) {
-    const base = entry.program.split("/").pop() ?? "";
+    const base = programName(entry.program);
     if (FIXED_BARRED_PROGRAMS.has(entry.name) || FIXED_BARRED_PROGRAMS.has(base)) failures.push(`a fixed command may not run ${entry.name} (${entry.program}) (D-131, D-521)`);
     if (names.has(entry.name)) failures.push(`the fixed programs name ${entry.name} twice`);
     names.add(entry.name);
@@ -2205,6 +2205,12 @@ export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram
     if (rebuildFixedCommand(entry.program, []) === null) failures.push(`the fixed program ${entry.program} is not a plain absolute path`);
   }
   return failures;
+}
+
+/** What a program is called, wherever it lies and however its system writes it: `C:\\a\\PowerShell.EXE` is `powershell`. */
+function programName(path: string): string {
+  const last = path.split("/").pop() ?? "";
+  return platform().files.folds ? (last.split("\\").pop() ?? "").toLowerCase().replace(/\.(?:exe|com|cmd|bat)$/, "") : last;
 }
 
 /**

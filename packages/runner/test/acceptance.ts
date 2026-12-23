@@ -7,6 +7,7 @@ import { TEST_OPERATOR_KEY } from "../../enforcement/test/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
 import type { ServiceClient } from "../../service/src/index.js";
 import { journalReport } from "../src/journal-report.js";
+import { commandText } from "./command-text.js";
 import { HostingWorld } from "./engine-hosting.js";
 
 /**
@@ -158,7 +159,7 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
       expect(readFileSync(notes, "utf8")).toBe(EDITED);
       expect(ran.map((what) => what.kind)).toEqual(["read", "search", "edit", "command"]);
       // What ran is the command the kernel judged, rebuilt from its program and argv (D-152, D-521).
-      expect(ran[3]?.detail).toBe("/usr/bin/npm 'test'");
+      expect(ran[3]?.detail).toBe(commandText("npm", "/usr/bin/npm", "test"));
       // The park's remedy, from the service (1.3 item 4): the level that allows the command.
       const queue = await ok<{ session: string; remedy: string | null }[]>(client, "queue.list");
       expect(queue).toEqual([expect.objectContaining({ session, remedy: expect.stringContaining(`trust level "${EXTRA_LEVEL}"`) as unknown })]);
@@ -170,7 +171,7 @@ export async function runAcceptance(engine: AcceptanceEngine): Promise<void> {
       const resumed = await ok<View>(client, "queue.decide", { session, decision: "resume", grants: [secondGrant] });
       expect(resumed.state, JSON.stringify(resumed)).toBe("ended");
       expect((await decisions(client, session)).slice(6)).toEqual(["cc.bash.fixed:allow"]);
-      expect(ran.at(-1)).toEqual({ kind: "command", detail: "/usr/bin/npm 'run' 'e2e'" });
+      expect(ran.at(-1)).toEqual({ kind: "command", detail: commandText("npm", "/usr/bin/npm", "run", "e2e") });
 
       // Step 4: the edit is undone (1.7): the file is as it was.
       expect(await ok(client, "sessions.undo", { session })).toMatchObject({ outcome: "undone" });

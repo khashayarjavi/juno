@@ -7,7 +7,7 @@ import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
 import { Door, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, NeedsNewRun, turnFailure } from "../../engine/src/index.js";
 import { ASKER_GONE, type EngineBoxes, type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
-import { RELAY } from "../../platform/src/index.js";
+import { RELAY, platform } from "../../platform/src/index.js";
 import { ProviderGateway, gatewayAnswers, gatewayProviders, gatewayRoutes } from "./gateway.js";
 import { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
 import { GOVERNOR_VARIABLE, type OpenCodeHost, type OpenCodeLaunch, type OpenCodeServer, type OpenMessage } from "./opencode.js";
@@ -36,7 +36,7 @@ export const OPENCODE_VERSION = "2.5.1";
 
 /** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
 export const OPEN_PROMPTS_FILE = new URL("../prompts/open.json", import.meta.url);
-const Prompts = z.strictObject({ resume: z.string().min(1) });
+const Prompts = z.strictObject({ own_shell: z.string().min(1), resume: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`engine open's prompts ${fileURLToPath(OPEN_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(OPEN_PROMPTS_FILE, "utf8")));
 
 /** JUNO's governor plugin, as OpenCode loads it: a folder with its package.json. */
@@ -484,7 +484,7 @@ class OpenSession implements EngineSession {
     try {
       this.#conversation ??= await server.opencode.createSession(this.#settings.cwd, this.#model);
       // Contract 1.3: the instructions as they are now; told to OpenCode only when they changed.
-      const instructions = this.#instructions();
+      const instructions = [platform().programs.commandShell === null ? "" : PROMPTS.own_shell, this.#instructions()].filter((text) => text !== "").join("\n\n");
       if (instructions !== this.#instructed) await server.opencode.setInstructions(this.#conversation, instructions);
       this.#instructed = instructions;
       await server.opencode.prompt(this.#conversation, text);

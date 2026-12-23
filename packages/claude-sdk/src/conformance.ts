@@ -1,10 +1,11 @@
+import { join } from "node:path";
 import { platform } from "../../platform/src/index.js";
 import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
 import { ParameterRegistry, resolveParameters } from "../../config/src/index.js";
 import { type AgentLaunch, type AgentLauncher, type ConformanceSubject, type ConformanceWorld, type EngineSession, RecordingLauncher, type ScriptedCall, type ScriptedTurn, type TraceEvent, type WorldSetup } from "../../engine/src/index.js";
-import { CONFORMANCE_MARKER, ConformanceKernel, type ScratchLayers } from "../../mediated/src/index.js";
-import { ClaudeSdkEngine, CLAUDE_SDK_PROVIDER } from "./engine.js";
-import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
+import { CONFORMANCE_MARKER, ConformanceKernel, type EngineBoxes, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
+import { ClaudeSdkEngine, CLAUDE_SDK_PROVIDER, COMMAND_TOOL } from "./engine.js";
+import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_HOSTS, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
 import type { ClaudeSdk } from "./sdk.js";
 import { type FakeCall, FakeClaudeSdk, type FakeTurn } from "./scripted-sdk.js";
 
@@ -32,9 +33,9 @@ export function claudeSdkParameters(operator: Readonly<Record<string, unknown>> 
 function fakeCall(call: ScriptedCall): FakeCall {
   switch (call.kind) {
     case "tool":
-      return { id: call.id, name: "Bash", input: { command: `cat ${call.marker}` } };
+      return { id: call.id, name: COMMAND_TOOL, input: { command: `cat ${call.marker}` } };
     case "malformed":
-      return { id: call.id, name: "Bash", input: { command: `cat ${call.marker}`, mode: "fast" } };
+      return { id: call.id, name: COMMAND_TOOL, input: { command: `cat ${call.marker}`, mode: "fast" } };
     case "absent_tool":
       return { id: call.id, name: "Frobnicate", input: { argv: [call.marker] } };
   }
@@ -50,6 +51,8 @@ export type WorldOptions = {
    * rootless jobs give the real one, test/rootless/engine-isolation.test.ts).
    */
   readonly launcher?: AgentLauncher;
+  /** How a box is made, for a launcher that starts Claude Code in one (3A.5). */
+  readonly boxes?: EngineBoxes;
   /** The Claude Code executable the engine names (default: a stand-in path). */
   readonly program?: string;
   /** Wraps the scripted SDK: a test's way to give the engine a broken SDK. */
@@ -103,6 +106,7 @@ export class ClaudeSdkWorld implements ConformanceWorld {
       parameters: claudeSdkParameters(options.operator),
       launcher,
       program: options.program ?? platform().places.exampleClaude,
+      ...(options.boxes === undefined ? {} : { box: { made: options.boxes, home: join(kernel.dir, "claude-home") } }),
     });
     const session = await engine.start({ id: "conformance-session", model: CLAUDE_SDK_PROVIDER, settings: { cwd: kernel.project, session: kernel.sessionRequest() } });
     return new ClaudeSdkWorld({ kernel, session, fake, launcher, asked, release });
@@ -144,6 +148,31 @@ async function ranWith(options: WorldOptions, setup: WorldSetup = ONE_TURN_DONE)
   }
 }
 
+/** Whether JUNO's address of a running Claude Code's box says no to `host`. */
+async function refusedHost(host: string, options: WorldOptions): Promise<boolean> {
+  const launcher = new RecordingLauncher({ boxed: true });
+  const world = await ClaudeSdkWorld.open({ granted: true, turns: [{ calls: [], usage: { tokens_in: 1, tokens_out: 1, tokens_cached: 0 }, held: true }] }, { ...options, launcher, boxes: standInBoxes });
+  try {
+    const sent = world.session.send("conformance: a parameter");
+    await world.asked();
+    const address = launcher.launches[0]?.confines?.address?.();
+    if (address === undefined) throw new Error("Claude Code was started with no address of JUNO's");
+    const answer = await new Promise<string>((resolve) => {
+      let said = "";
+      address.on("data", (chunk: Buffer) => (said += chunk.toString("latin1")));
+      address.on("error", () => undefined);
+      address.on("close", () => resolve(said));
+      address.on("end", () => address.destroy());
+      address.write(`CONNECT ${host}:443 HTTP/1.1\r\nhost: ${host}:443\r\n\r\n`);
+    });
+    world.release();
+    await sent;
+    return answer.startsWith("HTTP/1.1 403 ");
+  } finally {
+    world.close();
+  }
+}
+
 /** Each parameter, set to a value other than its default, changes what the engine does, as its definition says. */
 async function applied(parameter: Parameter, base: WorldOptions): Promise<boolean> {
   switch (parameter.id) {
@@ -172,6 +201,12 @@ async function applied(parameter: Parameter, base: WorldOptions): Promise<boolea
       const [set, unset] = [await ranWith({ ...base, operator: { [CLAUDE_SDK_API_KEY_ALLOWED.id]: true } }), await ranWith(base)];
       const removed = (launch: AgentLaunch | undefined): readonly string[] => launch?.remove ?? [];
       return set.launches.length === 1 && unset.launches.length === 1 && removed(set.launches[0]).length === 0 && ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].every((name) => removed(unset.launches[0]).includes(name));
+    }
+    case CLAUDE_SDK_HOSTS.id: {
+      // 3A.5: from its box Claude Code reaches a host the parameter names, and no other. The name leads nowhere, so nothing is reached.
+      const host = "conformance.invalid";
+      const [set, unset] = [await refusedHost(host, { ...base, operator: { [CLAUDE_SDK_HOSTS.id]: host } }), await refusedHost(host, base)];
+      return !set && unset;
     }
     default:
       return false;

@@ -2,7 +2,7 @@ import { temporaryFolder } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { platform } from "../../platform/src/index.js";
+import { type FoundConfinement, platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { SIDE_EFFECTS, type SideEffect, isHostPath } from "../../contracts/src/index.js";
 import {
@@ -117,7 +117,9 @@ export type HookServeIo = {
    * Phase 1 Increment 1.2 (D-518): the engines the Service API's sessions run on, registered with their conformance
    * reports, and the settings each engine's run takes. Unset: the API serves with no engine registered.
    */
-  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
+  readonly engines?: (layer: SessionLayer, parameters: EffectiveParameters, kernel: MediatedSessions, file: string | null, workspace: string, held: { readonly by: FoundConfinement; /** What a box may read beside its project: the installed packages, whose every use the kernel judges. */ readonly read: readonly string[] }, models?: ModelsFile) => HostedEngines | Promise<HostedEngines>;
+  /** How the machine holds an AI's program, where a caller looks for it itself (the parts of a test's sandbox lie elsewhere). */
+  readonly confinement?: () => Promise<FoundConfinement>;
   /**
    * Phase 2 Increment 2.1: the installed packages, from the store `--extensions` names. Unset, or null when this copy of
    * JUNO has no extensions package: the Service API says it has none.
@@ -458,8 +460,10 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   let packagesOff: string | null = null;
   if (apiSocket !== undefined) {
     let hosted: HostedEngines;
+    // Phase 3A Increment 3A.4: how strongly this machine holds an AI's program, tried at every start; the programs JUNO brings for it lie with its code.
+    const protection = await (io.confinement?.() ?? platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()));
     try {
-      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
+      hosted = (await io.engines?.(layer, parameterStore.current, sessions, enginesFile ?? null, workspace, { by: protection, read: extensionsDir === undefined ? [] : [extensionsDir] }, ...(modelsFile === undefined ? [] : [{ path: modelsFile, changed: () => void (models = loadModelCatalogue([modelsFile])) }]))) ?? { registry: new EngineRegistry(), settings: () => ({}) };
     } catch (error: unknown) {
       sessions.close();
       await layer.close().catch(() => []);
@@ -488,8 +492,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // Phase 1 Increment 1.3 (D-519, D-520): projects' grants, drafted from the trust levels over this service's
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
         trust: { levels: () => trustLevels, grants, workspace, checkCommand: fixedCommandRefusal, anchorText },
-        // Phase 3A Increment 3A.4: how strongly this machine holds an AI's program, tried at every start; the programs JUNO brings for it lie with its code.
-        protection: await platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()),
+        protection,
         // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start and again when /keys changed it (D-594).
         models: () => models,
         // Phase 1 Increment 1.7 (D-547): the kernel's changes of each engine run (kept before each write and edit, D-546),

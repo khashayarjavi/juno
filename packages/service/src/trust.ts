@@ -26,7 +26,7 @@ export const TRUST_SCHEMA_VERSION = 1;
 
 const Name = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, "a level's name is lower-case letters, digits and -, starting with a letter");
 const ShellName = z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/);
-const Program = z.string().regex(/^\/[A-Za-z0-9._+-]+(?:\/[A-Za-z0-9._+-]+)*$/, "an absolute program path of plain characters");
+const Program = z.string().refine((path) => /^\/[A-Za-z0-9._+-]+(?:\/[A-Za-z0-9._+-]+)*$/.test(path) || (!path.startsWith("/") && isHostPath(path)), "an absolute program path of plain characters");
 
 const LevelInput = z.strictObject({
   extends: Name.optional(),
@@ -106,7 +106,25 @@ export function readTrustLevels(files: readonly { readonly source: string; reado
 export function loadTrustLevels(operatorFile?: string): TrustLevel[] {
   const files = [{ source: SHIPPED_TRUST_LEVELS, text: readFileSync(SHIPPED_TRUST_LEVELS, "utf8") }];
   if (operatorFile !== undefined) files.push({ source: operatorFile, text: readFileSync(operatorFile, "utf8") });
-  return readTrustLevels(files);
+  return readTrustLevels(files).map((level) => onThisSystem(level));
+}
+
+/**
+ * A level as this system can give it (D-708): each program of its allowlist where it is on this machine, and no command of
+ * one that is not there, which the operator reads before he signs. A name of a read-only command stays only where its
+ * program is the very one the level names, since the kernel judges the words of that one.
+ */
+export function onThisSystem(level: TrustLevel, find: (name: string, written: string) => string | null = (name, written) => platform().programs.find(name, written)): TrustLevel {
+  const names = Object.fromEntries(Object.entries(level.names).filter(([name, { program }]) => find(name, program) === program));
+  const placed = Object.entries(level.programs).map(([name, written]) => [name, find(name, written)] as const);
+  const missing = placed.flatMap(([name, program]) => (program === null ? [name] : []));
+  return {
+    ...level,
+    names,
+    programs: Object.fromEntries(placed.filter((each): each is [string, string] => each[1] !== null)),
+    commands: level.commands.filter((command) => !missing.includes(command.split(" ")[0] ?? "")),
+    says: missing.length === 0 ? level.says : [...level.says, `Not on this computer, so no command of it is allowed: ${missing.join(", ")}.`],
+  };
 }
 
 /** The work path a project's host folder maps to, under the service's workspace (mounted at `/work`), or null outside it. */

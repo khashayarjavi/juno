@@ -24,6 +24,7 @@ import {
   connectService,
   grantPlainWords,
   layerJournal,
+  onThisSystem,
   readTrustLevels,
   runRequest,
   sessionAccess,
@@ -171,6 +172,20 @@ describe("Increment 1.3 item 1: trust levels are named profiles in configuration
     expect(merged.map((level) => level.name)).toEqual(["read", "edit", "build", "audit"]);
     expect(merged.find((level) => level.name === "build")?.commands).toEqual(["pytest -q"]);
     expect(merged.find((level) => level.name === "audit")?.capabilities).toEqual(["cc.read", "cc.glob", "cc.grep", "cc.todo", "cc.bash.read", "cc.webfetch", "cc.websearch"]);
+  });
+
+  // proves D-708: a level names programs where they are on this machine, and allows nothing of one that is not there; a
+  // read-only command's name stays only where its program is the very one the kernel judges
+  it("gives a level as this system can give it", () => {
+    const build = shipped().find(({ name }) => name === "build");
+    if (build === undefined) throw new Error("no level build");
+    const places: Readonly<Record<string, string>> = { npm: "C:\\Program Files\\nodejs\\npm.cmd", npx: "C:\\Program Files\\nodejs\\npx.cmd", ls: "/bin/ls", cat: "/usr/bin/cat" };
+    const here = onThisSystem(build, (name) => places[name] ?? null);
+    expect([here.programs, Object.keys(here.names)]).toEqual([{ npm: places["npm"], npx: places["npx"] }, ["cat"]]);
+    expect(here.commands.length).toBeGreaterThan(0);
+    expect(here.commands.filter((command) => command.startsWith("git"))).toEqual([]);
+    expect(here.says.at(-1)).toBe("Not on this computer, so no command of it is allowed: git.");
+    expect(onThisSystem(build, (_name, written) => written)).toEqual(build);
   });
 
   // proves item 1 (fail closed): a file that does not read is refused with its source and field

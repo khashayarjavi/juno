@@ -1,3 +1,4 @@
+import { type Duplex, duplexPair } from "node:stream";
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
 
 /**
@@ -101,6 +102,22 @@ export class MessagesServer {
     response.writeHead(200, { "content-type": "text/event-stream" });
     for (const [name, data] of frames(turn, this.#at, body.model)) response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
     response.end();
+  }
+
+  /** One address in a box: this model for what is asked of the address itself, and `beyond` for every connection carried on. */
+  inFrontOf(beyond: () => Duplex): () => Duplex {
+    const front = createServer((request, response) => void this.#server.emit("request", request, response));
+    front.on("connect", (request, socket: Duplex) => {
+      const other = beyond();
+      other.write(`CONNECT ${request.url ?? ""} HTTP/1.1\r\n\r\n`);
+      socket.pipe(other).pipe(socket);
+      for (const [one, two] of [[socket, other], [other, socket]] as const) one.on("error", () => undefined).on("close", () => two.destroy());
+    });
+    return () => {
+      const [box, model] = duplexPair();
+      front.emit("connection", model);
+      return box;
+    };
   }
 
   /** More turns, after those it has. */

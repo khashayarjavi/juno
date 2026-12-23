@@ -44,7 +44,7 @@ export async function extensionsHosting(load: () => Promise<ExtensionsModule | n
   const module = await load();
   if (module === null) return { parameters: [], extensions: () => Promise.resolve(null) };
   const file = options.engines === undefined ? undefined : readEnginesFile(options.engines);
-  if (file?.servers !== undefined && file.servers.account === file.launcher.account) throw new Error("the engines file gives tool servers the engines' own account, so nothing is served (P2-R4)");
+  if (file?.servers !== undefined && file.servers.account === file.launcher?.account) throw new Error("the engines file gives tool servers the engines' own account, so nothing is served (P2-R4)");
   const local = options.local ?? (file?.servers === undefined ? null : { launcher: agentAccountLauncher({ socket: file.servers.socket, account: file.servers.account }), programs: definedOnly(file.servers.programs) });
   const scanner = new ContentScanner(loadSecretPatterns());
   return {

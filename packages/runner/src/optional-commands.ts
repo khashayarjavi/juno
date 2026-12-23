@@ -146,12 +146,16 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
     say(false, "engine open is not part of this copy of JUNO (R1)");
     return 1;
   }
+  if (file.launcher === undefined) {
+    say(false, "the engines file names no launcher, so no AI program starts from this command");
+    return 1;
+  }
   const report = await open.runInstalledSmoke({
     layers: scratchLayers({ folder: temporaryFolder(), host: systemHostIo() }),
     sealed: await installedLauncher(),
     exchange: file.exchange,
     settings: file.engines["open"],
-    launcher: agentAccountLauncher({ socket: file.launcher.socket, account: file.launcher.account }),
+    launcher: agentAccountLauncher(file.launcher),
   });
   for (const step of report.steps) say(step.ok, `${step.step}: ${step.detail}`);
   out(`juno smoke: ${report.ok ? "PASSED" : "FAILED"} in ${String(Math.round((Date.now() - started) / 1000))} s\n`);

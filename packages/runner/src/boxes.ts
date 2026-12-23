@@ -9,7 +9,7 @@ import type { EngineBoxes } from "../../mediated/src/index.js";
  * the project's folder and one of its own, less the project's secret files (P3A-R3) and with what the operator's own
  * programs run kept as it is (B-557). Read anew for every program that is started, as the project is then.
  */
-export function engineBoxes(exchange: string, parameters: EffectiveParameters): EngineBoxes {
+export function engineBoxes(exchange: string, parameters: EffectiveParameters, readable: readonly string[] = []): EngineBoxes {
   const scanner = new ContentScanner(loadSecretPatterns(), { parameters });
   return async (cwd, kept) => {
     const { secrets, repositories } = await lookedThrough(cwd, scanner, parameters);
@@ -17,7 +17,7 @@ export function engineBoxes(exchange: string, parameters: EffectiveParameters): 
     const home = realpathSync.native(kept ?? mkdtempSync(join(exchange, "box-")));
     return {
       home,
-      confines: ({ read, keep, address }) => ({ home, write: [cwd], read, refuse: secrets.map((path) => join(cwd, path)), keep: [...keptIn(cwd, repositories, parameters), ...keep], address }),
+      confines: ({ read, keep, address }) => ({ home, write: [cwd], read: [...readable, ...read], refuse: secrets.map((path) => join(cwd, path)), keep: [...keptIn(cwd, repositories, parameters), ...keep], address }),
       remove: () => {
         if (kept === undefined) rmSync(home, { recursive: true, force: true, maxRetries: 10 });
       },

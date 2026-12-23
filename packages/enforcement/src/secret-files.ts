@@ -20,7 +20,7 @@ export const IMPORT_SECRET_NAMES = defineParameter({
   governance: "operator",
   hot: false,
   owner: "enforcement",
-  doc: "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored.",
+  doc: "File names that say a file holds a secret: no AI may open one, and JUNO leaves it out when it brings a project in; separated by spaces, * matches any characters, case is ignored.",
 });
 
 /**

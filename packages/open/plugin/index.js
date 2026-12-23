@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { request } from "node:http";
 import process from "node:process";
+import { URL } from "node:url";
 
 /**
  * JUNO's governor plugin for OpenCode 2 (engine `open`; Phase 0 Increment 0.5; D-499). OpenCode loads it from the
