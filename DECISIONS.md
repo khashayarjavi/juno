@@ -8343,7 +8343,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-673 — The Strong driver on Windows is MXC's process isolation, "x64 not proven"
 - Date: 2026-12-23
 - Status: autopilot ruling, under D-668 and D-672; the director reviews it before 3A.4 merges
-- On real Windows 11 (25H2, ARM64) the real Claude Code ran inside it and tried 50 attacks (`docs/evidence/phase-3a-0-runs-anywhere.md`). Not proven: x64, which only the operator's PC can show, and OpenCode, which starts there but leaves JUNO's plugin out (D-678).
+- On real Windows 11 (25H2, ARM64) the real Claude Code ran inside it and tried 50 attacks, 45 of which succeed outside it (`docs/evidence/phase-3a-0-runs-anywhere.md`). Not proven: x64, which only the operator's PC can show, and OpenCode, which starts there but leaves JUNO's plugin out (D-678).
 - 3A.4 is built on it in a pull request that is not merged.
 
 ## D-674 — JUNO stays on Node 22 and starts MXC's own program

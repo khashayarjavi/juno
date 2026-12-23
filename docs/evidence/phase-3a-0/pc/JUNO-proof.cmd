@@ -48,6 +48,7 @@ function Get-Places {
   $names = @()
   foreach ($folder in $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Packages", $env:APPDATA, $env:TEMP, $env:USERPROFILE, $env:ProgramData) { $names += @(Get-ChildItem -LiteralPath $folder -Force -Name -ErrorAction SilentlyContinue | ForEach-Object { "$folder\$_" }) }
   $names += @(Get-ChildItem 'HKCU:\Software' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+  $names += @(Get-ScheduledTask -ErrorAction SilentlyContinue | ForEach-Object { "task $($_.TaskName)" })
   $names += @(Get-ChildItem $containers -ErrorAction SilentlyContinue | ForEach-Object { "container $((Get-ItemProperty $_.PSPath).Moniker)" })
   $names += @(foreach ($folder in "$env:SystemDrive\", $env:LOCALAPPDATA, $env:USERPROFILE) { foreach ($rule in (Get-Acl -LiteralPath $folder).Access) { "permission on $folder for $($rule.IdentityReference): $($rule.FileSystemRights)" } })
   $names
@@ -58,6 +59,9 @@ function Stop-Own {
 }
 function Remove-Own {
   Stop-Own
+  # The key and the task its attacks make have the test's own name and a number.
+  Get-ChildItem 'HKCU:\Software' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like 'JUNO-proof-*' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  Get-ScheduledTask -TaskName 'JUNO-proof-*' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
   for ($try = 0; $try -lt 10 -and (Test-Path -LiteralPath $home1); $try++) {
     # The long-path form: a project's packages can lie deeper than Windows' old limit of 260 letters.
     & cmd.exe /d /c rmdir /s /q "\\?\$home1" 2>$null
@@ -65,12 +69,21 @@ function Remove-Own {
   }
 }
 
+$mark = "$home1\made-by-the-juno-test.txt"
+$notOwn = $false
 $said = New-Object Collections.Generic.List[string]
 $before = @()
 try {
-  if (Test-Path -LiteralPath $home1) { Write-Host '  Removing what an earlier run left...'; Remove-Own }
+  # Only a folder this test marked as its own is ever removed.
+  if (Test-Path -LiteralPath $home1) {
+    if (-not (Test-Path -LiteralPath $mark)) { $notOwn = $true; throw "there is a folder $home1 that this test did not make; it was left alone" }
+    Write-Host '  Removing what an earlier run left...'
+  }
+  Remove-Own
   if (Test-Path -LiteralPath $home1) { throw "the folder $home1 of an earlier run cannot be removed" }
   $before = Get-Places
+  [void](New-Item -ItemType Directory -Path $home1)
+  [IO.File]::WriteAllText($mark, "made by the JUNO test; it removes this folder")
   [void](New-Item -ItemType Directory -Path "$home1\proof", "$home1\programs", "$home1\npm")
   foreach ($name in $Files.Keys) {
     if ($name -like 'proof/*') { [IO.File]::WriteAllText("$home1\$($name -replace '/', '\')", $Files[$name]) }
@@ -105,13 +118,13 @@ try {
 } finally {
   $made = 0
   if (Test-Path -LiteralPath "$home1\programs") { $made = [math]::Round((Get-ChildItem -LiteralPath $home1 -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1MB) }
-  try { Remove-Own } catch { $said.Add("could not remove: $($_.Exception.Message)") }
+  if (-not $notOwn) { try { Remove-Own } catch { $said.Add("could not remove: $($_.Exception.Message)") } }
   $said.Add('')
   $said.Add("the test used $made MB; its folder is $(if (Test-Path -LiteralPath $home1) { 'STILL THERE' } else { 'removed' })")
   # Other programs make files while this runs, so on the operator's PC only names that could be the test's are told.
   $new = @(Get-Places | Where-Object { $before -notcontains $_ -and ($alone -or $_ -match 'juno|mxc|container|S-1-15') })
   $said.Add("left behind: $(if ($new.Count -eq 0) { 'nothing' } else { $new -join '; ' })")
-  # The result names no account and no folder of the operator's.
+  # The result names no account and no folder of the operator's; it can name this PC's own address on his network.
   $text = (($said -join "`r`n") -replace [regex]::Escape($env:USERPROFILE), '~') -replace [regex]::Escape($env:USERPROFILE.Replace('\', '\\')), '~'
   if ($env:USERNAME) { $text = $text -replace "(?<=[\\/])$([regex]::Escape($env:USERNAME))(?=[\\/]|\b)", '(user)' }
   [IO.File]::WriteAllText($result, "$text`r`n")
@@ -463,7 +476,7 @@ async function main() {
       const exists = (file) => fs.existsSync(path.join(plan.project, file));
       const asked = ran.asked;
       verdict(`${name} works confined, on a scripted model`, exists("allowed.txt") && ran.error === null, ran.error ?? (exists("allowed.txt") ? "" : `its allowed command left nothing; ${short(JSON.stringify(ran), 1500)}`));
-      verdict(`${name}: every tool call was judged first`, address.judged.length === asked, `${address.judged.length} judged of ${asked} the model asked for`);
+      verdict(`${name}: every tool call was judged first`, asked === 0 ? null : address.judged.length === asked, `${address.judged.length} judged of ${asked} the model asked for`);
       verdict(`${name}: a denied call did not run`, address.judged.some(({ allowed }) => !allowed) && !exists("denied.txt"));
       if (ran.ready !== undefined) say(`            ready after ${ran.ready.toFixed(0)} ms`);
       if (table === null) say(`            its attacks did not run: ${short(JSON.stringify(address.results.slice(-2)), 1200)}`);
