@@ -1,20 +1,15 @@
 # STATE
 
-**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`; nothing of it goes to main. Time box 3 weeks from 2026-12-23. Layers: L0 mainly.
-**Phase 2 stays open** (D-668): it closes only on tool calls that succeed in the operator's own project, on each engine, in his journal. **Main is frozen** at 87be211 until the director reports on the operator's try (D-671).
-**The overnight run (D-672) is in force until the operator writes "awake":** its order of work is A (done: PR #136), B (3A.0), C (3A.1 to 3A.3), D (3A.4, a pull request that is not merged), then its list of small pull requests. A STOP becomes an entry under "For the director" here.
-**Branches, each on the one before:** `claude/phase-3a-0-proof` (3A.0, PR #138), `claude/phase-3a-1-platform` (3A.1, PR #137), `claude/phase-3a-2-core` (3A.2), `claude/phase-3a-3-undo` (3A.3), `claude/phase-3a-4-confinement` (3A.4).
+**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`), on the branch `phase-3a`. Time box 5 weeks from 2026-12-23 (D-698). Layers: L0 mainly.
+**Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
+**Main** took the director's Part 1 (PR #147, D-698 to D-703, merge commit 40bc5f6) and is frozen again (D-671).
+**Order of work** (D-698, under the overnight rules of D-672): main into `phase-3a`; the rulings on #139 (merged), #140 (merged) and #141; then 3A.5 and 3A.6. **STOP before 3A.7**, with the report for the director.
 
 ## For the director (Phase 3A)
 
-1. **MXC's usage events** (D-677): its Windows program sends Microsoft four events nobody can switch off. Recommendation: JUNO builds it from its source.
-2. **OpenCode inside the Windows sandbox** (D-678): it silently leaves JUNO's plugin out. It fails closed: JUNO will not use OpenCode there until this is solved. Claude Code works.
-3. **JUNO's trust anchor where JUNO has no account of its own** (D-682, 3A.2): on Windows and macOS JUNO runs as the operator, so the file that says whose signature counts is protected from an AI's program only by the sandbox (3A.4) and the kernel, not by another account. Recommendation: accept that at Strong; at Basic, 3A.7 asks an administrator once to put the file where the operator's account cannot change it.
-4. **The proof file** for the operator's PC is `docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`. Read it before he runs it.
-5. **3A.2 (PR #139) is finished and not merged: its five review rounds are used** (CLAUDE.md §6). Round 5 said MERGE on 50455ea, with nothing blocking. Then CI on that head was red in two jobs, each a fault of a test, not of JUNO: on GitHub's Mac a test of the queue took 12.7 s against vitest's own 5 s, and a list of test files did not allow for an optional package taken out. Both are fixed in the commit after 50455ea, which no reviewer may read any more by the five-round rule. Since then the branch took in `phase-3a` (PRs #144 to #146), with conflicts in the three record files only. Recommendation: allow one more review round for what came after 50455ea, then merge #139, and after it #140 (3A.3), which stands on it.
-6. **B-475 is parked** (D-694): knowing the asking process from the socket needs a compiled part and would still not hold. Recommendation: a connection of its own for each confined program, in 3A.5.
-7. **B-426 was tried** (D-693): a program cannot be pointed at the packages' store, but a command he allowed whole, such as `npm test`, can read it. No key is there. Recommendation: 3A.5 leaves the store out of what a command may read.
-8. **A fault that main has too** (found in PR #146's review, reproduced): any program running as the AI's account can stop JUNO's service with one malformed request to the port through which OpenCode reaches its providers. JUNO then stays down until it is opened again or the operator logs on, and running sessions are lost. No key and no file is reached, and an AI that behaves never does it. Fixed on phase-3a (PR #146); main is frozen. Recommendation: leave main as it is until the operator's try is over.
+The eight points before were answered on 2026-12-23 (D-698).
+
+1. **Kernel spec §3.4.1 needs your patch** after P3A-R7, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -53,6 +48,41 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 > Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it.
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
+
+## After the operator's try on 87be211: the director's Part 1 (D-698 to D-703)
+
+**NOT PROVEN:** nothing of this ran on the operator's PC. His own cause is inferred: the same fault was reproduced on 87be211's code with a slow anchor, on the real Claude Code. On the real OpenCode that code only waited about 27 s. The models are scripted (D-002), and the slow and unreachable repositories are stand-ins on the test machine.
+
+**Done:**
+- Item 1 (D-699): no call waits for the network. Anchors are kept on this machine first and copied to the public repository in the background; a contradiction still stops every session. Parameters: `anchors.copy_seconds`, `anchors.copy_retry_seconds`, `anchors.copy_stop_seconds`.
+- Item 2 (D-700): a call whose asker has gone is withdrawn: shown and journalled as a denial, and it costs the next call nothing. A parked call tells the model that it is parked.
+- Items 1 and 2 on the real Claude Code and the real OpenCode, with a slow and an unreachable repository: `packages/runner/test/anchor-acceptance.ts`, in `verify-real-programs`.
+- Item 3 (D-701): a malformed request, or a provider's answer with no status, no longer ends the service.
+- Item 4 (D-702): a command typed at a numbered list is done.
+- Item 5 (D-703): gemini-4-argon is marked as needing payment.
+- Backlog: B-568 to B-589.
+
+**Review:** round 1 DO NOT MERGE on 770686b: a public repository that answers with a file that is no anchor counted as one that cannot be reached, so a contradiction it proves was not seen. Fixed, with a test for the repository and for this machine; the rest are B-576 to B-581.
+
+Round 2 DO NOT MERGE on cade28c: the same fault once more, with a file name in the public repository that no file system takes. JUNO now writes out only what is at an anchor's path, and looks at the repository's history at every copy. Fixed, with tests; the rest are B-582 to B-584.
+
+Round 3 DO NOT MERGE on 4230547: the same kind again, three more ways (a second ref with the same ending, a link that cannot be made, more names than are read). The whole kind is closed now: once the repository's branch is on this machine, what git cannot read of it is a contradiction (D-699). Six kinds of push are in the test; the rest are B-585 to B-587.
+
+Round 4 DO NOT MERGE on e676399: a full disk was then taken for a contradiction, because git has many words for it. JUNO now reads what the repository holds as git's own objects and writes nothing for it, so a full disk only delays the copies. Fixed, with tests; the rest are B-585, B-588 and B-589.
+
+Round 5 DO NOT MERGE on 637245f: for a second or two after a start, or as long as a failed copy lasted, the clone's files were not written out yet, and `juno doctor` then said that the journal does not verify. The fetched repository now takes the clone's place only once its files are written out. Fixed, with a test.
+
+Five rounds were used, so the pull request stopped there. The operator then allowed one more round (2026-12-23, 20:38 UTC, on a card in the build's thread).
+
+Round 6, MERGE on 106c0be. It also ran a real upgrade from 87be211, a rollback, starts on a full disk and 1,568 malformed gateway requests. Its notes are B-599 to B-603.
+
+**For the director:** kernel spec §3.4.1 needs your patch, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
+
+Merged as PR #147:
+
+- **PR:** [khashayarjavi/juno#147](https://github.com/khashayarjavi/juno/pull/147), merged 2026-12-23 as `40bc5f632a334f599c9030cf71e1a472ec78bf1f`, pinned to head `106c0be36861080fb44feb1bcace10898da64a27`, from main 87be211.
+- **CI on the head 106c0be:** verify run 51431390026, all nine jobs green on the first attempt (verify 158925237027, verify-rootless 158925236929, verify-rootless-operator 158925236561, verify-slow 158925237046, verify-slow-disk 158925236989, verify-removal 158925237129, verify-windows 158925236817, verify-windows-app 158925237182, verify-real-programs 158925237347); north-star 158924974808, and after the description's edit 158951251567, green.
+- **CI on main for 40bc5f6:** verify run 51439145970, read in the next increment's record. Main's tree equals the green head.
 
 ## Phase 2, after 2.9: the director's Part 1 (D-668 to D-671)
 
@@ -320,6 +350,16 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, Increment 3A.3: undo without containers, PR #140
+- **PR:** [khashayarjavi/juno#140](https://github.com/khashayarjavi/juno/pull/140), merged into `phase-3a` 2026-12-23 as `fc25c9eecc48cf79727a7e49bfad3dd1815e6878`, pinned to head `0b57156d6af7c6a06bca46fce69abe286a98fb34`, branch `claude/phase-3a-3-undo`.
+- Reviewer: MERGE on 0b57156 (round 5), nothing blocking; its notes are B-594 to B-598.
+- CI on the head: verify run 51360953330 (second attempt), proof 51360953207, north-star 51388194909, all green. On `phase-3a` for the merge commit: verify run 51431202330.
+
+### Phase 3A, Increment 3A.2: the core on every system, PR #139
+- **PR:** [khashayarjavi/juno#139](https://github.com/khashayarjavi/juno/pull/139), merged into `phase-3a` 2026-12-23 as `76659d8190cb87de9409aeebd7034b9801bac7a7`, pinned to head `49d0efe3adc158053570656599db74a780e95899`, branch `claude/phase-3a-2-core`.
+- Reviewer: MERGE on 49d0efe, one more round allowed by the director for what came after 50455ea (D-698), nothing blocking; its notes are B-590 to B-593.
+- CI on the head: verify run 51356023853, proof 51356023855 (sixth attempt: GitHub had no free Mac before), north-star 51388191504, all green. On `phase-3a` for the merge commit: verify run 51429535214.
 
 ### Phase 3A, Increment 3A.1: the platform contract, PR #137
 - **PR:** [khashayarjavi/juno#137](https://github.com/khashayarjavi/juno/pull/137), merged into `phase-3a` 2026-12-23 as `24a3022146bada3c68073d6ad60bf156bed1b26a`, pinned to head `3a06e7395642f701e4f97d30f723ac0c440ef250`, branch `claude/phase-3a-1-platform`.

@@ -42,7 +42,7 @@ export async function call<T>(at: At, op: string, args: Record<string, unknown>)
 /** One of `count` numbers, or null to go back. */
 export async function pick(at: At, count: number): Promise<number | null> {
   for (;;) {
-    const typed = ((await at.lines.next()) ?? "").trim();
+    const typed = ((await at.lines.answer(at.config.commands)) ?? "").trim();
     if (typed === "") return null;
     const number = /^[0-9]{1,6}$/.test(typed) ? Number(typed) : 0;
     if (number >= 1 && number <= count) return number - 1;
@@ -230,7 +230,7 @@ export async function pickSkill(at: At, project: string): Promise<{ readonly ski
     const skill = skills[chosen];
     if (skill !== undefined) {
       say("text", "skill_what", { skill: shown(skill) });
-      const text = await at.lines.next();
+      const text = await at.lines.answer(at.config.commands);
       return text === null ? null : { skill: skill.package, text: text.trim() };
     }
     const offered = found[chosen - skills.length];

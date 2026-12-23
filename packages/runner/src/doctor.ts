@@ -72,9 +72,22 @@ export const DOCTOR_PARAMETERS = Object.freeze([DOCTOR_CHECK_SECONDS, DOCTOR_ANC
  * entries still within the anchor schedule's window; entries waiting longer (`overdue`: the service is not anchoring);
  * or a real disagreement (`mismatch`), the only one that says to stop using JUNO.
  */
-export type JournalVerdict = { readonly kind: "verified"; readonly waiting: number } | { readonly kind: "overdue" | "mismatch"; readonly why: string };
+export type JournalVerdict =
+  | {
+      readonly kind: "verified";
+      readonly waiting: number;
+      /** P3A-R7: anchors not in the copy of the public repository yet, the oldest made at `since`; null when there is no copy. */
+      readonly copies?: { readonly uncopied: number; readonly since: string | null } | null;
+    }
+  | { readonly kind: "overdue" | "mismatch"; readonly why: string };
 
 const L = INSTALL_LAYOUT;
+
+/** What the doctor adds of the copies in the public repository (P3A-R7): how many it lacks and since when; JUNO works on either way. */
+function copiesText(copies: { readonly uncopied: number; readonly since: string | null } | null | undefined): string {
+  if (copies === undefined || copies === null || copies.uncopied === 0) return "";
+  return `; ${String(copies.uncopied)} anchor(s) not yet copied to your public repository, the oldest from ${copies.since ?? "an unknown time"}: JUNO copies them when it can reach it, and works meanwhile`;
+}
 
 /**
  * One check's answer: OK with what it found, or the problem and the one command (or step) that fixes it. `absent` marks
@@ -286,8 +299,8 @@ export async function doctorChecks(io: DoctorIo, scope: DoctorScope = "all"): Pr
   await check("The journal and its anchors", async () => {
     const found = await io.journal({ journal: L.journal, anchors: L.anchors, key: join(L.journalKey, JOURNAL_KEY_PUBLIC_FILE) });
     // D-570: entries waiting for their anchor within the window are normal; only a real mismatch says to stop.
-    if (found.kind === "verified") return { ok: true, says: found.waiting === 0 ? "every record verifies, and agrees with its anchors" : `every record verifies and agrees with its anchors; ${String(found.waiting)} entries waiting for their anchor; normal` };
-    if (found.kind === "overdue") return { ok: false, problem: `the journal verifies, but ${found.why}`, fix: `check this PC's internet connection (the anchors go to your juno-anchors repository on GitHub); ${commandText(serviceLogCommand())} shows why anchoring fails. nothing written so far contradicts its anchors, and JUNO anchors the rest once it can` };
+    if (found.kind === "verified") return { ok: true, says: `${found.waiting === 0 ? "every record verifies, and agrees with its anchors" : `every record verifies and agrees with its anchors; ${String(found.waiting)} entries waiting for their anchor; normal`}${copiesText(found.copies)}` };
+    if (found.kind === "overdue") return { ok: false, problem: `the journal verifies, but ${found.why}`, fix: `make sure this PC's disk is not full; ${commandText(serviceLogCommand())} shows why anchoring fails. nothing written so far contradicts its anchors, and JUNO anchors the rest once it can` };
     return { ok: false, problem: `the journal does not verify: ${found.why}`, fix: `stop using JUNO and send the agent what ${commandText(JOURNAL_REPORT)} prints (docs/operator-setup.md, "When something goes wrong")` };
   });
   // 9. JUNO stays up while the operator is logged in to Windows (Increment 1.11 item 2; D-569).

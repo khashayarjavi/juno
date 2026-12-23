@@ -43,6 +43,9 @@ This session: engine script, model script-model, profile none.
 Type the number of the model to work on from now on, or press Enter to go back.
 Session s2 started: engine script, model script-model, profile careful.
 The engine started a run (created).
+  anchors.copy_retry_seconds = 900  (defaults)
+  anchors.copy_seconds = 60  (defaults)
+  anchors.copy_stop_seconds = 10  (defaults)
   approval.method = "auto"  (defaults)
   checkpoint.gitignore = true  (defaults)
   checkpoint.ignore = ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/"  (defaults)

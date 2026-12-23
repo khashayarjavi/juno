@@ -63,13 +63,14 @@ const SESSION = SESSION_NEVER_RUNS_AGAIN_REMEDY;
  * stopped for good, with the same reason the console shows. The one text for it, in both modes.
  */
 export function stoppedCallText(reason: string): string {
-  if (reason === "anchor_unavailable") return "JUNO could not copy this session's journal head off the host, so the session has stopped (§3.4.1)";
+  if (reason === "anchor_disagrees") return "the anchors in your public repository do not agree with this journal, so every session has stopped (§3.4.1)";
+  if (reason === "anchor_unavailable") return "JUNO could not anchor this session's journal head, so the session has stopped (§3.4.1)";
   return `JUNO has stopped this session for good (${JSON.stringify(reason)}), so this call is denied: ${SESSION_NEVER_RUNS_AGAIN_REMEDY} (§3.4.1, D-418)`;
 }
 
 /** D-203, D-372: why a task stopped for good is never resumed or overridden, in the operator's words. */
 export function stoppedForGoodWhy(reason: string): string {
-  const cause = reason === "anchor_unavailable" ? "its journal head could not be copied off the machine (§3.4.1)" : `its session stopped (${JSON.stringify(reason)})`;
+  const cause = reason === "anchor_unavailable" ? "its journal head could not be anchored (§3.4.1)" : reason === "anchor_disagrees" ? "the anchors in your public repository do not agree with the journal (§3.4.1)" : `its session stopped (${JSON.stringify(reason)})`;
   return `the task is stopped for good: ${cause}, so it never runs again: it is never resumed and never overridden (D-203)`;
 }
 

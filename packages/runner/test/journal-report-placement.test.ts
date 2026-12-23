@@ -90,6 +90,7 @@ const COUNTED_EXAMPLES: Readonly<Record<string, () => { entry: TrajectoryEntry; 
   "note:updated_input": () => entry("note", { type: "updated_input", call_seq: 1, tool_use_id: "t", command: "/usr/bin/cat 'x'", reads: "internal" }),
   "note:lock_denied": () => entry("note", { type: "lock_denied", call_seq: 1, tool: "Write", resources: [{ kind: "path", path: "/work/a" }], held_by: ["runner:1/task-1"] }),
   "note:skill_read": () => entry("note", { type: "skill_read", call_seq: null, tool: "Read", tool_use_id: "t", skill: "s", version: "1.0.0", hash: "a", file: "SKILL.md", reads: "internal" }),
+  "note:asker_gone": () => entry("note", { type: "asker_gone", call_seq: 1, tool: "Read", tool_use_id: "toolu_1" }),
   "note:change_refused": () => entry("note", { type: "change_refused", call_seq: 1, tool: "Write", why: "the file holds more than 8388608 bytes" }),
 };
 

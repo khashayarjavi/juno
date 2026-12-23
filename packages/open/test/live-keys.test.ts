@@ -101,12 +101,12 @@ function holding(key: string): string[] {
 }
 
 describe("Increment 2.9 item 5: models that need payment are marked where he picks them (D-663)", () => {
-  // proves item 5: gemini-4-carbon, which has no free tier, is marked; the free ones and the other providers' are not
+  // proves item 5: gemini-4-carbon, which has no free tier, is marked, and so is gemini-4-argon, which now goes to it (D-703); the free ones and the other providers' are not
   it("marks the models the shipped presets know to have no free use", () => {
     const presets = readPresets();
     const paid = (provider: string, model: string): boolean => needsPayment(presets[provider] ?? raise(provider), model);
-    expect(["gemini-4-carbon", "gemini-4-neon", "gemini-3.1-pro-preview"].map((model) => paid("gemini", model))).toEqual([true, true, true]);
-    expect(["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"].map((model) => paid("gemini", model))).toEqual([false, false, false]);
+    expect(["gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-3.1-pro-preview"].map((model) => paid("gemini", model))).toEqual([true, true, true, true]);
+    expect(["gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"].map((model) => paid("gemini", model))).toEqual([false, false, false, false]);
     expect(paid("groq", "llama-4")).toBe(false);
   });
 });

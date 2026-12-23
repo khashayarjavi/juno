@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
-import { readTrajectory } from "../../journal/src/index.js";
-import { type AnchoringConfig, SessionLayer, type SessionLimits, anchoringState, gitAnchoring, startupCheck } from "../src/index.js";
+import { localAnchorsOf, readTrajectory } from "../../journal/src/index.js";
+import { type AnchoringConfig, SessionLayer, type SessionLimits, anchoringState, anchoringOf, startupCheck } from "../src/index.js";
+import { CopiesByHand } from "./copying.js";
 import { ordinaryHost } from "./layer.js";
 
 /**
@@ -26,9 +27,11 @@ async function git(args: readonly string[]): Promise<string> {
 let dir: string;
 let remote: string;
 let work: string;
+let copies: CopiesByHand;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-round7-"));
+  copies = new CopiesByHand();
   remote = join(dir, "pinned.git");
   await git(["init", "--bare", "--quiet", remote]);
   const seed = join(dir, "seed");
@@ -63,10 +66,28 @@ function opener(service: "hook" | "runner", journal: string, config: AnchoringCo
         // The factory runs after the start-up check and before the journal is opened: where round 7's F3 swap landed.
         anchoring: (root, pin) => {
           between?.();
-          return gitAnchoring(config, root, pin);
+          return copies.of(anchoringOf(config, root, pin));
         },
       },
     );
+}
+
+/** Everything of the anchors on this machine: the folder they are kept in, and the clone of the public repository. */
+const emptied = (config: AnchoringConfig): void => {
+  for (const path of [config.anchorClone, localAnchorsOf(config.anchorClone)]) rmSync(path, { recursive: true, force: true });
+};
+
+/** P3A-R7: a start on this machine's word alone, which the first answer of the public repository then ends, for good. */
+async function stoppedByThePublicCopy(open: () => Promise<SessionLayer>): Promise<void> {
+  const layer = await open();
+  admit(layer, "session-as-new");
+  expect(await copies.next()).toBe(0);
+  expect(layer.session("session-as-new")?.stopped).toBe("anchor_disagrees");
+  // No session that comes later goes on either.
+  admit(layer, "session-later");
+  expect(await layer.anchorPending()).toContain("session-later");
+  expect(layer.session("session-later")?.stopped).toBe("anchor_disagrees");
+  await layer.close();
 }
 
 const admit = (layer: SessionLayer, id: string): void => {
@@ -99,6 +120,8 @@ describe("D-211 item 1, round 7 F1: the git program is named only in the root-ow
     const honest: AnchoringConfig = { journalKeyDir: join(dir, "state", "journal-key"), anchorClone: join(dir, "state", "juno-anchors"), intervalMs: 60_000, pin: join(dir, "root-owned", "anchors.json") };
     const first = await opener("hook", journal, honest)();
     admit(first, "session-1");
+    expect(await first.anchorPending()).toEqual([]);
+    await copies.next();
     expect(await first.close()).toEqual([]);
     mkdirSync(join(dir, "runner-owned"), { mode: 0o700 });
     const evil = join(dir, "runner-owned", "git");
@@ -107,7 +130,11 @@ describe("D-211 item 1, round 7 F1: the git program is named only in the root-ow
     rmSync(honest.anchorClone, { recursive: true, force: true });
     // A `git` setting is not part of the service's configuration any more; passing one changes nothing.
     const withGit = { ...honest, git: evil } as AnchoringConfig;
-    await expect(opener("hook", journal, withGit)()).rejects.toThrow(/disagrees with its off-host anchors|could not be verified/);
+    await expect(opener("hook", journal, withGit)()).rejects.toThrow(/disagrees with its anchors/);
+    // With this machine's anchors emptied too, only the public copy knows (P3A-R7).
+    rmSync(journal, { recursive: true, force: true });
+    emptied(honest);
+    await stoppedByThePublicCopy(opener("hook", journal, withGit));
   }, 60_000);
 });
 
@@ -126,6 +153,7 @@ describe("D-211 item 1, round 7 F2: anchoring reads no git settings of the clone
     const running = await open();
     admit(running, "session-2");
     expect(await running.anchorPending()).toEqual([]);
+    await copies.next();
     const pinnedBefore = (await git(["--git-dir", remote, "log", "--oneline", "main"])).trim().split("\n").length;
     // The runner's account points the clone at a mirror of its own, and later sets an ssh command too.
     const mirror = join(dir, "mirror.git");
@@ -134,11 +162,11 @@ describe("D-211 item 1, round 7 F2: anchoring reads no git settings of the clone
     await git(["-C", config.anchorClone, "config", "core.sshCommand", "/bin/false"]);
     const mirrorBefore = (await git(["--git-dir", mirror, "log", "--oneline", "main"])).trim();
     admit(running, "session-3");
-    const failed = await running.anchorPending();
-    expect(failed.length).toBeGreaterThan(0);
+    expect(await running.anchorPending()).toEqual([]);
+    await copies.next();
     // Every session stops, each stop journalled (D-203), not only the one whose anchor failed.
     for (const id of ["session-2", "session-3"]) {
-      expect(running.session(id)?.stopped, id).toBe("anchor_unavailable");
+      expect(running.session(id)?.stopped, id).toBe("anchor_disagrees");
       expect(readTrajectory(running.root, id).length).toBeGreaterThan(0);
     }
     expect(await running.close()).not.toEqual([]);
@@ -160,11 +188,16 @@ describe("D-211 item 1, round 7 F2: anchoring reads no git settings of the clone
     cpSync(journal, join(dir, "journal-at-T1"), { recursive: true });
     const running = await open();
     admit(running, "session-2");
+    expect(await running.anchorPending()).toEqual([]);
+    await copies.next();
     expect(await running.close()).toEqual([]);
     rmSync(journal, { recursive: true, force: true });
     cpSync(join(dir, "journal-at-T1"), journal, { recursive: true });
     rmSync(config.anchorClone, { recursive: true, force: true });
-    await expect(open()).rejects.toThrow(/disagrees with its off-host anchors/);
+    await expect(open()).rejects.toThrow(/disagrees with its anchors/);
+    // The journal alone was never opened by that refusal; with this machine's anchors emptied too, the public copy tells.
+    emptied(config);
+    await stoppedByThePublicCopy(open);
   }, 60_000);
 });
 
@@ -210,7 +243,7 @@ describe("D-211 item 1, round 7 F3: the journal is opened from a directory handl
     admit(first, "session-1");
     expect(await first.close()).toEqual([]);
     swap = true;
-    await expect(open()).rejects.toThrow(/disagrees with its off-host anchors/);
+    await expect(open()).rejects.toThrow(/disagrees with its anchors/);
   }, 60_000);
 
   // proves D-211 item 1 where the system itself keeps the folder in its place: the swap of the two tests above cannot be made

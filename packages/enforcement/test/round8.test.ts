@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
-import { type AnchoringConfig, SessionLayer, type SessionLimits, anchoringState, gitAnchoring } from "../src/index.js";
+import { type AnchoringConfig, SessionLayer, type SessionLimits, anchoringState, anchoringOf } from "../src/index.js";
+import { CopiesByHand } from "./copying.js";
 import { ordinaryHost } from "./layer.js";
 
 /**
@@ -86,13 +87,15 @@ describe("D-214 item 5 (round 8 note 2): the read-back catches a push that never
     const pin = join(dir, "root-owned", "anchors.json");
     writeFileSync(pin, JSON.stringify({ url: remote, branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: program, journals: [{ path: journal, recovery_epoch: "2020-01-01T00:00:00Z" }] }), { mode: 0o644 });
     chmodSync(pin, 0o644);
+    const copies = new CopiesByHand();
     const config: AnchoringConfig = { journalKeyDir: join(dir, "state", "journal-key"), anchorClone: join(dir, "state", "juno-anchors"), intervalMs: 60_000, pin };
-    const open = (): Promise<SessionLayer> => SessionLayer.open({ service: "hook", journal, workspaces: [work], state: anchoringState(config), anchor: null }, { host: ordinaryHost(), anchoring: (root, verified) => gitAnchoring(config, root, verified) });
+    const open = (): Promise<SessionLayer> => SessionLayer.open({ service: "hook", journal, workspaces: [work], state: anchoringState(config), anchor: null }, { host: ordinaryHost(), anchoring: (root, verified) => copies.of(anchoringOf(config, root, verified)) });
 
     // While pushes arrive, everything anchors through the stand-in, as through the real git.
     const running = await open();
     admit(running, "session-1");
     expect(await running.anchorPending()).toEqual([]);
+    await copies.next();
     const pinnedBefore = (await git(["--git-dir", remote, "rev-parse", "main"])).trim();
     const commitsBefore = (await git(["--git-dir", remote, "rev-list", "--count", "main"])).trim();
     expect(Number(commitsBefore)).toBeGreaterThan(1);
@@ -100,10 +103,10 @@ describe("D-214 item 5 (round 8 note 2): the read-back catches a push that never
     // From now on every push "succeeds" and sends nothing.
     writeFileSync(switchFile, "on\n");
     admit(running, "session-2");
-    const failed = await running.anchorPending();
-    expect(failed.length).toBeGreaterThan(0);
+    expect(await running.anchorPending()).toEqual([]);
+    await copies.next();
     for (const id of ["session-1", "session-2"]) {
-      expect(running.session(id)?.stopped, id).toBe("anchor_unavailable");
+      expect(running.session(id)?.stopped, id).toBe("anchor_disagrees");
       // The stop is in the session's own record (D-203), so a restart finds it: a `stopped` note naming the reason.
       const stops = readTrajectory(running.root, id)
         .filter((entry) => entry.kind === "note")
@@ -113,15 +116,19 @@ describe("D-214 item 5 (round 8 note 2): the read-back catches a push that never
           return JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>;
         })
         .filter((payload) => payload["type"] === "stopped");
-      expect(stops, id).toEqual([{ type: "stopped", reason: "anchor_unavailable" }]);
+      expect(stops, id).toEqual([{ type: "stopped", reason: "anchor_disagrees" }]);
     }
     expect(await running.close()).not.toEqual([]);
     // The pinned repository never received anything after the switch.
     expect((await git(["--git-dir", remote, "rev-parse", "main"])).trim()).toBe(pinnedBefore);
     expect((await git(["--git-dir", remote, "rev-list", "--count", "main"])).trim()).toBe(commitsBefore);
 
-    // And the next start, still unable to push, refuses rather than serving on what was never anchored.
+    // And the next start, whose pushes still never arrive, stops every session at its first copy (P3A-R7).
     expect(existsSync(switchFile)).toBe(true);
-    await expect(open()).rejects.toThrow();
+    const again = await open();
+    admit(again, "session-3");
+    await copies.next();
+    expect(again.session("session-3")?.stopped).toBe("anchor_disagrees");
+    await again.close();
   }, 120_000);
 });

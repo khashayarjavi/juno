@@ -115,6 +115,7 @@ const Words = z.strictObject({
   project_line: z.string(),
   project_pick: z.string(),
   project_unknown: z.string(),
+  project_first: z.string(),
   windows_only: z.string(),
   waiting_stop: z.string(),
   waiting_stopped: z.string(),

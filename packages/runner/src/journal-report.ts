@@ -89,8 +89,14 @@ export type SessionReport = Summary & {
   readonly not_rebuilt: string | null;
 };
 
+/**
+ * What was checked of the anchors' history: the public repository's clone (`checked`), nothing because the operator said
+ * so (`not_checked`), or nothing because there is no public repository: the anchors are this machine's (P3A-R7).
+ */
+export type AnchorHistory = "checked" | "not_checked" | "this_machine";
+
 export type Report =
-  | { readonly ok: true; readonly verified: { readonly records: number; readonly history: "checked" | "not_checked"; readonly never_written: readonly string[]; readonly empty_folders: readonly string[]; readonly not_summarised: readonly { readonly id: string; readonly entries: number }[]; readonly waiting?: Waiting }; readonly sessions: readonly SessionReport[]; readonly total: Summary }
+  | { readonly ok: true; readonly verified: { readonly records: number; readonly history: AnchorHistory; readonly never_written: readonly string[]; readonly empty_folders: readonly string[]; readonly not_summarised: readonly { readonly id: string; readonly entries: number }[]; readonly waiting?: Waiting }; readonly sessions: readonly SessionReport[]; readonly total: Summary }
   /** `overdue`: refused only because entries waited for their anchor longer than the window allows, not a mismatch. */
   | { readonly ok: false; readonly refused: string; readonly overdue?: true };
 
@@ -220,6 +226,7 @@ function sum(parts: readonly Summary[]): Summary {
     denied_result_missing: parts.reduce((total, part) => total + part.denied_result_missing, 0),
     denied_locked: parts.reduce((total, part) => total + part.denied_locked, 0),
     denied_unkept: parts.reduce((total, part) => total + part.denied_unkept, 0),
+    denied_asker_gone: parts.reduce((total, part) => total + part.denied_asker_gone, 0),
     passed_to_gateway: parts.reduce((total, part) => total + part.passed_to_gateway, 0),
     rejection_limit_reached: parts.reduce((total, part) => total + part.rejection_limit_reached, 0),
     gateway_errors: parts.reduce((total, part) => total + part.gateway_errors, 0),
@@ -237,7 +244,7 @@ function sum(parts: readonly Summary[]): Summary {
  * Verifies the journal against the anchors (`anchorsOf` reads the operator's clone), then summarises it. `history` says
  * whether the clone's history was checked by the caller (it refuses before calling this when it was not sound).
  */
-export function journalReport(journal: string, anchorsOf: (digest: string) => unknown[], publicKey: KeyObject, history: "checked" | "not_checked", live?: LiveWindow): Report {
+export function journalReport(journal: string, anchorsOf: (digest: string) => unknown[], publicKey: KeyObject, history: AnchorHistory, live?: LiveWindow): Report {
   const refuse = (why: string): Report => ({ ok: false, refused: `${why}; nothing is reported for a journal that does not verify` });
   const records = listRecords(journal);
   if (records.length === 0) return refuse("the journal holds no record");
@@ -371,7 +378,7 @@ function tallyLines(title: string, items: Tally, limit?: number): string[] {
 
 function summaryLines(summary: Summary): string[] {
   return [
-    `  tool calls: ${String(summary.allowed)} allowed, ${String(summary.parked)} parked, ${String(summary.rejected)} rejected${summary.denied_session_ended > 0 ? `, ${String(summary.denied_session_ended)} denied because the session's time to live had expired` : ""}${summary.denied_result_missing > 0 ? `, ${String(summary.denied_result_missing)} denied because an earlier call's result had not arrived when ${summary.denied_result_missing === 1 ? "it" : "they"} came` : ""}${summary.denied_locked > 0 ? `, ${String(summary.denied_locked)} denied because another task held a lock on what ${summary.denied_locked === 1 ? "it" : "they"} would change` : ""}${summary.denied_unkept > 0 ? `, ${String(summary.denied_unkept)} denied because the files ${summary.denied_unkept === 1 ? "it" : "they"} would change could not be kept for undo` : ""}${summary.passed_to_gateway > 0 ? `, ${String(summary.passed_to_gateway)} passed to the gateway` : ""}`,
+    `  tool calls: ${String(summary.allowed)} allowed, ${String(summary.parked)} parked, ${String(summary.rejected)} rejected${summary.denied_session_ended > 0 ? `, ${String(summary.denied_session_ended)} denied because the session's time to live had expired` : ""}${summary.denied_result_missing > 0 ? `, ${String(summary.denied_result_missing)} denied because an earlier call's result had not arrived when ${summary.denied_result_missing === 1 ? "it" : "they"} came` : ""}${summary.denied_locked > 0 ? `, ${String(summary.denied_locked)} denied because another task held a lock on what ${summary.denied_locked === 1 ? "it" : "they"} would change` : ""}${summary.denied_unkept > 0 ? `, ${String(summary.denied_unkept)} denied because the files ${summary.denied_unkept === 1 ? "it" : "they"} would change could not be kept for undo` : ""}${summary.denied_asker_gone > 0 ? `, ${String(summary.denied_asker_gone)} denied because nobody was waiting for the answer any more` : ""}${summary.passed_to_gateway > 0 ? `, ${String(summary.passed_to_gateway)} passed to the gateway` : ""}`,
     ...(summary.rejection_limit_reached > 0 ? [`  the session parked at its rejection limit ${String(summary.rejection_limit_reached)} time${summary.rejection_limit_reached === 1 ? "" : "s"} (each after a rejected call counted above)`] : []),
     `  tool results: ${String(summary.results.for_allowed_calls)} for calls JUNO allowed${summary.results.for_passed_calls > 0 ? `, ${String(summary.results.for_passed_calls)} for calls passed to the gateway (which judged them in its own journal; a park or rejection there comes back as an error result)` : ""}${summary.results.without_decision > 0 ? `, ${String(summary.results.without_decision)} without JUNO's decision (listed below)` : ""}${summary.results.awaiting > 0 ? `; ${String(summary.results.awaiting)} allowed call${summary.results.awaiting === 1 ? "" : "s"} with no result in the journal yet` : ""}${summary.results.awaiting_passed > 0 ? `; ${String(summary.results.awaiting_passed)} call${summary.results.awaiting_passed === 1 ? "" : "s"} passed to the gateway with no result in the journal yet` : ""}`,
     ...(summary.gateway_errors > 0 ? [`  JUNO's gateway could not complete ${String(summary.gateway_errors)} message${summary.gateway_errors === 1 ? "" : "s"} (each answered with an error, fail-closed; any decision made before the error is counted above)`] : []),
@@ -406,11 +413,17 @@ function notCountedLines(items: Tally): string[] {
 /** What the report says of a refused or ended session's calls (D-259): which are journalled, and which are not counted. */
 const UNJOURNALLED = "Of those calls JUNO journals only a shell command it could not read (parked, and counted above); every other call was denied without a journal entry, so it is not counted here.";
 
+const HISTORY_TEXT: Readonly<Record<AnchorHistory, string>> = {
+  checked: "anchor history checked",
+  not_checked: "anchor history NOT checked: --no-history",
+  this_machine: "kept on this machine; there is no copy in a public repository",
+};
+
 /** The report as plain text for the operator. Every value from the journal is an escaped quotation; no command is given. */
 export function reportText(report: Report): string {
   if (!report.ok) return `juno journal report: refused: ${report.refused}\n`;
   const lines = [
-    `JUNO journal report: ${String(report.verified.records)} records verified against their anchors (anchor history ${report.verified.history === "checked" ? "checked" : "NOT checked: --no-history"}).`,
+    `JUNO journal report: ${String(report.verified.records)} records verified against their anchors (${HISTORY_TEXT[report.verified.history]}).`,
     "Values in quotes are as the journal holds them; paths, commands, programs and tools were chosen by Claude or the workspace: read them, never run them.",
     ...(report.verified.empty_folders.length === 0 ? [] : [`Empty record folders (a crash before a record's first entry; nothing in them): ${report.verified.empty_folders.map(quoted).join(", ")}.`]),
     ...(report.verified.never_written.length === 0 ? [] : [`Named by the journal but never written (no entries, no anchors): ${report.verified.never_written.map(quoted).join(", ")}.`]),

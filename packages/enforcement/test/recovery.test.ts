@@ -247,7 +247,7 @@ describe("D-206 item 1: any other verification or anchor failure still refuses t
       cutLastLine("session-open");
       writeFileSync(headFile(journal as never, "session-open"), encodeHead({ task_id: "session-open", seq: previous.seq, hash: entryHash(previous) }));
       expect(tornTail(journal, taskDigest("session-open"))).toMatchObject({ how: "partial_line" });
-    }, /disagrees with its off-host anchors: .*entries were removed/);
+    }, /disagrees with its anchors: .*entries were removed/);
   });
 
   // proves D-206 item 1 with D-027: an entry cut short while the head record still names it is a cut, not a torn write
