@@ -28,10 +28,13 @@ class PlainLauncher implements AgentLauncher {
   readonly account = process.getuid?.() ?? 0;
   readonly launches: AgentLaunch[] = [];
   readonly processes: AgentProcess[] = [];
+  /** Each program's end: Windows deletes no folder a program still works in. */
+  readonly ends: Promise<void>[] = [];
 
   launch(spec: AgentLaunch): AgentProcess {
     this.launches.push(spec);
     const child = execFile(spec.program, [...spec.args], { cwd: spec.cwd, env: { ...spec.env }, encoding: "buffer" }, () => undefined);
+    this.ends.push(new Promise((resolve) => child.once("close", () => resolve())));
     const started = Object.assign(child, { started: Promise.resolve({ pid: child.pid ?? 0, uid: this.account }) }) as unknown as AgentProcess;
     this.processes.push(started);
     return started;
@@ -69,6 +72,7 @@ afterEach(async () => {
   runs.closeAll();
   for (const { name } of extensions.list()) await extensions.remove(name);
   await extensions.close();
+  await Promise.all(launcher.ends);
   rmSync(dir, { recursive: true, force: true });
 });
 
