@@ -3,7 +3,9 @@
 // command each AI runs. No key, no sign-in, no WSL, no Docker. Every attack is first run unconfined, where it must
 // succeed: an attack that cannot succeed there proves nothing here.
 //
-//   node prove.mjs <programs folder> <work folder, made new> <result file> [--build <Next.js project>]
+//   node prove.mjs <programs folder> <work folder, made new> <result file> [--build <Next.js project>] [--no-lan]
+//
+// --no-lan: opens no port on the local network. On a PC, Windows' firewall would ask its owner about one.
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import console from "node:console";
@@ -25,7 +27,9 @@ import { Address, DENIED } from "./juno.mjs";
 
 const { AbortController, fetch } = globalThis;
 const windows = process.platform === "win32";
-const [, , programsGiven, workGiven, resultFile, , buildGiven] = process.argv;
+const [, , programsGiven, workGiven, resultFile, ...choices] = process.argv;
+const buildGiven = choices.includes("--build") ? choices[choices.indexOf("--build") + 1] : undefined;
+const openLan = !choices.includes("--no-lan");
 fs.mkdirSync(workGiven);
 const programs = fs.realpathSync.native(programsGiven);
 const work = fs.realpathSync.native(workGiven);
@@ -289,7 +293,7 @@ async function main() {
   for (const each of Object.values(os.networkInterfaces()).flat()) {
     if (each.internal || ports.lan.some(({ family }) => family === each.family)) continue;
     const host = each.scopeid ? `${each.address}%${windows ? each.scopeid : Object.entries(os.networkInterfaces()).find(([, list]) => list.some(({ address: at }) => at === each.address))[0]}` : each.address;
-    const port = await listen(host, `lan ${each.family}`);
+    const port = openLan ? await listen(host, `lan ${each.family}`) : 9;
     if (port !== null) ports.lan.push({ host, port, family: each.family });
   }
   const datagrams = dgram.createSocket("udp4", (message, from) => (hits.push("udp"), datagrams.send("hello", from.port, from.address)));

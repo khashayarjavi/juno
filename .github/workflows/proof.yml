@@ -22,7 +22,7 @@ jobs:
       matrix:
         os: [windows-11-arm, macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -59,3 +59,12 @@ jobs:
         run: |
           work="${LOCALAPPDATA:-$HOME}/juno-proof"
           node docs/evidence/phase-3a-0/prove.mjs "$RUNNER_TEMP/programs" "$work" "$RUNNER_TEMP/result.txt" --build "$RUNNER_TEMP/next-project"
+
+      # The file the operator double-clicks, as an ordinary Windows user who is no administrator.
+      - name: The proof file for one PC
+        if: runner.os == 'Windows' && !cancelled()
+        shell: pwsh
+        run: |
+          node docs/evidence/phase-3a-0/pc/pack.mjs --check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File docs/evidence/phase-3a-0/pc/as-a-user.ps1
