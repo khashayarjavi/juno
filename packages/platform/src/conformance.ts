@@ -103,6 +103,23 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
     },
   },
   {
+    name: "a file of a held folder can be replaced once the new one holds the folder",
+    run: ({ files }, folder) => {
+      const base = made(folder, "replaced");
+      writeFileSync(join(base, "file"), "old");
+      const [outer, inner] = [files.openFolder(base), files.openFolder(base)];
+      try {
+        writeFileSync(join(base, "new"), "new");
+        files.holdBy(inner, "new");
+        renameSync(files.held(inner, "new"), files.held(inner, "file"));
+        must(readFileSync(files.held(outer, "file"), "utf8") === "new", "the file still holds what it held");
+      } finally {
+        files.closeFolder(inner);
+        files.closeFolder(outer);
+      }
+    },
+  },
+  {
     name: "the empty file is empty, and stays so",
     run: ({ files }) => {
       const fd = openSync(files.nothing, constants.O_RDWR);

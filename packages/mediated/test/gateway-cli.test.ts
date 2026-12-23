@@ -1,4 +1,5 @@
 import { GIT } from "../../../test/support/programs.js";
+import { KEEPS_MODES, modeKept } from "../../../test/support/programs.js";
 import { type Stats, chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -159,7 +160,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     await Promise.race([untilFile(socket), running]);
     // A command that refused says why here, rather than as a missing socket.
     expect(finished ? target.said.join("") : "serving").toBe("serving");
-    expect((lstatSync(socket).mode & 0o777).toString(8)).toBe("660");
+    expect((lstatSync(socket).mode & 0o777).toString(8)).toBe(modeKept(0o660).toString(8));
     const answers = await through(socket, [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } } },
       { jsonrpc: "2.0", method: "notifications/initialized" },
@@ -203,7 +204,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     // The same command with the gateway mode added, as the operator would type it, on the same journal.
     const second = io();
     expect(await runHookServeCli(args(), second)).toBe(1);
-    expect(second.said.join("")).toMatch(/is in use by another process.*\(D-221, D-243\)/);
+    expect(second.said.join("")).toMatch(/one JUNO process writes a journal at a time/);
     expect(second.said.join("")).toContain("the running service journalled this refused start (start_refused, D-457)");
     // Nothing of the gateway is served or started, and the running service's own sockets are untouched.
     expect(existsSync(join(dir, "sock", "gateway.sock"))).toBe(false);
@@ -213,7 +214,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     mkdirSync(join(dir, "sock2"), { mode: 0o750 });
     const elsewhere = io();
     expect(await runHookServeCli(args({ "--socket": join(dir, "sock2", "hook.sock"), "--control": join(dir, "sock2", "admit.sock"), "--gateway-socket": join(dir, "sock2", "gateway.sock") }), elsewhere)).toBe(1);
-    expect(elsewhere.said.join("")).toMatch(/is in use by another process[\s\S]*the running service could not journal this refused start/);
+    expect(elsewhere.said.join("")).toMatch(/one JUNO process writes a journal at a time[\s\S]*the running service could not journal this refused start/);
     for (const socket of ["hook.sock", "admit.sock", "gateway.sock"]) expect(existsSync(join(dir, "sock2", socket))).toBe(false);
     stop();
     expect(await running).toBe(0);
@@ -221,7 +222,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
       const blob = readPayload(join(dir, "journal"), entry.payload_ref);
       return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
     }).filter((payload) => payload["type"] === "start_refused");
-    expect(notes).toEqual([{ type: "start_refused", modes: ["hook", "gateway"], why: expect.stringContaining("D-221") }]);
+    expect(notes).toEqual([{ type: "start_refused", modes: ["hook", "gateway"], why: expect.stringContaining("one JUNO process writes a journal at a time") }]);
     // The next start verifies the journal, the refused start's note included, and serves.
     const next = io();
     expect(await runHookServeCli(args(), next), next.said.join("")).toBe(0);
@@ -256,8 +257,8 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
   // the one service refuses and serves nothing
   it.each([
     ["it runs as root", (): Partial<HookServeIo> => ({ host: { ...ordinaryHost(), uid: 0 } })],
-    ["the session file is writable by others", (): Partial<HookServeIo> => { chmodSync(join(dir, "session.json"), 0o666); return {}; }],
-    ["the grant file is writable by its group", (): Partial<HookServeIo> => { chmodSync(join(dir, "grant.json"), 0o664); return {}; }],
+    ...(!KEEPS_MODES ? [] : [["the session file is writable by others", (): Partial<HookServeIo> => { chmodSync(join(dir, "session.json"), 0o666); return {}; }],
+    ["the grant file is writable by its group", (): Partial<HookServeIo> => { chmodSync(join(dir, "grant.json"), 0o664); return {}; }]] satisfies [string, () => Partial<HookServeIo>][]),
     ["the session file is owned by another user", (): Partial<HookServeIo> => ({ host: { ...ordinaryHost(), uid: 4242, lstat: (path) => { const stats = lstatSync(path); return Object.assign(Object.create(Object.getPrototypeOf(stats) as object) as Stats, stats, { uid: path.endsWith("session.json") ? 4243 : 4242 }); } } })],
     ["the session file is not a gateway session", (): Partial<HookServeIo> => { writeFileSync(join(dir, "session.json"), JSON.stringify({ session: {} })); return {}; }],
     ["the upstream program is not absolute", (): Partial<HookServeIo> => { writeFileSync(join(dir, "session.json"), JSON.stringify({ ...sessionFile(), upstream: { program: "node", argv: [] } })); return {}; }],

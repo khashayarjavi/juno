@@ -11,3 +11,5 @@ export const modeKept = (mode: number): number => (KEEPS_MODES ? mode : (mode & 
 export const STARTS_SCRIPTS = platform().system !== "Windows";
 /** Whether a folder can be moved while a service holds the journal under it. Windows moves none. */
 export const HELD_FOLDERS_MOVE = platform().system !== "Windows";
+/** Whether the system lets a program in by its group, as the phone's relay is (D-436). Windows has no such groups. */
+export const HAS_GROUPS = KEEPS_MODES;

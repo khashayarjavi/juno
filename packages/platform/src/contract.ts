@@ -66,6 +66,8 @@ export interface PlatformFiles {
   /** Opens a folder, never through a link at its end; the descriptor. `closeFolder` lets go of it. */
   openFolder(path: string): number;
   closeFolder(folder: number): void;
+  /** Where a system holds a folder by something in it, `name` is what holds it from now on: every other entry can be replaced. */
+  holdBy(folder: number, name: string): void;
   /** The path of an entry of a folder held open, or of the folder itself: it stays that folder, whatever is renamed. */
   held(folder: number, name?: string): string;
   /** The system's own names for what a program holds open, as Node's permission rules write them: what `held` answers lies in one of them, or below the folder's own name. */

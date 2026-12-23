@@ -161,6 +161,15 @@ export const files: PlatformFiles = {
     if (entry !== null) closeSync(entry);
     closeSync(folder);
   },
+  holdBy: (folder, name) => {
+    const path = heldPath(folder);
+    for (const [fd, held] of folders) {
+      if (held.path !== path) continue;
+      const entry = opened(win32.join(path, name), O_RDONLY, 0, "any");
+      if (held.entry !== null) closeSync(held.entry);
+      folders.set(fd, { path, entry });
+    }
+  },
   held: (folder, name) => (name === undefined ? heldPath(folder) : win32.join(heldPath(folder), name)),
   withNames: (text) => text,
   // Windows writes a folder's own entries down with the file's, and lets nobody flush a folder.

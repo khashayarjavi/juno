@@ -40,6 +40,7 @@ export type CopySystem = {
   readonly read: (folder: number, name: string) => number;
   readonly make: (folder: number, name: string) => number;
   readonly close: (fd: number) => void;
+  readonly holdBy: (folder: number, name: string) => void;
   readonly fixed: boolean;
 };
 export function useSystem(own: CopySystem): void;
