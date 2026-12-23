@@ -8392,3 +8392,9 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Only for the guest hook, only for a change of files, and only for the same agent (`agent_id`) of the same running Claude Code. The hook's client says which one ran it (its parent process; seen on the real program: one number for one run, another for a `--resume`). So a second Claude Code going on with the same conversation releases nothing while the first waits for the person's yes. Another agent's question, the same call asked again and a command that may still run release nothing either.
 - An older client names no program: then nothing is released, as before.
 - **What is left:** the lock stays while that agent asks nothing more, and after a restart of the service, which does not know who made the change, until the session ends: as before this ruling.
+
+## D-691 — A tool server's key is taken out before anything reads what the server sent
+- Date: 2026-12-23
+- Status: autopilot ruling (the overnight run's list, item 1; B-392; adds to D-631)
+- The keys go out of each answer and each reason where it arrives, before a reason is cut to length or escaped, so no part of one stays. Where two keys overlap, all that either covers goes. A key made of digits is taken out as a number too; a reason that is not text is not repeated.
+- A key shorter than 8 characters is not taken out: it is found in ordinary words, and would garble every answer. A key is kept as it was given; one a server encodes or alters is not recognised, as before.
