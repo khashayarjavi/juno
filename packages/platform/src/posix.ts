@@ -18,8 +18,8 @@ function refusal(path: string): string | null {
   return path.startsWith("/") ? null : `${JSON.stringify(path)} does not start with /`;
 }
 
-export const paths: Pick<PlatformFiles, "root" | "refusal" | "names" | "within" | "holder" | "writable" | "closeFolder"> = {
-  root: "/",
+export const paths: Pick<PlatformFiles, "top" | "refusal" | "names" | "within" | "holder" | "writable" | "closeFolder"> = {
+  top: () => "/",
   refusal,
   names: (path) => path.split("/").filter((name) => name !== ""),
   within: (path, folder) => {

@@ -37,8 +37,8 @@ export type NamedPath = { readonly what: string; readonly path: string };
 
 /** Safe file operations: no link followed, held folders, letter case, and a sign that ends with its holder. */
 export interface PlatformFiles {
-  /** Where every absolute path starts. */
-  readonly root: string;
+  /** Where the absolute path `path` starts: `/`, or a drive. */
+  top(path: string): string;
   /** The system's file that is always empty: what a program is given in place of a settings file it must not find. */
   readonly nothing: string;
   /** Opens `path` for `use`; the descriptor. A link at its end is refused with ELOOP. `mode` counts when a file is made. */

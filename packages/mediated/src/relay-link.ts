@@ -1,6 +1,6 @@
 import { platform } from "../../platform/src/index.js";
 import { closeSync, fstatSync, lstatSync, readFileSync, readSync } from "node:fs";
-import { type Socket, connect } from "node:net";
+import { type Socket } from "node:net";
 import { basename, dirname, resolve } from "node:path";
 import { PHONE_CHALLENGE_PREFIX } from "./phone-service.js";
 import { type RelayAnswer, type RelayMessage, TELEGRAM_API, TelegramRelay } from "./telegram-relay.js";
@@ -130,7 +130,7 @@ export type RelayLink = {
 
 export function linkRelay(socketPath: string, onMessage: (message: RelayMessage) => void): Promise<RelayLink> {
   return new Promise((resolve, reject) => {
-    const socket: Socket = connect(socketPath);
+    const socket: Socket = platform().channels.connect(socketPath);
     socket.setEncoding("utf8");
     let buffered = "";
     let linked = false;

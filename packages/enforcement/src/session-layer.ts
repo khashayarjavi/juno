@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { createHash } from "node:crypto";
 import { realpathSync, statSync, unlinkSync } from "node:fs";
 import { entriesFile } from "../../journal/src/index.js";
@@ -1137,7 +1138,7 @@ export class SessionLayer {
     if (this.#lock === null || !this.#spec.state.some((item) => item.kind === "socket" && item.path === path)) return false;
     // Judged through the host, as every other ownership here is (D-194).
     const facts = this.#host.lstat(path);
-    if (facts === null || !facts.isSocket() || facts.uid !== this.#host.uid) return false;
+    if (facts === null || !platform().channels.is(facts) || facts.uid !== this.#host.uid) return false;
     if (!(await nothingAnswers(path))) return false;
     unlinkSync(path);
     this.#clearedSockets.push(path);

@@ -127,7 +127,7 @@ export const files: PlatformFiles = {
     const facts = lstatSync(path, { throwIfNoEntry: false });
     return facts !== undefined && files.holder(path, facts).uid !== ADMINISTRATORS && (facts.mode & 0o200) !== 0;
   },
-  root: win32.parse(root).root,
+  top: (path) => win32.parse(path).root,
   nothing: "\\\\.\\NUL",
   open: (path, use, mode = 0o600) => {
     const fd = opened(path, FLAGS[use], mode, "any");

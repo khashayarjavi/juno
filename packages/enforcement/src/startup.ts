@@ -1,5 +1,5 @@
 import { platform } from "../../platform/src/index.js";
-import { type Stats, accessSync, constants, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { type Stats, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { WORK_NAMESPACE, hostPathsOverlap, isHostPath, hostPathResolved } from "../../contracts/src/index.js";
 import { operatorText } from "../../journal/src/index.js";
@@ -82,21 +82,17 @@ export function systemHostIo(): HostIo {
     uid: platform().accounts.self.acting,
     lstat: (path) => {
       try {
-        return lstatSync(path);
+        const facts = lstatSync(path);
+        const { uid, mode } = platform().files.holder(path, facts);
+        // Whose it is, as the platform says it; everything else as the system gave it.
+        return Object.assign(facts, { uid, mode: (facts.mode & ~0o777) | (mode & 0o777) });
       } catch {
         return null;
       }
     },
     realpath: (path) => realpathSync(path),
     readFile: (path) => readFileSync(path, "utf8"),
-    writable: (path) => {
-      try {
-        accessSync(path, constants.W_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    writable: (path) => platform().files.writable(path),
   };
 }
 

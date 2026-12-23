@@ -1,5 +1,6 @@
+import { join } from "node:path";
 import { platform } from "../../platform/src/index.js";
-import { closeSync, fstatSync, mkdirSync, readdirSync, lstatSync } from "node:fs";
+import { fstatSync, mkdirSync, readdirSync, lstatSync } from "node:fs";
 import { HostPath, WORK_NAMESPACE, parseAtBoundary, hostPathsOverlap } from "../../contracts/src/index.js";
 import { JournalLocationError } from "./layout.js";
 
@@ -56,13 +57,14 @@ function openFolder(target: string, shown: string): number {
 export function openJournalFolder(path: unknown, owner: number): JournalHandle {
   const checked = parseAtBoundary("journal root", HostPath, path);
   if (hostPathsOverlap(checked, WORK_NAMESPACE)) throw new JournalLocationError(checked);
-  const names = checked.split("/").filter((name) => name !== "");
+  const { files } = platform();
+  const names = files.names(checked);
   if (names.some((name) => name === "." || name === "..")) throw new JournalHandleError(`the journal path ${checked} is not a plain path`);
-  let fd = platform().files.openFolder(platform().files.root);
-  let shown = "";
+  let shown = files.top(checked);
+  let fd = openFolder(shown, shown);
   try {
     for (const name of names) {
-      shown = `${shown}/${name}`;
+      shown = join(shown, name);
       let next: number;
       try {
         next = openFolder(inside(fd, name), shown);
@@ -75,21 +77,22 @@ export function openJournalFolder(path: unknown, owner: number): JournalHandle {
         }
         next = openFolder(inside(fd, name), shown);
       }
-      closeSync(fd);
+      files.closeFolder(fd);
       fd = next;
     }
     const facts = fstatSync(fd);
     if (!facts.isDirectory()) throw new JournalHandleError(`the journal ${checked} is not a folder`);
-    if (facts.uid !== 0 && facts.uid !== owner) throw new JournalHandleError(`the journal folder that was opened at ${checked} is owned by uid ${String(facts.uid)}, neither root nor this service (D-194, D-213)`);
-    if ((facts.mode & 0o022) !== 0) throw new JournalHandleError(`the journal folder that was opened at ${checked} is writable by group or others (D-194, D-213)`);
-    const via = parseAtBoundary("journal handle", HostPath, platform().files.held(fd));
+    const holder = files.holder(checked, facts);
+    if (holder.uid !== 0 && holder.uid !== owner) throw new JournalHandleError(`the journal folder that was opened at ${checked} is owned by uid ${String(holder.uid)}, neither root nor this service (D-194, D-213)`);
+    if ((holder.mode & 0o022) !== 0) throw new JournalHandleError(`the journal folder that was opened at ${checked} is writable by group or others (D-194, D-213)`);
+    const via = parseAtBoundary("journal handle", HostPath, files.held(fd));
     // The held name must be the folder just judged (a process without /proc cannot hold the journal this way).
     const again = fstatSync(fd);
     const named = lstatSync(`${via}/.`);
     if (named.dev !== again.dev || named.ino !== again.ino) throw new JournalHandleError("the journal folder cannot be held open by a handle on this system");
     return { path: checked, via, fd };
   } catch (error: unknown) {
-    closeSync(fd);
+    files.closeFolder(fd);
     throw error;
   }
 }
