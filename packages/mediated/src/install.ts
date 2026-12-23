@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -22,7 +23,7 @@ import { asRootCommand, commandText, junoCommand, junoProgramText } from "../../
  */
 
 /** Claude Code's managed settings file on Linux (and so in WSL2), as the 2.1.319 binary names it (D-173). */
-export const MANAGED_SETTINGS = "/etc/claude-code/managed-settings.json";
+export const MANAGED_SETTINGS = platform().places.claudeSettings;
 
 export const MINIMUM_CLAUDE_CODE = "2.1.299";
 export const HOOK_EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const;
@@ -208,7 +209,7 @@ export const SYSTEM_INSTALL_IO = (claude: string): InstallIo => ({
     renameSync(temporary, file);
   },
   managedSettings: MANAGED_SETTINGS,
-  uid: typeof process.geteuid === "function" ? process.geteuid() : -1,
+  uid: platform().accounts.self.acting,
 });
 
 export type InstallResult = { readonly installed: true; readonly settings: Record<string, unknown>; readonly not_controlled: readonly string[] } | { readonly installed: false; readonly refusals: readonly string[] };
@@ -273,7 +274,7 @@ export async function installHook(file: string, hook: HookCommand, client: strin
   return { installed: true, settings: result, not_controlled: gateway === undefined ? NOT_CONTROLLED : [...NOT_CONTROLLED, ...GATEWAY_NOT_CONTROLLED] };
 }
 
-const USAGE = `usage: ${junoProgramText()} hook install --socket <path> --client <juno-hook.js> [--node <node>] [--claude <claude>] [--settings /etc/claude-code/managed-settings.json] [--gateway <name> --shim <juno-mcp.js> --gateway-socket <path>]\n       ${junoProgramText()} hook check --agent-user <name> --runner-user <name> --socket <path> --client <juno-hook.js> --node <node> --state <path> [--state <path> ...] --workspace <path> [--workspace <path> ...] [--source <path> ...] [--anchor <file>] [--anchor-pin <file>] [--settings <file>] [--gateway <name> --shim <juno-mcp.js> --gateway-socket <path>]\n`;
+const USAGE = `usage: ${junoProgramText()} hook install --socket <path> --client <juno-hook.js> [--node <node>] [--claude <claude>] [--settings ${MANAGED_SETTINGS}] [--gateway <name> --shim <juno-mcp.js> --gateway-socket <path>]\n       ${junoProgramText()} hook check --agent-user <name> --runner-user <name> --socket <path> --client <juno-hook.js> --node <node> --state <path> [--state <path> ...] --workspace <path> [--workspace <path> ...] [--source <path> ...] [--anchor <file>] [--anchor-pin <file>] [--settings <file>] [--gateway <name> --shim <juno-mcp.js> --gateway-socket <path>]\n`;
 
 /**
  * `juno hook install --socket <path> --client <juno-hook.js> [--node <node>] [--claude <claude>] [--settings <file>]`

@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { ScriptedToolClient } from "../../engine/src/index.js";
 import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
 
@@ -117,7 +118,7 @@ export class FakeClaudeSdk implements ClaudeSdk {
 
   async #call(options: SdkOptions, sessionId: string, call: FakeCall, clients: ReadonlyMap<string, ScriptedToolClient>): Promise<void> {
     const signal = options.abortController.signal;
-    const base = { session_id: sessionId, transcript_path: "/dev/null", cwd: options.cwd, tool_name: call.name, tool_input: call.input, tool_use_id: call.id };
+    const base = { session_id: sessionId, transcript_path: platform().files.nothing, cwd: options.cwd, tool_name: call.name, tool_input: call.input, tool_use_id: call.id };
     let decision: "allow" | "deny" | null = null;
     let input = call.input;
     for (const matcher of options.hooks.PreToolUse) {

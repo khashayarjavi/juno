@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type AgentLauncher, ScriptedToolClient } from "../../engine/src/index.js";
@@ -118,7 +119,7 @@ export class FakeOpenCode implements OpenCodeHost {
     const agents = options.config["agents"] as { build?: { steps?: number } } | undefined;
     // The environment the real host starts OpenCode with (opencode.ts), which its shell commands inherit; the agent
     // account's own lies beneath it (its home, its PATH).
-    const env = { PATH: "/usr/bin:/bin", HOME: "/home/juno-agent", ...request.env };
+    const env = { PATH: platform().programs.searchPath, HOME: platform().places.agentHome, ...request.env };
     return new FakeServer(this, this.#turns, this.#run, this.#flaw === "skips_hooks" ? { before: [], after: [], commands: hooks.commands } : hooks, agents?.build?.steps ?? Number.MAX_SAFE_INTEGER, env, clients, () => {
       for (const client of clients.values()) client.close();
       started?.kill("SIGTERM");

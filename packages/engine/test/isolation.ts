@@ -3,7 +3,7 @@ import type { Server, Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseConfig, serve } from "../src/agent-launcher.mjs";
+import { parseLauncherConfig as parseConfig, serveLauncher as serve } from "../../platform/src/index.js";
 import { type AgentLauncher, agentAccountLauncher } from "../src/index.js";
 
 /**

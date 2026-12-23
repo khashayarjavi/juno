@@ -1,4 +1,5 @@
-import { chmodSync, closeSync, constants, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
+import { chmodSync, closeSync, fsyncSync, mkdirSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -71,7 +72,7 @@ export class LockStore implements LockTable {
    */
   constructor(folder: string, service: string, options: { readonly probe?: HostProbe; readonly waitMs?: number } = {}) {
     const facts = statSync(folder);
-    const uid = process.getuid?.() ?? -1;
+    const uid = platform().accounts.self.started;
     if (!facts.isDirectory() || facts.uid !== uid || (facts.mode & 0o077) !== 0) throw new LockStoreError(`the lock folder ${folder} must be this service's own, mode 0700 (D-442)`);
     this.#folder = folder;
     this.#probe = options.probe ?? systemProbe;
@@ -158,7 +159,7 @@ export class LockStore implements LockTable {
 
   #save(table: Table): void {
     const temp = join(this.#folder, `${TABLE}.${String(process.pid)}.tmp`);
-    const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+    const fd = platform().files.open(temp, "replace", 0o600);
     try {
       writeSync(fd, JSON.stringify(table));
       fsyncSync(fd);

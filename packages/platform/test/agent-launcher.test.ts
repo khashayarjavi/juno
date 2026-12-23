@@ -6,9 +6,9 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { FRAME, FrameReader, MAX_FRAME, checkLaunch, frame, markedProcesses, mayBeAlive, parseConfig, readConfigFile, serve } from "../src/agent-launcher.mjs";
+import { FRAME, FrameReader, MAX_FRAME, checkLaunch, frame, markedProcesses, mayBeAlive, parseConfig, readConfigFile, serve } from "../src/linux/agent-launcher.mjs";
 import { IsolationError, LaunchedProcess, agentAccountLauncher, isolationRefusal, processUids } from "../src/index.js";
-import { launcherCloser } from "./isolation.js";
+import { launcherCloser } from "../../engine/test/index.js";
 
 /**
  * D-511 (R2; Phase 1 Increment 1.1 items 1 and 2): the agent account's launcher and the service's side of it. The unit
@@ -380,7 +380,7 @@ describe("D-511 with D-073: the launcher's connections", () => {
   // on its Unix socket path only and opens no network connection; its only program start is execFile with the
   // request's program and argument array
   it("serves its Unix socket only, and starts programs only with execFile", () => {
-    const source = readFileSync(new URL("../src/agent-launcher.mjs", import.meta.url), "utf8");
+    const source = readFileSync(new URL("../src/linux/agent-launcher.mjs", import.meta.url), "utf8");
     expect(source.match(/\.listen\([^,)]*/g)).toEqual([".listen(config.socket"]);
     expect(source).not.toMatch(/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|WebSocket|\bconnect\(|\b(port|host|hostname)\s*:|\bimport\(/);
     expect(source.match(/from "node:child_process"/g)).toHaveLength(1);

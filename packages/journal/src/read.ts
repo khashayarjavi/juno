@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, openSync, readSync, readdirSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
+import { closeSync, fstatSync, readSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ContentHash, type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
 import { taskDigest } from "./anchor.js";
@@ -98,7 +99,7 @@ export function readAppended(root: unknown, taskId: string, offset: number, maxB
   const path = entriesFile(journalRoot(root), taskId);
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    fd = platform().files.open(path, "read");
   } catch (error: unknown) {
     if (isNotFound(error)) return { text: "", end: 0, shrunk: offset > 0, more: false };
     throw error;

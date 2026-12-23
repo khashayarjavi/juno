@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { dirname } from "node:path";
 import process from "node:process";
 import { type LauncherConfig, accountHome, readLauncherConfig } from "../../engine/src/index.js";
@@ -65,7 +66,7 @@ export type ClaudeLoginIo = {
 
 function systemIo(): ClaudeLoginIo {
   return {
-    uid: process.getuid?.() ?? -1,
+    uid: platform().accounts.self.started,
     term: process.env["TERM"],
     replace: (program, argv) => {
       // Node 22.15 and later can replace the process (`process.execve`); the install's node (docs/operator-install.md) is.

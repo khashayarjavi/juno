@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import { type WorkloadTarget, WorkloadTarget as WorkloadTargetSchema, executeOutbound } from "../../registry/src/index.js";
 import { parseAtBoundary } from "../../contracts/src/index.js";
@@ -226,7 +227,7 @@ export class WorkloadPathResolver implements PathResolver {
     const { composeFile, project, service } = this.#target;
     try {
       const result = await executeOutbound({
-        file: "docker",
+        file: platform().programs.containers,
         args: ["compose", "-f", composeFile, "-p", project, "run", "--rm", "--no-deps", "-T", "--entrypoint", WORKLOAD_NODE, service, ...resolverArgs("/work", "/work", paths)],
       });
       return readResolverOutput(paths, result.exitCode === 0 ? result.stdout.toString("utf8") : "");

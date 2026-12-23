@@ -9,6 +9,8 @@ import { inFolder, sharedSources, sourcesWhere } from "../support/shared-sources
 // such a literal for another reason are listed below, each with that reason; every other one fails this test.
 
 const HELPER = "packages/journal/src/operator-names.ts";
+/** Writes a command as text, for the helper and the platform drivers (D-673); it names none itself. */
+const WRITER = "packages/platform/src/text.ts";
 
 const FORBIDDEN: readonly { readonly what: string; readonly pattern: RegExp }[] = [
   { what: "the hook service's unit", pattern: /juno-hook\.service/ },
@@ -27,21 +29,27 @@ const FORBIDDEN: readonly { readonly what: string; readonly pattern: RegExp }[] 
 
 /** Literals that name such a thing for another reason than a message: file, the text the line holds, and why. */
 const ALLOWED: readonly { readonly file: string; readonly holds: string; readonly why: string }[] = [
+  { file: "packages/platform/src/linux/files.ts", holds: "const at = owner === undefined", why: "the Linux driver finds which folder a handle holds (D-243); what it answers is the folder" },
+  { file: "packages/platform/src/linux/files.ts", holds: "held: (folder, name) =>", why: "the Linux driver names an entry of a held folder (D-213, D-228); messages go through withNames" },
+  { file: "packages/platform/src/linux/index.ts", holds: "command: (verb) =>", why: "THE service commands of the Linux driver (architecture §5.6); the helper gives them to messages" },
+  { file: "packages/platform/src/linux/index.ts", holds: "logCommand: () =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },
+  { file: "packages/platform/src/linux/index.ts", holds: "launcherCommand: (verb, which) =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },
+  { file: "packages/platform/src/linux/index.ts", holds: "asAdministrator: (argv) =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },
+  { file: "packages/platform/src/linux/index.ts", holds: "findPrograms: (pattern) =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },
+  { file: "packages/platform/src/linux/index.ts", holds: "removeFiles: (paths) =>", why: "THE service commands of the Linux driver; the helper gives them to messages" },
+  { file: "packages/platform/src/linux/places.ts", holds: "export const HOOK_SERVICE_UNIT = ", why: "THE unit's name (architecture §5.6); messages name it through this constant" },
+  { file: "packages/platform/src/linux/superblock.ts", holds: "const asRoot = (argv", why: "the Linux driver writes its own check again as the administrator (D-242)" },
   { file: "packages/contracts/src/interpreter.ts", holds: '"sudo",', why: "a program the interpreter table knows runs other programs (§2.3.1); not a remedy" },
   { file: "packages/journal/src/sinks.ts", holds: 'export const JOURNAL_KEY_PUBLIC_FILE = "journal-key.pub.pem";', why: "the file the journal key is written to; messages name it through this constant" },
-  { file: "packages/journal/src/handle.ts", holds: "return `/proc/self/fd/${String(fd)}/${name}`;", why: "opens a name inside a held folder (D-213); never a message" },
-  { file: "packages/journal/src/handle.ts", holds: 'const via = parseAtBoundary("journal handle", AbsolutePath, `/proc/self/fd/${String(fd)}`);', why: "the handle the journal is held by (D-213); messages name the journal's path, and operatorText names any handle by its folder" },
-  { file: "packages/enforcement/src/host-restore.ts", holds: "const at = (fd: number, name: string): string => `/proc/self/fd/${String(fd)}/${name}`;", why: "opens a name inside a held folder (D-228); never a message" },
-  { file: "packages/enforcement/src/host-restore.ts", holds: "const names = readdirSync(`/proc/self/fd/${String(dirFd)}`)", why: "lists a held folder (D-228); never a message" },
   { file: "packages/registry/src/fs-write.ts", holds: 'const at = "/proc/self/fd/" + dir + "/" + part; let next;', why: "the sealed write program opens inside a held folder (D-228); never a message" },
   { file: "packages/registry/src/fs-write.ts", holds: 'try { fd = fs.openSync("/proc/self/fd/" + dir + "/" + name,', why: "the sealed write program opens inside a held folder (D-228); never a message" },
   { file: "packages/runner/src/journal-cli.ts", holds: "--key <journal-key.pub.pem> [--no-history] <task id>", why: "usage syntax: the key file's kind, as a placeholder, not a file named" },
   { file: "packages/enforcement/src/workspace-copy.mjs", holds: "const at = (fd, name) => (typeof name === \"string\" ? `/proc/self/fd/${String(fd)}/${name}`", why: "the sealed program opens inside a held folder (D-228); its messages name entries from the workspace root" },
   { file: "packages/enforcement/src/workspace-copy.mjs", holds: "const self = (fd) => `/proc/self/fd/${String(fd)}`;", why: "the sealed program reads a held folder (D-228); never a message" },
-  { file: "packages/runner/src/layout.ts", holds: 'code: "/opt/juno",', why: "THE install layout (D-552): where `juno install` puts JUNO's code; messages name it from this table" },
-  { file: "packages/runner/src/layout.ts", holds: 'previousCode: "/opt/juno.previous",', why: "THE install layout (D-552): the copy kept for a step back" },
-  { file: "packages/runner/src/layout.ts", holds: 'node: "/opt/node22/bin/node",', why: "THE install layout (D-552): the node the guide installs (Part C)" },
-  { file: "packages/runner/src/layout.ts", holds: 'serviceManager: "/usr/bin/systemctl",', why: "THE install layout (D-552): the program the installer runs for the units; never a message" },
+  { file: "packages/platform/src/linux/places.ts", holds: 'code: "/opt/juno",', why: "THE install layout (D-552): where `juno install` puts JUNO's code; messages name it from this table" },
+  { file: "packages/platform/src/linux/places.ts", holds: 'previousCode: "/opt/juno.previous",', why: "THE install layout (D-552): the copy kept for a step back" },
+  { file: "packages/platform/src/linux/places.ts", holds: 'node: "/opt/node22/bin/node",', why: "THE install layout (D-552): the node the guide installs (Part C)" },
+  { file: "packages/platform/src/linux/places.ts", holds: 'serviceManager: "/usr/bin/systemctl",', why: "THE install layout (D-552): the program the installer runs for the units; never a message" },
 ];
 
 /** Every package source file (`.ts`, `.mjs`, `.js` under a `src` folder; never `node_modules` or `test`), repository-relative
@@ -134,7 +142,7 @@ const COMMAND_SITES: readonly { readonly file: string; readonly holds: string; r
   { file: "packages/runner/src/restore.ts", holds: 'records that and checks the journal (${commandText(serviceCommand("start"))}', from: "the service unit's fixed name" },
   { file: "packages/runner/src/restore.ts", holds: 'then ${commandText(serviceCommand("status"))}', from: "the service unit's fixed name" },
   { file: "packages/runner/src/restore.ts", holds: 'stop it again (${commandText(serviceCommand("stop"))})', from: "the service unit's fixed name" },
-  { file: "packages/mediated/src/superblock.ts", holds: "commandText(asRootCommand(rerun))", from: "this very `juno hook check` command line, as the operator gave it (its configured paths), never a mount or name read from the workspace" },
+  { file: "packages/platform/src/linux/superblock.ts", holds: "commandText(asRoot(rerun))", from: "this very `juno hook check` command line, as the operator gave it (its configured paths), never a mount or name read from the workspace" },
   { file: "packages/mediated/src/hook-service.ts", holds: "socketInUse(path)", from: "the socket path the service was configured with; its owner only in words" },
   { file: "packages/mediated/src/install.ts", holds: 'commandText(asRootCommand(junoCommand(["hook", "check"])))', from: "this copy's Node and juno.js, and fixed words" },
   { file: "packages/mediated/src/gateway-cli.ts", holds: 'commandText(junoCommand(["hook", "serve"]), "<the service\'s own options> --gateway-session <file> --gateway-socket <path> --gateway-grant <file>")', from: "this copy's Node and juno.js, and fixed words (the retired `juno gateway serve` names its replacement, D-457)" },
@@ -142,8 +150,8 @@ const COMMAND_SITES: readonly { readonly file: string; readonly holds: string; r
   { file: "packages/mediated/src/hook-serve.ts", holds: 'commandText(junoCommand(["console", "--control", consoleSocket]))', from: "the console socket the service was configured with (Slice 2, D-276)" },
   { file: "packages/mediated/src/hook-serve.ts", holds: 'commandText(junoCommand(["telegram", "relay", "--socket", phone.socket, "--token-file", "<token file>", "--chat", String(phone.chat)]))', from: "the phone socket (an absolute path) and the chat id (an integer) the service was configured with (Slice 2 Increment 5, D-436)" },
   { file: "packages/mediated/src/hook-serve.ts", holds: 'commandText(junoCommand(["journal", "check", "--journal", check.journal, "--anchors", check.anchors, "--key", check.key, parsed.data.task_id]))', from: "the service's configured journal, anchors and key, and the session id (letters, digits and hyphens only, checked at admission) from the operator's session file" },
-  { file: "packages/mediated/src/superblock.ts", holds: "(dumpe2fs -h ${node} must not list casefold)", from: "the block device the kernel names for the mount, checked against DEVICE_NAME" },
-  { file: "packages/mediated/src/filesystem.ts", holds: "has the case-folding attribute (chattr +F)", from: "fixed words naming the attribute; the folder is shown as a name and is not part of it" },
+  { file: "packages/platform/src/linux/superblock.ts", holds: "(dumpe2fs -h ${node} must not list casefold)", from: "the block device the kernel names for the mount, checked against DEVICE_NAME" },
+  { file: "packages/platform/src/linux/filesystem.ts", holds: "has the case-folding attribute (chattr +F)", from: "fixed words naming the attribute; the folder is shown as a name and is not part of it" },
   { file: "packages/mediated/src/install.ts", holds: "refusals.push(`claude --version did not run:", from: "fixed words: the program JUNO ran; Node's error follows as prose" },
   { file: "packages/mediated/src/hook-serve.ts", holds: "Start Claude Code for it with: claude --session-id ${sessionId}", from: "the session id from the operator's session file, letters, digits and hyphens only (checked at admission)" },
   { file: "packages/open/src/provider-cli.ts", holds: 'commandText(serviceCommand("restart"))', from: "the service unit's fixed name (D-551)" },
@@ -165,7 +173,7 @@ describe("no command a message gives holds a value from a workspace (operator ru
     const found: string[] = [];
     const used = new Set<number>();
     for (const [file, text] of sources()) {
-      if (file === HELPER) continue;
+      if (file === HELPER || file === WRITER) continue;
       code(text).forEach((line, index) => {
         if (!BUILDS_A_COMMAND.test(line) && !WRITES_A_COMMAND.test(line)) return;
         let rest = line;

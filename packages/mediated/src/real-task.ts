@@ -1,4 +1,5 @@
-import { chmodSync, closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
+import { chmodSync, closeSync, fstatSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
@@ -51,7 +52,7 @@ const FILE = "notes.txt";
 export function ownText(path: string): string | null {
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    fd = platform().files.open(path, "read-at-once");
   } catch {
     return null;
   }

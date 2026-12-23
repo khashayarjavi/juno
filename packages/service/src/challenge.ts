@@ -1,4 +1,5 @@
-import { closeSync, constants, fchmodSync, fstatSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
+import { closeSync, fchmodSync, fstatSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, dirname } from "node:path";
 import { connect } from "node:net";
@@ -38,7 +39,7 @@ const Answer = z.strictObject({ answer: z.string().regex(/^[0-9a-f]{64}$/) });
 /** Writes a challenge file: new, 0600, the runner's own, never through a link (D-300). Answers the secret. */
 export function writeChallenge(path: string, uid: number): Buffer {
   const secret = randomBytes(32);
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  const fd = platform().files.open(path, "make", 0o600);
   try {
     // A default ACL on the folder could add a named reader; mode 0600 sets the ACL mask to none (D-300).
     fchmodSync(fd, 0o600);
@@ -79,10 +80,10 @@ export function answersChallenge(line: string, expected: Buffer): boolean {
  */
 export function readChallengeFile(socketPath: string, challenge: string, prefix: string, what: string): string {
   if (dirname(challenge) !== dirname(socketPath) || !basename(challenge).startsWith(prefix) || !/^[0-9a-f]{32}$/.test(basename(challenge).slice(prefix.length))) throw new Error(`the service named a file that is not a ${what} challenge beside its socket, so the ${what} read nothing (D-300)`);
-  const fd = openSync(challenge, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const fd = platform().files.open(challenge, "read");
   try {
     const facts = fstatSync(fd);
-    if (!facts.isFile() || facts.uid !== (process.getuid?.() ?? -1) || (facts.mode & 0o777) !== 0o600 || facts.size !== 64) throw new Error(`the challenge is not a 0600 file of this user's own holding a challenge, so the ${what} read nothing (D-300)`);
+    if (!facts.isFile() || facts.uid !== (platform().accounts.self.started) || (facts.mode & 0o777) !== 0o600 || facts.size !== 64) throw new Error(`the challenge is not a 0600 file of this user's own holding a challenge, so the ${what} read nothing (D-300)`);
     const text = readFileSync(fd, "utf8");
     if (!/^[0-9a-f]{64}$/.test(text)) throw new Error(`the challenge file does not hold a challenge, so the ${what} sent nothing (D-300)`);
     return text;

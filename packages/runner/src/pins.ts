@@ -1,3 +1,5 @@
+import { platform } from "../../platform/src/index.js";
+
 /**
  * Verification-input pins (spec §3.4.4 "What is pinned", v0.6 B2, v0.6.1 V6-1; DECISIONS.md D-097, D-112).
  *
@@ -17,7 +19,7 @@
 /** The listing program's flags, fixed by the verifier (D-112). Every one is declared on the ls surface. */
 export const PIN_LISTING_FLAGS = ["-l", "-a", "-R", "-n", "--time-style=full-iso", "--quoting-style=escape", "--"] as const;
 /** The hashing program and its flags, fixed by the verifier (D-112). */
-export const PIN_HASH_PROGRAM = "/usr/bin/sha256sum";
+export const PIN_HASH_PROGRAM = platform().programs.hash;
 export const PIN_HASH_FLAGS = ["-z", "--"] as const;
 /** Bounds on one task's pin set (D-112): exceeding one fails the task; the check is never skipped. */
 export const MAX_PIN_ENTRIES = 10_000;

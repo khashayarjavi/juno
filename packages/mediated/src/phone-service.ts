@@ -1,5 +1,6 @@
+import { platform } from "../../platform/src/index.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, chownSync, closeSync, constants, fchmodSync, fchownSync, fstatSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, chownSync, closeSync, fchmodSync, fchownSync, fstatSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { type Server, type Socket, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { type Notifier, PhoneDesk, type Presentation, SessionLayer } from "../../enforcement/src/index.js";
@@ -91,12 +92,12 @@ export class PhoneService implements Notifier {
 
   /** Listens at `path`: its folder must be the service's own and writable by no one else; the socket gets 0660 in the group. */
   listen(path: string): Promise<void> {
-    const uid = process.getuid?.() ?? -1;
+    const uid = platform().accounts.self.started;
     try {
       // D-194: only a socket the shared start-up check judged, at most 0660 (D-173, D-436).
       this.#layer.requireSocket(path, 0o660);
       // D-437: juno-agent is never in the link's group (D-436), as a member or by its primary group.
-      if (agentInGroup(this.#options.group, readFileSync("/etc/group", "utf8"), readFileSync("/etc/passwd", "utf8"))) throw new Error("the phone link's group holds juno-agent, which must never reach the link (D-436, D-437)");
+      if (platform().accounts.inGroup(platform().places.agent, this.#options.group)) throw new Error(`the phone link's group holds ${platform().places.agent}, which must never reach the link (D-436, D-437)`);
       const folder = statSync(dirname(path));
       if (folder.uid !== uid || (folder.mode & 0o022) !== 0) throw new Error(`the phone socket's folder ${dirname(path)} must be the service's own and writable by no one else (D-436)`);
     } catch (error: unknown) {
@@ -221,9 +222,9 @@ export class PhoneService implements Notifier {
   /** The challenge file: new, 0640 in the link's group, the service's own, never through a link (D-300, D-436). */
   #writeChallenge(path: string): Buffer {
     const secret = randomBytes(32);
-    const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    const fd = platform().files.open(path, "make", 0o600);
     try {
-      fchownSync(fd, process.getuid?.() ?? -1, this.#options.group);
+      fchownSync(fd, platform().accounts.self.started, this.#options.group);
       fchmodSync(fd, 0o640);
       const facts = fstatSync(fd);
       if (facts.gid !== this.#options.group || (facts.mode & 0o137) !== 0) throw new Error("the phone challenge file is not 0640 in the link's group");
@@ -233,13 +234,6 @@ export class PhoneService implements Notifier {
     }
     return secret;
   }
-}
-
-/** D-437: whether juno-agent is in group `gid`, as a member (/etc/group) or by its primary group (/etc/passwd). */
-export function agentInGroup(gid: number, group: string, passwd: string): boolean {
-  const members = group.split("\n").map((line) => line.split(":")).find((fields) => Number(fields[2]) === gid)?.[3]?.split(",").map((name) => name.trim()) ?? [];
-  const primary = passwd.split("\n").map((line) => line.split(":")).some((fields) => fields[0] === "juno-agent" && Number(fields[3]) === gid);
-  return members.includes("juno-agent") || primary;
 }
 
 function readLine(line: string): Record<string, unknown> | null {

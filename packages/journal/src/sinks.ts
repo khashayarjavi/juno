@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { type KeyObject, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -80,7 +81,7 @@ export function loadOrCreateJournalKey(dir: string, options: { readonly journalR
   if (!existsSync(privatePath)) {
     mkdirSync(path, { recursive: true, mode: 0o700 });
     const pair = generateKeyPairSync("ed25519");
-    writeExclusive(privatePath, pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString(), 0o600);
+    platform().secrets.keep(privatePath, pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString());
     writeExclusive(join(path, PUBLIC_FILE), pair.publicKey.export({ type: "spki", format: "pem" }).toString(), 0o644);
   }
   const privateKey = createPrivateKey(readFileSync(privatePath, "utf8"));
@@ -143,7 +144,7 @@ export class ContainerAnchorSink implements AnchorSink {
   }
 }
 
-async function outbound(args: readonly string[], file = "docker", env?: Readonly<Record<string, string>>, timeoutMs?: number, cwd?: string): Promise<{ exitCode: number | null; stdout: Buffer; stderr: Buffer }> {
+async function outbound(args: readonly string[], file = platform().programs.containers, env?: Readonly<Record<string, string>>, timeoutMs?: number, cwd?: string): Promise<{ exitCode: number | null; stdout: Buffer; stderr: Buffer }> {
   try {
     return await executeOutbound({ file, args }, { ...(env === undefined ? {} : { env }), ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(cwd === undefined ? {} : { cwd }) });
   } catch (error: unknown) {
@@ -286,10 +287,10 @@ export class GitAnchorSink implements AnchorSink {
     if (!Number.isSafeInteger(this.#timeoutMs) || this.#timeoutMs < 1) throw new AnchorSinkError("the git time limit must be a positive whole number of milliseconds");
     // Git's whole environment (D-208): nothing of the runner's own (no GIT_* variable, no HOME configuration) reaches it.
     this.#env = {
-      PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+      PATH: `${dirname(process.execPath)}:${platform().programs.searchPath}`,
       HOME: "/nonexistent",
       LC_ALL: "C",
-      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_GLOBAL: platform().files.nothing,
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_TERMINAL_PROMPT: "0",
       GIT_ALLOW_PROTOCOL: pin.transport === "ssh" ? "ssh:file" : "file",
@@ -297,7 +298,7 @@ export class GitAnchorSink implements AnchorSink {
         ? {
             GIT_SSH: options.ssh?.wrapper ?? defaultSshWrapper(),
             GIT_SSH_VARIANT: "ssh",
-            [SSH_ENVIRONMENT.program]: options.ssh?.program ?? "/usr/bin/ssh",
+            [SSH_ENVIRONMENT.program]: options.ssh?.program ?? platform().programs.ssh,
             [SSH_ENVIRONMENT.knownHosts]: pin.knownHosts ?? "",
             [SSH_ENVIRONMENT.pushKey]: pin.pushKey ?? "",
           }
@@ -327,7 +328,7 @@ export class GitAnchorSink implements AnchorSink {
 
   async #try(repo: string, args: readonly string[]): Promise<{ exitCode: number | null; stdout: string; stderr: string }> {
     this.#unchanged(repo);
-    const result = await outbound(["-C", repo, "-c", "user.name=juno-runner", "-c", "user.email=juno-runner@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], this.#git, this.#env, this.#timeoutMs);
+    const result = await outbound(["-C", repo, "-c", `user.name=${platform().places.runner}`, "-c", `user.email=${platform().places.runner}@localhost`, "-c", "commit.gpgsign=false", "-c", `core.hooksPath=${platform().files.nothing}`, ...args], this.#git, this.#env, this.#timeoutMs);
     // A git command ended by the time limit has no exit code: it is a failure, and says why.
     const stderr = result.exitCode === null ? `git did not finish within ${String(this.#timeoutMs / 1000)} s (the pinned anchor repository did not answer)` : result.stderr.toString("utf8");
     return { exitCode: result.exitCode, stdout: result.stdout.toString("utf8"), stderr };

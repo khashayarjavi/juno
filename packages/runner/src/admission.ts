@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { z } from "zod";
 import {
   ATTENDANCES,
@@ -209,7 +210,7 @@ export function routable(policy: ModelPolicy, floor: Sensitivity, profile: Provi
  * numeric ids, full timestamps and escape quoting, then `sha256sum -z` over every regular file that is not an output.
  * Replaces D-067's listing comparison.
  */
-export const PROTECTED_LISTING = { capability: "shell.run", program: "/usr/bin/ls", flags: PIN_LISTING_FLAGS, hash_program: PIN_HASH_PROGRAM, hash_flags: PIN_HASH_FLAGS } as const;
+export const PROTECTED_LISTING = { capability: "shell.run", program: platform().programs.list, flags: PIN_LISTING_FLAGS, hash_program: PIN_HASH_PROGRAM, hash_flags: PIN_HASH_FLAGS } as const;
 
 /**
  * The verification scope (D-097 "verification scope", defined by D-112 as amended by D-114): the directory the
