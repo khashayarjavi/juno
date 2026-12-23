@@ -16,13 +16,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  proof-windows:
+  proof:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, windows-2025]
+        os: [windows-11-arm, macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -32,11 +35,25 @@ jobs:
         with:
           node-version: "22"
 
-      - name: What this Windows offers
-        shell: pwsh
+      # MXC's Linux sandbox needs these four programs; Ubuntu's own rule against private user namespaces is lifted for
+      # bwrap alone, as Ubuntu's own packages do for theirs.
+      - name: What MXC needs on Linux
+        if: runner.os == 'Linux'
         run: |
-          mkdir C:\proof-programs | Out-Null
-          npm install --prefix C:\proof-programs --ignore-scripts --no-audit --no-fund '@microsoft/mxc-sdk@1.3.0'
-          $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
-          ./docs/evidence/phase-3a-0/probe.ps1 "C:\proof-programs\node_modules\@microsoft\mxc-sdk\bin\$arch\wxc-exec.exe"
-          exit 0
+          sudo apt-get install -y -q bubblewrap slirp4netns iproute2 nftables
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+
+      - name: The real programs, at exact versions
+        run: |
+          mkdir "$RUNNER_TEMP/programs"
+          cp docs/evidence/phase-3a-0/package.json docs/evidence/phase-3a-0/package-lock.json "$RUNNER_TEMP/programs/"
+          npm ci --prefix "$RUNNER_TEMP/programs" --ignore-scripts --no-audit --no-fund
+
+      - name: An ordinary Next.js project, with its node_modules
+        run: |
+          cp -R docs/evidence/phase-3a-0/next-project "$RUNNER_TEMP/next-project"
+          npm ci --prefix "$RUNNER_TEMP/next-project" --no-audit --no-fund
+
+      - name: The proof
+        run: node docs/evidence/phase-3a-0/prove.mjs "$RUNNER_TEMP/programs" "$RUNNER_TEMP/juno-proof" "$RUNNER_TEMP/result.txt" --build "$RUNNER_TEMP/next-project"
