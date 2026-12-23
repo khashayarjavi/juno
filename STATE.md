@@ -20,6 +20,12 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
+## Phase 3A, Increment 3A.1: the platform contract (D-680, D-681)
+
+**NOT PROVEN:** Windows and macOS have no driver yet (3A.2), so JUNO does not start there. 24 files still name Linux, WSL or Docker; each is listed with the increment that ends it.
+
+**Done:** `packages/platform`: the contract, its conformance suite, and the Linux driver, which holds today's code. Every other package asks it. `test/lint/platform-names.test.ts` fails on a new name elsewhere. Nothing the operator sees changes; no parameter was added.
+
 ## Phase 2, after 2.9: the director's Part 1 (D-668 to D-671)
 
 **NOT PROVEN:** nothing ran on the operator's PC. The locks are proven on the real Claude Code and the real OpenCode, on Linux, with a scripted model (D-002). What a stopped command may leave behind unseen is B-493; a session the kernel ends by itself still lets go at once (B-491).
@@ -39,7 +45,7 @@ Round 3 DO NOT MERGE on 46ac8f3: the same fault once more, with thousands of pro
 
 **CI on superseded heads:** 3982dfd and 6e639db: verify and verify-removal failed in `claude-login.test.ts`, whose cleanup waited for a launcher that was still looking for what is left; the test now ends its launcher's connections, as the others do.
 
-In progress on `claude/project-thread-ignqeu`: review and merge.
+Merged as PR #136. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.9: real work on his PC (D-656 on)
 
