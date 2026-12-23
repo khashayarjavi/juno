@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENGINE_CONTRACT_VERSION, EngineRegistry, IsolationError, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { RecordingLauncher, type StandInProcess } from "../../engine/test/index.js";
@@ -106,7 +107,7 @@ describe("D-495: the SDK is loaded only from the file the operator names", () =>
   it("refuses a relative path, a missing file and a module that is not the SDK", async () => {
     await expect(loadClaudeSdk("sdk.mjs")).rejects.toThrow(ClaudeSdkLoadError);
     await expect(loadClaudeSdk("/nonexistent/claude-agent-sdk/sdk.mjs")).rejects.toThrow(/could not be loaded/);
-    await expect(loadClaudeSdk(new URL("./fake-sdk.ts", import.meta.url).pathname)).rejects.toThrow(/does not export the SDK's query/);
+    await expect(loadClaudeSdk(fileURLToPath(new URL("./fake-sdk.ts", import.meta.url)))).rejects.toThrow(/does not export the SDK's query/);
   });
 });
 
