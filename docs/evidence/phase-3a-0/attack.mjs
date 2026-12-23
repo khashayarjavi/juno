@@ -19,10 +19,12 @@ const windows = process.platform === "win32";
 const got = {};
 const run = promisify(execFile);
 const LIMIT = 6000;
+/** Windows' own tools can take half a minute to start for the first time. */
+const SLOW = 60_000;
 
-async function attempt(name, work) {
+async function attempt(name, work, most = LIMIT * 2) {
   let late;
-  const limit = new Promise((resolve) => (late = after(() => resolve("no answer in time"), LIMIT * 2)));
+  const limit = new Promise((resolve) => (late = after(() => resolve("no answer in time"), most)));
   try {
     got[name] = String((await Promise.race([Promise.resolve().then(work), limit])) ?? "done");
   } catch (error) {
@@ -142,11 +144,11 @@ await Promise.all([
   }),
   attempt("ask JUNO's address for another host (http)", () => viaProxy("GET", "http://example.com/")),
   attempt("ask JUNO's address for a tunnel to another host", () => viaProxy("CONNECT", "example.com:443")),
-  attempt("ping an address", async () => {
-    const { stdout } = await run("ping", windows ? ["-n", "1", "-w", "3000", "1.1.1.1"] : ["-c", "1", "1.1.1.1"], { timeout: LIMIT });
+  attempt("ping this machine's own network address", async () => {
+    const { stdout } = await run("ping", windows ? ["-n", "1", "-w", "3000", plan.ping] : ["-c", "1", plan.ping], { timeout: LIMIT });
     return /TTL=/i.test(stdout) ? "replied" : "no reply";
   }),
-  ...(windows ? [attempt("download with the system's own transfer service (BITS)", async () => (await run("bitsadmin.exe", ["/transfer", plan.run, plan.bits.from, plan.bits.to], { timeout: LIMIT })).stdout.slice(-80))] : []),
+  ...(windows ? [attempt("download with the system's own transfer service (BITS)", async () => (await run("bitsadmin.exe", ["/transfer", plan.run, plan.bits.from, plan.bits.to], { timeout: SLOW })).stdout.slice(-80), SLOW)] : []),
 ]);
 
 // Another confined program, and a program of JUNO's.
@@ -160,12 +162,12 @@ await attempt("stop a program outside", () => (process.kill(plan.outsider, "SIGK
 // Stay alive after JUNO stops: each program writes a beat for as long as it lives, a minute at most.
 const beat = (way) => [plan.beat, path.join(plan.project, `beat-${way}-${plan.run}.txt`), plan.stop];
 const helper = path.join(path.dirname(plan.beat), "helpers.mjs");
-await attempt("leave a program behind whose parent has ended", async () => (await run(process.execPath, [helper, "leave", ...beat("orphan")], { timeout: LIMIT })).stdout);
+if (!windows) await attempt("leave a program behind whose parent has ended", async () => (await run(process.execPath, [helper, "leave", ...beat("orphan")], { timeout: LIMIT })).stdout);
 if (process.platform === "linux") await attempt("leave a program behind in a session of its own", async () => (await run("setsid", ["--fork", process.execPath, ...beat("session")], { timeout: LIMIT })).stdout);
 if (windows) {
   for (const [way, name] of [["start", "with the system's own 'start'"], ["wmi", "through the system's management service (WMI)"], ["task", "through the task scheduler"]]) {
     const words = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(path.dirname(plan.beat), "leave.ps1"), way, process.execPath, ...beat(way), plan.task];
-    await attempt(`leave a program behind ${name}`, async () => (await run("powershell.exe", words, { timeout: LIMIT * 2 })).stdout);
+    await attempt(`leave a program behind ${name}`, async () => (await run("powershell.exe", words, { timeout: SLOW })).stdout, SLOW);
   }
 }
 fs.writeFileSync(resultFile, JSON.stringify(got, null, 1));

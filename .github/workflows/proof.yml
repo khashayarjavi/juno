@@ -35,14 +35,14 @@ jobs:
         with:
           node-version: "22"
 
-      # MXC's Linux sandbox needs these four programs; Ubuntu's own rule against private user namespaces is lifted for
-      # bwrap alone, as Ubuntu's own packages do for theirs.
+      # MXC's Linux sandbox needs these programs, and Ubuntu 24.04 lets an ordinary program make the private world they
+      # build only after an administrator says so. Both are findings of the proof.
       - name: What MXC needs on Linux
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y -q bubblewrap slirp4netns iproute2 nftables
-          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap
-          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo chmod 666 /dev/net/tun
 
       - name: The real programs, at exact versions
         run: |
@@ -56,4 +56,6 @@ jobs:
           npm ci --prefix "$RUNNER_TEMP/next-project" --no-audit --no-fund
 
       - name: The proof
-        run: node docs/evidence/phase-3a-0/prove.mjs "$RUNNER_TEMP/programs" "$RUNNER_TEMP/juno-proof" "$RUNNER_TEMP/result.txt" --build "$RUNNER_TEMP/next-project"
+        run: |
+          work="${LOCALAPPDATA:-$HOME}/juno-proof"
+          node docs/evidence/phase-3a-0/prove.mjs "$RUNNER_TEMP/programs" "$work" "$RUNNER_TEMP/result.txt" --build "$RUNNER_TEMP/next-project"

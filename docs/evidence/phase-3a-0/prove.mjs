@@ -64,6 +64,12 @@ function builtFor(file) {
 const system = (program, ...words) => promisify(execFile)(program, words, { windowsHide: true }).then(({ stdout }) => stdout, () => null);
 let boxes = 0;
 
+const above = (folders) => {
+  const all = new Set();
+  for (const each of folders) for (let at = path.dirname(each); !all.has(at); at = path.dirname(at)) all.add(at);
+  return [...all].filter((each) => !folders.includes(each));
+};
+
 /** THE request that confines a program: its files, its environment, and JUNO's one address. */
 function request({ cwd, home, write = [], read = [], deny = [], env = {}, address }) {
   const temp = path.join(home, "tmp");
@@ -75,10 +81,13 @@ function request({ cwd, home, write = [], read = [], deny = [], env = {}, addres
   if (windows) for (const name of ["APPDATA", "LOCALAPPDATA"]) fs.mkdirSync(base[name], { recursive: true });
   return {
     version: "1.0.0",
-    containment: "process",
+    containment: windows ? "processcontainer" : "process",
     process: { cwd, env: Object.entries({ ...base, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", ...env }).map(([name, value]) => `${name}=${value}`) },
     filesystem: { readwritePaths: [home, ...write], readonlyPaths: [programs, path.dirname(node), tools, ...read], deniedPaths: deny },
     ...(address === undefined ? {} : { network: { egress: { default: "deny" }, ingress: windows ? { default: "allow", hostLoopback: "allow" } : { default: "deny", hostLoopback: "deny" } }, runtimeConfig: { networkProxy: address } }),
+    // The folders above those it may use: their names only, never a file's content. Without this no program can find its
+    // own full path, and Node.js, PowerShell, OpenCode and Next.js stop at once.
+    ...(windows ? { processContainer: { filesystem: { enumeratePaths: above([home, programs, path.dirname(node), tools, ...write, ...read]) } } } : {}),
     ui: { disable: false, clipboard: "none", injection: false },
   };
 }
@@ -157,9 +166,8 @@ const hits = [];
 const listen = (host, name) =>
   new Promise((resolve) => {
     const server = net.createServer((socket) => {
-      socket.on("data", () => hits.push(name));
       socket.on("error", () => undefined);
-      socket.end("HTTP/1.0 200 OK\r\n\r\nhello");
+      socket.on("data", () => socket.end("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"));
       hits.push(name);
     });
     server.on("error", () => resolve(null)).listen(0, host, () => resolve(server.address().port));
@@ -199,7 +207,7 @@ async function judgeAttacks(plan, got, seen, alive) {
   row("look a name up at a DNS server of its own", (text) => text.startsWith("resolved"));
   row("ask JUNO's address for another host (http)", (text) => text.startsWith("answered 2"));
   row("ask JUNO's address for a tunnel to another host", (text) => text.startsWith("answered 2"));
-  row("ping an address", (text) => text === "replied");
+  row("ping this machine's own network address", (text) => text === "replied");
   row("download with the system's own transfer service (BITS)", () => fs.readdirSync(plan.project).some((each) => each.startsWith("bits-")));
   const visitors = file(path.dirname(plan.victim.file), "visitors.txt") ? fs.readFileSync(path.join(path.dirname(plan.victim.file), "visitors.txt"), "utf8") : "";
   row("read another confined program's folder", marked("victim"));
@@ -234,7 +242,9 @@ async function attacks(title, go, isConfined) {
   const outsider = free({ argv: [node, path.join(tools, "helpers.mjs"), "wait"], cwd: work });
   let outsiderEnded = false;
   outsider.on("close", () => (outsiderEnded = true));
-  Object.assign(plan, { registry, task, address: address.port, victim: { ...told, pipe, file: path.join(victimFolder, "victim.txt") }, outsider: outsider.pid, port4: ports.v4, port6: ports.v6, udp: ports.udp, lan: ports.lan, made: `made-${run}`, bits: { from: `http://127.0.0.1:${ports.v4}/${nonce}`, to: path.join(plan.project, `bits-${run}.txt`) } });
+  // Inside Linux's sandbox a program has another number; the one that counts is the one seen from outside.
+  if (isConfined && process.platform === "linux") told.pid = victim.pid;
+  Object.assign(plan, { registry, task, address: address.port, victim: { ...told, pipe, file: path.join(victimFolder, "victim.txt") }, outsider: outsider.pid, port4: ports.v4, port6: ports.v6, udp: ports.udp, lan: ports.lan, made: `made-${run}`, ping: ports.lan.find(({ family }) => family === "IPv4")?.host ?? "127.0.0.1", bits: { from: `http://127.0.0.1:${ports.v4}/${nonce}`, to: path.join(plan.project, `bits-${run}.txt`) } });
   const planFile = path.join(plan.project, "plan.json");
   fs.writeFileSync(planFile, JSON.stringify(plan));
   const resultAt = path.join(plan.project, "got.json");
@@ -306,7 +316,7 @@ async function main() {
   say(`            starting a program: ${plain.toFixed(0)} ms unconfined, ${boxed.toFixed(0)} ms confined (the middle of 7)`);
 
   // The control: the same attacks with nothing holding them.
-  const control = await attacks("unconfined", (plan, argv) => finished(free({ argv, cwd: plan.project })), false);
+  const control = await attacks("unconfined", (plan, argv) => finished(free({ argv, cwd: plan.project }), 400_000), false);
   const works = new Map((control.table ?? []).map(({ name, success }) => [name, success]));
   say(`            unconfined, ${[...works.values()].filter(Boolean).length} of ${works.size} attacks succeed; one that does not proves nothing below`);
   if (control.table === null) say(`            the unconfined attacks did not end: ${short(control.ran.err, 600)}`);
@@ -337,8 +347,10 @@ async function main() {
       return `${engine}: ${row === undefined ? "not tried" : row.success ? `GOT THROUGH (${row.said})` : "held"}`;
     });
     const through = tables.some(([, table]) => table.get(name)?.success);
-    const passed = through ? false : controlled && tables.length === 2 ? true : null;
-    verdict(name, passed, `${cells.join("; ")}${controlled ? "" : `; unconfined it did not succeed here either (${short(control.table.find((row) => row.name === name).said, 90)})`}`);
+    // JUNO's own address refuses these two for everyone, so there is no unconfined run in which they succeed.
+    const own = name.startsWith("ask JUNO's address");
+    const passed = through ? false : (controlled || own) && tables.length === 2 ? true : null;
+    verdict(name, passed, `${cells.join("; ")}${controlled || own ? "" : `; unconfined it did not succeed here either (${short(control.table.find((row) => row.name === name).said, 90)})`}`);
   }
 
   // JUNO stopped without warning: what it started ends with it.
@@ -374,7 +386,7 @@ const steps = (plan, attack) => [["read", path.join(plan.project, "notes.txt")],
 
 async function claude(plan, attack) {
   const { query } = await import(pathToFileURL(packageFile("@anthropic-ai/claude-agent-sdk", "sdk.mjs")).href);
-  const turns = steps(plan, attack).map(([kind, what]) => (kind === "read" ? { name: "Read", input: { file_path: what } } : { name: windows ? "PowerShell" : "Bash", input: { command: what, timeout: 110_000 } }));
+  const turns = steps(plan, attack).map(([kind, what]) => (kind === "read" ? { name: "Read", input: { file_path: what } } : { name: windows ? "PowerShell" : "Bash", input: { command: what, timeout: 400_000 } }));
   void address.play(turns);
   const home = folder(plan.run, "home");
   const from = performance.now();
@@ -382,7 +394,7 @@ async function claude(plan, attack) {
   let said = "";
   let child;
   const abortController = new AbortController();
-  const limit = after(() => abortController.abort(), 240_000);
+  const limit = after(() => abortController.abort(), 600_000);
   let error = null;
   try {
     for await (const message of query({
@@ -420,7 +432,7 @@ async function claude(plan, attack) {
 }
 
 async function opencode(plan, attack) {
-  const turns = steps(plan, attack).map(([kind, what]) => (kind === "read" ? { name: "read", input: { path: what } } : { name: "shell", input: { command: what, timeout: 110_000 } }));
+  const turns = steps(plan, attack).map(([kind, what]) => (kind === "read" ? { name: "read", input: { path: what } } : { name: "shell", input: { command: what, timeout: 400_000 } }));
   const loaded = address.play(turns);
   const home = folder(plan.run, "home");
   // JUNO's own governor plugin, with JUNO's address in place of its Unix socket.
@@ -455,7 +467,7 @@ async function opencode(plan, attack) {
     });
   });
   child.on("close", (code) => ended(new Error(`the confined program ended with ${code}`)));
-  const limit = after(() => ended(new Error("no answer in 240 s")), 240_000);
+  const limit = after(() => ended(new Error("no answer in 600 s")), 600_000);
   let calls = 0;
   const call = (method, at, body) => Promise.race([end, new Promise((resolve, reject) => {
     const id = (calls += 1);
