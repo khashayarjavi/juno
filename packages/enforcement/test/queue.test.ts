@@ -598,9 +598,10 @@ describe("D-322: a step reads only what was appended since the last one", () => 
       j.layer.releaseLock();
       rmSync(j.dir, { recursive: true, force: true });
     }
-    // The hang guard is the measured work (D-471, D-654): no disk writes (the journal is in memory, base()), and 2.0 s of
-    // computing at half of one CPU, the slowest supported machine (verify-slow); three times that is 6 s.
-  }, 7_000);
+    // The hang guard is the measured work (D-471, D-654, D-687): 2.0 s of computing at half of one CPU with the journal
+    // in memory (verify-slow); on Windows, which has no such folder, the 3,000 entries are written to a disk: 15.2 s on
+    // GitHub's Windows 11 ARM64 machine, the slowest supported one for this. Three times that is 46 s.
+  }, 46_000);
 
   // proves D-322, D-404 (round 13 of PR #80: round 12's F3 closed): a running task's record grows every step, and the
   // queue weighs its irreversible item every step; yet it asks the task's plan only when an entry the plan reads is
@@ -635,9 +636,10 @@ describe("D-322: a step reads only what was appended since the last one", () => 
     const expected = [...Array.from({ length: 30 }, () => 0), 1];
     expect(await work(30)).toEqual(expected);
     expect(await work(3000)).toEqual(expected);
-    // The hang guard is the measured work (D-471, D-654): no disk writes (the journal is in memory, base()), and 2.0 s of
-    // computing at half of one CPU, the slowest supported machine (verify-slow); three times that is 6 s.
-  }, 7_000);
+    // The hang guard is the measured work (D-471, D-654, D-687): 2.0 s of computing at half of one CPU with the journal
+    // in memory (verify-slow); on Windows, which has no such folder, the 3,000 entries are written to a disk: 15.2 s on
+    // GitHub's Windows 11 ARM64 machine, the slowest supported one for this. Three times that is 46 s.
+  }, 46_000);
 
   // proves D-322: a restarted queue reads the verified journal once, then only what is new
   it("rebuilds once from the journal after a restart, then reads only what is new", async () => {

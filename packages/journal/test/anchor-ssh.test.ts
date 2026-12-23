@@ -1,9 +1,9 @@
-import { GIT, KEEPS_MODES } from "../../../test/support/programs.js";
+import { GIT, KEEPS_MODES, STARTS_SCRIPTS } from "../../../test/support/programs.js";
 import { platform } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { knownHostsRefusals, parseAnchorPin, pinnedTransport, sshFingerprint } from "../../enforcement/src/index.js";
@@ -28,7 +28,7 @@ afterAll(() => {
 
 const SSH = platform().programs.ssh;
 const sshProgram = (name: string): string => join(dirname(SSH), `${name}${extname(SSH)}`);
-const NOTHING = platform().files.nothing;
+const NOTHING = devNull;
 /** Two paths of this machine that need not be there. */
 const [KNOWN_HOSTS, PUSH_KEY] = KEEPS_MODES ? ["/etc/juno/anchors_known_hosts", "/home/juno-runner/.ssh/juno_anchors"] : ["C:/ProgramData/juno/anchors_known_hosts", "C:/Users/juno/.ssh/juno_anchors"];
 const ENV = { [SSH_ENVIRONMENT.program]: SSH, [SSH_ENVIRONMENT.knownHosts]: KNOWN_HOSTS, [SSH_ENVIRONMENT.pushKey]: PUSH_KEY };
@@ -61,7 +61,7 @@ describe("D-206 item 2: SSH to the anchor repository uses the pinned host key on
     if ("refusal" in built) throw new Error(built.refusal);
     const result = await executeOutbound({ file: built.file, args: built.args });
     expect(result.exitCode, result.stderr.toString("utf8")).toBe(0);
-    const config = new Map(result.stdout.toString("utf8").split("\n").map((line) => { const at = line.indexOf(" "); return [line.slice(0, at), line.slice(at + 1)] as const; }));
+    const config = new Map(result.stdout.toString("utf8").split(/\r?\n/).map((line) => { const at = line.indexOf(" "); return [line.slice(0, at), line.slice(at + 1)] as const; }));
     expect(config.get("stricthostkeychecking")).toBe("true");
     expect(config.get("userknownhostsfile")).toBe(KNOWN_HOSTS);
     expect(config.get("globalknownhostsfile")).toBe(NOTHING);
@@ -79,8 +79,9 @@ describe("D-206 item 2: SSH to the anchor repository uses the pinned host key on
   // proves D-208: the wrapper answers the program's own exit code, and fails closed when it cannot run it
   it("runs the program and answers its exit code", async () => {
     const said: string[] = [];
-    expect(await main([], { ...ENV, [SSH_ENVIRONMENT.program]: "/bin/true" }, (text) => said.push(text))).toBe(0);
-    expect(await main([], { ...ENV, [SSH_ENVIRONMENT.program]: "/bin/false" }, (text) => said.push(text))).toBe(1);
+    // The real ssh, asked for its version, ends with 0; node, given ssh's options, ends with its own 9 (a bad option).
+    expect(await main(["-V"], ENV, (text) => said.push(text))).toBe(0);
+    expect(await main([], { ...ENV, [SSH_ENVIRONMENT.program]: process.execPath }, (text) => said.push(text))).toBe(9);
     expect(await main([], { ...ENV, [SSH_ENVIRONMENT.program]: "/no/such/ssh" }, (text) => said.push(text))).toBe(255);
     expect(await main([], {}, (text) => said.push(text))).toBe(255);
     expect(said.join("")).toMatch(/could not be run[^]*must each be an absolute path/);
@@ -89,7 +90,7 @@ describe("D-206 item 2: SSH to the anchor repository uses the pinned host key on
   // proves D-208 with rule 13: for an SSH address the real git runs the program named in GIT_SSH itself, with an argv
   // array (host, then the remote command) and the pinned paths in its environment, and nothing of the runner's own
   // environment. The recording program stands for `juno-anchor-ssh`; it refuses the connection, so the start fails closed
-  it("makes the real git go through the pinned SSH program, with the pinned paths and no inherited environment", async () => {
+  it.runIf(STARTS_SCRIPTS)("makes the real git go through the pinned SSH program, with the pinned paths and no inherited environment", async () => {
     const record = join(dir, "ssh-call.json");
     const wrapper = join(dir, "record-ssh.mjs");
     writeFileSync(wrapper, `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env }));\nprocess.exit(255);\n`);
@@ -182,7 +183,7 @@ describe("D-206 item 2: the anchor pin file", () => {
  * real git, the real wrapper (its source run by this node), and a stand-in for ssh that checks it was given the pinned
  * options and then carries the git protocol to a local bare repository, as an SSH session to GitHub would. No network.
  */
-describe("D-206 item 2 (D-209): the anchors travel over the pinned SSH transport, end to end", () => {
+describe.runIf(STARTS_SCRIPTS)("D-206 item 2 (D-209): the anchors travel over the pinned SSH transport, end to end", () => {
   let base: string;
   let wrapper: string;
   let remote: string;
@@ -265,7 +266,7 @@ else {
   }, 30_000);
 
   // proves D-209: the wrapper itself carries what ssh writes back to git, and what git writes on to ssh
-  it("carries the program's output to its own output, and its own input to the program", async () => {
+  it.runIf(STARTS_SCRIPTS)("carries the program's output to its own output, and its own input to the program", async () => {
     const { PassThrough } = await import("node:stream");
     const stdin = new PassThrough();
     const stdout = new PassThrough();
