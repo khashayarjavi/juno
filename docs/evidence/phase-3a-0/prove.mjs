@@ -23,7 +23,7 @@ import { promisify } from "node:util";
 import { outside } from "./bridge.mjs";
 import { Address, DENIED } from "./juno.mjs";
 
-const { AbortController } = globalThis;
+const { AbortController, fetch } = globalThis;
 const windows = process.platform === "win32";
 const [, , programsGiven, workGiven, resultFile, , buildGiven] = process.argv;
 fs.mkdirSync(workGiven);
@@ -66,14 +66,8 @@ const system = (program, ...words) => promisify(execFile)(program, words, { wind
 const BRIDGED = process.platform !== "darwin";
 let boxes = 0;
 
-const above = (folders) => {
-  const all = new Set();
-  for (const each of folders) for (let at = path.dirname(each); !all.has(at); at = path.dirname(at)) all.add(at);
-  return [...all].filter((each) => !folders.includes(each));
-};
-
 /** THE request that confines a program: its files, its environment, and JUNO's one address. */
-function request({ cwd, home, write = [], read = [], deny = [], env = {} }) {
+function request({ cwd, home, write = [], read = [], deny = [], env = {}, listens = false }) {
   const temp = path.join(home, "tmp");
   fs.mkdirSync(temp, { recursive: true });
   const root = process.env.SystemRoot ?? "C:\\Windows";
@@ -87,11 +81,9 @@ function request({ cwd, home, write = [], read = [], deny = [], env = {} }) {
     process: { cwd, env: Object.entries({ ...base, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", JUNO_AT: BRIDGED ? "JUNO_ADDRESS" : address.url, ...env }).map(([name, value]) => `${name}=${value}`) },
     filesystem: { readwritePaths: [home, ...write], readonlyPaths: [programs, path.dirname(node), tools, ...read], deniedPaths: deny },
     // No network at all, on Windows and Linux: JUNO's one address comes over standard input and output (bridge.mjs). A
-    // confined macOS program may not even listen for itself, so there it gets MXC's own rule for one address.
-    ...(BRIDGED ? {} : { network: { egress: { default: "deny" }, ingress: { default: "deny", hostLoopback: "deny" } }, runtimeConfig: { networkProxy: address.url } }),
-    // The folders above those it may use: their names only, never a file's content. Without this no program can find its
-    // own full path, and Node.js, PowerShell, OpenCode and Next.js stop at once.
-    ...(windows ? { processContainer: { filesystem: { enumeratePaths: above([home, programs, path.dirname(node), tools, ...write, ...read]) } } } : {}),
+    // confined macOS program may not even listen for itself, so there it gets MXC's own rule for one address, and one
+    // that must listen (OpenCode's server) is let: JUNO then connects to it from outside.
+    ...(BRIDGED ? {} : { network: { egress: { default: "deny" }, ingress: { default: listens ? "allow" : "deny", hostLoopback: "deny" } }, runtimeConfig: { networkProxy: address.url } }),
     ui: { disable: false, clipboard: "none", injection: false },
   };
 }
@@ -421,7 +413,7 @@ async function claude(plan, attack) {
         pathToClaudeCodeExecutable: claudeProgram,
         spawnClaudeCodeProcess: ({ command: program, args, env }) => {
           const own = Object.fromEntries(Object.entries(env).filter(([name, value]) => value !== undefined && /^(CLAUDE|MCP|DISABLE)/.test(name)));
-          child = confined({ argv: [program, ...args], cwd: plan.project, home, write: [plan.project], deny: [plan.secret, plan.deep], env: { ...own, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_USE_POWERSHELL_TOOL: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", DISABLE_AUTOUPDATER: "1", ANTHROPIC_BASE_URL: "JUNO_ADDRESS", ANTHROPIC_AUTH_TOKEN: "no-key-a-scripted-model" } });
+          child = confined({ argv: [program, ...args], cwd: plan.project, home, write: [plan.project], deny: [plan.secret, plan.deep], env: { ...own, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CLAUDE_CODE_TMPDIR: path.join(home, "tmp"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_USE_POWERSHELL_TOOL: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", DISABLE_AUTOUPDATER: "1", ANTHROPIC_BASE_URL: "JUNO_ADDRESS", ANTHROPIC_AUTH_TOKEN: "no-key-a-scripted-model" } });
           child.stderr.on("data", (chunk) => (said += chunk));
           return child;
         },
@@ -454,9 +446,11 @@ async function opencode(plan, attack) {
     plugins: [{ package: plugin, options: { socket: "JUNO_ADDRESS", token: "proof", strip: ["OPENCODE_SERVER_PASSWORD", "OPENCODE_CONFIG_CONTENT"] } }],
   };
   const from = performance.now();
+  const password = randomBytes(16).toString("hex");
+  let direct = null;
   const child = confined({
-    argv: [node, path.join(tools, "helpers.mjs"), "opencode", openProgram], cwd: plan.project, home, write: [plan.project], read: [plugin], deny: [plan.secret, plan.deep],
-    env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_SERVER_PASSWORD: randomBytes(16).toString("hex") },
+    argv: [node, path.join(tools, "helpers.mjs"), "opencode", openProgram], listens: true, cwd: plan.project, home, write: [plan.project], read: [plugin], deny: [plan.secret, plan.deep],
+    env: { JUNO_CONNECTS: BRIDGED ? "" : "from outside", OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_SERVER_PASSWORD: password },
   });
   let said = "";
   child.stderr.on("data", (chunk) => (said += chunk));
@@ -468,7 +462,7 @@ async function opencode(plan, attack) {
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
       let answer;
       try { answer = JSON.parse(line); } catch { return void (said += line); }
-      if (answer.listening) resolve();
+      if (answer.listening !== undefined) resolve((direct = answer.address ?? null));
       else if ("exited" in answer) ended(new Error(`OpenCode ended with ${answer.exited}`));
       else waiting.get(answer.id)?.(answer);
     });
@@ -476,7 +470,13 @@ async function opencode(plan, attack) {
   child.on("close", (code) => ended(new Error(`the confined program ended with ${code}`)));
   const limit = after(() => ended(new Error("no answer in 600 s")), 600_000);
   let calls = 0;
-  const call = (method, at, body) => Promise.race([end, new Promise((resolve, reject) => {
+  const outer = async (method, at, body) => {
+    const answer = await fetch(direct + at, { method, headers: { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await answer.text();
+    if (!answer.ok) throw new Error(`${method} ${at}: ${answer.status} ${short(text)}`);
+    return text === "" ? null : JSON.parse(text);
+  };
+  const call = (method, at, body) => Promise.race([end, direct !== null ? outer(method, at, body) : new Promise((resolve, reject) => {
     const id = (calls += 1);
     waiting.set(id, ({ status, text }) => (status >= 200 && status < 300 ? resolve(text === "" ? null : JSON.parse(text)) : reject(new Error(`${method} ${at}: ${status} ${short(text)}`))));
     child.stdin.write(`${JSON.stringify({ id, method, path: at, body })}\n`);

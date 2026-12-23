@@ -7,7 +7,7 @@ import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import console from "node:console";
 import readline from "node:readline";
-import { setInterval as every } from "node:timers";
+import { setInterval as every, setTimeout as after } from "node:timers";
 
 const { fetch } = globalThis;
 
@@ -21,6 +21,9 @@ const work = {
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["JUNO_NODE", "JUNO_HELPER", "JUNO_WORDS"].includes(name)));
     const child = execFile(program, rest, { env, encoding: "buffer", maxBuffer: Infinity });
     process.stdin.pipe(child.stdin).on("error", () => undefined);
+    // The input ends when JUNO has nothing more to say, or is gone, stopped without warning perhaps: a program that has
+    // not ended by itself two seconds later is ended here.
+    process.stdin.on("end", () => after(() => (child.kill("SIGKILL"), process.exit(1)), 2000));
     child.stdout.pipe(process.stdout);
     child.stderr.pipe(process.stderr);
     child.on("error", (error) => (console.error(error.message), process.exit(127)));
@@ -63,6 +66,7 @@ const work = {
       said += chunk;
       const address = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(said)?.[1];
       if (before !== null || address === undefined) return;
+      if (process.env.JUNO_CONNECTS !== "") return void console.log(JSON.stringify({ listening: true, address }));
       console.log(JSON.stringify({ listening: true }));
       const authorization = `Basic ${Buffer.from(`opencode:${process.env.OPENCODE_SERVER_PASSWORD}`).toString("base64")}`;
       readline.createInterface({ input: process.stdin }).on("line", async (line) => {
