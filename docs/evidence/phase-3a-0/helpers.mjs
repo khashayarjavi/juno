@@ -56,7 +56,7 @@ const work = {
   // OpenCode's server and its only client, both confined: JUNO speaks to them over standard input and output, so
   // nothing outside has to connect in. One request a line, one answer a line.
   opencode: () => {
-    const server = execFile(given[0], ["serve", "--hostname", "127.0.0.1", "--port", "0"], { maxBuffer: Infinity });
+    const server = execFile(given[0], ["serve", "--log-level", "debug", "--hostname", "127.0.0.1", "--port", "0"], { maxBuffer: Infinity });
     server.stderr.pipe(process.stderr);
     server.on("exit", (code) => (console.log(JSON.stringify({ exited: code })), process.exit(1)));
     server.on("error", (error) => (console.log(JSON.stringify({ exited: error.message })), process.exit(1)));
