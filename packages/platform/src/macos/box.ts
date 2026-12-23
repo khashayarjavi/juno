@@ -43,6 +43,8 @@ export function profile(port: number, files: { readonly write: readonly string[]
     "(allow process-fork)",
     "(allow signal (target same-sandbox))",
     "(allow process-info* (target same-sandbox))",
+    // The numbers of what runs, and nothing about it: warden.pl's way to know that nothing of the sandbox is left.
+    "(allow process-info-listpids)",
     "(allow sysctl-read)",
     "(allow pseudo-tty)",
     "(allow file-ioctl (literal \"/dev/tty\") (literal \"/dev/null\") (regex #\"^/dev/ttys[0-9]+$\"))",
