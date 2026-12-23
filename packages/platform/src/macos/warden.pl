@@ -42,7 +42,7 @@ sub swept {
         my %now;
         for my $pid (@all) {
             next if $pid <= 1 || $pid == $$;
-            if (!defined getpgrp $pid) { $now{$pid} = 1; $clear = 0 unless $ended{$pid}; }
+            if (getpgrp($pid) < 0) { $now{$pid} = 1; $clear = 0 unless $ended{$pid}; }
             elsif (kill(0, $pid) || $! != 1) { $clear = 0; }
         }
         warn "burst $burst long $long clear $clear ended ".keys(%now)."\n" if $ENV{JUNO_SAY} && $burst < 8;
