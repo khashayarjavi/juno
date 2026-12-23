@@ -386,6 +386,13 @@ jobs:
           mkdir -p /d/person/t
           for each in 'USERPROFILE=D:\person' 'TEMP=D:\person\t' 'TMP=D:\person\t'; do echo "$each" >> "$GITHUB_ENV"; done
 
+      # macOS names its temporary folder through a symbolic link (/var), which JUNO refuses in the path of a journal.
+      - name: A temporary folder with no symbolic link on its path
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -m 700 "$HOME/t"
+          echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
+
       - name: The core's suites
         env:
           PART: ${{ matrix.part }}

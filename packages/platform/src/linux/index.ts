@@ -1,3 +1,4 @@
+import { APPROVAL_WAYS } from "../approval-ways.js";
 import { closeSync, fsyncSync, writeSync } from "node:fs";
 import process from "node:process";
 import { PLATFORM_CONTRACT, type Platform, type PlatformConfinement, type PlatformPrograms, type PlatformSecrets, type PlatformService } from "../contract.js";
@@ -69,12 +70,6 @@ export const linux: Platform = Object.freeze({
   confinement,
   secrets,
   // Under WSL the operator approves on Windows' side of the same machine (D-573, D-585): Linux itself has no such prompt.
-  approval: {
-    ways: Object.freeze([
-      { id: "hello", key: "JUNO Windows Hello", words: "Windows Hello (your PIN, fingerprint or face)" },
-      { id: "device", key: "JUNO device key", words: "JUNO's approval window and Windows' own confirmation (a key Windows keeps for you)" },
-      { id: "other", key: null, words: "a signing key set up by hand, not by JUNO Setup" },
-    ]),
-  },
+  approval: { ways: APPROVAL_WAYS },
   places: INSTALL_LAYOUT,
 });
