@@ -56,7 +56,7 @@ JUNO does not control what a server's or a plugin's own program does on your PC:
 - **/send-back**: puts JUNO's commits into your Windows folder, on a new branch; your own work there is not touched.
 - **/trust** followed by a level: change how much JUNO may do in this project (you approve again).
 - **/renew**: extends a project's approval, which lasts 30 days as JUNO comes (JUNO warns you before it ends).
-- **/undo**: takes back the last change (**/changes** lists them). **/projects**: your projects. **/help**, **/quit**.
+- **/undo**: takes back the last change (**/changes** lists them). If you changed a file after JUNO did, it shows you what differs and asks first. **/projects**: your projects. **/help**, **/quit**.
 
 ## Good to know
 
