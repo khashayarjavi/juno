@@ -11,6 +11,7 @@
 2. **OpenCode inside the Windows sandbox** (D-678): it silently leaves JUNO's plugin out. It fails closed: JUNO will not use OpenCode there until this is solved. Claude Code works.
 3. **JUNO's trust anchor where JUNO has no account of its own** (D-682, 3A.2): on Windows and macOS JUNO runs as the operator, so the file that says whose signature counts is protected from an AI's program only by the sandbox (3A.4) and the kernel, not by another account. Recommendation: accept that at Strong; at Basic, 3A.7 asks an administrator once to put the file where the operator's account cannot change it.
 4. **The proof file** for the operator's PC is `docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`. Read it before he runs it.
+5. **3A.4 is open and not merged** (PR below). Three things for its review: (a) on macOS a held program has one way out, its own input and output, but OpenCode's server also needs to be reached from outside, so 3A.5 must carry a second connection; (b) on macOS a server the AI starts for the project (such as `npm run dev`) works inside the box, but the operator's browser cannot reach it; (c) Windows' sandbox is Microsoft's MXC 1.3.0, installed beside JUNO at an exact version, with the usage events of item 1. Recommendation: accept (a) and (b) for 3A.5, and decide item 1 before 3A.7.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -29,6 +30,20 @@
 **NOT PROVEN:** Windows 11 on x64 (GitHub's Windows 11 is ARM64). JUNO as a whole does not start on Windows or macOS yet: engines, tool servers and setup are 3A.5 to 3A.7. The sessions' own suite (`packages/mediated`) needs undo without a container, so it runs there from 3A.3 on. Eight test files are about means Windows does not have; `test/support/unix-only.ts` names each with why. Anchors do not go over SSH from Windows (B-525).
 
 **Done:** drivers for Windows and macOS. The kernel, journal, settings, stores, locks, service, model router, packages and terminal app pass their suites on Windows 11, macOS and Linux (`verify-native`). A journal written on one system verifies on another. Names that differ only in letter case, long paths, reserved names, links and junctions, and Persian names each have a test. No parameter was added.
+
+## Phase 3A, Increment 3A.3: undo without containers (D-684, D-685, D-690)
+
+**NOT PROVEN:** Windows 11 on x64. On macOS and Linux the undo's program is held by Node's permission rules, which are weaker than the container (D-684). Between the last look at a file and its replacement an instant is left in which the operator's own save could be lost (D-685). A project of another account, as in today's installation, still uses the container.
+
+**Done:** checkpoints and undo work in the operator's own folder, for edits, writes and commands, with no Docker. An undo never takes away a change the operator made since: it shows the lines and asks. The sessions' own suite (`packages/mediated`) now runs on Windows 11 and macOS too. Three faults of Windows were found that way and fixed: an undo could not put back a file JUNO itself held open; two parts of one JUNO had two names in the lock table; and `..` after a link leads elsewhere there, so JUNO refuses it. The list of every place that still assumes Linux, for 3A.5 to 3A.7, is `docs/evidence/phase-3a-linux-assumptions.md`. New parameter: `checkpoint.runs_in`.
+
+## Phase 3A, Increment 3A.4: confinement and protection levels (D-688, D-689)
+
+**Not merged:** the director reads the proof first (D-672).
+
+**NOT PROVEN:** Windows 11 on x64, as on the operator's PC. The engines do not start through the sandbox yet: that is 3A.5, so nothing an AI does today is held by it. The sandbox on macOS stops no program from using the machine's time or memory. Linux stays at Medium.
+
+**Done:** JUNO finds at every start how strongly it can hold an AI's program, by trying: it starts a small program of its own in the system's sandbox and lets it attack decoys. Windows and macOS give Strong; a machine whose sandbox does not hold gives Basic, with the reason. The level is shown in the app, when a project is added and in what the operator approves; an approval given at one level does not cover a lower one. At Basic only commands approved word for word run by themselves. 3A.0's attacks are permanent tests (`verify-confinement`), red below Strong.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -310,6 +325,16 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, Increment 3A.1: the platform contract, PR #137
+- **PR:** [khashayarjavi/juno#137](https://github.com/khashayarjavi/juno/pull/137), merged into `phase-3a` 2026-12-23 as `24a3022146bada3c68073d6ad60bf156bed1b26a`, pinned to head `3a06e7395642f701e4f97d30f723ac0c440ef250`, branch `claude/phase-3a-1-platform`.
+- Reviewer: MERGE on 3a06e73, nothing blocking.
+- CI on the head: verify run 51299471611, all nine jobs green; north-star 51299471651 green; proof 51299471790 green on its second attempt (GitHub never started its macOS job the first time). On `phase-3a` for the merge commit: verify run 51311500452.
+
+### Phase 3A, Increment 3A.0: the proof, PR #138
+- **PR:** [khashayarjavi/juno#138](https://github.com/khashayarjavi/juno/pull/138), merged into `phase-3a` 2026-12-23 as `0cc65a540a75fffa0e926271c270989184ddfac7`, pinned to head `e9632f03a3dbea30d811f867d662e05360f2b133`, branch `claude/phase-3a-0-proof`.
+- Reviewer: MERGE on e9632f0, nothing blocking.
+- CI on the head: verify run 51297508579, proof 51297508599 and north-star 51297508539, all green. On `phase-3a` for the merge commit: verify run 51306034134, all green on the first attempt.
 
 ### Phase 2, the director's Part 1: a stopped session's lock, PR #136
 - **PR:** [khashayarjavi/juno#136](https://github.com/khashayarjavi/juno/pull/136), merged 2026-12-23 as `87be21159956a85c69842bf7fa9d9552096fc9b8`, pinned to head `cfb91f63f2a3f68f19a5991562c5390a4fb5d28b`, branch `claude/project-thread-ignqeu`. **Main is frozen here** (D-671); the branch `phase-3a` was made from this commit.

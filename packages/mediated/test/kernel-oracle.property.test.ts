@@ -376,7 +376,8 @@ describe("D-167: the kernel is the oracle for every tool in the table (§4.3 V6-
       expect(oracle(join(work, "other", "plain.txt"), classes)).toBe(HIGHEST);
       expect(oracle(join(work, "project", "docs"), classes)).toBe("internal");
       expect(oracle(join(work, "project", "missing.txt"), classes)).toBeNull();
-      expect(oracle(`${join(work, "project", "notes.txt")}/`, classes)).toBeNull();
+      // (Windows opens the file all the same when a slash follows its name.)
+      if (UP_AFTER_LINK) expect(oracle(`${join(work, "project", "notes.txt")}/`, classes)).toBeNull();
     } finally {
       rmSync(join(work, "project", "probe"), { recursive: true, force: true });
     }

@@ -9,7 +9,7 @@ import { DecisionQueue, START_ANCHOR_READ_RETRY, type SessionLayer, surfaceRecor
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/index.js";
 import { ordinaryHost } from "../../enforcement/test/index.js";
 import { TEST_ANCHOR, signed } from "../../enforcement/test/index.js";
-import { AnchorSinkError, AnchorUnreachableError, LIVENESS_PIPE, readPayload, readTrajectory } from "../../journal/src/index.js";
+import { AnchorSinkError, AnchorUnreachableError, LIVENESS_PIPE, commandText, serviceCommand, readPayload, readTrajectory } from "../../journal/src/index.js";
 import { caseFoldingRefusals, systemFilesystemIo } from "../src/filesystem.js";
 import { runHookClient } from "../src/hook-client.js";
 import { unsealedLauncher } from "../../enforcement/test/index.js";
@@ -147,7 +147,7 @@ describe("juno hook serve and juno hook admit (plan Increment 6, D-180, D-196)",
     expect(existsSync(join(dir, "outside.txt"))).toBe(false);
     // D-289, D-445 (review round 2 N2): with no --locks, the service locks in the shared folder beside its journal, made
     // 0700: the one a gateway whose journal sits beside it uses too.
-    expect((statSync(join(dir, "state", "locks")).mode & 0o777).toString(8)).toBe("700");
+    if (KEEPS_MODES) expect((statSync(join(dir, "state", "locks")).mode & 0o777).toString(8)).toBe("700");
   }, 60_000);
 
   // proves Phase 1 Increment 1.2 item 1 and D-518: the service started with --api serves the Service API on its own
@@ -429,7 +429,7 @@ describe("juno checkpoint restore for a hook session's host folder (§2.2.2, D-2
     mkdirSync(join(dir, "elsewhere", "project"), { recursive: true });
     const elsewhere = cliIo();
     expect(await runCheckpointCli(restoreArgs(held, { workspace: join(dir, "elsewhere") }), elsewhere.io, undefined, undefined, runner)).toBe(1);
-    expect(elsewhere.text()).toContain(`was taken in ${work}`);
+    expect((JSON.parse(elsewhere.text()) as { reason: string }).reason).toContain(`was taken in ${work}`);
     // Journalled, once the checkpoint was found (D-224, F2).
     expect(entries(journal()).filter((entry) => entry["type"] === "checkpoint_restore")).toEqual([expect.objectContaining({ outcome: "refused", reason: expect.stringContaining("was taken in") })]);
     const asRoot = cliIo();
@@ -658,7 +658,7 @@ describe("the hook service holds the journal's lock (D-221)", () => {
     const runner = { uid: () => 4242, ownerOf: () => 4242, filesystem: systemFilesystemIo(), launcher: () => Promise.resolve(unsealedLauncher) };
     expect(await runCheckpointCli(["restore", "--journal", journal(), "--checkpoints", join(dir, "state", "checkpoints"), "--workspace", work, "--principal", PRINCIPAL, `session-${SESSION}`, "0".repeat(64)], restore.io, undefined, undefined, runner)).toBe(1);
     expect(restore.text()).toContain("stopped without releasing the journal's lock");
-    expect(restore.text()).toContain("systemctl --user start juno-hook.service");
+    expect(restore.text()).toContain(commandText(serviceCommand("start")));
     expect(restore.text()).toContain(join(journal(), "runner.lock"));
     expect(restore.text()).not.toContain("/proc/self/fd");
     expect(readFileSync(lockFile, "utf8")).toBe(stale);

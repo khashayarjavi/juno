@@ -8403,7 +8403,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.3; P3A-R3)
 - The program that keeps and puts back a project's files is the same one; only who starts it differs. A project whose folder belongs to the account JUNO runs as is handled by JUNO's own process. A project of another account, as in today's installation, stays with the sealed container. The parameter `checkpoint.runs_in` (auto, container, program) decides otherwise. With the program, JUNO's service starts without asking for Docker.
-- What kept the container safe is kept: no link is ever followed, the folder is the very one JUNO holds open, and one process serves one request. In place of the container's walls, Node's permission rules let the process read JUNO's code and that folder only, write that folder only, and start nothing. On macOS and Linux those rules name held folders by the system's own numbers, so there they are weaker than a container; the program's own steps carry the proof.
+- What kept the container safe is kept: no link is ever followed, the folder is the very one JUNO holds open, and one process serves one request. In place of the container's walls, Node's permission rules let the process read JUNO's code and that folder only, write that folder only, and start nothing. On macOS and Linux those rules name held folders by the system's own numbers, so there they are weaker than a container; the program's own steps carry the proof: a new file has its mode from the moment it is made, nothing is ever changed through a name another program could have replaced, and a file is only called back when it is the very one JUNO wrote.
 - In the operator's own folder a file keeps its mode, and is written whole beside its place before it takes it, so a stop never leaves half a file.
 - The doctor and `juno smoke` check whichever of the two the installation uses.
 
@@ -8413,6 +8413,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - After each change JUNO journals what it left in every file (`change_after`). An undo compares: a file that holds anything else, or that changed between two of the changes being undone, stops the whole undo. Nothing is changed, and the operator is shown the lines that differ and asked. His yes is the same command ended with `anyway`; what he had is kept in the store first.
 - The program that writes compares once more, in the step that replaces the file. Between that look and the replacement an instant is left that no system closes without locking the operator's own editor out.
 - A change made before this version has no such record. JUNO says so, and asks.
+- What a file holds is read right after the change. An edit saved in that instant, or while a command runs, counts as part of the change; its bytes stay in the store.
 
 ## D-686 — Every test runs on Windows and macOS too, but the ones about a means Windows does not have
 - Date: 2026-12-23
@@ -8424,7 +8425,6 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
 - Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests of the queue that name one get 46 s, on every system, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. (Those 15.2 s are on the machine's fast disk; CI moves the user's profile there, because its C: flushes a file over ten times slower.) No assertion changed, and no test judges by time.
-
 
 ## D-688 — Strong on Windows and macOS is the system's sandbox, and JUNO finds the level by trying it
 - Date: 2026-12-23
@@ -8442,3 +8442,10 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - The level is shown in the app, in the answer of `projects.show`, and in the words of an approval before it is signed. An approval keeps the level it was given at.
 - If the machine later gives a lower level, sessions in that project are refused, with the reason, until the project is approved again. A higher level needs nothing.
 - At Basic no command is recognised by its program's name: only a command approved word for word runs by itself, and every other one asks. The kernel's judgement is the same at every level.
+
+## D-690 — What Windows does differently with files, and what JUNO does about it
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; architecture §5.6)
+- Windows takes `..` away from a name before it follows a link; Linux and macOS after. The same words would name two files, so on Windows JUNO refuses a path with `..` after a link. Without a link it is judged as before.
+- Windows replaces no file that is held open. JUNO holds a project's folder through a file in it, so an undo that replaces that very file first holds the folder through the new one.
+- Windows and macOS tell no process number that stays unique. There, one JUNO has one random name in the lock table for as long as it lives, and whether a journal is in use is told by its sign of life. A lock without such a sign ends when nobody has its owner's process number; while another program has it, the lock stays.

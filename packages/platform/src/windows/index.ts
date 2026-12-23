@@ -295,6 +295,7 @@ export const windows: Platform = Object.freeze({
     hostId: () => (machine === null || hostname() === "" ? null : `${machine}/${hostname()}`),
     bootId: () => boot,
     pidNamespace: () => null,
+    oneNumbering: true,
     isRunning: (pid: number) => {
       try {
         return process.kill(pid, 0);

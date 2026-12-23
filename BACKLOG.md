@@ -540,3 +540,15 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-534 | 2026-12-23 | PR #139 review round 2 | L0 | Windows: a channel's file is written before its pipe listens, and stays if listening fails; the next start clears it. |
 | B-535 | 2026-12-23 | PR #139 review round 2 | L8 | `phone-service.ts` still reads its folder's owner and mode itself, not through `files.holder` (goes with B-530). |
 | B-536 | 2026-12-23 | PR #139 review round 2 | L0 | A state folder with a backslash in its name worked on Linux and is now refused with "must be an absolute path", which does not say why. Give the reason `files.refusal` gives. |
+| B-537 | 2026-12-23 | PR #139 review round 3 | L4 | `runRequest` still returns a request, without the project's source label, for a project whose folder JUNO no longer takes. Only the engines' check of the folder refuses it. Refuse in `runRequest` itself, and test it. |
+| B-538 | 2026-12-23 | PR #139 review round 3 | L0 | The settings that name a path (the app's socket, the engines and providers files, the serve flags) now refuse a leading `//` on Linux; the message does not say why (goes with B-536). |
+| B-539 | 2026-12-23 | Phase 3A Increment 3A.3 | L1 | The handle on the journal's folder is not closed when a service's session layer closes; it ends with the process. On Windows it keeps the folder from being moved until then. |
+| B-540 | 2026-12-23 | Phase 3A Increment 3A.3 | L6 | Windows: adding a package from an address on the internet is refused; from a folder it works. For 3A.6. |
+| B-541 | 2026-12-23 | Phase 3A Increment 3A.3 | L0 | Windows: the service judges its state files by where they lie, not by who may write them. An access list that lets others write is not seen. For 3A.7. |
+| B-542 | 2026-12-23 | Phase 3A Increment 3A.3 | L1 | Windows and macOS: a file lock of a JUNO that crashed stays as long as another program has its process number (at most until a restart), so writes to that file are refused. Give each owner in the lock table a sign of life, as the journal has. |
+| B-543 | 2026-12-23 | PR #140 review round 1 | L1 | A file the AI deleted comes back with an ordinary new file's mode, not the one it had. A whole-folder restore in the operator's own folder keeps no modes either. Record each mode with the change. |
+| B-544 | 2026-12-23 | PR #140 review round 1 | L1 | The operator's `anyway` covers whatever the files hold when it arrives, not what he was shown. Tie it to the hashes shown. |
+| B-545 | 2026-12-23 | PR #140 review round 1 | L8 | `/undo anyway` can no longer name a file called `anyway` (goes with B-192). |
+| B-546 | 2026-12-23 | PR #140 review round 1 | L1 | An undo of files that together pass `checkpoint.max_bytes` is refused before it asks, and the message does not say that `anyway` goes on. |
+| B-547 | 2026-12-23 | PR #140 review round 1 | L1 | With the container, every change now starts one more container after the call, and every undo one before it (goes with B-193 and B-233). |
+| B-548 | 2026-12-23 | PR #140 review round 1 | L4 | An undo's reason replaces paths by plain text, so a path that begins another one garbles the sentence. |

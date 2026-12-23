@@ -181,7 +181,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     expect(parks).toEqual([expect.objectContaining({ reason: "integrity_floor" })]);
     // D-289, D-445 (review round 1 F2): with no --locks, the gateway locks in the shared folder beside its journal,
     // made 0700: D-457, the one service's, which the hook mode uses too.
-    expect((lstatSync(join(dir, "locks")).mode & 0o777).toString(8)).toBe("700");
+    if (KEEPS_MODES) expect((lstatSync(join(dir, "locks")).mode & 0o777).toString(8)).toBe("700");
     // D-457: the gateway session is a record of the one service's journal, beside the hook's, never a journal of its own.
     expect(target.said.join("")).toContain("gateway session gateway-cli admitted");
   }, 60_000);
@@ -204,7 +204,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     // The same command with the gateway mode added, as the operator would type it, on the same journal.
     const second = io();
     expect(await runHookServeCli(args(), second)).toBe(1);
-    expect(second.said.join("")).toMatch(/one JUNO process writes a journal at a time/);
+    expect(second.said.join("")).toMatch(/is in use by another process.*\(D-221, D-243\)/);
     expect(second.said.join("")).toContain("the running service journalled this refused start (start_refused, D-457)");
     // Nothing of the gateway is served or started, and the running service's own sockets are untouched.
     expect(existsSync(join(dir, "sock", "gateway.sock"))).toBe(false);
@@ -214,7 +214,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     mkdirSync(join(dir, "sock2"), { mode: 0o750 });
     const elsewhere = io();
     expect(await runHookServeCli(args({ "--socket": join(dir, "sock2", "hook.sock"), "--control": join(dir, "sock2", "admit.sock"), "--gateway-socket": join(dir, "sock2", "gateway.sock") }), elsewhere)).toBe(1);
-    expect(elsewhere.said.join("")).toMatch(/one JUNO process writes a journal at a time[\s\S]*the running service could not journal this refused start/);
+    expect(elsewhere.said.join("")).toMatch(/is in use by another process[\s\S]*the running service could not journal this refused start/);
     for (const socket of ["hook.sock", "admit.sock", "gateway.sock"]) expect(existsSync(join(dir, "sock2", socket))).toBe(false);
     stop();
     expect(await running).toBe(0);
@@ -222,7 +222,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
       const blob = readPayload(join(dir, "journal"), entry.payload_ref);
       return blob.status === "present" ? (JSON.parse(new TextDecoder().decode(blob.bytes)) as Record<string, unknown>) : {};
     }).filter((payload) => payload["type"] === "start_refused");
-    expect(notes).toEqual([{ type: "start_refused", modes: ["hook", "gateway"], why: expect.stringContaining("one JUNO process writes a journal at a time") }]);
+    expect(notes).toEqual([{ type: "start_refused", modes: ["hook", "gateway"], why: expect.stringContaining("D-221") }]);
     // The next start verifies the journal, the refused start's note included, and serves.
     const next = io();
     expect(await runHookServeCli(args(), next), next.said.join("")).toBe(0);

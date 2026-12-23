@@ -29,7 +29,7 @@
 
 import { Buffer } from "node:buffer";
 import { createHash, randomBytes } from "node:crypto";
-import { accessSync, chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
+import { accessSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
 import process from "node:process";
 
 /** The mode every file a restore writes gets: read and write for the runner and, through the access list's mask, for juno-agent. */
@@ -64,6 +64,7 @@ const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
  * the fixed ones. When JUNO runs it itself (`workspace-run.mjs`, Phase 3A Increment 3A.3, D-684), the platform's driver
  * takes its place (`useSystem`), and what it makes gets the modes the user's own files have.
  *   folds   the system may take two spellings of a name for one file
+ *   make    makes a file that is not there yet; with the mode of the file it takes the place of, when it takes one's
  *   holdBy  a folder is held by this entry of it from now on, where the system needs one: any other can be replaced
  */
 let system = {
@@ -870,12 +871,24 @@ export function putFiles(rootFd, items, content, options = {}) {
   }
 }
 
-/** Makes the file `name`, which must not exist, with these bytes. */
-function writeNew(dirFd, name, data) {
-  const fd = system.make(dirFd, name);
+/**
+ * Makes the file `name`, which must not exist, with these bytes, and runs `place` on it, if any, before it is let go. A
+ * program an AI left running may see the name and put another file, or a link, there. So nothing here changes what a name
+ * leads to; `name` and what `place` answers must be the very file written, or it is told (review round 1 of PR #140). The
+ * file is held open until then: the system gives its number to no other one meanwhile.
+ */
+function writeNew(dirFd, name, data, mode, place = () => name) {
+  const fd = system.make(dirFd, name, mode);
   try {
+    const made = fstatSync(fd, { bigint: true });
+    const still = (entry) => {
+      const found = lstatSync(at(dirFd, entry), { bigint: true, throwIfNoEntry: false });
+      if (found === undefined || found.dev !== made.dev || found.ino !== made.ino) throw new Refusal(`another program changed ${JSON.stringify(entry)} while JUNO put it back`);
+    };
     for (let offset = 0; offset < data.length; ) offset += writeSync(fd, data, offset, data.length - offset);
     settleFile(fd);
+    still(name);
+    still(place());
   } finally {
     close(fd);
   }
@@ -886,12 +899,13 @@ function putOver(dirFd, name, data, was) {
   if (was === null) return writeNew(dirFd, name, data);
   const beside = `.juno-undo-${randomBytes(8).toString("hex")}`;
   try {
-    writeNew(dirFd, beside, data);
-    // The mode the file had (whether it can be run, too): by its name, one nobody could guess.
-    chmodSync(at(dirFd, beside), was & 0o777);
-    // Where the folder is held by one of its files, that could be the very one to replace: from here the new one holds it.
-    system.holdBy(dirFd, beside);
-    renameSync(at(dirFd, beside), at(dirFd, name));
+    // With the mode the file had (whether it can be run, too) from the moment it is there: never set by its name.
+    writeNew(dirFd, beside, data, was & 0o777, () => {
+      // Where the folder is held by one of its files, that could be the very one to replace: from here the new one holds it.
+      system.holdBy(dirFd, beside);
+      renameSync(at(dirFd, beside), at(dirFd, name));
+      return name;
+    });
   } catch (error) {
     try {
       unlinkSync(at(dirFd, beside));

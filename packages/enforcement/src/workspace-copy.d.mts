@@ -27,6 +27,7 @@ export function undoRefusals(baseFd: number, root: string, options?: Judge): str
 export function undoTo(baseFd: number, root: string, manifest: unknown, content: (hash: string) => Buffer, options?: Judge): UndoAnswer;
 export function asideName(name: string, now?: Date): string;
 export function remove(dirFd: number, name: string): void;
+export function putFiles(rootFd: number, items: readonly { readonly path: string; readonly sha256: string | null; readonly now?: string | null }[], content: (hash: string) => Buffer, options?: Judge): { readonly change: () => { readonly put: readonly { readonly path: string; readonly replaced: string | null }[]; readonly contents: Map<string, Buffer> } };
 export function restoreTree(rootFd: number, manifest: unknown, content: (hash: string) => Buffer, options?: Judge): void;
 export function main(argv: readonly string[], input: () => Promise<string>): Promise<unknown>;
 export function readStdin(): Promise<string>;
@@ -38,7 +39,7 @@ export type CopySystem = {
   readonly root: (path: string) => number;
   readonly enter: (folder: number, name: string) => number;
   readonly read: (folder: number, name: string) => number;
-  readonly make: (folder: number, name: string) => number;
+  readonly make: (folder: number, name: string, mode?: number) => number;
   readonly close: (fd: number) => void;
   readonly holdBy: (folder: number, name: string) => void;
   readonly fixed: boolean;

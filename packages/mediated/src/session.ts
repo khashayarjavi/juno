@@ -1345,7 +1345,12 @@ export class MediatedSessions {
       const read = await this.#kept.files(root, change.files.filter((file) => file.root === root).map((file) => file.path.slice(root.length + 1)));
       // Not known, so an undo asks first: said there.
       if (!read.ok) continue;
-      for (const bytes of read.contents.values()) this.#checkpoints?.store.put(bytes);
+      try {
+        for (const bytes of read.contents.values()) this.#checkpoints?.store.put(bytes);
+      } catch {
+        // Not kept (a full disk, say), so not known either: the call's result is still journalled and its files let go.
+        continue;
+      }
       for (const file of read.files) left.push({ path: `${root}/${file.path}`, after: file.sha256 });
     }
     if (left.length > 0) this.#noteChange(session, { type: "change_after", call_seq: callSeq, files: left });

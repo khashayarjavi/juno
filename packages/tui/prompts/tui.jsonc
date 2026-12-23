@@ -36,9 +36,9 @@
   // How many characters of a call's file, command or input are shown beside the tool.
   "tool_target": 300,
   // In how many lines /extensions says what a package wants to do; "show all of it" says everything.
+  "asks_lines": 5,
   // The most lines shown of what somebody changed in a file after JUNO did, before you are asked whether to undo.
   "since_lines": 12,
-  "asks_lines": 5,
   // The commands: the word typed, and what it does (one of the app's actions).
   "commands": {
     "/help": { "action": "help", "help": "show the commands" },
