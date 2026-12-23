@@ -1,3 +1,3 @@
 {
-  "resume": "JUNO's operator has answered the call that paused this session. Continue the task from where you stopped."
+  "resume": "JUNO parked your last call ({reason}): it did not run. The operator has now reviewed it and resumed this session. Continue the task from where you stopped."
 }

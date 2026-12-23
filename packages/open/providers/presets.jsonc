@@ -47,7 +47,7 @@
       "models": "https://ai.google.dev/gemini-api/docs/models",
       "check": "https://generativelanguage.googleapis.com/v1beta/openai/models",
       "refused": [400, 401, 403],
-      "list": { "url": "https://generativelanguage.googleapis.com/v1beta/openai/models", "strip": "models/", "free_only": false, "skip": ["*embedding*", "*imagen*", "*veo*", "*lyria*", "*tts*", "*audio*", "*image*", "*live*", "aqa"], "paid": ["gemini-4-carbon*", "gemini-4-neon*", "gemini-*-pro-preview*"] }
+      "list": { "url": "https://generativelanguage.googleapis.com/v1beta/openai/models", "strip": "models/", "free_only": false, "skip": ["*embedding*", "*imagen*", "*veo*", "*lyria*", "*tts*", "*audio*", "*image*", "*live*", "aqa"], "paid": ["gemini-4-argon*", "gemini-4-carbon*", "gemini-4-neon*", "gemini-*-pro-preview*"] }
     }
   }
 }

@@ -524,3 +524,17 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-558 | 2026-12-23 | PR #146 review round 1 | L3 | After D-696, two cases still wait for the run's end or the next question: a plugin JUNO itself turned off for its failures, in the project's other runs, and a tool server whose key the operator took away. |
 | B-559 | 2026-12-23 | PR #146 review round 1 | L3 | No test covers a call that is running when its server is turned off, nor a check by a plugin stopped while it is asked (read: the call fails, the check denies). |
 | B-560 | 2026-12-23 | PR #146 review round 2 | L2 | A provider that answers 101 (another protocol) leaves the request through the gateway without an answer until OpenCode gives up; nothing crashes. |
+| B-568 | 2026-12-23 | Part 1 (D-699) | L1 | Whoever controls the runner's account can rewrite the journal and the anchors on this machine together, and nothing shows it until the public repository answers next, or ever where none is set. The interval is `anchors.copy_seconds` while GitHub answers. |
+| B-569 | 2026-12-23 | Part 1 (D-699) | L1 | After a restart without a network, an anchor in the public repository that contradicts the journal is found only at the next copy that reaches it, not at the start, also when an earlier run had found and journalled it. |
+| B-570 | 2026-12-23 | Part 1 (D-700) | L2 | A guest Claude Code's hook that gives up in the instant its answer is being written can still cost the next call one refusal for a missing result. |
+| B-571 | 2026-12-23 | Part 1 (D-699) | L1 | D-272's retry at a start is still in the code, but the anchors kept on this machine no longer need it. |
+| B-572 | 2026-12-23 | The operator's try (D-698), for 3B | L8 | A package's page is about 25 lines and repeats itself. |
+| B-573 | 2026-12-23 | The operator's try (D-698), for 3B | L8 | "scope_violation" is shown to the operator and is not plain words. |
+| B-574 | 2026-12-23 | The operator's try (D-698), for 3B | L8 | Choosing the model that is already in use says "refused". |
+| B-575 | 2026-12-23 | The operator's try (D-698) | L5 | NOT PROVEN on his PC: a review by the farsi-rtl-review skill, whose first read was blocked. It goes into his next try. |
+| B-576 | 2026-12-23 | PR #147 review round 1 | L1 | Two services that share one clone of the public repository break each other's git commands, and one can then stop with a false `anchor_disagrees`. The installation has one service that uses it. |
+| B-577 | 2026-12-23 | PR #147 review round 1 | L1 | A git command that fails on this machine for its own reasons, such as a full disk, while the old clone is compared counts as a contradiction and stops every session (by reading only). |
+| B-578 | 2026-12-23 | PR #147 review round 1 | L1 | The move from an older installation copies its anchor files as they are, so a torn one refuses every later start (by reading only). |
+| B-579 | 2026-12-23 | PR #147 review round 1 | L1 | A start compares the journal with the anchors kept on this machine only, although the clone beside them may hold more; `juno journal check` reads both. |
+| B-580 | 2026-12-23 | PR #147 review round 1 | L0 | A new installation that never reached its repository has no clone, so the doctor does not say that anchors wait to be copied. |
+| B-581 | 2026-12-23 | PR #147 review round 1 | L0 | The own-loop runner gives `anchoringOf` no parameters, so the three `anchors.*` settings keep their defaults there. |

@@ -6,7 +6,7 @@ import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { packageSources, sharedSources } from "../../../test/support/shared-sources.js";
 import { parseSource } from "../../../test/support/source-tree.js";
-import { GrantStore, type HostIo, HostPathResolver, type LayerOpened, SERVICES, type ServiceName, SessionLayer, StartupRefused, Workspace, anchoringState, execFileScript, gitAnchoring } from "../../enforcement/src/index.js";
+import { GrantStore, type HostIo, HostPathResolver, type LayerOpened, SERVICES, type ServiceName, SessionLayer, StartupRefused, Workspace, anchoringState, execFileScript, anchoringOf } from "../../enforcement/src/index.js";
 import { executeOutbound } from "../../registry/src/index.js";
 import { MemoryAnchorSink, testAnchoring, testJournalKey } from "../../enforcement/test/index.js";
 import { ordinaryHost, openTestLayer } from "../../enforcement/test/index.js";
@@ -1050,19 +1050,19 @@ const TAMPERS: readonly Tamper[] = [
       const writer = JournalWriter.open(journalAbs());
       for (let seq = 0; seq < length; seq += 1) writer.append(record, forgedEntry, new TextEncoder().encode(JSON.stringify({ type: "admission", outcome: "rejected", forged: seq })));
     },
-    text: /disagrees with its off-host anchors: .*rewritten/,
+    text: /disagrees with its anchors: .*rewritten/,
   },
   {
     // The record's folder is deleted: the journal's own record names it and its anchors are off the host.
     name: "a record was deleted",
     arrange: (record) => rmSync(taskDir(journalAbs() as never, record), { recursive: true }),
-    text: /disagrees with its off-host anchors: .*entries were removed/,
+    text: /disagrees with its anchors: .*entries were removed/,
   },
   {
     // The whole journal is deleted, as if the service had never run: the anchors of its own record remain.
     name: "the whole journal was deleted",
     arrange: () => rmSync(journalAbs(), { recursive: true }),
-    text: /disagrees with its off-host anchors: .*entries were removed/,
+    text: /disagrees with its anchors: .*entries were removed/,
   },
   {
     // The destination holds an anchor, signed with the journal key, that names another head at an anchored entry.
@@ -1076,7 +1076,7 @@ const TAMPERS: readonly Tamper[] = [
       sink.stored.set(path, anchorOf(record, { seq: stored.seq, hash: `sha256:${"0".repeat(64)}` }, new Date(stored.at), journalKey.privateKey));
       expect(anchorPath(stored.task, stored.seq)).toBe(path);
     },
-    text: /disagrees with its off-host anchors: .*rewritten/,
+    text: /disagrees with its anchors: .*rewritten/,
   },
   {
     // An anchor of the record was not signed with this journal's key.
@@ -1087,7 +1087,7 @@ const TAMPERS: readonly Tamper[] = [
       if (path === undefined || stored === undefined) throw new Error("the record has no anchor");
       sink.stored.set(path, anchorOf(record, { seq: stored.seq, hash: stored.head }, new Date(stored.at), testJournalKey().privateKey));
     },
-    text: /disagrees with its off-host anchors: .*signature/,
+    text: /disagrees with its anchors: .*signature/,
   },
   {
     // A record JUNO did not write is planted in the journal: an admission nobody made.
@@ -1284,7 +1284,7 @@ describe("D-206 G: recovery, and the pinned anchor repository, through every reg
     const at = { ...fx, ...paths };
     if (entry.id === "runner.process") {
       const config = { journalKeyDir: at.keys, anchorClone: at.clone, intervalMs: 60_000, pin: at.pin };
-      const layer = await SessionLayer.open({ service: "runner", journal: at.journal, workspaces: [fx.work], state: anchoringState(config), anchor: fx.anchor }, { host: ordinaryHost(), anchoring: (root, pin) => gitAnchoring(config, root, pin) });
+      const layer = await SessionLayer.open({ service: "runner", journal: at.journal, workspaces: [fx.work], state: anchoringState(config), anchor: fx.anchor }, { host: ordinaryHost(), anchoring: (root, pin) => anchoringOf(config, root, pin) });
       const h = await harness();
       try {
         const runner = new Runner({ layer, registry: h.registry, grants: h.grants, providers: [], sources: [], resolver: new HostPathResolver(fx.work) });
@@ -1365,18 +1365,18 @@ describe("D-206 G: recovery, and the pinned anchor repository, through every reg
       await realFirstRun(entry);
       rmSync(fx.journal, { recursive: true });
       rmSync(fx.keys, { recursive: true });
-      rmSync(fx.clone, { recursive: true });
+      rmSync(fx.clone, { recursive: true, force: true });
       // In the clone's place: a clone of a repository of the attacker's own.
       const theirs = join(fx.dir, "theirs.git");
       await pinnedRepository(theirs);
       await realGit(["clone", "--quiet", theirs, fx.clone]);
-      expectRefused(entry, await probe.run(entry.implementation, ordinaryHost(), { real: true }), /disagrees with the pinned repository: it shares no history/);
-      // With the clone simply deleted instead: the cache is rebuilt from the pinned repository, which holds the anchors
-      // of the journal that was replaced.
+      expectRefused(entry, await probe.run(entry.implementation, ordinaryHost(), { real: true }), /disagrees with its anchors/);
+      // The anchors kept on this machine decide it, with the clone replaced or simply deleted (P3A-R7). With those
+      // deleted too, the public repository's first answer does: enforcement's round7.test.ts.
       events.length = 0;
-      rmSync(fx.clone, { recursive: true });
+      rmSync(fx.clone, { recursive: true, force: true });
       rmSync(fx.journal, { recursive: true, force: true });
-      expectRefused(entry, await probe.run(entry.implementation, ordinaryHost(), { real: true }), /disagrees with its off-host anchors/);
+      expectRefused(entry, await probe.run(entry.implementation, ordinaryHost(), { real: true }), /disagrees with its anchors/);
       expect(existsSync(join(fx.journal, "tasks", taskDigest(RECORD_OF[entry.id] ?? "")))).toBe(false);
     }, 60_000);
 

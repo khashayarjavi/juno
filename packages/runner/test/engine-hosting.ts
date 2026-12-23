@@ -5,6 +5,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writ
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../enforcement/test/index.js";
+import type { Anchoring } from "../../enforcement/src/index.js";
 import { type EngineHostModule, type HookServeIo, runHookServeCli, systemFilesystemIo } from "../../mediated/src/index.js";
 import { type ServiceClient, connectService } from "../../service/src/index.js";
 import { engineHosting } from "../src/engines.js";
@@ -55,6 +56,8 @@ export class HostingWorld {
    */
   readonly anchors = new MemoryAnchorSink();
   readonly journalKey = testJournalKey();
+  /** The world's anchoring, when a test needs the operator's own (his public repository, slow or out of reach); else in memory. */
+  anchoring: ((root: string) => Anchoring) | null = null;
 
   constructor() {
     this.dir = mkdtempSync(join(tmpdir(), "juno-engines-"));
@@ -119,7 +122,7 @@ export class HostingWorld {
       filesystem: systemFilesystemIo(),
       runtime: () => Promise.resolve({ cgroupDriver: "systemd", cgroupVersion: "2", rootless: true }),
       sealed: unsealedLauncher,
-      anchoring: testAnchoring({ sink: this.anchors, journalKey: this.journalKey }),
+      anchoring: this.anchoring ?? testAnchoring({ sink: this.anchors, journalKey: this.journalKey }),
       ready: () => {
         driving = (async () => {
           const client = await connectService(api);

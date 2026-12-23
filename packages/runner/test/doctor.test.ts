@@ -133,7 +133,7 @@ describe("Increment 1.10 item 2: juno doctor (D-564)", () => {
       ["Claude Code signed out", (io) => (io.launcher = () => new AnsweringLauncher((program) => (program === OPENCODE ? { code: 0, output: "2.5.1\n" } : { code: 1, output: "" }))), /not signed in as juno-agent/, /sudo juno claude-login/],
       ["a refused key", (io) => (io.providers = () => Promise.resolve([{ name: "groq", ok: false, detail: "it refused your key (HTTP 401)" }])), /groq: it refused your key/, /type `\/keys` in JUNO/],
       ["the journal", (io) => (io.journal = () => Promise.resolve({ kind: "mismatch" as const, why: "a record does not verify" })), /journal does not verify/, /stop using JUNO and send the agent what .*juno journal report/],
-      ["anchoring stalled", (io) => (io.journal = () => Promise.resolve({ kind: "overdue" as const, why: "journal record \"x\" has 4 entries waiting for their anchor since 2026-12-20T00:00:00.000Z, longer than the anchor schedule's window of 120 s allows" })), /journal verifies, but journal record "x" has 4 entries waiting/, /check this PC's internet connection/],
+      ["anchoring stalled", (io) => (io.journal = () => Promise.resolve({ kind: "overdue" as const, why: "journal record \"x\" has 4 entries waiting for their anchor since 2026-12-20T00:00:00.000Z, longer than the anchor schedule's window of 120 s allows" })), /journal verifies, but journal record "x" has 4 entries waiting/, /make sure this PC's disk is not full/],
       ["no linger", (io) => (io.keepUp = () => ({ linger: false, enabled: true, record: null })), /services do not run without a login/, /loginctl enable-linger juno-runner/],
       ["the logon task never ran", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: null })), /logon task that starts JUNO has never run/, /juno-keepup\.cmd/],
       ["the idle timeout", (io) => (io.keepUp = () => ({ linger: true, enabled: true, record: { logon_at: "2026-12-20T08:00:00.000Z", idle_timeout: "15000" } })), /instanceIdleTimeout to 15000, so WSL stops JUNO/, /juno-keepup\.cmd/],
@@ -257,6 +257,15 @@ describe("Increment 1.11 item 3: the doctor's journal check, with entries waitin
     const { code, text } = await report(io);
     expect(code).toBe(0);
     expect(text).toContain("8. The journal and its anchors: OK. every record verifies and agrees with its anchors; 3 entries waiting for their anchor; normal.");
+  });
+
+  // proves P3A-R7 (D-699): anchors the public repository lacks are said, with since when, and are no problem
+  it("says how many anchors wait to be copied to the public repository, and since when, and is still OK", async () => {
+    const offline = machine();
+    offline.journal = () => Promise.resolve({ kind: "verified" as const, waiting: 0, copies: { uncopied: 5, since: "2026-12-23T08:00:00.000Z" } });
+    const said = await report(offline);
+    expect(said.code).toBe(0);
+    expect(said.text).toContain("8. The journal and its anchors: OK. every record verifies, and agrees with its anchors; 5 anchor(s) not yet copied to your public repository, the oldest from 2026-12-23T08:00:00.000Z");
   });
 
   // proves item 3: "stop using JUNO" only for a real mismatch; entries waiting too long are a PROBLEM without it

@@ -1,7 +1,7 @@
-import { anchorHistoryVerdict, checkAnchors, HISTORY_GIT, journalPublicKeyFromPem, displayLine, junoProgramText, operatorText, readAnchorDirectory, taskDigest, verifyTrajectory } from "../../journal/src/index.js";
+import { type InstalledAnchors, anchorHistoryVerdict, checkAnchors, HISTORY_GIT, journalPublicKeyFromPem, displayLine, installedAnchors, junoProgramText, operatorText, readAnchorDirectory, taskDigest, verifyTrajectory } from "../../journal/src/index.js";
 import { type CliIo, FILE_IO } from "./grant-cli.js";
 import type { JournalVerdict } from "./doctor.js";
-import { type LiveWindow, journalReport, reportJson, reportText } from "./journal-report.js";
+import { type AnchorHistory, type LiveWindow, journalReport, reportJson, reportText } from "./journal-report.js";
 
 /**
  * `juno journal check` (spec §3.4.1, v0.6 C1; DECISIONS.md D-122, D-217).
@@ -11,6 +11,9 @@ import { type LiveWindow, journalReport, reportJson, reportText } from "./journa
  * Verifies the task's chain, then compares it with every anchor stored for it under `<anchor clone>` (a fresh clone of
  * `juno-anchors`). Prints the result as JSON: exit 0 when the chain agrees with every anchor (entries after the latest
  * anchor are reported as unanchored, not as a rewrite), 1 when it does not, 2 on bad usage. It only reads.
+ *
+ * P3A-R7 (D-699): an installation keeps its anchors in a folder of this machine beside the clone it names, and both are
+ * read (`installedAnchors`). With no public repository there is no clone and no history to check: `"history": "this_machine"`.
  *
  * The anchors are only as good as their history (§3.4.1: "anyone can check that history was not rewritten"; D-204). An
  * ordinary commit by whoever holds the push key can replace anchor files, which the repository's protection does not
@@ -63,15 +66,17 @@ export async function runJournalCli(args: readonly string[], io: CliIo = FILE_IO
   }
   try {
     const publicKey = journalPublicKeyFromPem(io.readFile(key));
-    if (!noHistory) {
+    const installed = installedAnchors(anchors, readAnchors);
+    const checked = historyOf(installed, noHistory);
+    if (checked === "checked") {
       const history = await anchorHistoryVerdict(anchors, git);
       if (!history.ok) {
         io.out(`${JSON.stringify({ ok: false, history: "refused", failure: { code: "anchor_history", reason: history.reason } }, null, 2)}\n`);
         return 1;
       }
     }
-    const result = checkAnchors(task, verifyTrajectory(journal, task), readAnchors(anchors, taskDigest(task)), publicKey);
-    io.out(`${JSON.stringify({ ...result, history: noHistory ? "not_checked" : "checked" }, null, 2)}\n`);
+    const result = checkAnchors(task, verifyTrajectory(journal, task), installed.read(taskDigest(task)), publicKey);
+    io.out(`${JSON.stringify({ ...result, history: checked }, null, 2)}\n`);
     return result.ok ? 0 : 1;
   } catch (error: unknown) {
     // D-250: printed as every refusal line is (D-249).
@@ -80,11 +85,18 @@ export async function runJournalCli(args: readonly string[], io: CliIo = FILE_IO
   }
 }
 
+/** Whether the history of the public repository's clone is checked: not when asked not to, and not when the anchors are only this machine's. */
+function historyOf(installed: InstalledAnchors, noHistory: boolean): AnchorHistory {
+  return noHistory ? "not_checked" : installed.local && !installed.clone ? "this_machine" : "checked";
+}
+
 /** `juno journal report` (D-254): the history check, then the verified summary; an unverified journal is refused. */
 async function report(io: CliIo, journal: string, anchors: string, key: string, noHistory: boolean, json: boolean, readAnchors: (dir: string, task: string) => unknown[], git: string): Promise<number> {
   try {
     const publicKey = journalPublicKeyFromPem(io.readFile(key));
-    if (!noHistory) {
+    const installed = installedAnchors(anchors, readAnchors);
+    const checked = historyOf(installed, noHistory);
+    if (checked === "checked") {
       const history = await anchorHistoryVerdict(anchors, git);
       if (!history.ok) {
         const refused = { ok: false as const, refused: `the anchor clone's history cannot be trusted: ${history.reason}; nothing is reported for a journal that does not verify (D-217)` };
@@ -92,7 +104,7 @@ async function report(io: CliIo, journal: string, anchors: string, key: string, 
         return 1;
       }
     }
-    const result = journalReport(journal, (digest) => readAnchors(anchors, digest), publicKey, noHistory ? "not_checked" : "checked");
+    const result = journalReport(journal, installed.read, publicKey, checked);
     io.out(json ? reportJson(result) : printed(reportText(result)));
     return result.ok ? 0 : 1;
   } catch (error: unknown) {
@@ -109,10 +121,12 @@ async function report(io: CliIo, journal: string, anchors: string, key: string, 
 export async function liveJournalVerdict(paths: { readonly journal: string; readonly anchors: string; readonly key: string }, live: LiveWindow, io: CliIo = FILE_IO, readAnchors: (dir: string, task: string) => unknown[] = readAnchorDirectory, git = HISTORY_GIT): Promise<JournalVerdict> {
   try {
     const publicKey = journalPublicKeyFromPem(io.readFile(paths.key));
-    const history = await anchorHistoryVerdict(paths.anchors, git);
+    const installed = installedAnchors(paths.anchors, readAnchors);
+    const checked = historyOf(installed, false);
+    const history = checked === "checked" ? await anchorHistoryVerdict(paths.anchors, git) : { ok: true as const };
     if (!history.ok) return { kind: "mismatch", why: `the anchor clone's history cannot be trusted: ${history.reason} (D-217)` };
-    const result = journalReport(paths.journal, (digest) => readAnchors(paths.anchors, digest), publicKey, "checked", live);
-    if (result.ok) return { kind: "verified", waiting: result.verified.waiting?.entries ?? 0 };
+    const result = journalReport(paths.journal, installed.read, publicKey, checked, live);
+    if (result.ok) return { kind: "verified", waiting: result.verified.waiting?.entries ?? 0, copies: installed.clone ? { uncopied: installed.uncopied, since: installed.since } : null };
     return { kind: result.overdue === true ? "overdue" : "mismatch", why: result.refused };
   } catch (error: unknown) {
     return { kind: "mismatch", why: operatorText(error instanceof Error ? error.message : String(error)) };

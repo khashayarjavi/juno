@@ -393,6 +393,24 @@ describe("Increment 1.12: the app the JUNO shortcut opens (D-576)", () => {
     expect(readFileSync(last, "utf8")).toBe("app\n");
   });
 
+  // proves D-702 at the project list: it is a list like any other, so /keys and /add typed at a list opened from it work,
+  // and a command that needs a project says so instead of being taken for a project's name
+  it("does a command he types while a list opened from the project list waits", async () => {
+    let added = 0;
+    const { code, screen } = await juno(["/extensions", "/keys", "/add", "/skill", "1", "/quit"], {
+      cwd: work,
+      args: ["--last", join(dir, "last-project")],
+      windows: async () => {
+        added += 1;
+        return { status: "cancelled", text: "You chose no folder, so nothing changed.", project: null };
+      },
+    });
+    expect(code).toBe(0);
+    expect(added).toBe(1);
+    expect(screen).toContain("/skill works inside a project. Type a project's number first.");
+    expect(screen).toContain("JUNO, project app (edit)");
+  });
+
   // proves item 3: outside the JUNO app, the Windows actions say where they work and change nothing
   it("says the Windows actions work from the JUNO app when it was not started by it", async () => {
     const { code, screen } = await juno(["/renew", "/quit"]);
@@ -691,6 +709,25 @@ describe("Phase 2 Increment 2.2: skills in the app, /skill", () => {
     expect(engine.told[0]).toContain("Keeps notes in order.");
     expect(engine.told[0]).not.toContain("Writes letters.");
     await expect(screen).toMatchFileSnapshot("__snapshots__/skill.txt");
+  });
+
+  // proves D-702: a command typed where a numbered list waits is that command, however deep the lists are: the question is
+  // left with nothing done, and a wrong number or an unknown word is still only a wrong answer to the list
+  it("does a command he types while a list waits", async () => {
+    packages.skills = [loaded("tidy-notes", "Tidy notes", "Keeps notes in order.")];
+    packages.packages = [packageView()];
+    let added = 0;
+    const { code, screen } = await juno(["/model script script-model", "/model", "/skill", "/nothing", "1", "/add", "/keys", "/extensions", "1", "3", "/skill", "1", "Tidy my notes", "/quit"], {
+      windows: async () => {
+        added += 1;
+        return { status: "cancelled", text: "You chose no folder, so nothing changed.", project: null };
+      },
+    });
+    expect(code).toBe(0);
+    expect(added).toBe(1);
+    expect(packages.asked).toEqual([]);
+    expect(engine.sent).toEqual([expect.stringMatching(/tidy-notes[^]*Tidy my notes$/)]);
+    expect(screen).not.toContain("There is no command /add");
   });
 
   // proves item 5: the project's own skills are offered as it opens and in /skill, one JUNO cannot use with its reason;
