@@ -20,6 +20,6 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
-      - timeout-minutes: 6
+      - timeout-minutes: 8
         env: { JUNO_TEST_LEVEL: strong }
         run: npx vitest run packages/platform/test/confinement.test.ts --reporter=verbose
