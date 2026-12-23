@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { HAS_GROUPS } from "../../../test/support/programs.js";
 import { createServer } from "node:net";
 import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
@@ -63,7 +64,7 @@ function parkedPresentation(id: string): Presentation {
   return { kind: "digest", slot: "reserved", at: now, items: [{ id: `${id}#${String(seq)}`, reason: "scope_violation", informational: true, status: shownStatus(planOfRecord(layer, id, now), true) }], waiting: 0 };
 }
 
-describe("D-435, D-436: the service decides, the relay carries, over the phone link", () => {
+describe.runIf(HAS_GROUPS)("D-435, D-436: the service decides, the relay carries, over the phone link", () => {
   // proves D-435, D-436, D-306: a relay that proves itself is linked; a digest the queue presents reaches Telegram through
   // it with its buttons; a press of "decline" comes back through the relay to the service's desk, which ends that one
   // session's admission, and the relay answers the press with the desk's words
@@ -162,7 +163,7 @@ describe("D-286: the relay reads its token only from a file root owns and only i
 
   // proves D-286: every other file is refused before the token is read: not root's, a link, readable by others, writable
   // by the group, in a group shared with anyone else, or read by the relay running as juno-runner or juno-agent
-  it("refuses every other file, and a relay running as juno-runner or juno-agent", () => {
+  it.runIf(HAS_GROUPS)("refuses every other file, and a relay running as juno-runner or juno-agent", () => {
     const cases: [string, TokenFileIo][] = [
       ["not root's", io({ uid: 1003 })],
       ["a link", io({ link: true, file: false })],
@@ -188,7 +189,7 @@ describe("D-286: the relay reads its token only from a file root owns and only i
   });
 });
 
-describe("D-286, D-437: the relay hands no file but a challenge to the service", () => {
+describe.runIf(HAS_GROUPS)("D-286, D-437: the relay hands no file but a challenge to the service", () => {
   // proves D-286, D-437 (review round 1 of PR #81, F1): whoever is at the phone socket's end (juno-runner) cannot make the
   // relay, which can read the bot token, read a file of its choosing and send it back. A challenge naming the token file,
   // a file elsewhere, a link to it carrying the challenge's name, a path that climbs out, or a file of another size or

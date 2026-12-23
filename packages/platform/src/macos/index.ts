@@ -39,6 +39,8 @@ export const files: PlatformFiles = {
   nothing: "/dev/null",
   open: (path, use, mode = 0o600) => openSync(path, FLAGS[use], mode),
   openFolder: (path) => openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW),
+  // The descriptor alone holds it here.
+  holdBy: () => undefined,
   held: (folder, name) => {
     const { dev, ino } = fstatSync(folder);
     return `/.vol/${String(dev)}/${String(ino)}${name === undefined ? "" : `/${name}`}`;

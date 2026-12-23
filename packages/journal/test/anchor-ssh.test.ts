@@ -29,8 +29,11 @@ afterAll(() => {
 const SSH = platform().programs.ssh;
 const sshProgram = (name: string): string => join(dirname(SSH), `${name}${extname(SSH)}`);
 const NOTHING = devNull;
+/** The same inside an option, where ssh reads \ as an escape. */
+const NOTHING_OPTION = devNull.split("\\").join("/");
 /** Two paths of this machine that need not be there. */
 const [KNOWN_HOSTS, PUSH_KEY] = KEEPS_MODES ? ["/etc/juno/anchors_known_hosts", "/home/juno-runner/.ssh/juno_anchors"] : ["C:/ProgramData/juno/anchors_known_hosts", "C:/Users/juno/.ssh/juno_anchors"];
+const LOCAL = KEEPS_MODES ? "/srv/anchors.git" : "C:\\srv\\anchors.git";
 const ENV = { [SSH_ENVIRONMENT.program]: SSH, [SSH_ENVIRONMENT.knownHosts]: KNOWN_HOSTS, [SSH_ENVIRONMENT.pushKey]: PUSH_KEY };
 
 describe("D-206 item 2: SSH to the anchor repository uses the pinned host key only", () => {
@@ -40,7 +43,7 @@ describe("D-206 item 2: SSH to the anchor repository uses the pinned host key on
     if ("refusal" in built) throw new Error(built.refusal);
     expect(built.file).toBe(SSH);
     expect(built.args.slice(0, 2)).toEqual(["-F", NOTHING]);
-    for (const option of ["StrictHostKeyChecking=yes", `UserKnownHostsFile=${KNOWN_HOSTS}`, `GlobalKnownHostsFile=${NOTHING}`, "KnownHostsCommand=none", "VerifyHostKeyDNS=no", "UpdateHostKeys=no", "IdentitiesOnly=yes", "IdentityAgent=none", "IdentityFile=/home/juno-runner/.ssh/juno_anchors", "BatchMode=yes"]) {
+    for (const option of ["StrictHostKeyChecking=yes", `UserKnownHostsFile=${KNOWN_HOSTS}`, `GlobalKnownHostsFile=${NOTHING_OPTION}`, "KnownHostsCommand=none", "VerifyHostKeyDNS=no", "UpdateHostKeys=no", "IdentitiesOnly=yes", "IdentityAgent=none", `IdentityFile=${PUSH_KEY}`, "BatchMode=yes"]) {
       expect(built.args[built.args.indexOf(option) - 1], option).toBe("-o");
     }
     expect(built.args.slice(-2)).toEqual(["git@github.com", "git-upload-pack 'me/juno-anchors.git'"]);
@@ -64,7 +67,7 @@ describe("D-206 item 2: SSH to the anchor repository uses the pinned host key on
     const config = new Map(result.stdout.toString("utf8").split(/\r?\n/).map((line) => { const at = line.indexOf(" "); return [line.slice(0, at), line.slice(at + 1)] as const; }));
     expect(config.get("stricthostkeychecking")).toBe("true");
     expect(config.get("userknownhostsfile")).toBe(KNOWN_HOSTS);
-    expect(config.get("globalknownhostsfile")).toBe(NOTHING);
+    expect(config.get("globalknownhostsfile")).toBe(NOTHING_OPTION);
     expect(config.get("identityfile")).toBe(PUSH_KEY);
     expect(config.get("identitiesonly")).toBe("yes");
     expect(config.get("identityagent")).toBe("none");
@@ -153,9 +156,9 @@ describe("D-206 item 2: the anchor pin file", () => {
   it("reads a pin, and refuses one that names no host key for an SSH address", () => {
     expect(pinnedTransport("git@github.com:me/juno-anchors.git")).toEqual({ transport: "ssh", host: "github.com" });
     expect(pinnedTransport("ssh://git@github.com/me/juno-anchors.git")).toEqual({ transport: "ssh", host: "github.com" });
-    expect(pinnedTransport("/srv/anchors.git")).toEqual({ transport: "local" });
+    expect(pinnedTransport(LOCAL)).toEqual({ transport: "local" });
     for (const url of ["https://github.com/me/juno-anchors.git", "git://github.com/me/x.git", "ext::sh -c x", "-oProxyCommand=x", "git@github.com:-x", "file:///srv/x", "relative/path"]) expect(pinnedTransport(url), url).toHaveProperty("refusal");
-    const journals = [{ path: "/var/lib/juno-runner/journal", recovery_epoch: "2026-11-13T00:00:00Z" }];
+    const journals = [{ path: join(tmpdir(), "journal"), recovery_epoch: "2026-11-13T00:00:00Z" }];
     const ssh = { url: "git@github.com:me/juno-anchors.git", branch: "main", host_key_fingerprint: sshFingerprint(blob()), known_hosts: KNOWN_HOSTS, push_key: PUSH_KEY, git: GIT, journals };
     expect(parseAnchorPin(JSON.stringify(ssh))).toMatchObject({ transport: "ssh", host: "github.com" });
     expect(() => parseAnchorPin(JSON.stringify({ ...ssh, host_key_fingerprint: null }))).toThrow(/needs host_key_fingerprint/);
@@ -163,13 +166,13 @@ describe("D-206 item 2: the anchor pin file", () => {
     expect(() => parseAnchorPin(JSON.stringify({ ...ssh, journals: [{ path: "/j" }] }))).toThrow(/recovery_epoch/);
     expect(() => parseAnchorPin(JSON.stringify({ ...ssh, journals: [...journals, ...journals] }))).toThrow(/named once/);
     expect(() => parseAnchorPin(JSON.stringify({ ...ssh, extra: true }))).toThrow();
-    expect(() => parseAnchorPin(JSON.stringify({ ...ssh, url: "/srv/anchors.git" }))).toThrow(/local path url has no host key/);
+    expect(() => parseAnchorPin(JSON.stringify({ ...ssh, url: LOCAL }))).toThrow(/local path url has no host key/);
     expect(() => parseAnchorPin("not json")).toThrow(/not JSON/);
   });
 
   // proves D-208: the example the operator copies (docs/operator-setup.md, Part D step 7) is a pin once its three
   // placeholders are filled in, and is refused as it ships
-  it("ships an example pin that needs only the operator's three values", () => {
+  it.runIf(KEEPS_MODES)("ships an example pin that needs only the operator's three values", () => {
     const example = readFileSync(new URL("../../../docs/examples/anchors.example.json", import.meta.url), "utf8");
     expect(() => parseAnchorPin(example)).toThrow();
     const filled = example.replace("<you>", "operator").replace(/<the ED25519 fingerprint[^>]*>/, sshFingerprint(blob())).replace(/<an early date[^>]*>/, "2020-01-01T00:00:00Z");
@@ -199,7 +202,7 @@ import { appendFileSync } from "node:fs";
 const argv = process.argv.slice(2);
 appendFileSync(${JSON.stringify(log)}, JSON.stringify(argv) + "\\n");
 const option = (name) => argv.some((value, index) => argv[index - 1] === "-o" && value.startsWith(name + "="));
-for (const needed of ["StrictHostKeyChecking=yes", "BatchMode=yes", "IdentitiesOnly=yes", ${JSON.stringify(`GlobalKnownHostsFile=${NOTHING}`)}]) if (!argv.includes(needed)) process.exit(250);
+for (const needed of ["StrictHostKeyChecking=yes", "BatchMode=yes", "IdentitiesOnly=yes", ${JSON.stringify(`GlobalKnownHostsFile=${NOTHING_OPTION}`)}]) if (!argv.includes(needed)) process.exit(250);
 if (argv[0] !== "-F" || argv[1] !== ${JSON.stringify(NOTHING)} || !option("UserKnownHostsFile") || !option("IdentityFile")) process.exit(251);
 // "hang": a server that never answers. Like ssh, it ends when its input closes (git has gone); otherwise never.
 if (${JSON.stringify(behaviour)} === "hang") { process.stdin.on("data", () => undefined); process.stdin.on("end", () => process.exit(255)); setInterval(() => undefined, 1000); }

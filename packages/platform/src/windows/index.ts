@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type BigIntStats, type Stats, closeSync, constants, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeSync } from "node:fs";
-import { type Server, connect } from "node:net";
+import { type Server, Socket, connect } from "node:net";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { win32 } from "node:path";
 import process from "node:process";
@@ -163,6 +163,15 @@ export const files: PlatformFiles = {
     if (entry !== null) closeSync(entry);
     closeSync(folder);
   },
+  holdBy: (folder, name) => {
+    const path = heldPath(folder);
+    for (const [fd, held] of folders) {
+      if (held.path !== path) continue;
+      const entry = opened(win32.join(path, name), O_RDONLY, 0, "any");
+      if (held.entry !== null) closeSync(held.entry);
+      folders.set(fd, { path, entry });
+    }
+  },
   held: (folder, name) => (name === undefined ? heldPath(folder) : win32.join(heldPath(folder), name)),
   withNames: (text) => text,
   // Windows writes a folder's own entries down with the file's, and lets nobody flush a folder.
@@ -180,20 +189,34 @@ const sign = (folder: string, name: string): BigIntStats | null => {
   return facts?.isFile() === true ? facts : null;
 };
 
-/** The pipe the file at `path` names. When there is none, a name that nothing answers on: the caller hears it as with any channel. */
+const newPipe = (): string => `\\\\.\\pipe\\juno-${randomBytes(24).toString("hex")}`;
+/**
+ * The pipe the file at `path` names. When there is no such file, a new name, which nobody can have taken: the caller hears
+ * that nobody listens, as with any channel. A file that is there and cannot be read, or holds something else, throws: it
+ * says nothing about who listens.
+ */
 function pipeAt(path: string): string {
+  let fd: number;
   try {
-    const fd = files.open(path, "read");
-    try {
-      const pipe = readFileSync(fd, "utf8");
-      if (/^\\\\\.\\pipe\\juno-[0-9a-f]{48}$/.test(pipe)) return pipe;
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    // Not there, or not to be read.
+    fd = files.open(path, "read");
+  } catch (error: unknown) {
+    if (isCode(error, "ENOENT")) return newPipe();
+    throw error;
   }
-  return "\\\\.\\pipe\\juno-nobody-listens";
+  try {
+    const pipe = readFileSync(fd, "utf8");
+    if (!/^\\\\\.\\pipe\\juno-[0-9a-f]{48}$/.test(pipe)) throw new Error(`${path} is not a channel of JUNO's`);
+    return pipe;
+  } finally {
+    closeSync(fd);
+  }
+}
+function connected(path: string): Socket {
+  try {
+    return connect(pipeAt(path));
+  } catch (error: unknown) {
+    return new Socket().destroy(error instanceof Error ? error : new Error(String(error)));
+  }
 }
 
 export const windows: Platform = Object.freeze({
@@ -243,7 +266,7 @@ export const windows: Platform = Object.freeze({
   channels: {
     listen: (server: Server, path: string) =>
       new Promise<void>((resolve, reject) => {
-        const pipe = `\\\\.\\pipe\\juno-${randomBytes(24).toString("hex")}`;
+        const pipe = newPipe();
         server.once("error", reject);
         try {
           const fd = files.open(path, "make", 0o600);
@@ -260,7 +283,7 @@ export const windows: Platform = Object.freeze({
           resolve();
         });
       }),
-    connect: (path: string) => connect(pipeAt(path)),
+    connect: connected,
     address: pipeAt,
     is: (facts: Stats) => facts.isFile(),
     left: (error: Error) => isCode(error, "ENOENT", "ECONNREFUSED"),

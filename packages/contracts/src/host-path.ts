@@ -1,5 +1,6 @@
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
+import { WORK_NAMESPACE } from "./grant.js";
 import { platform } from "../../platform/src/index.js";
 
 /**
@@ -25,8 +26,11 @@ export type HostPath = z.infer<typeof HostPath>;
 /** Whether `path` is `folder` or in it. A path of another form is in nothing. */
 export const hostPathWithin = (path: string, folder: string): boolean => isHostPath(path) && isHostPath(folder) && platform().files.within(path, folder) !== null;
 
-/** Whether one of two paths contains the other. */
-export const hostPathsOverlap = (a: string, b: string): boolean => hostPathWithin(a, b) || hostPathWithin(b, a);
+/** Whether one of two paths contains the other. A path of another form (a resolved one may be) cannot be told apart from any: yes. */
+export const hostPathsOverlap = (a: string, b: string): boolean => !isHostPath(a) || !isHostPath(b) || hostPathWithin(a, b) || hostPathWithin(b, a);
+
+/** Whether `path` overlaps the capability namespace (`/work`), where a path of this system can be written so at all. */
+export const inWorkNamespace = (path: string): boolean => isHostPath(WORK_NAMESPACE) && hostPathsOverlap(path, WORK_NAMESPACE);
 
 /** A path as the system resolves it; one that does not exist yet, at its nearest existing ancestor. */
 export function hostPathResolved(path: string, realpath: (path: string) => string): string {

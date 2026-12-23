@@ -8397,7 +8397,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-683 — Letter case is judged by the name the system stored
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-178 stays for Linux)
-- Linux refuses a folder that treats `A` and `a` as one name. Windows and macOS always do, so the refusal would shut every project out. There, a path is accepted only as it is stored: the system is asked for the stored name, and any other spelling is refused, with the right one in the message. So one file has one name in every rule, lock and record.
+- Linux refuses a folder that treats `A` and `a` as one name. Windows and macOS always do, so the refusal would shut every project out. There, a path is accepted only as it is stored: the system is asked for the stored name. A workspace or a project named in another spelling is refused, with the right one in the message; an AI's call is judged, locked and recorded by the stored name, whatever spelling it used. So one file has one name in every rule, lock and record.
 
 ## D-684 — Undo without a container
 - Date: 2026-12-23
@@ -8423,7 +8423,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-687 — The hang guard of a test on Windows is sized from Windows
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
-- Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests that name one get 46 s, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. No assertion changed, and no test judges by time.
+- Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests of the queue that name one get 46 s, on every system, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. (Those 15.2 s are on the machine's fast disk; CI moves the user's profile there, because its C: flushes a file over ten times slower.) No assertion changed, and no test judges by time.
+
 
 ## D-688 — Strong on Windows and macOS is the system's sandbox, and JUNO finds the level by trying it
 - Date: 2026-12-23

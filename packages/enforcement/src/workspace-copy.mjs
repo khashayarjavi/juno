@@ -64,6 +64,7 @@ const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
  * the fixed ones. When JUNO runs it itself (`workspace-run.mjs`, Phase 3A Increment 3A.3, D-684), the platform's driver
  * takes its place (`useSystem`), and what it makes gets the modes the user's own files have.
  *   folds   the system may take two spellings of a name for one file
+ *   holdBy  a folder is held by this entry of it from now on, where the system needs one: any other can be replaced
  */
 let system = {
   folds: false,
@@ -74,6 +75,7 @@ let system = {
   read: (fd, name) => openSync(at(fd, name), FILE_FLAGS),
   make: (fd, name) => openSync(at(fd, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600),
   close: closeSync,
+  holdBy: () => undefined,
   fixed: true,
 };
 export function useSystem(own) {
@@ -887,6 +889,8 @@ function putOver(dirFd, name, data, was) {
     writeNew(dirFd, beside, data);
     // The mode the file had (whether it can be run, too): by its name, one nobody could guess.
     chmodSync(at(dirFd, beside), was & 0o777);
+    // Where the folder is held by one of its files, that could be the very one to replace: from here the new one holds it.
+    system.holdBy(dirFd, beside);
     renameSync(at(dirFd, beside), at(dirFd, name));
   } catch (error) {
     try {

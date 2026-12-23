@@ -1,7 +1,7 @@
 import { platform } from "../../platform/src/index.js";
 import { type Stats, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
-import { WORK_NAMESPACE, hostPathsOverlap, isHostPath, hostPathResolved } from "../../contracts/src/index.js";
+import { WORK_NAMESPACE, hostPathsOverlap, inWorkNamespace, isHostPath, hostPathResolved } from "../../contracts/src/index.js";
 import { operatorText } from "../../journal/src/index.js";
 import { PINNED_SSH, type VerifiedPin, knownHostsRefusals, parseAnchorPin } from "./anchor-pin.js";
 import { type TrustAnchor, trustAnchorFromPem } from "./signature.js";
@@ -90,7 +90,8 @@ export function systemHostIo(): HostIo {
         return null;
       }
     },
-    realpath: (path) => realpathSync(path),
+    // As it is stored: on a system where two spellings are one name, both sides of an overlap are then told in the same one.
+    realpath: (path) => realpathSync.native(path),
     readFile: (path) => readFileSync(path, "utf8"),
     writable: (path) => platform().files.writable(path),
   };
@@ -120,7 +121,7 @@ export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
     for (const path of item.kind === "socket" ? [item.path, dirname(item.path)] : [item.path]) {
       const real = resolved(path, host);
       const named = path === item.path ? `${item.what} ${item.path}` : `the folder ${path} of ${item.what} ${item.path}`;
-      if (item.kind !== "anchor" && [...new Set([path, real])].some((candidate) => hostPathsOverlap(candidate, WORK_NAMESPACE))) refusals.push(`${named} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
+      if (item.kind !== "anchor" && [...new Set([path, real])].some((candidate) => inWorkNamespace(candidate))) refusals.push(`${named} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
       for (const root of roots) {
         if (hostPathsOverlap(real, root.real) || hostPathsOverlap(path, root.path)) {
           refusals.push(`${named} is JUNO's own state and overlaps the workspace ${root.path}, so a tool call could reach it; move the workspace or the state (D-148, D-192, D-194)`);
@@ -161,7 +162,7 @@ export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
  */
 export function rootOwnedRefusals(what: string, path: string, host: HostIo): string[] {
   if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
-  if (hostPathsOverlap(path, WORK_NAMESPACE)) return [`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`];
+  if (inWorkNamespace(path)) return [`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`];
   const facts = host.lstat(path);
   if (facts === null) return [`${what} ${path} does not exist`];
   if (facts.isSymbolicLink()) return [`${what} ${path} is a symbolic link; name the file itself (D-208)`];
@@ -239,7 +240,7 @@ export function verifyAnchorPin(path: string, journal: string, workspaces: reado
  */
 export function verifyTrustAnchor(path: string, host: HostIo): { readonly ok: true; readonly anchor: TrustAnchor } | { readonly ok: false; readonly refusals: readonly string[] } {
   if (!isHostPath(path)) return { ok: false, refusals: [`the trust anchor ${path} is not an absolute path`] };
-  if (hostPathsOverlap(path, WORK_NAMESPACE)) return { ok: false, refusals: [`the trust anchor ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`] };
+  if (inWorkNamespace(path)) return { ok: false, refusals: [`the trust anchor ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`] };
   const refusals: string[] = [];
   for (const target of [path, dirname(path)]) {
     if (host.writable(target)) refusals.push(`the trust anchor ${path} is not protected: this process can write ${target}; it must be read-only to the runner (§3.2, D-116)`);
@@ -262,7 +263,7 @@ export function laterFileRefusals(what: string, path: string, workspaces: readon
   if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
   const refusals: string[] = [];
   const real = resolved(path, host);
-  if ([path, real].some((candidate) => hostPathsOverlap(candidate, WORK_NAMESPACE))) refusals.push(`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
+  if ([path, real].some((candidate) => inWorkNamespace(candidate))) refusals.push(`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
   for (const root of workspaces) {
     if (hostPathsOverlap(real, resolved(root, host)) || hostPathsOverlap(path, root)) refusals.push(`${what} ${path} is JUNO's own state and overlaps the workspace ${root}, so a tool call could reach it; move the workspace or the state (D-148, D-194)`);
   }
