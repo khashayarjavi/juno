@@ -1,8 +1,9 @@
 import { type Stats, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Sensitivity, maxSensitivity, pathWithin, sensitivityRank } from "../../contracts/src/index.js";
@@ -113,7 +114,7 @@ afterAll(() => {
 
 /** The /work spelling of a host path in the workspace, or null outside it. */
 function toWork(host: string): string | null {
-  return host === work ? "/work" : host.startsWith(`${work}/`) ? `/work${host.slice(work.length)}` : null;
+  return host === work ? "/work" : host.startsWith(join(work, "/")) ? `/work${host.slice(work.length).split(sep).join("/")}` : null;
 }
 
 /**
@@ -482,7 +483,7 @@ describe("D-178: a case-folded folder, against the kernel where it can fold case
   // check; and, past admission, no case spelling of a path is ever classified below what the kernel opens (the resolver
   // refuses a name the kernel matched to an entry listed under another name). Where the platform cannot fold case, the
   // refusal path is tested directly.
-  it("refuses a case-folding workspace, and never classifies a case spelling below what the kernel opens", async () => {
+  it.skipIf(platform().files.folds)("refuses a case-folding workspace, and never classifies a case spelling below what the kernel opens", async () => {
     if (CASEFOLD_REQUIRED) expect(CASEFOLD_ROOT, "JUNO_CASEFOLD_REQUIRED=1 but no JUNO_CASEFOLD_ROOT").not.toBe("");
     if (CASEFOLD_ROOT === "") {
       // The refusal path, directly: a described folder with the attribute, and one whose lookups fold, are refused at

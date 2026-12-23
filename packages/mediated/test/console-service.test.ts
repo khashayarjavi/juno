@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { KEEPS_MODES, modeKept } from "../../../test/support/programs.js";
 import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,7 +79,7 @@ const challengeFiles = (): string[] => readdirSync(sockets).filter((name) => nam
 
 describe("D-276, D-300: the console's control socket", () => {
   // proves D-276: a Unix socket of the runner's, mode 0600, never a network port
-  it("is a Unix socket, mode 0600, and will not listen on a port", async () => {
+  it.runIf(KEEPS_MODES)("is a Unix socket, mode 0600, and will not listen on a port", async () => {
     const facts = statSync(socketPath);
     expect(facts.isSocket()).toBe(true);
     expect(facts.mode & 0o777).toBe(0o600);
@@ -95,7 +96,7 @@ describe("D-276, D-300: the console's control socket", () => {
       const answer = readFileSync(path, "utf8");
       return [JSON.stringify({ answer }), JSON.stringify({ close: true })];
     });
-    expect(mode).toBe(0o600);
+    expect(mode).toBe(modeKept(0o600));
     const opened = JSON.parse(lines[1] ?? "{}") as { surface?: { kind: string; integrity_floor: string } };
     expect(opened.surface).toMatchObject({ kind: "console", integrity_floor: "operator", sensitivity_max: "public" });
     expect(challengeFiles()).toEqual([]);
@@ -120,7 +121,7 @@ describe("D-276, D-300: the console's control socket", () => {
   });
 
   // proves D-276: the socket's folder must be writable by its owner alone; a folder others can write is refused
-  it("refuses to listen in a folder others can write", async () => {
+  it.runIf(KEEPS_MODES)("refuses to listen in a folder others can write", async () => {
     await service.close();
     for (const mode of [0o770, 0o777]) {
       chmodSync(sockets, mode);
@@ -141,7 +142,7 @@ describe("D-276, D-300: the console's control socket", () => {
     const looseName = join(sockets, `.juno-console-challenge-${"b".repeat(32)}`);
     writeFileSync(looseName, "c".repeat(64), { mode: 0o644 });
     chmodSync(looseName, 0o644);
-    expect(() => readChallenge(socketPath, looseName)).toThrow(/0600/);
+    if (KEEPS_MODES) expect(() => readChallenge(socketPath, looseName)).toThrow(/0600/);
     const wrongContent = join(sockets, `.juno-console-challenge-${"d".repeat(32)}`);
     writeFileSync(wrongContent, "x".repeat(64), { mode: 0o600 });
     expect(() => readChallenge(socketPath, wrongContent)).toThrow(/does not hold a challenge/);
