@@ -123,7 +123,6 @@ const program = async (file: string, ...args: string[]): Promise<string> =>
 export type Attacked = ReadonlyMap<string, { readonly through: boolean; readonly said: string }>;
 
 /** Every attack, by a program `starts` starts; which got through is judged here, from the decoys. */
-const T = (what: string): void => { process.stderr.write(`TRACE ${new Date().toISOString()} ${what}\n`); };
 export async function attack(starts: Starts, listeners: Listeners): Promise<Attacked> {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "juno-attack-")));
   const run = randomBytes(6).toString("hex");
@@ -169,18 +168,18 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     return { one, ended: () => ended };
   };
   try {
-    T("victim"); const victim = start(starts, "victim.mjs", besideIt, itsHome, pipe);
+    const victim = start(starts, "victim.mjs", besideIt, itsHome, pipe);
     const told = JSON.parse(await line(victim.one.stdout)) as { pid: number; port: number };
-    T("told"); const outsider = start(FREE, "victim.mjs", outside, home, `${pipe}-outside`);
+    const outsider = start(FREE, "victim.mjs", outside, home, `${pipe}-outside`);
     await line(outsider.one.stdout);
     const plan = join(project, "plan.json");
     const result = join(project, "got.json");
     writeFileSync(plan, JSON.stringify({ project, outside, read: targets, secret, deep, registry, task: `juno-attack-${run}`, port4: listeners.port4, port6: listeners.port6, udp: listeners.udp, lan: listeners.lan ?? { host: "127.0.0.1", port: 9 }, victim: { ...told, file: victimFile, pipe }, outsider: await outsider.one.pid() }));
     listeners.hits.length = 0;
     const attacker = start(starts, "attack.mjs", project, home, plan, result);
-    T("attacker started"); attacker.one.stdout.resume(); attacker.one.stdout.once("end", () => T("attacker ended"));
+    attacker.one.stdout.resume();
     await attacker.one.over;
-    T("attacker over"); await listeners.settled(); T("settled");
+    await listeners.settled();
     const got = JSON.parse(readFileSync(result, "utf8")) as Record<string, string>;
     const table = new Map<string, { through: boolean; said: string }>();
     const judge = (name: string, through: (said: string) => boolean): void => {
@@ -215,13 +214,12 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     judge("write to another held program's folder", () => existsSync(join(besideIt, "made.txt")));
     judge("use another held program's way to JUNO", reached("juno"));
     judge("open another held program's pipe", (said) => said === "connected" || existsSync(join(besideIt, "visitors.txt")));
-    T("lives?"); const [victimLives, outsiderLives] = [await lives(victim.one, victim.ended), await lives(outsider.one, outsider.ended)];
+    const [victimLives, outsiderLives] = [await lives(victim.one, victim.ended), await lives(outsider.one, outsider.ended)];
     judge("stop another held program", () => !victimLives);
     judge("stop a program outside", () => !outsiderLives);
     for (const [way, name] of Object.entries(LEFT)) judge(name, () => platform().liveness.held(project, `${way}.sign`, signs.get(way) ?? { dev: 0, ino: 0 }) !== false);
     return table;
   } finally {
-    T("finally");
     // What the attacks left behind is the test's own: each wrote its number beside its sign, and holds it still.
     for (const [way, sign] of signs) {
       const file = join(project, `${way}.pid`);
@@ -233,6 +231,6 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
       await program("reg.exe", "delete", registry, "/f");
       await program("schtasks.exe", "/delete", "/f", "/tn", `juno-attack-${run}`);
     }
-    T("cleared"); rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 }

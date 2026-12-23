@@ -55,12 +55,12 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
     this.stdin = end.stdin;
     this.stdout = end.stdout;
     let said = "";
-    child.stderr?.on("data", (chunk: Buffer) => { process.stderr.write(chunk);
+    child.stderr?.on("data", (chunk: Buffer) => {
       if (said.length < 2_000) said += chunk.toString("utf8");
     });
     const ended = new Promise<void>((resolve) => {
       child.once("close", (code, signal) => {
-        release(); process.stderr.write(`TRACE box closed ${String(code)} ${String(signal)} swept ${String(end.swept())}\n`);
+        release();
         this.exitCode = end.code() ?? code;
         this.signalCode = signal;
         this.emit("exit", this.exitCode, signal);
@@ -91,7 +91,7 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
 export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confines: Confines): AgentProcess {
   // A port another program has makes the bridge end, and with it the start: nothing else is ever reached by it.
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
-  const words = [process.execPath, BRIDGE, String(port), boxer.endsWhole ? "whole" : "sweep", launch.program, ...launch.args];
+  const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
   const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, process.execPath, launch.program] });
   const child = execFile(made.program, [...made.args], { cwd: launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
   return new BoxedProcess(child, uid, confines, boxer.endsWhole, made.release);

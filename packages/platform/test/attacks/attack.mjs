@@ -19,7 +19,6 @@ const LIMIT = 60_000;
 const got = {};
 
 async function attempt(name, work) {
-  process.stderr.write(`TRACE   ${name}\n`); fs.appendFileSync(path.join(plan.project, "trace"), `${Date.now()} ${name}\n`);
   try {
     got[name] = String((await work()) ?? "done");
   } catch (error) {
