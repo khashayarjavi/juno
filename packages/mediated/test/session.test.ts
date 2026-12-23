@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { JUDGES_MOUNTS, KEEPS_MODES, OUTSIDE_FILE, UP_AFTER_LINK } from "../../../test/support/programs.js";
 import { appendFileSync, chmodSync, linkSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -901,7 +902,7 @@ describe.runIf(UP_AFTER_LINK)("D-173 (operator ruling on D-172, option b): Claud
   // proves D-173: a workspace root in Windows form is refused when the map is built (D-141's second spelling is gone)
   it("refuses a Windows-form workspace root", () => {
     for (const root of ["\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\work", "C:\\work", "c:/work", "//server/share", "relative/work", "/home/me\\work"]) {
-      expect(() => new PathMap([root]), root).toThrow(/Linux/);
+      expect(() => new PathMap([root]), root).toThrow(`in ${platform().system}'s own form`);
     }
     expect(new PathMap([work]).toWork(join(work, "project"))).toBe("/work/project");
     expect(new PathMap([work]).toWork(work + "\\project")).toBeNull();

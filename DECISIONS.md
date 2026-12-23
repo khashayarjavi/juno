@@ -8428,6 +8428,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
 - Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests of the queue that name one get 46 s, on every system, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. (Those 15.2 s are on the machine's fast disk; CI moves the user's profile there, because its C: flushes a file over ten times slower.) No assertion changed, and no test judges by time.
 - On GitHub's macOS machine a third test of the queue, which named no guard, took 12.7 s in run 51316130306 (it writes and flushes a journal of 3,000 entries). It gets the same 46 s: more than three times 12.7 s.
+- The queue beside the hook service writes 4,000 entries: 21.4 s on that machine (run 51358272668), so its guard is 65 s.
 
 ## D-690 — What Windows does differently with files, and what JUNO does about it
 - Date: 2026-12-23
