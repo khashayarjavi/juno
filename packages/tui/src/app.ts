@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { displayLine } from "../../journal/src/index.js";
@@ -73,6 +74,8 @@ const ACTION_OPERATIONS: Readonly<Record<TuiAction, readonly string[]>> = {
 type Going = "on" | "leave" | "list" | { readonly project: string };
 
 type Detail = { readonly id: string; readonly engine: string; readonly model: string; readonly profile: string | null; readonly agent: { readonly name: string } | null; readonly next: { readonly send: boolean; readonly resume: string | false; readonly why: string }; readonly offer: { readonly remedy: string | null; readonly decisions: readonly string[] } | null };
+/** A file somebody changed after JUNO did, as the service shows it before an undo (D-685). */
+type Since = { readonly path: string; readonly removed: boolean; readonly lines: { readonly from: number; readonly left: readonly string[]; readonly now: readonly string[] } | null };
 type Project = { readonly id: string; readonly path: string; readonly trust: string | null; readonly grant_status: { readonly warning: string | null } | null };
 type HistoryEntry = { readonly seq: number; readonly view: EntryView | null };
 
@@ -412,20 +415,37 @@ export class TerminalApp {
   }
 
   /**
-   * `/undo [<n>] [<file>]` (Increment 1.7, D-547): the service undoes, and journals the outcome, which streams here as
-   * the session's entry; what is undone is the kernel's to decide.
+   * `/undo [<n>] [<file>] [anyway]` (Increment 1.7, D-547): the service undoes, and journals the outcome, which streams here as
+   * the session's entry; what is undone is the kernel's to decide. When somebody else changed a file since, he is shown
+   * what differs and asked (D-685): the same command with `anyway` is his yes.
    */
   async #undo(word: string, args: readonly string[]): Promise<Going> {
     if (this.#session === null) {
       this.#print([this.#p.say("error", "no_session")]);
       return "on";
     }
-    const [first, second] = args;
+    const anyway = args.at(-1) === "anyway";
+    const asked = anyway ? args.slice(0, -1) : args;
+    const [first, second] = asked;
     const counted = first !== undefined && /^[1-9][0-9]{0,3}$/.test(first);
     const file = counted ? second : first;
-    if (args.length > 2 || (args.length === 2 && !counted)) return this.#usage(word, "[<n>] [<file>]");
-    await this.#call("sessions.undo", { session: this.#session, ...(counted ? { count: Number(first) } : {}), ...(file === undefined ? {} : { file }) });
+    if (asked.length > 2 || (asked.length === 2 && !counted)) return this.#usage(word, "[<n>] [<file>] [anyway]");
+    const { since } = await this.#call<{ since?: Since[] }>("sessions.undo", { session: this.#session, ...(counted ? { count: Number(first) } : {}), ...(file === undefined ? {} : { file }), ...(anyway ? { anyway } : {}) });
+    if (since !== undefined && since.length > 0) this.#print([...since.flatMap((one) => this.#since(one)), this.#p.say("park", "undo_ask", { command: [word, ...asked, "anyway"].join(" ") })]);
     return "on";
+  }
+
+  /** One file somebody changed after JUNO did: the lines that differ, each side cut to what the configuration shows. */
+  #since({ path, removed, lines }: Since): string[] {
+    if (removed) return [this.#p.say("text", "undo_since_gone", { path })];
+    if (lines === null) return [this.#p.say("text", "undo_since_unknown", { path })];
+    const most = this.#config.since_lines;
+    const side = (heading: "undo_left" | "undo_now", all: readonly string[]): string[] => [
+      this.#p.say("text", heading),
+      ...(all.length === 0 ? [this.#p.say("dim", "undo_since_none")] : all.slice(0, most).map((line) => this.#p.say("dim", "undo_since_line", { line }))),
+      ...(all.length > most ? [this.#p.say("dim", "undo_since_more", { count: all.length - most })] : []),
+    ];
+    return [this.#p.say("text", "undo_since", { path, from: lines.from }), ...side("undo_left", lines.left), ...side("undo_now", lines.now)];
   }
 
   /** `/changes`: the session's changes as the service lists them, each file marked when undone. */
@@ -566,7 +586,7 @@ function flags(args: readonly string[]): Map<string, string> | null {
 function operatorConfig(given: string | undefined, io: TuiIo): string {
   if (given !== undefined) return given;
   const base = io.env["XDG_CONFIG_HOME"];
-  return join(base !== undefined && base.startsWith("/") ? base : join(io.home, ".config"), "juno", "tui.jsonc");
+  return join(base !== undefined && isHostPath(base) ? base : join(io.home, ".config"), "juno", "tui.jsonc");
 }
 
 /** `juno`: opens the terminal app on the project holding the current folder, or offers to add it. */

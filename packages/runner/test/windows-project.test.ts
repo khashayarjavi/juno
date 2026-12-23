@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { type ChildProcess, execFile } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:net";
@@ -29,7 +30,7 @@ import { runProjectCli } from "../src/project-cli.js";
 const GUARD_MS = 30_000;
 
 const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
-const SCRIPT = new URL("../../../scripts/windows/juno-project.ps1", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../../scripts/windows/juno-project.ps1", import.meta.url));
 const PREFIX = ["-d", "Ubuntu-24.04", "-u", "juno-runner", "--cd", "/srv/juno-work", "--exec", "/usr/local/bin/juno", "project"];
 
 function findPwsh(): string | null {

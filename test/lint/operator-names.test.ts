@@ -29,6 +29,8 @@ const FORBIDDEN: readonly { readonly what: string; readonly pattern: RegExp }[] 
 
 /** Literals that name such a thing for another reason than a message: file, the text the line holds, and why. */
 const ALLOWED: readonly { readonly file: string; readonly holds: string; readonly why: string }[] = [
+  { file: "packages/platform/src/macos/index.ts", holds: "findPrograms: (pattern: string) =>", why: "THE service commands of the macOS driver (D-682); the helper gives them to messages" },
+  { file: "packages/platform/src/macos/index.ts", holds: "removeFiles: (paths: readonly string[]) =>", why: "THE service commands of the macOS driver" },
   { file: "packages/platform/src/linux/files.ts", holds: "const at = owner === undefined", why: "the Linux driver finds which folder a handle holds (D-243); what it answers is the folder" },
   { file: "packages/platform/src/linux/files.ts", holds: "held: (folder, name) =>", why: "the Linux driver names an entry of a held folder (D-213, D-228); messages go through withNames" },
   { file: "packages/platform/src/linux/index.ts", holds: "command: (verb) =>", why: "THE service commands of the Linux driver (architecture §5.6); the helper gives them to messages" },
@@ -44,8 +46,9 @@ const ALLOWED: readonly { readonly file: string; readonly holds: string; readonl
   { file: "packages/registry/src/fs-write.ts", holds: 'const at = "/proc/self/fd/" + dir + "/" + part; let next;', why: "the sealed write program opens inside a held folder (D-228); never a message" },
   { file: "packages/registry/src/fs-write.ts", holds: 'try { fd = fs.openSync("/proc/self/fd/" + dir + "/" + name,', why: "the sealed write program opens inside a held folder (D-228); never a message" },
   { file: "packages/runner/src/journal-cli.ts", holds: "--key <journal-key.pub.pem> [--no-history] <task id>", why: "usage syntax: the key file's kind, as a placeholder, not a file named" },
-  { file: "packages/enforcement/src/workspace-copy.mjs", holds: "const at = (fd, name) => (typeof name === \"string\" ? `/proc/self/fd/${String(fd)}/${name}`", why: "the sealed program opens inside a held folder (D-228); its messages name entries from the workspace root" },
-  { file: "packages/enforcement/src/workspace-copy.mjs", holds: "const self = (fd) => `/proc/self/fd/${String(fd)}`;", why: "the sealed program reads a held folder (D-228); never a message" },
+  { file: "packages/enforcement/src/workspace-copy.mjs", holds: "at: (fd, name) => (typeof name === \"string\" ? `/proc/self/fd/${String(fd)}/${name}`", why: "the sealed program opens inside a held folder (D-228); its messages name entries from the workspace root" },
+  { file: "packages/enforcement/src/workspace-copy.mjs", holds: "self: (fd) => `/proc/self/fd/${String(fd)}`,", why: "the sealed program reads a held folder (D-228); never a message" },
+  { file: "packages/platform/src/linux/files.ts", holds: "heldPaths: Object.freeze([", why: "what Node's permission rules let the undo's own program open (D-684); never a message" },
   { file: "packages/platform/src/linux/places.ts", holds: 'code: "/opt/juno",', why: "THE install layout (D-552): where `juno install` puts JUNO's code; messages name it from this table" },
   { file: "packages/platform/src/linux/places.ts", holds: 'previousCode: "/opt/juno.previous",', why: "THE install layout (D-552): the copy kept for a step back" },
   { file: "packages/platform/src/linux/places.ts", holds: 'node: "/opt/node22/bin/node",', why: "THE install layout (D-552): the node the guide installs (Part C)" },

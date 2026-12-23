@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
-import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { KEEPS_MODES } from "../../../test/support/programs.js";
+import { platform } from "../../platform/src/index.js";
 import { GrantStore, HostPathResolver, HostReadView, type SessionLayer } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, openTestLayer, signed } from "../../enforcement/test/index.js";
 import { readTrajectory } from "../../journal/src/index.js";
@@ -57,7 +58,7 @@ function judge(session: string, tool: string, input: Record<string, unknown>): P
 /** One request straight to the door's socket; its answer's result. */
 function ask(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    const socket = createConnection(door.args.at(-1) ?? "");
+    const socket = platform().channels.connect(door.args.at(-1) ?? "");
     socket.on("error", reject);
     createInterface({ input: socket }).once("line", (line) => {
       socket.destroy();
@@ -147,7 +148,7 @@ describe("Increment 2.4 item 2: the door's place", () => {
   it("is a new folder of its own in the exchange folder, and is gone once closed", () => {
     const path = door.args.at(-1) ?? "";
     expect(dirname(dirname(path))).toBe(join(dir, "exchange"));
-    expect(statSync(dirname(path)).mode & 0o007).toBe(0);
+    if (KEEPS_MODES) expect(statSync(dirname(path)).mode & 0o007).toBe(0);
     door.close();
     expect(existsSync(path)).toBe(false);
     expect(readdirSync(join(dir, "exchange"))).toEqual([]);

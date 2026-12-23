@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { pathToFileURL } from "node:url";
 import type { AgentProcess } from "../../engine/src/index.js";
 
@@ -103,7 +104,7 @@ export class ClaudeSdkLoadError extends Error {
  * `query`. The operator's own act, on his own machine (docs/evidence/phase-0-claude-sdk.md); JUNO ships no copy.
  */
 export async function loadClaudeSdk(moduleFile: string): Promise<ClaudeSdk> {
-  if (!moduleFile.startsWith("/")) throw new ClaudeSdkLoadError(`the Claude Agent SDK must be named by an absolute path, not ${JSON.stringify(moduleFile)}`);
+  if (!isHostPath(moduleFile)) throw new ClaudeSdkLoadError(`the Claude Agent SDK must be named by an absolute path, not ${JSON.stringify(moduleFile)}`);
   let loaded: unknown;
   try {
     loaded = await import(pathToFileURL(moduleFile).href);

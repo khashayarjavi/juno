@@ -1,7 +1,10 @@
+import type { NamedPath } from "../contract.js";
 import { execFile } from "node:child_process";
 import { type Dirent, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { posix } from "node:path";
 import { shownName } from "../text.js";
+
+const { dirname, join } = posix;
 
 /**
  * Case-sensitive Linux file systems only (operator ruling of 2026-11-08 on D-177, options (a) and (b); DECISIONS.md
@@ -43,6 +46,8 @@ export type FilesystemIo = {
   readonly list: (dir: string) => readonly { readonly name: string; readonly directory: boolean }[] | null;
   /** The identity (device and inode) of the entry `path`, never following a final symlink; null when absent. */
   readonly identity: (path: string) => string | null;
+  /** On a system other than Linux, its own judgement in place of all the above (D-683). */
+  readonly judge?: (paths: readonly NamedPath[], options: { readonly tree?: boolean }) => Promise<string[]>;
   /** `lsattr -d` flags of each directory, in order; an error when any cannot be read. */
   readonly attributes: (dirs: readonly string[]) => Promise<{ readonly ok: true; readonly flags: readonly string[] } | { readonly ok: false; readonly error: string }>;
 };
@@ -105,6 +110,7 @@ function swapped(name: string): string | null {
  * looks inside the folder it moves aside.
  */
 export async function caseFoldingRefusals(paths: readonly { readonly what: string; readonly path: string }[], io: FilesystemIo, options: { readonly tree?: boolean } = {}): Promise<string[]> {
+  if (io.judge !== undefined) return io.judge(paths, options);
   const tree = options.tree !== false;
   const refusals: string[] = [];
   const text = io.mountinfo();

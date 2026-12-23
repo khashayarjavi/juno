@@ -1,4 +1,4 @@
-import { dirname, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -14,7 +14,9 @@ import {
   WorkPath,
   maxSensitivity,
   pathWithin,
+  isHostPath,
 } from "../../contracts/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import {
   type CanonicalPaths,
   type CheckpointStore,
@@ -44,7 +46,7 @@ import {
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { RunTool, type SkillReading } from "../../service/src/index.js";
 import { LockStore, type LockTable, MemoryLockTable, type Resource, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
-import { JournalIntegrityError, canonicalJson } from "../../journal/src/index.js";
+import { JournalIntegrityError, canonicalJson, operatorPath } from "../../journal/src/index.js";
 import { type Adapter, type CapabilityCall, CapabilityRegistry, RegistryEntry, loadRegistryEntry } from "../../registry/src/index.js";
 import { DeclaredSource, type ReadTarget, classifyRead } from "./reads.js";
 import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
@@ -53,7 +55,7 @@ import { patchPaths, readPatch, writePatch } from "./patch.js";
 import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
 import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
-import { type Change, type ChangeFile, ChangeNote, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
+import { type Change, type ChangeFile, ChangeNote, type PlannedFile, type SinceView, type UndoAsk, type UndoNote, changedLines, foldChange, undoPlan } from "./changes.js";
 import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange } from "./captures.js";
 
 /**
@@ -254,8 +256,8 @@ export class PathMap {
 
   constructor(roots: readonly string[]) {
     for (const root of roots) {
-      const windows = windowsFormReason(root);
-      if (windows !== null || !root.startsWith("/")) throw new MediatedError(`workspace root ${JSON.stringify(root)} is not a Linux absolute path; JUNO accepts only Linux paths (D-173)`);
+      const why = platform().files.refusal(root);
+      if (why !== null) throw new MediatedError(`workspace root ${why}; JUNO accepts only an absolute path in ${platform().system}'s own form (D-173)`);
     }
     this.#roots = roots.map((root) => (root === "/" ? root : root.replace(/\/+$/, "")));
   }
@@ -267,13 +269,10 @@ export class PathMap {
 
   /** The path under `/work`, or null when it lies under no configured root or is not a Linux absolute path (then it is outside every scope). */
   toWork(path: string): string | null {
-    if (windowsFormReason(path) !== null || !path.startsWith("/")) return null;
+    if (!isHostPath(path)) return null;
     for (const root of this.#roots) {
-      if (!path.startsWith(root)) continue;
-      const rest = path.slice(root.length);
-      if (rest !== "" && !rest.startsWith("/")) continue;
-      const mapped = "/work" + rest;
-      return mapped === "/work/" ? "/work" : mapped;
+      const rest = platform().files.within(path, root);
+      if (rest !== null) return rest === "" ? "/work" : `/work/${rest}`;
     }
     return null;
   }
@@ -309,13 +308,24 @@ type Session = {
  */
 export const KEPT_TOOLS: ReadonlySet<string> = new Set(["Write", "Edit", "Patch"]);
 
-/** What an undo answers (D-547): the outcome, its reason, and each file put back with what it now holds. */
+/**
+ * What an undo answers (D-547): the outcome, its reason, and each file put back with what it now holds. `since`: the files
+ * somebody else changed after JUNO did, which stopped it (D-685): the operator is shown them and asked.
+ */
 export type UndoAnswer = {
   readonly outcome: UndoNote["outcome"];
   readonly reason: string | null;
   readonly parts: readonly { readonly session: string; readonly call_seq: number; readonly path: string }[];
   readonly restored: UndoNote["restored"];
+  readonly since?: readonly SinceView[];
 };
+
+/** Why an undo waits for the operator's word (D-685). */
+function sinceText(since: readonly SinceView[]): string {
+  const known = since.filter((file) => file.known).map((file) => operatorPath(file.path));
+  const unknown = since.filter((file) => !file.known).map((file) => operatorPath(file.path));
+  return [...(known.length === 0 ? [] : [`somebody changed ${known.join(", ")} after JUNO did, and an undo would take that change away too`]), ...(unknown.length === 0 ? [] : [`JUNO has no record of what its change left in ${unknown.join(", ")}, so it cannot tell whether somebody changed it since`])].join("; ");
+}
 
 /** One change of a session as `changes` lists it: the run it was made in, its call, its tool and its files. */
 export type KeptChange = { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
@@ -651,7 +661,7 @@ export class MediatedSessions {
     for (const root of session.reversible) {
       // D-240 (review round 14 on PR #62): the very check the restore refuses with (D-237), on the folder holding the
       // session's folder: its file system and its case-folding attribute (read with lsattr), never inferred from a name.
-      const holding = this.#view.viewRoot + dirname(root).slice("/work".length);
+      const holding = join(this.#view.viewRoot, dirname(root).slice("/work".length));
       const folding = await caseFoldingRefusals([{ what: "the folder holding the session's folder", path: holding }], this.#filesystem, { tree: false });
       if (folding.length > 0) {
         found[root] = folding.join("; ");
@@ -721,7 +731,7 @@ export class MediatedSessions {
         if (note.success) filesNotes.push(note.data);
       }
       // D-546, D-547: the session's changes and undos, by THE fold.
-      else if (entry.kind === "note" && (type === "change" || type === "change_undo")) foldChange(changes, body.data);
+      else if (entry.kind === "note" && (type === "change" || type === "change_after" || type === "change_undo")) foldChange(changes, body.data);
     }
     // D-224 (review round 2 of PR #60, F1): §2.2.2 counts a workspace reversible only while its checkpoint can be
     // restored. A rebuilt session keeps a workspace reversible only when its journal holds that workspace's checkpoint,
@@ -851,7 +861,7 @@ export class MediatedSessions {
     const located = [
       { what: "the workspace", path: viewRoot },
       ...this.#paths.roots.filter((root) => root !== viewRoot && this.#filesystem.realpath(root) !== null).map((root) => ({ what: "the workspace", path: root })),
-      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: viewRoot + source.selector.prefix.slice("/work".length) }] : [])),
+      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: join(viewRoot, source.selector.prefix.slice("/work".length)) }] : [])),
     ];
     failures.push(...(await caseFoldingRefusals(located, this.#filesystem)));
     if (request.reversible_workspaces.length > 0 && this.#checkpoints === undefined) failures.push("no checkpoint store is configured, so no workspace can be reversible (D-136)");
@@ -1257,14 +1267,14 @@ export class MediatedSessions {
       return session === undefined ? [] : [{ run, session }];
     });
     const newest = held.at(-1);
-    const asked = { count: ask.count, file: ask.file };
-    const settle = (outcome: UndoNote["outcome"], reason: string | null, parts: readonly { session: string; call_seq: number; path: string }[], restored: UndoNote["restored"]): UndoAnswer => {
+    const asked = { count: ask.count, file: ask.file, ...(ask.anyway === undefined ? {} : { anyway: ask.anyway }) };
+    const settle = (outcome: UndoNote["outcome"], reason: string | null, parts: readonly { session: string; call_seq: number; path: string }[], restored: UndoNote["restored"], since: readonly SinceView[] = []): UndoAnswer => {
       const journalIn = parts.length === 0 ? (newest === undefined ? [] : [newest]) : held.filter(({ run }) => parts.some((part) => part.session === run));
       for (const { session } of journalIn) {
         const own = parts.filter((part) => `session-${part.session}` === session.task.id).map(({ call_seq, path }) => ({ call_seq, path }));
         this.#noteChange(session, { type: "change_undo", by, asked, outcome, reason, parts: own, restored });
       }
-      return { outcome, reason, parts, restored };
+      return { outcome, reason, parts, restored, ...(since.length === 0 ? {} : { since }) };
     };
     if (newest === undefined) return { outcome: "refused", reason: "this session has made no change JUNO kept", parts: [], restored: [] };
     if (this.#kept === undefined || this.#checkpoints === undefined) return settle("refused", "this service has no checkpoint store, so it kept no change", [], []);
@@ -1282,10 +1292,15 @@ export class MediatedSessions {
     const restored: UndoNote["restored"][number][] = [];
     const done: { session: string; call_seq: number; path: string }[] = [];
     try {
+      // D-685: a file somebody else changed since is never overwritten unasked. What JUNO left there is the record's; the
+      // program that puts the files back compares it once more, in the step that changes them.
+      const since = ask.anyway === true ? [] : await this.#since(plan.files);
+      if (typeof since === "string") return settle("refused", `JUNO could not read the files as they are now, so it cannot tell whether somebody changed them since: ${since}`, [], []);
+      if (since.length > 0) return settle("refused", sinceText(since), [], [], since);
       const roots = [...new Set(plan.files.map((file) => file.root))];
       for (const root of roots) {
         const files = plan.files.filter((file) => file.root === root);
-        const answer = await this.#kept.put(root, files.map((file) => ({ path: file.path.slice(root.length + 1), sha256: file.to })), (hash) => store.get(hash));
+        const answer = await this.#kept.put(root, files.map((file) => ({ path: file.path.slice(root.length + 1), sha256: file.to, ...(ask.anyway === true || file.now === undefined ? {} : { now: file.now }) })), (hash) => store.get(hash));
         // Every file's replaced bytes are kept, a part-way failure's too, so an undo loses nothing it moved (D-547).
         for (const bytes of (answer.contents ?? new Map<string, Buffer>()).values()) store.put(bytes);
         const putBack = new Set<string>();
@@ -1333,6 +1348,48 @@ export class MediatedSessions {
     return deny(ASKER_GONE);
   }
 
+  /**
+   * D-685: which of an undo's files somebody else changed after JUNO did, or between two of its changes, with the lines
+   * that differ; or why a file cannot be read. Empty: each holds what JUNO's own record says.
+   */
+  async #since(files: readonly PlannedFile[]): Promise<readonly SinceView[] | string> {
+    const store = this.#checkpoints?.store;
+    const found: SinceView[] = [];
+    for (const root of new Set(files.map((file) => file.root))) {
+      const own = files.filter((file) => file.root === root);
+      const read = await this.#kept?.files(root, own.map((file) => file.path.slice(root.length + 1)));
+      if (read === undefined || !read.ok) return read?.reason ?? "this service keeps no change";
+      for (const file of own) {
+        const held = read.files.find((candidate) => `${root}/${candidate.path}` === file.path)?.sha256 ?? null;
+        if (file.now !== undefined && held === file.now && !file.between) continue;
+        const bytes = (hash: string | null): Buffer | null => (hash === null ? Buffer.alloc(0) : (read.contents.get(hash) ?? (store?.has(hash) === true ? store.get(hash) : null)));
+        const [left, now] = [file.now === undefined ? null : bytes(file.now), bytes(held)];
+        found.push({ path: file.path, known: file.now !== undefined, removed: held === null, lines: left === null || now === null || held === file.now ? null : changedLines(left, now) });
+      }
+    }
+    return found;
+  }
+
+  /** D-685: what a change left in its files, kept and journalled once its call has answered, before an undo can start. */
+  async #keepAfter(session: Session, callSeq: number): Promise<void> {
+    const change = session.changes.find((candidate) => candidate.call_seq === callSeq);
+    if (change === undefined || this.#kept === undefined) return;
+    const left: { path: string; after: string | null }[] = [];
+    for (const root of new Set(change.files.map((file) => file.root))) {
+      const read = await this.#kept.files(root, change.files.filter((file) => file.root === root).map((file) => file.path.slice(root.length + 1)));
+      // Not known, so an undo asks first: said there.
+      if (!read.ok) continue;
+      try {
+        for (const bytes of read.contents.values()) this.#checkpoints?.store.put(bytes);
+      } catch {
+        // Not kept (a full disk, say), so not known either: the call's result is still journalled and its files let go.
+        continue;
+      }
+      for (const file of read.files) left.push({ path: `${root}/${file.path}`, after: file.sha256 });
+    }
+    if (left.length > 0) this.#noteChange(session, { type: "change_after", call_seq: callSeq, files: left });
+  }
+
   /** Journals a PostToolUse or PostToolUseFailure result against the call JUNO authorized (plan item 8). */
   async postToolUse(raw: unknown): Promise<{ readonly recorded: boolean }> {
     const parsed = HookInput.safeParse(raw);
@@ -1348,6 +1405,8 @@ export class MediatedSessions {
       session.shells.delete(key);
       await this.#captureAfter(session, shell);
     }
+    const answered = session.pending.get(key);
+    if (answered?.call_seq != null) await this.#keepAfter(session, answered.call_seq);
     const call = session.pending.get(key);
     session.pending.delete(key);
     session.passes.delete(key);
@@ -1693,8 +1752,8 @@ export class MediatedSessions {
     // D-173: Claude Code is governed only inside WSL2; a Windows-form path anywhere a path is named is refused, fail-closed,
     // before it is mapped, with a reason that says so. Never overridable: no remedy makes a Windows path a Linux one.
     const windows = (key: string, given: unknown): Mapped | null => {
-      const why = typeof given === "string" ? windowsFormReason(given) : null;
-      return why === null ? null : { kind: "park", reason: "scope_violation", detail: { tool: input.tool_name, field: key, windows_path: true, why: windowsFormRefusal(key, why) }, overridable: false };
+      const why = typeof given === "string" ? platform().files.formRefusal(given) : null;
+      return why === null ? null : { kind: "park", reason: "scope_violation", detail: { tool: input.tool_name, field: key, windows_path: true, why: `${key}: ${why}, so ${platform().files.formRule}` }, overridable: false };
     };
     for (const key of ["file_path", "path", "pattern", "glob"]) {
       const refused = windows(key, value(key));
@@ -1768,7 +1827,7 @@ export class MediatedSessions {
           const refused = windows("patch_text", named);
           if (refused !== null) return refused;
           if (named.split("/").includes("..")) return { kind: "reject", reason: "malformed_call: a path in a patch may not hold .." };
-          const absolute = named.startsWith("/") ? named : resolvePath(cwd, named);
+          const absolute = isAbsolute(named) ? named : resolvePath(cwd, named);
           const work = this.#paths.toWork(absolute);
           if (work === null) return outside("patch_text");
           host.set(named, absolute);
@@ -1841,7 +1900,8 @@ export class MediatedSessions {
           // D-173: every operand, absolute or not (`C:x`, `C:/x`, a single-quoted `'a\\b'`).
           const refusedOperand = windows("argv", element);
           if (refusedOperand !== null) return refusedOperand;
-          if (!element.startsWith("/")) {
+          // Absolute in any form, one JUNO takes or not: what maps nowhere is outside.
+          if (!isAbsolute(element)) {
             argv.push(element);
             continue;
           }

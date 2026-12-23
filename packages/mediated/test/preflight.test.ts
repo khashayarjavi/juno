@@ -1,6 +1,8 @@
+import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sshFingerprint } from "../../enforcement/src/index.js";
 import { HOOK_EVENTS, MANAGED_SETTINGS, hookEntry } from "../src/install.js";
+import { JUDGES_MOUNTS, KEEPS_MODES } from "../../../test/support/programs.js";
 import type { FilesystemIo } from "../src/filesystem.js";
 import { type SuperblockIo } from "../src/superblock.js";
 import { type FileFacts, type PreflightInput, type PreflightIo, account, holds, hookPreflight, runHookCheckCli } from "../src/preflight.js";
@@ -9,6 +11,10 @@ import { type FileFacts, type PreflightInput, type PreflightIo, account, holds, 
 // ordinary user, distinct from the runner, unable to change the managed hook settings, the hook it runs, JUNO's state,
 // or the socket's permissions. Here over a described file system; test/containers/hook-separation.test.ts asks the
 // kernel itself.
+
+// The layout described below is a Unix one, with owners, modes and Unix paths. The five tests that need all of it to be
+// right run where the system keeps them, two of these only where Linux judges its mounts (D-686); the others run on
+// Windows too, where each walk up ends at a drive.
 
 const RUNNER = 1000;
 const AGENT = 1001;
@@ -45,11 +51,20 @@ type Layout = Map<string, FileFacts & { readonly text?: string }>;
 const dir = (uid: number, mode: number, gid = uid): FileFacts => ({ uid, gid, mode, kind: "directory" });
 const file = (uid: number, mode: number, gid = uid): FileFacts => ({ uid, gid, mode, kind: "file" });
 
+/** The folder of Claude Code's managed settings on this system (Linux: /etc/claude-code). */
+const CLAUDE_FOLDER = dirname(MANAGED_SETTINGS);
+
+/** Every folder on the way to `path`, the topmost first. */
+function foldersTo(path: string): string[] {
+  const above = dirname(path);
+  return above === path ? [] : [...foldersTo(above), above];
+}
+
 function good(): Layout {
   return new Map<string, FileFacts & { text?: string }>([
+    ...foldersTo(MANAGED_SETTINGS).map((path) => [path, dir(0, 0o755)] as const),
     ["/", dir(0, 0o755)],
     ["/etc", dir(0, 0o755)],
-    ["/etc/claude-code", dir(0, 0o755)],
     [MANAGED_SETTINGS, { ...file(0, 0o644), text: SETTINGS }],
     ["/opt", dir(0, 0o755)],
     ["/opt/node22", dir(0, 0o755)],
@@ -88,7 +103,7 @@ function io(layout: Layout, passwd = PASSWD, group = GROUP): PreflightIo {
   return {
     lstat: (path) => layout.get(path) ?? null,
     realpath: (path) => (layout.has(path) ? path : null),
-    readdir: (path) => (layout.has(path) ? [...layout.keys()].filter((key) => key !== path && key.startsWith(path === "/" ? "/" : `${path}/`) && !key.slice(path.length + 1).includes("/")).map((key) => key.slice(path.length + 1)) : null),
+    readdir: (path) => (layout.has(path) ? [...layout.keys()].filter((key) => key !== path && dirname(key) === path).map((key) => basename(key)) : null),
     readFile: (path) => layout.get(path)?.text ?? null,
     passwd,
     group,
@@ -117,7 +132,7 @@ const changed = (path: string, facts: Partial<FileFacts>): Layout => {
 
 describe("juno hook check (D-173): the Claude Code user is separated from the runner and from the hook's configuration", () => {
   // proves D-173 (positive control): the layout STATE.md Part E builds passes
-  it("passes the layout Part E builds", () => {
+  it.runIf(KEEPS_MODES)("passes the layout Part E builds", () => {
     expect(hookPreflight(INPUT, io(good()))).toEqual([]);
   });
 
@@ -133,26 +148,26 @@ describe("juno hook check (D-173): the Claude Code user is separated from the ru
   it("refuses managed settings the agent could change, or that do not hold JUNO's fail-closed hook", () => {
     expect(hookPreflight(INPUT, io(changed(MANAGED_SETTINGS, { uid: AGENT }))).join(" ")).toMatch(/managed settings/);
     expect(hookPreflight(INPUT, io(changed(MANAGED_SETTINGS, { mode: 0o666 }))).join(" ")).toMatch(/managed settings/);
-    expect(hookPreflight(INPUT, io(changed("/etc/claude-code", { mode: 0o777 }))).join(" ")).toMatch(/managed settings/);
-    expect(hookPreflight(INPUT, io(changed("/etc", { gid: AGENT, mode: 0o775 }))).join(" ")).toMatch(/managed settings/);
+    expect(hookPreflight(INPUT, io(changed(CLAUDE_FOLDER, { mode: 0o777 }))).join(" ")).toMatch(/managed settings/);
+    expect(hookPreflight(INPUT, io(changed(dirname(CLAUDE_FOLDER), { gid: AGENT, mode: 0o775 }))).join(" ")).toMatch(/managed settings/);
     const noAllow = good();
     noAllow.set(MANAGED_SETTINGS, { ...file(0, 0o644), text: JSON.stringify({ ...JSON.parse(SETTINGS), allowManagedHooksOnly: false }) });
     expect(hookPreflight(INPUT, io(noAllow)).join(" ")).toMatch(/allowManagedHooksOnly/);
     const disabled = good();
     disabled.set(MANAGED_SETTINGS, { ...file(0, 0o644), text: JSON.stringify({ ...JSON.parse(SETTINGS), disableAllHooks: true }) });
     expect(hookPreflight(INPUT, io(disabled)).join(" ")).toMatch(/disableAllHooks/);
-    expect(hookPreflight({ ...INPUT, settings: "/home/juno-agent/.claude/settings.json" }, io(good())).join(" ")).toMatch(/must be \/etc\/claude-code\/managed-settings.json/);
+    expect(hookPreflight({ ...INPUT, settings: "/home/juno-agent/.claude/settings.json" }, io(good())).join(" ")).toContain(`must be ${MANAGED_SETTINGS}`);
     const otherSocket = good();
     otherSocket.set(MANAGED_SETTINGS, { ...file(0, 0o644), text: SETTINGS.replaceAll(SOCKET, "/tmp/agent.sock") });
     expect(hookPreflight(INPUT, io(otherSocket)).join(" ")).toMatch(/does not run/);
     const dropIn = good();
-    dropIn.set("/etc/claude-code/managed-settings.d", dir(0, 0o755));
-    dropIn.set("/etc/claude-code/managed-settings.d/other.json", { ...file(0, 0o644), text: "{}" });
+    dropIn.set(join(CLAUDE_FOLDER, "managed-settings.d"), dir(0, 0o755));
+    dropIn.set(join(CLAUDE_FOLDER, "managed-settings.d", "other.json"), { ...file(0, 0o644), text: "{}" });
     expect(hookPreflight(INPUT, io(dropIn)).join(" ")).toMatch(/drop-in/);
   });
 
   // proves D-173: the agent cannot replace what the hook runs
-  it("refuses a hook client or node the agent could replace", () => {
+  it.runIf(KEEPS_MODES)("refuses a hook client or node the agent could replace", () => {
     expect(hookPreflight(INPUT, io(changed(CLIENT, { uid: AGENT })))).not.toEqual([]);
     expect(hookPreflight(INPUT, io(changed("/opt/juno/dist/mediated/src/hook-client.js", { mode: 0o666 }))).join(" ")).toMatch(/hook-client.js/);
     expect(hookPreflight(INPUT, io(changed("/opt/juno", { uid: AGENT })))).not.toEqual([]);
@@ -193,7 +208,7 @@ describe("juno hook check (D-173): the Claude Code user is separated from the ru
 
   // proves D-206 item 2 (D-208): the anchor pin and its known-hosts file are root's own; the pin names an SSH address,
   // exactly the pinned host key, the runner's own push key, and journal folders this check judged
-  it("refuses an anchor pin that is not root's own, or that pins less than the operator's set-up requires (D-208)", () => {
+  it.runIf(KEEPS_MODES)("refuses an anchor pin that is not root's own, or that pins less than the operator's set-up requires (D-208)", () => {
     const withPin = (pin: Record<string, unknown>): Layout => { const layout = good(); layout.set(PIN, { ...file(0, 0o644), text: JSON.stringify(pin) }); return layout; };
     expect(hookPreflight(INPUT, io(changed(PIN, { uid: RUNNER }))).join("\n")).toMatch(/the anchor pin: \/etc\/juno\/anchors\.json must be owned by root/);
     expect(hookPreflight(INPUT, io(changed(PIN, { mode: 0o666 }))).join("\n")).toMatch(/the anchor pin: .* must be owned by root and writable by no one else/);
@@ -212,7 +227,7 @@ describe("juno hook check (D-173): the Claude Code user is separated from the ru
 
   // proves D-178: `juno hook check` judges the workspace and every source it is given, requires a workspace, and
   // refuses one on a Windows-mounted file system or holding a case-folding folder, with a plain reason
-  it("requires a workspace, and refuses one on a Windows mount or holding a case-folding folder (D-178)", async () => {
+  it.runIf(JUDGES_MOUNTS)("requires a workspace, and refuses one on a Windows mount or holding a case-folding folder (D-178)", async () => {
     const fsIo = (fsType: string, flags = "--------------e-------"): FilesystemIo => ({
       mountinfo: () => `20 1 0:20 / / rw - ${fsType} src rw`,
       realpath: (path) => path,
@@ -243,7 +258,7 @@ describe("juno hook check (D-173): the Claude Code user is separated from the ru
 
   // proves D-241 ruling 1 (D-242): the check refuses, in plain words, an ext4 whose superblock has the casefold feature,
   // and says on success that case folding is switched off for the whole file system
-  it("refuses a workspace on an ext4 with the casefold feature on, read from its superblock (D-242)", async () => {
+  it.runIf(JUDGES_MOUNTS)("refuses a workspace on an ext4 with the casefold feature on, read from its superblock (D-242)", async () => {
     const fsIo: FilesystemIo = { mountinfo: () => "20 1 0:20 / / rw - ext4 src rw", realpath: (path) => path, list: () => [], identity: () => null, attributes: (dirs) => Promise.resolve({ ok: true, flags: dirs.map(() => "--------------e-------") }) };
     const sbIo = (casefold: boolean): SuperblockIo => {
       const bytes = new Uint8Array(1024);

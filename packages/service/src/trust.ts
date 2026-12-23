@@ -1,9 +1,11 @@
+import { join } from "node:path";
+import { platform } from "../../platform/src/index.js";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
-import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, pathWithin } from "../../contracts/src/index.js";
+import { Grant, Integrity, SIDE_EFFECTS, Sensitivity, isHostPath } from "../../contracts/src/index.js";
 import type { CheckpointIgnore } from "../../enforcement/src/index.js";
 import { canonicalJson } from "../../journal/src/index.js";
 import { type ProjectAccess, type ProjectView, type SessionView, sessionSensitivity, windowsGrantCommand } from "./records.js";
@@ -109,17 +111,14 @@ export function loadTrustLevels(operatorFile?: string): TrustLevel[] {
 
 /** The work path a project's host folder maps to, under the service's workspace (mounted at `/work`), or null outside it. */
 export function workPathOf(workspace: string, folder: string): string | null {
-  const root = workspace === "/" ? "/" : workspace.replace(/\/+$/, "");
-  if (!pathWithin(folder, root)) return null;
-  const rest = root === "/" ? folder : folder.slice(root.length);
-  return rest === "" || rest === "/" ? "/work" : `/work${rest}`;
+  const rest = isHostPath(folder) ? platform().files.within(folder, workspace) : null;
+  return rest === null ? null : rest === "" ? "/work" : `/work/${rest}`;
 }
 
 /** The host path of a path under /work (`workPathOf`'s inverse, Increment 1.7), or null for one outside /work. */
 export function hostPathOf(workspace: string, work: string): string | null {
   if (work !== "/work" && !work.startsWith("/work/")) return null;
-  const root = workspace === "/" ? "" : workspace.replace(/\/+$/, "");
-  return work === "/work" ? root || "/" : `${root}${work.slice("/work".length)}`;
+  return join(workspace, ...work.slice("/work".length).split("/"));
 }
 
 /** The grant's principal and issuer: the operator, as every Service API connection is (spec §3.6, D-277). */

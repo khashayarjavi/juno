@@ -5,7 +5,7 @@ JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
   /params  show the effective parameters; /params set <id> <value> sets one for this session
   /sessions  list this project's sessions
   /resume  /resume <session>: go back to a session (a stopped one starts a new run)
-  /undo  undo the last change; /undo <n> the last n; /undo <file> that file's last change; /undo <n> <file>
+  /undo  undo the last change; /undo <n> the last n; /undo <file> that file's last change; /undo <n> <file>; end it with anyway when JUNO asked you first
   /changes  list this session's changes, and which are undone
   /grant  show what this project's grant allows, and how you approve
   /new  start a new session
@@ -51,6 +51,7 @@ The engine started a run (created).
   checkpoint.ignore = ".git/ node_modules/ .next/ .nuxt/ .svelte-kit/ .turbo/ .vercel/ .cache/ .parcel-cache/ dist/ build/ out/ coverage/ target/ __pycache__/ .venv/ venv/ .pytest_cache/ .mypy_cache/ .gradle/"  (defaults)
   checkpoint.max_bytes = 33554432  (defaults)
   checkpoint.max_entries = 20000  (defaults)
+  checkpoint.runs_in = "auto"  (defaults)
   engine.claude_sdk.unattended_allowed = false  (defaults)
   kernel.content_scan.deadline_ms = 5000  (defaults)
   kernel.estate.recovery_fraction = 0.5  (defaults)

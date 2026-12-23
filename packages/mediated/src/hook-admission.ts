@@ -1,6 +1,7 @@
-import { chmodSync } from "node:fs";
+import { isHostPath } from "../../contracts/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import { join } from "node:path";
-import { type Server, type Socket, connect, createServer } from "node:net";
+import { type Server, type Socket, createServer } from "node:net";
 import { z } from "zod";
 import { listenError, nothingAnswers } from "./hook-service.js";
 import { GrantStore, SessionLayer } from "../../enforcement/src/index.js";
@@ -51,22 +52,12 @@ export class HookAdmissionService {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
     // D-243: a socket file left by a service killed without a stop is removed first, under the journal's lock.
-    return this.#layer.clearStaleSocket(path, nothingAnswers).then(() => new Promise<void>((resolve, reject) => {
+    return this.#layer.clearStaleSocket(path, nothingAnswers).then(async () => {
       // D-247: a socket already in use is named by its real path, with a remedy that works.
-      const failed = (error: Error): void => reject(listenError(error, path));
-      this.#server.once("error", failed);
-      this.#server.listen(path, () => {
-        this.#server.off("error", failed);
-        try {
-          chmodSync(path, 0o600);
-        } catch (error: unknown) {
-          this.#server.close();
-          reject(error instanceof Error ? error : new Error(String(error)));
-          return;
-        }
-        resolve();
+      await platform().channels.listen(this.#server, path, 0o600).catch((error: unknown) => {
+        throw listenError(error instanceof Error ? error : new Error(String(error)), path);
       });
-    }));
+    });
   }
 
   close(): Promise<void> {
@@ -151,7 +142,7 @@ export class HookAdmissionService {
 /** `juno hook admit`'s request: asks the service on `socketPath` to admit the session file; resolves with its answer. */
 export function askAdmission(socketPath: string, file: string): Promise<unknown> {
   return new Promise<unknown>((resolve, reject) => {
-    const socket = connect(socketPath);
+    const socket = platform().channels.connect(socketPath);
     let text = "";
     socket.setTimeout(30_000, () => socket.destroy(new Error("the hook service did not answer")));
     socket.on("connect", () => socket.write(`${JSON.stringify({ admit: file })}\n`));
@@ -174,11 +165,11 @@ export function askAdmission(socketPath: string, file: string): Promise<unknown>
  */
 export function tellRefusedStart(socketPath: string, modes: readonly string[], why: string): Promise<string | null> {
   return new Promise<string | null>((resolve) => {
-    if (!socketPath.startsWith("/")) {
+    if (!isHostPath(socketPath)) {
       resolve("the admission socket is not an absolute path");
       return;
     }
-    const socket = connect(socketPath);
+    const socket = platform().channels.connect(socketPath);
     let text = "";
     socket.setTimeout(10_000, () => socket.destroy(new Error("the running service did not answer")));
     socket.on("connect", () => socket.write(`${JSON.stringify({ start_refused: { modes, why: why.slice(0, 4_000) } })}\n`));

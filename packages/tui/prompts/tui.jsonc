@@ -37,6 +37,8 @@
   "tool_target": 300,
   // In how many lines /extensions says what a package wants to do; "show all of it" says everything.
   "asks_lines": 5,
+  // The most lines shown of what somebody changed in a file after JUNO did, before you are asked whether to undo.
+  "since_lines": 12,
   // The commands: the word typed, and what it does (one of the app's actions).
   "commands": {
     "/help": { "action": "help", "help": "show the commands" },
@@ -45,7 +47,7 @@
     "/params": { "action": "params", "help": "show the effective parameters; /params set <id> <value> sets one for this session" },
     "/sessions": { "action": "sessions", "help": "list this project's sessions" },
     "/resume": { "action": "resume", "help": "/resume <session>: go back to a session (a stopped one starts a new run)" },
-    "/undo": { "action": "undo", "help": "undo the last change; /undo <n> the last n; /undo <file> that file's last change; /undo <n> <file>" },
+    "/undo": { "action": "undo", "help": "undo the last change; /undo <n> the last n; /undo <file> that file's last change; /undo <n> <file>; end it with anyway when JUNO asked you first" },
     "/changes": { "action": "changes", "help": "list this session's changes, and which are undone" },
     "/grant": { "action": "grant", "help": "show what this project's grant allows, and how you approve" },
     "/new": { "action": "new", "help": "start a new session" },
@@ -131,6 +133,16 @@
     "undo_removed": "  {path} is removed (the change had made it).",
     "undo_refused": "Nothing was undone: {reason}",
     "undo_failed": "The undo stopped part way: {reason}",
+    // Somebody changed a file after JUNO did (D-685): what differs, then the question.
+    "undo_since": "  {path}, from line {from}:",
+    "undo_since_gone": "  {path} is no longer there.",
+    "undo_since_unknown": "  {path}: what differs cannot be shown.",
+    "undo_left": "    JUNO left it as:",
+    "undo_now": "    It now reads:",
+    "undo_since_line": "      {line}",
+    "undo_since_none": "      (nothing)",
+    "undo_since_more": "      ... and {count} more",
+    "undo_ask": "Your files are as they were. Undo all the same, over what is there now? Then type: {command}",
     "changes_none": "This session has made no change JUNO kept.",
     "change_line": "  {tool} (run {run}, call {call}):",
     "change_file": "    {path}",

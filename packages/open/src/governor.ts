@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
@@ -67,12 +68,8 @@ export class GovernorChannel {
     const channel = new GovernorChannel(folder, server);
     server.on("request", (request: IncomingMessage, response: ServerResponse) => void channel.#serve(request, response));
     try {
-      await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(channel.socket, () => resolve());
-      });
       // Whoever can enter the folder (the service, and the agent account through the folder's group) may connect.
-      chmodSync(channel.socket, 0o666);
+      await platform().channels.listen(server, channel.socket, 0o666);
     } catch (error: unknown) {
       server.close();
       rmSync(folder, { recursive: true, force: true });

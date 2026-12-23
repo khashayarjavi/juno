@@ -1,3 +1,4 @@
+import { GIT } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -241,7 +242,7 @@ type Fixture = {
 function writePin(journals: readonly { readonly path: string; readonly recovery_epoch: string }[], options: { readonly path?: string; readonly url?: string } = {}): void {
   const path = options.path ?? fx.pin;
   mkdirSync(join(path, ".."), { recursive: true, mode: 0o755 });
-  writeFileSync(path, JSON.stringify({ url: options.url ?? fx.remote, branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: "/usr/bin/git", journals }), { mode: 0o644 });
+  writeFileSync(path, JSON.stringify({ url: options.url ?? fx.remote, branch: "main", host_key_fingerprint: null, known_hosts: null, push_key: null, git: GIT, journals }), { mode: 0o644 });
   chmodSync(path, 0o644);
 }
 /** Long before any grant these tests sign. */
@@ -1232,7 +1233,7 @@ describe("D-201 F: every service verifies its journal and its anchors before it 
 // ------------------------------------------------------------------------------------------------------------------
 
 async function realGit(args: readonly string[]): Promise<void> {
-  const result = await executeOutbound({ file: "/usr/bin/git", args: ["-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "init.defaultBranch=main", ...args] });
+  const result = await executeOutbound({ file: GIT, args: ["-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "init.defaultBranch=main", ...args] });
   if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString("utf8")}`);
 }
 

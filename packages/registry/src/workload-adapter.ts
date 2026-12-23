@@ -1,6 +1,6 @@
 import { platform } from "../../platform/src/index.js";
 import { z } from "zod";
-import { AbsolutePath, parseAtBoundary } from "../../contracts/src/index.js";
+import { AbsolutePath, parseAtBoundary, HostPath } from "../../contracts/src/index.js";
 import type { Adapter, OutboundInvocation } from "./adapter.js";
 import type { CapabilityCall } from "./call.js";
 
@@ -18,7 +18,7 @@ import type { CapabilityCall } from "./call.js";
 export const WORKLOAD_EXECFILE = "workload.execfile";
 
 export const WorkloadTarget = z.strictObject({
-  composeFile: AbsolutePath,
+  composeFile: HostPath,
   /** A compose project name (lower-case letters, digits, `-` and `_`). */
   project: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
   service: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),

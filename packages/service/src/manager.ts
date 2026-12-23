@@ -1,9 +1,10 @@
+import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { dirname, resolve as resolvePath } from "node:path";
 import { type EffectiveParameters, type LayerInput, type Parameter, type ParameterRegistry, type SourceLayer, layerRefusal, refusalText, resolveParameters } from "../../config/src/index.js";
 import { z } from "zod";
-import { type Grant, SENSITIVITY_LEVELS, Sensitivity, maxSensitivity, parseAtBoundary } from "../../contracts/src/index.js";
+import { type Grant, SENSITIVITY_LEVELS, Sensitivity, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
 import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
@@ -31,7 +32,7 @@ import { isAbsolute, join as joinPath, relative as relativePath } from "node:pat
 /** The service's words to a model, as data (North Star §4 rule 6; architecture §5.5): the handoff of a switch (D-544), and the skills'. */
 export const SERVICE_PROMPTS_FILE = new URL("../prompts/service.json", import.meta.url);
 const Prompts = z.strictObject({ handoff: z.string().min(1), skills: z.string().min(1), skill: z.string().min(1), use_skill: z.string().min(1), begin_skill: z.string().min(1), agent: z.string().min(1), agent_tools: z.string().min(1), agent_no_tools: z.string().min(1), plugin: z.string().min(1), documents: z.string().min(1), document: z.string().min(1), document_text: z.string().min(1), document_given: z.string().min(1), document_opened: z.string().min(1), document_here: z.string().min(1), document_no_room: z.string().min(1), document_taken_back: z.string().min(1), document_fits: z.string().min(1), document_fits_none: z.string().min(1), document_dropped: z.string().min(1) });
-const PROMPTS = parseAtBoundary(`the service's prompts ${SERVICE_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
+const PROMPTS = parseAtBoundary(`the service's prompts ${fileURLToPath(SERVICE_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(SERVICE_PROMPTS_FILE, "utf8")));
 
 /** A prompt's `{name}` places filled once each, left to right (a value's own braces are never read again). */
 function fill(template: string, values: Readonly<Record<string, string>>): string {
@@ -123,14 +124,20 @@ export type SkillView = { readonly package: string; readonly title: string; read
  */
 export type ChangeKeeper = {
   changes(runs: readonly string[]): readonly { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] }[];
-  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null }, by: string): Promise<{ readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly restored: readonly { readonly path: string; readonly to: string | null }[] }>;
+  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null; readonly anyway?: true }, by: string): Promise<{ readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly restored: readonly { readonly path: string; readonly to: string | null }[]; readonly since?: readonly SinceView[] }>;
 };
 
 /** A change, as the Service API shows it (D-547): its run and call, its tool, and its files with whether each is undone. */
 export type ChangeView = { readonly run: string; readonly call: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
 
-/** An undo's answer (D-547): the outcome, its reason, each file put back or removed, and the session as it is now. */
-export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly session: SessionView };
+/**
+ * A file somebody else changed after JUNO did, which an undo asks about first (D-685): whether JUNO knows what its own
+ * change left there, whether the file is gone, and the lines that differ, as JUNO left them and as they are now.
+ */
+export type SinceView = { readonly path: string; readonly known: boolean; readonly removed: boolean; readonly lines: { readonly from: number; readonly left: readonly string[]; readonly now: readonly string[] } | null };
+
+/** An undo's answer (D-547): the outcome, its reason, each file put back or removed, what it asks about first, and the session as it is now. */
+export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly since: readonly SinceView[]; readonly session: SessionView };
 
 /** What a new session is asked for: the operator's own choices; what he left out is the agent's or the project's. */
 type StartRequest = { readonly engine?: string; readonly model?: string; readonly profile?: string; readonly agent?: string };
@@ -268,7 +275,7 @@ export class SessionManager {
   #folder(path: string): string | null {
     let folder: boolean;
     try {
-      folder = path.startsWith("/") && resolvePath(path) === path && path !== "/" && statSync(path).isDirectory();
+      folder = isHostPath(path) && resolvePath(path) === path && dirname(path) !== path && statSync(path).isDirectory();
     } catch {
       folder = false;
     }
@@ -894,7 +901,7 @@ export class SessionManager {
    * the run whose change it undid; the service journals the outcome in the session's record (`service_undo`), whatever
    * it is, so every undo, refused ones included, is in its history. `by`: the principal who asked (the API's).
    */
-  async undo(id: string, ask: { readonly count?: number; readonly file?: string }, by: string): Promise<UndoView> {
+  async undo(id: string, ask: { readonly count?: number; readonly file?: string; readonly anyway?: true }, by: string): Promise<UndoView> {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.undo) throw new ServiceError("refused", `the undo is refused: ${allowed.why}`);
@@ -907,10 +914,13 @@ export class SessionManager {
       file = workspace === undefined ? null : workPathOf(workspace, host);
       if (file === null) throw new ServiceError("bad_request", `${ask.file} is not a file of this service's workspace`);
     }
-    const settled = this.#options.changes === undefined ? { outcome: "refused" as const, reason: "this service keeps no change, so there is nothing to undo", restored: [] } : await this.#options.changes.undo(view.runs, { count, file }, by);
+    const settled = this.#options.changes === undefined ? { outcome: "refused" as const, reason: "this service keeps no change, so there is nothing to undo", restored: [] } : await this.#options.changes.undo(view.runs, { count, file, ...(ask.anyway === undefined ? {} : { anyway: ask.anyway }) }, by);
     const files = settled.restored.map((entry) => ({ path: this.#shown(project, entry.path), removed: entry.to === null }));
-    this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason: settled.reason, files });
-    return { outcome: settled.outcome, reason: settled.reason, files, session: this.#view(id) };
+    const since = (("since" in settled ? settled.since : undefined) ?? []).map((file) => ({ ...file, path: this.#shown(project, file.path) }));
+    // The kernel names files under /work; the operator reads them as his project's.
+    const reason = since.reduce((text, file, index) => text?.replaceAll(("since" in settled ? settled.since?.[index]?.path : undefined) ?? file.path, () => file.path) ?? null, settled.reason);
+    this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason, files });
+    return { outcome: settled.outcome, reason, files, since, session: this.#view(id) };
   }
 
   /** A switch across engines (D-544): a new session continues `view`, seeded with its transcript summary. */

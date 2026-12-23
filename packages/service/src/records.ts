@@ -1,6 +1,6 @@
-import { posix } from "node:path";
+import { isAbsolute, normalize } from "node:path";
 import { z } from "zod";
-import { Grant, SIDE_EFFECTS, type Sensitivity, instant } from "../../contracts/src/index.js";
+import { Grant, SIDE_EFFECTS, type Sensitivity, instant, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
@@ -51,8 +51,11 @@ export type SessionState = (typeof SESSION_STATES)[number];
 export const ServiceNote = z.discriminatedUnion("type", [
   /** In the index: a session's record named, before its first note is written. */
   z.strictObject({ type: z.literal("service_listed"), id: z.string().regex(ID) }),
-  /** A project added: its id, name and workspace folder. */
-  z.strictObject({ type: z.literal("service_project"), id: z.string().regex(ID), name: z.string().min(1).max(200), path: z.string().startsWith("/") }),
+  /**
+   * A project added: its id, name and workspace folder. Read as leniently as it was ever written: a note that no longer
+   * reads would stop the whole service, while a folder JUNO no longer takes only has its own calls refused (`projectAt`).
+   */
+  z.strictObject({ type: z.literal("service_project"), id: z.string().regex(ID), name: z.string().min(1).max(200), path: z.string().refine((path) => isAbsolute(path) || path.startsWith("/"), "must be an absolute path") }),
   /** Parameter values set at a project's or a session's layer through the API, and the session's effective set after. */
   z.strictObject({ type: z.literal("service_values"), scope: z.enum(["project", "session"]), target: z.string().regex(ID), values: Values, effective: Values.optional() }),
   /**
@@ -217,8 +220,8 @@ export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
  * holds it, the deepest when projects nest; null when none does. `path` is absolute and normalised, or nothing matches.
  */
 export function projectAt(projects: readonly ProjectView[], path: string): ProjectView | null {
-  if (!path.startsWith("/") || posix.normalize(path) !== path) return null;
-  const holds = (folder: string): boolean => path === folder || path.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+  if (!isHostPath(path) || normalize(path) !== path) return null;
+  const holds = (folder: string): boolean => hostPathWithin(path, folder);
   return projects.filter((project) => holds(project.path)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 

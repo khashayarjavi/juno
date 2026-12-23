@@ -1,9 +1,9 @@
+import { temporaryFolder } from "../../platform/src/index.js";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { SIDE_EFFECTS, type SideEffect } from "../../contracts/src/index.js";
+import { SIDE_EFFECTS, type SideEffect, isHostPath } from "../../contracts/src/index.js";
 import {
   type AnchorReadRetry,
   type Anchoring,
@@ -25,7 +25,10 @@ import {
   StartupRefused,
   type StartupSpec,
   anchoringState,
+  checkpointRunsIn,
   dockerSealedLauncher,
+  programSealedLauncher,
+  undoRunsIn,
   checkpointLimits,
   anchoringOf,
   parseAnchorInterval,
@@ -239,18 +242,18 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       return 2;
     }
   }
-  if (consoleSocket !== undefined && (!consoleSocket.startsWith("/") || consoleSocket === socket || consoleSocket === control)) {
+  if (consoleSocket !== undefined && (!isHostPath(consoleSocket) || consoleSocket === socket || consoleSocket === control)) {
     io.err(SERVE_USAGE);
     return 2;
   }
-  if (apiSocket !== undefined && (!apiSocket.startsWith("/") || [socket, control, consoleSocket, options.get("--phone"), options.get("--gateway-socket")].includes(apiSocket))) {
+  if (apiSocket !== undefined && (!isHostPath(apiSocket) || [socket, control, consoleSocket, options.get("--phone"), options.get("--gateway-socket")].includes(apiSocket))) {
     io.err(SERVE_USAGE);
     return 2;
   }
   // Slice 2 Increment 5 (D-435, D-436): the phone, all four together or none; ids are integers, the socket absolute.
   const phoneSocket = options.get("--phone");
   const phoneIds = ["--phone-chat", "--phone-user", "--phone-group"].map((name) => options.get(name));
-  const phone = phoneSocket === undefined && phoneIds.every((value) => value === undefined) ? null : phoneSocket !== undefined && consoleSocket !== undefined && phoneSocket.startsWith("/") && ![socket, control, consoleSocket].includes(phoneSocket) && phoneIds.every((value) => value !== undefined && /^-?[0-9]{1,16}$/.test(value) && Number.isSafeInteger(Number(value))) ? { socket: phoneSocket, chat: Number(phoneIds[0]), user: Number(phoneIds[1]), group: Number(phoneIds[2]) } : undefined;
+  const phone = phoneSocket === undefined && phoneIds.every((value) => value === undefined) ? null : phoneSocket !== undefined && consoleSocket !== undefined && isHostPath(phoneSocket) && ![socket, control, consoleSocket].includes(phoneSocket) && phoneIds.every((value) => value !== undefined && /^-?[0-9]{1,16}$/.test(value) && Number.isSafeInteger(Number(value))) ? { socket: phoneSocket, chat: Number(phoneIds[0]), user: Number(phoneIds[1]), group: Number(phoneIds[2]) } : undefined;
   if (phone === undefined) {
     io.err(SERVE_USAGE);
     return 2;
@@ -262,7 +265,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const gatewayMode: GatewayMode | null | undefined =
     gatewaySession === undefined && gatewaySocket === undefined && gatewayGrants.length === 0
       ? null
-      : gatewaySession !== undefined && gatewaySocket !== undefined && gatewayGrants.length > 0 && gatewaySocket.startsWith("/") && ![socket, control, consoleSocket, phone?.socket].includes(gatewaySocket)
+      : gatewaySession !== undefined && gatewaySocket !== undefined && gatewayGrants.length > 0 && isHostPath(gatewaySocket) && ![socket, control, consoleSocket, phone?.socket].includes(gatewaySocket)
         ? { session: gatewaySession, socket: gatewaySocket, grants: gatewayGrants }
         : undefined;
   if (gatewayMode === undefined) {
@@ -306,7 +309,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // Phase 1 Increment 1.8 (D-549): the engines file, read by the program that hosts the engines (`io.engines`); only with
   // the Service API, and only where that program can host them.
   const extensionsDir = options.get("--extensions");
-  if (extensionsDir !== undefined && (apiSocket === undefined || io.extensions === undefined || !extensionsDir.startsWith("/"))) {
+  if (extensionsDir !== undefined && (apiSocket === undefined || io.extensions === undefined || !isHostPath(extensionsDir))) {
     io.err(SERVE_USAGE);
     return 2;
   }
@@ -332,15 +335,20 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   }
   const anchoring: AnchoringConfig = { journalKeyDir, anchorClone, intervalMs, pin: options.get("--anchor-pin") ?? DEFAULT_ANCHOR_PIN };
   // D-131 (plan Increment 6): a runtime that would ignore the workloads' limits stops the service from starting.
-  let rootless: boolean;
-  try {
-    const runtime = await io.runtime();
-    const why = runtimeRefusal(runtime);
-    if (why !== null) return refused(io, "serve", [why]);
-    rootless = runtime.rootless;
-  } catch (error: unknown) {
-    return refused(io, "serve", [`the container runtime could not be checked: ${error instanceof Error ? error.message : String(error)} (D-131)`]);
+  // Phase 3A Increment 3A.3 (D-684): a project in the operator's own folder needs no container, so none is asked for.
+  let keeper = io.sealed;
+  if (keeper === undefined && undoRunsIn(workspace, checkpointRunsIn(parameterStore.current)) === "program") keeper = programSealedLauncher();
+  if (keeper === undefined || io.sealed !== undefined) {
+    try {
+      const runtime = await io.runtime();
+      const why = runtimeRefusal(runtime);
+      if (why !== null) return refused(io, "serve", [why]);
+      keeper ??= dockerSealedLauncher({ rootless: runtime.rootless });
+    } catch (error: unknown) {
+      return refused(io, "serve", [`the container runtime could not be checked: ${error instanceof Error ? error.message : String(error)} (D-131)`]);
+    }
   }
+  const launcher = keeper;
   // D-178 (plan Increment 6): the workspace must be a case-sensitive Linux file system with no folding folder, checked at
   // start as well as at every admission; a workspace JUNO cannot check is refused.
   const folding = await caseFoldingRefusals([{ what: "the workspace", path: workspace }], io.filesystem);
@@ -377,7 +385,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   const gateway = options.get("--gateway");
   let sessions: MediatedSessions;
   let locks: LockStore;
-  const sealed = new SealedWorkspace(workspace, io.sealed ?? dockerSealedLauncher({ rootless }), limits);
+  const sealed = new SealedWorkspace(workspace, launcher, limits);
   // Phase 2 Increment 2.2: the session manager, once it is open, says which skills a session has; until then it has none.
   let manager: SessionManager | null = null;
   try {
@@ -495,7 +503,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
       const tasks: EngineTasks = (engine, model, seconds) => {
         const engineOn = hosted.on?.get(engine);
         if (engineOn === undefined) return Promise.reject(new Error(`engine ${engine} is not running in JUNO's service`));
-        return runRealTask({ engineOn, model, seconds, layers: scratchLayers({ folder: tmpdir(), host: io.host }), sealed: io.sealed ?? dockerSealedLauncher({ rootless }), hosted: sessions.hosted });
+        return runRealTask({ engineOn, model, seconds, layers: scratchLayers({ folder: temporaryFolder(), host: io.host }), sealed: launcher, hosted: sessions.hosted });
       };
       apiService = new ServiceApiServer(layer, { manager, parameters: () => parameterStore.current, tasks, ...(hosted.providers === undefined ? {} : { providers: hosted.providers }), ...(extensions === null ? {} : { extensions }) });
     } catch (error: unknown) {
@@ -645,7 +653,7 @@ export function systemHookServeIo(): HookServeIo {
 /** `juno hook admit`: asks the running service to admit the session file; prints `admitted` or every refusal. */
 export async function runHookAdmitCli(args: readonly string[], io: { readonly out: (text: string) => void; readonly err: (text: string) => void }): Promise<number> {
   const [flag, control, file, ...extra] = args;
-  if (flag !== "--control" || control === undefined || file === undefined || extra.length > 0 || !control.startsWith("/") || !file.startsWith("/")) {
+  if (flag !== "--control" || control === undefined || file === undefined || extra.length > 0 || !isHostPath(control) || !isHostPath(file)) {
     io.err(ADMIT_USAGE);
     return 2;
   }

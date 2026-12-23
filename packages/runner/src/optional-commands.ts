@@ -1,4 +1,5 @@
-import { platform } from "../../platform/src/index.js";
+import { isHostPath } from "../../contracts/src/index.js";
+import { platform, temporaryFolder } from "../../platform/src/index.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { tmpdir } from "node:os";
@@ -6,7 +7,7 @@ import { join } from "node:path";
 import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
 import { agentAccountLauncher, readLauncherConfig } from "../../engine/src/index.js";
 import type { AgentLauncher } from "../../engine/src/index.js";
-import { DEFAULT_ANCHOR_INTERVAL_MS, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, parseAnchorInterval, systemHostIo } from "../../enforcement/src/index.js";
+import { DEFAULT_ANCHOR_INTERVAL_MS, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, programSealedLauncher, parseAnchorInterval, systemHostIo } from "../../enforcement/src/index.js";
 import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { HOOK_SERVICE_UNIT, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
@@ -16,7 +17,7 @@ import { readEnginesFile } from "./engines.js";
 import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
 import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import { operatorSettings } from "./settings.js";
+import { installedUndoRunsIn, operatorSettings } from "./settings.js";
 import { type KeepUpRecord, SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
 
 /**
@@ -117,7 +118,7 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
   let enginesPath: string = INSTALL_LAYOUT.engines;
   for (let at = 0; at < args.length; at += 2) {
     const value = args[at + 1];
-    if (value === undefined || !value.startsWith("/")) return (err(SMOKE_USAGE), 2);
+    if (value === undefined || !isHostPath(value)) return (err(SMOKE_USAGE), 2);
     if (args[at] === "--api") api = value;
     else if (args[at] === "--engines") enginesPath = value;
     else return (err(SMOKE_USAGE), 2);
@@ -146,8 +147,8 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
     return 1;
   }
   const report = await open.runInstalledSmoke({
-    layers: scratchLayers({ folder: tmpdir(), host: systemHostIo() }),
-    sealed: dockerSealedLauncher({ rootless: true }),
+    layers: scratchLayers({ folder: temporaryFolder(), host: systemHostIo() }),
+    sealed: await installedLauncher(),
     exchange: file.exchange,
     settings: file.engines["open"],
     launcher: agentAccountLauncher({ socket: file.launcher.socket, account: file.launcher.account }),
@@ -157,13 +158,16 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
   return report.ok ? 0 : 1;
 }
 
+/** What this install keeps and undoes files with (D-684): the container beside separate accounts, else JUNO's own program. */
+const installedLauncher = async (): Promise<SealedLauncher> => ((await installedUndoRunsIn(INSTALL_LAYOUT.workspace)) === "program" ? programSealedLauncher() : dockerSealedLauncher({ rootless: true }));
+
 /** The doctor's sealed check (D-564): one sealed container keeps a scratch folder of one file, as an undo's checkpoint does. */
 async function sealedOnce(): Promise<string | null> {
   const dir = mkdtempSync(join(tmpdir(), "juno-doctor-"));
   try {
     mkdirSync(join(dir, "project"));
     writeFileSync(join(dir, "project", "a.txt"), "juno doctor\n");
-    const kept = await new SealedWorkspace(dir, dockerSealedLauncher({ rootless: true })).checkpoint("/work/project");
+    const kept = await new SealedWorkspace(dir, await installedLauncher()).checkpoint("/work/project");
     if (!kept.ok) return kept.reason;
     return kept.snapshot.manifest.some((entry) => entry.path.endsWith("a.txt")) ? null : "it ran, but did not keep the scratch file";
   } finally {

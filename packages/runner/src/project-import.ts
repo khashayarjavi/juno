@@ -276,7 +276,7 @@ class ImportRefusal extends Error {
 
 /** git, always started in the workspace, which is no repository: what it does never hangs on the caller's folder (D-588). */
 async function git(io: ImportIo, args: readonly string[], timeoutMs: number, reading: { readonly input?: string; readonly encoding?: "latin1"; readonly maxOutput?: number } = {}): Promise<string> {
-  const result = await runBoundedProgram(io.git, ["-C", io.workspace, "-c", `core.hooksPath=${platform().files.nothing}`, "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", ...args], { timeoutMs, env: { PATH: platform().programs.searchPath, HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: platform().files.nothing }, ...reading });
+  const result = await runBoundedProgram(io.git, ["-C", io.workspace, "-c", `core.hooksPath=${platform().programs.gitNothing}`, "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", ...args], { timeoutMs, env: { PATH: platform().programs.searchPath, HOME: "/nonexistent", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: platform().programs.gitNothing }, ...reading });
   if (result.code !== 0) throw new ImportRefusal(`git ${args.find((arg) => !arg.startsWith("-")) ?? ""} failed${result.code === null ? ` (stopped after ${String(timeoutMs / 1000)} s, the parameter project.import.git_seconds)` : ""}: ${result.stderr.trim().split("\n").slice(-2).join(" / ")}`);
   return result.stdout;
 }

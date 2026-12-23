@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
-import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
+import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
 import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, NeedsNewRun, turnFailure } from "../../engine/src/index.js";
 import { ASKER_GONE, type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
 import { ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
@@ -35,7 +35,7 @@ export const OPENCODE_VERSION = "2.5.1";
 /** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
 export const OPEN_PROMPTS_FILE = new URL("../prompts/open.json", import.meta.url);
 const Prompts = z.strictObject({ resume: z.string().min(1) });
-const PROMPTS = parseAtBoundary(`engine open's prompts ${OPEN_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(OPEN_PROMPTS_FILE, "utf8")));
+const PROMPTS = parseAtBoundary(`engine open's prompts ${fileURLToPath(OPEN_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(OPEN_PROMPTS_FILE, "utf8")));
 
 /** JUNO's governor plugin, as OpenCode loads it: a folder with its package.json. */
 export const OPEN_PLUGIN_FOLDER = fileURLToPath(new URL("../plugin/", import.meta.url));
@@ -119,7 +119,7 @@ export type OpenEngineOptions = {
 type LiveOptions = Omit<OpenEngineOptions, "providers" | "environment"> & { readonly providers: () => Providers; readonly key: (name: string) => string | undefined };
 
 /** A session's settings: the folder OpenCode works in, and the operator's mode C request less its id (the session's). */
-const Settings = z.strictObject({ cwd: z.string().startsWith("/"), session: z.record(z.string(), z.unknown()) });
+const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string(), z.unknown()) });
 /** What `resume` takes: the grants the operator brings in (each signed, checked as admission checks them). */
 const Resume = z.strictObject({ grants: z.array(z.string().min(1)).optional() });
 

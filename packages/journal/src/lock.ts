@@ -2,7 +2,7 @@ import { platform } from "../../platform/src/index.js";
 import { closeSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import type { AbsolutePath } from "../../contracts/src/index.js";
+import type { HostPath } from "../../contracts/src/index.js";
 import { LIVENESS_PIPE, LOCK_FILE, TAKEOVER_FILE, commandText, livenessPipeOf, lockFileOf, ownerName, removeIfNoJunoRuns, serviceCommand, takeoverFileOf } from "./operator-names.js";
 
 /**
@@ -45,6 +45,8 @@ export type HostProbe = {
   bootId(): string | null;
   /** The PID namespace this process runs in; null when it cannot be read. */
   pidNamespace(): string | null;
+  /** Whether the machine has no PID namespaces at all, so a PID nobody has is proof that its process has ended (D-690). */
+  readonly oneNumbering?: boolean;
   /** true running, false not running, null unknown. */
   isRunning(pid: number): boolean | null;
   /**
@@ -127,6 +129,9 @@ export function judgeLock(content: string, probe: HostProbe, pipe: PipeProbe = N
   if (lock.boot === null || boot === null) return { dead: false, reason: "boot_unknown" };
   if (lock.boot !== boot) return unlessHeld({ dead: true, reason: "host_rebooted" });
   const namespace = probe.pidNamespace();
+  // D-690: where every process of the machine is numbered in one row and none of its programs records a namespace, a PID
+  // nobody has is proof. A PID somebody has is none: the system may have given it out again, so there the lock stays.
+  if (probe.oneNumbering === true && lock.pid_ns === null && namespace === null && held === undefined && probe.isRunning(lock.pid) === false) return { dead: true, reason: "owner_not_running" };
   if (lock.pid_ns === null || namespace === null) return byPipe("pid_namespace_unknown");
   if (lock.pid_ns !== namespace) return byPipe("pid_namespace_differs");
   return unlessHeld(byProcess(lock, probe));
@@ -210,11 +215,15 @@ export class RunnerLockRefused extends RunnerLockError {
   ) {
     super(message);
   }
+  /** Whether the lock was seen to be held by a JUNO process that runs now: by its number, or by its sign of life (D-270). */
+  get inUse(): boolean {
+    return this.reason === "owner_running" || this.reason === "owner_holds_pipe";
+  }
 }
 
 const isCode = (error: unknown, code: string): boolean => error instanceof Error && "code" in error && error.code === code;
 
-export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => new Date(), probe: HostProbe = systemProbe, options: LockOptions = {}): RunnerLock {
+export function acquireRunnerLock(root: HostPath, clock: () => Date = () => new Date(), probe: HostProbe = systemProbe, options: LockOptions = {}): RunnerLock {
   const path = join(root, LOCK_FILE);
   // Every name a message gives is built by the one shared helper from the journal folder the code opened: as given, and
   // never the handle this process holds it by (D-243, D-247).
@@ -312,7 +321,7 @@ export function acquireRunnerLock(root: AbsolutePath, clock: () => Date = () => 
  * left by a crash refuses every runner until the operator removes it.
  */
 function clearStale(
-  root: AbsolutePath,
+  root: HostPath,
   path: string,
   holder: string,
   reason: StaleReason,

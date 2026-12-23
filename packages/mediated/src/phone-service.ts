@@ -1,6 +1,6 @@
 import { platform } from "../../platform/src/index.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, chownSync, closeSync, fchmodSync, fchownSync, fstatSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fchmodSync, fchownSync, fstatSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { type Server, type Socket, createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { type Notifier, PhoneDesk, type Presentation, SessionLayer } from "../../enforcement/src/index.js";
@@ -98,28 +98,17 @@ export class PhoneService implements Notifier {
       this.#layer.requireSocket(path, 0o660);
       // D-437: juno-agent is never in the link's group (D-436), as a member or by its primary group.
       if (platform().accounts.inGroup(platform().places.agent, this.#options.group)) throw new Error(`the phone link's group holds ${platform().places.agent}, which must never reach the link (D-436, D-437)`);
-      const folder = statSync(dirname(path));
+      const folder = platform().files.holder(dirname(path), statSync(dirname(path)));
       if (folder.uid !== uid || (folder.mode & 0o022) !== 0) throw new Error(`the phone socket's folder ${dirname(path)} must be the service's own and writable by no one else (D-436)`);
     } catch (error: unknown) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
-    return this.#layer.clearStaleSocket(path, nothingAnswers).then(() => new Promise<void>((resolve, reject) => {
-      const failed = (error: Error): void => reject(listenError(error, path));
-      this.#server.once("error", failed);
-      this.#server.listen(path, () => {
-        this.#server.off("error", failed);
-        try {
-          chownSync(path, uid, this.#options.group);
-          chmodSync(path, 0o660);
-        } catch (error: unknown) {
-          this.#server.close();
-          reject(error instanceof Error ? error : new Error(String(error)));
-          return;
-        }
-        this.#path = path;
-        resolve();
+    return this.#layer.clearStaleSocket(path, nothingAnswers).then(async () => {
+      await platform().channels.listen(this.#server, path, 0o660, this.#options.group).catch((error: unknown) => {
+        throw listenError(error instanceof Error ? error : new Error(String(error)), path);
       });
-    }));
+      this.#path = path;
+    });
   }
 
   close(): Promise<void> {

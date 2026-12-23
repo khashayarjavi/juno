@@ -1,9 +1,9 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DRIVERS, NoDriver, type Platform, platform, runPlatformConformance } from "../src/index.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DRIVERS, NoDriver, type Platform, platform, runPlatformConformance, temporaryFolder } from "../src/index.js";
 
 let folder: string;
 beforeEach(() => {
@@ -33,9 +33,10 @@ describe("the platform contract (spec/architecture.md §5.6; D-680)", () => {
     ["makes a file over another", (real) => ({ ...real, files: { ...real.files, open: (path, use, mode) => real.files.open(path, use === "make" ? "replace" : use, mode) } }), "a file is opened for exactly the use asked"],
     ["says a sign is held when nobody holds it", (real) => ({ ...real, liveness: { ...real.liveness, held: () => true } }), "the sign of life ends with its holder"],
     ["accepts any process as an AI's program", (real) => ({ ...real, confinement: { ...real.confinement, refusal: () => null } }), "a program under JUNO's own account never serves an engine"],
-  ])("finds a driver that %s", async (_label, broken, property) => {
+  ])("finds a driver that %s", async (label, broken, property) => {
     const failed = (await runPlatformConformance(broken(platform()), folder)).filter(({ passed }) => !passed).map(({ name }) => name);
-    expect(failed).toEqual([property]);
+    // Windows lets nobody move a folder that is held, so there a held folder's path is enough.
+    expect(failed).toEqual(platform().system === "Windows" && label === "names a held folder by its path alone" ? [] : [property]);
   });
 
   // proves D-413: one driver for each system, and a system with none is refused in plain words
@@ -43,5 +44,26 @@ describe("the platform contract (spec/architecture.md §5.6; D-680)", () => {
     expect(DRIVERS[process.platform]).toBe(platform());
     expect(() => platform("aix")).toThrow(NoDriver);
     expect(() => platform("aix")).toThrow(/does not run on this system yet \(aix\)/);
+  });
+
+  // proves D-680: a key's name, or a method in a journal, reads the same on every system
+  it("names every way of approving on every system, in the same words", () => {
+    const ways = Object.values(DRIVERS).map(({ approval }) => approval.ways);
+    expect(ways).toHaveLength(3);
+    for (const each of ways) expect(each).toEqual(platform().approval.ways);
+  });
+
+  // proves D-686: where the system names its temporary folder through a link, JUNO's scratch journals use the real path
+  it("gives the temporary folder by its real path", () => {
+    const real = join(folder, "real");
+    mkdirSync(real);
+    symlinkSync(real, join(folder, "named"), "junction");
+    for (const name of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(name, join(folder, "named"));
+    try {
+      expect(tmpdir()).toBe(join(folder, "named"));
+      expect(temporaryFolder()).toBe(real);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

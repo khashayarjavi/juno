@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +26,7 @@ import { type KeepUpRecord, runUp } from "../src/up.js";
  */
 const GUARD_MS = 30_000;
 
-const ROOT = new URL("../../../", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const KEEPUP = join(ROOT, "scripts", "windows", "juno-keepup.ps1");
 const UP = join(ROOT, "scripts", "windows", "juno-up.ps1");
 

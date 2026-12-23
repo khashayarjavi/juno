@@ -1,5 +1,5 @@
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { basename, join } from "node:path";
 import process from "node:process";
 import { PLATFORM_CONTRACT, PROTECTION_LEVELS, type Platform } from "./contract.js";
 
@@ -103,6 +103,23 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
     },
   },
   {
+    name: "a file of a held folder can be replaced once the new one holds the folder",
+    run: ({ files }, folder) => {
+      const base = made(folder, "replaced");
+      writeFileSync(join(base, "file"), "old");
+      const [outer, inner] = [files.openFolder(base), files.openFolder(base)];
+      try {
+        writeFileSync(join(base, "new"), "new");
+        files.holdBy(inner, "new");
+        renameSync(files.held(inner, "new"), files.held(inner, "file"));
+        must(readFileSync(files.held(outer, "file"), "utf8") === "new", "the file still holds what it held");
+      } finally {
+        files.closeFolder(inner);
+        files.closeFolder(outer);
+      }
+    },
+  },
+  {
     name: "the empty file is empty, and stays so",
     run: ({ files }) => {
       const fd = openSync(files.nothing, constants.O_RDWR);
@@ -112,14 +129,27 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
     },
   },
   {
-    name: "a folder that tells letter case apart is accepted, or refused with a reason",
+    name: "a name of another letter case is refused, or the system says how it is stored",
     run: async ({ files }, folder) => {
       const base = made(folder, "case");
       writeFileSync(join(base, "Name"), "upper");
       writeFileSync(join(base, "name"), "lower");
       const folds = readFileSync(join(base, "Name"), "utf8") === "lower";
       const refusals = await files.letterCaseRefusals([{ what: "the folder", path: base }]);
-      must(!folds || refusals.length > 0, "a folder whose names fold letter case was accepted");
+      must(!folds || refusals.length > 0 || basename(realpathSync.native(join(base, "nAME"))) === "Name", "a folder whose names fold letter case was accepted, and the system does not say how a name is stored");
+    },
+  },
+  {
+    name: "a file keeps the mark that it is a program, or the driver says that none is kept",
+    run: ({ files }, folder) => {
+      const path = join(made(folder, "program-mark"), "program");
+      writeFileSync(path, "");
+      chmodSync(path, 0o700);
+      const facts = lstatSync(path);
+      const marked = (facts.mode & 0o111) !== 0;
+      chmodSync(path, 0o600);
+      const after = lstatSync(path);
+      must((marked && (after.mode & 0o111) === 0) === files.programMark, "the driver says otherwise");
     },
   },
   {
@@ -130,9 +160,12 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
       must(unmade === null, `the sign could not be made: ${unmade ?? ""}`);
       const holding = liveness.hold(base, "sign");
       must(holding !== null, "the sign could not be held");
-      must(liveness.held(base, "sign", holding.pipe) === true, "a held sign is not seen");
-      must(liveness.held(base, "sign", { dev: holding.pipe.dev, ino: holding.pipe.ino + 1 }) === null, "another sign was taken for the one recorded");
-      closeSync(holding.fd);
+      try {
+        must(liveness.held(base, "sign", holding.pipe) === true, "a held sign is not seen");
+        must(liveness.held(base, "sign", { dev: holding.pipe.dev, ino: holding.pipe.ino + 1 }) === null, "another sign was taken for the one recorded");
+      } finally {
+        closeSync(holding.fd);
+      }
       must(liveness.held(base, "sign", holding.pipe) === false, "a sign nobody holds is still seen as held");
     },
   },
@@ -142,7 +175,12 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
       must(processes.pid === process.pid, "it takes this program for another");
       must(processes.isRunning(process.pid) === true, "this program is not seen as running");
       const start = processes.startTime(process.pid);
-      must(start !== null && start === processes.startTime(process.pid), "when this program started is not told, or told differently each time");
+      must(start === processes.startTime(process.pid), "when this program started is told differently each time");
+      must((start === null) === (processes.pidNamespace() === null), "process numbers are to be trusted, and when this program started is not told");
+      must((processes.hostId() ?? "") !== "" && processes.hostId() === processes.hostId(), "the machine is not told");
+      must((processes.bootId() ?? "") !== "" && processes.bootId() === processes.bootId(), "the machine's start is not told");
+      must(!processes.oneNumbering || processes.pidNamespace() === null, "all processes are numbered in one row, and yet in a namespace");
+      must(processes.isRunning(0x3ffffe) !== true, "a program that is not there is seen as running");
       const holds = processes.accountsOf(process.pid);
       must(holds !== null && holds.includes(accounts.self.acting), "this program's own account is not told");
       must(processes.accountsOf(0x7fffffff) === null, "a program that is not there has an account");
@@ -170,7 +208,7 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
   {
     name: "a program under JUNO's own account never serves an engine",
     run: ({ confinement, accounts }) => {
-      must(confinement.level === "basic" || confinement.refusal(process.pid, accounts.self.started) !== null, "JUNO's own process was accepted as an AI's program");
+      must(confinement.refusal(process.pid, accounts.self.started) !== null, "JUNO's own process was accepted as an AI's program");
     },
   },
   {

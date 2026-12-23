@@ -1,3 +1,5 @@
+import { platform } from "../../platform/src/index.js";
+import { JUDGES_MOUNTS, KEEPS_MODES, OUTSIDE_FILE, UP_AFTER_LINK } from "../../../test/support/programs.js";
 import { appendFileSync, chmodSync, linkSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,7 +138,7 @@ describe("§4.3 a session is a Task (V6-6) and §7.8 E2", () => {
   });
 });
 
-describe("D-178: admission refuses a workspace or source that is not on a case-sensitive Linux file system", () => {
+describe.runIf(JUDGES_MOUNTS)("D-178: admission refuses a workspace or source that is not on a case-sensitive Linux file system", () => {
   const described = (fsType: string, folding: string | null = null): FilesystemIo => ({
     ...systemFilesystemIo(),
     mountinfo: () => `20 1 0:20 / / rw - ${fsType} src rw`,
@@ -186,7 +188,7 @@ describe("§4.3 park mapping (V6-3): a park denies with its reason, and is journ
 
   // proves §4.3: a path outside the operator's workspace maps nowhere, so it is outside every scope
   it("denies a path outside the workspace", async () => {
-    expect(await call("Read", { file_path: "/etc/passwd" })).toMatchObject({ decision: "deny" });
+    expect(await call("Read", { file_path: OUTSIDE_FILE })).toMatchObject({ decision: "deny" });
     expect(parks()).toMatchObject([{ reason: "scope_violation", outside_workspace: true }]);
   });
 
@@ -225,7 +227,7 @@ describe("§2.3.2 Bash in hook mode", () => {
     writeFileSync(join(kept, "book.md"), "a whole document\n");
     symlinkSync(join(kept, "book.md"), join(work, "project", "book"));
     for (const operand of [join(kept, "book.md"), "../../store/kept/files/book.md", "book"]) {
-      expect(await call("Bash", { command: `cat ${operand}` }), operand).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
+      expect(await call("Bash", { command: `cat '${operand}'` }), operand).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
     }
   });
 
@@ -234,8 +236,10 @@ describe("§2.3.2 Bash in hook mode", () => {
   it("judges absolute Bash operands on the host path the harness will touch", async () => {
     expect(await call("Bash", { command: "cat /work/project/notes.txt" })).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
     // The rebuilt command keeps the host path the harness will touch, quoted; the boundary judged its /work mapping.
-    expect(await call("Bash", { command: `cat ${join(work, "project", "notes.txt")}` })).toEqual({ decision: "allow", updatedInput: { command: `/usr/bin/cat '${join(work, "project", "notes.txt")}'` } });
+    expect(await call("Bash", { command: `cat '${join(work, "project", "notes.txt")}'` })).toEqual({ decision: "allow", updatedInput: { command: `/usr/bin/cat '${join(work, "project", "notes.txt")}'` } });
     expect(await call("Bash", { command: "rm /work/project/notes.txt" })).toMatchObject({ decision: "deny" });
+    // Review round 1 of PR #139: an absolute operand too long for JUNO to take is outside every scope, never a plain word.
+    for (const filler of ["/".repeat(5000), "./".repeat(2500)]) expect(await call("Bash", { command: `cat /work/${filler}project/notes.txt` })).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
   });
 
   // proves §4.3 acceptance test 2 at the protocol level: shell syntax or an interpreter parks integrity_floor, not overridable
@@ -322,8 +326,9 @@ describe("§2.2.2 in hook mode", () => {
     expect(await call("Write", { file_path: join(work, "project", "a.txt"), content: "a" })).toEqual({ decision: "none" });
     // Round 3's trap (D-225), one folder up: a sticky bit on the folder holding the workspace, where the kernel would
     // let the restore rename only what the runner owns.
-    chmodSync(work, 0o1755);
-    try {
+    // (Windows has no such bit: there, the store's lost file below is the case.)
+    if (KEEPS_MODES) chmodSync(work, 0o1755);
+    if (KEEPS_MODES) try {
       expect(await call("Write", { file_path: join(work, "project", "b.txt"), content: "b" })).toMatchObject({ decision: "deny", reason: expect.stringContaining("integrity_floor") });
       expect(recorded()).toContain(`the restore could not move /work/project aside: it could not change /work`);
     } finally {
@@ -344,7 +349,7 @@ describe("§2.2.2 in hook mode", () => {
   // folder holding the workspace, reading its case-folding attribute itself (never inferring it from a name a session
   // chose). Once that folder carries the attribute, the next Write parks with the reason; without it, Writes proceed.
   // (This machine cannot mount a case-folding file system, so the attribute is reported by the file-system reader.)
-  it("parks a Write once the folder holding the workspace has the case-folding attribute", async () => {
+  it.runIf(JUDGES_MOUNTS)("parks a Write once the folder holding the workspace has the case-folding attribute", async () => {
     let folds = false;
     const system = systemFilesystemIo();
     const reader = { ...system, attributes: async (dirs: readonly string[]) => (folds && dirs.includes(work) ? { ok: true as const, flags: dirs.map((folder) => (folder === work ? "----F----" : "---------")) } : system.attributes(dirs)) };
@@ -542,8 +547,8 @@ describe("§4.3 V6-7 on what the call will read (D-156, PR #38 review round 4)",
     mkdirSync(join(work, "project", "pub"));
     symlinkSync(join(work, "project", "secrets", "sub"), join(work, "project", "pub", "lnk"));
     const session = await withLs("gate-dotdot");
-    expect(await ask(session, "gate-dotdot", "Bash", { command: "cat pub/lnk/../key.txt" })).toMatchObject({ decision: "deny", reason: expect.stringContaining("sensitivity_ceiling") });
-    expect(lastPark("gate-dotdot")).toMatchObject(gated);
+    expect(await ask(session, "gate-dotdot", "Bash", { command: "cat pub/lnk/../key.txt" })).toMatchObject({ decision: "deny", reason: expect.stringContaining(UP_AFTER_LINK ? "sensitivity_ceiling" : "scope_violation") });
+    if (UP_AFTER_LINK) expect(lastPark("gate-dotdot")).toMatchObject(gated);
     // A Read naming `..` is refused by the path type (malformed_call); it never runs.
     expect(await ask(session, "gate-dotdot", "Read", { file_path: `${join(work, "project", "pub", "lnk")}/../key.txt` })).toMatchObject({ decision: "deny" });
     // Control: `..` with no link before it stays where the text says, an ordinary file read at its own class.
@@ -661,7 +666,7 @@ describe("refuse cleverness (D-168, refined by D-174: a shortcut inside one sour
     const session = await withLs("clever-2");
     mkdirSync(join(work, "project", "docs", "sub"));
     symlinkSync(join(work, "project", "docs", "sub"), join(work, "project", "e"));
-    for (const command of ["cat d/a.txt", "ls -R d", "ls -R tree", "cat e/../a.txt"]) {
+    for (const command of ["cat d/a.txt", "ls -R d", "ls -R tree", ...(UP_AFTER_LINK ? ["cat e/../a.txt"] : [])]) {
       expect(await ask(session, "clever-2", "Bash", { command }), command).toMatchObject({ decision: "allow" });
       expect(lastResult("clever-2")?.data_class, command).toEqual({ sensitivity: "internal", integrity: "untrusted" });
     }
@@ -687,7 +692,7 @@ describe("refuse cleverness (D-168, refined by D-174: a shortcut inside one sour
     symlinkSync(join(work, "project"), join(work, "project", "tree", "up"));
     const session = await withLs("clever-3");
     for (const command of ["cat s/key.txt", "ls -R s", "ls -R tree", "cat x/../key.txt", "cat secrets/back.lnk"]) {
-      expect(await ask(session, "clever-3", "Bash", { command }), command).toMatchObject(parked);
+      expect(await ask(session, "clever-3", "Bash", { command }), command).toMatchObject(UP_AFTER_LINK || !command.includes("..") ? parked : { decision: "deny" });
     }
     expect(await ask(session, "clever-3", "Read", { file_path: join(work, "project", "s", "key.txt") })).toMatchObject(parked);
     expect(await ask(session, "clever-3", "Glob", { pattern: "*", path: join(work, "project", "tree") })).toMatchObject(parked);
@@ -824,7 +829,8 @@ describe("§4.3 sensitivity (V6-7), subagents, results and the rejection limit",
   });
 });
 
-describe("D-173 (operator ruling on D-172, option b): Claude Code is governed only inside WSL2; JUNO accepts only Linux absolute paths", () => {
+// (What JUNO takes on Windows itself is proven in names.test.ts, D-683.)
+describe.runIf(UP_AFTER_LINK)("D-173 (operator ruling on D-172, option b): Claude Code is governed only inside WSL2; JUNO accepts only Linux absolute paths", () => {
   const WINDOWS_FORMS = (): readonly string[] => [
     "\\\\wsl.localhost\\Ubuntu-24.04" + join(work, "project", "notes.txt").replace(/\//g, "\\"),
     "\\\\wsl$\\Ubuntu-24.04" + join(work, "project", "notes.txt").replace(/\//g, "\\"),
@@ -896,7 +902,7 @@ describe("D-173 (operator ruling on D-172, option b): Claude Code is governed on
   // proves D-173: a workspace root in Windows form is refused when the map is built (D-141's second spelling is gone)
   it("refuses a Windows-form workspace root", () => {
     for (const root of ["\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\work", "C:\\work", "c:/work", "//server/share", "relative/work", "/home/me\\work"]) {
-      expect(() => new PathMap([root]), root).toThrow(/Linux/);
+      expect(() => new PathMap([root]), root).toThrow(`in ${platform().system}'s own form`);
     }
     expect(new PathMap([work]).toWork(join(work, "project"))).toBe("/work/project");
     expect(new PathMap([work]).toWork(work + "\\project")).toBeNull();

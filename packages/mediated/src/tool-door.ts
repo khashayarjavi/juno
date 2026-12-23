@@ -1,6 +1,7 @@
+import { platform } from "../../platform/src/index.js";
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
-import { type Server, type Socket, createServer } from "node:net";
+import { type Socket, createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SessionLayer } from "../../enforcement/src/index.js";
@@ -61,9 +62,8 @@ export class ToolDoorService implements ToolDoors {
       rmSync(folder, { recursive: true, force: true });
     };
     try {
-      await listening(server, path);
       // Whoever can enter the folder (the service, and the agent account through the folder's group) may connect.
-      chmodSync(path, 0o666);
+      await platform().channels.listen(server, path, 0o666);
     } catch (error: unknown) {
       close();
       throw error;
@@ -116,14 +116,4 @@ export class ToolDoorService implements ToolDoors {
 
 function refused(text: string): { readonly content: readonly unknown[]; readonly isError: boolean; readonly resultType: string } {
   return { resultType: "complete", content: [{ type: "text", text }], isError: true };
-}
-
-function listening(server: Server, path: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(path, () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
 }

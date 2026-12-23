@@ -24,5 +24,5 @@ Undone:
   a.txt is back as it was.
   a.txt is removed (the change had made it).
 Nothing was undone: there is no change left to undo in this session
-Usage: /undo [<n>] [<file>]
+Usage: /undo [<n>] [<file>] [anyway]
 The session goes on in the service; `juno` comes back to it.

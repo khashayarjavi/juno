@@ -1,3 +1,5 @@
+import { HostAddress } from "../../contracts/src/index.js";
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
@@ -91,6 +93,15 @@ const Words = z.strictObject({
   undo_removed: z.string(),
   undo_refused: z.string(),
   undo_failed: z.string(),
+  undo_since: z.string(),
+  undo_since_gone: z.string(),
+  undo_since_unknown: z.string(),
+  undo_since_line: z.string(),
+  undo_since_none: z.string(),
+  undo_since_more: z.string(),
+  undo_left: z.string(),
+  undo_now: z.string(),
+  undo_ask: z.string(),
   changes_none: z.string(),
   change_line: z.string(),
   change_file: z.string(),
@@ -279,7 +290,7 @@ const Key = z.string().min(1).max(16).regex(/^[^\s/]+$/, "a key is typed alone: 
 
 export const TuiConfig = z.strictObject({
   schema: z.literal(1),
-  socket: z.string().startsWith("/").nullable(),
+  socket: HostAddress.nullable(),
   engine: z.string().min(1).nullable(),
   model: z.string().min(1).nullable(),
   color: z.enum(["auto", "always", "never"]),
@@ -294,6 +305,8 @@ export const TuiConfig = z.strictObject({
   tool_target: z.int().min(20).max(10_000),
   /** In how many lines a package's asks are shown; the whole list is shown when he asks for it. */
   asks_lines: z.int().min(2).max(100),
+  /** The most lines of each side of a change somebody made after JUNO, before an undo asks (D-685). */
+  since_lines: z.int().min(1).max(500),
   words: Words,
   /** What the app says while Windows does each action. */
   waiting: z.record(z.string(), z.string()),
@@ -340,9 +353,9 @@ export function readTuiConfig(files: readonly { readonly source: string; readonl
 /** The shipped configuration, and the operator's file when there is one. */
 export function loadTuiConfig(operatorFile: string | null, read: (path: string | URL) => string | null = readIfThere): TuiConfig {
   const shipped = read(SHIPPED_TUI_CONFIG);
-  if (shipped === null) throw new TuiConfigError(`the shipped configuration ${SHIPPED_TUI_CONFIG.pathname} is missing`);
+  if (shipped === null) throw new TuiConfigError(`the shipped configuration ${fileURLToPath(SHIPPED_TUI_CONFIG)} is missing`);
   const operator = operatorFile === null ? null : read(operatorFile);
-  return readTuiConfig([{ source: SHIPPED_TUI_CONFIG.pathname, text: shipped }, ...(operator === null || operatorFile === null ? [] : [{ source: operatorFile, text: operator }])]);
+  return readTuiConfig([{ source: fileURLToPath(SHIPPED_TUI_CONFIG), text: shipped }, ...(operator === null || operatorFile === null ? [] : [{ source: operatorFile, text: operator }])]);
 }
 
 function readIfThere(path: string | URL): string | null {

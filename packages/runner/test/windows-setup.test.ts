@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
@@ -30,8 +31,8 @@ import { currentApproval } from "../../service/src/index.js";
 const GUARD_MS = 60_000;
 const runFile = promisify(execFile);
 
-const SCRIPT = new URL("../../../scripts/windows/juno-setup.ps1", import.meta.url).pathname;
-const WINDOWS = new URL("../../../scripts/windows/", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../../scripts/windows/juno-setup.ps1", import.meta.url));
+const WINDOWS = fileURLToPath(new URL("../../../scripts/windows/", import.meta.url));
 const GIT = "/usr/bin/git";
 
 function findPwsh(): string | null {

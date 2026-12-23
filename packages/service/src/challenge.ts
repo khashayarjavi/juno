@@ -2,7 +2,6 @@ import { platform } from "../../platform/src/index.js";
 import { closeSync, fchmodSync, fstatSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { basename, dirname } from "node:path";
-import { connect } from "node:net";
 import { z } from "zod";
 
 /**
@@ -43,7 +42,7 @@ export function writeChallenge(path: string, uid: number): Buffer {
   try {
     // A default ACL on the folder could add a named reader; mode 0600 sets the ACL mask to none (D-300).
     fchmodSync(fd, 0o600);
-    const facts = fstatSync(fd);
+    const facts = platform().files.holder(path, fstatSync(fd));
     if (facts.uid !== uid || (facts.mode & 0o077) !== 0) throw new Error("the challenge file is not the runner's own, mode 0600");
     writeSync(fd, secret.toString("hex"));
   } finally {
@@ -83,7 +82,8 @@ export function readChallengeFile(socketPath: string, challenge: string, prefix:
   const fd = platform().files.open(challenge, "read");
   try {
     const facts = fstatSync(fd);
-    if (!facts.isFile() || facts.uid !== (platform().accounts.self.started) || (facts.mode & 0o777) !== 0o600 || facts.size !== 64) throw new Error(`the challenge is not a 0600 file of this user's own holding a challenge, so the ${what} read nothing (D-300)`);
+    const holder = platform().files.holder(challenge, facts);
+    if (!facts.isFile() || holder.uid !== platform().accounts.self.started || (holder.mode & 0o777) !== 0o600 || facts.size !== 64) throw new Error(`the challenge is not a 0600 file of this user's own holding a challenge, so the ${what} read nothing (D-300)`);
     const text = readFileSync(fd, "utf8");
     if (!/^[0-9a-f]{64}$/.test(text)) throw new Error(`the challenge file does not hold a challenge, so the ${what} sent nothing (D-300)`);
     return text;
@@ -98,14 +98,14 @@ export function readChallengeFile(socketPath: string, challenge: string, prefix:
  */
 export function nothingAnswers(socketPath: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const probe = connect(socketPath);
+    const probe = platform().channels.connect(socketPath);
     probe.once("connect", () => {
       probe.destroy();
       resolve(false);
     });
     probe.once("error", (error: Error) => {
       probe.destroy();
-      resolve("code" in error && error.code === "ECONNREFUSED");
+      resolve(platform().channels.left(error));
     });
   });
 }

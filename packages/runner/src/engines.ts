@@ -1,8 +1,8 @@
+import { temporaryFolder } from "../../platform/src/index.js";
 import { readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { z } from "zod";
 import { type Parameter, parseJsonc } from "../../config/src/index.js";
-import { Sensitivity } from "../../contracts/src/index.js";
+import { Sensitivity, HostAddress } from "../../contracts/src/index.js";
 import { EngineRegistry, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { type HostIo, systemHostIo } from "../../enforcement/src/index.js";
 import { type EngineHostModule, type HookServeIo, type HostedEngine, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
@@ -19,7 +19,7 @@ import { SERVICE_INTERNET_SENSITIVITY, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CAL
 /** The engine packages the service can host, by engine name: each loaded at run time from this path. */
 const ENGINE_MODULES: Readonly<Record<string, string>> = { open: "../../open/src/index.js", "claude-sdk": "../../claude-sdk/src/index.js" };
 
-const Absolute = z.string().startsWith("/").max(4096);
+const Absolute = HostAddress;
 
 /** The operator's engines file. */
 export const EnginesFile = z.strictObject({
@@ -84,7 +84,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
       const on = new Map<string, HostedEngine["on"]>();
       let providers: HostedEngines["providers"];
       const launcher = agentAccountLauncher({ socket: file.launcher.socket, account: file.launcher.account });
-      const layers = scratchLayers({ folder: file.scratch ?? tmpdir(), host: options.host ?? systemHostIo() });
+      const layers = scratchLayers({ folder: file.scratch ?? temporaryFolder(), host: options.host ?? systemHostIo() });
       for (const { name, module } of loaded) {
         if (module === null) {
           notes.push(`engine ${name} is not registered: its package is not part of this copy of JUNO (D-549)`);

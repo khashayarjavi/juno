@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { z } from "zod";
 import { type DataClass, type Sensitivity, type SideEffect, Task, maxSensitivity, pathWithin } from "../../contracts/src/index.js";
 import { LockStore, type LockTable, MemoryLockTable, admittedMode, lockDeniedText, lockForCall, unlockCall } from "../../enforcement/src/index.js";
@@ -211,7 +212,7 @@ export class McpGateway {
     const viewRoot = this.#options.view.viewRoot;
     failures.push(...(await caseFoldingRefusals([
       { what: "the workspace", path: viewRoot },
-      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: viewRoot + source.selector.prefix.slice("/work".length) }] : [])),
+      ...request.sources.flatMap((source) => (source.selector.kind === "path" ? [{ what: `source ${source.id}`, path: join(viewRoot, source.selector.prefix.slice("/work".length)) }] : [])),
     ], this.#options.filesystem)));
     const registry = new CapabilityRegistry();
     const tools = new Map<string, { capability: string; reads: string | undefined; constants: Record<string, (string | number | boolean)[]> }>();

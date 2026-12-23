@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { probeContainerRuntime, runtimeRefusal, type ServiceName, systemHostIo } from "../../enforcement/src/index.js";
 import { McpGateway } from "../../mediated/src/index.js";
 import { runGatewayCli } from "../../mediated/src/index.js";
@@ -93,7 +94,7 @@ async function runHookServe(args: readonly string[]): Promise<number> {
   const named = (flag: string): string | undefined => {
     const at = args.indexOf(flag);
     const value = at >= 0 ? args[at + 1] : undefined;
-    return value?.startsWith("/") === true ? value : undefined;
+    return value !== undefined && isHostPath(value) ? value : undefined;
   };
   const file = named("--engines");
   let hosting: Awaited<ReturnType<typeof engineHosting>> | null = null;
@@ -163,6 +164,7 @@ export const ENTRY_POINTS: readonly EntryPoint[] = [
   { id: "juno-hook", kind: "program", module: "packages/mediated/src/hook-client.ts", program: "packages/mediated/src/juno-hook.ts", name: "main", service: null, admits: false, why: "Claude Code's hook client: relays one hook call to the hook service's socket and fails closed; holds no state (D-142)", implementation: null },
   { id: "juno-mcp", kind: "program", module: "packages/mediated/src/mcp-shim.ts", program: "packages/mediated/src/juno-mcp.ts", name: "main", service: null, admits: false, why: "Claude Code's MCP shim: relays lines to the gateway's socket and fails closed; holds no state (D-188)", implementation: null },
   { id: "juno-anchor-ssh", kind: "program", module: "packages/journal/src/anchor-ssh.ts", program: "packages/journal/src/juno-anchor-ssh.ts", name: "main", service: null, admits: false, why: "git's SSH program for the pinned anchor repository: runs ssh with the pinned host key and push key and nothing of the runner's own SSH settings; holds no state (D-208)", implementation: null },
+  { id: "juno-undo-copy", kind: "program", module: "packages/enforcement/src/workspace-own.ts", program: "packages/enforcement/src/workspace-run.ts", name: "runWorkspaceCopy", service: null, admits: false, why: "keeps and puts back a project's files for one request of the service, in that project's folder only; holds no state and never opens the journal (D-684)", implementation: null },
   // Classes that start a service or admit sessions.
   { id: "class.Runner", kind: "class", module: "packages/runner/src/runner.ts", name: "Runner", service: "runner", admits: true, implementation: Runner },
   { id: "class.MediatedSessions", kind: "class", module: "packages/mediated/src/session.ts", name: "MediatedSessions", service: "hook", admits: true, implementation: MediatedSessions },

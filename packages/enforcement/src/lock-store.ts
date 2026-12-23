@@ -1,9 +1,9 @@
 import { platform } from "../../platform/src/index.js";
 import { chmodSync, closeSync, fsyncSync, mkdirSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { AbsolutePath } from "../../contracts/src/index.js";
+import type { HostPath } from "../../contracts/src/index.js";
 import { type HostProbe, type RunnerLock, RunnerLockRefused, acquireRunnerLock, judgeLock, systemProbe } from "../../journal/src/index.js";
 import { type Acquired, type LockState, type LockTable, NO_LOCKS, type Resource, release, tryAcquire } from "./locks.js";
 
@@ -58,6 +58,14 @@ function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** What tells this process from every other where the system cannot: one nonce for as long as it lives. */
+const nonces = new WeakMap<HostProbe, string>();
+function nonceOf(probe: HostProbe): string {
+  const nonce = nonces.get(probe) ?? randomUUID();
+  nonces.set(probe, nonce);
+  return nonce;
+}
+
 export class LockStore implements LockTable {
   readonly #folder: string;
   readonly #probe: HostProbe;
@@ -73,18 +81,20 @@ export class LockStore implements LockTable {
   constructor(folder: string, service: string, options: { readonly probe?: HostProbe; readonly waitMs?: number } = {}) {
     const facts = statSync(folder);
     const uid = platform().accounts.self.started;
-    if (!facts.isDirectory() || facts.uid !== uid || (facts.mode & 0o077) !== 0) throw new LockStoreError(`the lock folder ${folder} must be this service's own, mode 0700 (D-442)`);
+    const holder = platform().files.holder(folder, facts);
+    if (!facts.isDirectory() || holder.uid !== uid || (holder.mode & 0o077) !== 0) throw new LockStoreError(`the lock folder ${folder} must be this service's own, mode 0700 (D-442)`);
     this.#folder = folder;
     this.#probe = options.probe ?? systemProbe;
     const probe = this.#probe;
     const identity = { pid: probe.pid, host: probe.hostId(), boot: probe.bootId(), pid_ns: probe.pidNamespace(), pid_start: probe.startTime(probe.pid) };
     this.#self = JSON.stringify({ ...identity, started_at: new Date().toISOString(), nonce: Math.random().toString(36).slice(2) });
     // D-445 (review round 2 F2): a process is named by everything that tells it from every other (host, boot, PID
-    // namespace, PID and its start time), never by its PID alone; with any of those unknown, by a nonce of its own too. So
+    // namespace, PID and its start time), never by its PID alone; with any of those unknown, by a nonce of its own too (one for
+    // the process, whatever number of stores it opens). So
     // two processes never share a key: none overwrites another's owner record, and only this process's own is spared
     // the liveness judgement.
     const known = Object.values(identity).every((part) => part !== null);
-    const fingerprint = createHash("sha256").update(JSON.stringify(identity)).update(known ? "" : `/${Math.random().toString(36).slice(2)}`).digest("hex").slice(0, 16);
+    const fingerprint = createHash("sha256").update(JSON.stringify(identity)).update(known ? "" : `/${nonceOf(probe)}`).digest("hex").slice(0, 16);
     this.#key = `${service}:${String(probe.pid)}@${fingerprint}`;
     this.#waitMs = options.waitMs ?? 2_000;
   }
@@ -174,7 +184,7 @@ export class LockStore implements LockTable {
     const deadline = Date.now() + this.#waitMs;
     for (;;) {
       try {
-        return acquireRunnerLock(this.#folder as AbsolutePath, () => new Date(), this.#probe, { shown: this.#folder });
+        return acquireRunnerLock(this.#folder as HostPath, () => new Date(), this.#probe, { shown: this.#folder });
       } catch (error: unknown) {
         if (!(error instanceof RunnerLockRefused)) throw error;
         if (Date.now() >= deadline) throw new LockStoreError(`the lock table in ${this.#folder} is busy or its own lock cannot be taken, so no lock is granted now (D-442, D-445, fail-closed). Its lock file is taken as a journal's lock is, so the reason below speaks of a journal; here it is the lock table's: ${error.message}`);

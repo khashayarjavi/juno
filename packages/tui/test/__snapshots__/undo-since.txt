@@ -1,0 +1,28 @@
+JUNO, project app (edit) at <tmp>/work/app. Type /help for the commands.
+There is no session yet: type a message, or /new.
+Session s1 started: engine script, model script-model, profile none.
+The engine started a run (created).
+Nothing was undone: somebody changed a.txt, gone.txt, picture.png after JUNO did
+  a.txt, from line 2:
+    JUNO left it as:
+      (nothing)
+    It now reads:
+      my line 1
+      my line 2
+      my line 3
+      my line 4
+      my line 5
+      my line 6
+      my line 7
+      my line 8
+      my line 9
+      my line 10
+      my line 11
+      my line 12
+      ... and 2 more
+  gone.txt is no longer there.
+  picture.png: what differs cannot be shown.
+Your files are as they were. Undo all the same, over what is there now? Then type: /undo 1 a.txt anyway
+Undone:
+  a.txt is back as it was.
+The session goes on in the service; `juno` comes back to it.
