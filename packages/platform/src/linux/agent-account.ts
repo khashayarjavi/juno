@@ -34,6 +34,8 @@ export type AgentLaunch = {
 export interface AgentProcess {
   readonly stdin: Writable;
   readonly stdout: Readable;
+  /** What it, or what holds it, says as an error, where the launcher hands that on. */
+  readonly stderr?: Readable;
   readonly killed: boolean;
   readonly exitCode: number | null;
   readonly signalCode: NodeJS.Signals | null;

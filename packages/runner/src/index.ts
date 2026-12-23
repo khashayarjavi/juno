@@ -9,6 +9,8 @@ export { Runner } from "./runner.js";
 export { OWN_LOOP_MAX_TASKS, RUNNER_PARAMETERS, runnerDefaults } from "./parameters.js";
 export { NATIVE_ENGINE_VERSION, NativeEngine, type NativeEngineOptions } from "./native-engine.js";
 export { type ExtensionsHosting, extensionsHosting } from "./extensions.js";
+export { engineBoxes } from "./boxes.js";
+export { BoxedProjectServers } from "./project-servers.js";
 export { EnginesFile, type EngineHosting, engineHosting, readEnginesFile } from "./engines.js";
 export { INSTALL_LAYOUT } from "./layout.js";
 export { INSTALL_PARAMETERS, INSTALL_SERVICE_START, type InstallIo, type InstallOptions, install, launcherUnit, serviceUnit } from "./install.js";

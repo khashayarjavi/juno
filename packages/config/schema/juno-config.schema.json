@@ -957,6 +957,40 @@
                   "default": "node_modules .git .venv venv .next .turbo __pycache__"
                 }
               }
+            },
+            "server": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "hosts": {
+                  "type": "string",
+                  "pattern": "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+                  "maxLength": 4096,
+                  "description": "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all. Governance: operator. Layers: operator.",
+                  "default": ""
+                },
+                "lines": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000,
+                  "description": "How many of the last lines a project's web server printed JUNO shows. Governance: free. Layers: operator. Unit: count.",
+                  "default": 20
+                },
+                "script": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+                  "maxLength": 128,
+                  "description": "Which script of a project's package.json runs its web server when you type /server without a name. Governance: free. Layers: operator, project.",
+                  "default": "dev"
+                },
+                "start_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 600,
+                  "description": "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting. Governance: operator. Layers: operator. Unit: seconds.",
+                  "default": 60
+                }
+              }
             }
           }
         },
@@ -1036,6 +1070,34 @@
           "maxLength": 4096,
           "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
           "default": "node_modules .git .venv venv .next .turbo __pycache__"
+        },
+        "project.server.hosts": {
+          "type": "string",
+          "pattern": "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+          "maxLength": 4096,
+          "description": "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all. Governance: operator. Layers: operator.",
+          "default": ""
+        },
+        "project.server.lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "How many of the last lines a project's web server printed JUNO shows. Governance: free. Layers: operator. Unit: count.",
+          "default": 20
+        },
+        "project.server.script": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+          "maxLength": 128,
+          "description": "Which script of a project's package.json runs its web server when you type /server without a name. Governance: free. Layers: operator, project.",
+          "default": "dev"
+        },
+        "project.server.start_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 60
         },
         "router": {
           "type": "object",
@@ -2590,6 +2652,40 @@
                     "default": "node_modules .git .venv venv .next .turbo __pycache__"
                   }
                 }
+              },
+              "server": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "hosts": {
+                    "type": "string",
+                    "pattern": "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+                    "maxLength": 4096,
+                    "description": "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all. Governance: operator. Layers: operator.",
+                    "default": ""
+                  },
+                  "lines": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "description": "How many of the last lines a project's web server printed JUNO shows. Governance: free. Layers: operator. Unit: count.",
+                    "default": 20
+                  },
+                  "script": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+                    "maxLength": 128,
+                    "description": "Which script of a project's package.json runs its web server when you type /server without a name. Governance: free. Layers: operator, project.",
+                    "default": "dev"
+                  },
+                  "start_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 600,
+                    "description": "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting. Governance: operator. Layers: operator. Unit: seconds.",
+                    "default": 60
+                  }
+                }
               }
             }
           },
@@ -2669,6 +2765,34 @@
             "maxLength": 4096,
             "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
             "default": "node_modules .git .venv venv .next .turbo __pycache__"
+          },
+          "project.server.hosts": {
+            "type": "string",
+            "pattern": "^((\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*)?$",
+            "maxLength": 4096,
+            "description": "Which addresses a project's web server may reach from the sandbox: a name, or *. and a name for all below it, separated by spaces. Everything else is closed; empty closes all. Governance: operator. Layers: operator.",
+            "default": ""
+          },
+          "project.server.lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "How many of the last lines a project's web server printed JUNO shows. Governance: free. Layers: operator. Unit: count.",
+            "default": 20
+          },
+          "project.server.script": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]*$",
+            "maxLength": 128,
+            "description": "Which script of a project's package.json runs its web server when you type /server without a name. Governance: free. Layers: operator, project.",
+            "default": "dev"
+          },
+          "project.server.start_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "How long JUNO waits for a project's web server to say its address before it answers you; the server goes on starting. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 60
           },
           "router": {
             "type": "object",
