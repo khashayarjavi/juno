@@ -7,7 +7,7 @@ import { z } from "zod";
 import { type Grant, SENSITIVITY_LEVELS, Sensitivity, maxSensitivity, parseAtBoundary, isHostPath } from "../../contracts/src/index.js";
 import { type ModelCatalogue, type ModelChoice, ROUTER_DEFAULT_ENGINE, ROUTER_DEFAULT_MODEL, ROUTER_DEFAULT_PROFILE, type Route, ceilingOf, contextOf, keyOf, loadModelCatalogue, modelRefusal, route, routeRefusalText } from "../../router/src/index.js";
 import { type EngineEvent, type EngineOutcome, type EngineRegistry, type EngineSession, NeedsNewRun } from "../../engine/src/index.js";
-import { type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes } from "../../enforcement/src/index.js";
+import { ContentScanner, type GrantStore, type Restriction, checkpointIgnore, grantSignatureValid, grantSigningBytes, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
 import type { ServiceJournal } from "./journal.js";
 import { type Protection, protectionRefusal, protectionWords } from "./protection.js";
 import { type ProtectionLevel, platform } from "../../platform/src/index.js";
@@ -355,6 +355,12 @@ export class SessionManager {
   /** The level in force for a project, in plain words, and why none of its sessions may run at it, if so (architecture §5.6). */
   protectionOf(id: string): Pick<Protection, "level"> & { readonly says: readonly string[]; readonly refusal: string | null } {
     return { level: this.protection.level, says: protectionWords(this.protection), refusal: protectionRefusal(this.project(id), true, this.protection) };
+  }
+
+  /** The files of a project no AI may open, because they are named like a secret or hold one (P3A-R3), by their paths in it. */
+  async closedFiles(id: string): Promise<readonly string[]> {
+    const parameters = this.#parameters();
+    return (await lookedThrough(this.project(id).path, new ContentScanner(loadSecretPatterns(), { parameters }), parameters)).secrets;
   }
 
   /** How the operator approves now, and how this project's grant was approved, in plain words (D-586); null when unknown. */

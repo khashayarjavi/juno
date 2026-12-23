@@ -8,7 +8,7 @@
  * `\` before the quote PowerShell adds itself, PowerShell's own `--%`, and, for a program that is a batch file, every
  * character `cmd` reads.
  */
-const PROGRAM = /^[A-Za-z]:\\(?:[^\\/:*?"<>|]+\\)*[^\\/:*?"<>|]+\.(exe|cmd|bat)$/i;
+const PROGRAM = /^[A-Za-z]:\\(?:[^\\/:*?"<>|]+\\)*[^\\/:*?"<>|]+\.(exe|com|cmd|bat)$/i;
 /** PowerShell takes each of these for the end of a single-quoted word; written twice, it is the sign itself. */
 const SINGLE_QUOTES = /['\u2018\u2019\u201a\u201b]/g;
 const PLAIN_FOR_CMD = /^[A-Za-z0-9_@.:=+/\\-]+$/;
@@ -19,7 +19,7 @@ const quoted = (word: string): string => `'${word.replace(SINGLE_QUOTES, (sign) 
 export function powershellCommand(program: string, argv: readonly string[]): string | null {
   const [, kind] = PROGRAM.exec(program) ?? [];
   if (kind === undefined || [...program].some((sign) => sign < " ") || program.split("\\").includes("..")) return null;
-  const batch = kind.toLowerCase() !== "exe";
+  const batch = /^(?:cmd|bat)$/i.test(kind);
   if (batch && !/^[A-Za-z0-9 _.()~\\:-]+$/.test(program)) return null;
   for (const word of argv) {
     if (word === "" || word === "--%" || word.includes('"') || word.includes("\0") || (/\s/.test(word) && word.endsWith("\\"))) return null;

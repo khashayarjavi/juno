@@ -20,6 +20,14 @@ import process from "node:process";
 import { PassThrough, duplexPair } from "node:stream";
 
 export const KIND = Object.freeze({ open: 1, data: 2, end: 3, output: 4, input: 5, inputEnd: 6, exit: 7, started: 8, swept: 9, reach: 10 });
+/** This machine by either of its own addresses: a web server may listen on one of them alone. */
+const OWN = [{ address: "127.0.0.1", family: 4 }, { address: "::1", family: 6 }];
+
+/** A connection to `port` of the machine this runs on, as it sees itself. */
+export function loopback(port) {
+  return connect({ host: "localhost", port, autoSelectFamily: true, lookup: (_host, _options, answer) => answer(null, OWN) });
+}
+
 /** The connections JUNO asks for are numbered from here, the program's own from 1. */
 const REACHED = 0x8000_0000;
 const HEAD = 9;
@@ -143,7 +151,7 @@ function inside(port, words) {
     frames(process.stdin, (kind, id, bytes) => {
       if (kind === KIND.input) child.stdin.write(bytes);
       else if (kind === KIND.inputEnd) child.stdin.end();
-      else if (kind === KIND.reach && bytes.length === 2) carry(sockets, send, id, connect(bytes.readUInt16LE(0), "127.0.0.1"));
+      else if (kind === KIND.reach && bytes.length === 2) carry(sockets, send, id, loopback(bytes.readUInt16LE(0)));
       else carried(sockets, kind, id, bytes);
     });
     // JUNO is gone: nothing it started goes on.

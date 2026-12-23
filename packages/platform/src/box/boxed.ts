@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { type ChildProcess, execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { connect, createServer } from "node:net";
+import { createServer } from "node:net";
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
 import process from "node:process";
@@ -10,7 +10,7 @@ import type { Duplex, Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { Confines, FoundConfinement } from "../contract.js";
 import { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError } from "../linux/agent-account.js";
-import { outside } from "./bridge.mjs";
+import { loopback, outside } from "./bridge.mjs";
 
 /**
  * A program held by the operating system's own sandbox (spec/architecture.md §5.6, level Strong; Phase 3A Increment 3A.4;
@@ -43,6 +43,7 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   readonly #child: ChildProcess;
+  readonly stderr?: Readable;
   readonly #endsWhole: boolean;
   readonly reach: (port: number) => Duplex;
 
@@ -55,9 +56,10 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
       if (address === null) throw new Error("this program has no address");
       return address();
     });
-    this.reach = sharesLoopback ? (port) => connect({ host: "127.0.0.1", port }) : end.reach;
+    this.reach = sharesLoopback ? loopback : end.reach;
     this.stdin = end.stdin;
     this.stdout = end.stdout;
+    if (child.stderr !== null) this.stderr = child.stderr;
     let said = "";
     child.stderr?.on("data", (chunk: Buffer) => {
       if (said.length < 2_000) said += chunk.toString("utf8");

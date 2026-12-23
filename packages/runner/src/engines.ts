@@ -7,6 +7,7 @@ import { EngineRegistry, agentAccountLauncher, runConformance } from "../../engi
 import { type HostIo, systemHostIo } from "../../enforcement/src/index.js";
 import { type EngineHostModule, type HookServeIo, type HostedEngine, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
 import { engineBoxes } from "./boxes.js";
+import { BoxedProjectServers } from "./project-servers.js";
 import { SERVICE_INTERNET_SENSITIVITY, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, runRequest } from "../../service/src/index.js";
 
 /**
@@ -111,7 +112,7 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
         }
       }
       const values = { minutes: parameters.read(SERVICE_RUN_MINUTES), toolCalls: parameters.read(SERVICE_RUN_TOOL_CALLS), internet: Sensitivity.parse(parameters.read(SERVICE_INTERNET_SENSITIVITY)) };
-      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
+      return { registry, notes, on, ...(providers === undefined ? {} : { providers }), ...(boxes === null || launcher === null ? {} : { servers: new BoxedProjectServers({ launcher, boxes, parameters }) }), settings: (_engine, run) => runRequest(run.protection, run.project, run.session, workspace, values, run.tools), exchange: file.exchange };
     },
   };
 }

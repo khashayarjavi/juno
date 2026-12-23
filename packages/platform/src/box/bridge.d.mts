@@ -6,3 +6,4 @@ export const KIND: Readonly<Record<"open" | "data" | "end" | "output" | "input" 
 export function frames(stream: Readable, take: (kind: number, connection: number, bytes: Buffer) => void): void;
 export function sender(stream: Writable): (kind: number, connection?: number, bytes?: Buffer) => void;
 export function outside(child: ChildProcess, open: () => Duplex): { readonly stdin: PassThrough; readonly stdout: PassThrough; readonly started: Promise<void>; reach(port: number): Duplex; code(): number | null; swept(): boolean };
+export function loopback(port: number): Duplex;

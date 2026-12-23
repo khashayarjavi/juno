@@ -18,7 +18,7 @@ export const SHIPPED_TUI_CONFIG = new URL("../prompts/tui.jsonc", import.meta.ur
  * D-576) are the Windows app's (juno-app.ps1): the terminal app asks it and waits, in its own window (D-592); so is the
  * picker of `install` (Phase 2 Increment 2.1).
  */
-export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve"] as const;
+export const TUI_ACTIONS = ["help", "model", "profile", "params", "sessions", "resume", "undo", "changes", "grant", "new", "quit", "add", "sendback", "renew", "trust", "projects", "keys", "install", "extensions", "skill", "agent", "approve", "server"] as const;
 export type TuiAction = (typeof TUI_ACTIONS)[number];
 
 const ROLES = ["text", "operator", "dim", "tool", "allow", "deny", "park", "diff_add", "diff_remove", "diff_head", "error", "heading"] as const;
@@ -86,6 +86,14 @@ const Words = z.strictObject({
   grant_line: z.string(),
   protection: z.string(),
   protection_refused: z.string(),
+  closed_files: z.string(),
+  closed_file: z.string(),
+  server_starting: z.string(),
+  server_running: z.string(),
+  server_silent: z.string(),
+  server_ended: z.string(),
+  server_none: z.string(),
+  server_line: z.string(),
   grant_approved: z.string(),
   approval_now: z.string(),
   help_line: z.string(),
