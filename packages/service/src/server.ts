@@ -74,10 +74,13 @@ import { TOOL_CLASSES, type ToolClass } from "./tools.js";
  * shows as a denied `decision`; a package's view has `asks_grouped`; `engines.check` has an engine do one real task
  * (read a file, edit it, undo it) in a scratch folder, and says what happened (`set_up` false: it has no model yet).
  *
+ * Version 1.14 (Phase 3A Increment 3A.3), additive: `sessions.undo` answers what somebody else changed since (`since`)
+ * instead of taking it away, and goes on when asked with `anyway`.
+ *
  * A version is `MAJOR.MINOR.PATCH`: a request names the major it speaks (`v`), and another major is refused. A change a
  * client written for this version could fail is a new major.
  */
-export const SERVICE_API_VERSION = "1.13.0";
+export const SERVICE_API_VERSION = "1.14.0";
 const MAJOR = 1;
 
 /** The principal of every connection that answered the challenge (spec §3.6, D-277). */
@@ -111,7 +114,7 @@ const OPERATIONS = {
   "sessions.stop": z.strictObject({ session: Id }),
   "sessions.resume": z.strictObject({ session: Id, grants: z.array(Text).max(100).optional() }),
   "sessions.changes": z.strictObject({ session: Id }),
-  "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional() }),
+  "sessions.undo": z.strictObject({ session: Id, count: z.number().int().min(1).max(1000).optional(), file: z.string().min(1).max(4096).optional(), anyway: z.literal(true).optional() }),
   "sessions.history": z.strictObject({ session: Id, from: z.number().int().min(0).optional(), limit: z.number().int().min(1).optional() }),
   "engines.list": z.strictObject({}),
   "models.list": z.strictObject({ project: Id.optional() }),
@@ -403,7 +406,7 @@ export class ServiceApiServer {
       case "sessions.changes":
         return { changes: manager.changes(text("session")) };
       case "sessions.undo":
-        return manager.undo(text("session"), { ...(args["count"] === undefined ? {} : { count: args["count"] as number }), ...(args["file"] === undefined ? {} : { file: text("file") }) }, API_PRINCIPAL);
+        return manager.undo(text("session"), { ...(args["count"] === undefined ? {} : { count: args["count"] as number }), ...(args["file"] === undefined ? {} : { file: text("file") }), ...(args["anyway"] === true ? { anyway: true } : {}) }, API_PRINCIPAL);
       case "sessions.history": {
         const page = this.#options.parameters().read(SERVICE_HISTORY_PAGE);
         const limit = Math.min((args["limit"] as number | undefined) ?? page, page);

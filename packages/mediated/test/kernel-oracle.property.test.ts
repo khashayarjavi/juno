@@ -1,8 +1,10 @@
+import { UP_AFTER_LINK } from "../../../test/support/programs.js";
 import { type Stats, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Sensitivity, maxSensitivity, pathWithin, sensitivityRank } from "../../contracts/src/index.js";
@@ -113,7 +115,7 @@ afterAll(() => {
 
 /** The /work spelling of a host path in the workspace, or null outside it. */
 function toWork(host: string): string | null {
-  return host === work ? "/work" : host.startsWith(`${work}/`) ? `/work${host.slice(work.length)}` : null;
+  return host === work ? "/work" : host.startsWith(join(work, "/")) ? `/work${host.slice(work.length).split(sep).join("/")}` : null;
 }
 
 /**
@@ -368,13 +370,14 @@ describe("D-167: the kernel is the oracle for every tool in the table (§4.3 V6-
       expect(oracle(join(work, "other", "pub", "readme.txt"), classes)).toBe("public");
       expect(oracle(join(work, "project", "probe", "to-key"), classes)).toBe("secret");
       // `..` after a link is taken by the kernel: to-sub/.. is the secrets folder.
-      expect(oracle(`${join(work, "project", "probe", "to-sub")}/../key.txt`, classes)).toBe("secret");
+      if (UP_AFTER_LINK) expect(oracle(`${join(work, "project", "probe", "to-sub")}/../key.txt`, classes)).toBe("secret");
       // A hard link to an unregistered file is that file: the highest class.
       expect(oracle(join(work, "project", "probe", "hard"), classes)).toBe(HIGHEST);
       expect(oracle(join(work, "other", "plain.txt"), classes)).toBe(HIGHEST);
       expect(oracle(join(work, "project", "docs"), classes)).toBe("internal");
       expect(oracle(join(work, "project", "missing.txt"), classes)).toBeNull();
-      expect(oracle(`${join(work, "project", "notes.txt")}/`, classes)).toBeNull();
+      // (Windows opens the file all the same when a slash follows its name.)
+      if (UP_AFTER_LINK) expect(oracle(`${join(work, "project", "notes.txt")}/`, classes)).toBeNull();
     } finally {
       rmSync(join(work, "project", "probe"), { recursive: true, force: true });
     }
@@ -437,7 +440,7 @@ describe("D-167: the kernel is the oracle for every tool in the table (§4.3 V6-
     symlinkSync(place("project/docs"), fromPub);
     const at = (host: string) => ({ runRoot: root, host, fromProject: relative(join(work, "project"), host) || "." });
     try {
-      const same = [join(nm, ".bin", "tool"), join(nm, ".bin"), nm, join(nm, "alias", "package.json"), join(nm, "alias"), `${join(nm, "alias")}/../pkg/bin/tool.js`, `${join(nm, ".bin", "tool-again")}`];
+      const same = [join(nm, ".bin", "tool"), join(nm, ".bin"), nm, join(nm, "alias", "package.json"), join(nm, "alias"), ...(UP_AFTER_LINK ? [`${join(nm, "alias")}/../pkg/bin/tool.js`] : []), `${join(nm, ".bin", "tool-again")}`];
       const crossing = [join(cross, "to-secrets"), join(cross, "to-key"), `${join(cross, "to-sub")}/../key.txt`, join(cross, "to-pub"), join(cross, "to-unregistered"), join(cross, "to-outside"), cross, back, fromPub, join(fromPub, "guide.txt")];
       for (const host of [...same, ...crossing]) await compareAt(at(host), [], fixed);
       // The same-source shortcuts kept `internal`: positive controls that the refinement is live, not the safe default.
@@ -482,7 +485,7 @@ describe("D-178: a case-folded folder, against the kernel where it can fold case
   // check; and, past admission, no case spelling of a path is ever classified below what the kernel opens (the resolver
   // refuses a name the kernel matched to an entry listed under another name). Where the platform cannot fold case, the
   // refusal path is tested directly.
-  it("refuses a case-folding workspace, and never classifies a case spelling below what the kernel opens", async () => {
+  it.skipIf(platform().files.folds)("refuses a case-folding workspace, and never classifies a case spelling below what the kernel opens", async () => {
     if (CASEFOLD_REQUIRED) expect(CASEFOLD_ROOT, "JUNO_CASEFOLD_REQUIRED=1 but no JUNO_CASEFOLD_ROOT").not.toBe("");
     if (CASEFOLD_ROOT === "") {
       // The refusal path, directly: a described folder with the attribute, and one whose lookups fold, are refused at

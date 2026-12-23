@@ -103,6 +103,23 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
     },
   },
   {
+    name: "a file of a held folder can be replaced once the new one holds the folder",
+    run: ({ files }, folder) => {
+      const base = made(folder, "replaced");
+      writeFileSync(join(base, "file"), "old");
+      const [outer, inner] = [files.openFolder(base), files.openFolder(base)];
+      try {
+        writeFileSync(join(base, "new"), "new");
+        files.holdBy(inner, "new");
+        renameSync(files.held(inner, "new"), files.held(inner, "file"));
+        must(readFileSync(files.held(outer, "file"), "utf8") === "new", "the file still holds what it held");
+      } finally {
+        files.closeFolder(inner);
+        files.closeFolder(outer);
+      }
+    },
+  },
+  {
     name: "the empty file is empty, and stays so",
     run: ({ files }) => {
       const fd = openSync(files.nothing, constants.O_RDWR);
@@ -162,6 +179,8 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
       must((start === null) === (processes.pidNamespace() === null), "process numbers are to be trusted, and when this program started is not told");
       must((processes.hostId() ?? "") !== "" && processes.hostId() === processes.hostId(), "the machine is not told");
       must((processes.bootId() ?? "") !== "" && processes.bootId() === processes.bootId(), "the machine's start is not told");
+      must(!processes.oneNumbering || processes.pidNamespace() === null, "all processes are numbered in one row, and yet in a namespace");
+      must(processes.isRunning(0x3ffffe) !== true, "a program that is not there is seen as running");
       const holds = processes.accountsOf(process.pid);
       must(holds !== null && holds.includes(accounts.self.acting), "this program's own account is not told");
       must(processes.accountsOf(0x7fffffff) === null, "a program that is not there has an account");

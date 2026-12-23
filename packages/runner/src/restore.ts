@@ -1,5 +1,5 @@
 import { platform } from "../../platform/src/index.js";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { statSync } from "node:fs";
 import { z } from "zod";
 import { type HostPath, type DataClass, DataClass as DataClassSchema, isHostPath } from "../../contracts/src/index.js";
@@ -12,6 +12,7 @@ import {
   Workspace,
   checkpointId,
   dockerSealedLauncher,
+  programSealedLauncher,
   probeContainerRuntime,
   runtimeRefusal,
   sameManifest,
@@ -21,6 +22,7 @@ import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "../.
 import { canonicalJson, commandText, displayLine, type EntryDraft, JournalWriter as Writer, junoProgramText, operatorPath, operatorText, readPayload, readTrajectory, serviceCommand, userName } from "../../journal/src/index.js";
 import { type CliIo, FILE_IO } from "./grant-cli.js";
 import { RunnerLockRefused, acquireRunnerLock } from "./lock.js";
+import { installedUndoRunsIn } from "./settings.js";
 
 /**
  * Restoring a reversible workspace (spec §2.2.2, v0.6 A1: "restoring that checkpoint is an operator action recorded in
@@ -134,7 +136,7 @@ async function compared(workspace: Workspace, root: string, manifest: readonly M
 /**
  * Restores a hook session's checkpoint of a host folder (§2.2.2; DECISIONS.md D-221, D-228), while no service writes
  * the journal (the caller holds the journal's lock). Everything that reads or changes the folder runs in the sealed
- * context (`SealedWorkspace`): a fresh container that can reach the workspace and nothing else of the runner's; the
+ * context (`SealedWorkspace`): a fresh container, or a program of its own (D-684), that can reach the workspace and nothing else of the runner's; the
  * checkpoint's bytes are handed to it on standard input. Refuses, and changes nothing, when:
  *   - the checkpoint does not record the host folder it was taken in, or records another than `workspace` (the service's
  *     `--workspace`, given as its real path), or was not taken in the sealed context;
@@ -176,7 +178,7 @@ export async function restoreHostCheckpoint(
   // the folder is made again and whose case-folding attribute a new folder would inherit. Never the tree the undo moves
   // aside, which it does not look into (D-234): what that tree holds (its size, its depth, a folder the runner cannot
   // list) cannot stop the undo.
-  const hostRoot = workspace + root.slice("/work".length);
+  const hostRoot = join(workspace, root.slice("/work".length));
   const folding = await caseFoldingRefusals([{ what: "the folder holding the session's folder", path: dirname(hostRoot) }], host.filesystem, { tree: false });
   if (folding.length > 0) return refused(`${folding.join("; ")}; nothing was changed`);
   let outcome: Awaited<ReturnType<SealedWorkspace["restore"]>>;
@@ -187,7 +189,7 @@ export async function restoreHostCheckpoint(
   }
   // D-234: the folder as it stood was moved aside, whole, beside it; the journal and the answer say where (a host path).
   // D-248: where the old folder is kept, named on this host from the sealed answer's own field (a plain path under /work).
-  const keptAt = (kept: string | null | undefined): string | undefined => (typeof kept === "string" && kept.startsWith("/work/") && kept.slice("/work/".length).split("/").every((part) => part !== "" && part !== "." && part !== "..") ? operatorPath(workspace + kept.slice("/work".length)) : undefined);
+  const keptAt = (kept: string | null | undefined): string | undefined => (typeof kept === "string" && kept.startsWith("/work/") && kept.slice("/work/".length).split("/").every((part) => part !== "" && part !== "." && part !== "..") ? operatorPath(join(workspace, kept.slice("/work".length))) : undefined);
   if (outcome.ok) {
     const kept = keptAt(outcome.kept);
     record("restored", undefined, kept);
@@ -213,7 +215,7 @@ const USAGE =
 export function lockRefusal(error: unknown): string {
   // D-247: every command named here is built by the one shared helper; the lock's own message names its real path.
   if (!(error instanceof RunnerLockRefused)) return operatorText(`the journal could not be locked: ${error instanceof Error ? error.message : String(error)}`);
-  if (error.reason === "owner_running") return `the journal is in use, so its service is running. Stop it first (${commandText(serviceCommand("stop"))}), then run this again. (${error.message})`;
+  if (error.inUse) return `the journal is in use, so its service is running. Stop it first (${commandText(serviceCommand("stop"))}), then run this again. (${error.message})`;
   if (error.reason === "owner_dead")
     return `JUNO's service stopped without releasing the journal's lock (for example WSL shut down under it). Start the service once, so that it takes the lock over, records that and checks the journal (${commandText(serviceCommand("start"))}, then ${commandText(serviceCommand("status"))} must show active (running)); stop it again (${commandText(serviceCommand("stop"))}); then run this again. (${error.message})`;
   return error.message;
@@ -245,8 +247,8 @@ export type HostRestoreIo = {
   /** The owner of a folder, or null when it is not a folder that exists. */
   readonly ownerOf: (path: string) => number | null;
   readonly filesystem: FilesystemIo;
-  /** The sealed copy context (D-228); in real use a fresh container on the runner's own runtime. */
-  readonly launcher: () => Promise<SealedLauncher>;
+  /** The sealed copy context (D-228); in real use what `installedUndoRunsIn` chooses (D-684). */
+  readonly launcher: (workspace: string) => Promise<SealedLauncher>;
 };
 const SYSTEM_HOST: HostRestoreIo = {
   uid: () => platform().accounts.self.acting,
@@ -260,7 +262,8 @@ const SYSTEM_HOST: HostRestoreIo = {
   },
   filesystem: systemFilesystemIo(),
   // D-131 as `hook serve` applies it: a runtime that would ignore the sealed container's limits is refused (D-232).
-  launcher: async () => {
+  launcher: async (workspace) => {
+    if ((await installedUndoRunsIn(workspace)) === "program") return programSealedLauncher();
     const runtime = await probeContainerRuntime();
     const why = runtimeRefusal(runtime);
     if (why !== null) throw new Error(`refused, nothing was changed: ${why}`);
@@ -358,7 +361,7 @@ export async function runCheckpointCli(
       return 1;
     }
     const outcome = hostForm
-      ? await restoreHostCheckpoint(operatorJournal(journal), storeAt(storeDir), value("--workspace") ?? "", taskId, checkpoint, value("--principal") ?? "", { filesystem: host.filesystem, launcher: await host.launcher() })
+      ? await restoreHostCheckpoint(operatorJournal(journal), storeAt(storeDir), value("--workspace") ?? "", taskId, checkpoint, value("--principal") ?? "", { filesystem: host.filesystem, launcher: await host.launcher(value("--workspace") ?? "") })
       : await restoreCheckpoint(operatorJournal(journal), { workspace: open({ composeFile: (value("--compose") ?? "") as HostPath, project: value("--project") ?? "", service: "workload" }), store: storeAt(storeDir) }, taskId, checkpoint, value("--principal") ?? "");
     // D-249: every text in the outcome as a line is printed (JSON escapes control characters, not every one a terminal acts on).
     io.out(`${JSON.stringify(outcome, (_key, value: unknown) => (typeof value === "string" ? displayLine(value) : value), 2)}\n`);

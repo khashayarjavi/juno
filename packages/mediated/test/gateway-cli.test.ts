@@ -1,4 +1,5 @@
 import { GIT } from "../../../test/support/programs.js";
+import { KEEPS_MODES, modeKept } from "../../../test/support/programs.js";
 import { type Stats, chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -159,7 +160,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     await Promise.race([untilFile(socket), running]);
     // A command that refused says why here, rather than as a missing socket.
     expect(finished ? target.said.join("") : "serving").toBe("serving");
-    expect((lstatSync(socket).mode & 0o777).toString(8)).toBe("660");
+    expect((lstatSync(socket).mode & 0o777).toString(8)).toBe(modeKept(0o660).toString(8));
     const answers = await through(socket, [
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: MCP_REVISION, capabilities: {}, clientInfo: { name: "scripted", version: "1" } } },
       { jsonrpc: "2.0", method: "notifications/initialized" },
@@ -180,7 +181,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     expect(parks).toEqual([expect.objectContaining({ reason: "integrity_floor" })]);
     // D-289, D-445 (review round 1 F2): with no --locks, the gateway locks in the shared folder beside its journal,
     // made 0700: D-457, the one service's, which the hook mode uses too.
-    expect((lstatSync(join(dir, "locks")).mode & 0o777).toString(8)).toBe("700");
+    if (KEEPS_MODES) expect((lstatSync(join(dir, "locks")).mode & 0o777).toString(8)).toBe("700");
     // D-457: the gateway session is a record of the one service's journal, beside the hook's, never a journal of its own.
     expect(target.said.join("")).toContain("gateway session gateway-cli admitted");
   }, 60_000);
@@ -256,8 +257,8 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
   // the one service refuses and serves nothing
   it.each([
     ["it runs as root", (): Partial<HookServeIo> => ({ host: { ...ordinaryHost(), uid: 0 } })],
-    ["the session file is writable by others", (): Partial<HookServeIo> => { chmodSync(join(dir, "session.json"), 0o666); return {}; }],
-    ["the grant file is writable by its group", (): Partial<HookServeIo> => { chmodSync(join(dir, "grant.json"), 0o664); return {}; }],
+    ...(!KEEPS_MODES ? [] : [["the session file is writable by others", (): Partial<HookServeIo> => { chmodSync(join(dir, "session.json"), 0o666); return {}; }],
+    ["the grant file is writable by its group", (): Partial<HookServeIo> => { chmodSync(join(dir, "grant.json"), 0o664); return {}; }]] satisfies [string, () => Partial<HookServeIo>][]),
     ["the session file is owned by another user", (): Partial<HookServeIo> => ({ host: { ...ordinaryHost(), uid: 4242, lstat: (path) => { const stats = lstatSync(path); return Object.assign(Object.create(Object.getPrototypeOf(stats) as object) as Stats, stats, { uid: path.endsWith("session.json") ? 4243 : 4242 }); } } })],
     ["the session file is not a gateway session", (): Partial<HookServeIo> => { writeFileSync(join(dir, "session.json"), JSON.stringify({ session: {} })); return {}; }],
     ["the upstream program is not absolute", (): Partial<HookServeIo> => { writeFileSync(join(dir, "session.json"), JSON.stringify({ ...sessionFile(), upstream: { program: "node", argv: [] } })); return {}; }],

@@ -141,7 +141,9 @@ export const files: PlatformFiles = {
     return facts !== undefined && files.holder(path, facts).uid !== ADMINISTRATORS && (facts.mode & 0o200) !== 0;
   },
   top: (path) => win32.parse(path).root,
+  folds: true,
   programMark: false,
+  heldPaths: Object.freeze([]),
   nothing: "\\\\.\\NUL",
   open: (path, use, mode = 0o600) => {
     const fd = opened(path, FLAGS[use], mode, "any");
@@ -159,6 +161,15 @@ export const files: PlatformFiles = {
     folders.delete(folder);
     if (entry !== null) closeSync(entry);
     closeSync(folder);
+  },
+  holdBy: (folder, name) => {
+    const path = heldPath(folder);
+    for (const [fd, held] of folders) {
+      if (held.path !== path) continue;
+      const entry = opened(win32.join(path, name), O_RDONLY, 0, "any");
+      if (held.entry !== null) closeSync(held.entry);
+      folders.set(fd, { path, entry });
+    }
   },
   held: (folder, name) => (name === undefined ? heldPath(folder) : win32.join(heldPath(folder), name)),
   withNames: (text) => text,
@@ -279,9 +290,11 @@ export const windows: Platform = Object.freeze({
   },
   processes: {
     pid: process.pid,
+    bareEnvironment: () => ({ SystemRoot: root }),
     hostId: () => (machine === null || hostname() === "" ? null : `${machine}/${hostname()}`),
     bootId: () => boot,
     pidNamespace: () => null,
+    oneNumbering: true,
     isRunning: (pid: number) => {
       try {
         return process.kill(pid, 0);
@@ -294,6 +307,7 @@ export const windows: Platform = Object.freeze({
   },
   // Windows has no account numbers of this kind; the person's name is all there is to say.
   accounts: {
+    separate: false,
     self: { started: PERSON, acting: PERSON, group: PERSON, actingGroup: PERSON },
     nameOf: (account: number) => (account === PERSON ? userInfo().username : account === ADMINISTRATORS ? "Administrators" : "another person"),
     inGroup: () => false,

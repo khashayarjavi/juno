@@ -8377,6 +8377,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Everything that differs between operating systems is in one package, `packages/platform`, behind one contract with one driver per system: files (opening without following a link, held folders, letter case), liveness, processes, accounts, programs, the service, confinement, secrets, approval, and the places JUNO keeps things. The Linux driver holds today's code, moved and not rewritten: 3A.1 changes nothing the operator sees.
 - `runPlatformConformance` is the suite every driver must pass; 3A.2 runs it for Windows and macOS.
 - Where a driver cannot tell, it says so, and the caller refuses. A driver never decides what an AI may do.
+- Every driver names every way of approving, with the same words (`APPROVAL_WAYS`): a trust anchor or a journal may come from another computer and must read the same.
 - An older installed unit names the launcher's old path, so the build copies it there too: a step back to an older version still starts it.
 
 ## D-681 — The names that are left outside the platform package are listed, and the list only shrinks
@@ -8399,18 +8400,48 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-178 stays for Linux)
 - Linux refuses a folder that treats `A` and `a` as one name. Windows and macOS always do, so the refusal would shut every project out. There, a path is accepted only as it is stored: the system is asked for the stored name. A workspace or a project named in another spelling is refused, with the right one in the message; an AI's call is judged, locked and recorded by the stored name, whatever spelling it used. So one file has one name in every rule, lock and record.
 
+## D-684 — Undo without a container
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; P3A-R3)
+- The program that keeps and puts back a project's files is the same one; only who starts it differs. A project whose folder belongs to the account JUNO runs as is handled by JUNO's own process. A project of another account, as in today's installation, stays with the sealed container. The parameter `checkpoint.runs_in` (auto, container, program) decides otherwise. With the program, JUNO's service starts without asking for Docker.
+- What kept the container safe is kept: no link is ever followed, the folder is the very one JUNO holds open, and one process serves one request. In place of the container's walls, Node's permission rules let the process read JUNO's code and that folder only, write that folder only, and start nothing. On macOS and Linux those rules name held folders by the system's own numbers, so there they are weaker than a container; the program's own steps carry the proof: a new file has its mode from the moment it is made, nothing is ever changed through a name another program could have replaced, and a file is only called back when it is the very one JUNO wrote.
+- In the operator's own folder a file keeps its mode, and is written whole beside its place before it takes it, so a stop never leaves half a file.
+- The doctor and `juno smoke` check whichever of the two the installation uses.
+
+## D-685 — An undo never takes away somebody else's change unasked
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; P3A-R4)
+- After each change JUNO journals what it left in every file (`change_after`). An undo compares: a file that holds anything else, or that changed between two of the changes being undone, stops the whole undo. Nothing is changed, and the operator is shown the lines that differ and asked. His yes is the same command ended with `anyway`; what he had is kept in the store first.
+- The program that writes compares once more, in the step that replaces the file. Between that look and the replacement an instant is left that no system closes without locking the operator's own editor out.
+- A change made before this version has no such record. JUNO says so, and asks.
+- What a file holds is read right after the change. An edit saved in that instant, or while a command runs, counts as part of the change; its bytes stay in the store.
+
 ## D-686 — Every test runs on Windows and macOS too, but the ones about a means Windows does not have
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; CLAUDE.md §2 rule 6)
 - Eight test files prove one driver's own means (the container, the separate Unix account, a program started by its first line). They are listed in `test/support/unix-only.ts`, each with why, and Windows leaves them out; macOS leaves out the five whose means is Linux's own `/proc`. A lint test holds both numbers. On Linux all of them run, so no test was weakened.
 - A test about a file's mode bits runs where the system keeps them (`KEEPS_MODES`).
-- The macOS machine's temporary folder is a real path: JUNO refuses a symbolic link in a journal's path, and macOS' own `/var` is one. The operator's JUNO is in his Library folder, which is not reached through a link.
+- The macOS machine's temporary folder is a real path: JUNO refuses a symbolic link in a journal's path, and macOS' own `/var` is one. The operator's JUNO is in his Library folder, which is not reached through a link; the scratch journals of JUNO's own checks use the folder's real path (`temporaryFolder`, 3A.3).
 
 ## D-687 — The hang guard of a test on Windows is sized from Windows
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
 - Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests of the queue that name one get 46 s, on every system, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. (Those 15.2 s are on the machine's fast disk; CI moves the user's profile there, because its C: flushes a file over ten times slower.) No assertion changed, and no test judges by time.
 - On GitHub's macOS machine a third test of the queue, which named no guard, took 12.7 s in run 51316130306 (it writes and flushes a journal of 3,000 entries). It gets the same 46 s: more than three times 12.7 s.
+- The queue beside the hook service writes 4,000 entries: 21.4 s on that machine (run 51358272668), so its guard is 65 s.
+
+## D-690 — What Windows does differently with files, and what JUNO does about it
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; architecture §5.6)
+- Windows takes `..` away from a name before it follows a link; Linux and macOS after. The same words would name two files, so on Windows JUNO refuses a path with `..` after a link. Without a link it is judged as before.
+- Windows replaces no file that is held open. JUNO holds a project's folder through a file in it, so an undo that replaces that very file first holds the folder through the new one.
+- Windows and macOS tell no process number that stays unique. There, one JUNO has one random name in the lock table for as long as it lives, and whether a journal is in use is told by its sign of life. A lock without such a sign ends when nobody has its owner's process number; while another program has it, the lock stays.
+
+## D-697 — A walk up a path ends where the system's root is
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; adds to D-686 and D-690)
+- `juno hook check` walked up from a file until it met `/`. On Windows the top is a drive, so it never ended, and its test held a CI machine until the job's own limit. The walk now ends where a folder is its own parent.
+- Five of that file's ten tests describe a whole Unix installation (owners, modes, Unix paths) and run where the system keeps modes, as D-686 has it. The other five run on Windows and fail by never ending without this fix.
 
 ## D-692 — A guest's change that Claude Code finds invalid lets its files go at the next question
 - Date: 2026-12-23

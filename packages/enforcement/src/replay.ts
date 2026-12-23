@@ -184,6 +184,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   // Phase 1 Increment 1.7 (D-546, D-547): a change's files kept before it ran, and the operator's undos.
   "note:change": { not_counted: "the files a write or an edit may change, kept as they were before it was handed out (D-546)" },
   "note:change_refused": { counted: "a write or an edit JUNO judged allowed, then denied because the files it would change could not be kept (D-546): counted as denied, not allowed" },
+  "note:change_after": { not_counted: "what a change left in its files, so an undo can tell a later change by somebody else (D-685)" },
   "note:change_undo": { not_counted: "an undo the operator asked for, with its outcome and every file it put back (D-547)" },
   // Phase 1 Increment 1.10 (D-558): a files-mode workspace's listing at admission, and what a shell command's capture could not keep.
   "note:files_checkpoint": { not_counted: "a reversible workspace listed outside its ignored paths at admission, keeping no byte: each file is kept before it is first changed (D-558)" },

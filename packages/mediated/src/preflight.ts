@@ -77,12 +77,12 @@ export function holds(who: Account, facts: FileFacts, bit: 4 | 2 | 1): boolean {
   return (facts.mode & bit) !== 0;
 }
 
-/** Every directory from `/` down to the parent of `path`. */
+/** Every directory from the root (`/`, or a drive of Windows) down to the parent of `path`. */
 function ancestors(path: string): string[] {
   const out: string[] = [];
   for (let at = dirname(path); ; at = dirname(at)) {
     out.unshift(at);
-    if (at === "/") break;
+    if (dirname(at) === at) break;
   }
   return out;
 }

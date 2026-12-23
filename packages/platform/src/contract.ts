@@ -41,6 +41,8 @@ export interface PlatformFiles {
   top(path: string): string;
   /** The system's file that is always empty: what a program is given in place of a settings file it must not find. */
   readonly nothing: string;
+  /** Whether two spellings of a name, of another letter case, may be one file here. */
+  readonly folds: boolean;
   /** Whether a file keeps the mark that it is a program (its execute bit): where it does not, nobody can read or change the mark. */
   readonly programMark: boolean;
   /** Opens `path` for `use`; the descriptor. A link at its end is refused with ELOOP. `mode` counts when a file is made. */
@@ -64,8 +66,12 @@ export interface PlatformFiles {
   /** Opens a folder, never through a link at its end; the descriptor. `closeFolder` lets go of it. */
   openFolder(path: string): number;
   closeFolder(folder: number): void;
+  /** Where a system holds a folder by something in it, `name` is what holds it from now on: every other entry can be replaced. */
+  holdBy(folder: number, name: string): void;
   /** The path of an entry of a folder held open, or of the folder itself: it stays that folder, whatever is renamed. */
   held(folder: number, name?: string): string;
+  /** The system's own names for what a program holds open, as Node's permission rules write them: what `held` answers lies in one of them, or below the folder's own name. */
+  readonly heldPaths: readonly string[];
   /** `text` with every path of a held folder in it replaced by the folder's own name (D-243, D-247). */
   withNames(text: string): string;
   /** Flushes a folder's own entries to the disk, so a file made, renamed or removed in it survives a power loss. */
@@ -113,12 +119,16 @@ export interface PlatformChannels {
 /** Who is running, said by the system: what a lock's record is judged by (D-069, D-243). Null: it cannot tell. */
 export interface PlatformProcesses {
   readonly pid: number;
+  /** The environment of a program that is told nothing: only what the system itself needs to start one. */
+  bareEnvironment(): Readonly<Record<string, string>>;
   /** This machine, and this copy of the system on it. */
   hostId(): string | null;
   /** The machine's current start: another value after every restart. */
   bootId(): string | null;
   /** Within which a process number names one process. Null where `startTime` cannot tell two of them apart: only the sign of life counts there. */
   pidNamespace(): string | null;
+  /** Whether the machine numbers all its processes in one row, so that a number nobody has is proof that its process has ended. */
+  readonly oneNumbering: boolean;
   isRunning(pid: number): boolean | null;
   /** When a process started, in the system's own count since the machine's start; null where only another program could say. */
   startTime(pid: number): number | null;
@@ -130,6 +140,8 @@ export interface PlatformProcesses {
 export interface PlatformAccounts {
   /** The account this program was started as, the one it acts as now, and its group. */
   readonly self: { readonly started: number; readonly acting: number; readonly group: number; readonly actingGroup: number };
+  /** Whether an install gives JUNO an account of its own beside the operator's here; otherwise it runs as the operator. */
+  readonly separate: boolean;
   /** An account's name; words that say its number when it has none. */
   nameOf(account: number): string;
   /** Whether the account called `name` is in `group`, as a member or by its own first group. */

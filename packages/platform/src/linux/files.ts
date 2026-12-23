@@ -32,10 +32,14 @@ function heldFolder(prefix: string, fd: string): string | null {
 
 export const files: PlatformFiles = {
   ...paths,
+  folds: false,
   programMark: true,
+  heldPaths: Object.freeze(["/proc/self/fd/*"]),
   nothing: "/dev/null",
   open: (path, use, mode = 0o600) => openSync(path, FLAGS[use], mode),
   openFolder: (path) => openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW),
+  // The descriptor alone holds it here.
+  holdBy: () => undefined,
   held: (folder, name) => `/proc/self/fd/${String(folder)}${name === undefined ? "" : `/${name}`}`,
   withNames: (text) => text.replace(DESCRIPTOR, (prefix: string, fd: string) => heldFolder(prefix, fd) ?? `(a folder JUNO held open as descriptor ${fd} and has closed)`),
   syncFolder: (path) => {

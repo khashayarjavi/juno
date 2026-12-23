@@ -36,6 +36,7 @@ const readTrimmed = (path: string, pattern: RegExp): string | null => {
 
 export const processes: PlatformProcesses = {
   pid: process.pid,
+  bareEnvironment: () => ({}),
   hostId(): string | null {
     const machine = readTrimmed("/etc/machine-id", /^[0-9a-f]{32}$/);
     const name = hostname();
@@ -51,6 +52,8 @@ export const processes: PlatformProcesses = {
       return null;
     }
   },
+  // Containers and WSL's instances each number their own (D-270).
+  oneNumbering: false,
   isRunning(pid: number): boolean | null {
     try {
       process.kill(pid, 0);

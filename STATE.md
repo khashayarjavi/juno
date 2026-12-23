@@ -34,6 +34,12 @@
 
 **Done:** drivers for Windows and macOS. The kernel, journal, settings, stores, locks, service, model router, packages and terminal app pass their suites on Windows 11, macOS and Linux (`verify-native`). A journal written on one system verifies on another. Names that differ only in letter case, long paths, reserved names, links and junctions, and Persian names each have a test. No parameter was added.
 
+## Phase 3A, Increment 3A.3: undo without containers (D-684, D-685, D-690)
+
+**NOT PROVEN:** Windows 11 on x64. On macOS and Linux the undo's program is held by Node's permission rules, which are weaker than the container (D-684). Between the last look at a file and its replacement an instant is left in which the operator's own save could be lost (D-685). A project of another account, as in today's installation, still uses the container.
+
+**Done:** checkpoints and undo work in the operator's own folder, for edits, writes and commands, with no Docker. An undo never takes away a change the operator made since: it shows the lines and asks. The sessions' own suite (`packages/mediated`) now runs on Windows 11 and macOS too. Three faults of Windows were found that way and fixed: an undo could not put back a file JUNO itself held open; two parts of one JUNO had two names in the lock table; and `..` after a link leads elsewhere there, so JUNO refuses it. The list of every place that still assumes Linux, for 3A.5 to 3A.7, is `docs/evidence/phase-3a-linux-assumptions.md`. New parameter: `checkpoint.runs_in`.
+
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
 ## Phase 0, Reset: done, accepted by the director (2026-12-13)
@@ -315,6 +321,16 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 3A, Increment 3A.1: the platform contract, PR #137
+- **PR:** [khashayarjavi/juno#137](https://github.com/khashayarjavi/juno/pull/137), merged into `phase-3a` 2026-12-23 as `24a3022146bada3c68073d6ad60bf156bed1b26a`, pinned to head `3a06e7395642f701e4f97d30f723ac0c440ef250`, branch `claude/phase-3a-1-platform`.
+- Reviewer: MERGE on 3a06e73, nothing blocking.
+- CI on the head: verify run 51299471611, all nine jobs green; north-star 51299471651 green; proof 51299471790 green on its second attempt (GitHub never started its macOS job the first time). On `phase-3a` for the merge commit: verify run 51311500452.
+
+### Phase 3A, Increment 3A.0: the proof, PR #138
+- **PR:** [khashayarjavi/juno#138](https://github.com/khashayarjavi/juno/pull/138), merged into `phase-3a` 2026-12-23 as `0cc65a540a75fffa0e926271c270989184ddfac7`, pinned to head `e9632f03a3dbea30d811f867d662e05360f2b133`, branch `claude/phase-3a-0-proof`.
+- Reviewer: MERGE on e9632f0, nothing blocking.
+- CI on the head: verify run 51297508579, proof 51297508599 and north-star 51297508539, all green. On `phase-3a` for the merge commit: verify run 51306034134.
+
 ### Phase 3A, the overnight list: B-392, PR #144
 - **PR:** [khashayarjavi/juno#144](https://github.com/khashayarjavi/juno/pull/144), merged into `phase-3a` 2026-12-23 as `314dc921d4d74267ec168c67d78cabfff9238211`, pinned to head `1be4813cd07b5435c906f9d434978c0339617b1b`.
 - Reviewer: round 3 MERGE on 1be4813, nothing blocking; its note is B-556.
@@ -324,8 +340,6 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - **PR:** [khashayarjavi/juno#145](https://github.com/khashayarjavi/juno/pull/145), merged into `phase-3a` 2026-12-23 as `7815b46a37f9fcaff55195228ff5e5296aca9038`, pinned to head `7f781485afb52603745f0ddd12aed12420c0ed99`.
 - Reviewer: round 4 MERGE on 7f78148, nothing blocking; earlier notes are B-554 and B-555.
 - CI on the head: verify run 51326699964, proof 51326699977 and north-star 51326700012, all green on the first attempt. On `phase-3a` for the merge commit: verify run 51336333102.
-
-The records of PR #137 and PR #138 are in 3A.3's branch (PR #140).
 
 ### Phase 2, the director's Part 1: a stopped session's lock, PR #136
 - **PR:** [khashayarjavi/juno#136](https://github.com/khashayarjavi/juno/pull/136), merged 2026-12-23 as `87be21159956a85c69842bf7fa9d9552096fc9b8`, pinned to head `cfb91f63f2a3f68f19a5991562c5390a4fb5d28b`, branch `claude/project-thread-ignqeu`. **Main is frozen here** (D-671); the branch `phase-3a` was made from this commit.

@@ -38,6 +38,8 @@ let server: ServiceApiServer;
  * packages/mediated/test/undo.test.ts): its changes (whatever the run), and each undo marks the newest not undone.
  */
 class ScriptedChanges implements ChangeKeeper {
+  /** What the kernel would answer of a file somebody changed since (D-685); his `anyway` passes it. */
+  since: NonNullable<Awaited<ReturnType<ChangeKeeper["undo"]>>["since"]> = [];
   readonly kept: { session: string; call_seq: number; tool: string; files: { path: string; undone: boolean; made: boolean }[] }[] = [];
 
   changes(runs: readonly string[]): ReturnType<ChangeKeeper["changes"]> {
@@ -45,7 +47,8 @@ class ScriptedChanges implements ChangeKeeper {
     return this.kept.map((change) => ({ ...change, files: change.files.map(({ path, undone }) => ({ path, undone })) }));
   }
 
-  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null }): ReturnType<ChangeKeeper["undo"]> {
+  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null; readonly anyway?: true }): ReturnType<ChangeKeeper["undo"]> {
+    if (this.since.length > 0 && ask.anyway !== true) return Promise.resolve({ outcome: "refused", reason: `somebody changed ${this.since.map((file) => file.path).join(", ")} after JUNO did`, restored: [], since: this.since });
     const restored: { path: string; to: string | null }[] = [];
     void runs;
     for (const change of this.kept.toReversed()) {
@@ -351,6 +354,20 @@ describe("Increment 1.5: the terminal app `juno`, against a scripted session (sn
     const { code, screen } = await juno(["/undo", "/model script script-model", "/changes", "/undo", "/changes", "/undo src/b.ts", "/undo 2", "/undo", "/undo 1 2 3"]);
     expect(code).toBe(0);
     await expect(screen).toMatchFileSnapshot("__snapshots__/undo.txt");
+  });
+
+  // proves P3A-R4 (D-685): a file he changed since is shown, what JUNO left beside what is there now, and he is asked;
+  // the command he is given is the one that undoes it
+  it("shows what somebody changed since and asks, before an undo", async () => {
+    keeper.kept.push({ session: "r1", call_seq: 3, tool: "Edit", files: [{ path: "/work/app/a.txt", undone: false, made: false }] });
+    keeper.since = [
+      { path: "/work/app/a.txt", known: true, removed: false, lines: { from: 2, left: [], now: Array.from({ length: 14 }, (_none, index) => `my line ${String(index + 1)}`) } },
+      { path: "/work/app/gone.txt", known: true, removed: true, lines: null },
+      { path: "/work/app/picture.png", known: true, removed: false, lines: null },
+    ];
+    const { code, screen } = await juno(["/undo", "/model script script-model", "/undo 1 a.txt", "/undo 1 a.txt anyway"]);
+    expect(code).toBe(0);
+    await expect(screen).toMatchFileSnapshot("__snapshots__/undo-since.txt");
   });
 
   // proves item 4: the theme, keys and words are the operator's configuration, over the shipped file

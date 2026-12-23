@@ -32,10 +32,14 @@ const HELD = /\/\.vol\/\d+\/\d+/g;
 
 export const files: PlatformFiles = {
   ...paths,
+  folds: true,
   programMark: true,
+  heldPaths: Object.freeze(["/.vol/*"]),
   nothing: "/dev/null",
   open: (path, use, mode = 0o600) => openSync(path, FLAGS[use], mode),
   openFolder: (path) => openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW),
+  // The descriptor alone holds it here.
+  holdBy: () => undefined,
   held: (folder, name) => {
     const { dev, ino } = fstatSync(folder);
     return `/.vol/${String(dev)}/${String(ino)}${name === undefined ? "" : `/${name}`}`;
@@ -72,9 +76,11 @@ export const macos: Platform = Object.freeze({
   channels: socketChannels(103),
   processes: {
     pid: process.pid,
+    bareEnvironment: () => ({}),
     hostId: () => (machine === null || hostname() === "" ? null : `${machine}/${hostname()}`),
     bootId: () => boot,
     pidNamespace: () => null,
+    oneNumbering: true,
     isRunning: (pid: number) => {
       try {
         return process.kill(pid, 0);
@@ -87,6 +93,7 @@ export const macos: Platform = Object.freeze({
     accountsOf: (pid: number) => (pid === process.pid ? [id(process.getuid), id(process.geteuid)] : null),
   },
   accounts: {
+    separate: false,
     self: {
       get started() { return id(process.getuid); },
       get acting() { return id(process.geteuid); },

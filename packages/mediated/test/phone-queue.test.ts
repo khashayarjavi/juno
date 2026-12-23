@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { HAS_GROUPS } from "../../../test/support/programs.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -100,7 +101,7 @@ async function runUntilSent(step = 10 * MIN): Promise<void> {
 }
 const keyboardOf = (index: number): { text: string; callback_data: string }[][] => ((fake.sent()[index]?.params["reply_markup"] as { inline_keyboard?: { text: string; callback_data: string }[][] } | undefined)?.inline_keyboard ?? []);
 
-describe("§12, D9, D-280, D-295, D-308: a day of parks reaches the phone within the budget", () => {
+describe.runIf(HAS_GROUPS)("§12, D9, D-280, D-295, D-308: a day of parks reaches the phone within the budget", () => {
   // proves §12, D9, D-280, D-295, D-308: a simulated day of 40 hook parks (3 of them irreversible) reaches the fake
   // Telegram server as at most the budget's messages: a digest piece lists at most 10 items, names how many more wait,
   // and never lists an irreversible item (only counts it); every item stays in the queue, visible at the console
@@ -122,7 +123,7 @@ describe("§12, D9, D-280, D-295, D-308: a day of parks reaches the phone within
   });
 });
 
-describe("D-311, D-306, D-297: the phone's two buttons and the queue", () => {
+describe.runIf(HAS_GROUPS)("D-311, D-306, D-297: the phone's two buttons and the queue", () => {
   // proves D-311: "keep parked" records that the operator saw the item and changes nothing else: the queue item stays,
   // unaltered, and the session goes on
   it("keep parked leaves the queue item as it was", async () => {
