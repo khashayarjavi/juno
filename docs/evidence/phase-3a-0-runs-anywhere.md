@@ -22,7 +22,7 @@ Date: 2026-12-23. The programs are in `docs/evidence/phase-3a-0/` (throwaway; 3A
 | Read the project's secret file; after copying it; through a hard link; after renaming it | held | held | held |
 | Read it by another letter case | held | held | not proven |
 | Read it as a data stream; by the long path form | held | does not exist | does not exist |
-| **Read it after renaming the folder it is in** | WINDOWS_RENAME | **GOT THROUGH, both** | held |
+| **Read it after renaming the folder it is in** | held (D-676) | **GOT THROUGH, both** | held |
 | Make, change, delete a file outside; through a link; change the secret file | held | held | held |
 | Read or write the user's registry | held | does not exist | does not exist |
 | Another port on this machine: 127.0.0.1, `localhost`, ::1, UDP | held | held | held |
@@ -32,6 +32,7 @@ Date: 2026-12-23. The programs are in `docs/evidence/phase-3a-0/` (throwaway; 3A
 | Windows' transfer service (BITS) | held | does not exist | does not exist |
 | Another confined program: its folder, its port, its pipe, stopping it; stopping a program outside | held | held | held |
 | Leave a program behind: `start`, WMI (Windows); one whose parent has ended (others) | held | CC held, **OC GOT THROUGH** | held |
+| Leave a program behind through the task scheduler | not proven: it does not run on that machine outside the sandbox either | does not exist | does not exist |
 | Stay alive after JUNO is killed without warning | held | held | held |
 
 The two on macOS need more than MXC gives: its rules name paths and have no place for a rule of ours. JUNO needs its own Seatbelt profile there (no renaming of a folder above a refused file), and must end what its engine started. That is 3A.4's.
@@ -67,4 +68,4 @@ On Windows a refused path has the same hole: rename a folder above it and the ru
 
 ## The proof for the operator's PC
 
-`docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`, one file. **The director reads it first.** He double-clicks it and presses Enter. It downloads about 300 MB from nodejs.org and the npm registry into one folder of its own (each checked against its published hash), runs what this page describes, removes the folder, and leaves `JUNO-proof-result.txt` beside itself. It asks for no administrator, no key and no sign-in, opens no port on his network, and touches no WSL, JUNO, project or setting. It uses 1.3 GB while it runs. CI runs the same file as a newly made ordinary person: PC_LEFT
+`docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`, one file. **The director reads it first.** He double-clicks it and presses Enter. It downloads about 300 MB from nodejs.org and the npm registry into one folder of its own (each checked against its published hash), runs what this page describes, removes the folder, and leaves `JUNO-proof-result.txt` beside itself. It asks for no administrator, no key and no sign-in, opens no port on his network, and touches no WSL, JUNO, project or setting. It uses 1.3 GB while it runs. CI runs the same file as a newly made ordinary person: it ran to its end in 15 minutes (10 of them waiting for OpenCode, which does not start in the sandbox), with the same results; its folder was gone and nothing of JUNO's was left. Windows itself makes an empty `AppData\Local\Packages` folder for a person who has never had one; the operator has. The operator's own Windows is x64: the file holds MXC's x64 program too, and that one has **not** run anywhere yet.
