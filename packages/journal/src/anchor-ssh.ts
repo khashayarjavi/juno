@@ -19,7 +19,7 @@ import { execFile } from "node:child_process";
 
 export const SSH_ENVIRONMENT = { program: "JUNO_ANCHOR_SSH", knownHosts: "JUNO_ANCHOR_KNOWN_HOSTS", pushKey: "JUNO_ANCHOR_PUSH_KEY" } as const;
 
-const absolute = (value: string | undefined): value is string => value !== undefined && value.startsWith("/") && !/[\0\n\r]/.test(value);
+const absolute = (value: string | undefined): value is string => value !== undefined && /^(?:\/|[A-Za-z]:[\\/])/.test(value) && !/[\0\n\r]/.test(value);
 
 /** The ssh program and its argv for git's own arguments (`[-p port] [options] host command`), or why they cannot be built. */
 export function sshInvocation(gitArgs: readonly string[], env: Readonly<Record<string, string | undefined>>): { readonly file: string; readonly args: readonly string[] } | { readonly refusal: string } {

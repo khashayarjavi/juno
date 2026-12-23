@@ -4,6 +4,7 @@
  */
 import process from "node:process";
 import type { Platform } from "./contract.js";
+import { type FilesystemIo, systemFilesystemIo as linuxFilesystemIo } from "./linux/filesystem.js";
 import { linux } from "./linux/index.js";
 import { macos } from "./macos/index.js";
 import { windows } from "./windows/index.js";
@@ -31,6 +32,7 @@ export {
   type ProtectionLevel,
 } from "./contract.js";
 export { type PlatformProperty, type PlatformResult, runPlatformConformance } from "./conformance.js";
+export { POSIX_FORM_RULE, posixFormRefusal } from "./posix.js";
 export { commandText, displayLine, quoteArgument, quoted, shownName } from "./text.js";
 
 /** Every driver, by the name Node gives the system. */
@@ -52,7 +54,9 @@ export function platform(system: NodeJS.Platform = process.platform): Platform {
 export { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError, LaunchedProcess, agentAccountLauncher, isolationRefusal, processUids } from "./linux/agent-account.js";
 export { RESERVED_VARIABLES as AGENT_RESERVED_VARIABLES, accountHome, parseConfig as parseLauncherConfig, readConfigFile as readLauncherConfig, serve as serveLauncher } from "./linux/agent-launcher.mjs";
 export type { LauncherConfig } from "./linux/agent-launcher.mjs";
-export { type FilesystemIo, MAX_DIRECTORIES, type Mount, caseFoldingRefusals, mountOf, parseMountinfo, readLsattr, systemFilesystemIo } from "./linux/filesystem.js";
+export { type FilesystemIo, MAX_DIRECTORIES, type Mount, caseFoldingRefusals, mountOf, parseMountinfo, readLsattr } from "./linux/filesystem.js";
+/** How a file system is read to judge letter case (D-178): Linux's own ways, or the driver's judgement elsewhere (D-683). */
+export const systemFilesystemIo = (lsattr?: string): FilesystemIo => (platform() === linux ? linuxFilesystemIo(lsattr) : { ...linuxFilesystemIo(lsattr), judge: platform().files.letterCaseRefusals });
 export { INCOMPAT_CASEFOLD, SUPERBLOCK_OFFSET, SUPERBLOCK_SIZE, type SuperblockIo, ext4CaseFolding, splitDevice, superblockRefusals, systemSuperblockIo } from "./linux/superblock.js";
 export { startTimeOfStat } from "./linux/processes.js";
 export { accountInGroup } from "./linux/accounts.js";

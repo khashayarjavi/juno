@@ -2,7 +2,7 @@ import { platform } from "../../platform/src/index.js";
 import { dirname } from "node:path";
 import { statSync } from "node:fs";
 import { z } from "zod";
-import { type HostPath, type DataClass, DataClass as DataClassSchema } from "../../contracts/src/index.js";
+import { type HostPath, type DataClass, DataClass as DataClassSchema, isHostPath } from "../../contracts/src/index.js";
 import {
   CheckpointStore as Store,
   type CheckpointStore,
@@ -329,10 +329,10 @@ export async function runCheckpointCli(
     const uid = host.uid();
     const refusals: string[] = [];
     // D-247: the user named is the journal's owner, by name, never a literal.
-    const journalOwner = journalDir.startsWith("/") ? host.ownerOf(journalDir) : null;
+    const journalOwner = isHostPath(journalDir) ? host.ownerOf(journalDir) : null;
     if (uid === 0) refusals.push(`it runs as root; run it as ${journalOwner === null || journalOwner === 0 ? "the user that owns the journal and the checkpoint store" : `${userName(journalOwner)}, the user that owns the journal ${journalDir}`}, never as root`);
     for (const [what, dir] of [["the journal", journalDir], ["the checkpoint store", storeDir]] as const) {
-      if (!dir.startsWith("/")) {
+      if (!isHostPath(dir)) {
         refusals.push(`${what} ${dir} is not an absolute path`);
         continue;
       }

@@ -6,6 +6,7 @@ import { win32 } from "node:path";
 import process from "node:process";
 import { type FileIdentity, type FileUse, PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contract.js";
 import { placesUnder } from "../places.js";
+import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
 
 /**
@@ -14,8 +15,9 @@ import { told } from "../told.js";
  * must be the very file or folder the path names, by the system's own number, with no link on the way; else it refuses.
  */
 
+const env = (name: string): string | undefined => process.env[name];
 const here = process.platform === "win32";
-const root = process.env["SystemRoot"] ?? "C:\\Windows";
+const root = env("SystemRoot") ?? "C:\\Windows";
 const system = (...parts: string[]): string => win32.join(root, "System32", ...parts);
 const machine = here ? await told(system("reg.exe"), ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid", "/reg:64"], /MachineGuid\s+REG_SZ\s+([0-9A-Fa-f-]{36})/) : null;
 // Windows counts its own starts here.
@@ -104,6 +106,14 @@ function refusal(path: string): string | null {
   }
   return null;
 }
+/** A word that names no drive is taken from the folder it is used in, unless Windows, or the shell, would take it from elsewhere. */
+function formRefusal(text: string): string | null {
+  if (/^[A-Za-z]:[\\/]/.test(text)) return refusal(text);
+  const said = JSON.stringify(text);
+  if (/^[A-Za-z]:/.test(text)) return `${said} starts with a drive letter and no \\ after it`;
+  if (/^[\\/]/.test(text)) return `${said} starts with ${text.slice(0, 1)} and names no drive`;
+  return text.includes("\\") ? `${said} holds a backslash` : null;
+}
 const top = (path: string): string => path.slice(0, 1).toUpperCase();
 const under = (path: string, folder: string): string | null => {
   const [way, from] = [parts(path).filter((name) => name !== ""), parts(folder).filter((name) => name !== "")];
@@ -114,13 +124,15 @@ const inside = (path: string, folder: string | undefined): boolean => folder !==
 
 export const files: PlatformFiles = {
   refusal,
+  formRefusal,
+  formRule: "JUNO cannot be sure which file Windows would open. Write a full path like C:\\folder\\file, or a name inside the project with / (D-173, D-683)",
   names: (path) => parts(path).filter((name) => name !== ""),
   within: under,
   // Windows keeps a person's own folder from every other ordinary person, and its own from all but an administrator.
   // JUNO reads no access list: anything elsewhere counts as open to all.
   holder: (path, { mode }) => {
     const readOnly = (mode & 0o200) === 0;
-    if (inside(path, root) || inside(path, process.env["ProgramFiles"])) return { uid: ADMINISTRATORS, mode: 0o755 };
+    if (inside(path, root) || inside(path, env("ProgramFiles"))) return { uid: ADMINISTRATORS, mode: 0o755 };
     return inside(path, homedir()) || inside(path, tmpdir()) ? { uid: PERSON, mode: readOnly ? 0o500 : 0o700 } : { uid: OTHERS, mode: 0o777 };
   },
   writable: (path) => {
@@ -150,12 +162,12 @@ export const files: PlatformFiles = {
   withNames: (text) => text,
   // Windows writes a folder's own entries down with the file's, and lets nobody flush a folder.
   syncFolder: () => undefined,
-  letterCaseRefusals: (paths) => Promise.resolve(folding(paths.map(({ what }) => what))),
-  fixedLetterCaseRefusals: (paths) => folding(paths.map(({ what }) => what)),
+  letterCaseRefusals: (paths) => Promise.resolve(spellingRefusals(paths)),
+  // Names always fold here, and the kernel is built for it: nothing can be switched on later.
+  fixedLetterCaseRefusals: () => [],
 };
 /** JUNO's own numbers for who a file belongs to, since Windows has none. */
 const ADMINISTRATORS = 0, PERSON = 1, OTHERS = 2;
-const folding = (what: readonly string[]): string[] => what.map((each) => `${each} is on a system that takes names of another letter case for the same file`);
 
 const isCode = (error: unknown, ...codes: string[]): boolean => error instanceof Error && "code" in error && typeof error.code === "string" && codes.includes(error.code);
 const sign = (folder: string, name: string): BigIntStats | null => {
@@ -272,7 +284,7 @@ export const windows: Platform = Object.freeze({
     lists: () => ({ accounts: null, groups: null }),
   },
   programs: Object.freeze({
-    git: win32.join(process.env["ProgramFiles"] ?? "C:\\Program Files", "Git", "cmd", "git.exe"),
+    git: win32.join(env("ProgramFiles") ?? "C:\\Program Files", "Git", "cmd", "git.exe"),
     ssh: system("OpenSSH", "ssh.exe"),
     hash: "/usr/bin/sha256sum",
     list: "/usr/bin/ls",
@@ -315,5 +327,5 @@ export const windows: Platform = Object.freeze({
       { id: "other", key: null, words: "a signing key set up by hand, not by JUNO Setup" },
     ]),
   },
-  places: placesUnder(win32.join(process.env["LOCALAPPDATA"] ?? win32.join(homedir(), "AppData", "Local"), "JUNO"), userInfo().username, win32.join, "node.exe"),
+  places: placesUnder(win32.join(env("LOCALAPPDATA") ?? win32.join(homedir(), "AppData", "Local"), "JUNO"), userInfo().username, win32.join, "node.exe"),
 } satisfies Platform);

@@ -1,6 +1,6 @@
-import { posix } from "node:path";
+import { normalize } from "node:path";
 import { z } from "zod";
-import { Grant, SIDE_EFFECTS, type Sensitivity, instant, HostAddress } from "../../contracts/src/index.js";
+import { Grant, SIDE_EFFECTS, type Sensitivity, instant, HostAddress, isHostPath, hostPathWithin } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
@@ -217,8 +217,8 @@ export function projectsOf(entries: readonly NoteEntry[]): ProjectView[] {
  * holds it, the deepest when projects nest; null when none does. `path` is absolute and normalised, or nothing matches.
  */
 export function projectAt(projects: readonly ProjectView[], path: string): ProjectView | null {
-  if (!path.startsWith("/") || posix.normalize(path) !== path) return null;
-  const holds = (folder: string): boolean => path === folder || path.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
+  if (!isHostPath(path) || normalize(path) !== path) return null;
+  const holds = (folder: string): boolean => hostPathWithin(path, folder);
   return projects.filter((project) => holds(project.path)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 }
 

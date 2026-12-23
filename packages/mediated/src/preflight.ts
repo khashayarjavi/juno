@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { platform } from "../../platform/src/index.js";
 import { type Stats, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -90,7 +91,7 @@ const describeMode = (facts: FileFacts): string => `owner ${String(facts.uid)}, 
 
 /** Refusals for a path only root may change: it, its kernel-resolved form, and every ancestor of each, owned by root and not writable by group or others. */
 function rootOnly(what: string, path: string, io: PreflightIo): string[] {
-  if (!path.startsWith("/")) return [`${what} ${path} is not an absolute path`];
+  if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
   const real = io.realpath(path);
   if (real === null) return [`${what} ${path} does not exist`];
   const refusals: string[] = [];

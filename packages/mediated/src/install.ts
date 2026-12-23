@@ -1,3 +1,4 @@
+import { isHostPath } from "../../contracts/src/index.js";
 import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -66,7 +67,7 @@ export function gatewayInputRefusals(gateway: GatewayInstall): string[] {
   const refusals: string[] = [];
   if (!GATEWAY_NAME.test(gateway.name)) refusals.push(`the gateway's server name ${JSON.stringify(gateway.name)} must be letters, digits and hyphens only (D-190)`);
   for (const [what, path] of [["node", gateway.node], ["the gateway shim", gateway.shim], ["the gateway socket", gateway.socket]] as const) {
-    if (!path.startsWith("/") || path.includes("${")) refusals.push(`${what} must be an absolute path with no \${...} expansion (D-190)`);
+    if (!isHostPath(path) || path.includes("${")) refusals.push(`${what} must be an absolute path with no \${...} expansion (D-190)`);
   }
   return refusals;
 }
@@ -232,7 +233,7 @@ export async function installHook(file: string, hook: HookCommand, client: strin
   if (version !== "" && !versionAtLeast(version)) refusals.push(`Claude Code ${version.trim()} is older than ${MINIMUM_CLAUDE_CODE}, which onFailure "block" and the file-mentions setting need (D-139)`);
   if (hook.args.length === 0 || !hook.args.includes(client)) refusals.push("the hook command must name JUNO's client in its args");
   const socket = hook.args[hook.args.indexOf("--socket") + 1];
-  if (!hook.args.includes("--socket") || socket === undefined || !socket.startsWith("/")) refusals.push("--socket must be an absolute Unix socket path (D-148)");
+  if (!hook.args.includes("--socket") || socket === undefined || !isHostPath(socket)) refusals.push("--socket must be an absolute Unix socket path (D-148)");
   let settings: Record<string, unknown> = {};
   const existing = io.readSettings(file);
   if (existing !== null) {

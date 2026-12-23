@@ -45,6 +45,12 @@ export interface PlatformFiles {
   open(path: string, use: FileUse, mode?: number): number;
   /** Why `path` is not an absolute path in this system's own plain form, the only one JUNO judges (D-173); null when it is. */
   refusal(path: string): string | null;
+  /**
+   * Why `text`, a word of a command or of a tool's input that may name a path, could mean another file than it says
+   * (D-173); null when it cannot. `formRule` is the rule, as JUNO tells it with the reason.
+   */
+  formRefusal(text: string): string | null;
+  readonly formRule: string;
   /** The names that lead from the top to `path`, which `refusal` accepts. */
   names(path: string): readonly string[];
   /** The way from `folder` to `path`, its names joined by `/`: empty for the folder itself; null when it is not in it. Both as `refusal` accepts them. */
@@ -62,7 +68,10 @@ export interface PlatformFiles {
   withNames(text: string): string;
   /** Flushes a folder's own entries to the disk, so a file made, renamed or removed in it survives a power loss. */
   syncFolder(path: string): void;
-  /** Why names in these folders could open a file of another letter case; empty when none can (D-178). `tree: false` judges each folder alone (D-237). */
+  /**
+   * Why a name JUNO judged in these folders could open another file, for its letter case; empty when none can (D-178,
+   * D-683). `tree: false` judges each folder alone (D-237).
+   */
   letterCaseRefusals(paths: readonly NamedPath[], options?: { readonly tree?: boolean }): Promise<string[]>;
   /** Why letter case could be folded later on the file systems holding these paths; empty when it never can (D-242). */
   fixedLetterCaseRefusals(paths: readonly NamedPath[], rerun?: readonly string[]): string[];

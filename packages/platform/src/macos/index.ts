@@ -6,6 +6,7 @@ import { PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contrac
 import { holdPipe, makePipe, pipeHasReader } from "../linux/liveness.js";
 import { paths, socketChannels } from "../posix.js";
 import { placesUnder } from "../places.js";
+import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
 
 /**
@@ -54,11 +55,10 @@ export const files: PlatformFiles = {
       closeSync(fd);
     }
   },
-  letterCaseRefusals: (paths) => Promise.resolve(folding(paths.map(({ what }) => what))),
-  fixedLetterCaseRefusals: (paths) => folding(paths.map(({ what }) => what)),
+  letterCaseRefusals: (paths) => Promise.resolve(spellingRefusals(paths)),
+  // Names always fold here, and the kernel is built for it: nothing can be switched on later.
+  fixedLetterCaseRefusals: () => [],
 };
-/** Letter case and accents: macOS takes two spellings of a name for one file on most disks, and a disk does not say so. */
-const folding = (what: readonly string[]): string[] => what.map((each) => `${each} is on a system that may take names of another letter case for the same file`);
 
 const id = (read: (() => number) | undefined): number => read?.() ?? -1;
 
