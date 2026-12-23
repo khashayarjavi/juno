@@ -55,12 +55,12 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
     this.stdin = end.stdin;
     this.stdout = end.stdout;
     let said = "";
-    child.stderr?.on("data", (chunk: Buffer) => {
+    child.stderr?.on("data", (chunk: Buffer) => { process.stderr.write(chunk);
       if (said.length < 2_000) said += chunk.toString("utf8");
     });
     const ended = new Promise<void>((resolve) => {
       child.once("close", (code, signal) => {
-        release();
+        release(); process.stderr.write(`TRACE box closed ${String(code)} ${String(signal)} swept ${String(end.swept())}\n`);
         this.exitCode = end.code() ?? code;
         this.signalCode = signal;
         this.emit("exit", this.exitCode, signal);
