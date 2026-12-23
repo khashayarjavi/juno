@@ -534,3 +534,9 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-528 | 2026-12-23 | PR #139 review round 1 | L0 | Windows: a short name such as `ALIREZ~1` in a workspace's path is not refused at the start with words; every call there is then refused without saying why. |
 | B-529 | 2026-12-23 | PR #139 review round 1 | L0 | Besides the eight files of `test/support/unix-only.ts`, single tests leave themselves out on Windows (`KEEPS_MODES`, `STARTS_SCRIPTS`, `HELD_FOLDERS_MOVE`), and no lint counts them. |
 | B-530 | 2026-12-23 | Phase 3A Increment 3A.3 | L8 | The Telegram relay is let in by a Unix group, which Windows does not have: the phone link does not start there. |
+| B-531 | 2026-12-23 | PR #139 review round 2 | L1 | The resolver's question about the stored name (`told()`, `canonical.ts`) is asked on Linux too, where D-178 stays. glibc answers as before; another libc might hide a case-folding folder. Ask it only where the system always folds case. |
+| B-532 | 2026-12-23 | PR #139 review round 2 | L0 | Two hang guards of `queue.test.ts` are 46 s on every system, though only Windows needs it. Size them for each system. |
+| B-533 | 2026-12-23 | PR #139 review round 2 | L6 | A package's folder that is busy (EBUSY) is left behind without a word on every system when the package is removed. Tell the operator. |
+| B-534 | 2026-12-23 | PR #139 review round 2 | L0 | Windows: a channel's file is written before its pipe listens, and stays if listening fails; the next start clears it. |
+| B-535 | 2026-12-23 | PR #139 review round 2 | L8 | `phone-service.ts` still reads its folder's owner and mode itself, not through `files.holder` (goes with B-530). |
+| B-536 | 2026-12-23 | PR #139 review round 2 | L0 | A state folder with a backslash in its name worked on Linux and is now refused with "must be an absolute path", which does not say why. Give the reason `files.refusal` gives. |
