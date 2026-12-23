@@ -580,7 +580,7 @@ class ClaudeSdkSession implements EngineSession {
     this.#gone
       .then(() => this.#queue)
       .then(() => this.#options.kernel.callsGone(this.id))
-      // A release that cannot be written leaves the lock held (fail closed).
+      // A release that fails is the kernel's to have journalled; the stop is over either way.
       .catch(() => undefined);
   }
 

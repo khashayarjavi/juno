@@ -1405,11 +1405,12 @@ export class MediatedSessions {
 
   /**
    * D-445 (review round 5): what releases the locks of this service's own earlier calls that a denial names, in true
-   * words: a call whose result has not arrived is released by its result or its session's end; one kept after its
-   * result (U1) only by its session's end.
+   * words: a call of a stopped session is released once nothing of it runs (D-669); one whose result has not arrived, by
+   * its result or its session's end; one kept after its result (U1) only by its session's end.
    */
   #ownLockEnds(blockers: readonly string[]): string {
     const prefix = this.#locks.holder("");
+    if (blockers.some((blocker) => this.#stopping.has(blocker.slice(prefix.length).split("#")[0] ?? ""))) return "nothing that call started is running any more: its session was stopped";
     const afterResult = blockers.some((blocker) => {
       const [session, seq] = blocker.slice(prefix.length).split("#");
       return session !== undefined && seq !== undefined && this.#held.get(session)?.get(Number(seq))?.after_result === true;
@@ -1449,7 +1450,7 @@ export class MediatedSessions {
   /**
    * D-669: a hosted session is over and nothing its calls started is alive (the engine has the launcher's word for it), so
    * they can change nothing any more: every lock they still hold is released, each release journalled. A service that is
-   * closing writes nothing more; its locks end with its process (D-445).
+   * closing, or whose journal takes no more entries, does nothing; its locks end with its process (D-445).
    */
   callsGone(sessionId: string): void {
     const id = `session-${sessionId}`;

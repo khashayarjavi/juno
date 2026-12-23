@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:net";
 import { connect, createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
@@ -239,7 +239,7 @@ describe("D-669: what of a launch may still be alive", () => {
       { pid: 4, start: 102, environ: "JUNO_LAUNCH=ended\0" },
       { pid: 5, start: null, environ: "" },
       { pid: 6, start: 103, environ: "", state: "Z (zombie)", threads: 2 },
-    )?.sort()).toEqual([1, 2, 3, 4, 5, 6]);
+    )?.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   // proves D-669's "once that call can no longer": what cannot be the launch's, or has ended, holds nothing back
@@ -250,6 +250,38 @@ describe("D-669: what of a launch may still be alive", () => {
       { pid: 3, start: 200, environ: "JUNO_LAUNCH=other\0" },
       { pid: 4, start: 200, environ: "", state: "Z (zombie)" },
     )).toEqual([]);
+  });
+
+  // proves D-669's "never before" (PR #136 review round 1, B1): a program that starts another and ends while it is looked
+  // for, however often, is not taken for nobody
+  it.each(["vanished", "waiting to be collected"])("finds a program that hands itself on during the look, its last one %s", (ended) => {
+    const dir = proc({ pid: 1, start: 200, environ: "JUNO_LAUNCH=mine\0" });
+    let pid = 1;
+    const handedOn = (upTo: number) => (): string[] => {
+      const listed = readdirSync(dir);
+      if (pid < upTo) {
+        // The listed one starts the next, and ends, before anyone looks at it.
+        cpSync(join(dir, String(pid)), join(dir, String(pid + 1)), { recursive: true });
+        if (ended === "vanished") rmSync(join(dir, String(pid)), { recursive: true });
+        else writeFileSync(join(dir, String(pid), "status"), "Name:\tx\nState:\tZ (zombie)\nUid:\t700\t700\t700\t700\nThreads:\t1\n");
+        pid += 1;
+      }
+      return listed;
+    };
+    expect(mayBeAlive("mine", 100, new Set(["mine"]), 700, dir, handedOn(4))).toEqual([4]);
+    // One that is never caught leaves the question open, which is not "nobody" either.
+    expect(mayBeAlive("mine", 100, new Set(["mine"]), 700, dir, handedOn(Number.MAX_SAFE_INTEGER))).toBeNull();
+  });
+
+  // proves other accounts' programs, which come and go all the time, hold nothing back
+  it("looks past another account's programs that start meanwhile", () => {
+    const dir = proc({ pid: 1, uid: 800, start: 200, environ: "" });
+    let pid = 1;
+    expect(mayBeAlive("mine", 100, new Set(["mine"]), 700, dir, () => {
+      const listed = readdirSync(dir);
+      if (pid < 5) cpSync(join(dir, "1"), join(dir, String((pid += 1))), { recursive: true });
+      return listed;
+    })).toEqual([]);
   });
 
   // proves it fails closed: a system that cannot be looked at answers nothing, never "nobody"

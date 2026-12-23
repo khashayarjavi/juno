@@ -44,6 +44,8 @@ export const MAX_FRAME = 16 * 1024 * 1024;
 /** How long the launcher waits before it looks again for what is left of a launch: doubled each time, within these. */
 const LOOK_AT_LEAST_MS = 10;
 const LOOK_AT_MOST_MS = 1000;
+/** How often one look reads the list of processes again while new ones appear; then it answers that it cannot tell. */
+const READINGS_AT_MOST = 100;
 
 /** The signals the service may send the process. */
 export const SIGNALS = Object.freeze(["SIGTERM", "SIGKILL", "SIGINT", "SIGHUP"]);
@@ -190,47 +192,62 @@ export function startOf(pid, proc = "/proc") {
   }
 }
 
+/** Whether process `pid` may be the launch's and alive (`mayBeAlive`); null when it cannot be told. */
+function mayBeOne(pid, mark, since, others, account, proc) {
+  let status;
+  try {
+    status = readFileSync(join(proc, pid, "status"), "latin1");
+  } catch (error) {
+    return error.code === "ENOENT" || error.code === "ESRCH" ? false : null;
+  }
+  const uids = /^Uid:\s+(.*)$/m.exec(status)?.[1].split(/\s+/).map(Number);
+  if (uids === undefined) return null;
+  if (!uids.includes(account)) return false;
+  // Ended, unless another of its threads still runs.
+  if (/^State:\s+[ZX]/m.test(status) && /^Threads:\s+[01]$/m.test(status)) return false;
+  let marks = [];
+  try {
+    marks = readFileSync(join(proc, pid, "environ"), "latin1").split("\0").filter((item) => item.startsWith(`${LAUNCH_MARK}=`)).map((item) => item.slice(LAUNCH_MARK.length + 1));
+  } catch {
+    // Hidden, or gone: judged by its start.
+  }
+  if (marks.includes(mark)) return true;
+  if (marks.some((other) => others.has(other))) return false;
+  const start = startOf(pid, proc);
+  return start >= since || (start === 0 && existsSync(join(proc, pid)));
+}
+
 /**
  * THE judgement of what of one launch may still be alive (D-413, D-669): each process of the account that started no
  * earlier than the launch (`since`, `startOf` its program) and does not carry the mark of another launch in `others`.
  * A program may have cleared its environment, or hidden it, and so its mark: it counts, whoever started it, because it
- * cannot be told apart. A process that has ended and only waits to be collected does not. Null: it could not be looked at.
+ * cannot be told apart. A process that has ended and only waits to be collected does not.
+ *
+ * A process may start another and end while it is looked for, so one look at the list proves nothing: the list is read
+ * again until it names no process that was not looked at. Only then was every process alive at the last reading judged.
+ * Null: it could not be told (a process could not be read, or new ones kept coming).
  */
-export function mayBeAlive(mark, since, others, account = process.getuid(), proc = "/proc") {
-  let entries;
-  try {
-    entries = readdirSync(proc);
-  } catch {
-    return null;
-  }
+export function mayBeAlive(mark, since, others, account = process.getuid(), proc = "/proc", list = () => readdirSync(proc)) {
+  const seen = new Set([String(process.pid)]);
   const found = [];
-  for (const entry of entries) {
-    if (!/^\d+$/.test(entry) || Number(entry) === process.pid) continue;
-    let status;
+  for (let reading = 0; reading < READINGS_AT_MOST; reading += 1) {
+    let fresh;
     try {
-      status = readFileSync(join(proc, entry, "status"), "latin1");
-    } catch (error) {
-      if (error.code === "ENOENT" || error.code === "ESRCH") continue;
+      fresh = list().filter((entry) => /^\d+$/.test(entry) && !seen.has(entry));
+    } catch {
       return null;
     }
-    const uids = /^Uid:\s+(.*)$/m.exec(status)?.[1].split(/\s+/).map(Number);
-    if (uids === undefined) return null;
-    if (!uids.includes(account)) continue;
-    // Ended, unless another of its threads still runs.
-    if (/^State:\s+[ZX]/m.test(status) && /^Threads:\s+[01]$/m.test(status)) continue;
-    let marks = [];
-    try {
-      marks = readFileSync(join(proc, entry, "environ"), "latin1").split("\0").filter((item) => item.startsWith(`${LAUNCH_MARK}=`)).map((item) => item.slice(LAUNCH_MARK.length + 1));
-    } catch {
-      // Hidden, or gone: judged by its start.
+    if (fresh.length === 0) return found;
+    for (const pid of fresh) {
+      seen.add(pid);
+      const alive = mayBeOne(pid, mark, since, others, account, proc);
+      if (alive === null) return null;
+      if (alive) found.push(Number(pid));
     }
-    if (marks.includes(mark)) found.push(Number(entry));
-    else if (!marks.some((other) => others.has(other))) {
-      const start = startOf(entry, proc);
-      if (start >= since || (start === 0 && existsSync(join(proc, entry)))) found.push(Number(entry));
-    }
+    // One is enough to know that the launch is not gone.
+    if (found.length > 0) return found;
   }
-  return found;
+  return null;
 }
 
 /** Sends `signal` to every process of the launch. */
@@ -288,7 +305,7 @@ function handle(config, socket, log) {
     if (home?.private === true) rmSync(home.path, { recursive: true, force: true });
     home = null;
   };
-  /** Looks until nothing of the launch is alive, twice in a row (a process may start another while it is looked for). */
+  /** Looks until nothing of the launch is alive, twice in a row. */
   const watch = (pid, clear, wait) => {
     if (socket.destroyed) return;
     signalAll(mark, "SIGKILL");

@@ -17,7 +17,9 @@ import { HostingWorld } from "./engine-hosting.js";
  *   1. while a command runs, another AI's edit is denied; he stops the session; once the command is gone, the edit works;
  *   2. the same, and the command left a program running that carries no mark of JUNO's: the other AI's edit is still
  *      denied after the stop, and works once that program has ended;
- *   3. he stops the session while the kernel judges its edit: the edit never runs, and the other AI's works.
+ *   3. the same with a program that never stays the same process: it starts itself again and ends, all the time (PR #136
+ *      review round 1, B1);
+ *   4. he stops the session while the kernel judges its edit: the edit never runs, and the other AI's works.
  */
 
 /** The project's test command. It holds `main` open while it lives, and waits for ever. */
@@ -40,6 +42,14 @@ execFile("/usr/bin/setsid", ["--fork", process.execPath, "left.mjs"], { env: {} 
 writeSync(openSync("main", "w"), "up");
 readFileSync("never");
 `;
+
+/** A program that hands itself on to a new process, about every millisecond, until the file `end` is there; each holds `left` open. */
+const HANDS_ON = `exec 3>left
+echo up >&3
+f() { [ -e end ] || f & }
+f
+`;
+const LEAVES_A_CHAIN = LEAVES_ONE.replace('process.execPath, "left.mjs"', '"/bin/bash", "chain.sh"');
 
 /** The other end of a FIFO a program holds: `up` once it wrote, and what; `gone` once nobody holds it. */
 function holder(path: string): { readonly up: Promise<string>; readonly gone: Promise<void> } {
@@ -67,8 +77,9 @@ export async function runStopAcceptance(engine: AcceptanceEngine): Promise<void>
     const module = engine.module([
       ...[command, read, edit("zero", "one"), done, read, edit("zero", "one"), done],
       ...[command, read, edit("one", "two"), done, read, edit("one", "two"), done],
+      ...[command, read, edit("two", "three"), done, read, edit("two", "three"), done],
       // The stopped program may ask its model once more, told of the denial, before it ends (Claude Code does, OpenCode not).
-      ...[read, edit("two", "never"), done, read, edit("two", "three"), done],
+      ...[read, edit("three", "never"), done, read, edit("three", "four"), done],
     ], () => undefined);
 
     // The kernel's journal says when a session's locks were released; and a test may act while the kernel judges.
@@ -158,18 +169,40 @@ export async function runStopAcceptance(engine: AcceptanceEngine): Promise<void>
       expect(await send(client, other)).toMatchObject({ state: "ended" });
       expect(now(), "another AI's edit, once that program has ended").toBe("two");
 
-      // 3. Stopped while the kernel judges.
+      // 3. Stopped, and a program its command started lives on, in one new process after another.
+      writeFileSync(join(project, "hold.mjs"), LEAVES_A_CHAIN);
+      writeFileSync(join(project, "chain.sh"), HANDS_ON);
+      const [last, chain] = [holder(join(project, "main")), holder(join(project, "left"))];
+      let ended = false;
+      void chain.gone.then(() => (ended = true));
       const third = await session(client);
-      judged = async ({ session_id, tool_name }) => {
-        if (tool_name !== "Edit" || !session_id.startsWith(third)) return;
-        judged = null;
-        await ok(client, "sessions.stop", { session: third });
-      };
-      expect(await send(client, third)).toMatchObject({ state: "stopped" });
+      const thirdRun = send(client, third);
+      await Promise.all([chain.up, last.up]);
+      await ok(client, "sessions.stop", { session: third });
+      expect(await thirdRun).toMatchObject({ state: "stopped" });
+      await last.gone;
+      expect(await send(client, other)).toMatchObject({ state: "ended" });
+      expect(ended, "the program that hands itself on has ended").toBe(false);
+      expect(now(), "another AI's edit, while a program hands itself on").toBe("two");
+      expect(releases.filter(({ record }) => record.includes(third))).toEqual([]);
+      writeFileSync(join(project, "end"), "");
+      await chain.gone;
       await released(third);
-      expect(now(), "the edit of the session stopped while it was judged").toBe("two");
+      expect(await send(client, other)).toMatchObject({ state: "ended" });
+      expect(now(), "another AI's edit, once that program has ended").toBe("three");
+
+      // 4. Stopped while the kernel judges.
+      const fourth = await session(client);
+      judged = async ({ session_id, tool_name }) => {
+        if (tool_name !== "Edit" || !session_id.startsWith(fourth)) return;
+        judged = null;
+        await ok(client, "sessions.stop", { session: fourth });
+      };
+      expect(await send(client, fourth)).toMatchObject({ state: "stopped" });
+      await released(fourth);
+      expect(now(), "the edit of the session stopped while it was judged").toBe("three");
       for (let sent = 0; sent < 2; sent += 1) expect(await send(client, other)).toMatchObject({ state: "ended" });
-      expect(now(), "another AI's edit, after that").toBe("three");
+      expect(now(), "another AI's edit, after that").toBe("four");
     }, (name) => Promise.resolve(name === engine.name ? hosting : null), ["--models", models]), world.said.join("")).toBe(0);
   } finally {
     world.close();

@@ -620,7 +620,7 @@ class OpenSession implements EngineSession {
 
   #finish(state: EngineState, reason: string | null): EngineOutcome {
     this.#state = state;
-    // A release that cannot be written leaves the lock held (fail closed).
+    // A release that fails is the kernel's to have journalled; the stop is over either way.
     if (state !== "ended") this.#letGo().catch(() => undefined);
     this.#report({ type: "done", state, reason });
     this.#unobserve?.();
