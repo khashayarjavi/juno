@@ -612,5 +612,5 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-606 | 2026-12-23 | PR #141 review round 1 | L2 | What a box could not remove from the disk after its end (Windows, a file still open) stays in the temporary folder, and nothing says so. |
 | B-607 | 2026-12-23 | PR #141 review round 1 | L2 | Programs a person installed outside the system's places and Homebrew's (MacPorts' `/opt/local`, a version manager in their home) cannot be read in the box on macOS. |
 | B-608 | 2026-12-23 | review of PR #148 | L1 | A write or edit that is withdrawn because its asker has gone stays in the undo list, so the next undo is refused ("JUNO has no record of what its change left"). To mend in `#withdraw` of `mediated/session.ts`. |
-| B-609 | 2026-12-23 | review of PR #148 | L1 | Two behaviours of the anchors kept on this machine are not proven on Windows: a torn file after a power cut, and two services at once. |
+| B-609 | 2026-12-23 | review of PR #148 | L1 | Two behaviours of the anchors kept on this machine (D-699) are NOT PROVEN on Windows: their tests do not run there. |
 | B-610 | 2026-12-23 | review of PR #148 | L1 | On Windows a git command that runs out of time is ended, but not the ssh it started (`packages/registry/src/adapter.ts`). |
