@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { platform } from "../../platform/src/index.js";
 import { PACKAGE_HASH } from "../../service/src/index.js";
 import { type JudgedPackage, type PackageIndex, indexBytes, sha256 } from "./package.js";
 
@@ -47,8 +48,9 @@ export class PackageStore {
   /** Whose file a path is: the package's hash and the path in it, null for any other path of the store; undefined outside it. */
   locate(path: string): { readonly hash: string; readonly file: string } | null | undefined {
     const at = resolve(path);
-    if (at !== this.#root && !at.startsWith(`${this.#root}/`)) return undefined;
-    const [folder = "", hash = "", files = "", ...rest] = at.slice(this.#root.length + 1).split("/");
+    const way = platform().files.within(at, this.#root);
+    if (way === null) return undefined;
+    const [folder = "", hash = "", files = "", ...rest] = way.split("/");
     return at === path && folder === "kept" && PACKAGE_HASH.test(hash) && files === "files" && rest.length > 0 ? { hash, file: rest.join("/") } : null;
   }
 
@@ -102,7 +104,7 @@ export class PackageStore {
           const file = expected.get(path);
           if (file === undefined || !entry.isFile()) return `${path} was put there`;
           const { mode } = lstatSync(at);
-          if (sha256(readFileSync(at)) !== file.sha256 || ((mode & 0o111) !== 0) !== file.executable) return `its file ${path} was changed`;
+          if (sha256(readFileSync(at)) !== file.sha256 || (platform().files.programMark && ((mode & 0o111) !== 0) !== file.executable)) return `its file ${path} was changed`;
           expected.delete(path);
         }
         return null;
@@ -128,14 +130,24 @@ export class PackageStore {
   }
 }
 
-/** Removes a folder of the store: its folders are sealed (0555), so each is opened first. A link in it is never followed. */
+/**
+ * Removes a folder of the store: it is sealed, so each folder and file of it is opened first. A link in it is never
+ * followed. One a program still has in use, which Windows refuses to delete, stays: nothing names it, so the next start
+ * clears it.
+ */
 function remove(path: string): void {
   if (!existsSync(path)) return;
   const open = (at: string): void => {
-    if (!lstatSync(at).isDirectory()) return;
+    const facts = lstatSync(at);
+    if (facts.isFile()) chmodSync(at, 0o600);
+    if (!facts.isDirectory()) return;
     chmodSync(at, 0o700);
     for (const name of readdirSync(at)) open(join(at, name));
   };
   open(path);
-  rmSync(path, { recursive: true, force: true });
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch (error: unknown) {
+    if (!(error instanceof Error && "code" in error && error.code === "EBUSY")) throw error;
+  }
 }
