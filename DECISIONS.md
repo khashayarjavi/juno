@@ -8385,6 +8385,14 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - The plan asks for a test that fails on an operating system's name, path or program anywhere else. 24 files still have one. Each is in `test/lint/platform-names.test.ts` with how many, why, and the increment that takes it away; the test fails on one more, and on an entry that is no longer needed.
 - The installer of the Linux installation (`packages/runner/src/install.ts`, 69 names) is not moved: 3A.7 replaces it whole (P3A-R8), and moving it first would be work thrown away. The two lists of program names in the kernel stay for good: they say what a command may not name, on any system.
 
+## D-692 — A guest's change that Claude Code finds invalid lets its files go at the next question
+- Date: 2026-12-23
+- Status: autopilot ruling (the overnight run's list, item 3; B-480; adds to D-445 and D-659)
+- A Claude Code started by hand tells JUNO nothing of an edit it finds invalid, so the edit's lock stayed until the session ended. Seen on the real program: one conversation makes its changes one at a time, and asks about no other call before a change has been reported. So the same agent's next question means that its change is over, and the lock goes, journalled.
+- Only for the guest hook, only for a change of files, and only for the same agent (`agent_id`) of the same running Claude Code. The hook's client says which one ran it (its parent process; seen on the real program: one number for one run, another for a `--resume`). So a second Claude Code going on with the same conversation releases nothing while the first waits for the person's yes. Another agent's question, the same call asked again and a command that may still run release nothing either.
+- An older client names no program: then nothing is released, as before.
+- **What is left:** the lock stays while that agent asks nothing more, and after a restart of the service, which does not know who made the change, until the session ends: as before this ruling.
+
 ## D-691 — A tool server's key is taken out before anything reads what the server sent
 - Date: 2026-12-23
 - Status: autopilot ruling (the overnight run's list, item 1; B-392; adds to D-631)

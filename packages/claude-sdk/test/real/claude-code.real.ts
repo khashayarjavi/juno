@@ -281,6 +281,28 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
     });
   }, GUARD);
 
+  // proves D-692 on the real program: one conversation of Claude Code changes files one call at a time. It asks nothing
+  // more about any other call until a change has been reported, and it says nothing of a change it finds invalid: so its
+  // next question means that the change is over
+  it("asks about no other call of a message while a change of it runs", async () => {
+    const asked: string[] = [];
+    await besideByHand([], () => ({}), async ({ client, project, session }) => {
+      const file_path = join(project, "notes.txt");
+      const other = join(project, "other.txt");
+      writeFileSync(other, "other\n");
+      const edit = (id: string, path: string, from: string, to: string) => ({ id, name: "Edit", input: { file_path: path, old_string: from, new_string: to } });
+      const read = (id: string, path: string) => ({ id, name: "Read", input: { file_path: path } });
+      server?.play([
+        { call: read("r1", file_path), and: [read("r2", other)] },
+        { call: edit("e1", file_path, "the notes", "my notes"), and: [edit("e2", other, "other", "another"), read("r3", other), edit("e3", file_path, "not in the file", "x"), read("r4", file_path), { id: "w1", name: "Write", input: { file_path, content: "new\n" } }, read("r5", file_path)] },
+        { text: "Done." },
+      ]);
+      await ok(client, "sessions.send", { session, text: "Edit my notes." });
+    }, ({ hook_event_name: event, tool_use_id: id }) => void asked.push(`${String(id)}:${event === "PreToolUse" ? "asked" : "told"}`));
+    // From the first change on (the two reads run side by side), each call is asked about only when the one before is over.
+    expect(asked.slice(asked.indexOf("e1:asked"))).toEqual(["e1", "e2", "r3", "e3", "r4", "w1", "r5"].flatMap((id) => (id === "e3" ? [`${id}:asked`] : [`${id}:asked`, `${id}:told`])));
+  }, GUARD);
+
   // proves review round 1 of PR #135, B1, on the real program: Claude Code opens a path without the white space at its
   // ends, so a call that has some is refused, and nothing outside the project reaches the model
   it.each([" ", "\t", "\n", "\u00a0"].flatMap((space) => ["Grep", "Glob", "Read"].map((name) => [name, JSON.stringify(space), space] as const)))("refuses %s on a path outside with %s before it", async (name, _shown, space) => {
