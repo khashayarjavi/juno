@@ -9,7 +9,7 @@ import { inFolder, sharedSources, sourcesWhere } from "../support/shared-sources
 // such a literal for another reason are listed below, each with that reason; every other one fails this test.
 
 const HELPER = "packages/journal/src/operator-names.ts";
-/** Writes a command as text, for the helper and the platform drivers (D-673); it names none itself. */
+/** Writes a command as text, for the helper and the platform drivers (D-680); it names none itself. */
 const WRITER = "packages/platform/src/text.ts";
 
 const FORBIDDEN: readonly { readonly what: string; readonly pattern: RegExp }[] = [

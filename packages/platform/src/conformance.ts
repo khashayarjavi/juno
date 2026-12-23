@@ -4,7 +4,7 @@ import process from "node:process";
 import { PLATFORM_CONTRACT, PROTECTION_LEVELS, type Platform } from "./contract.js";
 
 /**
- * The platform conformance suite (spec/architecture.md §5.6; Phase 3A Increment 3A.1; D-673): what every driver must do
+ * The platform conformance suite (spec/architecture.md §5.6; Phase 3A Increment 3A.1; D-680): what every driver must do
  * on its own system, proven from the system and never from what the driver says of itself. `folder` is an empty folder of
  * the caller's own, by its real path; the suite leaves its files in it. A driver is used only when every property holds.
  */

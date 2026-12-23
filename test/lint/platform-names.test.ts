@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { inFolder, sourcesWhere } from "../support/shared-sources.js";
 
 /**
- * spec/architecture.md §5.6 (P9; Phase 3A Increment 3A.1; D-673): everything that differs between operating systems is
+ * spec/architecture.md §5.6 (P9; Phase 3A Increment 3A.1; D-680): everything that differs between operating systems is
  * behind the platform contract, and no other package names an operating system, a system path, a service manager, an
  * account or a container program, or asks Node which system it runs on. This test reads every string, template and
  * pattern in every package's sources but `platform`'s (comments may say what they like).
@@ -77,7 +77,7 @@ const found = new Map(
     .filter(([, names]) => names.length > 0),
 );
 
-describe("only the platform package names an operating system (spec/architecture.md §5.6, P9; D-673)", () => {
+describe("only the platform package names an operating system (spec/architecture.md §5.6, P9; D-680)", () => {
   // proves §5.6: no name of a system, its paths, its service manager, its accounts or its container program elsewhere
   it("finds no such name outside the platform package but what is listed, with the increment that ends it", () => {
     const listed = new Map(REMAINING.map((entry) => [entry.file, entry.left]));

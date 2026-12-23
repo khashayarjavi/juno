@@ -1,5 +1,5 @@
 /**
- * THE platform contract (layer L0; spec/architecture.md §5.6, P9; Phase 3A Increment 3A.1; D-673): everything that
+ * THE platform contract (layer L0; spec/architecture.md §5.6, P9; Phase 3A Increment 3A.1; D-680): everything that
  * differs between operating systems, behind one versioned interface with one driver per system. No other package names an
  * operating system, a system path, a service manager, an account or a container program
  * (`test/lint/platform-names.test.ts`). `conformance.ts` is what every driver must pass.

@@ -1,5 +1,5 @@
 /**
- * The platform contract and its drivers (layer L0; spec/architecture.md §5.6; Phase 3A Increment 3A.1; D-673). The
+ * The platform contract and its drivers (layer L0; spec/architecture.md §5.6; Phase 3A Increment 3A.1; D-680). The
  * package's public entry point (D-481).
  */
 import process from "node:process";

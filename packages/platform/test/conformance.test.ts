@@ -13,7 +13,7 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-describe("the platform contract (spec/architecture.md §5.6; D-673)", () => {
+describe("the platform contract (spec/architecture.md §5.6; D-680)", () => {
   // proves §5.6: the driver of the system this runs on holds every property of the contract
   it("this system's driver passes the conformance suite", async () => {
     expect((await runPlatformConformance(platform(), folder)).filter(({ passed }) => !passed)).toEqual([]);
