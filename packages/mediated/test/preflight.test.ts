@@ -2,7 +2,7 @@ import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sshFingerprint } from "../../enforcement/src/index.js";
 import { HOOK_EVENTS, MANAGED_SETTINGS, hookEntry } from "../src/install.js";
-import { KEEPS_MODES } from "../../../test/support/programs.js";
+import { JUDGES_MOUNTS, KEEPS_MODES } from "../../../test/support/programs.js";
 import type { FilesystemIo } from "../src/filesystem.js";
 import { type SuperblockIo } from "../src/superblock.js";
 import { type FileFacts, type PreflightInput, type PreflightIo, account, holds, hookPreflight, runHookCheckCli } from "../src/preflight.js";
@@ -13,7 +13,8 @@ import { type FileFacts, type PreflightInput, type PreflightIo, account, holds, 
 // kernel itself.
 
 // The layout described below is a Unix one, with owners, modes and Unix paths. The five tests that need all of it to be
-// right run where the system keeps them (D-686); the others run on Windows too, where each walk up ends at a drive.
+// right run where the system keeps them, two of these only where Linux judges its mounts (D-686); the others run on
+// Windows too, where each walk up ends at a drive.
 
 const RUNNER = 1000;
 const AGENT = 1001;
@@ -226,7 +227,7 @@ describe("juno hook check (D-173): the Claude Code user is separated from the ru
 
   // proves D-178: `juno hook check` judges the workspace and every source it is given, requires a workspace, and
   // refuses one on a Windows-mounted file system or holding a case-folding folder, with a plain reason
-  it.runIf(KEEPS_MODES)("requires a workspace, and refuses one on a Windows mount or holding a case-folding folder (D-178)", async () => {
+  it.runIf(JUDGES_MOUNTS)("requires a workspace, and refuses one on a Windows mount or holding a case-folding folder (D-178)", async () => {
     const fsIo = (fsType: string, flags = "--------------e-------"): FilesystemIo => ({
       mountinfo: () => `20 1 0:20 / / rw - ${fsType} src rw`,
       realpath: (path) => path,
@@ -257,7 +258,7 @@ describe("juno hook check (D-173): the Claude Code user is separated from the ru
 
   // proves D-241 ruling 1 (D-242): the check refuses, in plain words, an ext4 whose superblock has the casefold feature,
   // and says on success that case folding is switched off for the whole file system
-  it.runIf(KEEPS_MODES)("refuses a workspace on an ext4 with the casefold feature on, read from its superblock (D-242)", async () => {
+  it.runIf(JUDGES_MOUNTS)("refuses a workspace on an ext4 with the casefold feature on, read from its superblock (D-242)", async () => {
     const fsIo: FilesystemIo = { mountinfo: () => "20 1 0:20 / / rw - ext4 src rw", realpath: (path) => path, list: () => [], identity: () => null, attributes: (dirs) => Promise.resolve({ ok: true, flags: dirs.map(() => "--------------e-------") }) };
     const sbIo = (casefold: boolean): SuperblockIo => {
       const bytes = new Uint8Array(1024);

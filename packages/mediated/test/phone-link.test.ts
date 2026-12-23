@@ -144,7 +144,9 @@ describe.runIf(HAS_GROUPS)("D-435, D-436: the service decides, the relay carries
 });
 
 describe("D-286: the relay reads its token only from a file root owns and only its own user can read", () => {
-  const ROOT_PASSWD = "root:x:0:0::/root:/bin/sh\njuno-runner:x:1001:1001::/home/juno-runner:/bin/sh\njuno-agent:x:1002:1002::/home/juno-agent:/bin/sh\njuno-relay:x:1003:1003::/nonexistent:/usr/sbin/nologin\n";
+  // The accounts JUNO and its AIs run as on this system: one of their own each, or the person's.
+  const { runner, agent } = platform().places;
+  const ROOT_PASSWD = `root:x:0:0::/root:/bin/sh\n${runner}:x:1001:1001::/home/juno-runner:/bin/sh\n${agent}:x:1002:1002::/home/juno-agent:/bin/sh\njuno-relay:x:1003:1003::/nonexistent:/usr/sbin/nologin\n`;
   const ROOT_GROUP = "root:x:0:\njuno-runner:x:1001:\njuno-agent:x:1002:\njuno-relay:x:1003:\n";
   const io = (facts: Partial<{ uid: number; gid: number; mode: number; file: boolean; link: boolean }>, self: Partial<TokenFileIo> = {}): TokenFileIo => ({
     stat: () => ({ uid: 0, gid: 1003, mode: 0o640, file: true, link: false, ...facts }),

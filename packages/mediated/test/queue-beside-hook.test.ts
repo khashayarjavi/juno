@@ -105,7 +105,9 @@ describe("D-323: the queue beside the hook service", () => {
     const normal = median(baseline);
     expect(median(during)).toBeLessThanOrEqual(3 * normal + 25);
     expect(Math.max(...during)).toBeLessThanOrEqual(Math.max(...baseline) + 250);
-  });
+    // The hang guard is the measured work (D-471, D-687): writing and flushing the journal of 4,000 entries, on a disk and
+    // not in memory, took 21.4 s on GitHub's macOS machine (run 51358272668). Three times that is 64.2 s.
+  }, 65_000);
 
   // proves D-323: a step that stalls (its notifier never answers) never stops the hook from answering, and the stall is
   // journalled; no second step starts while it runs
