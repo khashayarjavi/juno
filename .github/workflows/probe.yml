@@ -28,6 +28,8 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
+      - run: echo "TEMP=$(cygpath -wl "$TEMP")" >> "$GITHUB_ENV"; echo "TMP=$(cygpath -wl "$TMP")" >> "$GITHUB_ENV"
+        if: runner.os == 'Windows'
       - name: suites
         timeout-minutes: 45
         run: |
@@ -43,6 +45,7 @@ jobs:
             const name = f.name.replace(/\\/g, "/").replace(/.*\/juno\/juno\//, "");
             const first = (f.message || bad[0]?.failureMessages?.[0] || "").split("\n")[0].slice(0, 240);
             if (f.status !== "passed") console.log("FILE", name, "ok", ok, "bad", bad.length, "|", first);
+            for (const t of bad.slice(0, 4)) console.log("TEST", t.title.slice(0, 100), "|", (t.failureMessages[0] || "").replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((l) => !l.includes("node_modules")).slice(0, 14).join(" / ").slice(0, 900));
             for (const t of bad) { const m = (t.failureMessages[0] || "").split("\n")[0].slice(0, 90); why.set(m, (why.get(m) || 0) + 1); }
           }
           for (const [m, n] of [...why].sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log("WHY", n, m);
