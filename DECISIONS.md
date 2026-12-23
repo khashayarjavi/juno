@@ -8403,7 +8403,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.3; P3A-R3)
 - The program that keeps and puts back a project's files is the same one; only who starts it differs. A project whose folder belongs to the account JUNO runs as is handled by JUNO's own process. A project of another account, as in today's installation, stays with the sealed container. The parameter `checkpoint.runs_in` (auto, container, program) decides otherwise. With the program, JUNO's service starts without asking for Docker.
-- What kept the container safe is kept: no link is ever followed, the folder is the very one JUNO holds open, and one process serves one request. In place of the container's walls, Node's permission rules let the process read JUNO's code and that folder only, write that folder only, and start nothing. On macOS and Linux those rules name held folders by the system's own numbers, so there they are weaker than a container; the program's own steps carry the proof.
+- What kept the container safe is kept: no link is ever followed, the folder is the very one JUNO holds open, and one process serves one request. In place of the container's walls, Node's permission rules let the process read JUNO's code and that folder only, write that folder only, and start nothing. On macOS and Linux those rules name held folders by the system's own numbers, so there they are weaker than a container; the program's own steps carry the proof: a new file has its mode from the moment it is made, nothing is ever changed through a name another program could have replaced, and a file is only called back when it is the very one JUNO wrote.
 - In the operator's own folder a file keeps its mode, and is written whole beside its place before it takes it, so a stop never leaves half a file.
 - The doctor and `juno smoke` check whichever of the two the installation uses.
 
@@ -8413,6 +8413,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - After each change JUNO journals what it left in every file (`change_after`). An undo compares: a file that holds anything else, or that changed between two of the changes being undone, stops the whole undo. Nothing is changed, and the operator is shown the lines that differ and asked. His yes is the same command ended with `anyway`; what he had is kept in the store first.
 - The program that writes compares once more, in the step that replaces the file. Between that look and the replacement an instant is left that no system closes without locking the operator's own editor out.
 - A change made before this version has no such record. JUNO says so, and asks.
+- What a file holds is read right after the change. An edit saved in that instant, or while a command runs, counts as part of the change; its bytes stay in the store.
 
 ## D-686 — Every test runs on Windows and macOS too, but the ones about a means Windows does not have
 - Date: 2026-12-23

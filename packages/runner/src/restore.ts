@@ -13,7 +13,6 @@ import {
   checkpointId,
   dockerSealedLauncher,
   programSealedLauncher,
-  undoRunsIn,
   probeContainerRuntime,
   runtimeRefusal,
   sameManifest,
@@ -23,6 +22,7 @@ import { type FilesystemIo, caseFoldingRefusals, systemFilesystemIo } from "../.
 import { canonicalJson, commandText, displayLine, type EntryDraft, JournalWriter as Writer, junoProgramText, operatorPath, operatorText, readPayload, readTrajectory, serviceCommand, userName } from "../../journal/src/index.js";
 import { type CliIo, FILE_IO } from "./grant-cli.js";
 import { RunnerLockRefused, acquireRunnerLock } from "./lock.js";
+import { installedUndoRunsIn } from "./settings.js";
 
 /**
  * Restoring a reversible workspace (spec §2.2.2, v0.6 A1: "restoring that checkpoint is an operator action recorded in
@@ -247,7 +247,7 @@ export type HostRestoreIo = {
   /** The owner of a folder, or null when it is not a folder that exists. */
   readonly ownerOf: (path: string) => number | null;
   readonly filesystem: FilesystemIo;
-  /** The sealed copy context (D-228); in real use what `undoRunsIn` chooses (D-684). */
+  /** The sealed copy context (D-228); in real use what `installedUndoRunsIn` chooses (D-684). */
   readonly launcher: (workspace: string) => Promise<SealedLauncher>;
 };
 const SYSTEM_HOST: HostRestoreIo = {
@@ -263,7 +263,7 @@ const SYSTEM_HOST: HostRestoreIo = {
   filesystem: systemFilesystemIo(),
   // D-131 as `hook serve` applies it: a runtime that would ignore the sealed container's limits is refused (D-232).
   launcher: async (workspace) => {
-    if (undoRunsIn(workspace) === "program") return programSealedLauncher();
+    if ((await installedUndoRunsIn(workspace)) === "program") return programSealedLauncher();
     const runtime = await probeContainerRuntime();
     const why = runtimeRefusal(runtime);
     if (why !== null) throw new Error(`refused, nothing was changed: ${why}`);

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { EffectiveParameters, ParameterRegistry } from "../../config/src/index.js";
 import { agentAccountLauncher, readLauncherConfig } from "../../engine/src/index.js";
 import type { AgentLauncher } from "../../engine/src/index.js";
-import { DEFAULT_ANCHOR_INTERVAL_MS, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, programSealedLauncher, undoRunsIn, parseAnchorInterval, systemHostIo } from "../../enforcement/src/index.js";
+import { DEFAULT_ANCHOR_INTERVAL_MS, type SealedLauncher, SealedWorkspace, dockerSealedLauncher, programSealedLauncher, parseAnchorInterval, systemHostIo } from "../../enforcement/src/index.js";
 import { type ScratchLayers, scratchLayers } from "../../mediated/src/index.js";
 import { connectService } from "../../service/src/index.js";
 import { HOOK_SERVICE_UNIT, commandText, serviceCommand, serviceLogCommand } from "../../journal/src/index.js";
@@ -17,7 +17,7 @@ import { readEnginesFile } from "./engines.js";
 import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
 import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
-import { operatorSettings } from "./settings.js";
+import { installedUndoRunsIn, operatorSettings } from "./settings.js";
 import { type KeepUpRecord, SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
 
 /**
@@ -148,7 +148,7 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
   }
   const report = await open.runInstalledSmoke({
     layers: scratchLayers({ folder: tmpdir(), host: systemHostIo() }),
-    sealed: installedLauncher(),
+    sealed: await installedLauncher(),
     exchange: file.exchange,
     settings: file.engines["open"],
     launcher: agentAccountLauncher({ socket: file.launcher.socket, account: file.launcher.account }),
@@ -159,7 +159,7 @@ export async function runSmokeCommand(args: readonly string[]): Promise<number> 
 }
 
 /** What this install keeps and undoes files with (D-684): the container beside separate accounts, else JUNO's own program. */
-const installedLauncher = (): SealedLauncher => (undoRunsIn(INSTALL_LAYOUT.workspace) === "program" ? programSealedLauncher() : dockerSealedLauncher({ rootless: true }));
+const installedLauncher = async (): Promise<SealedLauncher> => ((await installedUndoRunsIn(INSTALL_LAYOUT.workspace)) === "program" ? programSealedLauncher() : dockerSealedLauncher({ rootless: true }));
 
 /** The doctor's sealed check (D-564): one sealed container keeps a scratch folder of one file, as an undo's checkpoint does. */
 async function sealedOnce(): Promise<string | null> {
@@ -167,7 +167,7 @@ async function sealedOnce(): Promise<string | null> {
   try {
     mkdirSync(join(dir, "project"));
     writeFileSync(join(dir, "project", "a.txt"), "juno doctor\n");
-    const kept = await new SealedWorkspace(dir, installedLauncher()).checkpoint("/work/project");
+    const kept = await new SealedWorkspace(dir, await installedLauncher()).checkpoint("/work/project");
     if (!kept.ok) return kept.reason;
     return kept.snapshot.manifest.some((entry) => entry.path.endsWith("a.txt")) ? null : "it ran, but did not keep the scratch file";
   } finally {
