@@ -155,7 +155,9 @@ function refuse(outgoing: ServerResponse, status: number, reason: string): void 
 
 /** One request: `/<provider>/<rest>` goes to the provider's address plus `<rest>`, with each key in its token's place, and only there. */
 function forward(routes: ReadonlyMap<string, GatewayRoute>, incoming: IncomingMessage, outgoing: ServerResponse): void {
-  const target = new URL(incoming.url ?? "/", "http://gateway.invalid");
+  // Any program of the agent account can write to this port: what is no address is refused, never thrown (D-695).
+  const target = URL.parse(incoming.url ?? "/", "http://gateway.invalid");
+  if (target === null) return refuse(outgoing, 400, "that is not an address");
   const [, id = "", ...rest] = target.pathname.split("/");
   const route = routes.get(id);
   if (route === undefined) return refuse(outgoing, 404, "JUNO's gateway has no such provider");

@@ -1,4 +1,4 @@
-import { type IncomingHttpHeaders, type Server, createServer } from "node:http";
+import { type IncomingHttpHeaders, type Server, createServer, request } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { GatewayError, ProviderGateway, gatewayProviders, gatewayRoutes } from "../src/index.js";
 
@@ -107,6 +107,24 @@ describe("D-511: engine open's provider gateway", () => {
     expect(await ask(`?extra=${token("QUERY_KEY")}`, {})).toBe(200);
     expect(provider.seen[1]?.url).toBe(`/v1/models?extra=${KEY}-QUERY_KEY`);
     expect(await ask("", { "x-api-key": token("LIVE_KEY") })).toBe(200);
+  });
+
+  // proves D-695: a request whose address is none is refused, and the gateway goes on: an error thrown there would end JUNO's service
+  it("refuses what is no address, and goes on", async () => {
+    const provider = await upstream();
+    const routes = gatewayRoutes({ live: { settings: { baseURL: provider.url, apiKey: "{env:LIVE_KEY}" } } }, () => KEY);
+    const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
+    gateways.push(gateway);
+    const status = (path: string): Promise<number | undefined> =>
+      new Promise((resolve, reject) => {
+        request(gateway.address, { path, headers: { authorization: `Bearer ${routes.get("live")?.tokens.get("LIVE_KEY") ?? ""}` } }, (answer) => {
+          answer.resume();
+          resolve(answer.statusCode);
+        }).on("error", reject).end();
+      });
+    expect(await status("//")).toBe(400);
+    expect(await status("http://[")).toBe(400);
+    expect(await status("/live/models")).toBe(200);
   });
 
   // proves D-511 (fail closed): a provider that names a key and cannot be routed, or whose key is not set, is refused

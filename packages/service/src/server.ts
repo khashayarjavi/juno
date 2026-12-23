@@ -325,14 +325,21 @@ export class ServiceApiServer {
     }
   }
 
-  /** One request to the installed packages, and the end of what it turned off; what they refuse is a refusal in their own words. */
+  /** A change of the packages, whatever came of it, and the end of what is not on any more (D-696). */
+  async #changePackages<T>(change: (extensions: ExtensionControl) => T | Promise<T>): Promise<T> {
+    try {
+      return await this.#withExtensions(change);
+    } finally {
+      this.#options.manager.stopOff();
+    }
+  }
+
+  /** One request to the installed packages; what they refuse is a refusal in their own words. */
   async #withExtensions<T>(ask: (extensions: ExtensionControl) => T | Promise<T>): Promise<T> {
     const extensions = this.#options.extensions;
     if (extensions === undefined) throw new ServiceError("refused", "JUNO cannot install packages now: its extensions part is not in this service. Run JUNO Setup again.");
     try {
-      const answer = await ask(extensions);
-      this.#options.manager.stopOff();
-      return answer;
+      return await ask(extensions);
     } catch (error: unknown) {
       throw new ServiceError("refused", error instanceof Error ? error.message : String(error));
     }
@@ -443,17 +450,17 @@ export class ServiceApiServer {
       case "extensions.show":
         return this.#withExtensions((extensions) => extensions.show(text("package"), project()));
       case "extensions.install":
-        return this.#withExtensions((extensions) => extensions.install(args["project"] === undefined ? (args as InstallFrom) : { project: manager.projectFolder(text("project")), path: text("path"), hash: text("hash") }));
+        return this.#changePackages((extensions) => extensions.install(args["project"] === undefined ? (args as InstallFrom) : { project: manager.projectFolder(text("project")), path: text("path"), hash: text("hash") }));
       case "extensions.enable":
-        return this.#withExtensions((extensions) => extensions.enable(text("package"), text("hash"), project()));
+        return this.#changePackages((extensions) => extensions.enable(text("package"), text("hash"), project()));
       case "extensions.disable":
-        return this.#withExtensions((extensions) => extensions.disable(text("package"), project()));
+        return this.#changePackages((extensions) => extensions.disable(text("package"), project()));
       case "extensions.decide":
-        return this.#withExtensions((extensions) => extensions.decide(text("package"), text("hash"), args["decision"] === "accept"));
+        return this.#changePackages((extensions) => extensions.decide(text("package"), text("hash"), args["decision"] === "accept"));
       case "extensions.back":
-        return this.#withExtensions((extensions) => extensions.back(text("package")));
+        return this.#changePackages((extensions) => extensions.back(text("package")));
       case "extensions.remove":
-        await this.#withExtensions((extensions) => {
+        await this.#changePackages((extensions) => {
           // First, so a removal cut short leaves the tools off; and again, for one signed while the removal waited its turn.
           const names = extensions.names(text("package"));
           const end = (): void => names.forEach((name) => manager.endTools(name));
