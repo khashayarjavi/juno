@@ -22,6 +22,7 @@ jobs:
       matrix:
         os: [windows-11-arm]
         engine: [OpenCode]
+        variant: [base, url, nowatch, programdata]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     defaults:
@@ -52,6 +53,8 @@ jobs:
           npm ci --prefix "$RUNNER_TEMP/programs" --ignore-scripts --no-audit --no-fund
 
       - name: The proof
+        env:
+          PROOF_VARIANT: ${{ matrix.variant }}
         run: |
           work="${LOCALAPPDATA:-$HOME}/juno-proof"
           node docs/evidence/phase-3a-0/prove.mjs "$RUNNER_TEMP/programs" "$work" "$RUNNER_TEMP/result.txt" --only "${{ matrix.engine }}"

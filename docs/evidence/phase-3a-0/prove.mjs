@@ -453,14 +453,14 @@ async function opencode(plan, attack) {
     formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false,
     model: "scripted/model",
     providers: { scripted: { name: "Scripted", package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL: "JUNO_ADDRESS/v1", apiKey: "no-key-a-scripted-model" }, models: { model: { name: "Scripted model" } } } },
-    plugins: [{ package: plugin, options: { socket: "JUNO_ADDRESS", token: "proof", strip: ["OPENCODE_SERVER_PASSWORD", "OPENCODE_CONFIG_CONTENT"] } }],
+    plugins: [{ package: process.env.PROOF_VARIANT === "url" ? pathToFileURL(plugin).href : plugin, options: { socket: "JUNO_ADDRESS", token: "proof", strip: ["OPENCODE_SERVER_PASSWORD", "OPENCODE_CONFIG_CONTENT"] } }],
   };
   const from = performance.now();
   const password = randomBytes(16).toString("hex");
   let direct = null;
   const child = confined({
-    argv: [node, path.join(tools, "helpers.mjs"), "opencode", openProgram], listens: true, cwd: plan.project, home, write: [plan.project], read: [plugin], deny: [plan.secret, plan.deep],
-    env: { JUNO_CONNECTS: BRIDGED ? "" : "from outside", OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_SERVER_PASSWORD: password },
+    argv: [node, path.join(tools, "helpers.mjs"), "opencode", openProgram], listens: true, cwd: plan.project, home, write: [plan.project], read: [plugin, ...(process.env.PROOF_VARIANT === "programdata" ? ["C:\\ProgramData"] : [])], deny: [plan.secret, plan.deep],
+    env: { JUNO_CONNECTS: BRIDGED ? "" : "from outside", OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_SERVER_PASSWORD: password, ...(process.env.PROOF_VARIANT === "nowatch" ? { OPENCODE_FILEWATCHER_DISABLE: "1", OPENCODE_DISABLE_FILEWATCHER: "1" } : {}) },
   });
   let said = "";
   child.stderr.on("data", (chunk) => (said += chunk));
@@ -498,7 +498,10 @@ async function opencode(plan, attack) {
   try {
     await Promise.race([end, listening]);
     stage = "its plugins";
-    await call("GET", `/api/plugin?${new URLSearchParams({ "location[directory]": plan.project })}`);
+    const plugins = await call("GET", `/api/plugin?${new URLSearchParams({ "location[directory]": plan.project })}`);
+    await sleep(5000);
+    say(`PLUGINS: ${short(JSON.stringify(plugins), 3000)}`);
+    say(`LATER: ${short(JSON.stringify(await call("GET", `/api/plugin?${new URLSearchParams({ "location[directory]": plan.project })}`)), 3000)}`);
     stage = "JUNO's plugin telling it is there";
     await Promise.race([end, loaded]);
     stage = "a session";
@@ -509,8 +512,8 @@ async function opencode(plan, attack) {
     await call("POST", `/api/experimental/session/${session}/wait`);
     messages = await call("GET", `/api/session/${session}/message`);
   } catch (thrown) {
-    const logs = fs.readdirSync(home, { recursive: true }).filter((each) => String(each).endsWith(".log")).map((each) => fs.readFileSync(path.join(home, String(each)), "utf8").split("\n").filter((line) => /plugin|level=(WARN|ERROR)/i.test(line)).join("\n"));
-    error = `${short(thrown.message)} ${short(said.slice(-900), 900)} ITS LOG: ${short(logs.join(" | "), 2500)}`;
+    const logs = fs.readdirSync(home, { recursive: true }).filter((each) => String(each).endsWith(".log")).map((each) => fs.readFileSync(path.join(home, String(each)), "utf8").split("\n").map((line) => line.slice(24, 220)).join("\n"));
+    error = `${short(thrown.message)} ${short(said.slice(-900), 900)} ITS LOG: ${short(logs.join(" | "), 9000)}`;
   }
   clearTimeout(limit);
   child.kill("SIGKILL");
