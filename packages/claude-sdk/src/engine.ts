@@ -351,6 +351,10 @@ class ClaudeSdkSession implements EngineSession {
     let failure: string | null = null;
     try {
       this.#box = await this.#boxed();
+      // A stopped or parked Claude Code asks its model nothing more, however long it takes to end.
+      const { door } = this.#box ?? {};
+      if (abort.signal.aborted) door?.close();
+      else abort.signal.addEventListener("abort", () => door?.close(), { once: true });
       const conversation = this.#options.sdk.query({ prompt, options: this.#sdkOptions(abort, resumed) });
       for await (const message of conversation) {
         this.#read(message);

@@ -88,7 +88,7 @@ export class MessagesServer {
     else this.others.push(body);
     // A call JUNO parked ends the conversation: a request Claude Code still sends as it is stopped takes no turn.
     const last = body.messages.at(-1);
-    const parked = Array.isArray(last?.content) && (last.content as ModelBlock[]).some((block) => block.type === "tool_result" && /JUNO parked this|JUNO holds this|is parked, waiting/.test(textOf(block.content)));
+    const parked = Array.isArray(last?.content) && (last.content as ModelBlock[]).some((block) => block.type === "tool_result" && /JUNO parked this|JUNO holds this|is parked, waiting|STOP what you are doing and wait|closed its connection, so its PreToolUse hook/.test(textOf(block.content)));
     const turn: ModelTurn = conversation && !parked ? (this.#turns.shift() ?? this.otherwise) : { text: "done" };
     const { held } = turn;
     if (held === undefined) this.#say(turn, body, response);

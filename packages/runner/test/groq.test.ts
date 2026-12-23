@@ -123,7 +123,7 @@ describe("the one host (D-072, D-073)", () => {
       const unixSocketOnly = UNIX_SOCKET_FILES.has(name) && !/\bfetch\(|node:https?\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket/.test(source);
       // Slice 2 Increment 5 (plan §2, D-286): the guard gains exactly one more network file, the Telegram relay's.
       // Phase 0 Increment 0.5 (D-503): engine open's two files, held to the loopback and to a Unix socket below.
-      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name) && !TOOL_SERVER_FILES.has(name) && name !== TRIAL_FILE) offenders.push(name);
+      if (network.test(source) && name !== "runner/groq.ts" && name !== "mediated/telegram-relay.ts" && !unixSocketOnly && !OPEN_ENGINE_FILES.has(name) && !TOOL_SERVER_FILES.has(name) && name !== TRIAL_FILE && name !== DOOR_FILE) offenders.push(name);
     }
     expect(offenders).toEqual([]);
   });
@@ -135,11 +135,21 @@ describe("the one host (D-072, D-073)", () => {
     expect(source.match(/\.(?:connect|listen)\([^)]*/g)).toEqual(['.connect({ host: "127.0.0.1", port: Number(port', '.listen(0, "127.0.0.1", resolve']);
   });
 
+  // proves D-073 for a box's one address: it listens nowhere, and has one place that connects, after the one judgement of the host
+  it("lets the address of a box listen nowhere and connect in one place only", () => {
+    const source = sharedSources().get(`packages/${DOOR_FILE.replace("/", "/src/")}`) ?? "";
+    expect(source).not.toMatch(/\bfetch\(|node:https\b|node:tls\b|node:dgram\b|\bundici\b|WebSocket|createConnection|https?:\/\/|\.listen\(|\brequest\(/);
+    expect(source.match(/\bconnect\([^)]*/g)).toEqual(["connect({ host, port: Number(port"]);
+    expect(source.indexOf("!this.#reaches(host)")).toBeLessThan(source.indexOf("connect({ host"));
+  });
+
   // proves D-073 with D-144: the hook's socket files open no network connection: no host, port or URL, and they connect
   // and listen only on a socket path
   it("lets the hook's files use node:net for a Unix-domain socket only", () => {
     for (const name of UNIX_SOCKET_FILES) {
-      const source = sharedSources().get(`packages/${name.replace("/", "/src/")}`);
+      const written = sharedSources().get(`packages/${name.replace("/", "/src/")}`);
+      // 3A.5: the launcher's one other connection is to a port of this machine, where the process it started listens (`reach`).
+      const source = name === "platform/linux/agent-account.ts" ? written?.replace('connect({ host: "127.0.0.1", port })', "").replaceAll("reach(port: number)", "") : written;
       if (source === undefined) throw new Error(`${name} is not among the run's sources`);
       expect(source, name).not.toMatch(/\b(port|host|hostname)\s*:|https?:\/\/|createConnection|\.listen\(\s*\d|connect\(\s*[\d{]/);
       for (const call of source.match(/\b(connect|listen)\([^)]*\)/g) ?? []) expect(call, name).toMatch(/^(connect\((?:socketPath|path|path: string|pipeAt\(path)\)|listen\((?:this\.#)?server, path, |listen\((?:path|pipe), |listen\(path: string\)|listen\(server: Server, path: string, )/);
@@ -165,6 +175,9 @@ const TOOL_SERVER_FILES: ReadonlySet<string> = new Set(["extensions/mcp/http.ts"
 
 /** Phase 3A Increment 3A.4 (D-688): JUNO tries a sandbox at every start, on decoys of its own on the loopback. */
 const TRIAL_FILE = "platform/box/boxed.ts";
+
+/** Phase 3A Increment 3A.5: JUNO's one address of a box, which listens nowhere and connects only to a host the engine opened; held to that below and by packages/engine/test/door.test.ts. */
+const DOOR_FILE = "engine/door.ts";
 
 /** The files that reach another of JUNO's programs on the same machine, and nothing else. The platform's channels (D-682): a Unix socket, or on Windows a named pipe whose random name a file holds. Then their users: mode C's hook (D-144), mode B's gateway service and shim (D-188, D-189), the hook service's admission socket (D-196), the console's control socket (Slice 2, D-276, D-300), and the phone link's two ends (Slice 2 Increment 5, D-436). */
 const UNIX_SOCKET_FILES: ReadonlySet<string> = new Set(["platform/contract.ts", "platform/posix.ts", "platform/windows/index.ts", "mediated/tool-door.ts", "mediated/hook-service.ts", "mediated/hook-client.ts", "mediated/gateway-service.ts", "mediated/mcp-shim.ts", "mediated/hook-admission.ts", "mediated/console-service.ts", "mediated/phone-service.ts", "mediated/relay-link.ts", "platform/linux/agent-account.ts", "service/server.ts", "service/challenge.ts"]);

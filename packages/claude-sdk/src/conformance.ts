@@ -203,8 +203,8 @@ async function applied(parameter: Parameter, base: WorldOptions): Promise<boolea
       return set.launches.length === 1 && unset.launches.length === 1 && removed(set.launches[0]).length === 0 && ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].every((name) => removed(unset.launches[0]).includes(name));
     }
     case CLAUDE_SDK_HOSTS.id: {
-      // 3A.5: from its box Claude Code reaches a host the parameter names, and no other. The name leads nowhere, so nothing is reached.
-      const host = "conformance.invalid";
+      // 3A.5: from its box Claude Code reaches a host the parameter names, and no other. It asks no name service, and says nothing to what may listen there.
+      const host = "localhost";
       const [set, unset] = [await refusedHost(host, { ...base, operator: { [CLAUDE_SDK_HOSTS.id]: host } }), await refusedHost(host, base)];
       return !set && unset;
     }

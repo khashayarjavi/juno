@@ -30,6 +30,7 @@ export class Door {
   readonly #sockets = new Set<Duplex>();
   /** The hosts opened for a while, each as often as it was opened. */
   readonly #opened = new Map<string, number>();
+  #closed = false;
 
   constructor(options: DoorOptions) {
     this.#options = options;
@@ -45,7 +46,12 @@ export class Door {
   /** The box's connection to this address (`Confines.address`). */
   readonly open = (): Duplex => {
     const [box, juno] = duplexPair();
+    if (this.#closed) return juno.destroy(), box.destroy();
     this.#keep(juno);
+    // Cut off with a word unsaid: the box hears it at once, as over any network. What was said to its end is read first.
+    juno.on("close", () => {
+      if (!juno.writableFinished) box.destroy();
+    });
     this.#server.emit("connection", juno);
     return box;
   };
@@ -64,7 +70,9 @@ export class Door {
     };
   }
 
+  /** Nothing of the box reaches anything from now on. */
   close(): void {
+    this.#closed = true;
     for (const socket of this.#sockets) socket.destroy();
   }
 

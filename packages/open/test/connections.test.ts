@@ -21,7 +21,7 @@ describe("engine open's local connections (D-503)", () => {
     expect(client).toMatch(/request\(\{ method, path, headers: .*, createConnection: \(\) => child\.reach\(port\) \}, \(answer\)/);
     expect(client.match(/\bhost\s*:\s*["'`].*?(?=,|$)/gm)).toEqual(["host: `127.0.0.1:${String(port)}`"]);
     expect(client.match(/\breach\([^)]*/g)).toEqual(["reach(port"]);
-    expect(client).not.toMatch(/\bfetch\(|https:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|WebSocket|\bimport\(|\b(port|hostname|socketPath)\s*:/);
+    expect(client).not.toMatch(/\bfetch\(|https:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|WebSocket|\bimport\(|\b(port|hostname|socketPath)\s*:(?! number\b)/);
     for (const url of client.match(/http:\/\/[^\s"`'\\]*/g) ?? []) expect(url).toMatch(/^http:\/\/(127\.0\.0\.1:)?$/);
     const channel = sharedSources().get("packages/open/src/governor.ts") ?? "";
     expect(channel).not.toMatch(/\bfetch\(|https?:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|WebSocket|\b(port|host|hostname)\s*:/);
