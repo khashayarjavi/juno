@@ -11,7 +11,7 @@ jobs:
       matrix:
         os: [macos-latest, macos-15, macos-14]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 12
     defaults:
       run:
         shell: bash
@@ -24,6 +24,12 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
+      - name: The call alone, held
+        timeout-minutes: 1
+        run: |
+          printf '(version 1)(allow default)(deny signal)(allow signal (target same-sandbox))' > /tmp/p.sb
+          sandbox-exec -f /tmp/p.sb /usr/bin/perl -e 'my $h=!kill(0,getppid()); print "held=$h $!\n"; exit unless $h; if(!fork){sleep 60} select undef,undef,undef,0.3; for(1..6){my $r=syscall(37,-1,9,0); print "r=$r $!\n"; select undef,undef,undef,0.05}'
+          echo "after"
       - timeout-minutes: 8
         env: { JUNO_TEST_LEVEL: strong }
         run: npx vitest run packages/platform/test/confinement.test.ts --reporter=verbose

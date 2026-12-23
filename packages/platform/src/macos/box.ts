@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import type { Boxer } from "../box/boxed.js";
 
 /**
@@ -11,6 +12,10 @@ import type { Boxer } from "../box/boxed.js";
 
 /** The system's own program for it. */
 export const SANDBOX = "/usr/bin/sandbox-exec";
+
+/** The first program of a box, and the part of every macOS that runs it (warden.pl). */
+const PERL = "/usr/bin/perl";
+export const WARDEN = fileURLToPath(new URL("./warden.pl", import.meta.url));
 
 /** A path as a profile's own string. */
 const quoted = (path: string): string => {
@@ -63,7 +68,7 @@ const real = (path: string): string => (existsSync(path) || dirname(path) === pa
 
 export const macosBoxer: Boxer = {
   how: "macOS's own sandbox holds every program an AI starts: it reaches the project's folder, its own, and nothing else",
-  // A program that leaves its parent goes on, still held; the bridge, held with it, ends them all (D-688).
+  // A program that leaves its parent goes on, still held; the box's first program, held with it, ends them all (D-704).
   endsWhole: false,
   sharesLoopback: true,
   box: (words, port, _cwd, given, { home, write, read, refuse }) => {
@@ -71,10 +76,10 @@ export const macosBoxer: Boxer = {
     mkdirSync(temporary, { recursive: true });
     const bin = dirname(process.execPath);
     const tools = [bin, join(dirname(bin), "lib")].filter((folder) => existsSync(folder));
-    const held = profile(port, { write: [home, ...write].map(real), read: [...tools, ...read].map(real), refuse: refuse.map(real) });
+    const held = profile(port, { write: [home, ...write].map(real), read: [...tools, WARDEN, ...read].map(real), refuse: refuse.map(real) });
     return {
       program: SANDBOX,
-      args: ["-p", held, ...words],
+      args: ["-p", held, PERL, WARDEN, ...words],
       env: { PATH: [bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"), HOME: home, TMPDIR: temporary, LANG: "en_US.UTF-8", ...given },
       release: () => undefined,
     };

@@ -8437,6 +8437,8 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Windows: MXC 1.3.0's process isolation, installed beside JUNO in `parts`. macOS: the system's own `sandbox-exec`, with a profile JUNO writes. MXC's own macOS profile let a secret's folder be renamed (3A.0), so JUNO's pins every folder above a refused file.
 - The held program has no network. Its one way out is its own input and output, which JUNO carries to the one address it named (`box/bridge.mjs`).
 - Windows ends everything of a box with it. macOS does not promise that, so the bridge, held in the same sandbox, ends every program of the box until none is left three times running, and says so. Where nobody saw the end, JUNO does not claim it, and the lock stays.
+- **Not finished on macOS** (run 51382953857): that signal also ends the bridge that sends it, so the end is never seen and never claimed. B-567 has the way on.
+- The bridge ends what is left with a signal to "every process", which the sandbox narrows to its own. Without a sandbox it would end every program of the person; it did on GitHub's Mac, in a test whose box holds nothing. So it sends it only where the box is one that needs it, and after seeing that a harmless signal to JUNO itself was refused.
 - The attacks of 3A.0 are permanent tests, each run free first: an attack that fails with nothing holding it proves nothing. CI runs them on Windows 11 ARM64 and macOS and fails below Strong. Measured on Windows 11 ARM64: 152 s for all. The guard of 600 s is about four times that.
 - Linux keeps today's level, Medium: a separate account.
 

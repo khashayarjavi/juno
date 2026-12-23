@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { type Server, createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,8 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { type Boxer, foundBox, startBoxed } from "../src/box/boxed.js";
 import { platform } from "../src/index.js";
 import type { AgentProcess } from "../src/linux/agent-account.js";
-import { heldFrom } from "../src/box/bridge.mjs";
-import { profile } from "../src/macos/box.js";
+import { WARDEN, profile } from "../src/macos/box.js";
 import { type Attacked, FREE, Listeners, attack, heldBy } from "./confinement.js";
 
 let folder: string;
@@ -92,13 +92,18 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
   });
 });
 
-describe("ending what a box left (D-688)", () => {
-  // proves D-688: a bridge that is not held is told so, and then never signals "every process", which would be every
-  // program of the person; and where the answer is not certain it is no
-  it("is only for a program that is held", () => {
-    expect(heldFrom(process.pid)).toBe(false);
-    expect(heldFrom(process.ppid)).toBe(false);
-    for (const nobody of [1, 0, -1, Number.NaN]) expect(heldFrom(nobody)).toBe(false);
+describe.runIf(platform().system !== "Windows")("ending what a box left (D-704)", () => {
+  // proves D-704: where nothing holds the box's first program it signals no other program, which would be every program
+  // of the person, and it does not say that none is left; the bridge's own code is still its own
+  it("ends nothing and says nothing where it is not held", async () => {
+    const other = execFile(process.execPath, ["-e", "process.stdin.resume(); process.stdin.on('end', () => process.exit(5))"]);
+    const over = new Promise((resolve) => other.once("exit", (code, signal) => resolve([code, signal])));
+    const said = await new Promise<[unknown, string]>((resolve) => {
+      const child = execFile("/usr/bin/perl", [WARDEN, process.execPath, "-e", "process.stdout.write('done'); process.exitCode = 7"], (_error, stdout) => resolve([child.exitCode, stdout]));
+    });
+    expect(said).toEqual([7, "done"]);
+    other.stdin?.end();
+    expect(await over).toEqual([5, null]);
   });
 });
 

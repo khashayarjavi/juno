@@ -2,7 +2,7 @@
  * JUNO's one address, carried over a confined program's own input and output, so the program needs no network at all
  * (spec/architecture.md §5.6; D-675). The same file serves both ends:
  *
- *   inside   `node bridge.mjs <port> <ends> <program> [words...]` starts the program, and listens on this machine's own address,
+ *   inside   `node bridge.mjs <port> <program> [words...]` starts the program, and listens on this machine's own address,
  *            at a free port when `port` is 0 (a confinement with a loopback of its own), else at that one alone.
  *            Each connection to it is carried out to JUNO. `JUNO_ADDRESS` in the words and in the environment becomes
  *            the address to use. It ends, and everything confined with it, when JUNO goes away.
@@ -16,7 +16,6 @@ import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import { createServer } from "node:net";
 import process from "node:process";
-import { setTimeout } from "node:timers";
 import { PassThrough } from "node:stream";
 
 export const KIND = Object.freeze({ open: 1, data: 2, end: 3, output: 4, input: 5, inputEnd: 6, exit: 7, started: 8, swept: 9 });
@@ -83,59 +82,16 @@ export function outside(child, open) {
   return { stdin, stdout, started, code: () => code, swept: () => swept };
 }
 
-/**
- * Whether this program is held apart from `parent`, a living program of the same person that is not confined: a signal
- * that does nothing is refused. Where the answer is not certain it is no.
- */
-export function heldFrom(parent) {
-  if (!(parent > 1)) return false;
-  try {
-    process.kill(parent, 0);
-    return false;
-  } catch (error) {
-    // Still JUNO's own child after the question, so the refusal was about JUNO and not about whoever took it over.
-    return error.code === "EPERM" && process.ppid === parent;
-  }
-}
-
-/**
- * Ends every other program of this confinement, on macOS, where one that left its parent and its group goes on. The
- * profile lets a program signal those of its own confinement only, so a signal to "every process" reaches exactly them.
- * NEVER to be called by a program that is not held: it would end every program of the person (`heldFrom`).
- * True once the system says three times running that it found none: a program that was just starting another counts as
- * one. One that has ended is still found until its parent, or the system, has taken note of it; so between two bursts
- * this waits a moment, in which the bridge takes note of its own.
- */
-async function sweep() {
-  for (let burst = 0; burst < 5_000; burst += 1) {
-    for (let none = 0, tries = 0; tries < 20; tries += 1) {
-      try {
-        process.kill(-1, "SIGKILL");
-        none = 0;
-      } catch (error) {
-        if (error.code !== "ESRCH" && error.code !== "EPERM") return false;
-        none += 1;
-        if (none === 3) return true;
-      }
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
-  return false;
-}
-
-function inside(port, ends, words) {
-  // Asked while JUNO lives, before anything runs here.
-  const alone = ends === "sweep" && process.platform === "darwin" && heldFrom(process.ppid);
+function inside(port, words) {
   // Node.js opens itself to a debugger on this signal unless a program takes it.
   if (process.platform === "darwin") process.on("SIGUSR1", () => undefined);
   const sockets = new Map();
   const send = sender(process.stdout);
   let connections = 0;
   let leaving = false;
-  const leave = async (code) => {
+  const leave = (code) => {
     if (leaving) return;
     leaving = true;
-    if (alone && (await sweep())) send(KIND.swept);
     process.stdout.end(() => process.exit(code));
   };
   const take = (socket) => {
@@ -160,7 +116,7 @@ function inside(port, ends, words) {
       const said = Buffer.alloc(4);
       said.writeInt32LE(code ?? 1);
       send(KIND.exit, 0, said);
-      void leave(code ?? 1);
+      leave(code ?? 1);
     });
     frames(process.stdin, (kind, id, bytes) => {
       if (kind === KIND.input) child.stdin.write(bytes);
@@ -168,8 +124,8 @@ function inside(port, ends, words) {
       else carried(sockets, kind, id, bytes);
     });
     // JUNO is gone: nothing it started goes on.
-    process.stdin.on("end", () => void leave(1));
+    process.stdin.on("end", () => leave(1));
   });
 }
 
-if (process.argv[2] !== undefined && process.argv[1]?.endsWith("bridge.mjs") === true) inside(Number(process.argv[2]), process.argv[3], process.argv.slice(4));
+if (process.argv[2] !== undefined && process.argv[1]?.endsWith("bridge.mjs") === true) inside(Number(process.argv[2]), process.argv.slice(3));

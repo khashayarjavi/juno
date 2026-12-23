@@ -25,7 +25,7 @@ export interface Boxer {
   readonly sharesLoopback: boolean;
   /** The program that makes the box and the words it takes; `release` is called once the box has ended. */
   box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly release: () => void };
-  /** Whether everything of a box ends with it, as the system promises; else the bridge ends it all and says so. */
+  /** Whether everything of a box ends with it, as the system promises; else the box's own first program ends it all and says so (KIND.swept). */
   readonly endsWhole: boolean;
 }
 
@@ -80,7 +80,7 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
   }
 
   kill(signal: NodeJS.Signals): boolean {
-    // The bridge ends everything held with it, and says so; a second call ends the bridge itself.
+    // The bridge ends, and the box's first program ends everything held with it and says so; a second call ends that one.
     if (!this.#endsWhole && !this.killed) this.#child.stdin?.end();
     else if (!this.#child.kill(signal)) return this.killed;
     this.killed = true;
