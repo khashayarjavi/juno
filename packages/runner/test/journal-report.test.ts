@@ -796,7 +796,7 @@ describe("Increment 1.11 item 3: a running service's journal, read with the anch
     const since = firstWaiting(copy, id, previous.seq);
     const windowMs = 120_000;
     const within = await liveJournalVerdict(copy, { now: new Date(since + windowMs), windowMs });
-    expect(within).toEqual({ kind: "verified", waiting: last.seq - previous.seq });
+    expect(within).toEqual({ kind: "verified", waiting: last.seq - previous.seq, copies: { uncopied: 0, since: null } });
     const past = await liveJournalVerdict(copy, { now: new Date(since + windowMs + 1), windowMs });
     expect(past).toMatchObject({ kind: "overdue", why: expect.stringContaining(`journal record "${id}" has ${String(last.seq - previous.seq)} entries waiting for their anchor since ${new Date(since).toISOString()}, longer than the anchor schedule's window of 120 s allows`) });
     expect((await report(copy)).code).toBe(1);
@@ -804,7 +804,7 @@ describe("Increment 1.11 item 3: a running service's journal, read with the anch
     for (const path of stored) sink.stored.delete(path);
     const unanchored = await adminCopy();
     const first = firstWaiting(unanchored, id, -1);
-    expect(await liveJournalVerdict(unanchored, { now: new Date(Math.max(first, since) + 1_000), windowMs })).toEqual({ kind: "verified", waiting: last.seq + 1 });
+    expect(await liveJournalVerdict(unanchored, { now: new Date(Math.max(first, since) + 1_000), windowMs })).toEqual({ kind: "verified", waiting: last.seq + 1, copies: { uncopied: 0, since: null } });
   }, 120_000);
 
   // proves item 3 (review round 1 of PR #120): with one record waiting past the window and another whose entries were

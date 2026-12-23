@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import type { PinnedRepository } from "../../journal/src/index.js";
 import { AbsolutePath, Timestamp, instant } from "../../contracts/src/index.js";
 
 /**
@@ -27,35 +28,31 @@ const Fingerprint = z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/, "must be an O
 
 const Branch = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/, "must be a plain branch name").max(200);
 
-export const AnchorPinFile = z.strictObject({
+const Journals = z
+    .array(z.strictObject({ path: AbsolutePath, recovery_epoch: Timestamp }))
+    .min(1)
+    .refine((journals) => new Set(journals.map((journal) => journal.path)).size === journals.length, "each journal folder is named once");
+
+const RepositoryPin = z.strictObject({
   url: z.string().min(1).max(1024),
   branch: Branch,
   host_key_fingerprint: Fingerprint.nullable(),
   known_hosts: AbsolutePath.nullable(),
   push_key: AbsolutePath.nullable(),
   git: AbsolutePath,
-  journals: z
-    .array(z.strictObject({ path: AbsolutePath, recovery_epoch: Timestamp }))
-    .min(1)
-    .refine((journals) => new Set(journals.map((journal) => journal.path)).size === journals.length, "each journal folder is named once"),
+  journals: Journals,
 });
+/** P3A-R7: the public repository is an option. A pin whose `url` is null names none, and says nothing else of one. */
+const JournalsPin = z.strictObject({ url: z.null(), journals: Journals });
+export const AnchorPinFile = z.union([JournalsPin, RepositoryPin]);
 export type AnchorPinFile = z.infer<typeof AnchorPinFile>;
 
 /** The pin as the start-up check verified it. */
 export type VerifiedPin = {
   /** The pin file. */
   readonly path: string;
-  readonly url: string;
-  readonly branch: string;
-  /** How the repository is reached: over SSH with the pinned host key, or a local path (tests only). */
-  readonly transport: "ssh" | "local";
-  /** The SSH server's name, or null for a local path. */
-  readonly host: string | null;
-  readonly fingerprint: string | null;
-  readonly knownHosts: string | null;
-  readonly pushKey: string | null;
-  /** The git program, as the pin names it; root's own (D-211, D-213). */
-  readonly git: string;
+  /** The public repository the anchors are copied to; null when the operator has none (P3A-R7). */
+  readonly repository: PinnedRepository | null;
   readonly journals: readonly { readonly path: string; readonly recovery_epoch: string }[];
   /** The entry for the journal this service was started on. */
   readonly journal: { readonly path: string; readonly recovery_epoch: string };
@@ -101,17 +98,22 @@ export function knownHostsRefusals(text: string, host: string, fingerprint: stri
   return refusals;
 }
 
+type Reached = { readonly transport: "ssh" | "local"; readonly host: string | null };
+/** A pin file as parsed: one that names a repository, with how it is reached, or one that names none (`url` null). */
+export type ParsedPin = z.infer<typeof JournalsPin> | (z.infer<typeof RepositoryPin> & Reached);
+
 /** Parses a pin file's text. Throws with every problem in plain words. */
-export function parseAnchorPin(text: string): AnchorPinFile & { readonly transport: "ssh" | "local"; readonly host: string | null } {
+export function parseAnchorPin(text: string): ParsedPin {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
     throw new Error("it is not JSON");
   }
-  const parsed = AnchorPinFile.safeParse(raw);
+  const parsed = (typeof raw === "object" && raw !== null && (raw as { url?: unknown }).url === null ? JournalsPin : RepositoryPin).safeParse(raw);
   if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => `${issue.path.join(".") || "(file)"}: ${issue.message}`).join("; "));
   const pin = parsed.data;
+  if (pin.url === null) return pin;
   const reach = pinnedTransport(pin.url);
   if ("refusal" in reach) throw new Error(reach.refusal);
   if (reach.transport === "ssh") {

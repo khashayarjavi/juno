@@ -77,7 +77,7 @@ export function sessionEnd(entry: TrajectoryEntry, payload: unknown): { readonly
   const reason = field(payload, "reason");
   if (typeof reason !== "string") return null;
   if (type === "stopped") return { reason, stop: true };
-  if (type === "state" && field(payload, "to") === "failed") return { reason, stop: reason === "anchor_unavailable" };
+  if (type === "state" && field(payload, "to") === "failed") return { reason, stop: reason === "anchor_unavailable" || reason === "anchor_disagrees" };
   return null;
 }
 
@@ -138,7 +138,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:rejection": { counted: "a call rejected (once: with the judged call it names, or on its own when it names none)" },
   "note:result_missing": { counted: "a call denied because an earlier call's result had not arrived; the calls whose result JUNO recorded missing" },
   "note:state": { counted: "the session's end (state failed, with its reason; the call that found its time to live expired)" },
-  "note:stopped": { counted: "the session's stop for good (its journal head not copied off the machine)" },
+  "note:stopped": { counted: "the session's stop for good (its journal head not anchored, or a copy that contradicts the journal)" },
   "note:gateway_call": { counted: "a call passed to JUNO's gateway, which judges it in its own journal" },
   "note:gateway_error": { counted: "a message JUNO's gateway could not complete, answered with an error (fail-closed)" },
   "note:skill_read": { counted: "a skill's file JUNO judged and allowed to be read, with the skill's content hash (Phase 2 Increment 2.2)" },
@@ -146,7 +146,7 @@ export const ENTRY_PLACEMENT: Readonly<Record<string, { readonly counted: string
   "note:updated_input": { counted: "a shell call JUNO allowed, with the command it rebuilt, now waits for its result (matched to the result when it arrives)" },
   // Not counted: no tool call, result, admission or end.
   "note:anchoring": { not_counted: "the session's anchoring interval and journal key (§3.4.1)" },
-  "note:anchor_failed": { not_counted: "a journal head that could not be copied off the machine (the stop it causes is counted)" },
+  "note:anchor_failed": { not_counted: "a journal head that could not be anchored (the stop it causes is counted)" },
   "note:grants_added": { not_counted: "grants the operator brought into a running session on resume (D-494)" },
   "note:checkpoint": { not_counted: "a checkpoint of a reversible workspace, taken at admission" },
   "note:checkpoint_restore": { not_counted: "an undo the operator ran (juno checkpoint restore)" },

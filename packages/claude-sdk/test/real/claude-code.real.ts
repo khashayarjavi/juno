@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, reproduce, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
@@ -183,6 +183,7 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
   // proves Phase 2 Increment 2.7 item 1 on the real programs
   it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(claude), GUARD);
 
+  it("REPRO", async () => { await reproduce(claude); console.log(JSON.stringify(results().map((r) => r.text))); }, GUARD);
   // proves D-669 on the real program: a stopped session lets go of the project once nothing of its call is alive, never before
   it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(claude), GUARD);
 

@@ -60,7 +60,7 @@ describe("D-206 item 2 (D-208): the anchor pin, as the operator writes it, in th
   // this journal is verified, and the check answers what it pins
   it("verifies the operator's pin and answers what it pins", () => {
     const at = layout();
-    expect(check(at.pin)).toMatchObject({ ok: true, pin: { transport: "ssh", host: "github.com", url: "git@github.com:operator/juno-anchors.git", knownHosts: at.knownHosts, pushKey: at.pushKey, journal: { recovery_epoch: "2026-11-13T00:00:00Z" } } });
+    expect(check(at.pin)).toMatchObject({ ok: true, pin: { repository: { transport: "ssh", url: "git@github.com:operator/juno-anchors.git", knownHosts: at.knownHosts, pushKey: at.pushKey }, journal: { recovery_epoch: "2026-11-13T00:00:00Z" } } });
   });
 
   // proves D-206 item 2: each way the pin could be the runner's to change, or could pin less than one host key, refuses the start

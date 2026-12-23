@@ -454,8 +454,8 @@ describe("operator ruling D-201: a restart forgets nothing JUNO enforces", () =>
       const text = JSON.stringify(await play(make, name, steps, new Set()));
       expect(markers.filter((marker) => !text.includes(marker)), name).toEqual([]);
     };
-    await reach(hookWorld, "hook-reach", [0, 0, 4, 6, 6, 2, 2, 2, 11, 2, 11, 2, 11, 2, 11, 2, 2, 2, 12, 1, 13, 2, 9], ["is already admitted", "exhausted", "rejection_limit", "budget_exceeded", "proceed", "sensitivity_ceiling", "result_missing", "without_authorized_call", "could not copy this session", "\"stopped\""]);
-    await reach(gatewayWorld, "gateway-reach", [0, 0, 1, 1, 0, 5, 5, 0, 0, 0, 7, 0], ["exhausted", "rejection_limit", "budget_exceeded", "proceed", "could not copy this session", "\"stopped\""]);
+    await reach(hookWorld, "hook-reach", [0, 0, 4, 6, 6, 2, 2, 2, 11, 2, 11, 2, 11, 2, 11, 2, 2, 2, 12, 1, 13, 2, 9], ["is already admitted", "exhausted", "rejection_limit", "budget_exceeded", "proceed", "sensitivity_ceiling", "result_missing", "without_authorized_call", "could not anchor this session", "\"stopped\""]);
+    await reach(gatewayWorld, "gateway-reach", [0, 0, 1, 1, 0, 5, 5, 0, 0, 0, 7, 0], ["exhausted", "rejection_limit", "budget_exceeded", "proceed", "could not anchor this session", "\"stopped\""]);
     await reach(loopWorld, "loop-reach", [2, 1, 0, 0, 4, 3, 5, 5, 6], ["exhausted", "rejection_limit", "already has a trajectory", "scope_violation", "proceed", "anchor_unavailable"]);
   }, 120_000);
 });

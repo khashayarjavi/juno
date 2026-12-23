@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { executeOutbound } from "../../packages/registry/src/index.js";
 import { HOOK_SERVICE_UNIT, junoEntry } from "../../packages/journal/src/index.js";
-import { GrantStore } from "../../packages/enforcement/src/index.js";
+import { ANCHOR_COPY_RETRY_SECONDS, GrantStore } from "../../packages/enforcement/src/index.js";
 import { TEST_ANCHOR, signed } from "../../packages/enforcement/test/test-keys.js";
 
 /**
@@ -308,7 +308,7 @@ describe("the guide after the field report of the first real install (issue #59;
     expect(guide).toContain("run `claude auth login`");
     expect(guide).toContain("**Never copy Claude Code's credentials file");
     expect(guide).toContain("**One admitted session is one Claude Code run.**");
-    expect(guide).toContain("**GitHub must be reachable every time the service starts, not only today.**");
+    expect(guide).toContain("**JUNO works without the internet (P3A-R7).**");
     expect(guide).toContain("checkpoint restore --journal /var/lib/juno-runner/journal --checkpoints /var/lib/juno-runner/checkpoints --workspace /srv/juno-work");
     const upgrade = part("## Upgrading JUNO to a new commit", "## When something goes wrong");
     for (const line of ["git bundle create $env:USERPROFILE\\juno.bundle HEAD", "systemctl --user stop juno-hook.service", "rm -rf ~/juno", "sudo rm -rf /opt/juno", "sudo git clone --quiet /opt/juno-setup/juno.bundle /opt/juno", "find /opt/juno /opt/node22 ! -type l -perm /022 -print", "systemctl --user start juno-hook.service"]) {
@@ -450,12 +450,12 @@ describe("1.5-field-2: the guide after the second field report (D-270 to D-273)"
     }
   });
 
-  // proves D-272 (finding d): the guide says a start reads the anchors at most four times within two minutes, in the
-  // words the service prints
-  it("says how a start retries reading the anchors", () => {
-    expect(guide).toContain("up to four times within two minutes, after 10, 20 and 30 seconds");
-    expect(guide).toContain("`reading the anchors (attempt 1 of at most 4) failed: …`");
-    expect(source("packages/enforcement/src/session-layer.ts")).toContain("`reading the anchors (attempt ${String(attempt)} of at most ${String(most)}) failed: ");
+  // proves P3A-R7, which replaces D-272's retried start: no start waits for the public repository; the guide says how
+  // the copies are tried again, in the words the service prints
+  it("says how the copies to the public repository are tried again", () => {
+    expect(guide).toContain("`the anchors could not be copied to your public repository` once, with the reason, tries again later and later (at most every 15 minutes)");
+    expect(source("packages/enforcement/src/anchor-copy.ts")).toContain("the anchors could not be copied to your public repository: ");
+    expect(ANCHOR_COPY_RETRY_SECONDS.default).toBe(15 * 60);
   });
 
   // proves D-270 (finding 19): the guide names the liveness pipe by the name the code makes, and the two reasons
