@@ -1,4 +1,5 @@
-import { type IncomingHttpHeaders, type Server, createServer } from "node:http";
+import { type IncomingHttpHeaders, type Server, createServer, request } from "node:http";
+import { type AddressInfo, createServer as createNetServer } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { GatewayError, ProviderGateway, gatewayProviders, gatewayRoutes } from "../src/index.js";
 
@@ -82,6 +83,39 @@ describe("D-511: engine open's provider gateway", () => {
     expect((await fetch(`${gateway.address}/live/chat/completions`, { headers: { authorization: `Bearer ${otherToken}` } })).status).toBe(403);
     expect((await fetch(`${gateway.address}/nobody/chat/completions`, { headers: { authorization: `Bearer ${otherToken}` } })).status).toBe(404);
     expect(provider.seen).toEqual([]);
+  });
+
+  // proves D-701: a request whose address is none is refused, and the gateway goes on: an error thrown there would end JUNO's service
+  it("refuses what is no address, and goes on", async () => {
+    const provider = await upstream();
+    const routes = gatewayRoutes({ live: { settings: { baseURL: provider.url, apiKey: "{env:LIVE_KEY}" } } }, () => KEY);
+    const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
+    gateways.push(gateway);
+    const status = (path: string): Promise<number | undefined> =>
+      new Promise((resolve, reject) => {
+        request(gateway.address, { path, headers: { authorization: `Bearer ${routes.get("live")?.tokens.get("LIVE_KEY") ?? ""}` } }, (answer) => {
+          answer.resume();
+          resolve(answer.statusCode);
+        }).on("error", reject).end();
+      });
+    expect(await status("//")).toBe(400);
+    expect(await status("http://[")).toBe(400);
+    expect(await status("/live/models")).toBe(200);
+  });
+
+  // proves D-701: an answer that is none ends that request, not JUNO's service
+  it("goes on after a provider's answer with no real status", async () => {
+    const odd = createNetServer((socket) => void socket.on("error", () => undefined).once("data", () => socket.end("HTTP/1.1 099 odd\r\ncontent-length: 0\r\n\r\n")));
+    await new Promise<void>((resolve) => odd.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const routes = gatewayRoutes({ live: { settings: { baseURL: `http://127.0.0.1:${String((odd.address() as AddressInfo).port)}/v1`, apiKey: "{env:LIVE_KEY}" } } }, () => KEY);
+      const gateway = await ProviderGateway.open(new Map([...routes].map(([id, routed]) => [id, routed.route])));
+      gateways.push(gateway);
+      const headers = { authorization: `Bearer ${routes.get("live")?.tokens.get("LIVE_KEY") ?? ""}` };
+      for (let turn = 0; turn < 2; turn += 1) expect((await fetch(`${gateway.address}/live/models`, { headers })).status).toBe(502);
+    } finally {
+      await new Promise<void>((resolve) => odd.close(() => resolve()));
+    }
   });
 
   // proves D-511 (fail closed): a provider that names a key and cannot be routed, or whose key is not set, is refused

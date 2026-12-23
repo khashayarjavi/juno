@@ -25,6 +25,54 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "anchors": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "copy_retry_seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 86400,
+              "description": "The longest JUNO waits before it tries again to copy its journal anchors to your public repository, while the repository cannot be reached. The first tries come sooner. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 900
+            },
+            "copy_seconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 86400,
+              "description": "The least time between two copies of JUNO's journal anchors to your public repository, when you have one. JUNO never waits for a copy. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 60
+            },
+            "copy_stop_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 60,
+              "description": "The longest JUNO's stop may take to copy its last journal anchors to your public repository. While the repository does not answer, a stop does not wait at all. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 10
+            }
+          }
+        },
+        "anchors.copy_retry_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 86400,
+          "description": "The longest JUNO waits before it tries again to copy its journal anchors to your public repository, while the repository cannot be reached. The first tries come sooner. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 900
+        },
+        "anchors.copy_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 86400,
+          "description": "The least time between two copies of JUNO's journal anchors to your public repository, when you have one. JUNO never waits for a copy. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 60
+        },
+        "anchors.copy_stop_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "The longest JUNO's stop may take to copy its last journal anchors to your public repository. While the repository does not answer, a stop does not wait at all. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 10
+        },
         "app": {
           "type": "object",
           "additionalProperties": false,
@@ -1544,6 +1592,54 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "anchors": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "copy_retry_seconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 86400,
+                "description": "The longest JUNO waits before it tries again to copy its journal anchors to your public repository, while the repository cannot be reached. The first tries come sooner. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 900
+              },
+              "copy_seconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 86400,
+                "description": "The least time between two copies of JUNO's journal anchors to your public repository, when you have one. JUNO never waits for a copy. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 60
+              },
+              "copy_stop_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60,
+                "description": "The longest JUNO's stop may take to copy its last journal anchors to your public repository. While the repository does not answer, a stop does not wait at all. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 10
+              }
+            }
+          },
+          "anchors.copy_retry_seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 86400,
+            "description": "The longest JUNO waits before it tries again to copy its journal anchors to your public repository, while the repository cannot be reached. The first tries come sooner. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 900
+          },
+          "anchors.copy_seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 86400,
+            "description": "The least time between two copies of JUNO's journal anchors to your public repository, when you have one. JUNO never waits for a copy. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 60
+          },
+          "anchors.copy_stop_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60,
+            "description": "The longest JUNO's stop may take to copy its last journal anchors to your public repository. While the repository does not answer, a stop does not wait at all. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 10
+          },
           "app": {
             "type": "object",
             "additionalProperties": false,

@@ -36,8 +36,12 @@ const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
  * shell. A non-zero exit is a result, not an error. Failing to start the
  * program at all (for example, it does not exist) rejects.
  */
-export function executeOutbound(invocation: OutboundInvocation, options: { readonly env?: Readonly<Record<string, string>>; readonly timeoutMs?: number; readonly cwd?: string } = {}): Promise<InvocationResult> {
+export function executeOutbound(invocation: OutboundInvocation, options: { readonly env?: Readonly<Record<string, string>>; readonly timeoutMs?: number; readonly cwd?: string; readonly signal?: AbortSignal } = {}): Promise<InvocationResult> {
   return new Promise((resolve, reject) => {
+    if (options.signal?.aborted === true) {
+      reject(new Error(`${invocation.file} was not started: what asked for it has ended`));
+      return;
+    }
     const child = execFile(
       invocation.file,
       [...invocation.args],
@@ -50,6 +54,7 @@ export function executeOutbound(invocation: OutboundInvocation, options: { reado
       { encoding: "buffer", maxBuffer: MAX_OUTPUT_BYTES, shell: false, ...(options.env === undefined ? {} : { env: { ...options.env } }), ...(options.cwd === undefined ? {} : { cwd: options.cwd }) },
       (error, stdout, stderr) => {
         if (timer !== null) clearTimeout(timer);
+        options.signal?.removeEventListener("abort", aborted);
         if (error === null) {
           resolve({ exitCode: 0, signal: null, stdout, stderr });
         } else if (typeof error.code === "string") {
@@ -62,14 +67,18 @@ export function executeOutbound(invocation: OutboundInvocation, options: { reado
     );
     // No capability has a stdin channel: the program sees end of input at once instead of waiting on it.
     child.stdin?.end();
+    // `signal`, when given, ends the program as the time limit does.
+    const ended = (why: string): void => {
+      child.kill("SIGKILL");
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      resolve({ exitCode: null, signal: "SIGKILL", stdout: Buffer.alloc(0), stderr: Buffer.from(`${why}\n`) });
+    };
+    const aborted = (): void => ended("ended with what asked for it");
+    options.signal?.addEventListener("abort", aborted, { once: true });
     const timer =
       options.timeoutMs === undefined || child.pid === undefined
         ? null
-        : setTimeout(() => {
-            child.kill("SIGKILL");
-            child.stdout?.destroy();
-            child.stderr?.destroy();
-            resolve({ exitCode: null, signal: "SIGKILL", stdout: Buffer.alloc(0), stderr: Buffer.from(`ended after ${String(options.timeoutMs)} ms\n`) });
-          }, options.timeoutMs);
+        : setTimeout(() => ended(`ended after ${String(options.timeoutMs)} ms`), options.timeoutMs);
   });
 }

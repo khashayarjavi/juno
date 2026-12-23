@@ -34,7 +34,9 @@ export {
   taskDigest,
 } from "./anchor.js";
 export {
+  AnchorDisagreesError,
   AnchorExistsError,
+  type AnchorPublisher,
   AnchorReadBackError,
   AnchorUnreachableError,
   type AnchorSink,
@@ -50,6 +52,7 @@ export {
   readAnchorDirectory,
   sameKey,
 } from "./sinks.js";
+export { type InstalledAnchors, LocalAnchorStore, anchorFiles, installedAnchors, localAnchorsOf } from "./local-anchors.js";
 export { SSH_ENVIRONMENT, sshInvocation } from "./anchor-ssh.js";
 export { HISTORY_GIT, type HistoryVerdict, anchorHistoryVerdict } from "./history.js";
 export {

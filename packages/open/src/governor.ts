@@ -27,7 +27,8 @@ export type PluginResult = z.infer<typeof PluginResult>;
 export type PluginAnswer = { readonly decision: "allow"; readonly input: Readonly<Record<string, unknown>> } | { readonly decision: "deny"; readonly reason: string };
 
 export type ChannelHandlers = {
-  judge(call: PluginCall): Promise<PluginAnswer>;
+  /** `asker` is aborted once the plugin no longer waits for the answer (D-700). */
+  judge(call: PluginCall, asker: AbortSignal): Promise<PluginAnswer>;
   result(result: PluginResult): Promise<void>;
 };
 
@@ -112,7 +113,9 @@ export class GovernorChannel {
           const call = PluginCall.safeParse(body);
           if (!call.success) return answer(200, { decision: "deny", reason: "JUNO could not read the call, so it is blocked" });
           if (handlers === null) return answer(200, { decision: "deny", reason: "JUNO is not judging this server's calls yet, so the call is blocked" });
-          return answer(200, await handlers.judge(call.data));
+          const asker = new AbortController();
+          response.on("close", () => asker.abort());
+          return answer(200, await handlers.judge(call.data, asker.signal));
         }
         case "/result": {
           const result = PluginResult.safeParse(body);

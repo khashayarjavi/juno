@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { executeOutbound } from "../../registry/src/index.js";
-import { GrantStore, SessionLayer, type SessionLimits, anchoringState, gitAnchoring, startupCheck } from "../src/index.js";
+import { GrantStore, SessionLayer, type SessionLimits, anchoringState, anchoringOf, startupCheck } from "../src/index.js";
 import { ordinaryHost } from "./layer.js";
 import { TEST_ANCHOR, signed } from "./test-keys.js";
 
@@ -11,7 +11,7 @@ import { TEST_ANCHOR, signed } from "./test-keys.js";
  * Review round 6 on PR #51, finding D3 (DECISIONS.md D-209), in D-206 item 2's class ("does not start as new"): the
  * runner's account moves a folder above the journal aside and puts a symbolic link to an empty folder in its place.
  * The pin, the service's settings and the pinned repository are untouched. The start must be refused. Reproduced as
- * the reviewer did, with the real git and the real `SessionLayer.open` and `gitAnchoring`.
+ * the reviewer did, with the real git and the real `SessionLayer.open` and `anchoringOf`.
  */
 
 const LIMITS: SessionLimits = { rejection_limit: 3, ttl: 3_600_000, budget: { tokens: 1, currency: 1, wall_clock_ms: 3_600_000, turns: 10 }, metered: ["turns", "wall_clock_ms"], clock: "from_admission" };
@@ -49,7 +49,7 @@ describe("D-206 item 2 (D-209): a journal reached through a symbolic link is not
         chmodSync(config.pin, 0o644);
         const opened: string[][] = [];
         const stop = SessionLayer.observe((event) => opened.push([...event.refusals]));
-        const open = (): Promise<SessionLayer> => SessionLayer.open({ service: "hook", journal, workspaces: [work], state: anchoringState(config), anchor: null }, { host: ordinaryHost(), anchoring: (root, pin) => gitAnchoring(config, root, pin) });
+        const open = (): Promise<SessionLayer> => SessionLayer.open({ service: "hook", journal, workspaces: [work], state: anchoringState(config), anchor: null }, { host: ordinaryHost(), anchoring: (root, pin) => anchoringOf(config, root, pin) });
         try {
           const first = await open();
           first.admit("session-1", LIMITS, { dataClass: CLASS, actor: "probe", payload: { admitted_at: new Date().toISOString(), task: { grants: ["g"] } } });

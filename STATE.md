@@ -1,10 +1,9 @@
 # STATE
 
-**Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Phase 2 stays open** (D-668). Increments 2.0 to 2.9 are merged (PRs #125 to #135), and 2.9 is accepted at 1bc6845. Phase 2 closes only on tool calls that succeed in the operator's own project, on each engine, in his journal; Setup's own real task does not close it. His first try FAILED at 9683aed on 2026-12-23; the next is when he has time.
-**Current work:** the director's Part 1 (D-668), one small pull request to main. **After its merge main is frozen** until the director reports on the operator's try; only a fix the director orders goes in (D-671).
-**The overnight run (D-672) is in force until the operator writes "awake":** its order of work is A (PR #136 into main, then main is frozen), B (3A.0), C (3A.1 to 3A.3, into `phase-3a`), D (3A.4, never merged), then its list of small pull requests. A STOP becomes an entry under "For the director" here.
-**Next:** Phase 3A (`docs/plans/phase-3a-runs-anywhere.md`), started before that try by the operator's decision, this once. It is built on the branch `phase-3a`, made from Part 1's merge; nothing of it goes to main. Start with 3A.0; stop after 3A.3.
+**Current phase:** Phase 3A, runs anywhere (`docs/plans/phase-3a-runs-anywhere.md`). Time box 5 weeks (D-698). It is built on the branch `phase-3a`, whose STATE.md holds its state.
+**Phase 2 is closed** (D-657, D-698): on the operator's PC, in his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. NOT PROVEN there: the farsi-rtl-review skill (B-575), for his next try.
+**Current work on main:** the director's Part 1 of 2026-12-23 (D-698 to D-703), one pull request. **After its merge main is frozen again** (D-671).
+**Next:** main is merged into `phase-3a`; then the rulings of D-698 on #139, #140 and #141; then 3A.5 and 3A.6. STOP before 3A.7, with the report for the director.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -19,6 +18,35 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 > Testing. The operator: "for now i will be delaying the testing to later in the build". Approved form: a try of about 10 minutes on his PC at the end of each phase, and the full week of real use once the desktop app exists. Phase 1 closes on his use of 2026-12-22: he added a real project on his PC, and Claude answered in it.
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
+
+## After the operator's try on 87be211: the director's Part 1 (D-698 to D-703)
+
+**NOT PROVEN:** nothing of this ran on the operator's PC. His own cause is inferred: the same fault was reproduced on 87be211's code with a slow anchor, on the real Claude Code. On the real OpenCode that code only waited about 27 s. The models are scripted (D-002), and the slow and unreachable repositories are stand-ins on the test machine.
+
+**Done:**
+- Item 1 (D-699): no call waits for the network. Anchors are kept on this machine first and copied to the public repository in the background; a contradiction still stops every session. Parameters: `anchors.copy_seconds`, `anchors.copy_retry_seconds`, `anchors.copy_stop_seconds`.
+- Item 2 (D-700): a call whose asker has gone is withdrawn: shown and journalled as a denial, and it costs the next call nothing. A parked call tells the model that it is parked.
+- Items 1 and 2 on the real Claude Code and the real OpenCode, with a slow and an unreachable repository: `packages/runner/test/anchor-acceptance.ts`, in `verify-real-programs`.
+- Item 3 (D-701): a malformed request, or a provider's answer with no status, no longer ends the service.
+- Item 4 (D-702): a command typed at a numbered list is done.
+- Item 5 (D-703): gemini-4-argon is marked as needing payment.
+- Backlog: B-568 to B-589.
+
+**Review:** round 1 DO NOT MERGE on 770686b: a public repository that answers with a file that is no anchor counted as one that cannot be reached, so a contradiction it proves was not seen. Fixed, with a test for the repository and for this machine; the rest are B-576 to B-581.
+
+Round 2 DO NOT MERGE on cade28c: the same fault once more, with a file name in the public repository that no file system takes. JUNO now writes out only what is at an anchor's path, and looks at the repository's history at every copy. Fixed, with tests; the rest are B-582 to B-584.
+
+Round 3 DO NOT MERGE on 4230547: the same kind again, three more ways (a second ref with the same ending, a link that cannot be made, more names than are read). The whole kind is closed now: once the repository's branch is on this machine, what git cannot read of it is a contradiction (D-699). Six kinds of push are in the test; the rest are B-585 to B-587.
+
+Round 4 DO NOT MERGE on e676399: a full disk was then taken for a contradiction, because git has many words for it. JUNO now reads what the repository holds as git's own objects and writes nothing for it, so a full disk only delays the copies. Fixed, with tests; the rest are B-585, B-588 and B-589.
+
+Round 5 DO NOT MERGE on 637245f: for a second or two after a start, or as long as a failed copy lasted, the clone's files were not written out yet, and `juno doctor` then said that the journal does not verify. The fetched repository now takes the clone's place only once its files are written out. Fixed, with a test.
+
+**STOP (CLAUDE.md §6):** five rounds are used. The pull request stays open; merging it needs the director's word, for example one more round on what changed since 637245f.
+
+**For the director:** kernel spec §3.4.1 needs your patch, in three places: "Anchored head" ("copied off the host at intervals"), "Who signs, and what counts as off-host" (the public repository as v1's place), and its closing sentence on the interval. D-699 says what each no longer fits.
+
+On `claude/anchor-on-this-machine`, PR #147, open.
 
 ## Phase 2, after 2.9: the director's Part 1 (D-668 to D-671)
 
