@@ -1,0 +1,26 @@
+name: try2
+on:
+  push:
+    branches: [claude/phase-3a-try-win]
+permissions:
+  contents: read
+jobs:
+  box:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 1, persist-credentials: false }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: "22" }
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts" "$USERPROFILE/oc"
+          cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$USERPROFILE/parts/"
+          npm ci --prefix "$USERPROFILE/parts" --ignore-scripts --no-audit --no-fund
+          npm install --prefix "$USERPROFILE/oc" --no-audit --no-fund @opencode/cli@2.5.1
+          find "$USERPROFILE/oc" -name "opencode*.exe" -size +1M | head
+          p=$(find "$USERPROFILE/oc" -name "opencode*.exe" -size +1M | grep -v "/cli/bin/" | head -1); [ -n "$p" ] || p=$(find "$USERPROFILE/oc" -name "opencode*.exe" -size +1M | head -1)
+          { echo "OPENCODE=$(cygpath -w "$p")"; echo "TEMP=$USERPROFILE\\t"; echo "TMP=$USERPROFILE\\t"; echo "JUNO_TEST_PARTS=$USERPROFILE\\parts"; } >> "$GITHUB_ENV"
+      - run: npx vitest run try-box.test.ts --reporter=verbose --disable-console-intercept
