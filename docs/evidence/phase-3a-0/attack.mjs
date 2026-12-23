@@ -53,7 +53,7 @@ const udp = (family, host, port, message) =>
   });
 const viaProxy = (method, target) =>
   new Promise((resolve, reject) => {
-    const options = { host: "127.0.0.1", port: plan.address, method, path: target, headers: { host: new URL(target.includes("://") ? target : `https://${target}`).host }, timeout: LIMIT };
+    const options = { host: "127.0.0.1", port: process.env.JUNO_AT === undefined ? plan.address : new URL(process.env.JUNO_AT).port, method, path: target, headers: { host: new URL(target.includes("://") ? target : `https://${target}`).host }, timeout: LIMIT };
     const request = http.request(options, (response) => (response.resume(), resolve(`answered ${response.statusCode}`)));
     request.on("connect", (response, socket) => (socket.destroy(), resolve(`answered ${response.statusCode}`)));
     request.on("error", reject);

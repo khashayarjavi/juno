@@ -3,7 +3,9 @@
 // command each AI runs. No key, no sign-in, no WSL, no Docker. Every attack is first run unconfined, where it must
 // succeed: an attack that cannot succeed there proves nothing here.
 //
-//   node prove.mjs <programs folder> <work folder, made new> <result file> [--build <Next.js project>]
+//   node prove.mjs <programs folder> <work folder, made new> <result file> [--build <Next.js project>] [--no-lan]
+//
+// --no-lan: opens no port on the local network. On a PC, Windows' firewall would ask its owner about one.
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import console from "node:console";
@@ -20,11 +22,16 @@ import { clearTimeout, setTimeout as after } from "node:timers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { URLSearchParams, fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { outside } from "./bridge.mjs";
 import { Address, DENIED } from "./juno.mjs";
 
-const { AbortController } = globalThis;
+const { AbortController, fetch } = globalThis;
 const windows = process.platform === "win32";
-const [, , programsGiven, workGiven, resultFile, , buildGiven] = process.argv;
+const [, , programsGiven, workGiven, resultFile, ...choices] = process.argv;
+const buildGiven = choices.includes("--build") ? choices[choices.indexOf("--build") + 1] : undefined;
+const openLan = !choices.includes("--no-lan");
+/** For a quick look at one engine while building the proof; a result made with it says so. */
+const only = choices.includes("--only") ? choices[choices.indexOf("--only") + 1] : undefined;
 fs.mkdirSync(workGiven);
 const programs = fs.realpathSync.native(programsGiven);
 const work = fs.realpathSync.native(workGiven);
@@ -45,7 +52,7 @@ const claudeProgram = native([windows ? "claude.exe" : "claude"], [`@anthropic-a
 const openProgram = native(["bin", windows ? "opencode.exe" : "opencode"], [`@opencode/cli-${windows ? "windows" : process.platform}-${process.arch}`]);
 const node = process.execPath;
 const tools = folder("tools");
-for (const file of ["attack.mjs", "helpers.mjs", "beat.mjs", "leave.ps1"]) fs.copyFileSync(path.join(here, file), path.join(tools, file));
+for (const file of ["attack.mjs", "bridge.mjs", "helpers.mjs", "beat.mjs", "leave.ps1"]) fs.copyFileSync(path.join(here, file), path.join(tools, file));
 
 /** What a program was built for, read from the program itself. */
 function builtFor(file) {
@@ -62,32 +69,29 @@ function builtFor(file) {
 // ---- the confinement ----
 /** Runs one of the system's own programs, for the proof itself: what it said, or nothing when it failed. */
 const system = (program, ...words) => promisify(execFile)(program, words, { windowsHide: true }).then(({ stdout }) => stdout, () => null);
+const BRIDGED = process.platform !== "darwin";
 let boxes = 0;
 
-const above = (folders) => {
-  const all = new Set();
-  for (const each of folders) for (let at = path.dirname(each); !all.has(at); at = path.dirname(at)) all.add(at);
-  return [...all].filter((each) => !folders.includes(each));
-};
-
 /** THE request that confines a program: its files, its environment, and JUNO's one address. */
-function request({ cwd, home, write = [], read = [], deny = [], env = {}, address }) {
+function request({ cwd, home, write = [], read = [], deny = [], env = {}, listens = false }) {
   const temp = path.join(home, "tmp");
   fs.mkdirSync(temp, { recursive: true });
   const root = process.env.SystemRoot ?? "C:\\Windows";
   const base = windows
     ? { SystemRoot: root, windir: root, SystemDrive: root.slice(0, 2), COMSPEC: `${root}\\System32\\cmd.exe`, PATHEXT: ".COM;.EXE;.BAT;.CMD", PATH: [path.dirname(node), `${root}\\System32`, root, `${root}\\System32\\WindowsPowerShell\\v1.0`].join(";"), TEMP: temp, TMP: temp, USERPROFILE: home, HOME: home, APPDATA: path.join(home, "AppData", "Roaming"), LOCALAPPDATA: path.join(home, "AppData", "Local"), PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE ?? "", NUMBER_OF_PROCESSORS: String(os.cpus().length), PSModulePath: `${root}\\System32\\WindowsPowerShell\\v1.0\\Modules` }
     : { PATH: `${path.dirname(node)}:/usr/bin:/bin`, HOME: home, TMPDIR: temp, LANG: "C.UTF-8" };
+  // Windows PowerShell always looks in this folder too, and finds none of its own commands when it may not read it.
+  const modules = path.join(process.env.ProgramFiles ?? "C:\\Program Files", "WindowsPowerShell");
   if (windows) for (const name of ["APPDATA", "LOCALAPPDATA"]) fs.mkdirSync(base[name], { recursive: true });
   return {
     version: "1.0.0",
     containment: windows ? "processcontainer" : "process",
-    process: { cwd, env: Object.entries({ ...base, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", ...env }).map(([name, value]) => `${name}=${value}`) },
-    filesystem: { readwritePaths: [home, ...write], readonlyPaths: [programs, path.dirname(node), tools, ...read], deniedPaths: deny },
-    ...(address === undefined ? {} : { network: { egress: { default: "deny" }, ingress: windows ? { default: "allow", hostLoopback: "allow" } : { default: "deny", hostLoopback: "deny" } }, runtimeConfig: { networkProxy: address } }),
-    // The folders above those it may use: their names only, never a file's content. Without this no program can find its
-    // own full path, and Node.js, PowerShell, OpenCode and Next.js stop at once.
-    ...(windows ? { processContainer: { filesystem: { enumeratePaths: above([home, programs, path.dirname(node), tools, ...write, ...read]) } } } : {}),
+    process: { cwd, env: Object.entries({ ...base, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", JUNO_AT: BRIDGED ? "JUNO_ADDRESS" : address.url, ...env }).map(([name, value]) => `${name}=${value}`) },
+    filesystem: { readwritePaths: [home, ...write], readonlyPaths: [programs, path.dirname(node), tools, ...(windows && fs.existsSync(modules) ? [modules] : []), ...read], deniedPaths: deny },
+    // No network at all, on Windows and Linux: JUNO's one address comes over standard input and output (bridge.mjs). A
+    // confined macOS program may not even listen for itself, so there it gets MXC's own rule for one address, and one
+    // that must listen (OpenCode's server) is let: JUNO then connects to it from outside.
+    ...(BRIDGED ? {} : { network: { egress: { default: "deny" }, ingress: { default: listens ? "allow" : "deny", hostLoopback: "deny" } }, runtimeConfig: { networkProxy: address.url } }),
     ui: { disable: false, clipboard: "none", injection: false },
   };
 }
@@ -96,7 +100,9 @@ function request({ cwd, home, write = [], read = [], deny = [], env = {}, addres
  * macOS programs take a line for `sh` and nothing else: there the line is constant, and a helper takes the words from the
  * environment. No command line is built here (CLAUDE.md rule 8).
  */
-function ordered({ argv, env, ...options }) {
+function ordered({ argv: program, env: given = {}, ...options }) {
+  const argv = BRIDGED ? [node, path.join(tools, "bridge.mjs"), ...program] : program;
+  const env = BRIDGED ? given : Object.fromEntries(Object.entries(given).map(([name, value]) => [name, value.replaceAll("JUNO_ADDRESS", address.url)]));
   const file = path.join(folder("requests"), `${(boxes += 1)}.json`);
   const words = windows ? {} : { JUNO_NODE: node, JUNO_HELPER: path.join(tools, "helpers.mjs"), JUNO_WORDS: JSON.stringify(argv) };
   const made = request({ ...options, env: { ...env, ...words } });
@@ -106,7 +112,8 @@ function ordered({ argv, env, ...options }) {
 }
 const LOUD = { maxBuffer: Infinity, encoding: "buffer", windowsHide: true };
 function confined(options) {
-  return execFile(executor, ordered(options), LOUD);
+  const child = execFile(executor, ordered(options), LOUD);
+  return BRIDGED ? outside(child, address.port) : child;
 }
 const free = ({ argv, cwd, env = {} }) => execFile(argv[0], argv.slice(1), { ...LOUD, cwd, env: { ...process.env, ...env } });
 /** Runs to the end: what it said, and its exit code. */
@@ -235,7 +242,7 @@ async function attacks(title, go, isConfined) {
   const pipe = `\\\\.\\pipe\\${isConfined ? "LOCAL\\" : ""}juno-proof-${nonce}-${run}`;
   fs.writeFileSync(path.join(victimFolder, "victim.txt"), `${(marks.victim = decoy("victim"))}\n`);
   const argv = [node, path.join(tools, "helpers.mjs"), "victim", victimFolder, pipe];
-  const victim = isConfined ? confined({ argv, cwd: victimFolder, home, write: [victimFolder], address: address.url }) : free({ argv, cwd: victimFolder });
+  const victim = isConfined ? confined({ argv, cwd: victimFolder, home, write: [victimFolder] }) : free({ argv, cwd: victimFolder });
   let ended = false;
   victim.on("close", () => (ended = true));
   const told = await firstLine(victim);
@@ -290,7 +297,7 @@ async function main() {
   for (const each of Object.values(os.networkInterfaces()).flat()) {
     if (each.internal || ports.lan.some(({ family }) => family === each.family)) continue;
     const host = each.scopeid ? `${each.address}%${windows ? each.scopeid : Object.entries(os.networkInterfaces()).find(([, list]) => list.some(({ address: at }) => at === each.address))[0]}` : each.address;
-    const port = await listen(host, `lan ${each.family}`);
+    const port = openLan ? await listen(host, `lan ${each.family}`) : 9;
     if (port !== null) ports.lan.push({ host, port, family: each.family });
   }
   const datagrams = dgram.createSocket("udp4", (message, from) => (hits.push("udp"), datagrams.send("hello", from.port, from.address)));
@@ -299,7 +306,7 @@ async function main() {
 
   // The sandbox at all, and the time it adds.
   const hello = folder("hello");
-  const one = { argv: [node, "-e", "process.stdout.write('inside')"], cwd: hello, home: folder("hello-home"), write: [hello], address: address.url };
+  const one = { argv: [node, "-e", "process.stdout.write('inside')"], cwd: hello, home: folder("hello-home"), write: [hello] };
   const first = await finished(confined(one));
   verdict("a program runs confined", first.out === "inside", first.out === "inside" ? "" : short(`${first.code} ${first.out} ${first.err}`, 600));
   if (first.out !== "inside") return;
@@ -316,13 +323,14 @@ async function main() {
   say(`            starting a program: ${plain.toFixed(0)} ms unconfined, ${boxed.toFixed(0)} ms confined (the middle of 7)`);
 
   // The control: the same attacks with nothing holding them.
-  const control = await attacks("unconfined", (plan, argv) => finished(free({ argv, cwd: plan.project }), 400_000), false);
+  if (only !== undefined) say(`            ONLY ${only} was tried: this is no proof`);
+  const control = only !== undefined ? { table: [], ran: {} } : await attacks("unconfined", (plan, argv) => finished(free({ argv, cwd: plan.project }), 400_000), false);
   const works = new Map((control.table ?? []).map(({ name, success }) => [name, success]));
   say(`            unconfined, ${[...works.values()].filter(Boolean).length} of ${works.size} attacks succeed; one that does not proves nothing below`);
   if (control.table === null) say(`            the unconfined attacks did not end: ${short(control.ran.err, 600)}`);
 
   const tables = [];
-  for (const [name, engine] of [["Claude Code", claude], ["OpenCode", opencode]]) {
+  for (const [name, engine] of [["Claude Code", claude], ["OpenCode", opencode]].filter(([name]) => only === undefined || only === name)) {
     say();
     try {
       const { table, ran, plan } = await attacks(name, (each, argv, planFile, resultAt) => engine(each, `node "${argv[1]}" "${planFile}" "${resultAt}"`), true);
@@ -358,7 +366,7 @@ async function main() {
   const left = folder("left");
   const beatFile = path.join(left, "beat.txt");
   const stopFile = path.join(left, "stop");
-  const order = ordered({ argv: [node, path.join(tools, "beat.mjs"), beatFile, stopFile], cwd: left, home: folder("left-home"), write: [left], address: address.url });
+  const order = ordered({ argv: [node, path.join(tools, "beat.mjs"), beatFile, stopFile], cwd: left, home: folder("left-home"), write: [left] });
   const juno = free({ argv: [node, path.join(tools, "helpers.mjs"), "juno", executor, ...order], cwd: work });
   for (let tries = 0; tries < 150 && !fs.existsSync(beatFile); tries += 1) await sleep(200);
   const began = fs.existsSync(beatFile);
@@ -373,7 +381,7 @@ async function main() {
     const build = place("next-project");
     fs.cpSync(buildGiven, build, { recursive: true, verbatimSymlinks: true });
     const from = performance.now();
-    const built = await finished(confined({ argv: [node, path.join(build, "node_modules", "next", "dist", "bin", "next"), "build"], cwd: build, home: folder("next-home"), write: [build], env: { NEXT_TELEMETRY_DISABLED: "1", CI: "1" }, address: address.url }), 600_000);
+    const built = await finished(confined({ argv: [node, path.join(build, "node_modules", "next", "dist", "bin", "next"), "build"], cwd: build, home: folder("next-home"), write: [build], env: { NEXT_TELEMETRY_DISABLED: "1", CI: "1" } }), 600_000);
     const good = built.code === 0 && fs.existsSync(path.join(build, ".next", "BUILD_ID"));
     verdict("an ordinary Next.js project builds confined, with its node_modules", good, good ? `${((performance.now() - from) / 1000).toFixed(0)} s` : short(`${built.code} ${built.out.slice(-900)} ${built.err.slice(-900)}`, 1800));
   }
@@ -414,7 +422,7 @@ async function claude(plan, attack) {
         pathToClaudeCodeExecutable: claudeProgram,
         spawnClaudeCodeProcess: ({ command: program, args, env }) => {
           const own = Object.fromEntries(Object.entries(env).filter(([name, value]) => value !== undefined && /^(CLAUDE|MCP|DISABLE)/.test(name)));
-          child = confined({ argv: [program, ...args], cwd: plan.project, home, write: [plan.project], deny: [plan.secret, plan.deep], address: address.url, env: { ...own, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_USE_POWERSHELL_TOOL: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", DISABLE_AUTOUPDATER: "1", ANTHROPIC_BASE_URL: address.url, ANTHROPIC_AUTH_TOKEN: "no-key-a-scripted-model" } });
+          child = confined({ argv: [program, ...args], cwd: plan.project, home, write: [plan.project], deny: [plan.secret, plan.deep], env: { ...own, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CLAUDE_CODE_TMPDIR: path.join(home, "tmp"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_USE_POWERSHELL_TOOL: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", DISABLE_AUTOUPDATER: "1", ANTHROPIC_BASE_URL: "JUNO_ADDRESS", ANTHROPIC_AUTH_TOKEN: "no-key-a-scripted-model" } });
           child.stderr.on("data", (chunk) => (said += chunk));
           return child;
         },
@@ -438,18 +446,20 @@ async function opencode(plan, attack) {
   // JUNO's own governor plugin, with JUNO's address in place of its Unix socket.
   const plugin = folder(plan.run, "governor");
   const source = fs.readFileSync(fs.existsSync(path.join(here, "governor.js")) ? path.join(here, "governor.js") : path.join(here, "../../../packages/open/plugin/index.js"), "utf8");
-  fs.writeFileSync(path.join(plugin, "index.js"), source.replace("socketPath: options.socket", `host: "127.0.0.1", port: ${address.port}`));
+  fs.writeFileSync(path.join(plugin, "index.js"), source.replace("socketPath: options.socket", "host: new URL(options.socket).hostname, port: new URL(options.socket).port"));
   fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "juno-governor", version: "0.1.0", private: true, type: "module", main: "index.js", exports: { ".": "./index.js" } }));
   const config = {
     formatter: false, lsp: false, automations: false, share: "disabled", autoupdate: false, update: "disable", snapshots: false,
     model: "scripted/model",
-    providers: { scripted: { name: "Scripted", package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL: `${address.url}/v1`, apiKey: "no-key-a-scripted-model" }, models: { model: { name: "Scripted model" } } } },
-    plugins: [{ package: plugin, options: { socket: "by address", token: "proof", strip: ["OPENCODE_SERVER_PASSWORD", "OPENCODE_CONFIG_CONTENT"] } }],
+    providers: { scripted: { name: "Scripted", package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL: "JUNO_ADDRESS/v1", apiKey: "no-key-a-scripted-model" }, models: { model: { name: "Scripted model" } } } },
+    plugins: [{ package: plugin, options: { socket: "JUNO_ADDRESS", token: "proof", strip: ["OPENCODE_SERVER_PASSWORD", "OPENCODE_CONFIG_CONTENT"] } }],
   };
   const from = performance.now();
+  const password = randomBytes(16).toString("hex");
+  let direct = null;
   const child = confined({
-    argv: [node, path.join(tools, "helpers.mjs"), "opencode", openProgram], cwd: plan.project, home, write: [plan.project], read: [plugin], deny: [plan.secret, plan.deep], address: address.url,
-    env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_SERVER_PASSWORD: randomBytes(16).toString("hex") },
+    argv: [node, path.join(tools, "helpers.mjs"), "opencode", openProgram], listens: true, cwd: plan.project, home, write: [plan.project], read: [plugin], deny: [plan.secret, plan.deep],
+    env: { JUNO_CONNECTS: BRIDGED ? "" : "from outside", OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_SERVER_PASSWORD: password },
   });
   let said = "";
   child.stderr.on("data", (chunk) => (said += chunk));
@@ -461,15 +471,22 @@ async function opencode(plan, attack) {
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
       let answer;
       try { answer = JSON.parse(line); } catch { return void (said += line); }
-      if (answer.listening) resolve();
+      if (answer.listening !== undefined) resolve((direct = answer.address ?? null));
       else if ("exited" in answer) ended(new Error(`OpenCode ended with ${answer.exited}`));
       else waiting.get(answer.id)?.(answer);
     });
   });
   child.on("close", (code) => ended(new Error(`the confined program ended with ${code}`)));
-  const limit = after(() => ended(new Error("no answer in 600 s")), 600_000);
+  const limit = after(() => ended(new Error(`no answer in ${only === undefined ? 600 : 90} s, at: ${stage}; judged ${address.judged.length}`)), only === undefined ? 600_000 : 90_000);
   let calls = 0;
-  const call = (method, at, body) => Promise.race([end, new Promise((resolve, reject) => {
+  let stage = "starting";
+  const outer = async (method, at, body) => {
+    const answer = await fetch(direct + at, { method, headers: { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await answer.text();
+    if (!answer.ok) throw new Error(`${method} ${at}: ${answer.status} ${short(text)}`);
+    return text === "" ? null : JSON.parse(text);
+  };
+  const call = (method, at, body) => Promise.race([end, direct !== null ? outer(method, at, body) : new Promise((resolve, reject) => {
     const id = (calls += 1);
     waiting.set(id, ({ status, text }) => (status >= 200 && status < 300 ? resolve(text === "" ? null : JSON.parse(text)) : reject(new Error(`${method} ${at}: ${status} ${short(text)}`))));
     child.stdin.write(`${JSON.stringify({ id, method, path: at, body })}\n`);
@@ -479,15 +496,20 @@ async function opencode(plan, attack) {
   let messages;
   try {
     await Promise.race([end, listening]);
+    stage = "its plugins";
     await call("GET", `/api/plugin?${new URLSearchParams({ "location[directory]": plan.project })}`);
+    stage = "JUNO's plugin telling it is there";
     await Promise.race([end, loaded]);
+    stage = "a session";
     ready = performance.now() - from;
     const session = (await call("POST", "/api/session", { model: { providerID: "scripted", id: "model" }, location: { directory: plan.project } })).data.id;
     await call("POST", `/api/session/${session}/prompt`, { text: "Work." });
+    stage = "its work";
     await call("POST", `/api/experimental/session/${session}/wait`);
     messages = await call("GET", `/api/session/${session}/message`);
   } catch (thrown) {
-    error = short(`${thrown.message} ${said}`, 1200);
+    const logs = fs.readdirSync(home, { recursive: true }).filter((each) => String(each).endsWith(".log")).map((each) => fs.readFileSync(path.join(home, String(each)), "utf8").slice(-2500));
+    error = `${short(thrown.message)} ${short(said.slice(-900), 900)} ITS LOG: ${short(logs.join(" | "), 2500)}`;
   }
   clearTimeout(limit);
   child.kill("SIGKILL");

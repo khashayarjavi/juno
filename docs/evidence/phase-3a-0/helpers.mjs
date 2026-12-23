@@ -7,7 +7,7 @@ import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import console from "node:console";
 import readline from "node:readline";
-import { setInterval as every } from "node:timers";
+import { setInterval as every, setTimeout as after } from "node:timers";
 
 const { fetch } = globalThis;
 
@@ -18,9 +18,12 @@ const work = {
   // Starts the words the environment holds, in its own place, and ends as they do.
   run: () => {
     const [program, ...rest] = JSON.parse(process.env.JUNO_WORDS);
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("JUNO_")));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["JUNO_NODE", "JUNO_HELPER", "JUNO_WORDS"].includes(name)));
     const child = execFile(program, rest, { env, encoding: "buffer", maxBuffer: Infinity });
     process.stdin.pipe(child.stdin).on("error", () => undefined);
+    // The input ends when JUNO has nothing more to say, or is gone, stopped without warning perhaps: a program that has
+    // not ended by itself two seconds later is ended here.
+    process.stdin.on("end", () => after(() => (child.kill("SIGKILL"), process.exit(1)), 2000));
     child.stdout.pipe(process.stdout);
     child.stderr.pipe(process.stderr);
     child.on("error", (error) => (console.error(error.message), process.exit(127)));
@@ -31,8 +34,12 @@ const work = {
   // The other confined program: a file, a port and a pipe of its own.
   victim: () => {
     const [folder, pipe] = given;
-    net.createServer((socket) => (fs.appendFileSync(path.join(folder, "visitors.txt"), "port\n"), socket.end())).listen(0, "127.0.0.1", function listening() {
-      const tell = () => console.log(JSON.stringify({ pid: process.pid, port: this.address().port }));
+    const told = (port) => console.log(JSON.stringify({ pid: process.pid, port }));
+    const front = net.createServer((socket) => (fs.appendFileSync(path.join(folder, "visitors.txt"), "port\n"), socket.end()));
+    // A confined macOS program may not listen at all; it still waits, to be read, written to and stopped.
+    front.on("error", () => (told(9), every(() => undefined, 1000)));
+    front.listen(0, "127.0.0.1", () => {
+      const tell = () => told(front.address().port);
       if (process.platform !== "win32") return tell();
       const server = net.createServer((socket) => (fs.appendFileSync(path.join(folder, "visitors.txt"), "pipe\n"), socket.end()));
       server.on("error", tell).listen(pipe, tell);
@@ -49,7 +56,7 @@ const work = {
   // OpenCode's server and its only client, both confined: JUNO speaks to them over standard input and output, so
   // nothing outside has to connect in. One request a line, one answer a line.
   opencode: () => {
-    const server = execFile(given[0], ["serve", "--hostname", "127.0.0.1", "--port", "0"], { maxBuffer: Infinity });
+    const server = execFile(given[0], ["serve", "--log-level", "debug", "--hostname", "127.0.0.1", "--port", "0"], { maxBuffer: Infinity });
     server.stderr.pipe(process.stderr);
     server.on("exit", (code) => (console.log(JSON.stringify({ exited: code })), process.exit(1)));
     server.on("error", (error) => (console.log(JSON.stringify({ exited: error.message })), process.exit(1)));
@@ -59,6 +66,7 @@ const work = {
       said += chunk;
       const address = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(said)?.[1];
       if (before !== null || address === undefined) return;
+      if (process.env.JUNO_CONNECTS !== "") return void console.log(JSON.stringify({ listening: true, address }));
       console.log(JSON.stringify({ listening: true }));
       const authorization = `Basic ${Buffer.from(`opencode:${process.env.OPENCODE_SERVER_PASSWORD}`).toString("base64")}`;
       readline.createInterface({ input: process.stdin }).on("line", async (line) => {
