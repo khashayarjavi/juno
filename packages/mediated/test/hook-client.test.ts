@@ -3,6 +3,7 @@ import { type Server, createServer } from "node:net";
 import { platform } from "../../platform/src/index.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GrantStore, HostPathResolver, Workspace, execFileScript } from "../../enforcement/src/index.js";
@@ -19,6 +20,7 @@ import { systemFilesystemIo } from "../src/filesystem.js";
 let dir: string;
 let socketPath: string;
 let servers: Server[];
+let asked: string[];
 
 const preInput = (command = "cat notes.txt"): string =>
   JSON.stringify({ session_id: "s-1", hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: "toolu_1", cwd: join(dir, "work", "project") });
@@ -26,7 +28,8 @@ const preInput = (command = "cat notes.txt"): string =>
 /** A fake service that answers every request with `answer` (a raw line), or never answers when it is null. */
 function fake(answer: string | null): Promise<void> {
   const server = createServer((socket) => {
-    socket.on("data", () => {
+    socket.on("data", (chunk: Buffer) => {
+      asked.push(chunk.toString("utf8"));
       if (answer !== null) socket.end(answer);
     });
   });
@@ -38,6 +41,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "juno-hook-"));
   socketPath = join(dir, "juno.sock");
   servers = [];
+  asked = [];
 });
 
 afterEach(async () => {
@@ -66,6 +70,13 @@ describe("§4.3 fail-closed: the hook client blocks on any doubt", () => {
   ])("blocks the allow answer %j, which is not a whole Bash input (D-152)", async (answer) => {
     await fake(answer);
     expect((await runHookClient(preInput(), socketPath)).exitCode).toBe(2);
+  });
+
+  // proves D-692: the client says which program ran it, so two going on with one conversation are told apart
+  it("names the program that ran it", async () => {
+    await fake('{"decision":"none"}\n');
+    await runHookClient(preInput(), socketPath);
+    expect(asked.map((line) => JSON.parse(line) as unknown)).toEqual([{ event: "PreToolUse", input: JSON.parse(preInput()) as unknown, program: process.ppid }]);
   });
 
   // proves D-152: `allow` is printed for a Bash call only; for any other tool it is a doubt, so the call is blocked

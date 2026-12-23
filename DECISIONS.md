@@ -8441,3 +8441,43 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling (Phase 3A Increment 3A.3; adds to D-686 and D-690)
 - `juno hook check` walked up from a file until it met `/`. On Windows the top is a drive, so it never ended, and its test held a CI machine until the job's own limit. The walk now ends where a folder is its own parent.
 - Five of that file's ten tests describe a whole Unix installation (owners, modes, Unix paths) and run where the system keeps modes, as D-686 has it. The other five run on Windows and fail by never ending without this fix.
+
+## D-692 — A guest's change that Claude Code finds invalid lets its files go at the next question
+- Date: 2026-12-23
+- Status: autopilot ruling (the overnight run's list, item 3; B-480; adds to D-445 and D-659)
+- A Claude Code started by hand tells JUNO nothing of an edit it finds invalid, so the edit's lock stayed until the session ended. Seen on the real program: one conversation makes its changes one at a time, and asks about no other call before a change has been reported. So the same agent's next question means that its change is over, and the lock goes, journalled.
+- Only for the guest hook, only for a change of files, and only for the same agent (`agent_id`) of the same running Claude Code. The hook's client says which one ran it (its parent process; seen on the real program: one number for one run, another for a `--resume`). So a second Claude Code going on with the same conversation releases nothing while the first waits for the person's yes. Another agent's question, the same call asked again and a command that may still run release nothing either.
+- An older client names no program: then nothing is released, as before.
+- **What is left:** the lock stays while that agent asks nothing more, and after a restart of the service, which does not know who made the change, until the session ends: as before this ruling.
+
+## D-691 — A tool server's key is taken out before anything reads what the server sent
+- Date: 2026-12-23
+- Status: autopilot ruling (the overnight run's list, item 1; B-392; adds to D-631)
+- The keys go out of each answer and each reason where it arrives, before a reason is cut to length or escaped, so no part of one stays. Where two keys overlap, all that either covers goes. A key made of digits is taken out as a number too; a reason that is not text is not repeated.
+- A key shorter than 8 characters is not taken out: it is found in ordinary words, and would garble every answer. A key is kept as it was given; one a server encodes or alters is not recognised, as before.
+
+## D-695 — A provider's key goes only where that provider takes it (B-91)
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672: open safety items in files Phase 3A touches)
+- A program that holds the gateway's token could put it in a header the provider repeats in its answer, such as `Origin`, and read the key there. Now the key replaces the token only in the header or query parameter the provider's settings write it in; for a setting of its own (`apiKey`), in the four headers providers take a key in.
+- A request that carries the token only elsewhere is refused and never leaves. A provider that repeats one of the four back would still show it; none is known. One that takes `apiKey` in another header needs it written under `settings.headers`.
+- A request whose address is none was an error nobody caught, which any program of the agent account could use to stop JUNO's service (review round 1). It is answered 400. An answer of a provider with no real status is refused the same way, and a body keeps its frame, so that none is read as a second request (round 2).
+
+## D-693 — What an allowed program can read of the packages' store (B-426, tried)
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672, extra 4)
+- A program with arguments cannot be pointed at the store: its path, a way up to it and a link to it each park `scope_violation`. A test holds this.
+- A command allowed whole (`npm test`) runs the project's code, which reads what its account can. The store is readable by that account because the engine opens skills there, so its modes cannot close this. It holds no key, and a document in it is one the model may ask for.
+- Closed by confinement: 3A.5 leaves the store out of what a command may read. B-426 stays open until then.
+
+## D-694 — Knowing the asking process from the socket is parked (B-475)
+- Date: 2026-12-23
+- Status: parked, for the director (D-672, extra 2)
+- Node tells no process of the other end of a socket, so JUNO would need a compiled part of its own. And the check would not hold: a command the AI runs is, like the hook, a child of the Claude Code JUNO started (by reasoning, not tried).
+- Recommendation: 3A.5 gives each confined program a connection of its own, which only that program can reach. Then who asks is known by where it asks.
+
+## D-696 — What the operator turns off stops at once (B-391)
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672: open safety items in files Phase 3A touches; adds to D-631)
+- A tool server or a plugin turned off or removed was refused, but its program ran on, a server's with its key, until the session's run ended (a plugin's until JUNO asked it something). Now each change of the packages also stops, in every run, what is not on any more. A call it was answering fails.
+- A server that was only upgraded is stopped at its next use, as before, so a call it is answering ends in peace.

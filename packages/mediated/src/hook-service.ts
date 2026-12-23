@@ -32,15 +32,16 @@ export { nothingAnswers };
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 
 /** One request line: whether it reads as JSON, its hook event and Claude Code's hook input. */
-function readRequest(line: string): { readonly read: boolean; readonly event: unknown; readonly input: unknown } {
+function readRequest(line: string): { readonly read: boolean; readonly event: unknown; readonly input: unknown; readonly program: number | null } {
   let request: unknown;
   try {
     request = JSON.parse(line);
   } catch {
-    return { read: false, event: undefined, input: undefined };
+    return { read: false, event: undefined, input: undefined, program: null };
   }
   const record = typeof request === "object" && request !== null ? (request as Record<string, unknown>) : {};
-  return { read: true, event: record["event"], input: record["input"] };
+  const program = record["program"];
+  return { read: true, event: record["event"], input: record["input"], program: typeof program === "number" && Number.isSafeInteger(program) && program > 1 ? program : null };
 }
 
 export class HookService {
@@ -122,10 +123,10 @@ export class HookService {
     socket.on("error", () => socket.destroy());
   }
 
-  async #answer({ read, event, input }: ReturnType<typeof readRequest>): Promise<unknown> {
+  async #answer({ read, event, input, program }: ReturnType<typeof readRequest>): Promise<unknown> {
     if (!read) return { decision: "deny", reason: "JUNO could not read the request, so the call is blocked (§4.3 fail-closed)" };
     try {
-      if (event === "PreToolUse") return await this.#sessions.preToolUse(input);
+      if (event === "PreToolUse") return await this.#sessions.preToolUse(input, { guest: program });
       if (event === "PostToolUse" || event === "PostToolUseFailure") return await this.#sessions.postToolUse(input);
     } catch (error: unknown) {
       return { decision: "deny", reason: `JUNO failed while judging the call, so it is blocked: ${error instanceof Error ? error.message : String(error)}` };
