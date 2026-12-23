@@ -11,9 +11,11 @@ import { windows } from "./windows/index.js";
 
 export {
   type ApprovalWay,
+  type Confines,
   type FileHolder,
   type FileIdentity,
   type FileUse,
+  type FoundConfinement,
   type NamedPath,
   PLATFORM_CONTRACT,
   PROTECTION_LEVELS,
