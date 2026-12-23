@@ -18,6 +18,10 @@
 #  5. the tool servers' account, juno-extension (P2-R4, Phase 2 Increment 2.4), and its own launcher: the same code, its
 #     own configuration (node alone in its list), socket folder and homes; and, in the agent account's home, a file where
 #     Claude Code keeps its sign-in (a planted word, no sign-in), for the proof that a tool server cannot read it.
+#
+# scripts/rootless/real-programs.sh alone sets two variables, to build the operator's PC more closely: JUNO_AGENT_GROUP, a
+# supplementary group of the agent account (juno-hook, through which his guest hook reaches JUNO); and JUNO_AGENT_ENV,
+# space-separated NAME=value pairs in the launcher's own environment (where the scripted model listens).
 # Every step fails closed (set -euo pipefail).
 set -euo pipefail
 
@@ -56,7 +60,7 @@ echo "agent-launcher: 1. user $AGENT_USER"
 if ! id "$AGENT_USER" >/dev/null 2>&1; then
   useradd --create-home --user-group --shell /usr/sbin/nologin "$AGENT_USER"
 fi
-usermod -G "" "$AGENT_USER"
+usermod -G "${JUNO_AGENT_GROUP:-}" "$AGENT_USER"
 passwd -l "$AGENT_USER" >/dev/null
 AGENT_UID="$(id -u "$AGENT_USER")"
 AGENT_HOME="$(getent passwd "$AGENT_USER" | cut -d: -f6)"
@@ -75,10 +79,11 @@ install -d -o "$AGENT_USER" -g "$AGENT_USER" -m 0700 "$HOMES"
 install -d -o "$RUNNER_USER" -g "$AGENT_USER" -m 2750 "$EXCHANGE"
 
 echo "agent-launcher: 4. the launcher, as $AGENT_USER"
+read -r -a agent_env <<< "${JUNO_AGENT_ENV:-}"
 pkill -u "$AGENT_USER" -f "$CODE/agent-launcher.mjs" || true
 rm -f "$SOCKET_DIR/launcher.sock"
 # setsid -f: the launcher is detached from this script and holds none of its file descriptors.
-setsid -f runuser -u "$AGENT_USER" -- env -i HOME="$AGENT_HOME" PATH="$node_bin:/usr/bin:/bin" \
+setsid -f runuser -u "$AGENT_USER" -- env -i HOME="$AGENT_HOME" PATH="$node_bin:/usr/bin:/bin" "${agent_env[@]}" \
   "$node_bin/node" "$CODE/agent-launcher.mjs" "$CONFIG" </dev/null >/tmp/juno-agent-launcher.log 2>&1
 for _ in $(seq 1 30); do [ -S "$SOCKET_DIR/launcher.sock" ] && break; sleep 1; done
 [ -S "$SOCKET_DIR/launcher.sock" ] || { echo "agent-launcher: the launcher did not start" >&2; cat /tmp/juno-agent-launcher.log >&2; exit 1; }

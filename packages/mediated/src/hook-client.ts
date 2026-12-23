@@ -18,7 +18,11 @@ import { connect } from "node:net";
 
 export type ClientResult = { readonly exitCode: 0 | 2; readonly stdout: string; readonly stderr: string };
 
-const DEFAULT_TIMEOUT_MS = 10_000;
+/**
+ * Below the 30 s Claude Code gives the installed hook (HOOK_TIMEOUT_SECONDS), so it is JUNO that says why a call is
+ * blocked. A judgement may ask the operator's plugins, which take their time (D-659).
+ */
+const DEFAULT_TIMEOUT_MS = 25_000;
 const MAX_ANSWER_BYTES = 1024 * 1024;
 
 function blocked(reason: string): ClientResult {

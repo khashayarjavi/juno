@@ -51,6 +51,7 @@ import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
 import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
+import { type HostedConversation, HostedCalls, type HostedJudge } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
 import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange } from "./captures.js";
@@ -499,6 +500,8 @@ export class MediatedSessions {
   readonly #kept: SealedChanges | undefined;
   readonly #view: Workspace;
   readonly #filesystem: FilesystemIo;
+  /** The conversations JUNO's own engine is running, for the guest hook (D-659). */
+  readonly hosted = new HostedCalls();
   readonly #sessions = new Map<string, Session>();
   readonly #locks: LockTable;
   readonly #lockSweepMs: number;
@@ -952,6 +955,11 @@ export class MediatedSessions {
   /** The session's Task, as admitted and as it stands now. */
   task(sessionId: string): z.infer<typeof Task> | undefined {
     return this.#sessions.get(`session-${sessionId}`)?.task;
+  }
+
+  /** The engine runs Claude Code's `conversation` for its session `run`, until it says it ended (D-659). */
+  host(run: string, conversation: string, judge: HostedJudge): HostedConversation {
+    return this.hosted.host(run, conversation, judge);
   }
 
   /** Judges one PreToolUse (D-141). Never throws on bad input: anything it cannot judge is denied. */
