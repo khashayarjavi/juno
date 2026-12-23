@@ -8339,3 +8339,63 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 >
 > WHEN THE OPERATOR WRITES "awake": commit, push, cancel the hourly message, post "Report for the director" and do nothing more until he answers. His test needs what is left of the same plan.
 > The report: NOT PROVEN first; what merged into main, with its commit; what merged into phase-3a; what is open and why; 3A.0's table of attacks; where the proof file is; days used of the time box; your rulings, one line each.
+
+## D-698 — Phase 2 is closed; the director's answer of 2026-12-23, word for word
+
+Phase 2 closes under D-657. NOT PROVEN on the operator's PC: the farsi-rtl-review skill; it goes into his next try. Main opens for one pull request, the director's Part 1, and is then frozen again (D-671). The time box of Phase 3A is 5 weeks. D-673 to D-697 named below are on `phase-3a`.
+
+> Director: his try is done, on 87be211. Record as D-numbers, quoting this message.
+>
+> PHASE 2 IS CLOSED (D-657). In his own project, Claude and gemini-4-hydrogen each wrote, read and edited a file, and both were undone. DPBDS's kernel was given whole, a read outside was parked, a package was removed. NOT PROVEN on his PC: the farsi-rtl-review skill. Its first read was blocked, so the review never ran. It goes into his next try.
+>
+> THE FAULT. The first call of an input was blocked: "the JUNO service did not answer within 25000 ms". The screen then said "allowed", and the next input's first call was refused for a missing result. On a parked read outside the project, the model was told the same timeout instead of the park.
+> Cause, reproduced by the director on the real Claude Code by making one anchor take 27 s: beginCall waits for anchorHead, a push to GitHub (GIT_TIMEOUT_MS 120 s), once 60 s have passed. The hook gives up at 25 s. On his PC the cause is inferred. Reproduce it first; if it is wrong, say so and fix the real one.
+>
+> PART 1. One PR to main, first. Main opens for this PR only, then is frozen again.
+> 1. P3A-R7, now. The director gave it to no increment; that was his error. No call ever waits for the network. A call waits only for a durable anchor on this machine. The public repository is an option, published in the background; when it cannot be reached, JUNO says so and work goes on. An anchor or journal that does not match still stops every session. The phase plan outranks the kernel spec here (architecture §1); do not edit spec/, list the lines of §3.4.1 that must change and the director sends the patch. His installation moves over with no step from him, and its old anchors still verify.
+> 2. A judgement whose asker has gone is never shown or journalled as a call that ran, and does not cost the next call a refusal. A parked call tells the model it is parked.
+> 3. The fault of #146 that main has too: a malformed request to the provider gateway stops the service.
+> 4. A typed command (/skill, /add) works while a numbered list waits. He hit this twice.
+> 5. gemini-4-argon: check Google's price page, and mark it if it has no free tier.
+> Test 1 and 2 on the real Claude Code AND the real OpenCode, with a slow and with an unreachable anchor repository.
+> To BACKLOG for 3B: a package's page is about 25 lines and repeats; "scope_violation" is not plain words; choosing the model already in use says "refused".
+> Then merge main into phase-3a.
+>
+> RULINGS ON YOUR EIGHT POINTS
+> 1. #139: one more review, of what changed since 50455ea. Merge when every job is green, the macOS proof included. Then #140.
+> 2. #141: do B-567 first, at most 2 build days. If it is not solved, macOS stays at Basic, says so, and Windows goes on. #141 may then merge into phase-3a. The director has read the proof and accepts D-673 to D-676. x64 stays NOT PROVEN until his result is in.
+> 3. D-677: build MXC from source before 3A.7. First find out whether Windows' Smart App Control or SmartScreen blocks our unsigned build where Microsoft's signed one runs. If so, report the choice.
+> 4. D-678: NOT accepted as it stands. P2 and 3A's exit gate need a free model on Windows. In 3A.5, at most 2 build days on OpenCode in the sandbox. If it still fails, bring the options: JUNO's native loop, a JUNO loop on the Vercel AI SDK, or OpenCode's server held another way, with the cost of each. Never run it unheld, and never ship Windows with Claude alone.
+> 5. D-682: accepted at Strong. At Basic, 3A.7 asks an administrator once.
+> 6. Item 3 of Part 1.
+> 7. B-557: 3A.5 closes it, with an attack for each. Say also what the kernel allows today for a write to .git/config and .git/hooks (B-123).
+> 8. Accepted: B-475 and B-426 in 3A.5. 3A.5 also makes a project's own dev server reachable from his browser: he builds web shops.
+> The time box of 3A is 5 weeks, not 3; correct the scorecard.
+>
+> PART 2. Then go on without asking: 3A.5, then 3A.6, each through the merge gate into phase-3a. The overnight rules hold: never idle, park what blocks, never merge past the gate. STOP before 3A.7: the director reviews the engines in the sandbox before setup is built on them.
+>
+> Then "Report for the director", NOT PROVEN first.
+
+## D-699 — No call waits for the network: anchors are kept on this machine first (autopilot ruling, P3A-R7)
+
+- Every anchor is written and flushed in a folder beside the repository's clone (`<clone>.local`) before a call goes on. That is the only wait.
+- The public repository is an option: a copier publishes the kept anchors in the background (`anchors.copy_seconds`, `anchors.copy_retry_seconds`, `anchors.copy_stop_seconds`). Unreachable is said once per outage, and the doctor says how many wait and since when.
+- An anchor, on this machine or in the repository, that contradicts the journal or another anchor still stops every session (`anchor_disagrees`), found by one comparison at start and at each copy.
+- An installation moves over by itself: its old anchors are read from the clone it has. A pin may name no repository (`"url": null`).
+- Spec text that no longer fits (kernel spec §3.4.1; the director's to change): "Anchored head", the part that has each anchor published off the host at intervals; "Who signs, and what counts as off-host", the public repository as v1's required place; and the closing sentence on the interval and what stays exposed within it. What stays: B-568, B-569.
+
+## D-700 — A call whose asker has gone is withdrawn (autopilot ruling)
+
+The director's cause was reproduced first, on 87be211's code: on the real Claude Code exactly as he describes; on the real OpenCode the call only waited about 27 s, with no refusal. An engine that stops waiting closes its connection, or aborts its signal. A judgement that is then "allow" or "ask" is withdrawn: the journal gets `asker_gone`, the screen shows a denial, and the next call is not refused. A denial needs nothing. A parked call's reason is in the answer the model gets, and in the words that resume the session, because OpenCode words an interrupted call itself.
+
+## D-701 — What is no address, and an answer that is none, end one request, never the service (autopilot ruling)
+
+An error thrown in the provider gateway's handler ended JUNO's service, and any program of the agent account can write to its port. A request with no address gets 400; a provider's answer with no real status gets 502. This is the part of D-695 (on `phase-3a`) that main needs; the rest of D-695 stays there.
+
+## D-702 — A command typed where a list waits is that command (autopilot ruling)
+
+At every numbered list, and where a skill is asked what to do, a line that begins with one of the configured commands leaves the list with nothing done and is read as the next line. Pasting a key is not such a place. In the project list, a command that needs a project now says so.
+
+## D-703 — gemini-4-argon is marked as needing payment (autopilot ruling)
+
+Google's price page no longer lists it (read 2026-12-23, https://aistudio.google.com/docs/pricing). Its model page says it is deprecated and that, since 2026-12-15, requests go to `gemini-4-carbon`, whose row says "Free Tier: Not available" (https://aistudio.google.com/docs/models/gemini-4-argon). New Google projects cannot call it at all. `gemini-4-hydrogen` and `gemini-helium` are free of charge there.
