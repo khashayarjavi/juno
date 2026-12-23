@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci --no-audit --no-fund
-      - run: mkdir -p "$USERPROFILE/t"; echo "TEMP=$USERPROFILE\t" >> "$GITHUB_ENV"; echo "TMP=$USERPROFILE\t" >> "$GITHUB_ENV"
+      - run: mkdir -p /d/person/t; echo "USERPROFILE=D:\\person" >> "$GITHUB_ENV"; echo "TEMP=D:\\person\\t" >> "$GITHUB_ENV"; echo "TMP=D:\\person\\t" >> "$GITHUB_ENV"
         if: runner.os == 'Windows'
       - name: suites
         timeout-minutes: 45
