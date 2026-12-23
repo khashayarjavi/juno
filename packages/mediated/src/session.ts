@@ -1410,7 +1410,7 @@ export class MediatedSessions {
    */
   #ownLockEnds(blockers: readonly string[]): string {
     const prefix = this.#locks.holder("");
-    if (blockers.some((blocker) => this.#stopping.has(blocker.slice(prefix.length).split("#")[0] ?? ""))) return "nothing that call started is running any more: its session was stopped";
+    if (blockers.some((blocker) => this.#stopping.has(blocker.slice(prefix.length).split("#")[0] ?? ""))) return "nothing that call started is running any more: its session is over";
     const afterResult = blockers.some((blocker) => {
       const [session, seq] = blocker.slice(prefix.length).split("#");
       return session !== undefined && seq !== undefined && this.#held.get(session)?.get(Number(seq))?.after_result === true;

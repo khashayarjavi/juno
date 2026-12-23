@@ -416,7 +416,7 @@ describe("D-445 (review round 4 F2, U1): a session's end releases its locks with
     expect(held()).toEqual(["/work/project", "/work/project/other.txt"]);
     // What another call is told holds it back is true (review round 1).
     const denied = await sessions.preToolUse({ ...asked, tool_name: "Write", tool_input: { file_path: join(work, "project/notes.txt"), content: "n" }, tool_use_id: "toolu_w" });
-    expect(denied).toEqual({ decision: "deny", reason: expect.stringContaining("nothing that call started is running any more: its session was stopped") });
+    expect(denied).toEqual({ decision: "deny", reason: expect.stringContaining("nothing that call started is running any more: its session is over") });
     sessions.callsGone(SESSION);
     expect(held()).toEqual([]);
     expect(payloads(layer.root, `session-${SESSION}`).filter((note) => note["type"] === "locks_released")).toEqual([expect.objectContaining({ session_ended: "calls_gone" })]);

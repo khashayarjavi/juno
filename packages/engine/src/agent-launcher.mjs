@@ -27,7 +27,7 @@
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { userInfo } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -192,6 +192,19 @@ export function startOf(pid, proc = "/proc") {
   }
 }
 
+/**
+ * Which process `pid` names now: its number and its folder's own number in `/proc`, which the system never gives to
+ * another process, so a number used again names another one, however soon. Null: it has gone.
+ */
+function processAt(pid, proc) {
+  try {
+    return `${pid}:${String(statSync(join(proc, pid)).ino)}`;
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ESRCH") return null;
+    throw error;
+  }
+}
+
 /** Whether process `pid` may be the launch's and alive (`mayBeAlive`); null when it cannot be told. */
 function mayBeOne(pid, mark, since, others, account, proc) {
   let status;
@@ -224,22 +237,27 @@ function mayBeOne(pid, mark, since, others, account, proc) {
  * cannot be told apart. A process that has ended and only waits to be collected does not.
  *
  * A process may start another and end while it is looked for, so one look at the list proves nothing: the list is read
- * again until it names no process that was not looked at. Only then was every process alive at the last reading judged.
- * Null: it could not be told (a process could not be read, or new ones kept coming).
+ * again until it names no process that was not looked at (`processAt`: a number may be used again meanwhile), and none
+ * that has gone since. Only then was every process it names judged. Null: it could not be told (a process could not be read, or new ones kept coming).
  */
 export function mayBeAlive(mark, since, others, account = process.getuid(), proc = "/proc", list = () => readdirSync(proc)) {
-  const seen = new Set([String(process.pid)]);
+  const seen = new Set();
   const found = [];
   for (let reading = 0; reading < READINGS_AT_MOST; reading += 1) {
     let fresh;
     try {
-      fresh = list().filter((entry) => /^\d+$/.test(entry) && !seen.has(entry));
+      fresh = list()
+        .filter((entry) => /^\d+$/.test(entry) && Number(entry) !== process.pid)
+        .map((pid) => ({ pid, at: processAt(pid, proc) }))
+        .filter(({ at }) => at === null || !seen.has(at));
     } catch {
       return null;
     }
     if (fresh.length === 0) return found;
-    for (const pid of fresh) {
-      seen.add(pid);
+    for (const { pid, at } of fresh) {
+      // One that has gone may have started another first: the list is read again.
+      if (at === null) continue;
+      seen.add(at);
       const alive = mayBeOne(pid, mark, since, others, account, proc);
       if (alive === null) return null;
       if (alive) found.push(Number(pid));

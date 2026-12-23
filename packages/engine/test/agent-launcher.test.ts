@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:net";
 import { connect, createServer } from "node:net";
 import { tmpdir, userInfo } from "node:os";
@@ -271,6 +271,23 @@ describe("D-669: what of a launch may still be alive", () => {
     expect(mayBeAlive("mine", 100, new Set(["mine"]), 700, dir, handedOn(4))).toEqual([4]);
     // One that is never caught leaves the question open, which is not "nobody" either.
     expect(mayBeAlive("mine", 100, new Set(["mine"]), 700, dir, handedOn(Number.MAX_SAFE_INTEGER))).toBeNull();
+  });
+
+  // proves the same when process numbers run out and are used again at once (review round 2, B1): a number looked at
+  // before says nothing of the process that has it now
+  it("looks at a process whose number another had during the same look", () => {
+    const dir = proc({ pid: 1, start: 200, environ: "", state: "Z (zombie)" }, { pid: 2, start: 200, environ: "" });
+    let readings = 0;
+    expect(mayBeAlive("mine", 100, new Set(["mine"]), 700, dir, () => {
+      readings += 1;
+      // Number 1 is judged as ended first; then it is collected, and the program lives on under the same number.
+      if (readings === 1) return ["1"];
+      if (readings === 2) {
+        renameSync(join(dir, "1"), join(dir, "collected"));
+        renameSync(join(dir, "2"), join(dir, "1"));
+      }
+      return ["1"];
+    })).toEqual([1]);
   });
 
   // proves other accounts' programs, which come and go all the time, hold nothing back

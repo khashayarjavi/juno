@@ -28,9 +28,13 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Item 2 (D-669, closes B-484 and B-485): a stopped session lets go of the project once nothing its calls started is alive, and never before. Both faults were reproduced on 1bc6845's code, and a third with them: the lock could go too early. `packages/runner/test/stop-acceptance.ts`, on both real programs, in `verify-real-programs`.
 - Item 3 (D-670, closes B-487): `doctor.task_seconds` and the doctor's other two settings take effect. Before, a settings file that named one was refused whole.
 - Item 4 (D-671): CI runs for `phase-3a` too.
-- New in the backlog: B-491 to B-502. No parameter was added.
+- New in the backlog: B-491 to B-506. No parameter was added.
 
 **Review:** round 1 DO NOT MERGE on 3982dfd: a program that keeps handing itself on to a new process was missed, so the lock went too early. Fixed, with a test on both real programs that fails without the fix; the rest are B-497 to B-502.
+
+Round 2 DO NOT MERGE on 6e639db: the same fault with thousands of new processes a second, when process numbers are used again within one look. Fixed, with a test; the rest are B-503 to B-506.
+
+**CI on superseded heads:** 3982dfd and 6e639db: verify and verify-removal failed in `claude-login.test.ts`, whose cleanup waited for a launcher that was still looking for what is left; the test now ends its launcher's connections, as the others do.
 
 In progress on `claude/project-thread-ignqeu`: review and merge.
 
