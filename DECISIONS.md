@@ -8339,3 +8339,17 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 >
 > WHEN THE OPERATOR WRITES "awake": commit, push, cancel the hourly message, post "Report for the director" and do nothing more until he answers. His test needs what is left of the same plan.
 > The report: NOT PROVEN first; what merged into main, with its commit; what merged into phase-3a; what is open and why; 3A.0's table of attacks; where the proof file is; days used of the time box; your rulings, one line each.
+
+## D-680 — The platform contract, version 1
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.1; spec/architecture.md §5.6, P9)
+- Everything that differs between operating systems is in one package, `packages/platform`, behind one contract with one driver per system: files (opening without following a link, held folders, letter case), liveness, processes, accounts, programs, the service, confinement, secrets, approval, and the places JUNO keeps things. The Linux driver holds today's code, moved and not rewritten: 3A.1 changes nothing the operator sees.
+- `runPlatformConformance` is the suite every driver must pass; 3A.2 runs it for Windows and macOS.
+- Where a driver cannot tell, it says so, and the caller refuses. A driver never decides what an AI may do.
+- An older installed unit names the launcher's old path, so the build copies it there too: a step back to an older version still starts it.
+
+## D-681 — The names that are left outside the platform package are listed, and the list only shrinks
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.1)
+- The plan asks for a test that fails on an operating system's name, path or program anywhere else. 24 files still have one. Each is in `test/lint/platform-names.test.ts` with how many, why, and the increment that takes it away; the test fails on one more, and on an entry that is no longer needed.
+- The installer of the Linux installation (`packages/runner/src/install.ts`, 69 names) is not moved: 3A.7 replaces it whole (P3A-R8), and moving it first would be work thrown away. The two lists of program names in the kernel stay for good: they say what a command may not name, on any system.

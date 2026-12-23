@@ -59,7 +59,6 @@ export {
   LOCK_FILE,
   type LockOptions,
   type LockRecord,
-  MKFIFO,
   type PipeIdentity,
   type PipeProbe,
   RunnerLockError,
@@ -70,7 +69,6 @@ export {
   ensureLivenessPipe,
   judgeLock,
   pipeHasReader,
-  startTimeOfStat,
   systemProbe,
 } from "./lock.js";
 export {

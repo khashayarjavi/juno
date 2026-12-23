@@ -1,0 +1,135 @@
+import { closeSync, constants, fstatSync, fsyncSync, openSync, realpathSync, writeSync } from "node:fs";
+import { homedir, hostname, userInfo } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contract.js";
+import { holdPipe, makePipe, pipeHasReader } from "../linux/liveness.js";
+import { placesUnder } from "../places.js";
+import { told } from "../told.js";
+
+/**
+ * The macOS driver (Phase 3A Increment 3A.2; D-682). A folder held open is named by its volume and number (`/.vol`),
+ * which stay its own whatever it is renamed to. It does not hold an AI's program yet: 3A.4 does.
+ */
+
+const here = process.platform === "darwin";
+const machine = here ? await told("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"], /"IOPlatformUUID" = "([0-9A-Fa-f-]{36})"/) : null;
+const boot = here ? await told("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], /^([0-9A-Fa-f-]{36})\s*$/) : null;
+
+const { O_APPEND, O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY } = constants;
+const FLAGS = {
+  read: O_RDONLY | O_NOFOLLOW,
+  "read-at-once": O_RDONLY | O_NOFOLLOW | O_NONBLOCK,
+  change: O_RDWR | O_NOFOLLOW,
+  add: O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW,
+  replace: O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW,
+  make: O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,
+} as const;
+const HELD = /\/\.vol\/\d+\/\d+/g;
+
+export const files: PlatformFiles = {
+  root: "/",
+  nothing: "/dev/null",
+  open: (path, use, mode = 0o600) => openSync(path, FLAGS[use], mode),
+  openFolder: (path) => openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW),
+  held: (folder, name) => {
+    const { dev, ino } = fstatSync(folder);
+    return `/.vol/${String(dev)}/${String(ino)}${name === undefined ? "" : `/${name}`}`;
+  },
+  withNames: (text) =>
+    text.replace(HELD, (held) => {
+      try {
+        const path = realpathSync.native(held);
+        return path.startsWith("/.vol/") ? "(a folder JUNO held open)" : path;
+      } catch {
+        return "(a folder JUNO held open, which is gone)";
+      }
+    }),
+  syncFolder: (path) => {
+    const fd = openSync(path, "r");
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  },
+  letterCaseRefusals: (paths) => Promise.resolve(folding(paths.map(({ what }) => what))),
+  fixedLetterCaseRefusals: (paths) => folding(paths.map(({ what }) => what)),
+};
+/** Letter case and accents: macOS takes two spellings of a name for one file on most disks, and a disk does not say so. */
+const folding = (what: readonly string[]): string[] => what.map((each) => `${each} is on a system that may take names of another letter case for the same file`);
+
+const id = (read: (() => number) | undefined): number => read?.() ?? -1;
+
+export const macos: Platform = Object.freeze({
+  contract: PLATFORM_CONTRACT,
+  system: "macOS",
+  files,
+  liveness: { make: (folder: string, shown: string, name: string) => makePipe(folder, shown, name), hold: holdPipe, held: pipeHasReader },
+  processes: {
+    pid: process.pid,
+    hostId: () => (machine === null || hostname() === "" ? null : `${machine}/${hostname()}`),
+    bootId: () => boot,
+    pidNamespace: () => null,
+    isRunning: (pid: number) => {
+      try {
+        return process.kill(pid, 0);
+      } catch (error: unknown) {
+        const code = error instanceof Error && "code" in error ? error.code : undefined;
+        return code === "ESRCH" ? false : code === "EPERM" ? true : null;
+      }
+    },
+    startTime: () => null,
+    accountsOf: (pid: number) => (pid === process.pid ? [id(process.getuid), id(process.geteuid)] : null),
+  },
+  accounts: {
+    self: {
+      get started() { return id(process.getuid); },
+      get acting() { return id(process.geteuid); },
+      get group() { return id(process.getgid); },
+      get actingGroup() { return id(process.getegid); },
+    },
+    nameOf: (account: number) => (account === id(process.getuid) ? userInfo().username : `the user with uid ${String(account)}`),
+    inGroup: () => false,
+    lists: () => ({ accounts: null, groups: null }),
+  },
+  programs: Object.freeze({
+    git: "/usr/bin/git",
+    ssh: "/usr/bin/ssh",
+    hash: "/usr/bin/sha256sum",
+    list: "/usr/bin/ls",
+    print: "/bin/cat",
+    limit: null,
+    refuse: "/usr/bin/false",
+    containers: "docker",
+    searchPath: "/usr/bin:/bin",
+  }),
+  service: {
+    unit: "juno",
+    command: (verb: string) => ["juno", "service", verb],
+    logCommand: () => ["juno", "service", "log"],
+    launcherCommand: (verb: string) => ["juno", "service", verb],
+    asAdministrator: (argv: readonly string[]) => argv,
+    findPrograms: (pattern: string) => ["pgrep", "-lf", pattern],
+    removeFiles: (paths: readonly string[]) => ["rm", ...paths],
+  },
+  confinement: {
+    level: "basic",
+    how: "nothing but JUNO's own judgement of every call holds an AI program on macOS yet",
+    refusal: () => "JUNO does not hold AI programs on macOS yet (Increment 3A.4)",
+  },
+  secrets: {
+    how: "a file only your account can read",
+    keep: (path: string, text: string) => {
+      const fd = files.open(path, "make", 0o600);
+      try {
+        writeSync(fd, text);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    },
+  },
+  approval: { ways: Object.freeze([{ id: "other", key: null, words: "a signing key set up by hand, not by JUNO Setup" }]) },
+  places: placesUnder(join(homedir(), "Library", "Application Support", "JUNO"), userInfo().username, join, "node"),
+} satisfies Platform);

@@ -1,4 +1,5 @@
-import { closeSync, constants, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { platform } from "../../platform/src/index.js";
+import { closeSync, fsyncSync, mkdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 /**
@@ -8,12 +9,12 @@ import { dirname } from "node:path";
 
 /**
  * Reads a journal file, or null when there is none. The file itself is never reached through a symbolic link
- * (`O_NOFOLLOW`; D-213): a link where a journal file should be is an error, not a file.
+ * (D-213): a link where a journal file should be is an error, not a file.
  */
 export function readOptional(path: string): Buffer | null {
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    fd = platform().files.open(path, "read");
   } catch (error: unknown) {
     if (isNotFound(error)) {
       return null;
@@ -36,12 +37,7 @@ export function ensureDir(path: string): void {
 }
 
 export function fsyncDir(path: string): void {
-  const fd = openSync(path, "r");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
+  platform().files.syncFolder(path);
 }
 
 function writeAll(fd: number, data: Uint8Array): void {
@@ -53,7 +49,7 @@ function writeAll(fd: number, data: Uint8Array): void {
 
 /** Appends to the end of a file (O_APPEND) and flushes it to disk. */
 export function appendDurably(path: string, data: string): void {
-  const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+  const fd = platform().files.open(path, "add", 0o600);
   try {
     writeAll(fd, Buffer.from(data, "utf8"));
     fsyncSync(fd);
@@ -65,7 +61,7 @@ export function appendDurably(path: string, data: string): void {
 /** Replaces a file in one step: write a temporary file, flush it, rename it over the target, flush the directory. */
 export function replaceDurably(path: string, data: Uint8Array | string): void {
   const temporary = `${path}.${String(process.pid)}.tmp`;
-  const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+  const fd = platform().files.open(temporary, "replace", 0o600);
   try {
     writeAll(fd, typeof data === "string" ? Buffer.from(data, "utf8") : data);
     fsyncSync(fd);

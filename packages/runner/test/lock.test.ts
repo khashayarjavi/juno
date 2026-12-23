@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AbsolutePath } from "../../contracts/src/index.js";
+import { makePipe, startTimeOfStat } from "../../platform/src/index.js";
 import { readTrajectory } from "../../journal/src/index.js";
-import { type HostProbe, LIVENESS_PIPE, LOCK_FILE, RunnerLockError, RunnerLockRefused, TAKEOVER_FILE, acquireRunnerLock, ensureLivenessPipe, judgeLock, pipeHasReader, startTimeOfStat, systemProbe } from "../src/lock.js";
+import { type HostProbe, LIVENESS_PIPE, LOCK_FILE, RunnerLockError, RunnerLockRefused, TAKEOVER_FILE, acquireRunnerLock, ensureLivenessPipe, judgeLock, pipeHasReader, systemProbe } from "../src/lock.js";
 import { RUNNER_RECORD } from "../src/runner.js";
 import { type Harness, harness } from "./helpers.js";
 
@@ -402,7 +403,7 @@ describe("D-270 (finding 19 of the field report): a lock from another PID namesp
     expect(readFileSync(join(root, LIVENESS_PIPE), "utf8")).toBe("not a pipe");
     expect(pipeHasReader(root, pipeOf())).toBeNull();
     rmSync(join(root, LIVENESS_PIPE));
-    expect(await ensureLivenessPipe(root, root, join(root, "no-such-mkfifo"))).toMatch(/could not make .*runner\.lock\.pipe/);
+    expect(await makePipe(root, root, LIVENESS_PIPE, join(root, "no-such-mkfifo"))).toMatch(/could not make .*runner\.lock\.pipe/);
   });
 
   // proves D-270: a holder keeps the pipe open while it holds the lock and records it; it lets it go on release, and a

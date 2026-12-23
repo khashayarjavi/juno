@@ -1,6 +1,7 @@
+import { platform } from "../../platform/src/index.js";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { type Stats, closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
+import { type Stats, closeSync, fstatSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { type ManifestEntry, type Snapshot, Workspace, defaultCheckpointLimits, sameManifest } from "./checkpoint.js";
@@ -73,7 +74,7 @@ const SAFE_PATH = /^\/[A-Za-z0-9._@+/-]+$/;
  */
 export function sealedDockerArgs(request: SealedRequest, options: { readonly rootless: boolean; readonly image?: string; readonly uid?: number; readonly gid?: number; readonly name?: string }, program: string = sealedProgram()): string[] {
   if (!SAFE_PATH.test(request.workspace)) throw new Error(`the workspace ${request.workspace} holds a character a mount cannot carry`);
-  const user = options.rootless ? "0:0" : `${String(options.uid ?? process.getuid?.() ?? -1)}:${String(options.gid ?? process.getgid?.() ?? -1)}`;
+  const user = options.rootless ? "0:0" : `${String(options.uid ?? platform().accounts.self.started)}:${String(options.gid ?? platform().accounts.self.group)}`;
   return [
     "run", "--rm", "-i", "--pull", "never",
     ...(options.name === undefined ? [] : ["--name", options.name]),
@@ -128,7 +129,7 @@ export const SEALED_KILLED_PREFIX = "juno-sealed-killed-";
  * rename one it gave up on): JUNO never goes on as if it were gone.
  */
 export function dockerSealedLauncher(options: { readonly rootless: boolean; readonly image?: string; readonly docker?: string; readonly timeoutMs?: number; readonly confirmMs?: number; readonly program?: string; readonly limit?: (fire: () => void, container: string) => () => void }): SealedLauncher {
-  const docker = options.docker ?? "docker";
+  const docker = options.docker ?? platform().programs.containers;
   const confirmMs = options.confirmMs ?? SEALED_KILL_CONFIRM_MS;
   /** Containers this launcher gave up on and could not rename, whose end the runtime has not yet confirmed. */
   const unrenamed = new Set<string>();
@@ -215,7 +216,7 @@ async function sealedContainerGoneWithin(docker: string, names: readonly string[
  * only root and the runner could replace: every folder above it owned by one of them, and writable by no one else
  * unless sticky (where no one may replace another's entry). Reads only.
  */
-export function workspaceRefusals(workspace: string, uid: number = process.geteuid?.() ?? -1): string[] {
+export function workspaceRefusals(workspace: string, uid: number = platform().accounts.self.acting): string[] {
   if (!SAFE_PATH.test(workspace)) return [`the workspace ${workspace} must be an absolute path of letters, digits and . _ @ + - only`];
   let real: string;
   try {
@@ -294,7 +295,7 @@ export class SealedWorkspace {
     if (refusals.length > 0) return { notLaunched: `${refusals.join("; ")}; nothing was read or changed` };
     let fd: number;
     try {
-      fd = openSync(this.workspace, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      fd = platform().files.openFolder(this.workspace);
     } catch (error: unknown) {
       return { notLaunched: `the workspace ${this.workspace} cannot be opened as a folder (${error instanceof Error && "code" in error ? String(error.code) : "error"}); nothing was read or changed` };
     }
@@ -533,8 +534,7 @@ export class HostReadView extends Workspace {
   }
 }
 
-const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-const at = (fd: number, name: string): string => `/proc/self/fd/${String(fd)}/${name}`;
+const at = (fd: number, name: string): string => platform().files.held(fd, name);
 const errorCode = (error: unknown): string => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error");
 
 /** Names, kinds, modes and link targets under `root`, never opening a file and never following a link; reasons as SNAPSHOT_SCRIPT's. */
@@ -544,7 +544,7 @@ function listNames(workspace: string, root: string, limits: CheckpointLimits): {
   if (parts.some((part) => part === "" || part === "." || part === "..")) return { ok: false, reason: "the workspace root is not a plain path" };
   let fd: number;
   try {
-    fd = openSync(workspace, DIR_FLAGS);
+    fd = platform().files.openFolder(workspace);
   } catch (error: unknown) {
     return { ok: false, reason: `cannot read the workspace root: ${errorCode(error)}` };
   }
@@ -559,7 +559,7 @@ function listNames(workspace: string, root: string, limits: CheckpointLimits): {
       if (!kind.isDirectory()) return { ok: false, reason: index === parts.length - 1 ? "the workspace root is not a directory (a symlink is refused)" : `cannot read the workspace root: ${kind.isSymbolicLink() ? "ELOOP" : "ENOTDIR"}` };
       let next: number;
       try {
-        next = openSync(at(fd, part), DIR_FLAGS);
+        next = platform().files.openFolder(at(fd, part));
       } catch (error: unknown) {
         return { ok: false, reason: `cannot read the workspace root: ${errorCode(error)}` };
       }
@@ -573,7 +573,7 @@ function listNames(workspace: string, root: string, limits: CheckpointLimits): {
     // a read of it counts at the highest class, as before D-228 (review round 7 on PR #61, D-231).
     let bytes = 0;
     const walk = (dirFd: number, rel: string): string | null => {
-      const names = readdirSync(`/proc/self/fd/${String(dirFd)}`).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+      const names = readdirSync(platform().files.held(dirFd)).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
       for (const name of names) {
         const path = rel === "" ? name : `${rel}/${name}`;
         if (manifest.length >= limits.entries) return `the workspace has more than ${String(limits.entries)} entries`;
@@ -589,7 +589,7 @@ function listNames(workspace: string, root: string, limits: CheckpointLimits): {
           manifest.push({ path, type: "directory", mode });
           let child: number;
           try {
-            child = openSync(at(dirFd, name), DIR_FLAGS);
+            child = platform().files.openFolder(at(dirFd, name));
           } catch (error: unknown) {
             return `cannot list the workspace: ${errorCode(error)}`;
           }

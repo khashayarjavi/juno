@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { type Stats, accessSync, constants, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { WORK_NAMESPACE, pathsOverlap } from "../../contracts/src/index.js";
@@ -78,7 +79,7 @@ export type HostIo = {
 
 export function systemHostIo(): HostIo {
   return {
-    uid: typeof process.geteuid === "function" ? process.geteuid() : -1,
+    uid: platform().accounts.self.acting,
     lstat: (path) => {
       try {
         return lstatSync(path);

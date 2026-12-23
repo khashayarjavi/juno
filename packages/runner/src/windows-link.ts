@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -77,15 +78,10 @@ export type LinkIo = {
   readonly pid: number;
 };
 
-/** The start time the kernel gives a process (proc(5), /proc/<pid>/stat field 22), so a reused id is not taken for it. */
+/** When a process started, as the system's driver has it (D-413), so a reused id is not taken for it. */
 export function processStarted(pid: number): string | null {
-  try {
-    const stat = readFileSync(`/proc/${String(pid)}/stat`, "utf8");
-    // The second field is the program's name in brackets, which may hold spaces: the fields after it are counted from the last ")".
-    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
-  } catch {
-    return null;
-  }
+  const start = platform().processes.startTime(pid);
+  return start === null ? null : String(start);
 }
 
 export function systemLinkIo(folder: string): LinkIo {

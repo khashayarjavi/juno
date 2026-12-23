@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { KernelDecision, TraceEvent } from "../../engine/src/index.js";
@@ -133,7 +134,7 @@ export class ConformanceKernel {
       unmetered_accepted: true,
       provider_clearance: "internal",
       sources: [{ id: "project", selector: { kind: "path", prefix: "/work/project" }, data_class: { sensitivity: "internal", integrity: "untrusted" } }],
-      name_map: [{ name: "cat", program: "/usr/bin/cat", side_effect: "read" }],
+      name_map: [{ name: "cat", program: platform().programs.print, side_effect: "read" }],
       ...(this.#reversible ? { reversible_workspaces: ["/work/project"] } : {}),
     };
   }

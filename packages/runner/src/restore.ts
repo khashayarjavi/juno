@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { dirname } from "node:path";
 import { statSync } from "node:fs";
 import { z } from "zod";
@@ -248,7 +249,7 @@ export type HostRestoreIo = {
   readonly launcher: () => Promise<SealedLauncher>;
 };
 const SYSTEM_HOST: HostRestoreIo = {
-  uid: () => process.geteuid?.() ?? -1,
+  uid: () => platform().accounts.self.acting,
   ownerOf: (path) => {
     try {
       const stats = statSync(path);

@@ -20,6 +20,12 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
+## Phase 3A, Increment 3A.1: the platform contract (D-680, D-681)
+
+**NOT PROVEN:** Windows and macOS have no driver yet (3A.2), so JUNO does not start there. 24 files still name Linux, WSL or Docker; each is listed with the increment that ends it.
+
+**Done:** `packages/platform`: the contract, its conformance suite, and the Linux driver, which holds today's code. Every other package asks it. `test/lint/platform-names.test.ts` fails on a new name elsewhere. Nothing the operator sees changes; no parameter was added.
+
 ## Phase 2, after 2.9: the director's Part 1 (D-668 to D-671)
 
 **NOT PROVEN:** nothing ran on the operator's PC. The locks are proven on the real Claude Code and the real OpenCode, on Linux, with a scripted model (D-002). What a stopped command may leave behind unseen is B-493; a session the kernel ends by itself still lets go at once (B-491).
@@ -39,7 +45,7 @@ Round 3 DO NOT MERGE on 46ac8f3: the same fault once more, with thousands of pro
 
 **CI on superseded heads:** 3982dfd and 6e639db: verify and verify-removal failed in `claude-login.test.ts`, whose cleanup waited for a launcher that was still looking for what is left; the test now ends its launcher's connections, as the others do.
 
-In progress on `claude/project-thread-ignqeu`: review and merge.
+Merged as PR #136. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.9: real work on his PC (D-656 on)
 
@@ -286,6 +292,11 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 2, the director's Part 1: a stopped session's lock, PR #136
+- **PR:** [khashayarjavi/juno#136](https://github.com/khashayarjavi/juno/pull/136), merged 2026-12-23 as `87be21159956a85c69842bf7fa9d9552096fc9b8`, pinned to head `cfb91f63f2a3f68f19a5991562c5390a4fb5d28b`, branch `claude/project-thread-ignqeu`. **Main is frozen here** (D-671); the branch `phase-3a` was made from this commit.
+- Reviewer: rounds 1 to 3 DO NOT MERGE, each on one way the lock could go too early, each fixed with a test; round 4 MERGE on cfb91f6, nothing blocking. Its notes: B-509 to B-511, and that this file's "Next" stopped at 3A.3 while D-672 goes on.
+- CI on the head: verify run 51269976934, all nine jobs green; north-star green. On main for the merge commit: verify run 51277176582, all nine green on the first attempt.
 
 ### Phase 2, Increment 2.9: real work on the operator's PC, PR #135
 - **PR:** [khashayarjavi/juno#135](https://github.com/khashayarjavi/juno/pull/135), merged 2026-12-23 at 03:32 UTC as `1bc6845ac6c31966978d4953f34f09d6ff847d53`, pinned to head `6cf3bd01d9addddf4969b262002e85b5db2090e5`, branch `claude/project-thread-bf1vp5`. Main's tree equals the head (`git diff --stat` empty).

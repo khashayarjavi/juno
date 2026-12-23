@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentLauncher, ScriptedTurn } from "../../engine/src/index.js";
@@ -90,7 +91,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeReport> {
       };
       host = new FakeOpenCode(TURNS.map((turn) => ({ calls: turn.calls.map((call) => ({ id: call.id, ...toCall(call.id) })), tokens: { input: 1, output: 1, cache: { read: 0, write: 0 } } })), run);
     }
-    const engine = new OpenEngine({ host, program: options.real?.program ?? "/opt/opencode/bin/opencode", kernel: kernel.kernel, journal: kernel.layer, parameters: openParameters(), providers, exchangeFolder: options.exchange, environment: { SCRIPTED_KEY: "scripted-stand-in" } });
+    const engine = new OpenEngine({ host, program: options.real?.program ?? platform().places.exampleOpenCode, kernel: kernel.kernel, journal: kernel.layer, parameters: openParameters(), providers, exchangeFolder: options.exchange, environment: { SCRIPTED_KEY: "scripted-stand-in" } });
     const run = "smoke-session";
     running = await engine.start({ id: run, model: SCRIPTED_MODEL, settings: { cwd: kernel.project, session: kernel.sessionRequest() } });
     const outcome = await running.send("JUNO's install smoke check: read the notes, edit them, then try two shell commands.");
