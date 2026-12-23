@@ -345,6 +345,16 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 
 ## Merge records
 
+### Phase 3A, Increment 3A.3: undo without containers, PR #140
+- **PR:** [khashayarjavi/juno#140](https://github.com/khashayarjavi/juno/pull/140), merged into `phase-3a` 2026-12-23 as `fc25c9eecc48cf79727a7e49bfad3dd1815e6878`, pinned to head `0b57156d6af7c6a06bca46fce69abe286a98fb34`, branch `claude/phase-3a-3-undo`.
+- Reviewer: MERGE on 0b57156 (round 5), nothing blocking; its notes are B-594 to B-598.
+- CI on the head: verify run 51360953330 (second attempt), proof 51360953207, north-star 51388194909, all green. On `phase-3a` for the merge commit: verify run 51431202330.
+
+### Phase 3A, Increment 3A.2: the core on every system, PR #139
+- **PR:** [khashayarjavi/juno#139](https://github.com/khashayarjavi/juno/pull/139), merged into `phase-3a` 2026-12-23 as `76659d8190cb87de9409aeebd7034b9801bac7a7`, pinned to head `49d0efe3adc158053570656599db74a780e95899`, branch `claude/phase-3a-2-core`.
+- Reviewer: MERGE on 49d0efe, one more round allowed by the director for what came after 50455ea (D-698), nothing blocking; its notes are B-590 to B-593.
+- CI on the head: verify run 51356023853, proof 51356023855 (sixth attempt: GitHub had no free Mac before), north-star 51388191504, all green. On `phase-3a` for the merge commit: verify run 51429535214.
+
 ### Phase 3A, Increment 3A.1: the platform contract, PR #137
 - **PR:** [khashayarjavi/juno#137](https://github.com/khashayarjavi/juno/pull/137), merged into `phase-3a` 2026-12-23 as `24a3022146bada3c68073d6ad60bf156bed1b26a`, pinned to head `3a06e7395642f701e4f97d30f723ac0c440ef250`, branch `claude/phase-3a-1-platform`.
 - Reviewer: MERGE on 3a06e73, nothing blocking.
