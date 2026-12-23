@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { STARTS_SCRIPTS } from "../../../test/support/programs.js";
 import { describe, expect, it } from "vitest";
 import { HOOK_EVENTS, type InstallIo, MANAGED_SETTINGS, MINIMUM_CLAUDE_CODE, hookEntry, hookRefusals, installHook, runHookInstallCli, versionAtLeast } from "../src/install.js";
 
@@ -10,7 +11,9 @@ const HOME = "/home/operator";
 const USER_SETTINGS = join(HOME, ".claude", "settings.json");
 const MANAGED = MANAGED_SETTINGS;
 const CLIENT = "/opt/juno/dist/mediated/src/juno-hook.js";
-const HOOK = { command: "/usr/bin/node", args: [CLIENT, "--socket", "/run/juno/hook.sock"] };
+/** The service's channel, named as this system names a file. */
+const SOCKET = STARTS_SCRIPTS ? "/run/juno/hook.sock" : "C:\\ProgramData\\JUNO\\hook.sock";
+const HOOK = { command: "/usr/bin/node", args: [CLIENT, "--socket", SOCKET] };
 
 function io(version: string, existing: string | null = null, uid = 0): InstallIo & { written: Map<string, string> } {
   const written = new Map<string, string>();
@@ -90,10 +93,10 @@ describe("juno hook install (§4.3 refused at setup)", () => {
     const target = io("2.1.318");
     const out: string[] = [];
     const err: string[] = [];
-    expect(await runHookInstallCli(["install", "--socket", "/var/lib/juno-hook/hook.sock", "--client", CLIENT, "--node", "/usr/bin/node"], (text) => out.push(text), (text) => err.push(text), () => target)).toBe(0);
+    expect(await runHookInstallCli(["install", "--socket", SOCKET, "--client", CLIENT, "--node", "/usr/bin/node"], (text) => out.push(text), (text) => err.push(text), () => target)).toBe(0);
     const written = target.written.get(MANAGED) ?? "";
     expect(written).not.toMatch(/wsl/i);
-    expect(JSON.parse(written)).toMatchObject({ hooks: { PreToolUse: [hookEntry({ command: "/usr/bin/node", args: [CLIENT, "--socket", "/var/lib/juno-hook/hook.sock"] })] } });
-    expect(await runHookInstallCli(["install", "--socket", "/s", "--client", CLIENT, "--wsl-distro", "Ubuntu-24.04", "--wsl-user", "juno-runner"], () => undefined, (text) => err.push(text), () => io("2.1.318"))).toBe(2);
+    expect(JSON.parse(written)).toMatchObject({ hooks: { PreToolUse: [hookEntry({ command: "/usr/bin/node", args: [CLIENT, "--socket", SOCKET] })] } });
+    expect(await runHookInstallCli(["install", "--socket", SOCKET, "--client", CLIENT, "--wsl-distro", "Ubuntu-24.04", "--wsl-user", "juno-runner"], () => undefined, (text) => err.push(text), () => io("2.1.318"))).toBe(2);
   });
 });
