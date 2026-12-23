@@ -248,6 +248,65 @@ describe("D-289: a hook or gateway call contending with an own-loop task's lock 
     expect(payloads(layer.root, id).filter((note) => note["type"] === "locks_released").at(-1)).toMatchObject({ session_ended: "ttl_expired" });
   });
 
+  // proves D-692 (B-480): Claude Code says nothing of a change it finds invalid, and makes one agent's changes one at a
+  // time: so the same agent's next question ends that change, and its lock. Nothing else does: not another agent's
+  // question, not the same call asked again, not a command that may still run, not an engine that has no such order
+  it("lets a guest's change go once the same agent asks about its next call, and only then", async () => {
+    const layer = await openTestLayer("hook", { journal: join(h.dir, "hook-journal-5"), workspaces: [work], state: [{ what: "the checkpoint store", path: join(h.dir, "hook-checkpoints-5"), kind: "dir" }, lockState()], clock: () => h.now.value });
+    const grants = new GrantStore(TEST_ANCHOR);
+    grants.add(ccGrant("grant-cc", ["cc.read", "cc.write", "cc.edit", "cc.bash.read", "cc.bash.write"]));
+    const sessions = new MediatedSessions({
+      layer,
+      grants,
+      paths: new PathMap([work]),
+      resolver: new HostPathResolver(work),
+      view: new HostReadView(work),
+      filesystem: systemFilesystemIo(),
+      clock: () => h.now.value,
+      checkpoints: { workspace: new SealedWorkspace(work, unsealedLauncher), store: new CheckpointStore(join(h.dir, "hook-checkpoints-5")) },
+      locks: new LockStore(lockDir, "hook"),
+    });
+    expect(await sessions.admit({ session_id: SESSION, principal: "alireza", attendance: "gated", ttl: 3_600_000, grants: ["grant-cc"], budget: { tool_calls: 50, wall_clock_ms: 3_600_000 }, unmetered_accepted: true, provider_clearance: "internal", sources, name_map: [{ name: "rm", program: "/usr/bin/rm", side_effect: "write" }], reversible_workspaces: ["/work/project"] })).toMatchObject({ admitted: true });
+    let uses = 0;
+    const ask = async (tool: string, input: Record<string, unknown>, over: Record<string, unknown> = {}, guest = true): Promise<string> => {
+      const asked = { session_id: SESSION, hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: `toolu_${String((uses += 1))}`, cwd: join(work, "project"), ...over };
+      const { decision } = await sessions.preToolUse(asked, guest ? { oneChangeAtATime: true } : {});
+      return decision;
+    };
+    const held = (): string[] => new LockStore(lockDir, "probe").read().held.map((lock) => (lock.resource.kind === "path" ? lock.resource.path : lock.resource.kind));
+    const write = { file_path: join(work, "project/other.txt"), content: "1" };
+    const read = { file_path: join(work, "project/other.txt") };
+    const FILES = ["/work/project/other.txt"];
+
+    expect(await ask("Write", write)).toBe("none");
+    // The missing result is said and journalled as before; the lock goes with it, once, and is journalled too.
+    expect(await ask("Read", read)).toBe("deny");
+    expect(held()).toEqual([]);
+    expect(payloads(layer.root, `session-${SESSION}`).slice(-2)).toMatchObject([{ type: "result_missing" }, { type: "locks_released" }]);
+
+    for (const [over, guest] of [[{ agent_id: "agent-1" }, true], [{ tool_use_id: "toolu_same" }, true], [{ tool_use_id: undefined }, true], [{}, false]] as const) {
+      expect(await ask("Write", write, { tool_use_id: "toolu_same" })).toBe("none");
+      expect(await ask("Read", read, over, guest)).toBe("deny");
+      expect(held()).toEqual(FILES);
+      expect(await sessions.postToolUse({ session_id: SESSION, hook_event_name: "PostToolUseFailure", tool_name: "Write", tool_input: write, tool_use_id: "toolu_same", error: "late" })).toEqual({ recorded: true });
+      expect(held()).toEqual([]);
+    }
+    // A subagent's own next question ends the subagent's change.
+    expect(await ask("Write", write, { agent_id: "agent-1" })).toBe("none");
+    expect(await ask("Read", read)).toBe("deny");
+    expect(held()).toEqual(FILES);
+    await sessions.postToolUse({ session_id: SESSION, hook_event_name: "PostToolUse", tool_name: "Write", tool_input: write, tool_use_id: `toolu_${String(uses - 1)}`, tool_response: {} });
+    expect(await ask("Write", write, { agent_id: "agent-1" })).toBe("none");
+    expect(await ask("Read", read, { agent_id: "agent-1" })).toBe("deny");
+    expect(held()).toEqual([]);
+    // A command may still run: its lock stays.
+    expect(await ask("Bash", { command: "rm other.txt" })).toBe("allow");
+    expect(await ask("Read", read)).toBe("deny");
+    expect(held()).toEqual(["/work/project", ...FILES]);
+    sessions.close();
+    unlockAllOf("hook");
+  });
+
   // proves D-289 for mode B (§4.3): a gateway call that would change the file an own-loop task holds locked is answered
   // with an error at once, naming the holder, never reaches the upstream server, and is journalled; once the task has
   // ended the same call is forwarded, locked while it is answered and released after

@@ -282,7 +282,7 @@ type Session = {
   readonly governed: GovernedSession;
   floor: Sensitivity;
   /** Calls authorized and not yet reported by PostToolUse: tool_use_id → call_seq and the sensitivity of what it reads. */
-  readonly pending: Map<string, { readonly call_seq: number | null; readonly reads: Sensitivity; readonly gateway?: true }>;
+  readonly pending: Map<string, { readonly call_seq: number | null; readonly reads: Sensitivity; readonly gateway?: true; /** A change of files: the agent of the program that makes it (`agent_id`), null for the conversation itself. */ readonly changer?: string | null }>;
   /** Phase 2 Increment 2.4: the tool servers' calls allowed and not yet passed on, by call, each as what was judged. */
   readonly passes: Map<string, string>;
   /** The session's checkpointed workspaces: the only reversible ones (§2.2.2, D-135). */
@@ -978,7 +978,7 @@ export class MediatedSessions {
   }
 
   /** Judges one PreToolUse (D-141). Never throws on bad input: anything it cannot judge is denied. */
-  async preToolUse(raw: unknown): Promise<HookDecision> {
+  async preToolUse(raw: unknown, { oneChangeAtATime = false }: { readonly oneChangeAtATime?: boolean } = {}): Promise<HookDecision> {
     // §2.7.1 D5 (D-151, D-152): a Bash command string is the call's one instruction value, so it is judged first, from
     // the least of the input that names it, before the rest of the input is read and before the session's state, the
     // budget, unknown or malformed fields, the working directory or a missing result can turn its non-overridable park
@@ -1019,12 +1019,17 @@ export class MediatedSessions {
     }
     // A call whose result never arrived is recorded, and this call is denied, so a missing result is never silent (plan item 8).
     if (session.pending.size > 0) {
-      const missing = [...session.pending.entries()].map(([toolUseId, call]) => ({ tool_use_id: toolUseId, call_seq: call.call_seq }));
+      const waiting = [...session.pending.entries()];
+      const missing = waiting.map(([toolUseId, call]) => ({ tool_use_id: toolUseId, call_seq: call.call_seq }));
       session.pending.clear();
       session.passes.clear();
       this.#append(id, "note", this.#class(session), SESSION_ACTOR, { type: "result_missing", calls: missing });
       // §3.3 (D-445): a call whose result is missing may still be running (a parallel subagent's call, one awaiting the
-      // user): its locks stay until its result arrives.
+      // user): its locks stay until its result arrives. A change by the agent that asks now is over (D-692): Claude Code
+      // makes one agent's changes one at a time, and says nothing of one it found invalid or its user refused.
+      if (oneChangeAtATime && input.tool_use_id !== undefined) {
+        for (const [toolUseId, { call_seq: seq, changer }] of waiting) if (changer === (input.agent_id ?? null) && toolUseId !== input.tool_use_id) this.#unlock(session, seq, toolUseId);
+      }
       return deny("JUNO did not receive the result of an earlier call; that gap is now recorded. Retry this call");
     }
     // §4.3 in the shared layer: the budget is checked and the call counted there; a `budget_exceeded` park is journalled there.
@@ -1110,7 +1115,7 @@ export class MediatedSessions {
       // Increment 1.10 (D-558): a shell command in a files-mode session has the folder captured before it runs; what it
       // could not capture is said now, before it runs.
       if (input.tool_name === "Bash" && session.files.size > 0) await this.#captureBefore(session, verdict.call_seq, input.tool_use_id ?? null);
-      session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads });
+      session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads, ...(KEPT_TOOLS.has(input.tool_name) ? { changer: input.agent_id ?? null } : {}) });
       if (served !== undefined) session.passes.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, passOf(served.tool, input.tool_input));
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
       // id and the class of what it reads) is journalled with the decision, before the decision is handed out.

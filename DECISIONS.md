@@ -8434,3 +8434,10 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Windows takes `..` away from a name before it follows a link; Linux and macOS after. The same words would name two files, so on Windows JUNO refuses a path with `..` after a link. Without a link it is judged as before.
 - Windows replaces no file that is held open. JUNO holds a project's folder through a file in it, so an undo that replaces that very file first holds the folder through the new one.
 - Windows and macOS tell no process number that stays unique. There, one JUNO has one random name in the lock table for as long as it lives, and whether a journal is in use is told by its sign of life. A lock without such a sign ends when nobody has its owner's process number; while another program has it, the lock stays.
+
+## D-692 — A guest's change that Claude Code finds invalid lets its files go at the next question
+- Date: 2026-12-23
+- Status: autopilot ruling (the overnight run's list, item 3; B-480; adds to D-445 and D-659)
+- A Claude Code started by hand tells JUNO nothing of an edit it finds invalid, so the edit's lock stayed until the session ended. Seen on the real program: one conversation makes its changes one at a time, and asks about no other call before a change has been reported. So the same agent's next question means that its change is over, and the lock goes, journalled.
+- Only for the guest hook, only for a change of files, and only for the same agent (`agent_id`): another agent's question, the same call asked again and a command that may still run release nothing.
+- **What is left:** the lock stays while that session asks nothing more. Two Claude Codes going on with one and the same conversation look like one: a change the first still waits to make can lose its lock. Claude Code itself then refuses to change a file that changed after it read it.

@@ -125,7 +125,7 @@ export class HookService {
   async #answer({ read, event, input }: ReturnType<typeof readRequest>): Promise<unknown> {
     if (!read) return { decision: "deny", reason: "JUNO could not read the request, so the call is blocked (§4.3 fail-closed)" };
     try {
-      if (event === "PreToolUse") return await this.#sessions.preToolUse(input);
+      if (event === "PreToolUse") return await this.#sessions.preToolUse(input, { oneChangeAtATime: true });
       if (event === "PostToolUse" || event === "PostToolUseFailure") return await this.#sessions.postToolUse(input);
     } catch (error: unknown) {
       return { decision: "deny", reason: `JUNO failed while judging the call, so it is blocked: ${error instanceof Error ? error.message : String(error)}` };
