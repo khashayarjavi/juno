@@ -523,3 +523,8 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-517 | 2026-12-23 | PR #137 review round 1 | L0 | `asRoot` in `superblock.ts` repeats `service.asAdministrator`; `anchor-ssh.ts` names the empty file by itself. |
 | B-518 | 2026-12-23 | PR #137 review round 1 | L8 | Two refusals of `juno hook check` and one journal error changed their words slightly in 3A.1. |
 | B-519 | 2026-12-23 | PR #137 review round 1 | L2 | `packages/runner/test/claude-login.test.ts` line 33: the comment names the launcher's old place. |
+| B-520 | 2026-12-23 | PR #138 review round 1 | L0 | The proof's pipe attack uses a `\\.\pipe\LOCAL\` name, which Windows may read per sandbox; 3A.4's permanent test must use the other program's full pipe name. |
+| B-521 | 2026-12-23 | PR #138 review round 1 | L0 | The proof does not check the permissions on `C:\Program Files\WindowsPowerShell`, which the sandbox may read, and does not warn when it is run as an administrator. |
+| B-522 | 2026-12-23 | PR #138 review round 1 | L0 | `docs/evidence/phase-3a-0/leave.ps1` and `pc/start.ps1` build command text in PowerShell: throwaway evidence, not to be carried into 3A.4 (rule 8). |
+| B-523 | 2026-12-23 | PR #138 review round 2 | L0 | `pc/start.ps1`: an interrupted removal can delete the marker first, and the next run then refuses its own folder; delete the marker last. |
+| B-524 | 2026-12-23 | PR #138 review round 2 | L0 | `pc/start.ps1`: when it refuses an unmarked folder, its "left behind" lists things it did not make; and the report does not say that the two OpenCode lines on Windows will read FAILED. |
