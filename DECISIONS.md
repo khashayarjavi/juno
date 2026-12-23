@@ -8121,3 +8121,43 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - **What is compared:** the bytes, owner and mode of everything the upgrade must keep (`scripts/rootless/upgrade/kept.mjs`), and JUNO's own words for the projects, the approval method and the engines. The check refuses to pass when there was nothing to keep.
 - The runner image's own additions are taken away first (folders open to everyone, `XDG_*` variables for all accounts), because a plain Ubuntu has none of them.
 - No change to JUNO's installer was needed. What is stood in for is in `docs/evidence/phase-2-upgrade.md`.
+
+## D-656 — The operator's Phase 2 try failed; Phase 2 stays open; Increment 2.9 (the director's ruling, word for word)
+- Date: 2026-12-23
+- Status: ruled by the director
+- The try was on main 9683aed, on the operator's PC. Every tool call of engine claude-sdk was denied, so no real tool call has ever succeeded there. The message, whole:
+
+> Director: Increment 2.9, one branch, one PR. The operator's Phase 2 try FAILED at 9683aed, 2026-12-23 (record as D-numbers, quoting this message). On his PC every tool call of engine claude-sdk was denied: "this Claude Code session is not admitted to JUNO, so no call is allowed (§4.3)". No real tool call has ever succeeded there. Phase 2 stays open.
+>
+> FIRST COMMIT. Take JUNO-runs-anywhere.patch from the project's Context. Its SHA-256 must be 2bedae3985e7569258d76f03e4849c060150af6011fe42af65a8ada99db6886f. Apply it verbatim with `git am`; if it does not match or apply, stop. It holds the operator's rule NS-9: JUNO runs on any system without WSL. Phase 3A's plan is in it. Do not start 3A. In this increment, do not deepen the dependence on WSL.
+> Then carry in 2.8's merge record and review notes.
+>
+> REPRODUCE EACH FAULT BEFORE FIXING IT. If a cause below is wrong, say so and fix the real one.
+>
+> 1. The denial. Confirmed on his PC: /etc/claude-code/managed-settings.json exists (root, 0644, 1395 bytes, Nov 17), left by `juno hook install` (operator-setup Part E step 15). Claude Code reads managed settings even with settingSources: [], so the guest hook also judges JUNO's own claude-sdk conversations, under Claude's session id, which session.ts does not know.
+>    - Both must work side by side. Every call of a hosted conversation is judged once, by that session's own rules, and journalled once.
+>    - Never skip judging because an id looks hosted: a Claude Code started by hand with a hosted conversation's id must gain nothing. Test that attack.
+>    - Upgrading must repair his PC with no step from him.
+> 2. Real programs in CI. Run the real Claude Agent SDK and the real Claude Code through engine claude-sdk against the scripted messages server (as mediated-e2e does), installed as on his PC, WITH the guest hook present: read, edit, a denied call, a parked call, resume, a skill, an agent, a document of 23,000 words, a tool server. It must fail on 9683aed. Do the same for the real OpenCode. If a licence or sign-in prevents part of it, say exactly which part at the top of the report. Close B-201.
+> 3. Proof on his PC. JUNO Setup ends with one real, small task on each engine he has set up: read a file, edit it, undo it. It passes, or says in plain words what failed. `juno doctor` can run the same check. A sign-in alone is no longer "OK".
+> 4. Instructions that change during a conversation. After he turned skills on, the running Claude session got 56 new tokens and said it had none. Find out whether a resumed conversation takes a changed systemPrompt append. Make changes reach the model in the running session: skills, agents, plugins and, above all, documents (2.6), which use the same path. Prove it from what the model receives.
+> 5. Silent failures. OpenCode's turn errors are never read (OpenMessage has no error field), so a failed Gemini turn showed "(0 in, 0 out)" and "[ended]". Any turn with no text and no tool call is a failure, shown with the provider's own reason in plain words and what to do.
+>    - gemini-4-carbon has no free tier. When he picks models, mark those known to need payment. When a provider answers that a model needs billing or has no quota, say that.
+> 6. Token counts. Output tokens come from the assistant frame's partial usage ("5 out" for long answers). Take the final counts, and check every budget that used the wrong ones.
+> 7. The screens.
+>    - Every numbered list waits for its number: /model as /skill does.
+>    - A denied or parked call always shows on screen with its reason, whichever guard decided. A tool call shows its file or command.
+>    - /extensions shows one line per package. "It wants to" is grouped in at most 5 lines, with the full list on request.
+>    - Switching models does not say "You decided: stop". "engine -, model -, profile -" becomes the real names.
+> 8. Claude Code's own memory across sessions is off in JUNO's sessions, whichever way it stores it. JUNO's memory is Phase 4.
+> 9. From now on, a phase closes only on real work: a tool call that succeeds on his PC, on each engine. An answer in words does not count.
+>
+> Then "Report for the director", NOT PROVEN first, and stop.
+
+- **The patch:** its SHA-256 matched and `git am` applied it as this branch's first commit. It brings NS-9 (JUNO runs on any system without WSL) and Phase 3A's plan. Phase 3A is not started.
+
+## D-657 — A phase closes only on real work (the director's ruling, word for word)
+- Date: 2026-12-23
+- Status: ruled by the director (D-656, item 9); in force from Phase 2 on
+- "From now on, a phase closes only on real work: a tool call that succeeds on his PC, on each engine. An answer in words does not count."
+- NS-7's close of Phase 1 on "Claude answered in it" would not pass this rule. It is not reopened: the rule holds from now on.

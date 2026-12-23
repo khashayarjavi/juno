@@ -1,7 +1,7 @@
 # STATE
 
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
-**Current increment:** 2.8, the last before the operator's try (the director's ruling on Phase 2's report, D-651). Increments 2.0 to 2.7 are merged (PRs #125 to #132) and accepted as built, with a fix to the slow-disk check after them (PR #133, D-650). After 2.8: "Report for the director", and stop; Phase 3 is not started.
+**Current increment:** 2.9, real work on the operator's PC (the director's ruling, D-656). The operator's Phase 2 try FAILED at 9683aed on 2026-12-23: every tool call of engine claude-sdk was denied on his PC. **Phase 2 stays open**, and closes only on real work: a tool call that succeeds on his PC, on each engine (D-657). Increments 2.0 to 2.8 are merged (PRs #125 to #134). After 2.9: "Report for the director", and stop; Phase 3A is not started.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
 
@@ -17,6 +17,10 @@ Increments 1.0 to 1.12 and the field fixes after them merged as PRs #108 to #124
 
 The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
+## Phase 2, Increment 2.9: real work on his PC (D-656 on)
+
+In progress on `claude/project-thread-bf1vp5`.
+
 ## Phase 2, Increment 2.8: before the operator's try (D-651 to D-655)
 
 **NOT PROVEN:** nothing was tried on the operator's PC. The upgrade from 779df61 ran on a real Ubuntu with systemd, but these were stand-ins: Windows and its windows, WSL, his approval key, GitHub, the AI provider, the Claude Agent SDK and Claude Code (`docs/evidence/phase-2-upgrade.md`). Windows Hello's way was not run there. No real AI model has used a package (D-002).
@@ -29,6 +33,8 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Item 4 (D-655): JUNO Setup upgrades 779df61 to this version, in `verify-rootless-operator`.
 - **CI on a superseded head:** 50009f6: verify-windows-app 158077072026 hung to its limit with no log; the cause is not known (B-463).
 - His actions: go back 3 (/extensions, the package's number, a number), and 1 more to turn the older version on. Upgrading JUNO: 3 (double-click JUNO Setup, Yes, and OK at the end), and none of his keys or projects again.
+
+Merged as PR #134. Its record is under "Merge records" below.
 
 ## Phase 2, Increment 2.7: acceptance (D-643)
 
@@ -243,6 +249,12 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 2, Increment 2.8, PR #134
+- **PR:** [khashayarjavi/juno#134](https://github.com/khashayarjavi/juno/pull/134), merged 2026-12-22 at about 23:08 UTC as `9683aede40515abe3a4deb68733d29f3a22b51db`, pinned to head `bb1c017f9bc0361e946ddfa3572bd09f64788208`, branch `claude/project-thread-xdp2vm`. Main's tree equals the head (`git diff --stat` empty).
+- Reviewer: round 1 MERGE on bb1c017, nothing blocking. Its notes: B-464 to B-470.
+- CI on the head bb1c017: verify run 51185638697, all eight jobs green on the first attempt (verify 158091486709, verify-rootless 158091487557, verify-rootless-operator 158091487195, verify-slow 158091487283, verify-slow-disk 158091487335, verify-removal 158091487270, verify-windows 158091487528, verify-windows-app 158091487312). North-star 158091314454 and, after the description edit, 158118667416 green; 158091292678 was cancelled by the first and is green on its re-run.
+- CI on main for 9683aed: verify run 51193985924: all eight jobs green on the first attempt (verify 158119934013, verify-rootless 158119934118, verify-rootless-operator 158119933941, verify-slow 158119933590, verify-slow-disk 158119934242, verify-removal 158119934082, verify-windows 158119934001, verify-windows-app 158119934226).
 
 ### Phase 2, after Increment 2.7: the slow-disk check starts on a quiet disk, PR #133
 - **PR:** [khashayarjavi/juno#133](https://github.com/khashayarjavi/juno/pull/133), merged 2026-12-22 as `3322c3f75d6d39d3fab664593d9115c8da702369`, pinned to head `681c5de45cc5f20de7f9cdc2cd69f4bfd99c618a`, branch `claude/quiet-disk-1797949994550`, with main d31de3f merged in. Main's tree equals the head (`git diff --stat` empty).
