@@ -8397,7 +8397,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 ## D-683 — Letter case is judged by the name the system stored
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-178 stays for Linux)
-- Linux refuses a folder that treats `A` and `a` as one name. Windows and macOS always do, so the refusal would shut every project out. There, a path is accepted only as it is stored: the system is asked for the stored name, and any other spelling is refused, with the right one in the message. So one file has one name in every rule, lock and record.
+- Linux refuses a folder that treats `A` and `a` as one name. Windows and macOS always do, so the refusal would shut every project out. There, a path is accepted only as it is stored: the system is asked for the stored name. A workspace or a project named in another spelling is refused, with the right one in the message; an AI's call is judged, locked and recorded by the stored name, whatever spelling it used. So one file has one name in every rule, lock and record.
 
 ## D-684 — Undo without a container
 - Date: 2026-12-23
