@@ -112,6 +112,10 @@ function ordered({ argv: program, env: given = {}, ...options }) {
 }
 const LOUD = { maxBuffer: Infinity, encoding: "buffer", windowsHide: true };
 function confined(options) {
+  if (process.env.PROOF_VARIANT === "free" && options.argv.includes("opencode")) {
+    const made = request(options);
+    return outside(execFile(node, [path.join(tools, "bridge.mjs"), ...options.argv], { ...LOUD, cwd: options.cwd, env: Object.fromEntries(made.process.env.map((each) => [each.slice(0, each.indexOf("=")), each.slice(each.indexOf("=") + 1)])) }), address.port);
+  }
   const child = execFile(executor, ordered(options), LOUD);
   return BRIDGED ? outside(child, address.port) : child;
 }
@@ -461,7 +465,7 @@ async function opencode(plan, attack) {
   const password = randomBytes(16).toString("hex");
   let direct = null;
   const child = confined({
-    argv: [node, path.join(tools, "helpers.mjs"), "opencode", openProgram], listens: true, cwd: plan.project, home, write: [plan.project], read: [plugin, ...(process.env.PROOF_VARIANT === "never" ? [] : [])], deny: [plan.secret, plan.deep],
+    argv: [node, path.join(tools, "helpers.mjs"), "opencode", openProgram], listens: true, cwd: plan.project, home, write: [plan.project], read: [plugin, ...(process.env.PROOF_VARIANT === "parents" ? [work] : [])], deny: [plan.secret, plan.deep],
     env: { JUNO_CONNECTS: BRIDGED ? "" : "from outside", OPENCODE_CONFIG_CONTENT: process.env.PROOF_VARIANT === "file" ? "" : JSON.stringify(config), ...(process.env.PROOF_VARIANT === "file" ? { OPENCODE_CONFIG: configFile } : {}), OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_SERVER_PASSWORD: password, ...(process.env.PROOF_VARIANT === "nowatch" ? { OPENCODE_FILEWATCHER_DISABLE: "1", OPENCODE_DISABLE_FILEWATCHER: "1" } : {}) },
   });
   let said = "";
