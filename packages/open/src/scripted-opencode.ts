@@ -47,6 +47,7 @@ export type FakeFlaw = "none" | "skips_hooks" | "no_plugin" | "no_shell_hook";
 type Hook = (event: Record<string, unknown>) => Promise<void> | void;
 
 export class FakeOpenCode implements OpenCodeHost {
+  readonly boxed = false;
   /** What the engine launched each server with: its configuration, environment and folders. */
   readonly launched: OpenCodeLaunch[] = [];
   readonly #turns: FakeTurn[];
@@ -131,6 +132,7 @@ export class FakeOpenCode implements OpenCodeHost {
 type Hooks = { readonly before: Hook[]; readonly after: Hook[]; readonly commands: Hook[] };
 
 class FakeServer implements OpenCodeServer {
+  readonly untouched = (): boolean => true;
   readonly #host: FakeOpenCode;
   readonly #turns: FakeTurn[];
   readonly #run: FakeRun;

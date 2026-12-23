@@ -64,7 +64,7 @@ describe("the way to JUNO over a held program's own input and output (D-675)", (
   afterEach(() => void juno.close());
   const start = (code: string): AgentProcess => {
     const at = juno.address();
-    return startBoxed(open, 0, { program: process.execPath, args: ["-e", code, "JUNO_ADDRESS"], cwd: folder, env: { AT: "JUNO_ADDRESS" }, home: "private" }, { home: folder, write: [], read: [], refuse: [], address: () => connect(typeof at === "object" && at !== null ? at.port : 0, "127.0.0.1") });
+    return startBoxed(open, 0, { program: process.execPath, args: ["-e", code, "JUNO_ADDRESS"], cwd: folder, env: { AT: "JUNO_ADDRESS" }, home: "private" }, { home: folder, write: [], read: [], refuse: [], keep: [], address: () => connect(typeof at === "object" && at !== null ? at.port : 0, "127.0.0.1") });
   };
   const text = async (from: AsyncIterable<Buffer>): Promise<string> => {
     const chunks: Buffer[] = [];
@@ -110,15 +110,23 @@ describe.runIf(platform().system !== "Windows")("ending what a box left (D-704)"
 describe("macOS's profile", () => {
   // proves §5.6 (never a value read as an instruction): a folder's name stays a name in the profile, whatever it holds
   it("writes a path as one string, and refuses one it cannot write", () => {
-    const text = profile(50_000, { write: ['/p/a") (allow default) ("'], read: [], refuse: [] });
+    const text = profile(50_000, { write: ['/p/a") (allow default) ("'], read: [], refuse: [], keep: [] });
     expect(text).toContain('(subpath "/p/a\\") (allow default) (\\"")');
-    expect(() => profile(50_000, { write: ["/p/a\n(allow default)"], read: [], refuse: [] })).toThrow(/line break/);
+    expect(() => profile(50_000, { write: ["/p/a\n(allow default)"], read: [], refuse: [], keep: [] })).toThrow(/line break/);
   });
 
   // proves 3A.0's finding (D-676): the folders above a refused file cannot be moved, and its last word is the refusal
   it("pins every folder above a refused file, up to the project's own", () => {
-    const text = profile(50_000, { write: ["/p"], read: [], refuse: ["/p/a/b/.env"] });
+    const text = profile(50_000, { write: ["/p"], read: [], refuse: ["/p/a/b/.env"], keep: [] });
     expect(text.split("\n").slice(-2)).toEqual(['(deny file-read* file-write* (subpath "/p/a/b/.env"))', '(deny file-write-unlink (literal "/p/a/b") (literal "/p/a") (literal "/p"))']);
+  });
+});
+
+describe("macOS's profile, for what may be read and never changed", () => {
+  // proves B-557: a kept path is refused in any letter case, there or not, and the folders above it stay where they are
+  it("refuses a change of a kept path, however its letters are written", () => {
+    const lines = profile(50_000, { write: ["/p"], read: [], refuse: [], keep: ["/p/.git/hooks"] }).split("\n").slice(-2);
+    expect(lines).toEqual(['(deny file-write* (regex #"^/[pP]/\\.[gG][iI][tT]/[hH][oO][oO][kK][sS](/|$)"))', '(deny file-write-unlink (literal "/p/.git") (literal "/p"))']);
   });
 });
 
@@ -156,7 +164,7 @@ describe.runIf(found.level === "strong")("the attacks of 3A.0, at level Strong",
   // proves §5.6: when JUNO goes away without a word, what it started ends with it
   it("leaves nothing alive when JUNO is gone", async () => {
     const program = 'require("node:fs").writeFileSync("began", ""); process.stdout.write("began\\n"); setInterval(() => undefined, 1000);';
-    const one = found.start?.({ program: process.execPath, args: ["-e", program], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], address: null });
+    const one = found.start?.({ program: process.execPath, args: ["-e", program], cwd: folder, env: {}, home: "private" }, { home: folder, write: [folder], read: [], refuse: [], keep: [], address: null });
     if (one === undefined) throw new Error("unreachable");
     await new Promise<void>((resolve) => one.stdout.once("data", () => resolve()));
     // Its bridge hears JUNO's end close, as it does when JUNO dies.

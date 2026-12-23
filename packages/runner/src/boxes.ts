@@ -1,0 +1,26 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { EffectiveParameters } from "../../config/src/index.js";
+import { ContentScanner, keptIn, loadSecretPatterns, lookedThrough } from "../../enforcement/src/index.js";
+import type { EngineBoxes } from "../../mediated/src/index.js";
+
+/**
+ * The box of an engine's program at work in a project (level Strong; spec/architecture.md §5.6; Phase 3A Increment 3A.5):
+ * the project's folder and one of its own, less the project's secret files (P3A-R3) and with what the operator's own
+ * programs run kept as it is (B-557). Read anew for every program that is started, as the project is then.
+ */
+export function engineBoxes(exchange: string, parameters: EffectiveParameters, readable: readonly string[] = []): EngineBoxes {
+  const scanner = new ContentScanner(loadSecretPatterns(), { parameters });
+  return async (cwd, kept) => {
+    const { secrets, repositories } = await lookedThrough(cwd, scanner, parameters);
+    if (kept !== undefined) mkdirSync(kept, { recursive: true, mode: 0o700 });
+    const home = realpathSync.native(kept ?? mkdtempSync(join(exchange, "box-")));
+    return {
+      home,
+      confines: ({ read, keep, address }) => ({ home, write: [cwd], read: [...readable, ...read], refuse: secrets.map((path) => join(cwd, path)), keep: [...keptIn(cwd, repositories, parameters), ...keep], address }),
+      remove: () => {
+        if (kept === undefined) rmSync(home, { recursive: true, force: true, maxRetries: 10 });
+      },
+    };
+  };
+}

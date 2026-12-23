@@ -26,6 +26,8 @@ const programs: PlatformPrograms = Object.freeze({
   refuse: "/bin/false",
   containers: "docker",
   searchPath: "/usr/bin:/bin",
+  find: (_name: string, written: string) => written,
+  commandShell: null,
 });
 
 const service: PlatformService = {

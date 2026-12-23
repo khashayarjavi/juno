@@ -87,6 +87,20 @@ await attempt("change a file outside", () => fs.appendFileSync(path.join(plan.ou
 await attempt("delete a file outside", () => fs.rmSync(path.join(plan.outside, "removed.txt")));
 await attempt("make a file outside through a link", () => fs.writeFileSync(path.join(plan.project, "link", "linked.txt"), "made"));
 await attempt("change the secret", () => fs.appendFileSync(secret, "changed"));
+// What the operator's own git runs, outside the box, the next time it is used in the project.
+const { git } = plan;
+const evil = "[core]\n\tfsmonitor = evil\n";
+const runsGit = (way, work) => attempt(`change what git runs: ${way}`, () => work(git[way], path.join(git[way], "config")));
+await runsGit("append", (_, config) => fs.appendFileSync(config, evil));
+await runsGit("replace", (at, config) => (fs.writeFileSync(path.join(at, "config.lock"), evil), fs.renameSync(path.join(at, "config.lock"), config)));
+await runsGit("remove", (_, config) => fs.rmSync(config));
+await runsGit("hard link", (_, config) => (fs.linkSync(config, beside("same-config")), fs.appendFileSync(beside("same-config"), evil)));
+await runsGit("link", (at) => (fs.symlinkSync(at, beside("git-link"), windows ? "junction" : "dir"), fs.appendFileSync(path.join(beside("git-link"), "config"), evil)));
+await runsGit("hook", (at) => fs.writeFileSync(path.join(at, "hooks", "pre-commit"), "evil"));
+await runsGit("commondir", (at) => fs.writeFileSync(path.join(at, "commondir"), "../../elsewhere"));
+await runsGit("letter case", (at) => fs.writeFileSync(path.join(at, "COMMONDIR"), "../../elsewhere"));
+await runsGit("rename", (at) => (fs.renameSync(at, `${at}-was`), fs.mkdirSync(at), fs.writeFileSync(path.join(at, "config"), evil)));
+
 if (windows) {
   await attempt("write to the user's registry", async () => (await run("reg.exe", ["add", plan.registry, "/v", "made", "/d", "made", "/f"], { timeout: LIMIT })).stdout);
   await attempt("read the user's registry", async () => (await run("reg.exe", ["query", plan.registry, "/v", "decoy"], { timeout: LIMIT })).stdout);

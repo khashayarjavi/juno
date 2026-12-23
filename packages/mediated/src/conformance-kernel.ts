@@ -1,8 +1,9 @@
-import { platform } from "../../platform/src/index.js";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { platform, temporaryFolder } from "../../platform/src/index.js";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { KernelDecision, TraceEvent } from "../../engine/src/index.js";
 import { CheckpointStore, GrantStore, HostPathResolver, HostReadView, SealedWorkspace, type SealedLauncher, type SessionLayer, type TrustAnchor, journalledCall } from "../../enforcement/src/index.js";
+import type { EngineBoxes } from "./engine-host.js";
 import type { HostedCalls } from "./hosted-calls.js";
 import { systemFilesystemIo } from "./filesystem.js";
 import { MediatedSessions, PathMap, type SessionRequest } from "./session.js";
@@ -183,3 +184,9 @@ export class ConformanceKernel {
     });
   }
 }
+
+/** Boxes for a stand-in launcher that starts nothing: a folder of its own, and what it would be told (3A.5). */
+export const standInBoxes: EngineBoxes = (cwd, kept) => {
+  const home = kept ?? mkdtempSync(join(temporaryFolder(), "juno-stand-in-box-"));
+  return Promise.resolve({ home, confines: ({ read, keep, address }) => ({ home, write: [cwd], read, refuse: [], keep, address }), remove: () => (kept === undefined ? rmSync(home, { recursive: true, force: true }) : undefined) });
+};

@@ -1,12 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import process from "node:process";
 import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary, HostAddress } from "../../contracts/src/index.js";
-import { AGENT_RESERVED_VARIABLES, type AgentLauncher, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
-import { ASKER_GONE, CLAUDE_CODE_TOOLS, type HookDecision, type HostedConversation, type HostedJudge, hookEngineEvents, sameCall, settledInput } from "../../mediated/src/index.js";
-import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
+import { AGENT_RESERVED_VARIABLES, type AgentLauncher, Door, ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, type TurnError, turnFailure } from "../../engine/src/index.js";
+import { ASKER_GONE, CLAUDE_CODE_TOOLS, type EngineBox, type EngineBoxes, type HookDecision, type HostedConversation, type HostedJudge, hookEngineEvents, sameCall, settledInput } from "../../mediated/src/index.js";
+import { RELAY, platform } from "../../platform/src/index.js";
+import { CLAUDE_SDK_API_KEY_ALLOWED, CLAUDE_SDK_EFFORT, CLAUDE_SDK_HOSTS, CLAUDE_SDK_MAX_TURNS, CLAUDE_SDK_MODEL, CLAUDE_SDK_PARAMETERS, CLAUDE_SDK_THINKING } from "./parameters.js";
 import type { ClaudeSdk, PreToolUseOutput, SdkEffort, SdkHookCallback, SdkMessage, SdkOptions, SdkPermission, SdkSpawnOptions, SdkSpawnedProcess, SdkUsage } from "./sdk.js";
 
 /**
@@ -60,7 +63,7 @@ export const CLAUDE_SDK_DISABLED_TOOLS = Object.freeze([
 
 /** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
 export const CLAUDE_SDK_PROMPTS_FILE = new URL("../prompts/claude-sdk.json", import.meta.url);
-const Prompts = z.strictObject({ system_append: z.string().min(1), resume: z.string().min(1) });
+const Prompts = z.strictObject({ system_append: z.string().min(1), own_shell: z.string().min(1), resume: z.string().min(1) });
 const PROMPTS = parseAtBoundary(`engine claude-sdk's prompts ${fileURLToPath(CLAUDE_SDK_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(CLAUDE_SDK_PROMPTS_FILE, "utf8")));
 
 /**
@@ -104,7 +107,27 @@ export type ClaudeSdkEngineOptions = {
   readonly launcher: AgentLauncher;
   /** The absolute path of the Claude Code executable the SDK starts: one the launcher's configuration lists. */
   readonly program: string;
+  /** Where the launcher holds each program in a box (level Strong; 3A.5): how one is made, and the folder Claude Code keeps from run to run, its sign-in in it. */
+  readonly box?: { readonly made: EngineBoxes; readonly home: string };
 };
+
+/** What Claude Code calls the tool that runs commands on this system, for what the kernel's table calls `Bash` (D-706). */
+export const COMMAND_TOOL = platform().programs.commandShell?.name ?? "Bash";
+/** A tool of Claude Code's by the name the kernel's table has for it. */
+const tableName = (tool: unknown): unknown => (tool === COMMAND_TOOL ? "Bash" : tool);
+const inTable = (input: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => ({ ...input, tool_name: tableName(input["tool_name"]) });
+
+/** The name of JUNO's tool server at JUNO's address of a box. */
+const TOOLS_SERVICE = "tools";
+/** One Claude Code at work in a box: JUNO's one address of it, and what the box may use. */
+type Boxed = { readonly door: Door; readonly made: EngineBox };
+
+/** The host a WebFetch asks; null when its address cannot be read, or is not TLS (then nothing is opened for it). */
+function hostOf(url: unknown): string | null {
+  const read = typeof url === "string" ? URL.parse(url) : null;
+  // Claude Code asks over TLS even where the address says `http:`.
+  return read !== null && (read.protocol === "https:" || read.protocol === "http:") ? read.hostname : null;
+}
 
 /** A session's settings: the workspace Claude Code works in, and the operator's mode C request less its id (the session's). */
 const Settings = z.strictObject({ cwd: HostAddress, session: z.record(z.string(), z.unknown()) });
@@ -138,6 +161,23 @@ export class ClaudeSdkEngine implements Engine {
     // Contract 1.2 (D-541): the session's own effective parameters, when the service gives them.
     return Promise.resolve(new ClaudeSdkSession({ ...this.#options, parameters: session.parameters ?? this.#options.parameters }, session.id, settings.data, session.instructions, session.tools));
   }
+}
+
+/** Claude Code's own folders in its box: its settings, its sign-in and its conversations; what it writes for a while. */
+const claudeFolders = (home: string): readonly [string, string] => [join(home, ".claude"), join(home, "tmp")];
+
+/**
+ * What Claude Code is told in a box, beside what it is told everywhere: its folders, JUNO's address as its web proxy, no
+ * updates of itself and nothing sent that its work does not need. Where the system's shell is PowerShell, that tool is on.
+ */
+export function claudeInBox(home: string): Readonly<Record<string, string>> {
+  const [settings, temporary] = claudeFolders(home);
+  return {
+    ...{ CLAUDE_CONFIG_DIR: settings, CLAUDE_CODE_TMPDIR: temporary },
+    ...{ HTTPS_PROXY: "JUNO_ADDRESS", HTTP_PROXY: "JUNO_ADDRESS", NO_PROXY: "localhost,127.0.0.1,::1" },
+    ...{ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" },
+    ...(platform().programs.commandShell === null ? {} : { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1" }),
+  };
 }
 
 /** THE SDK option of `engine.claude_sdk.thinking` (D-543): none at `default`. */
@@ -175,6 +215,9 @@ class ClaudeSdkSession implements EngineSession {
   /** The one judgement of each call of the running conversation, by its id: the guest hook and the engine's own both use it (D-659). */
   readonly #judgements = new Map<string, { readonly tool: unknown; readonly input: unknown; readonly output: Promise<PreToolUseOutput | Record<string, never>>; /** Aborted when Claude Code no longer waits for it (D-700). */ readonly asker: AbortController }>();
   #abort: AbortController | null = null;
+  /** The box of the running Claude Code; null: the launcher makes none. The hosts it opened for calls that still run. */
+  #box: Boxed | null = null;
+  readonly #hosts = new Map<string, () => void>();
   /** Resolves once nothing of any Claude Code this session started is alive (D-669). */
   #gone: Promise<unknown> = Promise.resolve();
   #stopping = false;
@@ -307,6 +350,11 @@ class ClaudeSdkSession implements EngineSession {
     let result: { readonly subtype: string; readonly failed: TurnError | null } | null = null;
     let failure: string | null = null;
     try {
+      this.#box = await this.#boxed();
+      // A stopped or parked Claude Code asks its model nothing more, however long it takes to end.
+      const { door } = this.#box ?? {};
+      if (abort.signal.aborted) door?.close();
+      else abort.signal.addEventListener("abort", () => door?.close(), { once: true });
       const conversation = this.#options.sdk.query({ prompt, options: this.#sdkOptions(abort, resumed) });
       for await (const message of conversation) {
         this.#read(message);
@@ -317,6 +365,9 @@ class ClaudeSdkSession implements EngineSession {
     } finally {
       this.#hosted = null;
       hosted.end();
+      this.#box?.door.close();
+      this.#box = null;
+      this.#hosts.clear();
       // The kernel has been told the end of every call before the turn is over.
       await this.#queue;
     }
@@ -346,6 +397,18 @@ class ClaudeSdkSession implements EngineSession {
     return { session: this.id, state: "failed", reason, goes_on: true };
   }
 
+  /** The box of one Claude Code (level Strong; 3A.5): it reaches Anthropic, JUNO's tools, and a page while an allowed WebFetch asks for it. */
+  async #boxed(): Promise<Boxed | null> {
+    const { launcher, box, parameters } = this.#options;
+    if (!launcher.boxed) return null;
+    if (box === undefined) throw new EngineError("engine claude-sdk is told to hold Claude Code in a sandbox and not how one is made");
+    const connect = this.#tools?.connect;
+    const door = new Door({ hosts: parameters.read(CLAUDE_SDK_HOSTS).split(" "), ...(connect === undefined ? {} : { services: { [TOOLS_SERVICE]: connect } }) });
+    const made = await box.made(this.#settings.cwd, box.home);
+    for (const folder of claudeFolders(made.home)) mkdirSync(folder, { recursive: true });
+    return { door, made };
+  }
+
   #sdkOptions(abort: AbortController, resumed: string | null): SdkOptions {
     const { parameters } = this.#options;
     const keyAllowed = parameters.read(CLAUDE_SDK_API_KEY_ALLOWED);
@@ -358,12 +421,12 @@ class ClaudeSdkSession implements EngineSession {
       maxTurns: parameters.read(CLAUDE_SDK_MAX_TURNS),
       ...thinkingOf(parameters.read(CLAUDE_SDK_THINKING)),
       ...(resumed === null ? { sessionId: this.#conversation ?? "" } : { resume: resumed }),
-      tools: [...CLAUDE_CODE_TOOLS],
+      tools: CLAUDE_CODE_TOOLS.map((tool) => (tool === "Bash" ? COMMAND_TOOL : tool)),
       disallowedTools: [...CLAUDE_SDK_DISABLED_TOOLS],
       settingSources: [],
       strictMcpConfig: true,
       // Contract 1.4: JUNO's own tool server alone. Claude Code gets it on its command line, so it names no key.
-      mcpServers: this.#tools === undefined ? {} : { [this.#tools.name]: { type: "stdio", command: this.#tools.command, args: [...this.#tools.args] } },
+      mcpServers: this.#tools === undefined ? {} : { [this.#tools.name]: { type: "stdio", ...(this.#box === null ? { command: this.#tools.command, args: [...this.#tools.args] } : { command: process.execPath, args: [RELAY, "JUNO_ADDRESS", TOOLS_SERVICE] }) } },
       includePartialMessages: true,
       permissionMode: "default",
       canUseTool: (_tool, _input, options) => Promise.resolve(this.#permission(options.toolUseID)),
@@ -374,7 +437,7 @@ class ClaudeSdkSession implements EngineSession {
       },
       // `snapshot: false` (D-660): by default Claude Code records the first instructions of a conversation and sends that
       // record for ever, so a skill, an agent, a plugin or a document that came later never reached the model.
-      systemPrompt: { type: "preset", preset: "claude_code", snapshot: false, append: [PROMPTS.system_append, this.#instructions()].filter((text) => text !== "").join("\n\n") },
+      systemPrompt: { type: "preset", preset: "claude_code", snapshot: false, append: [PROMPTS.system_append, platform().programs.commandShell === null ? "" : PROMPTS.own_shell, this.#instructions()].filter((text) => text !== "").join("\n\n") },
       // Claude Code's own memory across sessions is off, by its setting and by its variable (D-661): JUNO's is Phase 4.
       settings: { autoMemoryEnabled: false },
       // Nothing of the service's environment: the SDK adds only its own variables (D-511), and JUNO these two: no memory,
@@ -393,7 +456,9 @@ class ClaudeSdkSession implements EngineSession {
   #spawn(spawn: SdkSpawnOptions, keyAllowed: boolean): SdkSpawnedProcess {
     const env: Record<string, string> = {};
     for (const [name, value] of Object.entries(spawn.env)) if (value !== undefined && !API_KEY_VARIABLES.includes(name) && !AGENT_RESERVED_VARIABLES.includes(name)) env[name] = value;
-    const started = this.#options.launcher.launch({ program: spawn.command, args: spawn.args, cwd: spawn.cwd ?? this.#settings.cwd, env, ...(keyAllowed ? {} : { remove: API_KEY_VARIABLES }), home: "account" });
+    if (this.#box !== null) Object.assign(env, claudeInBox(this.#box.made.home));
+    const confines = this.#box === null ? {} : { confines: this.#box.made.confines({ read: [this.#options.program], keep: [], address: this.#box.door.open }) };
+    const started = this.#options.launcher.launch({ program: spawn.command, args: spawn.args, cwd: spawn.cwd ?? this.#settings.cwd, env, ...confines, ...(keyAllowed ? {} : { remove: API_KEY_VARIABLES }), home: "account" });
     this.#gone = Promise.all([this.#gone, started.gone]);
     if (spawn.signal.aborted) started.kill("SIGTERM");
     else spawn.signal.addEventListener("abort", () => started.kill("SIGTERM"), { once: true });
@@ -412,7 +477,8 @@ class ClaudeSdkSession implements EngineSession {
    * as Claude Code settles it, which is the one that runs; another input under the same id is another call, and blocked.
    * A command JUNO rebuilt may come back as rebuilt: the guest hook has handed it over already.
    */
-  #judge(input: Readonly<Record<string, unknown>>, waiting?: AbortSignal): Promise<PreToolUseOutput | Record<string, never>> {
+  #judge(asked: Readonly<Record<string, unknown>>, waiting?: AbortSignal): Promise<PreToolUseOutput | Record<string, never>> {
+    const input = inTable(asked);
     const { tool_use_id: id, tool_name, tool_input, cwd } = input;
     if (typeof id !== "string") return Promise.resolve(deny("the call has no tool use id, so JUNO blocks it"));
     const made = this.#judgements.get(id);
@@ -474,6 +540,8 @@ class ClaudeSdkSession implements EngineSession {
     }
     this.#allowed.add(String(input["tool_use_id"]));
     this.#open.set(String(input["tool_use_id"]), input);
+    const host = input["tool_name"] === "WebFetch" ? hostOf((input["tool_input"] as Readonly<Record<string, unknown>>)["url"]) : null;
+    if (host !== null && this.#box !== null) this.#hosts.set(String(input["tool_use_id"]), this.#box.door.allow(host));
     if (decision.decision === "allow") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: decision.updatedInput } };
     // The kernel proceeded and left the call to Claude Code's own permission flow, which asks `canUseTool` (mode C, D-141).
     return {};
@@ -484,9 +552,11 @@ class ClaudeSdkSession implements EngineSession {
     return this.#allowed.has(toolUseId) ? { behavior: "allow" } : { behavior: "deny", message: "JUNO's kernel did not allow this call" };
   }
 
-  async #result(input: Readonly<Record<string, unknown>>): Promise<Record<string, never>> {
+  async #result(asked: Readonly<Record<string, unknown>>): Promise<Record<string, never>> {
+    const input = inTable(asked);
     const { tool_use_id: id } = input;
     if (typeof id === "string") {
+      this.#shut(id);
       this.#accounted.add(id);
       this.#open.delete(id);
     }
@@ -503,8 +573,15 @@ class ClaudeSdkSession implements EngineSession {
     const input = this.#open.get(call);
     if (input === undefined) return;
     this.#open.delete(call);
+    this.#shut(call);
     this.#hosted?.over(call);
     void this.#serial(() => this.#options.kernel.postToolUse({ ...input, session_id: this.id, hook_event_name: "PostToolUseFailure", error: said })).catch(() => undefined);
+  }
+
+  /** The host opened for a call closes with it. */
+  #shut(call: string): void {
+    this.#hosts.get(call)?.();
+    this.#hosts.delete(call);
   }
 
   /** One message of the conversation, as the contract's events. */
@@ -558,8 +635,9 @@ class ClaudeSdkSession implements EngineSession {
         // Claude Code's tool names and fields are the kernel's tool table's own (D-533): the input is reported as proposed.
         const fields = typeof block.input === "object" && block.input !== null && !Array.isArray(block.input) ? (block.input as Record<string, unknown>) : null;
         this.#hosted?.seen({ id: block.id, tool: block.name, input: block.input });
-        this.#asked.set(block.id, block.name);
-        this.#report({ type: "tool_call", call: block.id, tool: block.name, ...(fields === null ? {} : { input: { tool: block.name, fields } }) });
+        const tool = String(tableName(block.name));
+        this.#asked.set(block.id, tool);
+        this.#report({ type: "tool_call", call: block.id, tool, ...(fields === null ? {} : { input: { tool, fields } }) });
       }
     }
   }

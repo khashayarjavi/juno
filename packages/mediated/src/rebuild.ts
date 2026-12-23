@@ -1,4 +1,5 @@
 import { readCommandString, readFixedCommand } from "../../enforcement/src/index.js";
+import { type PlatformPrograms, platform } from "../../platform/src/index.js";
 
 /**
  * What runs is what was judged (operator ruling of 2026-11-07, DECISIONS.md D-152, D-153).
@@ -14,7 +15,12 @@ import { readCommandString, readFixedCommand } from "../../enforcement/src/index
  *
  * Before the string is handed out it is read back by the strict reader (`readCommandString`, §2.3.2) and must give
  * exactly the judged program and argv; otherwise there is no rebuilt command and the call is denied.
+ *
+ * Where the system's own shell is another (`programs.commandShell`; Phase 3A Increment 3A.5, D-706), its driver writes the
+ * command, or says that it cannot be written exactly.
  */
+
+type Shell = PlatformPrograms["commandShell"];
 
 /** An absolute program path the rebuilt command may start with: plain path characters only, so it needs no quoting. */
 const PROGRAM_PATH = /^\/[A-Za-z0-9._+-]+(?:\/[A-Za-z0-9._+-]+)*$/;
@@ -33,8 +39,8 @@ export function readRebuiltCommand(text: string, program: string): ReturnType<ty
  * The command Claude Code is told to run for a judged program and argv, or null when it cannot be written so that the
  * strict reader gives back exactly that program and argv (then the call is denied).
  */
-export function rebuildBashCommand(program: string, argv: readonly string[]): string | null {
-  return rebuildWith(program, argv, readRebuiltCommand);
+export function rebuildBashCommand(program: string, argv: readonly string[], shell: Shell = platform().programs.commandShell): string | null {
+  return rebuildWith(program, argv, readRebuiltCommand, shell);
 }
 
 /**
@@ -42,10 +48,11 @@ export function rebuildBashCommand(program: string, argv: readonly string[]): st
  * the fixed-command reading, which lets a later word be a keyword's spelling (`npm 'test'`).
  */
 export function rebuildFixedCommand(program: string, argv: readonly string[]): string | null {
-  return rebuildWith(program, argv, readFixedCommand);
+  return rebuildWith(program, argv, readFixedCommand, platform().programs.commandShell);
 }
 
-function rebuildWith(program: string, argv: readonly string[], read: (text: string, program: string) => ReturnType<typeof readCommandString>): string | null {
+function rebuildWith(program: string, argv: readonly string[], read: (text: string, program: string) => ReturnType<typeof readCommandString>, shell: Shell): string | null {
+  if (shell !== null) return shell.write(program, argv);
   if (!PROGRAM_PATH.test(program) || program.split("/").includes("..")) return null;
   // execve cannot pass a NUL inside an argument, so such an argument can never run as judged.
   if (argv.some((argument) => argument.includes("\0"))) return null;

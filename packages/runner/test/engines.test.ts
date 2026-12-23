@@ -35,11 +35,11 @@ describe("Increment 1.8: the service starts with the engines it can host (D-549)
 
 describe("Increment 1.8: the engines file is read fail closed (D-549)", () => {
   // proves D-549: an engine JUNO does not host, a relative path and a missing field are refused with what is wrong
-  it("refuses an unknown engine, a relative path and a missing launcher", () => {
+  it("refuses an unknown engine, a relative path and a missing exchange folder", () => {
     expect(() => readEnginesFile(world.enginesFile({ other: {} }))).toThrow(/names an engine JUNO does not host: "other"/);
     expect(() => readEnginesFile(world.enginesFile({}, { exchange: "relative" }))).toThrow(/exchange/);
     const path = join(world.dir, "etc", "bare.jsonc");
-    writeFileSync(path, JSON.stringify({ schema: 1, exchange: "/x", engines: {} }));
-    expect(() => readEnginesFile(path)).toThrow(/launcher/);
+    writeFileSync(path, JSON.stringify({ schema: 1, engines: {} }));
+    expect(() => readEnginesFile(path)).toThrow(/exchange/);
   });
 });

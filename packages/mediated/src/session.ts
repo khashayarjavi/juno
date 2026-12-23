@@ -41,7 +41,10 @@ import {
   readFixedCommand,
   stoppedCallText,
   checkpointIgnore,
+  changesKept,
   enforcementDefaults,
+  nameRules,
+  nameVerdict,
 } from "../../enforcement/src/index.js";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { RunTool, type SkillReading } from "../../service/src/index.js";
@@ -133,7 +136,7 @@ export const FIXED_COMMAND_CAPABILITY = "cc.bash.fixed";
  * A program the operator's fixed commands may run (spec §2.3, §4.3; D-521): the name a command's first word gives, and
  * the absolute program it runs. A Bash command starting with that name maps to `cc.bash.fixed`.
  */
-export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: z.string().startsWith("/").max(4096) });
+export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: z.string().max(4096).refine((path) => path.startsWith("/") || isHostPath(path), "must be an absolute path") });
 
 /** One Bash name the operator maps to a program in the workload's program enum, with its declared effect (§2.3.2 V6-10). */
 export const NameMapEntry = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) });
@@ -866,7 +869,7 @@ export class MediatedSessions {
     failures.push(...(await caseFoldingRefusals(located, this.#filesystem)));
     if (request.reversible_workspaces.length > 0 && this.#checkpoints === undefined) failures.push("no checkpoint store is configured, so no workspace can be reversible (D-136)");
     for (const entry of request.name_map) {
-      if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(entry.program.split("/").pop() ?? "")) failures.push(`the name map may not name ${entry.name} (D-131)`);
+      if (BARRED_PROGRAMS.has(entry.name) || BARRED_PROGRAMS.has(programName(entry.program))) failures.push(`the name map may not name ${entry.name} (D-131)`);
     }
     failures.push(...fixedProgramRefusals(request.fixed_programs, request.name_map));
     let built: { registry: CapabilityRegistry; boundary: EnforcementBoundary } | null = null;
@@ -1076,6 +1079,9 @@ export class MediatedSessions {
     if (gone()) return this.#withdraw(session, { call_seq: null, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null });
     const verdict: Verdict = built.boundary.authorize({ ...base, canonical, ...(Object.keys(ignored).length === 0 ? {} : { ignored }), ...(restriction === null ? {} : { restriction }) }, mapped.proposal);
     if (verdict.outcome === "proceed") {
+      // P3A-R3, B-123: what the boundary would let run is still no AI's to have.
+      const closed = served === undefined ? this.#closedFile(session, input.tool_name, canonical) : null;
+      if (closed !== null) return this.#reject(session, closed, input.tool_name, undefined, input.tool_use_id);
       session.governed.clearRejections();
       // §3.3, D-289 (D-445): the call's resources are locked from its allow until its result; one another task holds
       // denies it at once, with its reason, journalled. It is not held, and it never runs.
@@ -1166,6 +1172,24 @@ export class MediatedSessions {
       for (const file of answer.files) files.push({ root, path: `${root}/${file.path}`, before: file.sha256 });
     }
     return { ok: true, files };
+  }
+
+  /**
+   * Why no AI has a file a call names, whatever its grant says (P3A-R3, B-123): it is named like a secret, or the call
+   * changes what the operator's own programs run. Both are read from the path in the project (the session's workspace).
+   * A session the operator cleared for secrets, which no project's grant does, may have the first.
+   */
+  #closedFile(session: Session, tool: string, canonical: CanonicalPaths): string | null {
+    const parameters = this.#parameters();
+    const rules = nameRules(parameters);
+    for (const answer of canonical.values()) {
+      if (!answer.ok) continue;
+      const root = session.request.reversible_workspaces.find((each) => answer.canonical === each || answer.canonical.startsWith(`${each}/`)) ?? "/work";
+      const path = answer.canonical.slice(root.length + 1);
+      if (session.request.provider_clearance !== "secret" && nameVerdict(path, rules) === "secret") return `${path} is named like a file that holds secrets, and JUNO gives no AI such a file`;
+      if (KEPT_TOOLS.has(tool) && changesKept(path, parameters)) return `${path} names programs the operator's own tools run, so no AI may change it`;
+    }
+    return null;
   }
 
   /**
@@ -2173,7 +2197,7 @@ export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram
   const failures: string[] = [];
   const names = new Set<string>();
   for (const entry of fixed) {
-    const base = entry.program.split("/").pop() ?? "";
+    const base = programName(entry.program);
     if (FIXED_BARRED_PROGRAMS.has(entry.name) || FIXED_BARRED_PROGRAMS.has(base)) failures.push(`a fixed command may not run ${entry.name} (${entry.program}) (D-131, D-521)`);
     if (names.has(entry.name)) failures.push(`the fixed programs name ${entry.name} twice`);
     names.add(entry.name);
@@ -2181,6 +2205,12 @@ export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram
     if (rebuildFixedCommand(entry.program, []) === null) failures.push(`the fixed program ${entry.program} is not a plain absolute path`);
   }
   return failures;
+}
+
+/** What a program is called, wherever it lies and however its system writes it: `C:\\a\\PowerShell.EXE` is `powershell`. */
+function programName(path: string): string {
+  const last = path.split("/").pop() ?? "";
+  return platform().files.folds ? (last.split("\\").pop() ?? "").toLowerCase().replace(/\.(?:exe|com|cmd|bat)$/, "") : last;
 }
 
 /**

@@ -61,6 +61,7 @@ type Extensions = {
 /** Starts a program as this test's own account, where the real launcher starts it as juno-extension's. */
 export class PlainLauncher implements AgentLauncher {
   readonly account = process.getuid?.() ?? 0;
+  readonly boxed = false;
   readonly launches: AgentLaunch[] = [];
 
   launch(spec: AgentLaunch): AgentProcess {

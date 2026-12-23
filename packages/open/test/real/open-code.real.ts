@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, ok, realAccounts, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import { ENGINE_PARAMETERS, SCRIPTED_MODEL, hostEngine } from "../../src/index.js";
 import { ChatServer, type ChatTurn, chatText } from "./chat-server.js";
 
@@ -47,8 +47,8 @@ function openTurn(step: AcceptanceStep): ChatTurn {
 
 let server: ChatServer | null = null;
 const requests = (): ChatServer["requests"] => server?.requests ?? [];
-beforeAll(() => {
-  HostingWorld.accounts = realAccounts();
+beforeAll(async () => {
+  await realMachine();
   writeFileSync(join(folder, "scripted.key"), "scripted-stand-in\n", { mode: 0o600 });
   const models = { model: { name: "Scripted model" }, other: { name: "Another scripted model" } };
   writeFileSync(providers, JSON.stringify({ schema: 1, providers: { scripted: { name: "Scripted", package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL: `http://127.0.0.1:${String(PORT)}/v1`, apiKey: "{env:SCRIPTED_KEY}" }, models } }, keys: { SCRIPTED_KEY: join(folder, "scripted.key") } }), { mode: 0o600 });

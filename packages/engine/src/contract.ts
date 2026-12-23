@@ -1,3 +1,4 @@
+import type { Duplex } from "node:stream";
 import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
 
 /**
@@ -88,7 +89,13 @@ export type EngineSessionSpec = {
    * JUNO's own: it offers the tools the operator approved, and runs a call only after the kernel allowed that call. The
    * engine calls its tools `mcp__<name>__<tool>` to the kernel, whatever it calls them to its model.
    */
-  readonly tools?: { readonly name: string; readonly command: string; readonly args: readonly string[] };
+  readonly tools?: {
+    readonly name: string;
+    readonly command: string;
+    readonly args: readonly string[];
+    /** The same server without its program, for an engine in a box that reaches JUNO by one address alone (3A.5). */
+    readonly connect?: () => Duplex;
+  };
 };
 
 /**

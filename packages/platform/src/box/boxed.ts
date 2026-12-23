@@ -2,14 +2,14 @@ import { Buffer } from "node:buffer";
 import { type ChildProcess, execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
 import process from "node:process";
-import type { Readable, Writable } from "node:stream";
+import type { Duplex, Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { Confines, FoundConfinement } from "../contract.js";
-import type { AgentLaunch, AgentProcess } from "../linux/agent-account.js";
+import { type AgentLaunch, type AgentLauncher, type AgentProcess, IsolationError } from "../linux/agent-account.js";
 import { outside } from "./bridge.mjs";
 
 /**
@@ -30,6 +30,8 @@ export interface Boxer {
 }
 
 export const BRIDGE = fileURLToPath(new URL("./bridge.mjs", import.meta.url));
+/** What a program of a box starts to reach one of JUNO's services over standard input and output: every box may read it. */
+export const RELAY = fileURLToPath(new URL("./relay.mjs", import.meta.url));
 
 /** The process at JUNO's end of a box. */
 class BoxedProcess extends EventEmitter implements AgentProcess {
@@ -42,8 +44,9 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
   signalCode: NodeJS.Signals | null = null;
   readonly #child: ChildProcess;
   readonly #endsWhole: boolean;
+  readonly reach: (port: number) => Duplex;
 
-  constructor(child: ChildProcess, uid: number, confines: Confines, endsWhole: boolean, release: () => void) {
+  constructor(child: ChildProcess, uid: number, confines: Confines, { endsWhole, sharesLoopback }: Boxer, release: () => void) {
     super();
     this.#child = child;
     this.#endsWhole = endsWhole;
@@ -52,6 +55,7 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
       if (address === null) throw new Error("this program has no address");
       return address();
     });
+    this.reach = sharesLoopback ? (port) => connect({ host: "127.0.0.1", port }) : end.reach;
     this.stdin = end.stdin;
     this.stdout = end.stdout;
     let said = "";
@@ -92,9 +96,23 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
   // A port another program has makes the bridge end, and with it the start: nothing else is ever reached by it.
   const port = boxer.sharesLoopback ? randomInt(49_152, 65_536) : 0;
   const words = [process.execPath, BRIDGE, String(port), launch.program, ...launch.args];
-  const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, process.execPath, launch.program] });
+  const made = boxer.box(words, port, launch.cwd, launch.env, { ...confines, read: [...confines.read, BRIDGE, RELAY, process.execPath, launch.program] });
   const child = execFile(made.program, [...made.args], { cwd: launch.cwd, env: { ...made.env }, encoding: "buffer", maxBuffer: Infinity, windowsHide: true });
-  return new BoxedProcess(child, uid, confines, boxer.endsWhole, made.release);
+  return new BoxedProcess(child, uid, confines, boxer, made.release);
+}
+
+/** The launcher of a system's own box (level Strong): every process it starts is held, or it starts none. */
+export function boxLauncher(found: FoundConfinement, account: number): AgentLauncher {
+  const { start } = found;
+  if (start === null) throw new IsolationError(`nothing of this system holds a program here (level ${found.level}), so no engine is started in a box`);
+  return {
+    account,
+    boxed: true,
+    launch: (launch) => {
+      if (launch.confines === undefined) throw new IsolationError("a program is started in a box only when what it may use is said");
+      return start(launch, launch.confines);
+    },
+  };
 }
 
 /** The program JUNO tries a box with, run inside it by the Node.js JUNO runs on: it says what it could do. */
@@ -130,7 +148,7 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
       boxer,
       uid,
       { program: process.execPath, args: ["-e", TRY, decoy, inside, refused, String(typeof at === "object" ? at?.port : 0)], cwd: own, env: {}, home: "private" },
-      { home: own, write: [own], read: [], refuse: [refused], address: null },
+      { home: own, write: [own], read: [], refuse: [refused], keep: [], address: null },
     );
     const chunks: Buffer[] = [];
     running.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));

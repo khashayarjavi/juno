@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse, createServer, request as httpRequest } from "node:http";
+import { type IncomingMessage, type OutgoingHttpHeaders, type RequestListener, type Server, type ServerResponse, createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 /**
@@ -67,17 +67,17 @@ function mapStrings(value: unknown, replace: (text: string) => string): unknown 
 /**
  * THE judgement of which providers go through the gateway, and how (D-413): a provider whose settings name a key
  * (`{env:NAME}`) must give its address (`settings.baseURL`, http or https, naming no key); each key gets a fresh token.
- * A provider that names no key is left as it is. Throws, naming the provider, on a provider that cannot be routed or a
+ * A provider that names no key is left as it is, unless `all`: a box reaches no address but JUNO's. Throws, naming the provider, on a provider that cannot be routed or a
  * key that is not set.
  */
-export function gatewayRoutes(providers: Readonly<Record<string, { readonly settings?: Readonly<Record<string, unknown>> | undefined }>>, keys: (name: string) => string | undefined): Map<string, { readonly route: GatewayRoute; readonly tokens: ReadonlyMap<string, string> }> {
+export function gatewayRoutes(providers: Readonly<Record<string, { readonly settings?: Readonly<Record<string, unknown>> | undefined }>>, keys: (name: string) => string | undefined, all = false): Map<string, { readonly route: GatewayRoute; readonly tokens: ReadonlyMap<string, string> }> {
   const routes = new Map<string, { readonly route: GatewayRoute; readonly tokens: ReadonlyMap<string, string> }>();
   for (const [id, provider] of Object.entries(providers)) {
     const settings = provider.settings ?? {};
     const names = new Set([...JSON.stringify(settings).matchAll(REFERENCE)].map((match) => match[1] ?? ""));
-    if (names.size === 0) continue;
+    if (names.size === 0 && !all) continue;
     const base = settings["baseURL"];
-    if (typeof base !== "string" || base.includes("{env:")) throw new GatewayError(`provider ${id} names a key, so it must give its address as settings.baseURL (http or https, naming no key)`);
+    if (typeof base !== "string" || base.includes("{env:")) throw new GatewayError(`provider ${id} ${names.size === 0 ? "is used from JUNO's sandbox" : "names a key"}, so it must give its address as settings.baseURL (http or https, naming no key)`);
     let upstream: URL;
     try {
       upstream = new URL(base);
@@ -148,6 +148,11 @@ export class ProviderGateway {
   }
 }
 
+/** Answers a box's requests for `routes`, at JUNO's one address of it: the gateway without a port of its own (3A.5). */
+export function gatewayAnswers(routes: ReadonlyMap<string, GatewayRoute>): RequestListener {
+  return (incoming, outgoing) => forward(routes, incoming, outgoing);
+}
+
 function refuse(outgoing: ServerResponse, status: number, reason: string): void {
   outgoing.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
   outgoing.end(`${reason}\n`);
@@ -190,7 +195,7 @@ function forward(routes: ReadonlyMap<string, GatewayRoute>, incoming: IncomingMe
     target.search = revealed.toString();
   }
   // Only OpenCode, holding this server's token, may use the operator's key, and only where that provider takes it.
-  if (!presented) return refuse(outgoing, 403, "JUNO's gateway takes only a request that carries its token where the provider takes its key");
+  if (!presented && keys.length > 0) return refuse(outgoing, 403, "JUNO's gateway takes only a request that carries its token where the provider takes its key");
   const upstream = new URL(route.upstream.href);
   upstream.pathname = `${upstream.pathname.replace(/\/$/, "")}/${rest.join("/")}`;
   upstream.search = target.search;

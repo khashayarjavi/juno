@@ -37,18 +37,18 @@ export type ChannelHandlers = {
 const UNIX_SOCKET_PATH_LIMIT = 107;
 
 export class GovernorChannel {
-  /** The socket's path and the token, for the plugin's options. */
-  readonly socket: string;
+  /** The socket's path, for the plugin's options; null when the channel is behind another address (`behind`). */
+  readonly socket: string | null;
   readonly token: string;
-  readonly #folder: string;
-  readonly #server: Server;
+  readonly #folder: string | null;
+  readonly #server: Server | null;
   readonly #ready: Promise<void>;
   #markReady: () => void = () => undefined;
   #handlers: ChannelHandlers | null = null;
 
-  private constructor(folder: string, server: Server) {
+  private constructor(folder: string | null, server: Server | null) {
     this.#folder = folder;
-    this.socket = join(folder, "governor.sock");
+    this.socket = folder === null ? null : join(folder, "governor.sock");
     this.token = randomBytes(32).toString("hex");
     this.#server = server;
     this.#ready = new Promise<void>((resolve) => (this.#markReady = resolve));
@@ -66,10 +66,10 @@ export class GovernorChannel {
     chmodSync(folder, 0o750);
     const server = createServer();
     const channel = new GovernorChannel(folder, server);
-    server.on("request", (request: IncomingMessage, response: ServerResponse) => void channel.#serve(request, response));
+    server.on("request", channel.serve);
     try {
       // Whoever can enter the folder (the service, and the agent account through the folder's group) may connect.
-      await platform().channels.listen(server, channel.socket, 0o666);
+      await platform().channels.listen(server, socketPath, 0o666);
     } catch (error: unknown) {
       server.close();
       rmSync(folder, { recursive: true, force: true });
@@ -77,6 +77,14 @@ export class GovernorChannel {
     }
     return channel;
   }
+
+  /** A channel with no socket of its own: `serve` answers the requests JUNO's one address of a box gets for it (3A.5). */
+  static behind(): GovernorChannel {
+    return new GovernorChannel(null, null);
+  }
+
+  /** Answers one request of the plugin's. */
+  readonly serve = (request: IncomingMessage, response: ServerResponse): void => void this.#serve(request, response);
 
   /** Who answers the plugin's calls and results. Until set, every call is denied. */
   handle(handlers: ChannelHandlers): void {
@@ -89,8 +97,9 @@ export class GovernorChannel {
   }
 
   async close(): Promise<void> {
-    await new Promise<void>((resolve) => this.#server.close(() => resolve()));
-    rmSync(this.#folder, { recursive: true, force: true });
+    const server = this.#server;
+    if (server !== null) await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (this.#folder !== null) rmSync(this.#folder, { recursive: true, force: true });
   }
 
   async #serve(request: IncomingMessage, response: ServerResponse): Promise<void> {

@@ -1,8 +1,9 @@
 import { platform } from "../../platform/src/index.js";
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
-import { type Socket, createServer } from "node:net";
+import { createServer } from "node:net";
 import { join } from "node:path";
+import { type Duplex, duplexPair } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { DOOR_TOOL_PREFIX, type DoorTools, type OpenDoor, TOOL_DOOR, type ToolDoors } from "../../service/src/index.js";
@@ -47,15 +48,21 @@ export class ToolDoorService implements ToolDoors {
     if (Buffer.byteLength(path) > SOCKET_PATH_LIMIT) throw new Error(`the exchange folder ${this.#options.exchange} is too deep for the tools' socket`);
     mkdirSync(folder, { mode: 0o750 });
     chmodSync(folder, 0o750);
-    const sockets = new Set<Socket>();
-    const server = createServer((socket) => {
+    const sockets = new Set<Duplex>();
+    const serve = (socket: Duplex): void => {
       sockets.add(socket);
       socket.on("error", () => undefined);
       socket.on("close", () => sockets.delete(socket));
       lines(socket, (line) => void this.#answer(run, tools, line).then((answer) => {
         if (answer !== null && !socket.destroyed) socket.write(`${JSON.stringify(answer)}\n`);
       }), () => socket.end());
-    });
+    };
+    const server = createServer(serve);
+    const connect = (): Duplex => {
+      const [engine, juno] = duplexPair();
+      serve(juno);
+      return engine;
+    };
     const close = (): void => {
       for (const socket of sockets) socket.destroy();
       server.close();
@@ -69,7 +76,7 @@ export class ToolDoorService implements ToolDoors {
       throw error;
     }
     const shim = this.#options.shim ?? { command: process.execPath, file: fileURLToPath(new URL("./juno-mcp.js", import.meta.url)) };
-    return { command: shim.command, args: [shim.file, "--socket", path], close };
+    return { command: shim.command, args: [shim.file, "--socket", path], connect, close };
   }
 
   async #answer(run: string, tools: DoorTools, line: string): Promise<Record<string, unknown> | null> {

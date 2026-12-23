@@ -279,6 +279,13 @@
                   "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
                   "default": "high"
                 },
+                "hosts": {
+                  "type": "string",
+                  "pattern": "^(\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*$",
+                  "maxLength": 2048,
+                  "description": "Which addresses Claude Code may reach from the system's sandbox: a name, or *. and a name for all below it. A space between two. Everything else is closed to it. Governance: operator. Layers: operator.",
+                  "default": "api.anthropic.com platform.claude.com claude.ai"
+                },
                 "max_turns": {
                   "type": "integer",
                   "minimum": 1,
@@ -403,6 +410,13 @@
           ],
           "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
           "default": "high"
+        },
+        "engine.claude_sdk.hosts": {
+          "type": "string",
+          "pattern": "^(\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*$",
+          "maxLength": 2048,
+          "description": "Which addresses Claude Code may reach from the system's sandbox: a name, or *. and a name for all below it. A space between two. Everything else is closed to it. Governance: operator. Layers: operator.",
+          "default": "api.anthropic.com platform.claude.com claude.ai"
         },
         "engine.claude_sdk.max_turns": {
           "type": "integer",
@@ -905,7 +919,7 @@
                   "type": "string",
                   "pattern": "^[^\\s]+( [^\\s]+)*$",
                   "maxLength": 4096,
-                  "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
+                  "description": "File names that say a file holds a secret: no AI may open one, and JUNO leaves it out when it brings a project in; separated by spaces, * matches any characters, case is ignored. Governance: operator. Layers: operator.",
                   "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
                 },
                 "source_names": {
@@ -921,6 +935,26 @@
                   "maxLength": 4096,
                   "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
                   "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
+                }
+              }
+            },
+            "kept_paths": {
+              "type": "string",
+              "pattern": "^[^\\s/]+(/[^\\s/]+)*( [^\\s/]+(/[^\\s/]+)*)*$",
+              "maxLength": 4096,
+              "description": "Files and folders of a project that no AI may change, at any depth, because your own programs run what they name; paths with /, separated by spaces, case is ignored. Governance: operator. Layers: operator.",
+              "default": ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"
+            },
+            "secrets": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "skipped_folders": {
+                  "type": "string",
+                  "pattern": "^[^\\s]+( [^\\s]+)*$",
+                  "maxLength": 4096,
+                  "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+                  "default": "node_modules .git .venv venv .next .turbo __pycache__"
                 }
               }
             }
@@ -972,7 +1006,7 @@
           "type": "string",
           "pattern": "^[^\\s]+( [^\\s]+)*$",
           "maxLength": 4096,
-          "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
+          "description": "File names that say a file holds a secret: no AI may open one, and JUNO leaves it out when it brings a project in; separated by spaces, * matches any characters, case is ignored. Governance: operator. Layers: operator.",
           "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
         },
         "project.import.source_names": {
@@ -988,6 +1022,20 @@
           "maxLength": 4096,
           "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
           "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
+        },
+        "project.kept_paths": {
+          "type": "string",
+          "pattern": "^[^\\s/]+(/[^\\s/]+)*( [^\\s/]+(/[^\\s/]+)*)*$",
+          "maxLength": 4096,
+          "description": "Files and folders of a project that no AI may change, at any depth, because your own programs run what they name; paths with /, separated by spaces, case is ignored. Governance: operator. Layers: operator.",
+          "default": ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"
+        },
+        "project.secrets.skipped_folders": {
+          "type": "string",
+          "pattern": "^[^\\s]+( [^\\s]+)*$",
+          "maxLength": 4096,
+          "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+          "default": "node_modules .git .venv venv .next .turbo __pycache__"
         },
         "router": {
           "type": "object",
@@ -1864,6 +1912,13 @@
                     "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
                     "default": "high"
                   },
+                  "hosts": {
+                    "type": "string",
+                    "pattern": "^(\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*$",
+                    "maxLength": 2048,
+                    "description": "Which addresses Claude Code may reach from the system's sandbox: a name, or *. and a name for all below it. A space between two. Everything else is closed to it. Governance: operator. Layers: operator.",
+                    "default": "api.anthropic.com platform.claude.com claude.ai"
+                  },
                   "max_turns": {
                     "type": "integer",
                     "minimum": 1,
@@ -1988,6 +2043,13 @@
             ],
             "description": "How much reasoning effort Claude spends on each turn in the claude-sdk engine. Governance: free. Layers: operator, project, agent, session, request.",
             "default": "high"
+          },
+          "engine.claude_sdk.hosts": {
+            "type": "string",
+            "pattern": "^(\\*\\.)?[a-z0-9.-]+( (\\*\\.)?[a-z0-9.-]+)*$",
+            "maxLength": 2048,
+            "description": "Which addresses Claude Code may reach from the system's sandbox: a name, or *. and a name for all below it. A space between two. Everything else is closed to it. Governance: operator. Layers: operator.",
+            "default": "api.anthropic.com platform.claude.com claude.ai"
           },
           "engine.claude_sdk.max_turns": {
             "type": "integer",
@@ -2490,7 +2552,7 @@
                     "type": "string",
                     "pattern": "^[^\\s]+( [^\\s]+)*$",
                     "maxLength": 4096,
-                    "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
+                    "description": "File names that say a file holds a secret: no AI may open one, and JUNO leaves it out when it brings a project in; separated by spaces, * matches any characters, case is ignored. Governance: operator. Layers: operator.",
                     "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
                   },
                   "source_names": {
@@ -2506,6 +2568,26 @@
                     "maxLength": 4096,
                     "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
                     "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
+                  }
+                }
+              },
+              "kept_paths": {
+                "type": "string",
+                "pattern": "^[^\\s/]+(/[^\\s/]+)*( [^\\s/]+(/[^\\s/]+)*)*$",
+                "maxLength": 4096,
+                "description": "Files and folders of a project that no AI may change, at any depth, because your own programs run what they name; paths with /, separated by spaces, case is ignored. Governance: operator. Layers: operator.",
+                "default": ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"
+              },
+              "secrets": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "skipped_folders": {
+                    "type": "string",
+                    "pattern": "^[^\\s]+( [^\\s]+)*$",
+                    "maxLength": 4096,
+                    "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+                    "default": "node_modules .git .venv venv .next .turbo __pycache__"
                   }
                 }
               }
@@ -2557,7 +2639,7 @@
             "type": "string",
             "pattern": "^[^\\s]+( [^\\s]+)*$",
             "maxLength": 4096,
-            "description": "File names JUNO leaves out when it brings a project in from Windows, separated by spaces; * matches any characters, case is ignored. Governance: operator. Layers: operator.",
+            "description": "File names that say a file holds a secret: no AI may open one, and JUNO leaves it out when it brings a project in; separated by spaces, * matches any characters, case is ignored. Governance: operator. Layers: operator.",
             "default": ".env .env.* *.env .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ppk id_rsa* id_dsa* id_ecdsa* id_ed25519* .npmrc .pypirc .netrc _netrc .git-credentials .htpasswd *secret* *credential* *password* *.tfvars *.tfstate service-account*.json"
           },
           "project.import.source_names": {
@@ -2573,6 +2655,20 @@
             "maxLength": 4096,
             "description": "Template file names JUNO takes in although they look like a secret's, once it has read them and found none; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
             "default": ".env.example .env.sample .env.template .env.*.example .env.*.sample .env.*.template"
+          },
+          "project.kept_paths": {
+            "type": "string",
+            "pattern": "^[^\\s/]+(/[^\\s/]+)*( [^\\s/]+(/[^\\s/]+)*)*$",
+            "maxLength": 4096,
+            "description": "Files and folders of a project that no AI may change, at any depth, because your own programs run what they name; paths with /, separated by spaces, case is ignored. Governance: operator. Layers: operator.",
+            "default": ".git/config .git/config.worktree .git/hooks .git/commondir .git/modules .git/worktrees"
+          },
+          "project.secrets.skipped_folders": {
+            "type": "string",
+            "pattern": "^[^\\s]+( [^\\s]+)*$",
+            "maxLength": 4096,
+            "description": "Folders JUNO does not search for files that hold secrets, because their files are packages or made by programs; separated by spaces, * matches any characters. Governance: operator. Layers: operator.",
+            "default": "node_modules .git .venv venv .next .turbo __pycache__"
           },
           "router": {
             "type": "object",

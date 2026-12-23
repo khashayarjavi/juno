@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GrantStore, HostPathResolver, HostReadView, type SessionLayer, replaySession } from "../../enforcement/src/index.js";
 import { TEST_ANCHOR, openTestLayer, signed } from "../../enforcement/test/index.js";
 import { readPayload, readTrajectory } from "../../journal/src/index.js";
+import { platform } from "../../platform/src/index.js";
 import { ASKER_GONE, type HookDecision, hookEngineEvents } from "../src/index.js";
 import { systemFilesystemIo } from "../src/filesystem.js";
 import { HookService } from "../src/hook-service.js";
@@ -132,7 +132,7 @@ describe("D-700: a call whose asker has gone", () => {
       };
     });
     const plugin = held();
-    const client = connect(socket);
+    const client = platform().channels.connect(socket);
     client.write(`${JSON.stringify({ event: "PreToolUse", input: input() })}\n`);
     await plugin.reached;
     client.destroy();
@@ -142,7 +142,7 @@ describe("D-700: a call whose asker has gone", () => {
     // A client that sends more than its request is answered for its request alone.
     answer = Promise.resolve(null);
     const said = await new Promise<string>((resolve) => {
-      const other = connect(socket);
+      const other = platform().channels.connect(socket);
       let text = "";
       other.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
       other.on("close", () => resolve(text));

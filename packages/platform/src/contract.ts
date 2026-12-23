@@ -172,6 +172,17 @@ export interface PlatformPrograms {
   readonly containers: string;
   /** The search path JUNO's own programs get, and nothing else of the caller's. */
   readonly searchPath: string;
+  /**
+   * Where the program a trust level calls `name` is on this machine, `written` being where the level says it is; null when
+   * it is nowhere. On the system the levels are written for, it is where they say.
+   */
+  find(name: string, written: string): string | null;
+  /**
+   * The shell an AI's program runs its commands with here, where it is not the one the strict reader's words are named
+   * after (§2.3.2): its name, how a judged program and its words are written for it (null: not exactly), and the program
+   * itself. Null: it is that one.
+   */
+  readonly commandShell: { readonly name: string; readonly program: string; readonly write: (program: string, argv: readonly string[]) => string | null } | null;
 }
 
 /** How JUNO's own service is run, and what the operator types about it. Argument vectors; JUNO never runs these strings. */
@@ -218,6 +229,11 @@ export interface Confines {
   readonly read: readonly string[];
   /** Files in those folders it may not read, change, move or reach by another name. */
   readonly refuse: readonly string[];
+  /**
+   * Files and folders in those it may change that it may read and never change, make, move or remove, whether they are
+   * there or not: what the operator's own programs run outside the box, such as `.git/config` (B-557).
+   */
+  readonly keep: readonly string[];
   /** JUNO's end of a connection to its one address, `JUNO_ADDRESS` in the program's words and environment; null: it has none. */
   readonly address: (() => Duplex) | null;
 }

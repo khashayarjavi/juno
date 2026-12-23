@@ -5,9 +5,14 @@ on:
 permissions:
   contents: read
 jobs:
-  box:
-    runs-on: windows-11-arm
-    timeout-minutes: 20
+  engines:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, macos-15]
+        part: [claude-sdk, open]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -16,11 +21,10 @@ jobs:
         with: { node-version: "22" }
       - run: npm ci --no-audit --no-fund
       - run: |
-          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts" "$USERPROFILE/oc"
-          cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$USERPROFILE/parts/"
-          npm ci --prefix "$USERPROFILE/parts" --ignore-scripts --no-audit --no-fund
-          npm install --prefix "$USERPROFILE/oc" --no-audit --no-fund @opencode/cli@2.5.1
-          find "$USERPROFILE/oc" -name "opencode*.exe" -size +1M | head
-          p=$(find "$USERPROFILE/oc" -name "opencode*.exe" -size +1M | grep -v "/cli/bin/" | head -1); [ -n "$p" ] || p=$(find "$USERPROFILE/oc" -name "opencode*.exe" -size +1M | head -1)
-          { echo "OPENCODE=$(cygpath -w "$p")"; echo "TEMP=$USERPROFILE\\t"; echo "TMP=$USERPROFILE\\t"; echo "JUNO_TEST_PARTS=$USERPROFILE\\parts"; } >> "$GITHUB_ENV"
-      - run: npx vitest run packages/platform/test/try-box.test.ts --reporter=verbose --disable-console-intercept
+          mkdir -p "$HOME/t" "$HOME/parts" "$HOME/programs"
+          cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$HOME/parts/"
+          cp docs/evidence/phase-3a-0/package.json docs/evidence/phase-3a-0/package-lock.json "$HOME/programs/"
+          [ "$RUNNER_OS" != Windows ] || npm ci --prefix "$HOME/parts" --ignore-scripts --no-audit --no-fund
+          npm ci --prefix "$HOME/programs" --ignore-scripts --no-audit --no-fund
+          if [ "$RUNNER_OS" = Windows ]; then { echo "TEMP=$USERPROFILE\\t"; echo "TMP=$USERPROFILE\\t"; } >> "$GITHUB_ENV"; else echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"; fi
+      - run: node scripts/native/real-programs.mjs "$HOME/programs" "$HOME/parts" packages/${{ matrix.part }} --reporter=verbose --bail=12

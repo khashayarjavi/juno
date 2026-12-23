@@ -1,6 +1,8 @@
+import type { Duplex } from "node:stream";
 import type { EffectiveParameters, Parameter } from "../../config/src/index.js";
 import type { AgentLauncher, ConformanceSubject, Engine } from "../../engine/src/index.js";
 import type { SessionLayer } from "../../enforcement/src/index.js";
+import type { Confines } from "../../platform/src/index.js";
 import type { ProviderControl } from "../../service/src/index.js";
 import type { ScratchLayers } from "./conformance-kernel.js";
 import type { MediatedSessions } from "./session.js";
@@ -10,6 +12,19 @@ import type { MediatedSessions } from "./session.js";
  * (architecture §5.4). An engine package is optional (R1, architecture §5.3), so the service loads it by name at run time
  * and finds these two exports; it never imports one.
  */
+
+/** The operating system's own sandbox for one engine program at work in one project (level Strong; Phase 3A Increment 3A.5). */
+export type EngineBox = {
+  /** A folder of the box's own, its programs' home. */
+  readonly home: string;
+  /** What the box may use: the project, its own folder, `own.read`; `own.keep` it reads and never changes. */
+  confines(own: { readonly read: readonly string[]; readonly keep: readonly string[]; readonly address: () => Duplex }): Confines;
+  /** Removes the folder, once nothing of the box is alive. */
+  remove(): void;
+};
+
+/** Makes the box of a program that works in the project at `cwd`. `home`: the folder it keeps from run to run; else a new one. */
+export type EngineBoxes = (cwd: string, home?: string) => Promise<EngineBox>;
 
 /** What the service gives an engine package to build its engine with. */
 export type EngineHostContext = {
@@ -25,6 +40,8 @@ export type EngineHostContext = {
   readonly launcher: AgentLauncher;
   /** The service's exchange folder for the engines' channels (D-511). */
   readonly exchange: string;
+  /** Where the launcher starts each program in a box of the system's own (`launcher.boxed`): how one is made. */
+  readonly boxes?: EngineBoxes;
   /** Opens the scratch journals the engine's conformance worlds run on (D-549). */
   readonly layers: ScratchLayers;
   /** The operator's model catalogue file, when the service has one: `changed` has the service read it again (D-594). */

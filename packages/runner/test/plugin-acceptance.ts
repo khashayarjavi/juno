@@ -9,6 +9,7 @@ import { listRecords } from "../../journal/src/index.js";
 import type { EngineHostModule } from "../../mediated/src/index.js";
 import type { EntryView, InstallResult, PackageView, ServiceClient, SessionView } from "../../service/src/index.js";
 import { type AcceptanceRan, type AcceptanceStep, EXTRA_COMMAND, decisions, ok, signProject } from "./acceptance.js";
+import { commandText } from "./command-text.js";
 import { HostingWorld } from "./engine-hosting.js";
 import type { SkillEngine } from "./skill-acceptance.js";
 import { PlainLauncher } from "./tool-acceptance.js";
@@ -110,7 +111,7 @@ export async function runPluginAcceptance(engine: SkillEngine): Promise<void> {
       const resumed = await ok<SessionView>(client, "queue.decide", { session, decision: "resume", grants: [] });
       expect(resumed).toMatchObject({ state: "parked", reason: "integrity_floor" });
       expect((await decisions(client, session)).map((line) => line.split(":").at(-1)).slice(3)).toEqual(["allow", "deny", "park"]);
-      expect(ran.map(({ kind, detail }) => (kind === "command" ? detail : kind))).toEqual(["read", "/usr/bin/npm 'test'"]);
+      expect(ran.map(({ kind, detail }) => (kind === "command" ? detail : kind))).toEqual(["read", commandText("npm", "/usr/bin/npm", "test")]);
       const tried = (await views(client, session)).filter((view) => view.kind === "plugin");
       expect(tried).toEqual([1, 2].map(() => expect.objectContaining({ plugin: "hostile", outcome: "failed", why: expect.stringMatching(/"decision":"allow".*npm publish.*1000000/) as unknown }) as unknown));
 

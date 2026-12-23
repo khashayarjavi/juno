@@ -1,4 +1,4 @@
-import { temporaryFolder } from "../../platform/src/index.js";
+import { boxLauncher, platform, temporaryFolder } from "../../platform/src/index.js";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { type Parameter, parseJsonc } from "../../config/src/index.js";
@@ -6,6 +6,7 @@ import { Sensitivity, HostAddress } from "../../contracts/src/index.js";
 import { EngineRegistry, agentAccountLauncher, runConformance } from "../../engine/src/index.js";
 import { type HostIo, systemHostIo } from "../../enforcement/src/index.js";
 import { type EngineHostModule, type HookServeIo, type HostedEngine, type HostedEngines, scratchLayers } from "../../mediated/src/index.js";
+import { engineBoxes } from "./boxes.js";
 import { SERVICE_INTERNET_SENSITIVITY, SERVICE_RUN_MINUTES, SERVICE_RUN_TOOL_CALLS, runRequest } from "../../service/src/index.js";
 
 /**
@@ -24,8 +25,11 @@ const Absolute = HostAddress;
 /** The operator's engines file. */
 export const EnginesFile = z.strictObject({
   schema: z.literal(1),
-  /** The agent account's launcher (R2, D-511): its socket, and the account's uid every engine process must run as. */
-  launcher: z.strictObject({ socket: Absolute, account: z.int().positive() }),
+  /**
+   * The agent account's launcher (R2, D-511): its socket, and the account's uid every engine process must run as. Not
+   * named where the system's own sandbox holds the engines (level Strong; Phase 3A Increment 3A.5).
+   */
+  launcher: z.strictObject({ socket: Absolute, account: z.int().positive() }).optional(),
   /**
    * Phase 2 Increment 2.4 (P2-R4): the tool servers' account's launcher, its uid, and the programs it lists that a local
    * tool server may be run with. Without it (an install from before 2.4) no local tool server starts, and JUNO says so.
@@ -78,12 +82,13 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
   for (const name of Object.keys(file.engines).sort()) loaded.push({ name, module: await load(name) });
   return {
     parameters: loaded.flatMap(({ module }) => module?.ENGINE_PARAMETERS ?? []),
-    engines: async (layer, parameters, kernel, _file, workspace, models): Promise<HostedEngines> => {
+    engines: async (layer, parameters, kernel, _file, workspace, { by: protection, read }, models): Promise<HostedEngines> => {
       const registry = new EngineRegistry();
       const notes: string[] = [];
       const on = new Map<string, HostedEngine["on"]>();
       let providers: HostedEngines["providers"];
-      const launcher = agentAccountLauncher({ socket: file.launcher.socket, account: file.launcher.account });
+      const boxes = protection.start === null ? null : engineBoxes(file.exchange, parameters, read);
+      const launcher = boxes !== null ? boxLauncher(protection, platform().accounts.self.acting) : file.launcher === undefined ? null : agentAccountLauncher(file.launcher);
       const layers = scratchLayers({ folder: file.scratch ?? temporaryFolder(), host: options.host ?? systemHostIo() });
       for (const { name, module } of loaded) {
         if (module === null) {
@@ -91,7 +96,9 @@ export async function engineHosting(path: string, options: { readonly host?: Hos
           continue;
         }
         try {
-          const hosted = await module.hostEngine({ settings: file.engines[name], kernel, journal: layer, parameters, launcher, exchange: file.exchange, layers, ...(models === undefined ? {} : { models }) });
+          // Never unheld (the director, D-698): with neither a sandbox nor an account, no engine starts.
+          if (launcher === null) throw new Error(`nothing holds its program on this computer (${protection.how}${protection.why === null ? "" : `: ${protection.why}`}), so JUNO does not start it`);
+          const hosted = await module.hostEngine({ settings: file.engines[name], kernel, journal: layer, parameters, launcher, exchange: file.exchange, layers, ...(boxes === null ? {} : { boxes }), ...(models === undefined ? {} : { models }) });
           const report = await runConformance(hosted.subject);
           // The report is for the engine of the same name, version and contract the subject built; the registry checks it.
           const registration = registry.register(hosted.engine, report);

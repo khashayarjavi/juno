@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realAccounts, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realMachine, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
-import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
+import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, COMMAND_TOOL, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
 
 /**
@@ -31,10 +31,10 @@ function claudeTurn(step: AcceptanceStep): ModelTurn {
     case "edit":
       return { call: { name: "Edit", input: { file_path: step.path, old_string: step.from, new_string: step.to } } };
     case "command":
-      return { call: { name: "Bash", input: { command: step.command } } };
+      return { call: { name: COMMAND_TOOL, input: { command: step.command } } };
     case "malformed":
       // A field Claude Code's Bash tool has and the kernel's table does not: the kernel refuses the call.
-      return { call: { name: "Bash", input: { command: step.command, dangerouslyDisableSandbox: true } } };
+      return { call: { name: COMMAND_TOOL, input: { command: step.command, dangerouslyDisableSandbox: true } } };
     case "tool":
       return { call: { name: `mcp__juno__${step.tool}`, input: step.input } };
     case "answer":
@@ -44,13 +44,22 @@ function claudeTurn(step: AcceptanceStep): ModelTurn {
 
 let server: MessagesServer | null = null;
 const requests: ModelRequest[] = [];
-beforeAll(() => {
-  HostingWorld.accounts = realAccounts();
-});
+beforeAll(() => realMachine());
 afterEach(() => {
   server?.close();
   server = null;
 });
+
+/** Where a sandbox holds Claude Code, the scripted model answers at its one address, in Anthropic's place; all else goes on to JUNO. */
+function atItsAddress(context: EngineHostContext): EngineHostContext {
+  const { launcher } = context;
+  if (!launcher.boxed) return context;
+  return { ...context, launcher: { account: launcher.account, boxed: true, launch: (launch) => {
+    const { confines } = launch;
+    if (confines?.address == null || server === null) return launcher.launch(launch);
+    return launcher.launch({ ...launch, env: { ...launch.env, ANTHROPIC_BASE_URL: "JUNO_ADDRESS" }, confines: { ...confines, address: server.inFrontOf(confines.address) } });
+  } } };
+}
 
 type Result = { readonly name: string; readonly input: Readonly<Record<string, unknown>>; readonly error: boolean; readonly text: string };
 
@@ -76,7 +85,7 @@ const claude: ToolEngine = {
   name: "claude-sdk",
   model: CLAUDE_SDK_PROVIDER,
   catalogue: {},
-  settings: { sdk: given("JUNO_REAL_CLAUDE_SDK"), program: given("JUNO_REAL_CLAUDE") },
+  settings: { sdk: given("JUNO_REAL_CLAUDE_SDK"), program: given("JUNO_REAL_CLAUDE"), ...(process.env["JUNO_REAL_CLAUDE_HOME"] === undefined ? {} : { home: process.env["JUNO_REAL_CLAUDE_HOME"] }) },
   module: (steps, ran): EngineHostModule => {
     requests.length = 0;
     server?.close();
@@ -89,7 +98,7 @@ const claude: ToolEngine = {
           server = await MessagesServer.open(Number(given("JUNO_REAL_MODEL_PORT")), steps.map(claudeTurn));
           server.onRequest = (request) => void requests.push(request);
         }
-        return hostEngine({ ...context, kernel: witnessed(context.kernel, ran) });
+        return hostEngine(atItsAddress({ ...context, kernel: witnessed(context.kernel, ran) }));
       },
     };
   },
@@ -131,7 +140,7 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
         asked(given);
         return answered;
       };
-      return hostEngine(context);
+      return hostEngine(atItsAddress(context));
     },
   };
   try {

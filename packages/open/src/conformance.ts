@@ -85,6 +85,7 @@ export type WorldOptions = {
 
 /** Records what the engine launched each server with, and launches it on `inner`. */
 class Recording implements OpenCodeHost {
+  readonly boxed = false;
   readonly launched: OpenCodeLaunch[] = [];
   readonly #inner: OpenCodeHost;
   constructor(inner: OpenCodeHost) {
