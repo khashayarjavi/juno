@@ -176,12 +176,17 @@ export class PluginRuns {
     for (const { connection } of opened?.connections.values() ?? []) connection.close();
   }
 
+  /** Stops, in every run, each plugin that is not on in its project any more, or not at that version (D-696). */
+  stopOff(): void {
+    for (const opened of this.#runs.values()) this.#on(opened);
+  }
+
   closeAll(): void {
     for (const run of [...this.#runs.keys()]) this.close(run);
   }
 
-  /** The plugins on at a point now, in their order; the process of one that is not on any more is stopped. */
-  #at(opened: Run, point: PluginPoint): readonly LoadedPlugin[] {
+  /** The plugins on in the run's project now, in their order; the process of one that is not on any more is stopped. */
+  #on(opened: Run): readonly LoadedPlugin[] {
     const plugins = this.#extensions.plugins(opened.project);
     for (const [name, { hash, connection }] of opened.connections) {
       if (plugins.some((plugin) => plugin.name === name && plugin.hash === hash)) continue;
@@ -189,7 +194,12 @@ export class PluginRuns {
       opened.closed.add(connection);
       connection.close();
     }
-    return plugins.filter(({ points, name, hash }) => points.includes(point) && (point === RESTRICT_POINT || !opened.muted.has(runKey({ name, hash }))));
+    return plugins;
+  }
+
+  /** The plugins on at a point now, in their order. */
+  #at(opened: Run, point: PluginPoint): readonly LoadedPlugin[] {
+    return this.#on(opened).filter(({ points, name, hash }) => points.includes(point) && (point === RESTRICT_POINT || !opened.muted.has(runKey({ name, hash }))));
   }
 
   /** The plugins at a point that may be sent this session's data; one that may not is skipped, which is said once. */

@@ -87,6 +87,18 @@ export class ToolRuns {
     for (const { connection } of opened?.connections.values() ?? []) connection.close();
   }
 
+  /** Stops, in every run, each server none of whose tools may be used in its project any more (B-391; D-696). */
+  stopOff(): void {
+    for (const opened of this.#runs.values()) {
+      const servers = new Set(this.approved(opened.project).map(({ server }) => server));
+      for (const [name, { connection }] of opened.connections) {
+        if (servers.has(name)) continue;
+        opened.connections.delete(name);
+        connection.close();
+      }
+    }
+  }
+
   closeAll(): void {
     for (const run of [...this.#runs.keys()]) this.close(run);
   }

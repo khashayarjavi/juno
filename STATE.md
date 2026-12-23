@@ -10,6 +10,9 @@
 1. **MXC's usage events** (D-677): its Windows program sends Microsoft four events nobody can switch off. Recommendation: JUNO builds it from its source.
 2. **OpenCode inside the Windows sandbox** (D-678): it silently leaves JUNO's plugin out. It fails closed: JUNO will not use OpenCode there until this is solved. Claude Code works.
 3. **The proof file** for the operator's PC is `docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`. Read it before he runs it.
+4. **B-475 is parked** (D-694): knowing the asking process from the socket needs a compiled part and would still not hold. Recommendation: a connection of its own for each confined program, in 3A.5.
+5. **B-426 was tried** (D-693): a program cannot be pointed at the packages' store, but a command he allowed whole, such as `npm test`, can read it. No key is there. Recommendation: 3A.5 leaves the store out of what a command may read.
+6. **A fault that main has too** (found in PR #146's review, reproduced): any program running as the AI's account can stop JUNO's service with one malformed request to the port through which OpenCode reaches its providers. JUNO then stays down until it is opened again or the operator logs on, and running sessions are lost. No key and no file is reached, and an AI that behaves never does it. Fixed on phase-3a (PR #146); main is frozen. Recommendation: leave main as it is until the operator's try is over.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 
@@ -303,6 +306,18 @@ Items 1 to 4 (D-568 to D-571) merged as PR #120; its record is under "Merge reco
 - A new optional package needs its own removal step in `verify-removal` (architecture §5.3).
 
 ## Merge records
+
+### Phase 3A, the overnight list: B-392, PR #144
+- **PR:** [khashayarjavi/juno#144](https://github.com/khashayarjavi/juno/pull/144), merged into `phase-3a` 2026-12-23 as `314dc921d4d74267ec168c67d78cabfff9238211`, pinned to head `1be4813cd07b5435c906f9d434978c0339617b1b`.
+- Reviewer: round 3 MERGE on 1be4813, nothing blocking; its note is B-556.
+- CI on the head: verify run 51322527707, proof 51322527703 and north-star 51322527685, all green on the first attempt. On `phase-3a` for the merge commit: verify run 51329744809.
+
+### Phase 3A, the overnight list: B-480, PR #145
+- **PR:** [khashayarjavi/juno#145](https://github.com/khashayarjavi/juno/pull/145), merged into `phase-3a` 2026-12-23 as `7815b46a37f9fcaff55195228ff5e5296aca9038`, pinned to head `7f781485afb52603745f0ddd12aed12420c0ed99`.
+- Reviewer: round 4 MERGE on 7f78148, nothing blocking; earlier notes are B-554 and B-555.
+- CI on the head: verify run 51326699964, proof 51326699977 and north-star 51326700012, all green on the first attempt. On `phase-3a` for the merge commit: verify run 51336333102.
+
+The records of PR #137 and PR #138 are in 3A.3's branch (PR #140).
 
 ### Phase 2, the director's Part 1: a stopped session's lock, PR #136
 - **PR:** [khashayarjavi/juno#136](https://github.com/khashayarjavi/juno/pull/136), merged 2026-12-23 as `87be21159956a85c69842bf7fa9d9552096fc9b8`, pinned to head `cfb91f63f2a3f68f19a5991562c5390a4fb5d28b`, branch `claude/project-thread-ignqeu`. **Main is frozen here** (D-671); the branch `phase-3a` was made from this commit.

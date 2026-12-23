@@ -180,17 +180,19 @@ export class ScriptEngine implements Engine {
   readonly #models: readonly string[];
   readonly #switchable: boolean;
   readonly #instructed: boolean;
+  readonly #tools: boolean;
   /** JUNO's standing instructions as each input found them (contract 1.3), when the engine takes any. */
   readonly told: string[] = [];
 
-  /** `models`: what it offers (default its one, `script-model`); `switchable`: its sessions switch a model in place; `instructed`: it takes JUNO's standing instructions. */
+  /** `models`: what it offers (default its one, `script-model`); `switchable`: its sessions switch a model in place; `instructed`: it takes JUNO's standing instructions; `tools`: it offers a session's tool servers. */
   constructor(
     readonly name = "script",
-    options: { readonly models?: readonly string[]; readonly switchable?: boolean; readonly instructed?: boolean } = {},
+    options: { readonly models?: readonly string[]; readonly switchable?: boolean; readonly instructed?: boolean; readonly tools?: boolean } = {},
   ) {
     this.#models = options.models ?? ["script-model"];
     this.#switchable = options.switchable ?? false;
     this.#instructed = options.instructed ?? false;
+    this.#tools = options.tools ?? false;
     this.#arm();
   }
 
@@ -200,7 +202,7 @@ export class ScriptEngine implements Engine {
   }
 
   describe(): EngineDescription {
-    return { name: this.name, version: "1.0.0", contract: ENGINE_CONTRACT_VERSION, models: [...this.#models], interceptToolCall: "every call is judged by the toy kernel before it runs", parameters: [], ...(this.#instructed ? { instructions: true } : {}) };
+    return { name: this.name, version: "1.0.0", contract: ENGINE_CONTRACT_VERSION, models: [...this.#models], interceptToolCall: "every call is judged by the toy kernel before it runs", parameters: [], ...(this.#instructed ? { instructions: true } : {}), ...(this.#tools ? { tools: true } : {}) };
   }
 
   /** Resolves once a `hold` turn is waiting. */
