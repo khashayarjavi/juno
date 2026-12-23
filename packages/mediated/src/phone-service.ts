@@ -98,7 +98,7 @@ export class PhoneService implements Notifier {
       this.#layer.requireSocket(path, 0o660);
       // D-437: juno-agent is never in the link's group (D-436), as a member or by its primary group.
       if (platform().accounts.inGroup(platform().places.agent, this.#options.group)) throw new Error(`the phone link's group holds ${platform().places.agent}, which must never reach the link (D-436, D-437)`);
-      const folder = statSync(dirname(path));
+      const folder = platform().files.holder(dirname(path), statSync(dirname(path)));
       if (folder.uid !== uid || (folder.mode & 0o022) !== 0) throw new Error(`the phone socket's folder ${dirname(path)} must be the service's own and writable by no one else (D-436)`);
     } catch (error: unknown) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));

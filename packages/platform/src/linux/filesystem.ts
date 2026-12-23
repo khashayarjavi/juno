@@ -1,8 +1,10 @@
 import type { NamedPath } from "../contract.js";
 import { execFile } from "node:child_process";
 import { type Dirent, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { posix } from "node:path";
 import { shownName } from "../text.js";
+
+const { dirname, join } = posix;
 
 /**
  * Case-sensitive Linux file systems only (operator ruling of 2026-11-08 on D-177, options (a) and (b); DECISIONS.md

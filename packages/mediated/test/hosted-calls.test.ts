@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HostedCalls, sameCall, settledInput, unclearPath } from "../src/index.js";
 
@@ -8,7 +9,7 @@ import { HostedCalls, sameCall, settledInput, unclearPath } from "../src/index.j
 
 const RUN = "run-1";
 const CONVERSATION = "conversation-1";
-const CWD = "/work/app";
+const CWD = resolve("/work/app");
 const call = (id: string, tool: string, input: unknown, session = CONVERSATION): Record<string, unknown> => ({ session_id: session, hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: id, cwd: CWD });
 
 /** A hosted conversation whose judge allows everything but `denied`, and counts how often it is asked. */
@@ -28,9 +29,9 @@ describe("Increment 2.9 item 1: the guest hook in JUNO's own conversations (D-65
   // whether it is asked before or after the engine read the call
   it("answers with the engine's own judgement, asked before or after the engine saw the call", async () => {
     const { conversation, judged, ask } = hosted();
-    const early = ask(call("t1", "Read", { file_path: "/work/app/a" }));
+    const early = ask(call("t1", "Read", { file_path: resolve("/work/app/a") }));
     expect(judged).toEqual([]);
-    conversation.seen({ id: "t1", tool: "Read", input: { file_path: "/work/app/a" } });
+    conversation.seen({ id: "t1", tool: "Read", input: { file_path: resolve("/work/app/a") } });
     expect(await early).toEqual({ decision: "none" });
     conversation.seen({ id: "t2", tool: "Read", input: { file_path: "/work/app/b" } });
     expect(await ask(call("t2", "Read", { file_path: "/work/app/b" }))).toEqual({ decision: "none" });
@@ -50,10 +51,10 @@ describe("Increment 2.9 item 1: the guest hook in JUNO's own conversations (D-65
     const { conversation, ask } = hosted();
     conversation.seen({ id: "t1", tool: "Read", input: { file_path: "a", limit: "3" } });
     expect(await ask(call("t1", "Read", { file_path: "a", limit: "3" }))).toEqual({ decision: "none" });
-    expect(await ask(call("t1", "Read", { file_path: "/work/app/a", limit: 3 }))).toEqual({ decision: "none" });
-    expect(await ask(call("t1", "Read", { file_path: "/work/app/a", limit: 3 }))).toEqual(denies(/already answered/));
-    expect(settledInput({ file_path: "../b", limit: "3", command: "./x" }, CWD)).toEqual({ file_path: "/work/b", limit: 3, command: "./x" });
-    expect(sameCall({ file_path: "a" }, { file_path: "/work/other/a" }, CWD)).toBe(false);
+    expect(await ask(call("t1", "Read", { file_path: resolve("/work/app/a"), limit: 3 }))).toEqual({ decision: "none" });
+    expect(await ask(call("t1", "Read", { file_path: resolve("/work/app/a"), limit: 3 }))).toEqual(denies(/already answered/));
+    expect(settledInput({ file_path: "../b", limit: "3", command: "./x" }, CWD)).toEqual({ file_path: resolve("/work/b"), limit: 3, command: "./x" });
+    expect(sameCall({ file_path: "a" }, { file_path: resolve("/work/other/a") }, CWD)).toBe(false);
   });
 
   // proves the attack fails (item 1): a Claude Code started by hand with a hosted conversation's id asks for a call the
@@ -73,13 +74,13 @@ describe("Increment 2.9 item 1: the guest hook in JUNO's own conversations (D-65
   // proves the attack fails with a stolen call id too: another tool, another input, or the same call a second time
   it("denies a call that borrows the id of one the hosted program made", async () => {
     const { conversation, judged, ask } = hosted();
-    conversation.seen({ id: "t1", tool: "Read", input: { file_path: "/work/app/a" } });
+    conversation.seen({ id: "t1", tool: "Read", input: { file_path: resolve("/work/app/a") } });
     expect(await ask(call("t1", "Bash", { command: "npm publish" }))).toEqual(denies(/another call under this id/));
     expect(await ask(call("t1", "Read", { file_path: "/work/app/private" }))).toEqual(denies(/another call under this id/));
-    expect(await ask({ ...call("t1", "Read", { file_path: "/work/app/a" }), tool_use_id: undefined })).toEqual(denies(/no tool use id/));
+    expect(await ask({ ...call("t1", "Read", { file_path: resolve("/work/app/a") }), tool_use_id: undefined })).toEqual(denies(/no tool use id/));
     expect(judged).toEqual([]);
-    expect(await ask(call("t1", "Read", { file_path: "/work/app/a" }))).toEqual({ decision: "none" });
-    expect(await ask(call("t1", "Read", { file_path: "/work/app/a" }))).toEqual(denies(/already answered/));
+    expect(await ask(call("t1", "Read", { file_path: resolve("/work/app/a") }))).toEqual({ decision: "none" });
+    expect(await ask(call("t1", "Read", { file_path: resolve("/work/app/a") }))).toEqual(denies(/already answered/));
   });
 
   // proves review round 1 of PR #135, B2: one judgement lets a call run once, however it is spelled; only the questions
@@ -97,7 +98,7 @@ describe("Increment 2.9 item 1: the guest hook in JUNO's own conversations (D-65
     expect(await ask(call("t3", "Read", { file_path: "a" }))).toEqual({ decision: "none" });
     expect(await ask(call("t3", "Read", { file_path: "./a" }))).toEqual(denies(/already answered/));
     await calls.answer("PostToolUse", call("t3", "Read", { file_path: "a" }));
-    expect(await ask(call("t3", "Read", { file_path: "/work/app/a" }))).toEqual(denies(/already answered/));
+    expect(await ask(call("t3", "Read", { file_path: resolve("/work/app/a") }))).toEqual(denies(/already answered/));
     expect(judged).toHaveLength(3);
   });
 

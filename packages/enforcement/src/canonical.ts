@@ -87,6 +87,15 @@ const results = paths.map((path) => {
   if (!path.startsWith("/")) return { path, error: "not absolute" };
   const parts = path.split("/").slice(1);
   if (parts.some(reread)) return { path, error: "holds a name this system would read as another one" };
+  // There, .. after a link leads one program back to where the link lies and another to where it leads: refused.
+  if (other) for (let at = parts.indexOf(".."); at > 0; at = parts.indexOf("..", at + 1)) {
+    for (let end = 1; end <= at; end += 1) {
+      const step = inside("/" + parts.slice(0, end).join("/"));
+      let link = false;
+      try { link = step !== null && fs.lstatSync(step).isSymbolicLink(); } catch { link = false; }
+      if (link) return { path, error: "holds .. after a link, which programs here read in two ways" };
+    }
+  }
   for (let keep = parts.length; keep >= 0; keep -= 1) {
     const ancestor = "/" + parts.slice(0, keep).join("/");
     const mapped = inside(ancestor);

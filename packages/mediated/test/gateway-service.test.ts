@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { KEEPS_MODES } from "../../../test/support/programs.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -105,7 +106,7 @@ describe("D-188: the gateway is served by the runner on a socket; Claude Code's 
   // proves D-173 as applied to D-188: the service refuses a socket folder others could write, and a mode open to everyone.
   // (D-194: the shared start-up check refuses such a folder before anything starts; the service checks again when it
   // listens, so a folder opened up after start-up is refused too, and a socket the check never judged is refused.)
-  it("refuses an unsafe socket folder or mode", async () => {
+  it.runIf(KEEPS_MODES)("refuses an unsafe socket folder or mode", async () => {
     const { chmodSync } = await import("node:fs");
     mkdirSync(join(dir, "open"), { mode: 0o700 });
     const state = [{ what: "the gateway socket", path: join(dir, "open", "g.sock"), kind: "socket" as const }, { what: "the gateway socket", path: join(dir, "sock", "g.sock"), kind: "socket" as const }];

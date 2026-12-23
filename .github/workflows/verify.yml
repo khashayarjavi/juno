@@ -347,3 +347,44 @@ jobs:
         timeout-minutes: 8
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\open\test\windows-real\run.ps1
+
+  # Phase 3A Increment 3A.2 (D-682, D-686): the core's own suites on a real Windows 11 and a real macOS, by an ordinary
+  # user, with nothing of Linux. Windows' temporary folder is in the user's profile, because JUNO counts any other folder
+  # there as open to all. The suites of the engines and of the installation follow with 3A.5 to 3A.7.
+  verify-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, part: 1/3 }
+          - { os: windows-11-arm, part: 2/3 }
+          - { os: windows-11-arm, part: 3/3 }
+          - { os: macos-latest, part: 1/1 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: A temporary folder of the user's own
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p "$USERPROFILE/t"
+          echo "TEMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+          echo "TMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+
+      - name: The core's suites
+        env:
+          PART: ${{ matrix.part }}
+        run: npx vitest run packages/platform packages/contracts packages/config packages/journal packages/enforcement packages/service packages/router packages/registry packages/extensions packages/tui --shard="$PART" --reporter=verbose
