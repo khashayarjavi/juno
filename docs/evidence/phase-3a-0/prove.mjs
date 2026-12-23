@@ -30,6 +30,8 @@ const windows = process.platform === "win32";
 const [, , programsGiven, workGiven, resultFile, ...choices] = process.argv;
 const buildGiven = choices.includes("--build") ? choices[choices.indexOf("--build") + 1] : undefined;
 const openLan = !choices.includes("--no-lan");
+/** For a quick look at one engine while building the proof; a result made with it says so. */
+const only = choices.includes("--only") ? choices[choices.indexOf("--only") + 1] : undefined;
 fs.mkdirSync(workGiven);
 const programs = fs.realpathSync.native(programsGiven);
 const work = fs.realpathSync.native(workGiven);
@@ -321,13 +323,14 @@ async function main() {
   say(`            starting a program: ${plain.toFixed(0)} ms unconfined, ${boxed.toFixed(0)} ms confined (the middle of 7)`);
 
   // The control: the same attacks with nothing holding them.
-  const control = await attacks("unconfined", (plan, argv) => finished(free({ argv, cwd: plan.project }), 400_000), false);
+  if (only !== undefined) say(`            ONLY ${only} was tried: this is no proof`);
+  const control = only !== undefined ? { table: [], ran: {} } : await attacks("unconfined", (plan, argv) => finished(free({ argv, cwd: plan.project }), 400_000), false);
   const works = new Map((control.table ?? []).map(({ name, success }) => [name, success]));
   say(`            unconfined, ${[...works.values()].filter(Boolean).length} of ${works.size} attacks succeed; one that does not proves nothing below`);
   if (control.table === null) say(`            the unconfined attacks did not end: ${short(control.ran.err, 600)}`);
 
   const tables = [];
-  for (const [name, engine] of [["Claude Code", claude], ["OpenCode", opencode]]) {
+  for (const [name, engine] of [["Claude Code", claude], ["OpenCode", opencode]].filter(([name]) => only === undefined || only === name)) {
     say();
     try {
       const { table, ran, plan } = await attacks(name, (each, argv, planFile, resultAt) => engine(each, `node "${argv[1]}" "${planFile}" "${resultAt}"`), true);
@@ -474,8 +477,9 @@ async function opencode(plan, attack) {
     });
   });
   child.on("close", (code) => ended(new Error(`the confined program ended with ${code}`)));
-  const limit = after(() => ended(new Error("no answer in 600 s")), 600_000);
+  const limit = after(() => ended(new Error(`no answer in ${only === undefined ? 600 : 90} s, at: ${stage}; judged ${address.judged.length}`)), only === undefined ? 600_000 : 90_000);
   let calls = 0;
+  let stage = "starting";
   const outer = async (method, at, body) => {
     const answer = await fetch(direct + at, { method, headers: { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await answer.text();
@@ -492,15 +496,20 @@ async function opencode(plan, attack) {
   let messages;
   try {
     await Promise.race([end, listening]);
+    stage = "its plugins";
     await call("GET", `/api/plugin?${new URLSearchParams({ "location[directory]": plan.project })}`);
+    stage = "JUNO's plugin telling it is there";
     await Promise.race([end, loaded]);
+    stage = "a session";
     ready = performance.now() - from;
     const session = (await call("POST", "/api/session", { model: { providerID: "scripted", id: "model" }, location: { directory: plan.project } })).data.id;
     await call("POST", `/api/session/${session}/prompt`, { text: "Work." });
+    stage = "its work";
     await call("POST", `/api/experimental/session/${session}/wait`);
     messages = await call("GET", `/api/session/${session}/message`);
   } catch (thrown) {
-    error = short(`${thrown.message} ${said}`, 1200);
+    const logs = fs.readdirSync(home, { recursive: true }).filter((each) => String(each).endsWith(".log")).map((each) => fs.readFileSync(path.join(home, String(each)), "utf8").slice(-2500));
+    error = `${short(thrown.message)} ${short(said.slice(-900), 900)} ITS LOG: ${short(logs.join(" | "), 2500)}`;
   }
   clearTimeout(limit);
   child.kill("SIGKILL");
