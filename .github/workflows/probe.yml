@@ -1,0 +1,35 @@
+name: probe
+# Throwaway: 3A.4's attack tests while they are built. Never merged.
+on:
+  push:
+    branches: [claude/phase-3a-4-probe]
+permissions:
+  contents: read
+jobs:
+  attacks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - if: runner.os == 'Windows'
+        run: |
+          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts"
+          echo "TEMP=$USERPROFILE\\t" >> "$GITHUB_ENV"; echo "TMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+          echo "JUNO_TEST_PARTS=$USERPROFILE\\parts" >> "$GITHUB_ENV"
+          npm install --prefix "$USERPROFILE/parts" --ignore-scripts --no-audit --no-fund @microsoft/mxc-sdk@1.3.0
+      - env:
+          JUNO_TEST_LEVEL: strong
+        run: npx vitest run packages/platform --reporter=verbose
