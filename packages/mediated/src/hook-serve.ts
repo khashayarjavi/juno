@@ -489,7 +489,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
         // workspace, verified by its trust anchor and held in its one grant store; the kernel checks every allowlisted command.
         trust: { levels: () => trustLevels, grants, workspace, checkCommand: fixedCommandRefusal, anchorText },
         // Phase 3A Increment 3A.4: how strongly this machine holds an AI's program, tried at every start; the programs JUNO brings for it lie with its code.
-        protection: await platform().confinement.find(join(platform().places.code, "parts"), tmpdir()),
+        protection: await platform().confinement.find(join(platform().places.code, "parts"), temporaryFolder()),
         // Phase 1 Increment 1.6 (D-540): the router's model catalogue, read at this start and again when /keys changed it (D-594).
         models: () => models,
         // Phase 1 Increment 1.7 (D-547): the kernel's changes of each engine run (kept before each write and edit, D-546),
