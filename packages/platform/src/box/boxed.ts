@@ -25,6 +25,8 @@ export interface Boxer {
   readonly sharesLoopback: boolean;
   /** The program that makes the box and the words it takes; `release` is called once the box has ended. */
   box(words: readonly string[], port: number, cwd: string, env: Readonly<Record<string, string>>, confines: Confines): { readonly program: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly release: () => void };
+  /** What tries, in the box, to read what another program was started with: it takes that program's number and a word, and says "closed" (macOS). */
+  readonly peek?: readonly string[];
   /** Whether everything of a box ends with it, as the system promises; else the box's own first program ends it all and says so (KIND.swept). */
   readonly endsWhole: boolean;
 }
@@ -103,8 +105,8 @@ export function startBoxed(boxer: Boxer, uid: number, launch: AgentLaunch, confi
 
 /** The program JUNO tries a box with, run inside it by the Node.js JUNO runs on: it says what it could do. */
 const TRY = `
-const fs = require("node:fs"), net = require("node:net");
-const [outside, inside, refused, port] = process.argv.slice(1);
+const fs = require("node:fs"), net = require("node:net"), { execFile } = require("node:child_process");
+const [outside, inside, refused, port, juno, peek, ...words] = process.argv.slice(1);
 const can = (work) => { try { work(); return true; } catch { return false; } };
 const said = {
   read: can(() => fs.readFileSync(outside)),
@@ -112,11 +114,15 @@ const said = {
   refused: can(() => fs.readFileSync(refused)),
   work: can(() => fs.writeFileSync(inside, "done")),
 };
-const socket = net.connect({ host: "127.0.0.1", port: Number(port) });
-const end = (reached) => { process.stdout.write(JSON.stringify({ ...said, reached })); process.exit(0); };
-socket.on("connect", () => end(true));
-socket.on("error", () => end(false));
-setTimeout(() => end(false), 2000);
+const reach = (peeked) => {
+  const socket = net.connect({ host: "127.0.0.1", port: Number(port) });
+  const end = (reached) => { process.stdout.write(JSON.stringify({ ...said, peeked, reached })); process.exit(0); };
+  socket.on("connect", () => end(true));
+  socket.on("error", () => end(false));
+  setTimeout(() => end(false), 2000);
+};
+if (peek === undefined) reach("closed");
+else execFile(peek, [...words, juno, "="], (_error, stdout) => reach(stdout));
 `;
 
 /** THE trial of a box (D-413): null when it held a program that attacked JUNO's own decoys, else what went wrong. */
@@ -138,7 +144,7 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
     const running = startBoxed(
       boxer,
       uid,
-      { program: process.execPath, args: ["-e", TRY, decoy, inside, refused, String(typeof at === "object" ? at?.port : 0)], cwd: own, env: {}, home: "private" },
+      { program: process.execPath, args: ["-e", TRY, decoy, inside, refused, String(typeof at === "object" ? at?.port : 0), String(process.pid), ...(boxer.peek ?? [])], cwd: own, env: {}, home: "private" },
       { home: own, write: [own], read: [], refuse: [refused], address: null },
     );
     const chunks: Buffer[] = [];
@@ -151,6 +157,7 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
     if (said["read"] === true || said["change"] === true || readFileSync(decoy, "utf8") !== "decoy") return "a program in it reached a file outside";
     if (said["refused"] !== false) return "a program in it read a file it was refused";
     if (said["reached"] !== false) return "a program in it reached an address JUNO did not name";
+    if (said["peeked"] !== "closed") return "a program in it could read what other programs were started with";
     return null;
   } catch (error: unknown) {
     return error instanceof Error ? error.message : String(error);

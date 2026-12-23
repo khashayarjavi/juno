@@ -17,6 +17,16 @@ export const SANDBOX = "/usr/bin/sandbox-exec";
 const PERL = "/usr/bin/perl";
 export const WARDEN = fileURLToPath(new URL("./warden.pl", import.meta.url));
 
+/**
+ * Says "found" when program `pid` was started with `word` in its words or its environment and this one can read it, else
+ * "closed" (KERN_PROCARGS2). A box that leaves it open on this version of macOS is no box (boxRefusal).
+ */
+export const PEEK: readonly string[] = [
+  PERL,
+  "-e",
+  "my ($pid, $word) = @ARGV; my $name = pack 'i3', 1, 49, $pid; my $room = \"\\0\" x 1_048_576; my $long = pack 'Q', length $room; print syscall(202, $name, 3, $room, $long, 0, 0) == 0 && index($room, $word) >= 0 ? 'found' : 'closed'",
+];
+
 /** A path as a profile's own string. */
 const quoted = (path: string): string => {
   if (/[\0\n\r]/.test(path)) throw new Error("a path with a line break cannot be held");
@@ -29,10 +39,11 @@ const above = (path: string): string[] => (dirname(path) === path ? [] : [dirnam
 
 /**
  * What every program of macOS reads to run at all: the system's own files, and the programs the person installed. The
- * two places those go hold data and settings of theirs too (`var`, `etc`): only the parts that are programs are open.
+ * two places those go hold data and settings of theirs too (`var`, `etc`): only the parts that are programs are open. Of
+ * `/System` only parts are named, because `/System/Volumes/Data` is the person's own disk.
  */
 const INSTALLED = ["/opt/homebrew", "/usr/local"].flatMap((place) => ["bin", "sbin", "lib", "opt", "Cellar", "Frameworks", "include", "share", "etc/openssl@3/openssl.cnf", "etc/openssl@3/cert.pem", "etc/ca-certificates"].map((part) => `${place}/${part}`));
-const SYSTEM = ["/usr/bin", "/usr/lib", "/usr/libexec", "/usr/sbin", "/usr/share", ...INSTALLED, "/bin", "/sbin", "/System", "/Library/Apple", "/Library/Developer", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select"];
+const SYSTEM = ["/usr/bin", "/usr/lib", "/usr/libexec", "/usr/sbin", "/usr/share", ...INSTALLED, "/bin", "/sbin", "/System/Library", "/System/Cryptexes", "/System/Volumes/Preboot/Cryptexes", "/Library/Apple", "/Library/Developer", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select"];
 const SETTINGS = ["/private/etc/hosts", "/private/etc/localtime", "/private/etc/passwd", "/private/etc/protocols", "/private/etc/services", "/private/etc/shells", "/private/etc/ssl/openssl.cnf", "/private/etc/ssl/cert.pem", "/private/etc/zshenv", "/private/etc/zprofile", "/private/etc/zshrc", "/private/etc/bashrc", "/private/etc/profile", "/Library/Preferences/com.apple.networkd.plist"];
 const DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/dtracehelper"];
 
@@ -46,10 +57,14 @@ export function profile(port: number, files: { readonly write: readonly string[]
     "(allow process-exec*)",
     "(allow process-fork)",
     "(allow signal (target same-sandbox))",
+    // The words and the environment another program was started with (a key among them) are its own (D-711): macOS gives
+    // them by either way. A program of the same group stays open to the second even so: a box is a session of its own.
+    "(deny process-info* (target others))",
     "(allow process-info* (target same-sandbox))",
     // The numbers of what runs, and nothing about it: warden.pl's way to know that nothing of the sandbox is left.
     "(allow process-info-listpids)",
     "(allow sysctl-read)",
+    "(deny sysctl-read (sysctl-name-prefix \"kern.procargs\"))",
     "(allow pseudo-tty)",
     // A terminal is the program's only when it made it: every other one is the person's, where they type (D-710).
     "(allow file-ioctl (literal \"/dev/null\"))",
@@ -78,6 +93,7 @@ export const macosBoxer: Boxer = {
   // A program that leaves its parent goes on, still held; the box's first program, held with it, ends them all (D-704).
   endsWhole: false,
   sharesLoopback: true,
+  peek: PEEK,
   box: (words, port, _cwd, given, { home, write, read, refuse }) => {
     const temporary = join(home, "tmp");
     mkdirSync(temporary, { recursive: true });

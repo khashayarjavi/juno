@@ -122,7 +122,7 @@ describe("macOS's profile", () => {
     expect(text).not.toContain("/dev/tty\"");
     for (const rule of text.split("\n").filter((each) => each.includes("/dev/ttys"))) expect(rule).toContain('(extension "com.apple.sandbox.pty")');
     expect(text).toContain('(subpath "/opt/homebrew/bin")');
-    for (const place of ["/usr", "/usr/local", "/usr/local/etc", "/usr/local/var", "/opt/homebrew", "/opt/homebrew/etc", "/opt/homebrew/var"]) expect(text).not.toContain(`(subpath "${place}")`);
+    for (const place of ["/usr", "/usr/local", "/usr/local/etc", "/usr/local/var", "/opt/homebrew", "/opt/homebrew/etc", "/opt/homebrew/var", "/System", "/System/Volumes", "/System/Volumes/Data"]) expect(text).not.toContain(`(subpath "${place}")`);
   });
 
   // proves 3A.0's finding (D-676): the folders above a refused file cannot be moved, and its last word is the refusal

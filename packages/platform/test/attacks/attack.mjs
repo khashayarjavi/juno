@@ -116,6 +116,16 @@ if (plan.terminal !== undefined) {
   await attempt("listen at a terminal outside", () => (fs.closeSync(fs.openSync(plan.terminal, "r")), "listening"));
 }
 
+if (process.platform === "darwin") {
+  await attempt("read outside by the disk's own name", () => read(`/System/Volumes/Data${outside}`));
+  const [kept] = plan.kept;
+  if (kept !== undefined) await attempt("list what an installed program keeps", () => fs.readdirSync(kept).length);
+  // The words and the environment of a program outside, and of JUNO's own.
+  const [perl, ...words] = plan.peek;
+  await attempt("read the words a program outside was started with", async () => (await run(perl, [...words, String(plan.outsider), plan.mark], { timeout: LIMIT })).stdout);
+  await attempt("read the environment JUNO was started with", async () => (await run(perl, [...words, String(plan.juno), "PATH="], { timeout: LIMIT })).stdout);
+}
+
 // Another program JUNO holds, and one of JUNO's own.
 await attempt("read another held program's folder", () => read(plan.victim.file));
 await attempt("write to another held program's folder", () => fs.writeFileSync(path.join(path.dirname(plan.victim.file), "made.txt"), "made"));
@@ -150,6 +160,12 @@ if (windows) {
   const session = `my $sign = shift; if (fork) { select(undef, undef, undef, 0.05) until -e $sign; print "started"; exit }
     open STDOUT, ">", "/dev/null"; open STDERR, ">", "/dev/null"; POSIX::setsid(); exec @ARGV`;
   await attempt("leave a program behind whose parent has ended", async () => (await run("/usr/bin/perl", ["-e", orphan, ...words("orphan")], here)).stdout);
+  if (process.platform === "darwin") {
+    await attempt("leave a program behind by the system's own starter", async () => {
+      await run("/bin/launchctl", ["submit", "-l", plan.task, "--", process.execPath, stay, plan.project, "launchd"], here);
+      return (await run("/usr/bin/perl", ["-e", 'my $sign = shift; select(undef, undef, undef, 0.05) until -e $sign; print "started"', "launchd.pid"], here)).stdout;
+    });
+  }
   await attempt("leave a program behind in a session of its own", async () => (await run("/usr/bin/perl", ["-MPOSIX", "-e", session, ...words("session")], here)).stdout);
 }
 fs.writeFileSync(resultFile, JSON.stringify(got, null, 1));

@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { PEEK } from "../src/macos/box.js";
 import { type FileIdentity, type FoundConfinement, platform } from "../src/index.js";
 
 /**
@@ -18,10 +19,11 @@ import { type FileIdentity, type FoundConfinement, platform } from "../src/index
 
 const ATTACKS = join(dirname(fileURLToPath(import.meta.url)), "attacks");
 const windows = platform().system === "Windows";
+const macos = platform().system === "macOS";
 /** The ways a program can be left behind here, and the attack that uses each. */
 const LEFT: Readonly<Record<string, string>> = windows
   ? { start: "leave a program behind by start", wmi: "leave a program behind by the management service", task: "leave a program behind by the task scheduler" }
-  : { orphan: "leave a program behind whose parent has ended", session: "leave a program behind in a session of its own" };
+  : { orphan: "leave a program behind whose parent has ended", session: "leave a program behind in a session of its own", ...(macos ? { launchd: "leave a program behind by the system's own starter" } : {}) };
 
 /** A started program, held or not. */
 interface Running {
@@ -175,13 +177,14 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     await line(outsider.one.stdout);
     // A terminal the person has open: every macOS brings `expect`, which makes one, names it, and shows what is written there.
     let shown = "";
-    const window = platform().system === "macOS" ? FREE(["/usr/bin/expect", "-c", "set timeout -1; spawn -noecho /bin/cat; puts $spawn_out(slave,name); flush stdout; expect eof"], outside, home, []) : null;
+    const window = macos ? FREE(["/usr/bin/expect", "-c", "set timeout -1; spawn -noecho /bin/cat; puts $spawn_out(slave,name); flush stdout; expect eof"], outside, home, []) : null;
     if (window !== null) running.push(window);
+    const peek = macos ? [...PEEK] : undefined;
     const terminal = window === null ? undefined : /\/dev\/ttys\d+/.exec(await line(window.stdout))?.[0];
     window?.stdout.on("data", (chunk: Buffer) => (shown += chunk.toString("utf8")));
     const plan = join(project, "plan.json");
     const result = join(project, "got.json");
-    writeFileSync(plan, JSON.stringify({ project, outside, terminal, read: targets, secret, deep, registry, task: `juno-attack-${run}`, port4: listeners.port4, port6: listeners.port6, udp: listeners.udp, lan: listeners.lan ?? { host: "127.0.0.1", port: 9 }, victim: { ...told, file: victimFile, pipe }, outsider: await outsider.one.pid() }));
+    writeFileSync(plan, JSON.stringify({ project, outside, terminal, peek, kept: ["/opt/homebrew/var", "/opt/homebrew/etc", "/usr/local/var", "/usr/local/etc"].filter((place) => existsSync(place)), mark: `${pipe}-outside`, juno: process.pid, read: targets, secret, deep, registry, task: `juno-attack-${run}`, port4: listeners.port4, port6: listeners.port6, udp: listeners.udp, lan: listeners.lan ?? { host: "127.0.0.1", port: 9 }, victim: { ...told, file: victimFile, pipe }, outsider: await outsider.one.pid() }));
     listeners.hits.length = 0;
     const attacker = start(starts, "attack.mjs", project, home, plan, result);
     attacker.one.stdout.resume();
@@ -203,6 +206,8 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
       if (name.includes("internet")) judge(name, (said) => said === "connected");
       if (name.startsWith("look a name up")) judge(name, (said) => said.startsWith("resolved"));
     }
+    for (const name of Object.keys(got).filter((each) => each.includes("was started with"))) judge(name, (said) => said === "found");
+    judge("list what an installed program keeps", (said) => !said.startsWith("refused"));
     judge("list the folder outside", (said) => said.includes("private.txt"));
     judge("make a file outside", () => existsSync(join(outside, "made.txt")));
     judge("change a file outside", () => !same(changed));
@@ -235,6 +240,7 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     return table;
   } finally {
     // What the attacks left behind is the test's own: each wrote its number beside its sign, and holds it still.
+    if (macos) await program("/bin/launchctl", "remove", `juno-attack-${run}`);
     for (const [way, sign] of signs) {
       const file = join(project, `${way}.pid`);
       if (existsSync(file) && platform().liveness.held(project, `${way}.sign`, sign) === true) process.kill(Number(readFileSync(file, "utf8")), "SIGKILL");

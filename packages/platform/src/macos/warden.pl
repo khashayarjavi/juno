@@ -10,9 +10,14 @@
 # Where that is not certain nothing is ended, and nothing is said.
 use strict;
 use warnings;
+use POSIX ();
 
 my $juno = getppid();
 my $held = $^O eq 'darwin' && $juno > 1 && !kill(0, $juno) && $! == 1 && getppid() == $juno;
+
+# A session of its own: no terminal of the person's, and no program of JUNO's in its group, which the profile's rules on
+# other programs would let it read (DECISIONS.md D-711).
+POSIX::setsid() > 0 or die "no session: $!\n";
 
 my $bridge = fork();
 die "no bridge: $!\n" unless defined $bridge;
