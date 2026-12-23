@@ -24,18 +24,30 @@ close STDIN;
 1 while waitpid($bridge, 0) != $bridge && $!{EINTR};
 my $code = $? & 127 ? 1 : $? >> 8;
 
-# True once the system says three times running that it found none: one that was just starting another counts as one.
-# One that has ended is still found until the system has taken note of it, so between two bursts this waits a moment.
+# True once no program of the sandbox is left but this one. The answer to the signal cannot say it: macOS counts every
+# ended program that nobody has taken note of yet, of the whole account. So the system is asked for all it runs at one
+# moment (proc_listpids), and each of them is looked at after: when all of them still run and none can be signalled from
+# here, none of them was the sandbox's, and only the sandbox could make another. One that went away in between may have
+# left another behind, so it is asked again; one that had already ended before the list was made is no matter.
 sub swept {
-    my @said;
+    my %ended;
     for my $burst (1 .. 5_000) {
-        my $none = 0;
-        for my $try (1 .. 20) {
-            if (syscall(37, -1, 9, 0) == 0) { $none = 0; warn "found at burst $burst try $try\n" if $ENV{JUNO_SAY} && ($burst < 4 || $burst % 1000 == 0) && $try < 3; next; }
-            warn "none: $!\n" if $ENV{JUNO_SAY};
-            return 0 unless $!{ESRCH} || $!{EPERM};
-            return 1 if ++$none == 3;
+        syscall(37, -1, 9, 0);
+        my $room = "\0" x 400_000;
+        my $long = syscall(336, 1, 1, 0, 0, $room, length $room);
+        return 0 if $long <= 0;
+        my @all = unpack 'i*', substr $room, 0, $long;
+        # The list is newest first, and a short one ends early: only with the system's first program in it is it whole.
+        my $clear = grep { $_ == 1 } @all;
+        my %now;
+        for my $pid (@all) {
+            next if $pid <= 1 || $pid == $$;
+            if (!defined getpgrp $pid) { $now{$pid} = 1; $clear = 0 unless $ended{$pid}; }
+            elsif (kill(0, $pid) || $! != 1) { $clear = 0; }
         }
+        warn "burst $burst long $long clear $clear ended ".keys(%now)."\n" if $ENV{JUNO_SAY} && $burst < 8;
+        return 1 if $clear;
+        %ended = %now;
         select undef, undef, undef, 0.001;
     }
     return 0;

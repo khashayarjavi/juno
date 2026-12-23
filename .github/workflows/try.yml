@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: "22" }
       - run: npm ci --no-audit --no-fund
+      - run: node alone.mjs
       - run: chmod +x watch.sh; sw_vers; ./watch.sh 20 node raw.mjs 1000; ./watch.sh 30 node raw.mjs 100000; ./watch.sh 40 node raw.mjs 3000001
         timeout-minutes: 2
       - run: ./watch.sh 60 npx vitest run packages/platform/test/confinement.test.ts -t "carries input" --reporter=verbose
