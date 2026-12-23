@@ -248,7 +248,7 @@ export function openSubject(options: WorldOptions): ConformanceSubject {
   const engine = new OpenEngine({
     host: new FakeOpenCode([], () => undefined),
     program: "/opt/opencode/bin/opencode",
-    kernel: { admit: () => Promise.reject(new Error("unused")), preToolUse: () => Promise.reject(new Error("unused")), postToolUse: () => Promise.reject(new Error("unused")), addGrants: () => ({ ok: false, failures: ["unused"] }) },
+    kernel: { admit: () => Promise.reject(new Error("unused")), preToolUse: () => Promise.reject(new Error("unused")), postToolUse: () => Promise.reject(new Error("unused")), stopping: () => undefined, callsGone: () => undefined, addGrants: () => ({ ok: false, failures: ["unused"] }) },
     journal: { observeEntries: () => () => undefined },
     parameters: openParameters(),
     providers: SCRIPTED_PROVIDERS,

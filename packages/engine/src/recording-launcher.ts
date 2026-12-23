@@ -28,6 +28,8 @@ export class StandInProcess extends EventEmitter implements AgentProcess {
   readonly stdin = new PassThrough();
   readonly stdout = new PassThrough();
   readonly started: Promise<{ readonly pid: number; readonly uid: number }>;
+  /** The stand-in runs nothing: gone once it exited; a test may give another. */
+  gone: Promise<void> = new Promise((resolve) => this.once("exit", () => resolve()));
   killed = false;
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;

@@ -122,7 +122,7 @@ export class FakeOpenCode implements OpenCodeHost {
     return new FakeServer(this, this.#turns, this.#run, this.#flaw === "skips_hooks" ? { before: [], after: [], commands: hooks.commands } : hooks, agents?.build?.steps ?? Number.MAX_SAFE_INTEGER, env, clients, () => {
       for (const client of clients.values()) client.close();
       started?.kill("SIGTERM");
-    });
+    }, started?.gone ?? null);
   }
 }
 
@@ -145,12 +145,19 @@ class FakeServer implements OpenCodeServer {
   #ids = 0;
 
   readonly #stop: () => void;
+  readonly gone: Promise<void>;
   readonly #clients: ReadonlyMap<string, ScriptedToolClient>;
 
-  constructor(host: FakeOpenCode, turns: FakeTurn[], run: FakeRun, hooks: Hooks, steps: number, env: Readonly<Record<string, string>>, clients: ReadonlyMap<string, ScriptedToolClient>, stop: () => void) {
+  constructor(host: FakeOpenCode, turns: FakeTurn[], run: FakeRun, hooks: Hooks, steps: number, env: Readonly<Record<string, string>>, clients: ReadonlyMap<string, ScriptedToolClient>, stop: () => void, gone: Promise<void> | null) {
     this.#clients = clients;
     this.#host = host;
-    this.#stop = stop;
+    // Started through the launcher: its word for it. Else nothing is alive once the server is closed.
+    let closed: () => void = () => undefined;
+    this.gone = gone ?? new Promise((resolve) => (closed = resolve));
+    this.#stop = () => {
+      stop();
+      closed();
+    };
     this.#env = env;
     this.#turns = turns;
     this.#run = run;

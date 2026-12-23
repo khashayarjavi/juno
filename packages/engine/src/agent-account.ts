@@ -43,6 +43,11 @@ export interface AgentProcess {
   off(event: "error", listener: (error: Error) => void): void;
   /** Resolves once the process is known to run as the agent account; rejects when it was refused or failed to start. */
   readonly started: Promise<{ readonly pid: number; readonly uid: number }>;
+  /**
+   * Resolves once nothing the launch started is alive, so nothing of it can change a file any more (D-669). While that
+   * is not known, and when it never will be (the launcher was lost), it stays unresolved.
+   */
+  readonly gone: Promise<void>;
 }
 
 /** Starts agent processes. The engines take one; only `agentAccountLauncher` makes one outside a test. */
@@ -107,6 +112,7 @@ export class LaunchedProcess extends EventEmitter implements AgentProcess {
   readonly stdin: Writable;
   readonly stdout = new PassThrough();
   readonly started: Promise<{ readonly pid: number; readonly uid: number }>;
+  readonly gone: Promise<void>;
   killed = false;
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
@@ -117,6 +123,7 @@ export class LaunchedProcess extends EventEmitter implements AgentProcess {
   #ended = false;
   #resolve: (value: { readonly pid: number; readonly uid: number }) => void = () => undefined;
   #reject: (error: Error) => void = () => undefined;
+  #gone: () => void = () => undefined;
 
   /** `judge` answers null when the started process may serve, or why not. */
   constructor(socket: Socket, spec: AgentLaunch, judge: (pid: number) => string | null) {
@@ -126,6 +133,7 @@ export class LaunchedProcess extends EventEmitter implements AgentProcess {
       this.#resolve = resolve;
       this.#reject = reject;
     });
+    this.gone = new Promise((resolve) => (this.#gone = resolve));
     // A refusal is reported through `started`, `error` and `exit`; whoever waits on none of them is not left with an
     // unhandled rejection.
     this.started.catch(() => undefined);
@@ -170,6 +178,7 @@ export class LaunchedProcess extends EventEmitter implements AgentProcess {
   }
 
   #receive(type: string, payload: Buffer, judge: (pid: number) => string | null): void {
+    if (type === FRAME.gone) this.#gone();
     if (this.#ended) return;
     if (type === FRAME.started) {
       const started = parseStarted(payload);
@@ -189,7 +198,11 @@ export class LaunchedProcess extends EventEmitter implements AgentProcess {
     } else if (type === FRAME.exit) {
       const exit = parseExit(payload);
       this.#end(exit.code, exit.signal, null);
+      // What is left is the launcher's word that nothing is: it keeps no program that only wants to exit waiting.
+      this.#socket.unref();
     } else if (type === FRAME.refused) {
+      // Refused before anything started: nothing is left of it.
+      if (this.#held !== null) this.#gone();
       this.#end(1, null, new IsolationError(`the agent launcher refused: ${parseReason(payload)}`));
     }
   }
@@ -200,7 +213,7 @@ export class LaunchedProcess extends EventEmitter implements AgentProcess {
     this.#held = null;
     this.exitCode = code;
     this.signalCode = signal;
-    this.#socket.destroy();
+    if (error !== null) this.#socket.destroy();
     this.stdout.end();
     if (error !== null) {
       this.#reject(error);

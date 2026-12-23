@@ -516,6 +516,8 @@ export class MediatedSessions {
   /** The timer that releases ended sessions' locks, running only while a lock is held (D-445). */
   #sweep: ReturnType<typeof setInterval> | null = null;
   #closed = false;
+  /** The sessions being stopped whose calls may still have something alive (D-669). */
+  readonly #stopping = new Set<string>();
   /**
    * §3.3 (D-445, review rounds 2 and 3): what each session's calls hold locked, by session and call, each call under a
    * holder of its own. A call's locks are released when the end of its effect is seen: its result, whenever it arrives
@@ -1437,6 +1439,26 @@ export class MediatedSessions {
   }
 
   /**
+   * D-669: a hosted session is being stopped. From now on no result releases a lock of its calls: the program that runs
+   * them reports a stopped command as ended while what it started may still live. `callsGone` releases them.
+   */
+  stopping(sessionId: string): void {
+    this.#stopping.add(`session-${sessionId}`);
+  }
+
+  /**
+   * D-669: a hosted session is over and nothing its calls started is alive (the engine has the launcher's word for it), so
+   * they can change nothing any more: every lock they still hold is released, each release journalled. A service that is
+   * closing writes nothing more; its locks end with its process (D-445).
+   */
+  callsGone(sessionId: string): void {
+    const id = `session-${sessionId}`;
+    if (this.#closed || !this.#layer.writable) return;
+    this.#stopping.delete(id);
+    this.#releaseAll(id, this.#sessions.get(id), "calls_gone");
+  }
+
+  /**
    * §6.4, §3.3 (D-445, review round 4 F2): how a session has ended, or null while it runs: its TTL passed, it was stopped
    * for good (by THE rule, from wherever the stop came: its own call, a phone decline, a journal-wide stop), or its state
    * left running.
@@ -1500,7 +1522,7 @@ export class MediatedSessions {
   #unlock(session: Session, callSeq: number | null, toolUseId: string | null): void {
     const id = session.task.id;
     const calls = this.#held.get(id);
-    if (calls === undefined) return;
+    if (calls === undefined || this.#stopping.has(id)) return;
     const found = this.#heldCall(id, callSeq, toolUseId);
     if (found === undefined) return;
     const [seq, held] = found;

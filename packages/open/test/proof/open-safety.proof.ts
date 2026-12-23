@@ -46,6 +46,8 @@ it("stops a command moved to the background, and hides the secrets from every co
   const kernel: OpenKernel = {
     admit: () => Promise.resolve({ admitted: true, task_id: "proof" }),
     preToolUse: () => Promise.resolve({ decision: "none" }),
+    stopping: () => undefined,
+    callsGone: () => undefined,
     postToolUse: (input) => {
       recorded.push(input);
       return Promise.resolve({ recorded: true });

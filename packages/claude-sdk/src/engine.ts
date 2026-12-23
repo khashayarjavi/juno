@@ -78,6 +78,10 @@ export interface ClaudeSdkKernel {
   postToolUse(input: unknown): Promise<{ readonly recorded: boolean }>;
   /** Claude Code's conversation runs for this session until it is ended: the guest hook, where installed, is answered by `judge` (D-659). */
   host(sessionId: string, conversation: string, judge: HostedJudge): HostedConversation;
+  /** The session is being stopped: its calls keep their locks whatever is reported of them, until `callsGone` (D-669). */
+  stopping(sessionId: string): void;
+  /** The session is over and nothing its calls started is alive: their locks are released (D-669). */
+  callsGone(sessionId: string): void;
   addGrants(sessionId: string, grantIds: readonly string[]): { readonly ok: true; readonly added: readonly string[] } | { readonly ok: false; readonly failures: readonly string[] };
 }
 
@@ -162,6 +166,8 @@ class ClaudeSdkSession implements EngineSession {
   /** The one judgement of each call of the running conversation, by its id: the guest hook and the engine's own both use it (D-659). */
   readonly #judgements = new Map<string, { readonly tool: unknown; readonly input: unknown; readonly output: Promise<PreToolUseOutput | Record<string, never>> }>();
   #abort: AbortController | null = null;
+  /** Resolves once nothing of any Claude Code this session started is alive (D-669). */
+  #gone: Promise<unknown> = Promise.resolve();
   #stopping = false;
   /** Why the kernel parked the session, from its journal, while it waits for the operator. */
   #parked: string | null = null;
@@ -244,6 +250,7 @@ class ClaudeSdkSession implements EngineSession {
 
   stop(): Promise<EngineOutcome> {
     this.#stopping = true;
+    this.#options.kernel.stopping(this.id);
     this.#abort?.abort();
     // A session not in a conversation now (not started, parked, ended) is stopped at once; a running one at its next
     // safe point, and no call starts after this returns: every hook from now on is denied.
@@ -376,6 +383,7 @@ class ClaudeSdkSession implements EngineSession {
     const env: Record<string, string> = {};
     for (const [name, value] of Object.entries(spawn.env)) if (value !== undefined && !API_KEY_VARIABLES.includes(name) && !AGENT_RESERVED_VARIABLES.includes(name)) env[name] = value;
     const started = this.#options.launcher.launch({ program: spawn.command, args: spawn.args, cwd: spawn.cwd ?? this.#settings.cwd, env, ...(keyAllowed ? {} : { remove: API_KEY_VARIABLES }), home: "account" });
+    this.#gone = Promise.all([this.#gone, started.gone]);
     if (spawn.signal.aborted) started.kill("SIGTERM");
     else spawn.signal.addEventListener("abort", () => started.kill("SIGTERM"), { once: true });
     return started;
@@ -555,10 +563,25 @@ class ClaudeSdkSession implements EngineSession {
 
   #finish(state: EngineState, reason: string | null): EngineOutcome {
     this.#state = state;
+    if (state !== "ended") this.#letGo();
     this.#report({ type: "done", state, reason });
     this.#unobserve?.();
     this.#unobserve = null;
     return this.#outcome(state, reason);
+  }
+
+  /**
+   * The session is over, stopped or failed: its calls let go of the project once nothing of them is alive (D-669), which
+   * the outcome does not wait for. No call is judged from now on, and one being judged now is waited for.
+   */
+  #letGo(): void {
+    this.#stopping = true;
+    this.#options.kernel.stopping(this.id);
+    this.#gone
+      .then(() => this.#queue)
+      .then(() => this.#options.kernel.callsGone(this.id))
+      // A release that cannot be written leaves the lock held (fail closed).
+      .catch(() => undefined);
   }
 
   #outcome(state: EngineState, reason: string | null): EngineOutcome {
