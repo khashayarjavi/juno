@@ -1,3 +1,4 @@
+import { modeKept } from "../../../test/support/programs.js";
 import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -116,7 +117,7 @@ describe("Increment 2.4 item 6: the key reaches that server only", () => {
   it("keeps a key in a file of its own, and deletes it with its package", () => {
     const folder = join(dir, "keys", "notes");
     expect(readdirSync(folder)).toHaveLength(1);
-    expect([folder, join(folder, readdirSync(folder)[0] ?? "")].map((path) => statSync(path).mode & 0o777)).toEqual([0o700, 0o600]);
+    expect([folder, join(folder, readdirSync(folder)[0] ?? "")].map((path) => statSync(path).mode & 0o777)).toEqual([modeKept(0o700), modeKept(0o600)]);
     const refused = (): void => keys.keep(server(), "NOTES_KEY", "a key with spaces");
     expect(refused).toThrow("does not look like a key");
     expect(refused).not.toThrow(/a key with spaces/);

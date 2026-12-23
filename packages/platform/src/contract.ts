@@ -43,6 +43,8 @@ export interface PlatformFiles {
   readonly nothing: string;
   /** Whether two spellings of a name, of another letter case, may be one file here. */
   readonly folds: boolean;
+  /** Whether a file keeps the mark that it is a program (its execute bit): where it does not, nobody can read or change the mark. */
+  readonly programMark: boolean;
   /** Opens `path` for `use`; the descriptor. A link at its end is refused with ELOOP. `mode` counts when a file is made. */
   open(path: string, use: FileUse, mode?: number): number;
   /** Why `path` is not an absolute path in this system's own plain form, the only one JUNO judges (D-173); null when it is. */

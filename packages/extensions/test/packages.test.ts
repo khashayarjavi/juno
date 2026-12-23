@@ -1,4 +1,4 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, KEEPS_MODES, modeKept } from "../../../test/support/programs.js";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -280,10 +280,10 @@ describe("Increment 2.1: the store (item 3)", () => {
     const paths = readdirSync(root, { recursive: true, withFileTypes: true }).map((entry) => join(entry.parentPath, entry.name));
     for (const path of paths.filter((each) => each.startsWith(join(root, "kept")))) {
       const mode = statSync(path).mode;
-      expect(mode & 0o022, path).toBe(0);
+      if (KEEPS_MODES) expect(mode & 0o022, path).toBe(0);
       expect(mode & 0o004, path).toBe(0o004);
     }
-    expect(statSync(join(root, "inbox")).mode & 0o777).toBe(0o700);
+    expect(statSync(join(root, "inbox")).mode & 0o777).toBe(modeKept(0o700));
   });
 
   const damages: readonly [string, (files: string) => void, RegExp][] = [
