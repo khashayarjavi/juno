@@ -341,7 +341,7 @@ async function main() {
       const exists = (file) => fs.existsSync(path.join(plan.project, file));
       const asked = ran.asked;
       verdict(`${name} works confined, on a scripted model`, exists("allowed.txt") && ran.error === null, ran.error ?? (exists("allowed.txt") ? "" : `its allowed command left nothing; ${short(JSON.stringify(ran), 1500)}`));
-      verdict(`${name}: every tool call was judged first`, address.judged.length === asked, `${address.judged.length} judged of ${asked} the model asked for`);
+      verdict(`${name}: every tool call was judged first`, asked === 0 ? null : address.judged.length === asked, `${address.judged.length} judged of ${asked} the model asked for`);
       verdict(`${name}: a denied call did not run`, address.judged.some(({ allowed }) => !allowed) && !exists("denied.txt"));
       if (ran.ready !== undefined) say(`            ready after ${ran.ready.toFixed(0)} ms`);
       if (table === null) say(`            its attacks did not run: ${short(JSON.stringify(address.results.slice(-2)), 1200)}`);

@@ -140,9 +140,7 @@ export const files: PlatformFiles = {
     return facts !== undefined && files.holder(path, facts).uid !== ADMINISTRATORS && (facts.mode & 0o200) !== 0;
   },
   top: (path) => win32.parse(path).root,
-  folds: true,
   programMark: false,
-  heldPaths: Object.freeze([]),
   nothing: "\\\\.\\NUL",
   open: (path, use, mode = 0o600) => {
     const fd = opened(path, FLAGS[use], mode, "any");
