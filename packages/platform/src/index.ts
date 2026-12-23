@@ -5,6 +5,8 @@
 import process from "node:process";
 import type { Platform } from "./contract.js";
 import { linux } from "./linux/index.js";
+import { macos } from "./macos/index.js";
+import { windows } from "./windows/index.js";
 
 export {
   type ApprovalWay,
@@ -30,7 +32,7 @@ export { type PlatformProperty, type PlatformResult, runPlatformConformance } fr
 export { commandText, displayLine, quoteArgument, quoted, shownName } from "./text.js";
 
 /** Every driver, by the name Node gives the system. */
-export const DRIVERS: Readonly<Partial<Record<NodeJS.Platform, Platform>>> = Object.freeze({ linux });
+export const DRIVERS: Readonly<Partial<Record<NodeJS.Platform, Platform>>> = Object.freeze({ linux, darwin: macos, win32: windows });
 
 export class NoDriver extends Error {
   override readonly name = "NoDriver";

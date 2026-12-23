@@ -142,7 +142,10 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
       must(processes.pid === process.pid, "it takes this program for another");
       must(processes.isRunning(process.pid) === true, "this program is not seen as running");
       const start = processes.startTime(process.pid);
-      must(start !== null && start === processes.startTime(process.pid), "when this program started is not told, or told differently each time");
+      must(start === processes.startTime(process.pid), "when this program started is told differently each time");
+      must((start === null) === (processes.pidNamespace() === null), "process numbers are to be trusted, and when this program started is not told");
+      must((processes.hostId() ?? "") !== "" && processes.hostId() === processes.hostId(), "the machine is not told");
+      must((processes.bootId() ?? "") !== "" && processes.bootId() === processes.bootId(), "the machine's start is not told");
       const holds = processes.accountsOf(process.pid);
       must(holds !== null && holds.includes(accounts.self.acting), "this program's own account is not told");
       must(processes.accountsOf(0x7fffffff) === null, "a program that is not there has an account");

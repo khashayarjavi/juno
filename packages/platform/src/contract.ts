@@ -25,7 +25,7 @@ export type ProtectionLevel = (typeof PROTECTION_LEVELS)[number];
  */
 export type FileUse = "read" | "read-at-once" | "change" | "add" | "replace" | "make";
 
-/** A file or folder as the system itself knows it, whatever it is called now. */
+/** A file or folder as the system itself knows it, whatever it is called now. `ino` is a whole number a script can hold exactly. */
 export type FileIdentity = { readonly dev: number; readonly ino: number };
 
 export type NamedPath = { readonly what: string; readonly path: string };
@@ -72,10 +72,10 @@ export interface PlatformProcesses {
   hostId(): string | null;
   /** The machine's current start: another value after every restart. */
   bootId(): string | null;
-  /** Within which a process number names one process. */
+  /** Within which a process number names one process. Null where `startTime` cannot tell two of them apart: only the sign of life counts there. */
   pidNamespace(): string | null;
   isRunning(pid: number): boolean | null;
-  /** When a process started, in the system's own count since the machine's start. */
+  /** When a process started, in the system's own count since the machine's start; null where only another program could say. */
   startTime(pid: number): number | null;
   /** Every account a process holds; null when it is gone. */
   accountsOf(pid: number): readonly number[] | null;
@@ -97,14 +97,14 @@ export interface PlatformAccounts {
 export interface PlatformPrograms {
   readonly git: string;
   readonly ssh: string;
-  /** Prints the SHA-256 of the files named. */
+  /** Prints the SHA-256 of the files named: a program of the sealed container's Linux, on every system. */
   readonly hash: string;
-  /** Lists a folder. */
+  /** Lists a folder: the container's too. */
   readonly list: string;
   /** Prints a file. */
   readonly print: string;
-  /** Runs another program with a limit on the size of the files it makes. */
-  readonly limit: string;
+  /** Runs another program with a limit on the size of the files it makes; null where the system has none. */
+  readonly limit: string | null;
   /** Answers "no" to whatever it is asked: in place of a program that would ask for a login. */
   readonly refuse: string;
   /** The container program, for who wants one (P3A-R4): found through the search path. */
