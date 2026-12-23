@@ -1,4 +1,4 @@
-import { GIT } from "../../../test/support/programs.js";
+import { GIT, KEEPS_MODES } from "../../../test/support/programs.js";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ afterEach(() => {
 
 const spec = (journal: string) => ({ service: "runner" as const, journal, workspaces: [join(dir, "work")], state: [], anchor: null });
 
-describe("D-195: state not yet created is never left to a shared folder", () => {
+describe.runIf(KEEPS_MODES)("D-195: state not yet created is never left to a shared folder", () => {
   // proves §3.4.1 / D-195: a journal that does not exist yet, under a folder others can write (even with the sticky bit),
   // is refused, since another user could create it between the check and the open
   it("refuses a journal not yet created in a shared sticky folder", () => {

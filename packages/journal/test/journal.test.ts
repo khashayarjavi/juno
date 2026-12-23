@@ -1,3 +1,4 @@
+import { platform } from "../../platform/src/index.js";
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -382,7 +383,7 @@ describe("payloads (D-025: the chain covers each payload's digest, never its byt
 describe("journal location (§3.2, §3.4.1: no selector may name journal storage)", () => {
   // proves §3.4.1: the journal cannot be opened, read or written anywhere a selector could name
   it.each(["/work", "/work/journal", "/work/repo/.juno", "/", "journal", "/journal/../work", ""])("refuses the journal root %j", (bad) => {
-    expect(() => JournalWriter.open(bad)).toThrow(bad.startsWith("/") && !bad.includes("..") ? JournalLocationError : BoundaryError);
+    expect(() => JournalWriter.open(bad)).toThrow(platform().files.refusal(bad) === null && !bad.includes("..") ? JournalLocationError : BoundaryError);
     expect(() => readTrajectory(bad, TASK)).toThrow();
     expect(() => verifyTrajectory(bad, TASK)).toThrow();
     expect(() => readPayload(bad, contentAddress("x"))).toThrow();

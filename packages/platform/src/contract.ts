@@ -141,6 +141,8 @@ export interface PlatformAccounts {
 /** Programs of the system JUNO starts itself, by their full paths: never found through a search path (CLAUDE.md §2 rule 8). */
 export interface PlatformPrograms {
   readonly git: string;
+  /** What git is given in place of a settings file, or of a folder of hooks, it must not find. */
+  readonly gitNothing: string;
   readonly ssh: string;
   /** Prints the SHA-256 of the files named: a program of the sealed container's Linux, on every system. */
   readonly hash: string;

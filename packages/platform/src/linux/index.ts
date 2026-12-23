@@ -16,6 +16,7 @@ import { processes } from "./processes.js";
 
 const programs: PlatformPrograms = Object.freeze({
   git: "/usr/bin/git",
+  gitNothing: "/dev/null",
   ssh: "/usr/bin/ssh",
   hash: "/usr/bin/sha256sum",
   list: "/usr/bin/ls",
