@@ -8410,3 +8410,9 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
 - Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests of the queue that name one get 46 s, on every system, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. (Those 15.2 s are on the machine's fast disk; CI moves the user's profile there, because its C: flushes a file over ten times slower.) No assertion changed, and no test judges by time.
+
+## D-691 — A tool server's key is taken out before anything reads what the server sent
+- Date: 2026-12-23
+- Status: autopilot ruling (the overnight run's list, item 1; B-392; adds to D-631)
+- The keys go out of each answer and each reason where it arrives, before a reason is cut to length or escaped, so no part of one stays. The longest key goes first.
+- A key shorter than 8 characters is not taken out: it is found in ordinary words, and would garble every answer. A real key is longer.
