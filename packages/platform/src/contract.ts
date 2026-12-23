@@ -127,6 +127,8 @@ export interface PlatformProcesses {
   bootId(): string | null;
   /** Within which a process number names one process. Null where `startTime` cannot tell two of them apart: only the sign of life counts there. */
   pidNamespace(): string | null;
+  /** Whether the machine numbers all its processes in one row, so that a number nobody has is proof that its process has ended. */
+  readonly oneNumbering: boolean;
   isRunning(pid: number): boolean | null;
   /** When a process started, in the system's own count since the machine's start; null where only another program could say. */
   startTime(pid: number): number | null;

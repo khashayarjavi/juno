@@ -52,6 +52,8 @@ export const processes: PlatformProcesses = {
       return null;
     }
   },
+  // Containers and WSL's instances each number their own (D-270).
+  oneNumbering: false,
   isRunning(pid: number): boolean | null {
     try {
       process.kill(pid, 0);

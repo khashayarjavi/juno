@@ -53,6 +53,18 @@ const expectRefused = (p: HostProbe, reason: RegExp): void => {
 };
 
 describe("a stale runner lock is cleared only when its owner is provably dead (D-025, D-064 amended by D-069)", () => {
+  // proves D-690: on a system without PID namespaces (Windows, macOS) a PID nobody has ends the lock; one somebody has,
+  // or that cannot be asked about, never does; and nothing of it holds where namespaces exist but cannot be read
+  it("takes a PID nobody has as proof only where the machine numbers all its processes in one row", () => {
+    const lone = holder({ pid_ns: null, pid_start: null });
+    const at = (running: boolean | null, oneNumbering: boolean) => judgeLock(lone, probe({ pidNamespace: () => null, oneNumbering }, running));
+    expect(at(false, true)).toEqual({ dead: true, reason: "owner_not_running" });
+    for (const judged of [at(true, true), at(null, true), at(false, false)]) expect(judged).toEqual({ dead: false, reason: "pid_namespace_unknown" });
+    // A lock from a system that has namespaces, and one whose sign of life is held, stay.
+    expect(judgeLock(holder(), probe({ pidNamespace: () => null, oneNumbering: true }, false))).toMatchObject({ dead: false });
+    expect(judgeLock(holder({ pid_ns: null, pid_start: null, pipe: { dev: 1, ino: 2 } }), probe({ pidNamespace: () => null, oneNumbering: true }, false), () => true)).toEqual({ dead: false, reason: "owner_holds_pipe" });
+  });
+
   // proves D-069 case 1: a live owner on the same host keeps the journal; the new runner refuses
   it("refuses when the recorded owner is running", () => {
     writeFileSync(lockPath, holder());

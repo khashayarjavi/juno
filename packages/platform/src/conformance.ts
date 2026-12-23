@@ -145,9 +145,11 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
       const path = join(made(folder, "program-mark"), "program");
       writeFileSync(path, "");
       chmodSync(path, 0o700);
-      const marked = (lstatSync(path).mode & 0o111) !== 0;
+      const facts = lstatSync(path);
+      const marked = (facts.mode & 0o111) !== 0;
       chmodSync(path, 0o600);
-      must((marked && (lstatSync(path).mode & 0o111) === 0) === files.programMark, "the driver says otherwise");
+      const after = lstatSync(path);
+      must((marked && (after.mode & 0o111) === 0) === files.programMark, "the driver says otherwise");
     },
   },
   {
@@ -177,6 +179,8 @@ export const PLATFORM_PROPERTIES: readonly PlatformProperty[] = [
       must((start === null) === (processes.pidNamespace() === null), "process numbers are to be trusted, and when this program started is not told");
       must((processes.hostId() ?? "") !== "" && processes.hostId() === processes.hostId(), "the machine is not told");
       must((processes.bootId() ?? "") !== "" && processes.bootId() === processes.bootId(), "the machine's start is not told");
+      must(!processes.oneNumbering || processes.pidNamespace() === null, "all processes are numbered in one row, and yet in a namespace");
+      must(processes.isRunning(0x3ffffe) !== true, "a program that is not there is seen as running");
       const holds = processes.accountsOf(process.pid);
       must(holds !== null && holds.includes(accounts.self.acting), "this program's own account is not told");
       must(processes.accountsOf(0x7fffffff) === null, "a program that is not there has an account");

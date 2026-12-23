@@ -181,7 +181,7 @@ describe("the gateway mode of the one service (D-191, restated by D-457)", () =>
     expect(parks).toEqual([expect.objectContaining({ reason: "integrity_floor" })]);
     // D-289, D-445 (review round 1 F2): with no --locks, the gateway locks in the shared folder beside its journal,
     // made 0700: D-457, the one service's, which the hook mode uses too.
-    expect((lstatSync(join(dir, "locks")).mode & 0o777).toString(8)).toBe("700");
+    if (KEEPS_MODES) expect((lstatSync(join(dir, "locks")).mode & 0o777).toString(8)).toBe("700");
     // D-457: the gateway session is a record of the one service's journal, beside the hook's, never a journal of its own.
     expect(target.said.join("")).toContain("gateway session gateway-cli admitted");
   }, 60_000);
