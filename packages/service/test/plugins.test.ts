@@ -30,6 +30,8 @@ let on: string[];
 let asked: { plugin: string; point: string; data: unknown }[];
 let answers: Record<string, Record<string, unknown>>;
 let sensitivity: Sensitivity | null;
+/** The plugins whose process was stopped, in order. */
+let stopped: string[];
 
 const extensions = {
   loaded: () => [],
@@ -37,7 +39,7 @@ const extensions = {
   servers: () => [],
   skillAt: () => null,
   plugins: () => on.map((name): LoadedPlugin => ({ name, title: `The ${name}`, description: "", kind: "plugin", version: "1.0.0", hash: (name === "one" ? "1" : "2").repeat(64), folder: `/store/${name}`, plugin: { run: { program: "node", file: "p.mjs", args: [] } }, points: PLUGIN_POINTS, broken: null })),
-  connectPlugin: ({ name }: LoadedPlugin) => ({ ask: (point: string, data: unknown) => (asked.push({ plugin: name, point, data }), Promise.resolve(answers[name]?.[point] ?? { "session.events": {}, "prompt.system": { add: "" }, "tool.result.display": { show: null }, "tool.call.before": { decision: "pass", why: "" } }[point])), close: () => undefined }) as unknown as PluginConnection,
+  connectPlugin: ({ name }: LoadedPlugin) => ({ ask: (point: string, data: unknown) => (asked.push({ plugin: name, point, data }), Promise.resolve(answers[name]?.[point] ?? { "session.events": {}, "prompt.system": { add: "" }, "tool.result.display": { show: null }, "tool.call.before": { decision: "pass", why: "" } }[point])), close: () => void stopped.push(name) }) as unknown as PluginConnection,
 } as unknown as ExtensionControl;
 
 async function open(over: Partial<ManagerOptions> = { extensions, sensitivityOf: () => sensitivity }): Promise<void> {
@@ -56,7 +58,7 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "juno-service-plugins-"));
   work = join(dir, "work");
   for (const name of ["app", "open"]) mkdirSync(join(work, name), { recursive: true });
-  [on, asked, answers, sensitivity] = [["one", "two"], [], {}, null];
+  [on, asked, answers, sensitivity, stopped] = [["one", "two"], [], {}, null, []];
   layer = await openTestLayer("hook", { journal: join(dir, "journal"), workspaces: [work], state: [] });
   await open();
   const draft = manager.draftGrant({ name: "app", path: join(work, "app"), trust: "edit" });
@@ -98,6 +100,18 @@ describe("Increment 2.5 item 2: what a plugin adds to the model's instructions",
 });
 
 describe("Increment 2.5 items 2 and 4: a call, asked of the session's plugins", () => {
+  // proves D-696: a plugin he turns off stops at once, and not only when JUNO next asks the session's plugins something
+  it("stops the program of a plugin that is not on any more, and of no other", async () => {
+    const { run } = await session();
+    await manager.restrict(run, call);
+    manager.stopOff();
+    expect(stopped).toEqual([]);
+    on = ["two"];
+    manager.stopOff();
+    manager.stopOff();
+    expect(stopped).toEqual(["one"]);
+  });
+
   // proves item 2 (`restrict`): JUNO's own sessions are asked for, and another program's session is not a plugin's business
   it("asks the plugins of the session's own run, and none for a session that is not JUNO's", async () => {
     answers = { two: { "tool.call.before": { decision: "hold", why: "ask him" } } };

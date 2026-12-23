@@ -325,12 +325,14 @@ export class ServiceApiServer {
     }
   }
 
-  /** One request to the installed packages; what they refuse is a refusal in their own words. */
+  /** One request to the installed packages, and the end of what it turned off; what they refuse is a refusal in their own words. */
   async #withExtensions<T>(ask: (extensions: ExtensionControl) => T | Promise<T>): Promise<T> {
     const extensions = this.#options.extensions;
     if (extensions === undefined) throw new ServiceError("refused", "JUNO cannot install packages now: its extensions part is not in this service. Run JUNO Setup again.");
     try {
-      return await ask(extensions);
+      const answer = await ask(extensions);
+      this.#options.manager.stopOff();
+      return answer;
     } catch (error: unknown) {
       throw new ServiceError("refused", error instanceof Error ? error.message : String(error));
     }
