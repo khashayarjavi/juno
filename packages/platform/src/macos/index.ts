@@ -31,6 +31,8 @@ const HELD = /\/\.vol\/\d+\/\d+/g;
 
 export const files: PlatformFiles = {
   ...paths,
+  folds: true,
+  heldPaths: Object.freeze(["/.vol/*"]),
   nothing: "/dev/null",
   open: (path, use, mode = 0o600) => openSync(path, FLAGS[use], mode),
   openFolder: (path) => openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW),
@@ -70,6 +72,7 @@ export const macos: Platform = Object.freeze({
   channels: socketChannels(103),
   processes: {
     pid: process.pid,
+    bareEnvironment: () => ({}),
     hostId: () => (machine === null || hostname() === "" ? null : `${machine}/${hostname()}`),
     bootId: () => boot,
     pidNamespace: () => null,

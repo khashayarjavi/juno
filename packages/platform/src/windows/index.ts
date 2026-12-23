@@ -140,6 +140,8 @@ export const files: PlatformFiles = {
     return facts !== undefined && files.holder(path, facts).uid !== ADMINISTRATORS && (facts.mode & 0o200) !== 0;
   },
   top: (path) => win32.parse(path).root,
+  folds: true,
+  heldPaths: Object.freeze([]),
   nothing: "\\\\.\\NUL",
   open: (path, use, mode = 0o600) => {
     const fd = opened(path, FLAGS[use], mode, "any");
@@ -263,6 +265,7 @@ export const windows: Platform = Object.freeze({
   },
   processes: {
     pid: process.pid,
+    bareEnvironment: () => ({ SystemRoot: root }),
     hostId: () => (machine === null || hostname() === "" ? null : `${machine}/${hostname()}`),
     bootId: () => boot,
     pidNamespace: () => null,

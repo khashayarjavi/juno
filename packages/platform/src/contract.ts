@@ -41,6 +41,8 @@ export interface PlatformFiles {
   top(path: string): string;
   /** The system's file that is always empty: what a program is given in place of a settings file it must not find. */
   readonly nothing: string;
+  /** Whether two spellings of a name, of another letter case, may be one file here. */
+  readonly folds: boolean;
   /** Opens `path` for `use`; the descriptor. A link at its end is refused with ELOOP. `mode` counts when a file is made. */
   open(path: string, use: FileUse, mode?: number): number;
   /** Why `path` is not an absolute path in this system's own plain form, the only one JUNO judges (D-173); null when it is. */
@@ -64,6 +66,8 @@ export interface PlatformFiles {
   closeFolder(folder: number): void;
   /** The path of an entry of a folder held open, or of the folder itself: it stays that folder, whatever is renamed. */
   held(folder: number, name?: string): string;
+  /** The system's own names for what a program holds open, as Node's permission rules write them: what `held` answers lies in one of them, or below the folder's own name. */
+  readonly heldPaths: readonly string[];
   /** `text` with every path of a held folder in it replaced by the folder's own name (D-243, D-247). */
   withNames(text: string): string;
   /** Flushes a folder's own entries to the disk, so a file made, renamed or removed in it survives a power loss. */
@@ -111,6 +115,8 @@ export interface PlatformChannels {
 /** Who is running, said by the system: what a lock's record is judged by (D-069, D-243). Null: it cannot tell. */
 export interface PlatformProcesses {
   readonly pid: number;
+  /** The environment of a program that is told nothing: only what the system itself needs to start one. */
+  bareEnvironment(): Readonly<Record<string, string>>;
   /** This machine, and this copy of the system on it. */
   hostId(): string | null;
   /** The machine's current start: another value after every restart. */

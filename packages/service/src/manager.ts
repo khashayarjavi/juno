@@ -124,14 +124,20 @@ export type SkillView = { readonly package: string; readonly title: string; read
  */
 export type ChangeKeeper = {
   changes(runs: readonly string[]): readonly { readonly session: string; readonly call_seq: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] }[];
-  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null }, by: string): Promise<{ readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly restored: readonly { readonly path: string; readonly to: string | null }[] }>;
+  undo(runs: readonly string[], ask: { readonly count: number; readonly file: string | null; readonly anyway?: true }, by: string): Promise<{ readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly restored: readonly { readonly path: string; readonly to: string | null }[]; readonly since?: readonly SinceView[] }>;
 };
 
 /** A change, as the Service API shows it (D-547): its run and call, its tool, and its files with whether each is undone. */
 export type ChangeView = { readonly run: string; readonly call: number; readonly tool: string; readonly files: readonly { readonly path: string; readonly undone: boolean }[] };
 
-/** An undo's answer (D-547): the outcome, its reason, each file put back or removed, and the session as it is now. */
-export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly session: SessionView };
+/**
+ * A file somebody else changed after JUNO did, which an undo asks about first (D-685): whether JUNO knows what its own
+ * change left there, whether the file is gone, and the lines that differ, as JUNO left them and as they are now.
+ */
+export type SinceView = { readonly path: string; readonly known: boolean; readonly removed: boolean; readonly lines: { readonly from: number; readonly left: readonly string[]; readonly now: readonly string[] } | null };
+
+/** An undo's answer (D-547): the outcome, its reason, each file put back or removed, what it asks about first, and the session as it is now. */
+export type UndoView = { readonly outcome: "undone" | "refused" | "failed"; readonly reason: string | null; readonly files: readonly { readonly path: string; readonly removed: boolean }[]; readonly since: readonly SinceView[]; readonly session: SessionView };
 
 /** What a new session is asked for: the operator's own choices; what he left out is the agent's or the project's. */
 type StartRequest = { readonly engine?: string; readonly model?: string; readonly profile?: string; readonly agent?: string };
@@ -889,7 +895,7 @@ export class SessionManager {
    * the run whose change it undid; the service journals the outcome in the session's record (`service_undo`), whatever
    * it is, so every undo, refused ones included, is in its history. `by`: the principal who asked (the API's).
    */
-  async undo(id: string, ask: { readonly count?: number; readonly file?: string }, by: string): Promise<UndoView> {
+  async undo(id: string, ask: { readonly count?: number; readonly file?: string; readonly anyway?: true }, by: string): Promise<UndoView> {
     const view = this.session(id);
     const allowed = continuation(view);
     if (!allowed.undo) throw new ServiceError("refused", `the undo is refused: ${allowed.why}`);
@@ -902,10 +908,11 @@ export class SessionManager {
       file = workspace === undefined ? null : workPathOf(workspace, host);
       if (file === null) throw new ServiceError("bad_request", `${ask.file} is not a file of this service's workspace`);
     }
-    const settled = this.#options.changes === undefined ? { outcome: "refused" as const, reason: "this service keeps no change, so there is nothing to undo", restored: [] } : await this.#options.changes.undo(view.runs, { count, file }, by);
+    const settled = this.#options.changes === undefined ? { outcome: "refused" as const, reason: "this service keeps no change, so there is nothing to undo", restored: [] } : await this.#options.changes.undo(view.runs, { count, file, ...(ask.anyway === undefined ? {} : { anyway: ask.anyway }) }, by);
     const files = settled.restored.map((entry) => ({ path: this.#shown(project, entry.path), removed: entry.to === null }));
+    const since = (("since" in settled ? settled.since : undefined) ?? []).map((file) => ({ ...file, path: this.#shown(project, file.path) }));
     this.#write(id, { type: "service_undo", asked: { count, file: ask.file ?? null }, outcome: settled.outcome, reason: settled.reason, files });
-    return { outcome: settled.outcome, reason: settled.reason, files, session: this.#view(id) };
+    return { outcome: settled.outcome, reason: settled.reason, files, since, session: this.#view(id) };
   }
 
   /** A switch across engines (D-544): a new session continues `view`, seeded with its transcript summary. */
