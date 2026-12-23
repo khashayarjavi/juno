@@ -193,8 +193,8 @@ export function startOf(pid, proc = "/proc") {
 }
 
 /**
- * Which process `pid` names now: its number and its folder's own number in `/proc`, which the system never gives to
- * another process, so a number used again names another one, however soon. Null: it has gone.
+ * Which process `pid` names now: its number and its folder's own number in `/proc`, which the system gives to
+ * no other process within a look, so a number used again names another one, however soon. Null: it has gone.
  */
 function processAt(pid, proc) {
   try {
@@ -230,6 +230,12 @@ function mayBeOne(pid, mark, since, others, account, proc) {
   return start >= since || (start === 0 && existsSync(join(proc, pid)));
 }
 
+/** How many processes and threads the system has started, ever (`/proc/stat`, "processes"); null when it does not say. */
+function startedEver(proc) {
+  const count = /^processes (\d+)$/m.exec(readFileSync(join(proc, "stat"), "latin1"))?.[1];
+  return count === undefined ? null : Number(count);
+}
+
 /**
  * THE judgement of what of one launch may still be alive (D-413, D-669): each process of the account that started no
  * earlier than the launch (`since`, `startOf` its program) and does not carry the mark of another launch in `others`.
@@ -238,22 +244,28 @@ function mayBeOne(pid, mark, since, others, account, proc) {
  *
  * A process may start another and end while it is looked for, so one look at the list proves nothing: the list is read
  * again until it names no process that was not looked at (`processAt`: a number may be used again meanwhile), and none
- * that has gone since. Only then was every process it names judged. Null: it could not be told (a process could not be read, or new ones kept coming).
+ * that has gone since. The system reads the list from the lowest number up, so a program that started another under a
+ * number already read, and ended before its own was, is in neither place: a reading counts as the last only when nothing
+ * was started anywhere while it was read (`startedEver`). Only then was every process alive judged. Null: it could not be told (a process could not be read, or new ones kept coming).
  */
-export function mayBeAlive(mark, since, others, account = process.getuid(), proc = "/proc", list = () => readdirSync(proc)) {
+export function mayBeAlive(mark, since, others, account = process.getuid(), proc = "/proc", list = () => readdirSync(proc), started = () => startedEver(proc)) {
   const seen = new Set();
   const found = [];
   for (let reading = 0; reading < READINGS_AT_MOST; reading += 1) {
     let fresh;
+    let still;
     try {
-      fresh = list()
+      const before = started();
+      const listed = list();
+      still = before !== null && started() === before;
+      fresh = listed
         .filter((entry) => /^\d+$/.test(entry) && Number(entry) !== process.pid)
         .map((pid) => ({ pid, at: processAt(pid, proc) }))
         .filter(({ at }) => at === null || !seen.has(at));
     } catch {
       return null;
     }
-    if (fresh.length === 0) return found;
+    if (fresh.length === 0 && still) return found;
     for (const { pid, at } of fresh) {
       // One that has gone may have started another first: the list is read again.
       if (at === null) continue;

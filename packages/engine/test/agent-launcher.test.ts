@@ -225,6 +225,7 @@ describe("D-669: what of a launch may still be alive", () => {
       if (start !== null) writeFileSync(join(at, "stat"), `${String(pid)} (a) 1 2 (b) S ${Array.from({ length: 18 }, () => "0").join(" ")} ${String(start)} 0 0\n`);
       if (environ !== null) writeFileSync(join(at, "environ"), environ);
     }
+    writeFileSync(join(dir, "stat"), "cpu  1 2 3\nprocesses 4000\nprocs_running 1\n");
     return dir;
   }
   const alive = (...programs: Program[]): number[] | null => mayBeAlive("mine", 100, new Set(["mine", "other"]), 700, proc(...programs));
@@ -288,6 +289,24 @@ describe("D-669: what of a launch may still be alive", () => {
       }
       return ["1"];
     })).toEqual([1]);
+  });
+
+  // proves the same for a list the system reads from the lowest number up (review round 3, B1): a program that started its
+  // next one under a number already read, and ended before its own was, is in neither place
+  it("does not trust a list during whose reading a process was started", () => {
+    const dir = proc({ pid: 7, uid: 800, start: 50, environ: "" }, { pid: 3, start: 200, environ: "" });
+    let count = 4000;
+    let readings = 0;
+    const list = (): string[] => {
+      readings += 1;
+      if (readings > 2) return ["3", "7"];
+      count += 1;
+      return ["7"];
+    };
+    expect(mayBeAlive("mine", 100, new Set(["mine"]), 700, dir, list, () => count)).toEqual([3]);
+    // While something is started at every reading, or the system does not count, the question stays open.
+    expect(mayBeAlive("mine", 100, new Set(["mine"]), 700, dir, () => ["7"], () => (count += 1))).toBeNull();
+    expect(mayBeAlive("mine", 100, new Set(["mine"]), 700, dir, () => ["7"], () => null)).toBeNull();
   });
 
   // proves other accounts' programs, which come and go all the time, hold nothing back

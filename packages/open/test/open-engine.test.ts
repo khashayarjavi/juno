@@ -424,6 +424,8 @@ describe("D-669: a stopped session's calls let go of the project once nothing of
       await world.session.stop();
       world.release();
       expect(await run).toMatchObject({ state: "stopped" });
+      // Everything already due has run: nothing but the launcher's word is waited for.
+      await new Promise((resolve) => setImmediate(resolve));
       expect(order).not.toContain("released");
       gone();
       await released;

@@ -21,7 +21,7 @@ export function checkLaunch(config: LauncherConfig, request: unknown): { readonl
 export function childEnvironment(own: Readonly<Record<string, string | undefined>>, launch: CheckedLaunch, home: { readonly path: string; readonly private: boolean }, mark: string): Record<string, string>;
 export function markedProcesses(mark: string, proc?: string): number[];
 export function startOf(pid: number, proc?: string): number;
-export function mayBeAlive(mark: string, since: number, others: ReadonlySet<string>, account?: number, proc?: string, list?: () => string[]): number[] | null;
+export function mayBeAlive(mark: string, since: number, others: ReadonlySet<string>, account?: number, proc?: string, list?: () => string[], started?: () => number | null): number[] | null;
 export function serve(config: LauncherConfig, log?: (record: Record<string, unknown>) => void): Promise<Server>;
 export function readConfigFile(path: string): LauncherConfig;
 export function main(argv: readonly string[]): Promise<void>;

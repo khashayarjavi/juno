@@ -3,6 +3,7 @@
 **Current phase:** Phase 2, skills and systems (`docs/plans/phase-2-skills-and-systems.md`). Time box 3 weeks, 2026-12-23 to 2027-01-12. Layers: L5 mainly; L0, L1, L2 and L8 where an increment says so.
 **Phase 2 stays open** (D-668). Increments 2.0 to 2.9 are merged (PRs #125 to #135), and 2.9 is accepted at 1bc6845. Phase 2 closes only on tool calls that succeed in the operator's own project, on each engine, in his journal; Setup's own real task does not close it. His first try FAILED at 9683aed on 2026-12-23; the next is when he has time.
 **Current work:** the director's Part 1 (D-668), one small pull request to main. **After its merge main is frozen** until the director reports on the operator's try; only a fix the director orders goes in (D-671).
+**The overnight run (D-672) is in force until the operator writes "awake":** its order of work is A (PR #136 into main, then main is frozen), B (3A.0), C (3A.1 to 3A.3, into `phase-3a`), D (3A.4, never merged), then its list of small pull requests. A STOP becomes an entry under "For the director" here.
 **Next:** Phase 3A (`docs/plans/phase-3a-runs-anywhere.md`), started before that try by the operator's decision, this once. It is built on the branch `phase-3a`, made from Part 1's merge; nothing of it goes to main. Start with 3A.0; stop after 3A.3.
 
 The history before the North Star (Slices 1 to 2, every merge record up to PR #101, and the work of PR #102) is archived word for word in [`docs/history/STATE-slices-1-to-2.md`](docs/history/STATE-slices-1-to-2.md) (D-482).
@@ -28,11 +29,13 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 - Item 2 (D-669, closes B-484 and B-485): a stopped session lets go of the project once nothing its calls started is alive, and never before. Both faults were reproduced on 1bc6845's code, and a third with them: the lock could go too early. `packages/runner/test/stop-acceptance.ts`, on both real programs, in `verify-real-programs`.
 - Item 3 (D-670, closes B-487): `doctor.task_seconds` and the doctor's other two settings take effect. Before, a settings file that named one was refused whole.
 - Item 4 (D-671): CI runs for `phase-3a` too.
-- New in the backlog: B-491 to B-506. No parameter was added.
+- New in the backlog: B-491 to B-508. No parameter was added.
 
 **Review:** round 1 DO NOT MERGE on 3982dfd: a program that keeps handing itself on to a new process was missed, so the lock went too early. Fixed, with a test on both real programs that fails without the fix; the rest are B-497 to B-502.
 
 Round 2 DO NOT MERGE on 6e639db: the same fault with thousands of new processes a second, when process numbers are used again within one look. Fixed, with a test; the rest are B-503 to B-506.
+
+Round 3 DO NOT MERGE on 46ac8f3: the same fault once more, with thousands of processes in the list, because the system does not read the list in one instant. Fixed, with a test; the rest are B-507 and B-508.
 
 **CI on superseded heads:** 3982dfd and 6e639db: verify and verify-removal failed in `claude-login.test.ts`, whose cleanup waited for a launcher that was still looking for what is left; the test now ends its launcher's connections, as the others do.
 
