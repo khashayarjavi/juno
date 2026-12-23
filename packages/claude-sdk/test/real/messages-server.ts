@@ -8,7 +8,9 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
  */
 export type ModelTurn = {
   readonly text?: string;
-  readonly call?: { readonly name: string; readonly input: Readonly<Record<string, unknown>> };
+  readonly call?: { readonly name: string; readonly input: Readonly<Record<string, unknown>>; readonly id?: string };
+  /** The answer waits for this. */
+  readonly held?: Promise<void>;
   /** What the last frame counts, for this turn (default 7). */
   readonly output_tokens?: number;
   /** Answers with this error instead of a message. */
@@ -27,7 +29,7 @@ export function textOf(content: unknown): string {
 
 function frames(turn: ModelTurn, at: number, model: string): [string, unknown][] {
   const usage = { input_tokens: 11, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
-  const block = turn.call === undefined ? { type: "text", text: "" } : { type: "tool_use", id: `toolu_real_${String(at)}`, name: turn.call.name, input: {} };
+  const block = turn.call === undefined ? { type: "text", text: "" } : { type: "tool_use", id: turn.call.id ?? `toolu_real_${String(at)}`, name: turn.call.name, input: {} };
   const delta = turn.call === undefined ? { type: "text_delta", text: turn.text ?? "done" } : { type: "input_json_delta", partial_json: JSON.stringify(turn.call.input) };
   return [
     ["message_start", { type: "message_start", message: { id: `msg_real_${String(at)}`, type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { ...usage, output_tokens: 1 } } }],
@@ -42,6 +44,8 @@ function frames(turn: ModelTurn, at: number, model: string): [string, unknown][]
 export class MessagesServer {
   /** Told of each request of the conversation, as it arrives. */
   onRequest: (request: ModelRequest) => void = () => undefined;
+  /** Another conversation's turn (one a test started by hand), or null for the scripted conversation's own request. */
+  aside: (request: ModelRequest) => ModelTurn | null = () => null;
   /** The requests without tools, whole. */
   readonly others: ModelRequest[] = [];
   readonly #turns: ModelTurn[];
@@ -70,17 +74,31 @@ export class MessagesServer {
     const body = JSON.parse(text) as ModelRequest;
     if (url.includes("count_tokens")) return json(200, { input_tokens: Math.ceil(text.length / 4) });
     const conversation = (body.tools ?? []).length > 0;
+    const aside = conversation ? this.aside(body) : null;
+    if (aside !== null) return this.#say(aside, body, response);
     if (conversation) this.onRequest(body);
     else this.others.push(body);
     // A call JUNO parked ends the conversation: a request Claude Code still sends as it is stopped takes no turn.
     const last = body.messages.at(-1);
     const parked = Array.isArray(last?.content) && (last.content as ModelBlock[]).some((block) => block.type === "tool_result" && /JUNO parked this|JUNO holds this|is parked, waiting/.test(textOf(block.content)));
     const turn: ModelTurn = conversation && !parked ? (this.#turns.shift() ?? { text: "done" }) : { text: "done" };
+    const { held } = turn;
+    if (held === undefined) this.#say(turn, body, response);
+    else void held.then(() => this.#say(turn, body, response));
+  }
+
+  #say(turn: ModelTurn, body: ModelRequest, response: ServerResponse): void {
+    const json = (status: number, answer: unknown): void => void response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(answer));
     this.#at += 1;
     if (turn.error !== undefined) return json(turn.error.status, { type: "error", error: { type: turn.error.type, message: turn.error.message } });
     response.writeHead(200, { "content-type": "text/event-stream" });
     for (const [name, data] of frames(turn, this.#at, body.model)) response.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
     response.end();
+  }
+
+  /** More turns, after those it has. */
+  play(turns: readonly ModelTurn[]): void {
+    this.#turns.push(...turns);
   }
 
   close(): void {

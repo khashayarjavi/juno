@@ -66,6 +66,11 @@ runuser -u "$AGENT_USER" -- install -d -m 0700 /home/juno-agent/.claude
 printf '{"claudeAiOauth":{"accessToken":"scripted-no-login","refreshToken":"scripted-no-login","expiresAt":4102444800000,"scopes":["user:inference","user:profile"],"subscriptionType":"pro"}}\n' | runuser -u "$AGENT_USER" -- tee /home/juno-agent/.claude/.credentials.json >/dev/null
 runuser -u "$AGENT_USER" -- chmod 0600 /home/juno-agent/.claude/.credentials.json
 
+# The tests plant a memory of Claude Code's own in this scripted account, to prove JUNO's sessions never read one (D-661).
+runuser -u "$AGENT_USER" -- install -d -m 0700 /home/juno-agent/.claude/projects
+setfacl -m "u:$RUNNER_USER:x" /home/juno-agent /home/juno-agent/.claude
+setfacl -m "u:$RUNNER_USER:rwx" -m "d:u:$RUNNER_USER:rwx" -m "d:u:$AGENT_USER:rwx" /home/juno-agent/.claude/projects
+
 echo "real-programs: 5. the tests, as $RUNNER_USER"
 cd "$CHECKOUT"
 status=0

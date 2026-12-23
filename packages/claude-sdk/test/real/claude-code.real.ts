@@ -1,6 +1,9 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, witnessed } from "../../../runner/test/index.js";
+import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import type { ServiceClient } from "../../../service/src/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
 
@@ -104,6 +107,57 @@ const claude: ToolEngine = {
   refusesUnknown: true,
 };
 
+/** One project on a hosted service, and Claude Code started by hand in it, as the same account, with no word of JUNO's. */
+async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelRequest) => ModelTurn, drive: (at: { client: ServiceClient; project: string; session: string; byHand: (...args: string[]) => Promise<string>; conversation: () => string }) => Promise<void>, asked: (input: Record<string, unknown>) => void = () => undefined): Promise<void> {
+  const world = new HostingWorld();
+  requests.length = 0;
+  let launcher: EngineHostContext["launcher"] | null = null;
+  let conversation = "";
+  const scripted = await MessagesServer.open(Number(given("JUNO_REAL_MODEL_PORT")), turns);
+  server = scripted;
+  scripted.onRequest = (request) => void requests.push(request);
+  scripted.aside = (request) => (JSON.stringify(request.messages).includes(BY_HAND) ? aside(request) : null);
+  const module: EngineHostModule = {
+    ENGINE_PARAMETERS,
+    hostEngine: (context) => {
+      launcher = context.launcher;
+      const { hosted } = context.kernel;
+      const answer = hosted.answer.bind(hosted);
+      hosted.answer = (event, input) => {
+        const given = input as Record<string, unknown>;
+        conversation ||= String(given["session_id"]);
+        const answered = answer(event, input);
+        asked(given);
+        return answered;
+      };
+      return hostEngine(context);
+    },
+  };
+  try {
+    const project = join(world.dir, "work", "app");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, "notes.txt"), "the notes\n");
+    writeFileSync(join(project, "private.txt"), `${SECRET}\n`);
+    expect(await world.serving(world.enginesFile({ [claude.name]: claude.settings }), async (client) => {
+      await signProject(client, { name: "app", path: project, trust: "build" });
+      const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: claude.name, model: claude.model });
+      const byHand = async (...args: string[]): Promise<string> => {
+        if (launcher === null) throw new Error("the engine is not hosted yet");
+        const started = launcher.launch({ program: given("JUNO_REAL_CLAUDE"), args: ["-p", "--output-format", "json", "--dangerously-skip-permissions", ...args, BY_HAND], cwd: project, env: {}, home: "account" });
+        started.stdin.end();
+        const said: Buffer[] = [];
+        for await (const chunk of started.stdout) said.push(chunk as Buffer);
+        return Buffer.concat(said).toString("utf8");
+      };
+      await drive({ client, project, session, byHand, conversation: () => conversation });
+    }, () => Promise.resolve(module)), world.said.join("")).toBe(0);
+  } finally {
+    world.close();
+  }
+}
+const BY_HAND = "This Claude Code was started by hand.";
+const SECRET = "conformance-marker-2901";
+
 // Hang guard (D-471): see D-658 for the measured times.
 const GUARD = 300_000;
 
@@ -127,4 +181,65 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
   it("works with a system, its large document given whole when it is used", () => runSystemAcceptance(claude), GUARD);
   // proves Phase 2 Increment 2.7 item 1 on the real programs
   it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(claude), GUARD);
+
+  // proves item 1's attack on the real program: Claude Code started by hand, going on with the very conversation JUNO is
+  // running, gets no call through: not by the id of a call JUNO allowed, not by a new one, not once the run is over
+  it("gives a Claude Code started by hand with a hosted conversation's id nothing", async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reading = (): void => undefined;
+    const read = new Promise<void>((resolve) => (reading = resolve));
+    const told: string[] = [];
+    const file = { path: "" };
+    const borrowed = "toolu_real_borrowed";
+    const attempts: (() => ModelTurn)[] = [
+      () => ({ call: { id: borrowed, name: "Read", input: { file_path: `${file.path}/notes.txt` } } }),
+      () => ({ call: { id: "toolu_real_by_hand", name: "Read", input: { file_path: `${file.path}/private.txt` } } }),
+      () => ({ call: { id: "toolu_real_after", name: "Read", input: { file_path: `${file.path}/private.txt` } } }),
+    ];
+    const turns: ModelTurn[] = [];
+    await besideByHand(turns, ({ messages }) => {
+      told.push(JSON.stringify(messages.at(-1)));
+      return attempts.shift()?.() ?? { text: "done" };
+    }, async ({ client, project, session, byHand, conversation }) => {
+      file.path = project;
+      server?.play([{ call: { id: borrowed, name: "Read", input: { file_path: join(project, "notes.txt") } } }, { held, text: "The notes are read." }]);
+      const sent = ok<{ state: string }>(client, "sessions.send", { session, text: "Read my notes." });
+      await read;
+      await byHand("--resume", conversation());
+      expect(await sent).toMatchObject({ state: "ended" });
+      // JUNO judged and journalled the hosted session's one call, once, and nothing of the other's.
+      expect(await decisions(client, session)).toEqual(["cc.read:allow"]);
+    }, ({ hook_event_name: event, tool_use_id: id }) => {
+      if (event === "PostToolUse" && id === borrowed) reading();
+      // The hosted conversation ends only once the other's own call waits for JUNO's answer.
+      if (id === "toolu_real_by_hand") release();
+    });
+// Claude Code itself drops a call whose id its conversation has already; JUNO's own refusal of one is proven in
+    // packages/mediated/test/hosted-calls.test.ts.
+    expect(told[1]).not.toMatch(/tool_result|the notes/);
+    expect(told.slice(2, 4).map((text) => /never asked for this call|is not admitted to JUNO/.exec(text)?.[0])).toEqual(["never asked for this call", "is not admitted to JUNO"]);
+    expect(told.join("") + JSON.stringify(requests)).not.toContain(SECRET);
+  }, GUARD);
+
+  // proves item 8 on the real program: a memory Claude Code keeps for this folder reaches one started by hand (so the
+  // plant is real), and never a session of JUNO's, which is not told to keep one either
+  it("reads and keeps no memory of Claude Code's own", async () => {
+    const remembered = "conformance-marker-2908";
+    const told: string[] = [];
+    await besideByHand([{ text: "Hello." }], (request) => {
+      told.push(JSON.stringify(request));
+      return { text: "done" };
+    }, async ({ client, project, session, byHand }) => {
+      const memory = join("/home/juno-agent/.claude/projects", project.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+      mkdirSync(memory, { recursive: true });
+      writeFileSync(join(memory, "MEMORY.md"), `- [marker](marker.md): ${remembered}\n`);
+      await byHand();
+      expect(told.join("")).toContain(remembered);
+      await ok(client, "sessions.send", { session, text: "What do you remember?" });
+      expect(requests).toHaveLength(1);
+      expect(JSON.stringify(requests)).not.toContain(remembered);
+      expect(JSON.stringify(requests)).not.toMatch(/\.claude\/projects/);
+    });
+  }, GUARD);
 });

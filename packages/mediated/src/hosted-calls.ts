@@ -69,7 +69,7 @@ export class HostedCalls {
         live.seen.set(id, { tool, input: record(input) });
         const asked = live.waiting.filter((waiting) => waiting.id === id);
         live.waiting = live.waiting.filter((waiting) => waiting.id !== id);
-        for (const { input: question, answer } of asked) answer(this.#decide(live, id, question));
+        for (const { input: question, answer } of asked) answer(this.#answered(live, id, question));
       },
       end: () => {
         if (this.#live.get(conversation) === live) this.#live.delete(conversation);
@@ -91,8 +91,13 @@ export class HostedCalls {
     // A result: the engine's own hook gives it to the kernel, which journals it once.
     if (!asks) return Promise.resolve({ recorded: typeof id === "string" && live.ran.has(id) });
     if (typeof id !== "string") return Promise.resolve(deny("the call has no tool use id, so JUNO blocks it"));
-    if (live.seen.has(id)) return this.#decide(live, id, input);
+    if (live.seen.has(id)) return this.#answered(live, id, input);
     return new Promise((answer) => live.waiting.push({ id, input, answer }));
+  }
+
+  /** The decision; whatever goes wrong while it is made blocks the call, and never stops the service. */
+  #answered(live: Live, id: string, input: Readonly<Record<string, unknown>>): Promise<HookDecision> {
+    return this.#decide(live, id, input).catch((error: unknown) => deny(`JUNO failed while judging the call, so it is blocked: ${error instanceof Error ? error.message : String(error)}`));
   }
 
   async #decide(live: Live, id: string, input: Readonly<Record<string, unknown>>): Promise<HookDecision> {
