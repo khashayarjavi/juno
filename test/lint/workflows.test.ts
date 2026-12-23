@@ -116,6 +116,9 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
       // D-598: JUNO from its shortcut on a real Windows, with real windows and a real WSL.
       ["verify-windows-app", "runs-on: windows-latest\n"],
       ["verify-windows-app", "run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\\open\\test\\windows-real\\run.ps1\n"],
+      // D-688: the attacks on a held program, on a real Windows 11 and a real macOS, at level Strong or red.
+      ["verify-confinement", "os: [windows-11-arm, macos-latest]\n"],
+      ["verify-confinement", "JUNO_TEST_LEVEL: strong\n        run: npx vitest run packages/platform --reporter=verbose\n"],
     ] as const) {
       expect(text, job).toContain(`\n  ${job}:\n`);
       expect(text, job).toContain(command);

@@ -49,6 +49,7 @@ test-watch:
 # go beside it, where `dist/<package>/src/*.js` finds them as the sources do (DECISIONS.md D-197).
 # The sealed workspace copy (`workspace-copy.mjs`, plain JavaScript so its text runs unchanged in the sealed container,
 # DECISIONS.md D-228) goes beside the code that reads it.
+# `box/bridge.mjs` runs inside a sandbox, beside the program it serves (DECISIONS.md D-688).
 # `juno-anchor-ssh.js` is run by git itself as GIT_SSH, so it is made executable (DECISIONS.md D-208).
 # The last step makes everything built writable by its owner only, whatever the umask of whoever runs make: Ubuntu's
 # login shell gives 0002, and `juno hook check` rightly refuses a hook client its group could change (DECISIONS.md D-219).
@@ -66,6 +67,7 @@ build:
 	if [ -d packages/open ]; then cp -R packages/open/plugin dist/open/plugin; cp -R packages/open/providers dist/open/providers; fi
 	cp packages/enforcement/src/workspace-copy.mjs dist/enforcement/src/workspace-copy.mjs
 	cp packages/platform/src/linux/agent-launcher.mjs dist/platform/src/linux/agent-launcher.mjs
+	cp packages/platform/src/box/bridge.mjs dist/platform/src/box/bridge.mjs
 	cp packages/platform/src/linux/agent-launcher.mjs dist/engine/src/agent-launcher.mjs
 	chmod 0755 dist/journal/src/juno-anchor-ssh.js
 	chmod -R go-w dist

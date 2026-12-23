@@ -347,3 +347,44 @@ jobs:
         timeout-minutes: 8
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packages\open\test\windows-real\run.ps1
+
+  # Phase 3A Increment 3A.4 (D-688): the attacks of 3A.0 on a program held by the system's own sandbox, on a real Windows 11
+  # and a real macOS. The level is asked for: a machine that gives less than Strong fails here, it is never skipped.
+  # Windows' temporary folder is in the user's profile, because JUNO counts any other folder there as open to all (D-682).
+  # Measured: 3 min of tests on Windows 11 ARM64; the hang guard is over five times that.
+  verify-confinement:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: What the Windows sandbox needs, at an exact version
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p "$USERPROFILE/t" "$USERPROFILE/parts"
+          cp packages/platform/parts/package.json packages/platform/parts/package-lock.json "$USERPROFILE/parts/"
+          npm ci --prefix "$USERPROFILE/parts" --ignore-scripts --no-audit --no-fund
+          echo "TEMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+          echo "TMP=$USERPROFILE\\t" >> "$GITHUB_ENV"
+          echo "JUNO_TEST_PARTS=$USERPROFILE\\parts" >> "$GITHUB_ENV"
+
+      - name: The attacks, at level Strong
+        env:
+          JUNO_TEST_LEVEL: strong
+        run: npx vitest run packages/platform --reporter=verbose

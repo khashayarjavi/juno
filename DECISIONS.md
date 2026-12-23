@@ -8424,3 +8424,20 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Date: 2026-12-23
 - Status: autopilot ruling (Phase 3A Increment 3A.2; D-471)
 - Starting a program and flushing a file take far longer on Windows than on the machines the guards were sized on. A test that names no guard gets 30 s there (hooks 60 s) instead of vitest's 5 s; two tests that name one get 46 s, three times the 15.2 s measured on GitHub's Windows 11 ARM64 machine. Linux and macOS keep every other guard. No assertion changed, and no test judges by time.
+
+## D-688 — Strong on Windows and macOS is the system's sandbox, and JUNO finds the level by trying it
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.4; built on 3A.0's proof, D-673 to D-676; the director reviews before it merges)
+- At every start JUNO starts a small program of its own in the box and lets it attack JUNO's own decoys: a file outside, a refused file inside, an address nobody named. Only a box that held is called Strong. One that did not start, or let one thing through, gives Basic, with the reason in plain words. Nothing is taken from a version number.
+- Windows: MXC 1.3.0's process isolation, installed beside JUNO in `parts`. macOS: the system's own `sandbox-exec`, with a profile JUNO writes. MXC's own macOS profile let a secret's folder be renamed (3A.0), so JUNO's pins every folder above a refused file.
+- The held program has no network. Its one way out is its own input and output, which JUNO carries to the one address it named (`box/bridge.mjs`).
+- Windows ends everything of a box with it. macOS does not promise that, so the bridge, held in the same sandbox, ends every program of the box until none is left three times running, and says so. Where nobody saw the end, JUNO does not claim it, and the lock stays.
+- The attacks of 3A.0 are permanent tests, each run free first: an attack that fails with nothing holding it proves nothing. CI runs them on Windows 11 ARM64 and macOS and fails below Strong. Measured on Windows 11 ARM64: 152 s for all. The guard of 600 s is about four times that.
+- Linux keeps today's level, Medium: a separate account.
+
+## D-689 — The level is told before anything is approved, and Basic runs only exact commands
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.4; architecture §5.6)
+- The level is shown in the app, in the answer of `projects.show`, and in the words of an approval before it is signed. An approval keeps the level it was given at.
+- If the machine later gives a lower level, sessions in that project are refused, with the reason, until the project is approved again. A higher level needs nothing.
+- At Basic no command is recognised by its program's name: only a command approved word for word runs by itself, and every other one asks. The kernel's judgement is the same at every level.
