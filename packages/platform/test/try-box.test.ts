@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { connect, createServer } from "node:net";
 import { it } from "vitest";
 import { platform } from "../src/index.js";
 it("tries", async () => {
@@ -25,3 +26,18 @@ it("tries", async () => {
     console.log(said);
   }
 }, 400_000);
+
+it("listens", async () => {
+  const found = await platform().confinement.find(process.env["JUNO_TEST_PARTS"] ?? "", realpathSync.native(tmpdir()));
+  if (found.start === null) throw new Error("no box");
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "listen-")));
+  const one = found.start({ program: process.execPath, args: [join(process.cwd(), "try-listen.mjs")], cwd: home, env: {}, home: "private" }, { home, write: [], read: [process.cwd()], refuse: [], address: null });
+  let said = "";
+  await new Promise<void>((r) => { one.stdout.on("data", (c: Buffer) => { said += c.toString(); if (said.includes("READY")) r(); }); one.once("exit", () => r()); });
+  console.log(said);
+  const reach = (host: string, port: number) => new Promise<string>((r) => { const s = connect({ host, port, timeout: 4000 }); let got = ""; s.on("data", (c) => (got += String(c))); s.on("error", (e: NodeJS.ErrnoException) => r(e.code ?? "error")); s.on("timeout", () => (s.destroy(), r("timeout"))); s.on("end", () => r(`got ${got}`)); });
+  const bind = (host: string | undefined, port: number) => new Promise<string>((r) => { const s = createServer(); s.on("error", (e: NodeJS.ErrnoException) => r(e.code ?? "error")); s.listen(port, host, () => { s.close(); r("bound"); }); });
+  for (const [host, port] of [["127.0.0.1", 3000], ["::1", 3000], ["127.0.0.1", 3001], ["::1", 3002]] as const) console.log("outside", host, port, "reach", await reach(host, port), "bind", await bind(host, port));
+  one.kill("SIGKILL");
+  await one.gone;
+}, 200_000);
