@@ -8404,7 +8404,7 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling (D-672: open safety items in files Phase 3A touches)
 - A program that holds the gateway's token could put it in a header the provider repeats in its answer, such as `Origin`, and read the key there. Now the key replaces the token only in the header or query parameter the provider's settings write it in; for a setting of its own (`apiKey`), in the four headers providers take a key in.
 - A request that carries the token only elsewhere is refused and never leaves. A provider that repeats one of the four back would still show it; none is known. One that takes `apiKey` in another header needs it written under `settings.headers`.
-- A request whose address is none was an error nobody caught, which any program of the agent account could use to stop JUNO's service (review round 1). It is answered 400.
+- A request whose address is none was an error nobody caught, which any program of the agent account could use to stop JUNO's service (review round 1). It is answered 400. An answer of a provider with no real status is refused the same way, and a body keeps its frame, so that none is read as a second request (round 2).
 
 ## D-693 — What an allowed program can read of the packages' store (B-426, tried)
 - Date: 2026-12-23

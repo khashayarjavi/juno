@@ -194,11 +194,18 @@ function forward(routes: ReadonlyMap<string, GatewayRoute>, incoming: IncomingMe
   const upstream = new URL(route.upstream.href);
   upstream.pathname = `${upstream.pathname.replace(/\/$/, "")}/${rest.join("/")}`;
   upstream.search = target.search;
+  // A body whose length is not said keeps its own frame, or the provider would read it as a request of its own.
+  if (incoming.headers["transfer-encoding"] !== undefined) headers["transfer-encoding"] = "chunked";
   const send = upstream.protocol === "https:" ? httpsRequest : httpRequest;
   const call = send(upstream, { method: incoming.method ?? "GET", headers }, (answer) => {
+    const { statusCode = 0 } = answer;
+    if (statusCode < 100) {
+      answer.destroy();
+      return refuse(outgoing, 502, "the provider's answer was none");
+    }
     const back: OutgoingHttpHeaders = {};
     for (const [name, value] of Object.entries(answer.headers)) if (value !== undefined && !HOP_BY_HOP.has(name.toLowerCase())) back[name] = value;
-    outgoing.writeHead(answer.statusCode ?? 502, back);
+    outgoing.writeHead(statusCode, back);
     answer.pipe(outgoing);
   });
   call.on("error", () => {
