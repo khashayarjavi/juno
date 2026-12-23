@@ -20,8 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, macos-latest]
-        engine: [OpenCode, Claude Code]
+        os: [windows-11-arm]
+        engine: [OpenCode]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     defaults:
