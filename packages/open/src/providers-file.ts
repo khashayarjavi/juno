@@ -1,3 +1,4 @@
+import { HostAddress } from "../../contracts/src/index.js";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
@@ -15,7 +16,7 @@ const KEY_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 export const OpenProvidersFile = z.strictObject({
   schema: z.literal(1),
   providers: z.record(z.string(), OpenProvider),
-  keys: z.record(z.string().regex(KEY_NAME), z.string().startsWith("/")).default({}),
+  keys: z.record(z.string().regex(KEY_NAME), HostAddress).default({}),
 });
 export type OpenProvidersFile = z.output<typeof OpenProvidersFile>;
 

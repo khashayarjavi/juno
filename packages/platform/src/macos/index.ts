@@ -4,6 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contract.js";
 import { holdPipe, makePipe, pipeHasReader } from "../linux/liveness.js";
+import { paths, socketChannels } from "../posix.js";
 import { placesUnder } from "../places.js";
 import { told } from "../told.js";
 
@@ -28,7 +29,7 @@ const FLAGS = {
 const HELD = /\/\.vol\/\d+\/\d+/g;
 
 export const files: PlatformFiles = {
-  root: "/",
+  ...paths,
   nothing: "/dev/null",
   open: (path, use, mode = 0o600) => openSync(path, FLAGS[use], mode),
   openFolder: (path) => openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW),
@@ -66,6 +67,7 @@ export const macos: Platform = Object.freeze({
   system: "macOS",
   files,
   liveness: { make: (folder: string, shown: string, name: string) => makePipe(folder, shown, name), hold: holdPipe, held: pipeHasReader },
+  channels: socketChannels(103),
   processes: {
     pid: process.pid,
     hostId: () => (machine === null || hostname() === "" ? null : `${machine}/${hostname()}`),

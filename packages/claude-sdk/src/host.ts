@@ -1,3 +1,4 @@
+import { HostAddress } from "../../contracts/src/index.js";
 import { z } from "zod";
 import type { EngineHostContext, HostedEngine } from "../../mediated/src/index.js";
 import { claudeSdkSubject } from "./conformance.js";
@@ -10,7 +11,7 @@ import { loadClaudeSdk } from "./sdk.js";
  * operator's own install (`sdk`, its `sdk.mjs`; R1, D-506: never a dependency), and the Claude Code program it starts
  * (`program`, root-owned), started as the agent account through its launcher, where the operator signed Claude Code in.
  */
-export const ClaudeSdkHostSettings = z.strictObject({ sdk: z.string().startsWith("/"), program: z.string().startsWith("/") });
+export const ClaudeSdkHostSettings = z.strictObject({ sdk: HostAddress, program: HostAddress });
 
 export const ENGINE_PARAMETERS = CLAUDE_SDK_PARAMETERS;
 

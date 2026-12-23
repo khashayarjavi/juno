@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { z } from "zod";
-import { Grant, SIDE_EFFECTS, type Sensitivity, instant } from "../../contracts/src/index.js";
+import { Grant, SIDE_EFFECTS, type Sensitivity, instant, HostAddress } from "../../contracts/src/index.js";
 import { SessionAgent, SessionProfile } from "./agents.js";
 import { APPROVAL_METHODS, type ApprovalMethod } from "./approval.js";
 import { PACKAGE_KINDS, PACKAGE_SOURCES } from "./extensions.js";
@@ -52,7 +52,7 @@ export const ServiceNote = z.discriminatedUnion("type", [
   /** In the index: a session's record named, before its first note is written. */
   z.strictObject({ type: z.literal("service_listed"), id: z.string().regex(ID) }),
   /** A project added: its id, name and workspace folder. */
-  z.strictObject({ type: z.literal("service_project"), id: z.string().regex(ID), name: z.string().min(1).max(200), path: z.string().startsWith("/") }),
+  z.strictObject({ type: z.literal("service_project"), id: z.string().regex(ID), name: z.string().min(1).max(200), path: HostAddress }),
   /** Parameter values set at a project's or a session's layer through the API, and the session's effective set after. */
   z.strictObject({ type: z.literal("service_values"), scope: z.enum(["project", "session"]), target: z.string().regex(ID), values: Values, effective: Values.optional() }),
   /**

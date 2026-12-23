@@ -1,5 +1,5 @@
 import { dirname } from "node:path";
-import type { AbsolutePath, ContentHash } from "../../contracts/src/index.js";
+import type { HostPath, ContentHash } from "../../contracts/src/index.js";
 import { contentAddress } from "./canonical.js";
 import { ensureDir, readOptional, replaceDurably } from "./files.js";
 import { blobFile } from "./layout.js";
@@ -20,7 +20,7 @@ export type BlobRead =
   | { readonly status: "missing" }
   | { readonly status: "corrupt" };
 
-export function putBlob(root: AbsolutePath, bytes: Uint8Array): ContentHash {
+export function putBlob(root: HostPath, bytes: Uint8Array): ContentHash {
   const ref = contentAddress(bytes);
   if (getBlob(root, ref).status !== "present") {
     const path = blobFile(root, ref);
@@ -30,7 +30,7 @@ export function putBlob(root: AbsolutePath, bytes: Uint8Array): ContentHash {
   return ref;
 }
 
-export function getBlob(root: AbsolutePath, ref: ContentHash): BlobRead {
+export function getBlob(root: HostPath, ref: ContentHash): BlobRead {
   const bytes = readOptional(blobFile(root, ref));
   if (bytes === null) {
     return { status: "missing" };

@@ -10,6 +10,7 @@ import { windows } from "./windows/index.js";
 
 export {
   type ApprovalWay,
+  type FileHolder,
   type FileIdentity,
   type FileUse,
   type NamedPath,
@@ -18,6 +19,7 @@ export {
   type Platform,
   type PlatformAccounts,
   type PlatformApproval,
+  type PlatformChannels,
   type PlatformConfinement,
   type PlatformFiles,
   type PlatformLiveness,

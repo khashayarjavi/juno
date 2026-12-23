@@ -4,7 +4,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { AbsolutePath, WORK_NAMESPACE, parseAtBoundary, pathsOverlap } from "../../contracts/src/index.js";
+import { HostPath, WORK_NAMESPACE, parseAtBoundary, hostPathsOverlap } from "../../contracts/src/index.js";
 import { type Anchor, TaskDigest, anchorPath, encodeAnchor } from "./anchor.js";
 import { SSH_ENVIRONMENT } from "./anchor-ssh.js";
 import { executeOutbound } from "../../registry/src/index.js";
@@ -74,9 +74,9 @@ const PUBLIC_FILE = JOURNAL_KEY_PUBLIC_FILE;
  * `juno journal check`.
  */
 export function loadOrCreateJournalKey(dir: string, options: { readonly journalRoot: string }): JournalKey {
-  const path = parseAtBoundary("journal key directory", AbsolutePath, dir);
-  if (pathsOverlap(path, WORK_NAMESPACE)) throw new JournalKeyError(`the journal key directory ${path} lies in the capability namespace ${WORK_NAMESPACE} (§3.2, §3.4.1)`);
-  if (pathsOverlap(path, options.journalRoot)) throw new JournalKeyError(`the journal key directory ${path} overlaps the journal ${options.journalRoot} (§3.4.1)`);
+  const path = parseAtBoundary("journal key directory", HostPath, dir);
+  if (hostPathsOverlap(path, WORK_NAMESPACE)) throw new JournalKeyError(`the journal key directory ${path} lies in the capability namespace ${WORK_NAMESPACE} (§3.2, §3.4.1)`);
+  if (hostPathsOverlap(path, options.journalRoot)) throw new JournalKeyError(`the journal key directory ${path} overlaps the journal ${options.journalRoot} (§3.4.1)`);
   const privatePath = join(path, PRIVATE_FILE);
   if (!existsSync(privatePath)) {
     mkdirSync(path, { recursive: true, mode: 0o700 });
@@ -105,7 +105,7 @@ export function sameKey(a: KeyObject, b: KeyObject): boolean {
   return der(a).equals(der(b));
 }
 
-const ContainerTarget = z.strictObject({ composeFile: AbsolutePath, project: z.string().min(1), service: z.string().min(1) });
+const ContainerTarget = z.strictObject({ composeFile: HostPath, project: z.string().min(1), service: z.string().min(1) });
 
 /**
  * The test stand-in for the off-host destination (§3.4.1: "a separate container exposing an append-only interface and
@@ -274,13 +274,13 @@ export class GitAnchorSink implements AnchorSink {
   readonly #configs = new Map<string, string>();
 
   constructor(options: { readonly clone: string; readonly pin: PinnedRepository; readonly ssh?: { readonly wrapper?: string; readonly program?: string }; readonly timeoutMs?: number }) {
-    this.#clone = parseAtBoundary("anchor repository clone", AbsolutePath, options.clone);
-    if (pathsOverlap(this.#clone, WORK_NAMESPACE)) throw new AnchorSinkError(`the anchor clone ${this.#clone} lies in the capability namespace ${WORK_NAMESPACE}`);
+    this.#clone = parseAtBoundary("anchor repository clone", HostPath, options.clone);
+    if (hostPathsOverlap(this.#clone, WORK_NAMESPACE)) throw new AnchorSinkError(`the anchor clone ${this.#clone} lies in the capability namespace ${WORK_NAMESPACE}`);
     const pin = options.pin as PinnedRepository | undefined;
     if (pin === undefined || pin === null || typeof pin.url !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(pin.branch) || pin.url.startsWith("-")) throw new AnchorSinkError("the anchor destination needs the pinned repository address and branch (D-208)");
     if (pin.transport === "ssh" && (pin.knownHosts === null || pin.pushKey === null)) throw new AnchorSinkError("an SSH anchor repository needs the pinned host key file and push key (D-208)");
     // D-211 item 1: the git program comes from the pin and from nowhere else; it is never looked up on PATH.
-    if (typeof pin.git !== "string" || !AbsolutePath.safeParse(pin.git).success) throw new AnchorSinkError("the anchor destination needs the git program the anchor pin names, as an absolute path (D-211, D-213)");
+    if (typeof pin.git !== "string" || !HostPath.safeParse(pin.git).success) throw new AnchorSinkError("the anchor destination needs the git program the anchor pin names, as an absolute path (D-211, D-213)");
     this.#git = pin.git;
     this.#pin = pin;
     this.#timeoutMs = options.timeoutMs ?? GIT_TIMEOUT_MS;

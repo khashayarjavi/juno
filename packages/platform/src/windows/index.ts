@@ -1,5 +1,7 @@
-import { type BigIntStats, closeSync, constants, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, realpathSync, writeSync } from "node:fs";
-import { homedir, hostname, userInfo } from "node:os";
+import { randomBytes } from "node:crypto";
+import { type BigIntStats, type Stats, closeSync, constants, fstatSync, fsyncSync, ftruncateSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeSync } from "node:fs";
+import { type Server, connect } from "node:net";
+import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { win32 } from "node:path";
 import process from "node:process";
 import { type FileIdentity, type FileUse, PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contract.js";
@@ -41,7 +43,7 @@ class LinkRefused extends Error {
 const look = (path: string): BigIntStats | null => lstatSync(path, { bigint: true, throwIfNoEntry: false }) ?? null;
 const same = (a: BigIntStats, b: BigIntStats): boolean => a.dev === b.dev && a.ino === b.ino;
 /** Opens `path` when it is no link, and is still what was opened afterwards. */
-function opened(path: string, flags: number, mode: number, kind: "file" | "folder"): number {
+function opened(path: string, flags: number, mode: number, kind: "any" | "folder"): number {
   const before = look(path);
   if (before?.isSymbolicLink() === true) throw new LinkRefused(path);
   if (kind === "folder" && before !== null && !before.isDirectory()) throw Object.assign(new Error(`ENOTDIR: not a directory, open '${path}'`), { code: "ENOTDIR" });
@@ -57,10 +59,24 @@ function opened(path: string, flags: number, mode: number, kind: "file" | "folde
   }
 }
 
-/** The folders this process holds open, and the name each was opened by. */
-const folders = new Map<number, string>();
+/**
+ * The folders this process holds open: the name each was opened by, and one of its entries held open too. Windows renames
+ * no folder while something in it is open, so a held folder that holds anything stays where it is. An empty one can be
+ * moved; the look before each use notices.
+ */
+const folders = new Map<number, { readonly path: string; readonly entry: number | null }>();
+function anEntry(folder: string): number | null {
+  for (const { name } of readdirSync(folder, { withFileTypes: true })) {
+    try {
+      return opened(win32.join(folder, name), O_RDONLY, 0, "any");
+    } catch {
+      // A link, or one that somebody holds for himself: the next.
+    }
+  }
+  return null;
+}
 function heldPath(folder: number): string {
-  const path = folders.get(folder);
+  const path = folders.get(folder)?.path;
   const now = fstatSync(folder, { bigint: true });
   if (path === undefined) throw new Error("a folder JUNO did not open is not held");
   const named = look(path);
@@ -71,18 +87,64 @@ function heldPath(folder: number): string {
 /** The system's number for a file has more digits than a script's number holds: its lowest 53 bits tell files on one disk apart. */
 const identity = (facts: BigIntStats): FileIdentity => ({ dev: Number(BigInt.asUintN(53, facts.dev)), ino: Number(BigInt.asUintN(53, facts.ino)) });
 
+/** Names Windows gives to devices, in any folder and with any ending. */
+const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:[ .:].*)?$/i;
+const parts = (path: string): string[] => path.slice(3).split(/[\\/]/);
+/** Only `C:\folder\name`: Windows reads every other form as something else than it says (a device, a share, another folder, another name). */
+function refusal(path: string): string | null {
+  const said = JSON.stringify(path);
+  if (!/^[A-Za-z]:[\\/]/.test(path)) return `${said} does not start with a drive, like C:\\`;
+  const names = parts(path);
+  for (const [index, name] of names.entries()) {
+    if (name === "" && index === names.length - 1) continue;
+    if (name === "" || name === "." || name === "..") continue;
+    if (DEVICE.test(name)) return `${said} holds a name Windows keeps for a device (${name})`;
+    if (/[<>:"|?*]/.test(name) || [...name].some((sign) => sign < " ")) return `${said} holds a character Windows allows in no name, or reads as something else`;
+    if (/[ .]$/.test(name)) return `${said} holds a name that ends in a dot or a space, which Windows drops`;
+  }
+  return null;
+}
+const top = (path: string): string => path.slice(0, 1).toUpperCase();
+const under = (path: string, folder: string): string | null => {
+  const [way, from] = [parts(path).filter((name) => name !== ""), parts(folder).filter((name) => name !== "")];
+  return top(path) === top(folder) && from.every((name, index) => way[index] === name) ? way.slice(from.length).join("/") : null;
+};
+const fold = (path: string): string => path.toUpperCase();
+const inside = (path: string, folder: string | undefined): boolean => folder !== undefined && folder !== "" && under(fold(path), fold(folder)) !== null;
+
 export const files: PlatformFiles = {
+  refusal,
+  names: (path) => parts(path).filter((name) => name !== ""),
+  within: under,
+  // Windows keeps a person's own folder from every other ordinary person, and its own from all but an administrator.
+  // JUNO reads no access list: anything elsewhere counts as open to all.
+  holder: (path, { mode }) => {
+    const readOnly = (mode & 0o200) === 0;
+    if (inside(path, root) || inside(path, process.env["ProgramFiles"])) return { uid: ADMINISTRATORS, mode: 0o755 };
+    return inside(path, homedir()) || inside(path, tmpdir()) ? { uid: PERSON, mode: readOnly ? 0o500 : 0o700 } : { uid: OTHERS, mode: 0o777 };
+  },
+  writable: (path) => {
+    const facts = lstatSync(path, { throwIfNoEntry: false });
+    return facts !== undefined && files.holder(path, facts).uid !== ADMINISTRATORS && (facts.mode & 0o200) !== 0;
+  },
   root: win32.parse(root).root,
   nothing: "\\\\.\\NUL",
   open: (path, use, mode = 0o600) => {
-    const fd = opened(path, FLAGS[use], mode, "file");
+    const fd = opened(path, FLAGS[use], mode, "any");
     if (use === "replace") ftruncateSync(fd);
     return fd;
   },
   openFolder: (path) => {
     const fd = opened(path, O_RDONLY, 0, "folder");
-    folders.set(fd, realpathSync.native(path));
+    const real = realpathSync.native(path);
+    folders.set(fd, { path: real, entry: anEntry(real) });
     return fd;
+  },
+  closeFolder: (folder) => {
+    const entry = folders.get(folder)?.entry ?? null;
+    folders.delete(folder);
+    if (entry !== null) closeSync(entry);
+    closeSync(folder);
   },
   held: (folder, name) => (name === undefined ? heldPath(folder) : win32.join(heldPath(folder), name)),
   withNames: (text) => text,
@@ -91,6 +153,8 @@ export const files: PlatformFiles = {
   letterCaseRefusals: (paths) => Promise.resolve(folding(paths.map(({ what }) => what))),
   fixedLetterCaseRefusals: (paths) => folding(paths.map(({ what }) => what)),
 };
+/** JUNO's own numbers for who a file belongs to, since Windows has none. */
+const ADMINISTRATORS = 0, PERSON = 1, OTHERS = 2;
 const folding = (what: readonly string[]): string[] => what.map((each) => `${each} is on a system that takes names of another letter case for the same file`);
 
 const isCode = (error: unknown, ...codes: string[]): boolean => error instanceof Error && "code" in error && typeof error.code === "string" && codes.includes(error.code);
@@ -98,6 +162,22 @@ const sign = (folder: string, name: string): BigIntStats | null => {
   const facts = look(win32.join(folder, name));
   return facts?.isFile() === true ? facts : null;
 };
+
+/** The pipe the file at `path` names. When there is none, a name that nothing answers on: the caller hears it as with any channel. */
+function pipeAt(path: string): string {
+  try {
+    const fd = files.open(path, "read");
+    try {
+      const pipe = readFileSync(fd, "utf8");
+      if (/^\\\\\.\\pipe\\juno-[0-9a-f]{48}$/.test(pipe)) return pipe;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // Not there, or not to be read.
+  }
+  return "\\\\.\\pipe\\juno-nobody-listens";
+}
 
 export const windows: Platform = Object.freeze({
   contract: PLATFORM_CONTRACT,
@@ -107,7 +187,7 @@ export const windows: Platform = Object.freeze({
   liveness: {
     make: (folder: string, shown: string, name: string) => {
       try {
-        if (look(win32.join(folder, name)) === null) closeSync(opened(win32.join(folder, name), FLAGS.make, 0o600, "file"));
+        if (look(win32.join(folder, name)) === null) closeSync(opened(win32.join(folder, name), FLAGS.make, 0o600, "any"));
       } catch (error: unknown) {
         if (!isCode(error, "EEXIST")) return Promise.resolve(`${win32.join(shown, name)} could not be made: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -141,6 +221,34 @@ export const windows: Platform = Object.freeze({
       }
     },
   },
+  // A named pipe, which Windows lets only this person's programs, and administrators, both read and write; whoever makes
+  // it first owns its name, so the name is new and random, and the file at the channel's path holds it.
+  channels: {
+    listen: (server: Server, path: string) =>
+      new Promise<void>((resolve, reject) => {
+        const pipe = `\\\\.\\pipe\\juno-${randomBytes(24).toString("hex")}`;
+        server.once("error", reject);
+        try {
+          const fd = files.open(path, "make", 0o600);
+          writeSync(fd, pipe);
+          closeSync(fd);
+        } catch (error: unknown) {
+          server.off("error", reject);
+          reject(isCode(error, "EEXIST") ? Object.assign(new Error(`listen EADDRINUSE: address already in use ${path}`), { code: "EADDRINUSE" }) : error instanceof Error ? error : new Error(String(error)));
+          return;
+        }
+        server.once("close", () => rmSync(path, { force: true }));
+        server.listen(pipe, () => {
+          server.off("error", reject);
+          resolve();
+        });
+      }),
+    connect: (path: string) => connect(pipeAt(path)),
+    address: pipeAt,
+    is: (facts: Stats) => facts.isFile(),
+    left: (error: Error) => isCode(error, "ENOENT", "ECONNREFUSED"),
+    longest: null,
+  },
   processes: {
     pid: process.pid,
     hostId: () => (machine === null || hostname() === "" ? null : `${machine}/${hostname()}`),
@@ -154,12 +262,12 @@ export const windows: Platform = Object.freeze({
       }
     },
     startTime: () => null,
-    accountsOf: (pid: number) => (pid === process.pid ? [-1] : null),
+    accountsOf: (pid: number) => (pid === process.pid ? [PERSON] : null),
   },
   // Windows has no account numbers of this kind; the person's name is all there is to say.
   accounts: {
-    self: { started: -1, acting: -1, group: -1, actingGroup: -1 },
-    nameOf: () => userInfo().username,
+    self: { started: PERSON, acting: PERSON, group: PERSON, actingGroup: PERSON },
+    nameOf: (account: number) => (account === PERSON ? userInfo().username : account === ADMINISTRATORS ? "Administrators" : "another person"),
     inGroup: () => false,
     lists: () => ({ accounts: null, groups: null }),
   },

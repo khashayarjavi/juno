@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync, statSync, unlinkSync } from "node:fs";
 import { entriesFile } from "../../journal/src/index.js";
-import { type AbsolutePath, type Budget, type DataClass, type TrajectoryEntry, pathWithin } from "../../contracts/src/index.js";
+import { type AbsolutePath, type Budget, type DataClass, type TrajectoryEntry, hostPathResolved, hostPathWithin } from "../../contracts/src/index.js";
 import {
   type RunnerLock,
   RunnerLockRefused,
@@ -1104,7 +1104,7 @@ export class SessionLayer {
   /** Throws unless `path` is one of the workspaces the start-up check judged, or inside one, lexically and as the kernel resolves it (D-194). */
   requireWorkspace(what: string, path: string): void {
     const real = realOrGiven(path);
-    if (!this.#workspaces.some((root) => pathWithin(path, root.path) && pathWithin(real, root.real))) {
+    if (!this.#workspaces.some((root) => hostPathWithin(path, root.path) && hostPathWithin(real, root.real))) {
       throw new SessionLayerError(`${what} ${path} is not a workspace the start-up check judged; JUNO's state could overlap it (D-148, D-194)`);
     }
   }
@@ -1112,7 +1112,7 @@ export class SessionLayer {
   /** Throws unless `path` is state the start-up check judged, or inside it (D-194). */
   requireState(what: string, path: string): void {
     const items = [this.#spec.journal, ...this.#spec.state.map((item) => item.path), ...(this.#spec.anchor === null ? [] : [this.#spec.anchor])];
-    if (!items.some((item) => pathWithin(path, item))) throw new SessionLayerError(`${what} ${path} is not state the start-up check judged (D-194)`);
+    if (!items.some((item) => hostPathWithin(path, item))) throw new SessionLayerError(`${what} ${path} is not state the start-up check judged (D-194)`);
   }
 
   /**
@@ -1807,17 +1807,4 @@ export class GovernedSession {
   }
 }
 
-function realOrGiven(path: string): string {
-  let at = path;
-  const rest: string[] = [];
-  for (;;) {
-    try {
-      const base = realpathSync(at);
-      return rest.length === 0 ? base : `${base === "/" ? "" : base}/${rest.join("/")}`;
-    } catch {
-      if (at === "/" || at === "") return path;
-      rest.unshift(at.slice(at.lastIndexOf("/") + 1));
-      at = at.slice(0, Math.max(at.lastIndexOf("/"), 1));
-    }
-  }
-}
+const realOrGiven = (path: string): string => hostPathResolved(path, realpathSync);

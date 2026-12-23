@@ -7,6 +7,8 @@
  * A driver answers from the system it runs on, or says it cannot: it never guesses, and a caller treats "cannot tell" as
  * a refusal. Nothing here decides what an AI may do: that is the kernel's (P4), at every protection level.
  */
+import type { Stats } from "node:fs";
+import type { Server, Socket } from "node:net";
 
 export const PLATFORM_CONTRACT = 1;
 
@@ -28,6 +30,9 @@ export type FileUse = "read" | "read-at-once" | "change" | "add" | "replace" | "
 /** A file or folder as the system itself knows it, whatever it is called now. `ino` is a whole number a script can hold exactly. */
 export type FileIdentity = { readonly dev: number; readonly ino: number };
 
+/** Who a file belongs to and what others may do with it, in Linux's terms: 0 is the administrator's own; the last nine bits of `mode` are its owner's, group's and everyone's. */
+export type FileHolder = { readonly uid: number; readonly mode: number };
+
 export type NamedPath = { readonly what: string; readonly path: string };
 
 /** Safe file operations: no link followed, held folders, letter case, and a sign that ends with its holder. */
@@ -38,8 +43,19 @@ export interface PlatformFiles {
   readonly nothing: string;
   /** Opens `path` for `use`; the descriptor. A link at its end is refused with ELOOP. `mode` counts when a file is made. */
   open(path: string, use: FileUse, mode?: number): number;
-  /** Opens a folder, never through a link at its end; the descriptor. */
+  /** Why `path` is not an absolute path in this system's own plain form, the only one JUNO judges (D-173); null when it is. */
+  refusal(path: string): string | null;
+  /** The names that lead from the top to `path`, which `refusal` accepts. */
+  names(path: string): readonly string[];
+  /** The way from `folder` to `path`, its names joined by `/`: empty for the folder itself; null when it is not in it. Both as `refusal` accepts them. */
+  within(path: string, folder: string): string | null;
+  /** Who holds the file at `path`, whose facts the system gave as `facts`. */
+  holder(path: string, facts: FileHolder): FileHolder;
+  /** Whether this program could write to it. */
+  writable(path: string): boolean;
+  /** Opens a folder, never through a link at its end; the descriptor. `closeFolder` lets go of it. */
   openFolder(path: string): number;
+  closeFolder(folder: number): void;
   /** The path of an entry of a folder held open, or of the folder itself: it stays that folder, whatever is renamed. */
   held(folder: number, name?: string): string;
   /** `text` with every path of a held folder in it replaced by the folder's own name (D-243, D-247). */
@@ -63,6 +79,24 @@ export interface PlatformLiveness {
   hold(folder: string, name: string): { readonly fd: number; readonly pipe: FileIdentity } | null;
   /** Whether a living program holds this very sign; null when the system cannot tell. */
   held(folder: string, name: string, recorded: FileIdentity): boolean | null;
+}
+
+/**
+ * How one of JUNO's programs reaches another on the same machine: a file in a folder of JUNO's, which only those who may
+ * read it can use. On Linux and macOS it is a Unix socket itself.
+ */
+export interface PlatformChannels {
+  /** Listens there, then gives `mode` (and `group`) to the file. */
+  listen(server: Server, path: string, mode: number, group?: number): Promise<void>;
+  connect(path: string): Socket;
+  /** What another's program, which knows no JUNO, connects to: the name Node takes as `socketPath`. */
+  address(path: string): string;
+  /** Whether what stands there is such a file. */
+  is(facts: Stats): boolean;
+  /** Whether `error`, from `connect`, says that the file is there and nobody listens any more. */
+  left(error: Error): boolean;
+  /** How long its path may be, in bytes; null: as long as any. */
+  readonly longest: number | null;
 }
 
 /** Who is running, said by the system: what a lock's record is judged by (D-069, D-243). Null: it cannot tell. */
@@ -165,6 +199,7 @@ export interface Platform {
   readonly system: string;
   readonly files: PlatformFiles;
   readonly liveness: PlatformLiveness;
+  readonly channels: PlatformChannels;
   readonly processes: PlatformProcesses;
   readonly accounts: PlatformAccounts;
   readonly programs: PlatformPrograms;

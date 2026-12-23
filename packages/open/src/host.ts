@@ -1,3 +1,4 @@
+import { HostAddress } from "../../contracts/src/index.js";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import type { EngineHostContext, HostedEngine } from "../../mediated/src/index.js";
@@ -19,7 +20,7 @@ import { ProviderStore, readPresets } from "./store.js";
  */
 
 /** The engine's section of the operator's engines file. */
-export const OpenHostSettings = z.strictObject({ program: z.string().startsWith("/"), providers: z.string().startsWith("/") });
+export const OpenHostSettings = z.strictObject({ program: HostAddress, providers: HostAddress });
 
 /** Every parameter this package declares, for the registry of the service that hosts it. */
 export const ENGINE_PARAMETERS = Object.freeze([...OPEN_PARAMETERS, ...OPEN_PROVIDER_PARAMETERS]);

@@ -1,7 +1,7 @@
 import { platform } from "../../platform/src/index.js";
 import { type Stats, accessSync, constants, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
-import { WORK_NAMESPACE, pathsOverlap } from "../../contracts/src/index.js";
+import { WORK_NAMESPACE, hostPathsOverlap, isHostPath, hostPathResolved } from "../../contracts/src/index.js";
 import { operatorText } from "../../journal/src/index.js";
 import { PINNED_SSH, type VerifiedPin, knownHostsRefusals, parseAnchorPin } from "./anchor-pin.js";
 import { type TrustAnchor, trustAnchorFromPem } from "./signature.js";
@@ -114,7 +114,7 @@ export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
     ...(spec.anchor === null ? [] : [{ what: "the trust anchor", path: spec.anchor, kind: "anchor" as const }]),
   ];
   // 2. Absolute paths only (a bare number given as a socket would be a TCP port: D-144).
-  const relative = [...owned.map((item) => [item.what, item.path] as const), ...spec.workspaces.map((path) => ["the workspace", path] as const)].filter(([, path]) => !path.startsWith("/"));
+  const relative = [...owned.map((item) => [item.what, item.path] as const), ...spec.workspaces.map((path) => ["the workspace", path] as const)].filter(([, path]) => !isHostPath(path));
   for (const [what, path] of relative) refusals.push(`${what} ${path} is not an absolute path`);
   if (relative.length > 0) return { ok: false, refusals };
   // 3. No state inside or overlapping a workspace or source, or inside the capability namespace.
@@ -124,9 +124,9 @@ export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
     for (const path of item.kind === "socket" ? [item.path, dirname(item.path)] : [item.path]) {
       const real = resolved(path, host);
       const named = path === item.path ? `${item.what} ${item.path}` : `the folder ${path} of ${item.what} ${item.path}`;
-      if (item.kind !== "anchor" && [...new Set([path, real])].some((candidate) => pathsOverlap(candidate, WORK_NAMESPACE))) refusals.push(`${named} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
+      if (item.kind !== "anchor" && [...new Set([path, real])].some((candidate) => hostPathsOverlap(candidate, WORK_NAMESPACE))) refusals.push(`${named} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
       for (const root of roots) {
-        if (pathsOverlap(real, root.real) || pathsOverlap(path, root.path)) {
+        if (hostPathsOverlap(real, root.real) || hostPathsOverlap(path, root.path)) {
           refusals.push(`${named} is JUNO's own state and overlaps the workspace ${root.path}, so a tool call could reach it; move the workspace or the state (D-148, D-192, D-194)`);
         }
       }
@@ -164,8 +164,8 @@ export function startupCheck(spec: StartupSpec, host: HostIo): StartupResult {
  * pin exists to be outside the runner's reach.
  */
 export function rootOwnedRefusals(what: string, path: string, host: HostIo): string[] {
-  if (!path.startsWith("/")) return [`${what} ${path} is not an absolute path`];
-  if (pathsOverlap(path, WORK_NAMESPACE)) return [`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`];
+  if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
+  if (hostPathsOverlap(path, WORK_NAMESPACE)) return [`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`];
   const facts = host.lstat(path);
   if (facts === null) return [`${what} ${path} does not exist`];
   if (facts.isSymbolicLink()) return [`${what} ${path} is a symbolic link; name the file itself (D-208)`];
@@ -214,7 +214,7 @@ export function verifyAnchorPin(path: string, journal: string, workspaces: reado
   } else if (parsed.transport === "local") {
     // A local repository is JUNO's own test stand-in: it is state, and must not be reachable from a workspace.
     for (const root of workspaces) {
-      if (pathsOverlap(resolved(parsed.url, host), resolved(root, host)) || pathsOverlap(parsed.url, root)) refusals.push(`the pinned anchor repository ${parsed.url} overlaps the workspace ${root} (D-208)`);
+      if (hostPathsOverlap(resolved(parsed.url, host), resolved(root, host)) || hostPathsOverlap(parsed.url, root)) refusals.push(`the pinned anchor repository ${parsed.url} overlaps the workspace ${root} (D-208)`);
     }
   }
   // Operator ruling D-211 item 1 (round 7 finding F1; D-213): the git program is named only here, and must be root's own,
@@ -242,8 +242,8 @@ export function verifyAnchorPin(path: string, journal: string, workspaces: reado
  * Ed25519 public key, or OpenSSH public key lines (Ed25519, or RSA of at least 2,048 bits; D-573).
  */
 export function verifyTrustAnchor(path: string, host: HostIo): { readonly ok: true; readonly anchor: TrustAnchor } | { readonly ok: false; readonly refusals: readonly string[] } {
-  if (!path.startsWith("/")) return { ok: false, refusals: [`the trust anchor ${path} is not an absolute path`] };
-  if (pathsOverlap(path, WORK_NAMESPACE)) return { ok: false, refusals: [`the trust anchor ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`] };
+  if (!isHostPath(path)) return { ok: false, refusals: [`the trust anchor ${path} is not an absolute path`] };
+  if (hostPathsOverlap(path, WORK_NAMESPACE)) return { ok: false, refusals: [`the trust anchor ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2)`] };
   const refusals: string[] = [];
   for (const target of [path, dirname(path)]) {
     if (host.writable(target)) refusals.push(`the trust anchor ${path} is not protected: this process can write ${target}; it must be read-only to the runner (§3.2, D-116)`);
@@ -263,12 +263,12 @@ export function verifyTrustAnchor(path: string, host: HostIo): { readonly ok: tr
  * capability namespace, and changeable by no one but root and this process. The same code `startupCheck` runs.
  */
 export function laterFileRefusals(what: string, path: string, workspaces: readonly string[], host: HostIo): string[] {
-  if (!path.startsWith("/")) return [`${what} ${path} is not an absolute path`];
+  if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
   const refusals: string[] = [];
   const real = resolved(path, host);
-  if ([path, real].some((candidate) => pathsOverlap(candidate, WORK_NAMESPACE))) refusals.push(`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
+  if ([path, real].some((candidate) => hostPathsOverlap(candidate, WORK_NAMESPACE))) refusals.push(`${what} ${path} lies in the capability namespace ${WORK_NAMESPACE}, which grants can name (§3.2, §3.4.1)`);
   for (const root of workspaces) {
-    if (pathsOverlap(real, resolved(root, host)) || pathsOverlap(path, root)) refusals.push(`${what} ${path} is JUNO's own state and overlaps the workspace ${root}, so a tool call could reach it; move the workspace or the state (D-148, D-194)`);
+    if (hostPathsOverlap(real, resolved(root, host)) || hostPathsOverlap(path, root)) refusals.push(`${what} ${path} is JUNO's own state and overlaps the workspace ${root}, so a tool call could reach it; move the workspace or the state (D-148, D-194)`);
   }
   refusals.push(...changeableRefusals(what, path, "file", host));
   return refusals;
@@ -291,7 +291,7 @@ function changeableRefusals(what: string, path: string, kind: "file" | "dir" | "
   if (kind === "socket") return socketRefusals(what, path, host);
   let folder = dirname(path);
   let holder = host.lstat(folder);
-  while (holder === null && folder !== "/") {
+  while (holder === null && dirname(folder) !== folder) {
     folder = dirname(folder);
     holder = host.lstat(folder);
   }
@@ -307,7 +307,7 @@ function changeableRefusals(what: string, path: string, kind: "file" | "dir" | "
 
 /** Why the socket at `path` could be replaced by someone else: its folder must exist, be root's or this process's, and be writable by no one else (D-173). */
 export function socketRefusals(what: string, path: string, host: HostIo): string[] {
-  if (!path.startsWith("/")) return [`${what} ${path} is not an absolute path`];
+  if (!isHostPath(path)) return [`${what} ${path} is not an absolute path`];
   const folder = dirname(path);
   const holder = host.lstat(folder);
   if (holder === null || !holder.isDirectory()) return [`the folder ${folder} of ${what} ${path} does not exist`];
@@ -323,21 +323,7 @@ function ownerRefusals(what: string, path: string, facts: Stats, host: HostIo): 
   return [];
 }
 
-/** A path as the kernel resolves it; one that does not exist yet is judged at its nearest existing ancestor. */
-function resolved(path: string, host: HostIo): string {
-  let at = path;
-  const rest: string[] = [];
-  for (;;) {
-    try {
-      const base = host.realpath(at);
-      return rest.length === 0 ? base : `${base === "/" ? "" : base}/${rest.join("/")}`;
-    } catch {
-      if (at === "/") return path;
-      rest.unshift(at.slice(at.lastIndexOf("/") + 1));
-      at = dirname(at);
-    }
-  }
-}
+const resolved = (path: string, host: HostIo): string => hostPathResolved(path, host.realpath);
 
 export class StartupRefused extends Error {
   override readonly name = "StartupRefused";
