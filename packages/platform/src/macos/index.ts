@@ -8,7 +8,7 @@ import { holdPipe, makePipe, pipeHasReader } from "../linux/liveness.js";
 import { paths, socketChannels } from "../posix.js";
 import { placesUnder } from "../places.js";
 import { BASIC, foundBox } from "../box/boxed.js";
-import { foundProgram } from "../programs-found.js";
+import { foundProgram, npmProgram } from "../programs-found.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
 import { macosBoxer } from "./box.js";
@@ -119,6 +119,7 @@ export const macos: Platform = Object.freeze({
     containers: "docker",
     searchPath: "/usr/bin:/bin",
     find: (name: string, written: string) => foundProgram(name, written, [""]),
+    npm: () => npmProgram([""]),
     commandShell: null,
   }),
   service: {

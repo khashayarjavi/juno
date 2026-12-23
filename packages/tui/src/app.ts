@@ -540,13 +540,13 @@ export class TerminalApp {
     const command = commandFor(this.#config, "server");
     const [word] = args;
     let server = await this.#call<ProjectServerView | null>(word === "stop" ? "projects.unserve" : "projects.served", { project });
-    if (word !== "stop" && (server === null || server.state === "ended")) {
+    if (word !== "stop" && server?.alive !== true) {
       this.#print([this.#p.say("dim", "server_starting", { script: word ?? server?.script ?? "" })]);
       server = await this.#call<ProjectServerView>("projects.serve", { project, ...(word === undefined ? {} : { script: word }) });
     }
     if (word === "stop" || server === null) this.#print([this.#p.say("text", "server_none", { command })]);
     else if (server.address !== null) this.#print([this.#p.say("heading", "server_running", { address: server.address, script: server.script, command })]);
-    else this.#print([this.#p.say("park", server.state === "ended" ? "server_ended" : "server_silent", { script: server.script, command }), ...server.says.map((line) => this.#p.say("dim", "server_line", { line }))]);
+    else this.#print([this.#p.say("park", server.alive ? "server_silent" : "server_ended", { script: server.script, command }), ...server.says.map((line) => this.#p.say("dim", "server_line", { line }))]);
     return "on";
   }
 

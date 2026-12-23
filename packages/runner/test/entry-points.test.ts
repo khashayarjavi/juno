@@ -140,7 +140,7 @@ const LAYER_MODULE = "packages/enforcement/src/session-layer.ts";
  */
 // D-511: engine open's provider gateway serves OpenCode as the governor channel does, and is held to the same;
 // so is JUNO's one address of a box (3A.5), which listens nowhere.
-const ENGINE_CHANNELS: ReadonlySet<string> = new Set(["packages/open/src/governor.ts#GovernorChannel", "packages/open/src/gateway.ts#ProviderGateway", "packages/open/src/scripted-model.ts#ScriptedModel", "packages/engine/src/door.ts#Door"]);
+const ENGINE_CHANNELS: ReadonlySet<string> = new Set(["packages/open/src/governor.ts#GovernorChannel", "packages/open/src/gateway.ts#ProviderGateway", "packages/open/src/scripted-model.ts#ScriptedModel", "packages/engine/src/door.ts#Door", "packages/runner/src/project-servers.ts#BoxedProjectServers"]);
 /** The boundary journals its own decisions; only the layer builds it (checked below). */
 const BOUNDARY_MODULE = "packages/enforcement/src/boundary.ts";
 const operatorWriters = new Set(ENTRY_POINTS.filter((entry) => entry.operatorJournalWrite !== undefined).map((entry) => entry.module));

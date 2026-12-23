@@ -1,14 +1,13 @@
-import { realpathSync } from "node:fs";
 import { type AddressInfo, type Server, createServer } from "node:net";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import process from "node:process";
 import type { Readable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type AgentLauncher, type AgentProcess, Door } from "../../engine/src/index.js";
-import type { EngineBoxes } from "../../mediated/src/index.js";
 import { displayLine, platform } from "../../platform/src/index.js";
 import { PROJECT_SERVER_HOSTS, PROJECT_SERVER_LINES, PROJECT_SERVER_SCRIPT, PROJECT_SERVER_START_SECONDS, type ProjectServerView, type ProjectServers } from "../../service/src/index.js";
+import type { engineBoxes } from "./boxes.js";
 
 /**
  * A project's own web server (Phase 3A Increment 3A.5): one script of its package.json, run by npm in a box of the
@@ -17,28 +16,20 @@ import { PROJECT_SERVER_HOSTS, PROJECT_SERVER_LINES, PROJECT_SERVER_SCRIPT, PROJ
  * connection in. It ends when the operator says so, or with JUNO.
  */
 
-type Running = { readonly script: string; readonly child: AgentProcess; readonly lines: string[]; readonly heard: () => Promise<void>; state: ProjectServerView["state"]; address: string | null };
+type Running = { readonly script: string; readonly child: AgentProcess; readonly lines: string[]; readonly heard: () => Promise<void>; state: "starting" | "running" | "ended"; address: string | null };
 
 /** Where a web server says it listens: the first address of this machine it prints. */
 const LISTENS = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{1,5})\b/;
 
-/** npm's own program: a link to it, or on Windows the command file beside it. */
-function npmProgram(): string {
-  const found = platform().programs.find("npm", "/usr/bin/npm");
-  if (found === null) throw new Error("npm is not on this computer, and it runs a project's server; it comes with Node.js");
-  const real = realpathSync.native(found);
-  return real.endsWith(".js") ? real : join(dirname(real), "node_modules", "npm", "bin", "npm-cli.js");
-}
-
 export class BoxedProjectServers implements ProjectServers {
   readonly #launcher: AgentLauncher;
-  readonly #boxes: EngineBoxes;
+  readonly #boxes: ReturnType<typeof engineBoxes>;
   readonly #parameters: EffectiveParameters;
   readonly #servers = new Map<string, Running>();
   /** A project's start or stop that is not over yet: the next one waits for it. */
   readonly #changing = new Map<string, Promise<unknown>>();
 
-  constructor(options: { readonly launcher: AgentLauncher; readonly boxes: EngineBoxes; readonly parameters: EffectiveParameters }) {
+  constructor(options: { readonly launcher: AgentLauncher; readonly boxes: ReturnType<typeof engineBoxes>; readonly parameters: EffectiveParameters }) {
     this.#launcher = options.launcher;
     this.#boxes = options.boxes;
     this.#parameters = options.parameters;
@@ -54,7 +45,7 @@ export class BoxedProjectServers implements ProjectServers {
 
   show(project: string): ProjectServerView | null {
     const server = this.#servers.get(project);
-    return server === undefined ? null : { project, script: server.script, state: server.state, address: server.address, says: [...server.lines] };
+    return server === undefined ? null : { project, script: server.script, alive: server.state !== "ended", address: server.address, says: [...server.lines] };
   }
 
   stop(project: string): Promise<void> {
@@ -85,7 +76,8 @@ export class BoxedProjectServers implements ProjectServers {
 
   async #launch(project: { readonly id: string; readonly path: string }, script: string): Promise<void> {
     const parameters = this.#parameters;
-    const npm = npmProgram();
+    const npm = platform().programs.npm();
+    if (npm === null) throw new Error("npm is not on this computer, and it runs a project's server; it comes with Node.js");
     const box = await this.#boxes(project.path);
     const hosts = parameters.read(PROJECT_SERVER_HOSTS);
     const door = new Door({ hosts: hosts === "" ? [] : hosts.split(" ") });

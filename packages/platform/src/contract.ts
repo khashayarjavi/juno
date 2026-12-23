@@ -177,6 +177,8 @@ export interface PlatformPrograms {
    * it is nowhere. On the system the levels are written for, it is where they say.
    */
   find(name: string, written: string): string | null;
+  /** npm's own program, which JUNO's Node.js runs (a project's own web server is one of its scripts); null when it is not there. */
+  npm(): string | null;
   /**
    * The shell an AI's program runs its commands with here, where it is not the one the strict reader's words are named
    * after (§2.3.2): its name, how a judged program and its words are written for it (null: not exactly), and the program

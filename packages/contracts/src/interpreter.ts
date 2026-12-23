@@ -74,8 +74,8 @@ export type FlagSurface = z.infer<typeof FlagSurface>;
  * trailing version number removed (`/usr/bin/python3.12` → `python`).
  */
 export function programBaseName(program: string): string {
-  const lastSegment = program.slice(program.lastIndexOf("/") + 1);
-  return lastSegment.replace(/[0-9][0-9.]*$/, "");
+  const lastSegment = program.split(/[\\/]/).pop() ?? "";
+  return lastSegment.replace(/\.(?:exe|com|cmd|bat)$/i, (ending) => (ending === lastSegment ? ending : "")).replace(/[0-9][0-9.]*$/, "");
 }
 
 export type InterpreterVerdict =

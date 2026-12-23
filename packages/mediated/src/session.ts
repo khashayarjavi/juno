@@ -6,6 +6,7 @@ import {
   type DataClass,
   Ref,
   FlagSurface,
+  ProgramPath,
   SIDE_EFFECTS,
   Sensitivity as SensitivitySchema,
   type Sensitivity,
@@ -136,7 +137,7 @@ export const FIXED_COMMAND_CAPABILITY = "cc.bash.fixed";
  * A program the operator's fixed commands may run (spec §2.3, §4.3; D-521): the name a command's first word gives, and
  * the absolute program it runs. A Bash command starting with that name maps to `cc.bash.fixed`.
  */
-export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: z.string().max(4096).refine((path) => path.startsWith("/") || isHostPath(path), "must be an absolute path") });
+export const FixedProgram = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/), program: ProgramPath });
 
 /** One Bash name the operator maps to a program in the workload's program enum, with its declared effect (§2.3.2 V6-10). */
 export const NameMapEntry = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/), program: z.string(), side_effect: z.enum(SIDE_EFFECTS) });
@@ -145,7 +146,7 @@ export const NameMapEntry = z.strictObject({ name: z.string().regex(/^[a-z0-9][a
 const EFFECT_RANK: Readonly<Record<SideEffect, number>> = { read: 0, write: 1, external: 2, irreversible: 3 };
 
 const ProgramsFile = z.object({
-  programs: z.array(z.strictObject({ program: z.string(), minimum_effect: z.enum(SIDE_EFFECTS), surface: z.union([z.literal("shell.run"), FlagSurface]) })),
+  programs: z.array(z.strictObject({ program: z.string(), /** It is the one that prints a file, whatever a system calls its own. */ prints: z.boolean().default(false), minimum_effect: z.enum(SIDE_EFFECTS), surface: z.union([z.literal("shell.run"), FlagSurface]) })),
 });
 
 /** What the operator declares to admit a session (§4.3 V6-6). */
@@ -1675,10 +1676,10 @@ export class MediatedSessions {
     const known = ProgramsFile.parse(JSON.parse(readFileSync(fileURLToPath(new URL("../definitions/programs.json", import.meta.url)), "utf8"))).programs;
     const shellRun = JSON.parse(readFileSync(fileURLToPath(new URL("../../registry/definitions/shell.run.json", import.meta.url)), "utf8")) as { program_surfaces: { program: string }[] };
     const byEffect = new Map<SideEffect, Set<string>>();
-    // The list names the system's program that prints a file as Linux does; elsewhere the driver says which one it is (3A.5).
-    const listed = (program: string): string => (program === platform().programs.print ? PRINTS : program);
+    // One entry is for the program that prints a file, which each system's driver names (3A.5).
+    const listed = (program: string) => known.find((candidate) => candidate.program === program) ?? (program === platform().programs.print ? known.find((candidate) => candidate.prints) : undefined);
     for (const entry of request.name_map) {
-      const program = known.find((candidate) => candidate.program === listed(entry.program));
+      const program = listed(entry.program);
       if (program === undefined) throw new Error(`registration review: ${entry.program} is not on the operator's list of programs and their effects (D-146)`);
       if (EFFECT_RANK[entry.side_effect] < EFFECT_RANK[program.minimum_effect]) {
         throw new Error(`registration review: ${entry.name} is declared ${entry.side_effect}, lower than what ${entry.program} can do (${program.minimum_effect}) (§2.3.2 V6-10)`);
@@ -1688,8 +1689,8 @@ export class MediatedSessions {
     for (const [effect, members] of byEffect) {
       const programs = [...members].sort();
       const surfaces = programs.map((program) => {
-        const declared = known.find((candidate) => candidate.program === listed(program))?.surface;
-        const surface = declared === "shell.run" ? shellRun.program_surfaces.find((each) => each.program === listed(program)) : declared;
+        const its = listed(program);
+        const surface = its?.surface === "shell.run" ? shellRun.program_surfaces.find((each) => each.program === its.program) : its?.surface;
         return surface === undefined ? undefined : { ...surface, program };
       });
       // §2.3.2: in hook mode only, a program enum that passes the interpreter test for every member takes floor `untrusted`.
@@ -2209,9 +2210,6 @@ export function fixedProgramRefusals(fixed: readonly z.infer<typeof FixedProgram
   }
   return failures;
 }
-
-/** The program that prints a file, as programs.json names it. */
-const PRINTS = "/usr/bin/cat";
 
 /** What a program is called, wherever it lies and however its system writes it: `C:\\a\\PowerShell.EXE` is `powershell`. */
 function programName(path: string): string {

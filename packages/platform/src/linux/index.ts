@@ -1,3 +1,4 @@
+import { npmProgram } from "../programs-found.js";
 import { APPROVAL_WAYS } from "../approval-ways.js";
 import { closeSync, fsyncSync, writeSync } from "node:fs";
 import process from "node:process";
@@ -27,6 +28,7 @@ const programs: PlatformPrograms = Object.freeze({
   containers: "docker",
   searchPath: "/usr/bin:/bin",
   find: (_name: string, written: string) => written,
+  npm: () => npmProgram([""]),
   commandShell: null,
 });
 

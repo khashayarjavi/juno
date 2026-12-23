@@ -7,7 +7,7 @@ import { win32 } from "node:path";
 import process from "node:process";
 import { type FileIdentity, type FileUse, PLATFORM_CONTRACT, type Platform, type PlatformFiles } from "../contract.js";
 import { placesUnder } from "../places.js";
-import { foundProgram } from "../programs-found.js";
+import { foundProgram, npmProgram } from "../programs-found.js";
 import { BASIC, foundBox } from "../box/boxed.js";
 import { spellingRefusals } from "../stored-names.js";
 import { told } from "../told.js";
@@ -330,6 +330,7 @@ export const windows: Platform = Object.freeze({
     containers: "docker",
     searchPath: `${system()};${root}`,
     find: (name: string, written: string) => (win32.parse(written).root.length === 3 && existsSync(written) ? written : foundProgram(name, "", [".exe", ".cmd", ".bat"], env("PATH") ?? env("Path"), ";")),
+    npm: () => npmProgram([".cmd"], env("PATH") ?? env("Path"), ";"),
     commandShell: { name: "PowerShell", program: win32.join(system(), "WindowsPowerShell", "v1.0", "powershell.exe"), write: powershellCommand },
   }),
   service: {
