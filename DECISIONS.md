@@ -8384,3 +8384,16 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling (Phase 3A Increment 3A.1)
 - The plan asks for a test that fails on an operating system's name, path or program anywhere else. 24 files still have one. Each is in `test/lint/platform-names.test.ts` with how many, why, and the increment that takes it away; the test fails on one more, and on an entry that is no longer needed.
 - The installer of the Linux installation (`packages/runner/src/install.ts`, 69 names) is not moved: 3A.7 replaces it whole (P3A-R8), and moving it first would be work thrown away. The two lists of program names in the kernel stay for good: they say what a command may not name, on any system.
+
+## D-693 — What an allowed program can read of the packages' store (B-426, tried)
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672, extra 4)
+- A program with arguments cannot be pointed at the store: its path, a way up to it and a link to it each park `scope_violation`. A test holds this.
+- A command allowed whole (`npm test`) runs the project's code, which reads what its account can. The store is readable by that account because the engine opens skills there, so its modes cannot close this. It holds no key, and a document in it is one the model may ask for.
+- Closed by confinement: 3A.5 leaves the store out of what a command may read. B-426 stays open until then.
+
+## D-694 — Knowing the asking process from the socket is parked (B-475)
+- Date: 2026-12-23
+- Status: parked, for the director (D-672, extra 2)
+- Node tells no process of the other end of a socket, so JUNO would need a compiled part of its own. And the check would not hold: a command the AI runs is, like the hook, a child of the Claude Code JUNO started (by reasoning, not tried).
+- Recommendation: 3A.5 gives each confined program a connection of its own, which only that program can reach. Then who asks is known by where it asks.

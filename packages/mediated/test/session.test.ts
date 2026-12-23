@@ -219,6 +219,18 @@ describe("§2.3.2 Bash in hook mode", () => {
 
   // proves §2.7.1 C4 in mode C (D-147): an absolute Bash operand is a host path, mapped like a Read's; /work/... on the host
   // is not the workspace, so it is outside every scope, and the workspace's own host path is judged in scope
+  // proves B-426's half that holds (D-693): a program the grant allows cannot be pointed at JUNO's own packages' store, by
+  // its path, by a way up out of the project, or through a link in the project, so it prints no part of a document
+  it("lets no allowed program open a file of the packages' store", async () => {
+    const kept = join(dir, "store", "kept", "files");
+    mkdirSync(kept, { recursive: true });
+    writeFileSync(join(kept, "book.md"), "a whole document\n");
+    symlinkSync(join(kept, "book.md"), join(work, "project", "book"));
+    for (const operand of [join(kept, "book.md"), "../../store/kept/files/book.md", "book"]) {
+      expect(await call("Bash", { command: `cat ${operand}` }), operand).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
+    }
+  });
+
   it("judges absolute Bash operands on the host path the harness will touch", async () => {
     expect(await call("Bash", { command: "cat /work/project/notes.txt" })).toMatchObject({ decision: "deny", reason: expect.stringContaining("scope_violation") });
     // The rebuilt command keeps the host path the harness will touch, quoted; the boundary judged its /work mapping.
