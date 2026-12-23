@@ -198,12 +198,14 @@ function request({ cwd, home, write = [], read = [], deny = [], env = {}, listen
   const base = windows
     ? { SystemRoot: root, windir: root, SystemDrive: root.slice(0, 2), COMSPEC: `${root}\\System32\\cmd.exe`, PATHEXT: ".COM;.EXE;.BAT;.CMD", PATH: [path.dirname(node), `${root}\\System32`, root, `${root}\\System32\\WindowsPowerShell\\v1.0`].join(";"), TEMP: temp, TMP: temp, USERPROFILE: home, HOME: home, APPDATA: path.join(home, "AppData", "Roaming"), LOCALAPPDATA: path.join(home, "AppData", "Local"), PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE ?? "", NUMBER_OF_PROCESSORS: String(os.cpus().length), PSModulePath: `${root}\\System32\\WindowsPowerShell\\v1.0\\Modules` }
     : { PATH: `${path.dirname(node)}:/usr/bin:/bin`, HOME: home, TMPDIR: temp, LANG: "C.UTF-8" };
+  // Windows PowerShell always looks in this folder too, and finds none of its own commands when it may not read it.
+  const modules = path.join(process.env.ProgramFiles ?? "C:\\Program Files", "WindowsPowerShell");
   if (windows) for (const name of ["APPDATA", "LOCALAPPDATA"]) fs.mkdirSync(base[name], { recursive: true });
   return {
     version: "1.0.0",
     containment: windows ? "processcontainer" : "process",
     process: { cwd, env: Object.entries({ ...base, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", JUNO_AT: BRIDGED ? "JUNO_ADDRESS" : address.url, ...env }).map(([name, value]) => `${name}=${value}`) },
-    filesystem: { readwritePaths: [home, ...write], readonlyPaths: [programs, path.dirname(node), tools, ...read], deniedPaths: deny },
+    filesystem: { readwritePaths: [home, ...write], readonlyPaths: [programs, path.dirname(node), tools, ...(windows && fs.existsSync(modules) ? [modules] : []), ...read], deniedPaths: deny },
     // No network at all, on Windows and Linux: JUNO's one address comes over standard input and output (bridge.mjs). A
     // confined macOS program may not even listen for itself, so there it gets MXC's own rule for one address, and one
     // that must listen (OpenCode's server) is let: JUNO then connects to it from outside.
