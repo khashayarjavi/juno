@@ -19,7 +19,20 @@ The week of real work is now Phase 3's gate (`spec/roadmap.md`).
 
 ## Phase 2, Increment 2.9: real work on his PC (D-656 on)
 
-In progress on `claude/project-thread-bf1vp5`.
+**NOT PROVEN:** nothing has run on the operator's PC since the failed try, so no real tool call has succeeded there yet; Phase 2 stays open until one does, on each engine (D-657). In CI the models are scripted and the sign-in is not a real one: Anthropic's and Google's own answers are not tried. JUNO Setup's end with a passing real task is proven in two halves, Setup with a stand-in's answer and the task on the real programs (B-474).
+
+**Done:**
+- First commit: the director's patch (NS-9, Phase 3A's plan), verbatim. Then 2.8's merge record and review notes.
+- Item 1 (D-659): the guest hook and JUNO's own Claude sessions work side by side; each call is judged once and journalled once; a borrowed conversation id gains nothing. Upgrading repairs his PC.
+- Item 2 (D-658, closes B-201): the real Claude Agent SDK, Claude Code and OpenCode run every acceptance in CI, in `verify-real-programs`, beside the guest hook. On 9683aed all 11 of Claude Code's tests fail.
+- Item 3 (D-667): JUNO Setup and `juno doctor` ask each engine for one real task. Service API 1.13.0; parameter `doctor.task_seconds`.
+- Item 4 (D-660): changed instructions reach the running conversation.
+- Item 5 (D-663): a failed or empty turn says why and what to do; models known to need payment are marked. Engine contract 1.5.0.
+- Item 6 (D-662): final token counts; cost was also counted more than once in a resumed conversation, and is not now.
+- Item 7 (D-664, D-665, D-666): the screens. Item 8 (D-661): Claude Code's own memory is off. Item 9 (D-657): recorded.
+- His actions: upgrading JUNO 3 (double-click JUNO Setup, Yes, and OK at the end), one more OK for each AI that did not do its real task. Choosing a model 2 (/model, its number).
+
+In progress on `claude/project-thread-bf1vp5`: review and merge.
 
 ## Phase 2, Increment 2.8: before the operator's try (D-651 to D-655)
 

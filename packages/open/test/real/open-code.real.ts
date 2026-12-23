@@ -78,7 +78,7 @@ function results(): Result[] {
 /**
  * The instructions in force in one request. OpenCode keeps a conversation's first system prompt and says each later change
  * in a message of its own, the last one of which counts, with `&`, `<` and `>` written as XML writes them (observed on
- * 2.5.1, D-660; B-471): read back here, every other character must be as JUNO gave it.
+ * 2.5.1, D-660; B-417): read back here, every other character must be as JUNO gave it.
  */
 function inForce({ messages }: ChatServer["requests"][number]): string {
   const updates = messages.filter(({ role, content }) => role === "user" && /^<system-update>[^]*"juno"/.test(chatText(content)));

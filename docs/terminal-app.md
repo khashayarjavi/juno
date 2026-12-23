@@ -25,8 +25,8 @@ This page is for the operator. It says what `juno` does today and how to start i
 
 | Command | What it does |
 |---|---|
-| `/model` | Lists the engines and models. `/model <engine> <model>` starts a session on one. |
-| `/profile` | Lists your profiles. `/profile <name>` starts a session with one. |
+| `/model` | Lists the engines and models. Type a number to use one, or Enter for none; `/model <engine> <model>` names it at once. |
+| `/profile` | Lists your profiles. Type a number to use one, or `/profile <name>`. |
 | `/params` | Shows the settings in force. `/params set <id> <value>` changes one for this session, if it may be changed there. |
 | `/sessions` | Lists this project's sessions. |
 | `/resume <session>` | Goes back to a session. A stopped one starts again. |

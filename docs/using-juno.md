@@ -9,7 +9,7 @@ In your JUNO folder on Windows, double-click **JUNO Setup**. It downloads the la
 - **How you approve JUNO's work.** Setup makes a key that Windows keeps and never lets out. If this PC has Windows Hello (your PIN, fingerprint or face), Setup uses it. If not, Windows shows a window, "This app needs to create a cryptographic key": clear the box "Require a password with this key", then choose **OK**. If you set up a Windows PIN later, run JUNO Setup again and it switches; what you approved before stays valid.
 - **Use Claude?** Say yes to use Claude on your own Claude plan. Your browser opens: sign in to Claude there.
 
-Setup never asks for an API key; you add those inside JUNO (see "AI models and keys"). It ends by opening JUNO, and puts **JUNO** in your Start menu and on your desktop.
+Setup never asks for an API key; you add those inside JUNO (see "AI models and keys"). It ends with one small real task on each AI you have set up (it reads a file, edits it, and JUNO undoes it), and says which work and which do not, and why. Then it opens JUNO, and puts **JUNO** in your Start menu and on your desktop.
 
 ## Every day: click JUNO
 

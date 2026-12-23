@@ -210,11 +210,15 @@ juno doctor
 
 It checks, in order: JUNO's accounts and the separation between them; JUNO's service; OpenCode's version, started as
 `juno-agent`; the sealed container your undo runs in; the Claude Agent SDK (step 3); Claude Code's sign-in as
-`juno-agent`; each provider key you added (step 4), by asking the provider's own address whether it accepts the key (this
-uses no tokens); your journal against its anchors (entries waiting a little for their anchor are normal and say so);
+`juno-agent`; each provider key you added (step 4), by asking the provider's own address whether it accepts the key; your journal against its anchors (entries waiting a little for their anchor are normal and say so);
 that JUNO stays up while you are logged in to Windows (step 5); and how you approve JUNO's work ("How you approve" below). Each line says `OK`, or `PROBLEM`, what is wrong, and on the next
 line the one command that fixes it. Fix problems in order, from the first, and run `juno doctor` again. It ends with
 `juno doctor: everything JUNO runs on is in place.` when all is well. It changes nothing on your PC.
+
+A sign-in or a key alone is not `OK`. For Claude, and for the models of your keys, the doctor also asks for one small real
+task: the AI reads a file and edits it, and JUNO undoes the edit, in a folder JUNO makes for it and throws away. It uses a
+little of your plan or your key, and may take a few minutes. JUNO Setup ends with the same task. If it fails, the line
+says why, for example that the model needs payment.
 
 If you did not set up Claude (step 3), checks 5 and 6 say so; that is fine if you only use OpenCode.
 

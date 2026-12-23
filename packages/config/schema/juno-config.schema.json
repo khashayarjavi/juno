@@ -158,6 +158,13 @@
               "maximum": 3600,
               "description": "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer. Governance: operator. Layers: operator. Unit: seconds.",
               "default": 120
+            },
+            "task_seconds": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 3600,
+              "description": "How long one real task (a file read, edited, and the edit undone) may take on each engine you have set up, when `juno doctor` or JUNO Setup asks for it, before JUNO stops it and reports that it did not finish. Governance: operator. Layers: operator. Unit: seconds.",
+              "default": 300
             }
           }
         },
@@ -174,6 +181,13 @@
           "maximum": 3600,
           "description": "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer. Governance: operator. Layers: operator. Unit: seconds.",
           "default": 120
+        },
+        "doctor.task_seconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600,
+          "description": "How long one real task (a file read, edited, and the edit undone) may take on each engine you have set up, when `juno doctor` or JUNO Setup asks for it, before JUNO stops it and reports that it did not finish. Governance: operator. Layers: operator. Unit: seconds.",
+          "default": 300
         },
         "engine": {
           "type": "object",
@@ -1663,6 +1677,13 @@
                 "maximum": 3600,
                 "description": "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer. Governance: operator. Layers: operator. Unit: seconds.",
                 "default": 120
+              },
+              "task_seconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 3600,
+                "description": "How long one real task (a file read, edited, and the edit undone) may take on each engine you have set up, when `juno doctor` or JUNO Setup asks for it, before JUNO stops it and reports that it did not finish. Governance: operator. Layers: operator. Unit: seconds.",
+                "default": 300
               }
             }
           },
@@ -1679,6 +1700,13 @@
             "maximum": 3600,
             "description": "How long `juno doctor` waits for one check (a program started as the agent account, a provider's address, the journal's verification) before it reports that the check did not answer. Governance: operator. Layers: operator. Unit: seconds.",
             "default": 120
+          },
+          "doctor.task_seconds": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 3600,
+            "description": "How long one real task (a file read, edited, and the edit undone) may take on each engine you have set up, when `juno doctor` or JUNO Setup asks for it, before JUNO stops it and reports that it did not finish. Governance: operator. Layers: operator. Unit: seconds.",
+            "default": 300
           },
           "engine": {
             "type": "object",

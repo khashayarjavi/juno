@@ -236,7 +236,7 @@ describe("Increment 1.12 item 5: JUNO Setup, one double-click (D-579)", () => {
         "root: /usr/bin/test",
         "root: npm install @anthropic-ai/claude-agent-sdk@0.3.346",
         "root: /usr/bin/chmod",
-        "root: npm install @anthropic-ai/claude-code",
+        "root: npm install @anthropic-ai/claude-code@2.1.356",
         "root: /usr/bin/chmod",
         "root: /usr/bin/dd",
         "root: /usr/bin/chmod",
