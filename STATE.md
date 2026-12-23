@@ -10,6 +10,8 @@
 1. **MXC's usage events** (D-677): its Windows program sends Microsoft four events nobody can switch off. Recommendation: JUNO builds it from its source.
 2. **OpenCode inside the Windows sandbox** (D-678): it silently leaves JUNO's plugin out. It fails closed: JUNO will not use OpenCode there until this is solved. Claude Code works.
 3. **The proof file** for the operator's PC is `docs/evidence/phase-3a-0/pc/JUNO-proof.cmd`. Read it before he runs it.
+4. **B-475 is parked** (D-694): knowing the asking process from the socket needs a compiled part and would still not hold. Recommendation: a connection of its own for each confined program, in 3A.5.
+5. **B-426 was tried** (D-693): a program cannot be pointed at the packages' store, but a command he allowed whole, such as `npm test`, can read it. No key is there. Recommendation: 3A.5 leaves the store out of what a command may read.
 
 ## Phase 3A, Increment 3A.0: the proof (D-673 to D-678)
 

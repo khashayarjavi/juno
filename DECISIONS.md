@@ -8404,3 +8404,16 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling (D-672: open safety items in files Phase 3A touches)
 - A program that holds the gateway's token could put it in a header the provider repeats in its answer, such as `Origin`, and read the key there. Now the key replaces the token only in the header or query parameter the provider's settings write it in; for a setting of its own (`apiKey`), in the four headers providers take a key in.
 - A request that carries the token only elsewhere is refused and never leaves. A provider that repeats the key's own header back would still show it; none is known.
+
+## D-693 — What an allowed program can read of the packages' store (B-426, tried)
+- Date: 2026-12-23
+- Status: autopilot ruling (D-672, extra 4)
+- A program with arguments cannot be pointed at the store: its path, a way up to it and a link to it each park `scope_violation`. A test holds this.
+- A command allowed whole (`npm test`) runs the project's code, which reads what its account can. The store is readable by that account because the engine opens skills there, so its modes cannot close this. It holds no key, and a document in it is one the model may ask for.
+- Closed by confinement: 3A.5 leaves the store out of what a command may read. B-426 stays open until then.
+
+## D-694 — Knowing the asking process from the socket is parked (B-475)
+- Date: 2026-12-23
+- Status: parked, for the director (D-672, extra 2)
+- Node tells no process of the other end of a socket, so JUNO would need a compiled part of its own. And the check would not hold: a command the AI runs is, like the hook, a child of the Claude Code JUNO started (by reasoning, not tried).
+- Recommendation: 3A.5 gives each confined program a connection of its own, which only that program can reach. Then who asks is known by where it asks.
