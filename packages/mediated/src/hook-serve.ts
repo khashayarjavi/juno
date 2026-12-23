@@ -96,7 +96,7 @@ export type HookServeIo = {
    */
   readonly sealed?: SealedLauncher;
   /** Tests only: the anchoring to use in place of the journal key and clone the flags name (the flags are still judged). */
-  readonly anchoring?: Anchoring;
+  readonly anchoring?: Anchoring | ((journalRoot: string) => Anchoring);
   /** How the start retries reading its anchors (tests); the layer's own bound when absent (D-272). */
   readonly anchorReadRetry?: AnchorReadRetry;
   /** Tests only: how often the decision queue takes a step, and when a running step counts as stalled (60 s each in real use; D-323). */

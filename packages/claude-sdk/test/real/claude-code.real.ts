@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
-import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, reproduce, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
+import { type AcceptanceStep, HostingWorld, type ToolEngine, decisions, ok, realAccounts, runAcceptance, runAgentAcceptance, runAnchorAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runStopAcceptance, runSystemAcceptance, runToolAcceptance, signProject, witnessed } from "../../../runner/test/index.js";
 import type { ServiceClient } from "../../../service/src/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
 import { MessagesServer, type ModelRequest, type ModelTurn, textOf } from "./messages-server.js";
@@ -124,10 +124,10 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
       launcher = context.launcher;
       const { hosted } = context.kernel;
       const answer = hosted.answer.bind(hosted);
-      hosted.answer = (event, input) => {
+      hosted.answer = (event, input, asker) => {
         const given = input as Record<string, unknown>;
         conversation ||= String(given["session_id"]);
-        const answered = answer(event, input);
+        const answered = answer(event, input, asker);
         asked(given);
         return answered;
       };
@@ -156,6 +156,17 @@ async function besideByHand(turns: readonly ModelTurn[], aside: (request: ModelR
     world.close();
   }
 }
+/** The kernel, which judges a read of `name` only once nobody waits for the answer any more. */
+function slowFor(kernel: EngineHostContext["kernel"], name: string): EngineHostContext["kernel"] {
+  const { preToolUse } = kernel;
+  return Object.assign(Object.create(kernel) as EngineHostContext["kernel"], {
+    ...Object.fromEntries((["admit", "postToolUse", "addGrants", "host", "stopping", "callsGone", "withdraw"] as const).map((method) => [method, kernel[method].bind(kernel)])),
+    preToolUse: async (raw: unknown, asker?: AbortSignal) => {
+      if (JSON.stringify(raw).includes(name) && asker?.aborted === false) await new Promise((resolve) => asker.addEventListener("abort", resolve, { once: true }));
+      return preToolUse.call(kernel, raw, asker);
+    },
+  });
+}
 const BY_HAND = "This Claude Code was started by hand.";
 const SECRET = "conformance-marker-2901";
 
@@ -183,7 +194,39 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
   // proves Phase 2 Increment 2.7 item 1 on the real programs
   it("uses all four kinds in one session across a restart", () => runPhase2Acceptance(claude), GUARD);
 
-  it("REPRO", async () => { await reproduce(claude); console.log(JSON.stringify(results().map((r) => r.text))); }, GUARD);
+  // proves P3A-R7 (D-699) and D-700 on the real program, with a public anchor repository that never answers and with one
+  // that cannot be reached: no call is blocked, refused or misreported, and the model is told of a park as a park
+  it.each(["never answers", "unreachable"] as const)("works while the public anchor repository %s", (repository) => runAnchorAcceptance(claude, repository, () => results().map(({ text }) => text)), GUARD);
+
+  // proves D-700 on the real programs (the director's reproduction): JUNO's judgement of an input's first call takes
+  // longer than the guest hook waits. Held here until Claude Code has given up on it, however long that is: the call is
+  // then never allowed in the journal or on the screen, and the next calls, of this input and the next, are not refused
+  it("never says a call ran that Claude Code gave up on, and refuses no later call for it", async () => {
+    const world = new HostingWorld();
+    const project = join(world.dir, "work", "app");
+    const read = (name: string): AcceptanceStep => ({ kind: "read", path: join(project, name) });
+    const scripted = claude.module([read("late.txt"), read("notes.txt"), { kind: "answer", text: "One of them." }, read("notes.txt"), { kind: "answer", text: "Again." }], () => undefined);
+    const module: EngineHostModule = {
+      ...scripted,
+      hostEngine: (context) => scripted.hostEngine({ ...context, kernel: slowFor(context.kernel, "late.txt") }),
+    };
+    try {
+      mkdirSync(project, { recursive: true });
+      for (const name of ["notes.txt", "late.txt"]) writeFileSync(join(project, name), "the notes\n");
+      expect(await world.serving(world.enginesFile({ [claude.name]: claude.settings }), async (client) => {
+        await signProject(client, { name: "app", path: project, trust: "build" });
+        const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: claude.name, model: claude.model });
+        for (const text of ["Read them.", "Once more."]) expect(await ok(client, "sessions.send", { session, text })).toMatchObject({ state: "ended" });
+        expect(await decisions(client, session)).toEqual(["cc.read:allow", "cc.read:allow"]);
+      }, () => Promise.resolve(module)), world.said.join("")).toBe(0);
+    } finally {
+      world.close();
+    }
+    const [late, ...others] = results();
+    expect(late).toMatchObject({ error: true, text: expect.stringContaining("the JUNO service did not answer within") as unknown });
+    expect(others.map(({ text }) => text.includes("the notes")), JSON.stringify(others)).toEqual([true, true]);
+  }, GUARD);
+
   // proves D-669 on the real program: a stopped session lets go of the project once nothing of its call is alive, never before
   it("lets another AI edit once a stopped session's call is gone, and never before", () => runStopAcceptance(claude), GUARD);
 

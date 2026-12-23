@@ -57,7 +57,7 @@ export class HostingWorld {
   readonly anchors = new MemoryAnchorSink();
   readonly journalKey = testJournalKey();
   /** The world's anchoring, when a test needs the operator's own (his public repository, slow or out of reach); else in memory. */
-  anchoring: Anchoring | null = null;
+  anchoring: ((root: string) => Anchoring) | null = null;
 
   constructor() {
     this.dir = mkdtempSync(join(tmpdir(), "juno-engines-"));

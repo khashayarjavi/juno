@@ -316,9 +316,11 @@ class OpenSession implements EngineSession {
       const added = this.#options.kernel.addGrants(this.id, parsed.data.grants);
       if (!added.ok) throw new EngineError(`the kernel refused the grants: ${added.failures.join("; ")}`);
     }
+    // The program may have been interrupted before it told the model why its call did not run: the resume says it (D-700).
+    const prompt = PROMPTS.resume.replace("{reason}", () => this.#parked ?? "parked");
     this.#parked = null;
     this.#state = "running";
-    return this.#run(PROMPTS.resume);
+    return this.#run(prompt);
   }
 
   /**
