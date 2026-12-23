@@ -156,6 +156,32 @@ describe("P3A-R7: anchors are kept on this machine, and copied in the background
     expect(refused.ok ? "" : refused.refusals.join("\n")).toMatch(/cannot be used/);
   }, 60_000);
 
+  // proves P3A-R7 with §3.4.1: a repository that answers with a file that is no anchor, or a local anchor changed while
+  // the service runs, is no outage: every session stops, and a later one is refused
+  it.each(["the public repository", "this machine"])("stops every session when a file of %s is no anchor", async (where) => {
+    const layer = await open();
+    admit(layer, "session-1");
+    expect(await layer.anchorPending()).toEqual([]);
+    const [first = ""] = kept();
+    if (where === "this machine") writeFileSync(join(localAnchorsOf(config.anchorClone), first), "not json");
+    else {
+      const other = join(dir, "other");
+      await git(["init", "--quiet", "--initial-branch=main", other]);
+      const path = `${first.slice(0, 64)}/000000009999.json`;
+      mkdirSync(join(other, first.slice(0, 64)));
+      writeFileSync(join(other, path), "not json");
+      await git(["-C", other, "add", "--", path]);
+      await git(["-C", other, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "--quiet", "-m", "no anchor"]);
+      await git(["-C", other, "push", "--quiet", remote, "main"]);
+    }
+    await copies.next();
+    expect(said.filter((line) => line.includes("do not agree"))).toHaveLength(1);
+    expect(said.filter((line) => line.includes("could not be copied"))).toEqual([]);
+    expect(layer.session("session-1")?.stopped).toBe("anchor_disagrees");
+    expect(await copies.next()).toBeNull();
+    await layer.close();
+  }, 60_000);
+
   // proves P3A-R7 with §3.4.1: an anchor file changed on this machine refuses the next start
   it("refuses a start whose anchors on this machine were changed", async () => {
     const layer = await open();

@@ -3,12 +3,20 @@ import { basename, dirname, join } from "node:path";
 import { AbsolutePath, WORK_NAMESPACE, parseAtBoundary, pathsOverlap } from "../../contracts/src/index.js";
 import { type Anchor, Anchor as AnchorSchema, anchorPath, encodeAnchor } from "./anchor.js";
 import { ensureDir, fsyncDir, replaceDurably } from "./files.js";
-import { AnchorExistsError, type AnchorSink, AnchorSinkError, readAnchorDirectory } from "./sinks.js";
+import { AnchorDisagreesError, AnchorExistsError, type AnchorSink, AnchorSinkError, readAnchorDirectory } from "./sinks.js";
 
 const TASK = /^[0-9a-f]{64}$/;
 const FILE = /^[0-9]{12}\.json$/;
 
-const anchorAt = (dir: string, path: string): Anchor => AnchorSchema.parse(JSON.parse(readFileSync(join(dir, path), "utf8")));
+/** The anchor in the file `path`: JUNO wrote it whole, so a file that holds none was changed since. */
+function anchorAt(dir: string, path: string): Anchor {
+  const text = readFileSync(join(dir, path), "utf8");
+  try {
+    return AnchorSchema.parse(JSON.parse(text));
+  } catch {
+    throw new AnchorDisagreesError(`the file ${path} in the anchor folder ${dir} is not an anchor: it was changed after JUNO wrote it (§3.4.1)`);
+  }
+}
 
 /** Every anchor file under `dir`, in the common layout (`<task digest>/<seq>.json`), sorted. */
 export function anchorFiles(dir: string): string[] {

@@ -194,6 +194,18 @@ export type PinnedRepository = {
   readonly git: string;
 };
 
+/**
+ * What a stored file at an anchor's path holds. One that is no JSON is given as its text: it is no anchor, and the check
+ * says so (`anchor_invalid`), as of any other value that is none. The repository did answer, so this is no outage.
+ */
+function anchorValue(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
 const ANCHOR_FILE = /^[0-9a-f]{64}\/[0-9]{12}\.json$/;
 
 /**
@@ -459,7 +471,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
       throw error;
     }
     await this.#confirmed();
-    await this.#appendOnly();
+    await this.#appendOnly(true);
   }
 
   /**
@@ -481,9 +493,13 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     if (entries.length === 0) return 0;
     const disagrees = (why: string): AnchorDisagreesError => new AnchorDisagreesError(`the local anchor clone ${this.#clone} disagrees with the pinned repository: ${why}. Nothing was changed; keep the clone as evidence and tell the operator (D-206, D-208)`);
     const head = await this.#try(fresh, ["ls-remote", "--", this.#clone, "HEAD"]);
+    // A command ended by its time limit has compared nothing: that is a failure to look again after, not a contradiction.
+    const unread = (stderr: string): AnchorUnreachableError => new AnchorUnreachableError(`the local anchor clone ${this.#clone} could not be compared: ${stderr}`);
+    if (head.exitCode === null) throw unread(head.stderr);
     if (head.exitCode !== 0) throw disagrees("it is not a git repository that can be read");
     if (head.stdout.trim() === "") return 0;
     const fetched = await this.#try(fresh, ["fetch", "--quiet", "--no-tags", "--", this.#clone, "+HEAD:refs/juno/cache"]);
+    if (fetched.exitCode === null) throw unread(fetched.stderr);
     if (fetched.exitCode !== 0) throw disagrees("its history cannot be read");
     const local = (await this.#in(fresh, ["rev-parse", "--verify", "refs/juno/cache^{commit}"])).trim();
     if (local === remote) return 0;
@@ -491,6 +507,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     if (remote !== null) {
       if ((await this.#try(fresh, ["merge-base", "--is-ancestor", local, remote])).exitCode === 0) return 0;
       const merge = await this.#try(fresh, ["merge-base", local, remote]);
+      if (merge.exitCode === null) throw unread(merge.stderr);
       if (merge.exitCode !== 0 || merge.stdout.trim() === "") throw disagrees("it shares no history with the pinned repository, so it is a clone of something else");
       base = merge.stdout.trim();
     }
@@ -639,7 +656,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
     await this.#sync();
     await this.#push();
     const head = await this.#confirmed();
-    if (!first) await this.#appendOnly();
+    if (!first) await this.#appendOnly(false);
     return head;
   }
 
@@ -666,7 +683,7 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
         throw new AnchorReadBackError(`the anchor ${file.path} is in the pinned repository but not in the local clone's folder: the clone was changed under the service (D-213)`);
       }
       if (blobId(bytes, file.id.length) !== file.id) throw new AnchorReadBackError(`the anchor ${file.path} in the local clone's folder is not the one the pinned repository holds: the clone was changed under the service (D-213)`);
-      listed.get(file.task)?.push(JSON.parse(bytes.toString("utf8")) as unknown);
+      listed.get(file.task)?.push(anchorValue(bytes.toString("utf8")));
     }
     return listed;
   }
@@ -688,12 +705,14 @@ export class GitAnchorSink implements AnchorSink, AnchorPublisher {
    * journal can be checked against. Rename detection is turned off (`--no-renames`), so a renamed anchor is listed as
    * what it is here, a file deleted under its own name (D-205); with it on, git lists only the new name.
    * Such a commit can never be taken back out of a protected history, so the refusal
-   * stays until the operator acts. A history that cannot be read is refused the same way.
+   * stays until the operator acts. A history just fetched afresh (`fresh`) that cannot be read is refused the same way;
+   * one that cannot be read later may be the clone's own fault, so the next look fetches it afresh first.
    */
-  async #appendOnly(): Promise<void> {
+  async #appendOnly(fresh: boolean): Promise<void> {
     if ((await this.#try(this.#clone, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])).exitCode !== 0) return;
     const result = await this.#try(this.#clone, ["log", "-m", "--no-renames", "--diff-filter=DMT", "--format=", "--name-only"]);
-    if (result.exitCode !== 0) throw new AnchorSinkError(`the anchor repository's history could not be read: ${result.stderr.trim()}`);
+    if (result.exitCode === null) throw new AnchorUnreachableError(`the anchor repository's history could not be read: ${result.stderr.trim()}`);
+    if (result.exitCode !== 0) throw new (fresh ? AnchorDisagreesError : AnchorSinkError)(`the anchor repository's history could not be read: ${result.stderr.trim()}`);
     const touched = [...new Set(result.stdout.split("\n").map((line) => line.trim()).filter((line) => ANCHOR_FILE.test(line)))];
     if (touched.length > 0) {
       throw new AnchorDisagreesError(`the anchor repository's history removes or changes ${String(touched.length)} anchor file(s) (${touched[0] ?? ""}); anchors are only ever added, so this repository can no longer vouch for the journal (§3.4.1, D-204)`);

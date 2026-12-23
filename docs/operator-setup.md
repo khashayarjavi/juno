@@ -548,7 +548,7 @@ A session JUNO did not admit is denied every call. **One admitted session is one
 
 If the journal was changed, cut or deleted, or if an anchor disagrees with it, **the service refuses to start** and says which record and why (see "When something goes wrong").
 
-**What JUNO checks against GitHub (D-206, D-208; P3A-R7).** Soon after every start, as soon as GitHub answers, the service fetches `juno-anchors` afresh from the address in `/etc/juno/anchors.json`, accepting only the server whose key is in `/etc/juno/anchors_known_hosts`. It compares its own copy (`/var/lib/juno-runner/juno-anchors`) and its journal with what GitHub holds. **It stops every session, and every later one until you have looked**, if:
+**What JUNO checks against GitHub (D-206, D-208; P3A-R7).** Soon after every start, as soon as GitHub answers, the service fetches `juno-anchors` afresh from the address in `/etc/juno/anchors.json`, accepting only the server whose key is in `/etc/juno/anchors_known_hosts`. It compares its own copy (`/var/lib/juno-runner/juno-anchors`) and its journal with what GitHub holds. **It stops every session** (after a restart, again as soon as GitHub answers, until you have looked), if:
 - the copy is not a copy of your repository, or holds anything but anchors GitHub lacks;
 - the journal is empty, cut or different where GitHub holds anchors of the journal that was there;
 - the repository's history ever removed or changed an anchor.

@@ -1304,7 +1304,6 @@ export class MediatedSessions {
     }
   }
 
-  /** Journals a PostToolUse or PostToolUseFailure result against the call JUNO authorized (plan item 8). */
   /**
    * D-700: JUNO allowed the call `raw` names, and whoever asked had stopped waiting before it had the answer: it never
    * ran. Its locks go, no result of it is waited for, and the journal says so. A call JUNO did not allow, or whose
@@ -1330,6 +1329,7 @@ export class MediatedSessions {
     return deny(ASKER_GONE);
   }
 
+  /** Journals a PostToolUse or PostToolUseFailure result against the call JUNO authorized (plan item 8). */
   async postToolUse(raw: unknown): Promise<{ readonly recorded: boolean }> {
     const parsed = HookInput.safeParse(raw);
     if (!parsed.success || parsed.data.hook_event_name === "PreToolUse") return { recorded: false };
