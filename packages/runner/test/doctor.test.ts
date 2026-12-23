@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { describe, expect, it } from "vitest";
 import { RecordingLauncher, type StandInProcess } from "../../engine/src/index.js";
@@ -6,6 +9,8 @@ import { type DoctorIo, doctorChecks, runDoctor } from "../src/doctor.js";
 import type { EnginesFile } from "../src/engines.js";
 import { launcherConfig } from "../src/install.js";
 import { INSTALL_LAYOUT } from "../src/layout.js";
+import { doctorParameters, systemDoctorIo } from "../src/optional-commands.js";
+import { operatorSettings } from "../src/settings.js";
 
 // Phase 1 Increment 1.10 item 2 (D-564): `juno doctor` checks every real piece in order, and prints OK or the exact
 // problem and the one command that fixes it. Each piece is shown on a stand-in machine: all in place, then each broken.
@@ -268,3 +273,39 @@ describe("Increment 1.11 item 3: the doctor's journal check, with entries waitin
   });
 });
 
+describe("D-670: the doctor's settings are the operator's", () => {
+  /** The operator's settings file with this text, for the length of `work`. */
+  async function withSettings(text: string, work: (paths: { readonly config: string; readonly engines: string }) => Promise<void>): Promise<void> {
+    const dir = mkdtempSync(join(tmpdir(), "juno-doctor-settings-"));
+    try {
+      const paths = { config: join(dir, "operator.jsonc"), engines: join(dir, "engines.jsonc") };
+      writeFileSync(paths.config, text);
+      await work(paths);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // proves note 4 of 2.9's round 3 (B-487): the file that sets the doctor's parameters is accepted, as the service reads
+  // it too, and `juno doctor` runs by them
+  it("takes doctor.task_seconds and doctor.check_seconds from his settings file", async () => {
+    await withSettings('{ "schema": 1, "parameters": { "doctor.task_seconds": 900, "doctor.check_seconds": 60, "doctor.anchor_wait_intervals": 5, "project.grant.days": 60 } }', async (paths) => {
+      await operatorSettings(paths);
+      expect(systemDoctorIo(await doctorParameters(paths))).toMatchObject({ taskSeconds: 900, seconds: 60 });
+    });
+  });
+
+  // proves D-413: the service takes the settable parameters from the one place the doctor's reader does
+  it("has the service accept the same settings", () => {
+    const source = readFileSync(new URL("../src/entry-points.ts", import.meta.url), "utf8");
+    expect(source.match(/hostedParameters: .*/g)).toEqual(["hostedParameters: settableParameters({ engines: hosting?.parameters ?? [], extensions: extensions?.parameters ?? [] }),"]);
+  });
+
+  // proves the doctor still runs, by its defaults, on a settings file JUNO refuses: it is what says so
+  it("keeps its defaults when the settings file is refused", async () => {
+    await withSettings('{ "schema": 1, "parameters": { "doctor.task_seconds": 1 } }', async (paths) => {
+      await expect(operatorSettings(paths)).rejects.toThrow(/doctor.task_seconds/);
+      expect(systemDoctorIo(await doctorParameters(paths))).toMatchObject({ taskSeconds: 300, seconds: 120 });
+    });
+  });
+});

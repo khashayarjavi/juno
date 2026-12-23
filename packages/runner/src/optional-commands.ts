@@ -15,6 +15,7 @@ import { readEnginesFile } from "./engines.js";
 import { ownCode, readOpenCodePin, systemInstallIo } from "./install.js";
 import { liveJournalVerdict } from "./journal-cli.js";
 import { INSTALL_LAYOUT } from "./layout.js";
+import { operatorSettings } from "./settings.js";
 import { type KeepUpRecord, SERVICE_COLD_START_SECONDS, UP_PARAMETERS, type UpIo, runUp } from "./up.js";
 
 /**
@@ -179,15 +180,26 @@ export function anchorWindowMs(unitText: string | null, intervals: number): numb
   return (parseAnchorInterval(named) ?? DEFAULT_ANCHOR_INTERVAL_MS) * intervals;
 }
 
+/**
+ * The doctor's own parameters as the operator set them (D-670). A settings file JUNO refuses, or cannot read, leaves the
+ * doctor its defaults: it must run to say so (its check of how the operator approves reads the same file).
+ */
+export async function doctorParameters(paths: { readonly config: string; readonly engines: string }): Promise<EffectiveParameters> {
+  try {
+    return await operatorSettings(paths);
+  } catch {
+    return EffectiveParameters.defaults(new ParameterRegistry(DOCTOR_PARAMETERS));
+  }
+}
+
 /** The doctor's journal check (D-564, D-570): the live journal against its anchors, within the anchor window. */
-function journalVerdict(paths: { readonly journal: string; readonly anchors: string; readonly key: string }): Promise<JournalVerdict> {
+function journalVerdict(paths: { readonly journal: string; readonly anchors: string; readonly key: string }, intervals: number): Promise<JournalVerdict> {
   const unit = existsSync(INSTALL_LAYOUT.serviceUnit) ? readFileSync(INSTALL_LAYOUT.serviceUnit, "utf8") : null;
-  const intervals = EffectiveParameters.defaults(new ParameterRegistry(DOCTOR_PARAMETERS)).read(DOCTOR_ANCHOR_WAIT_INTERVALS);
   return liveJournalVerdict(paths, { now: new Date(), windowMs: anchorWindowMs(unit, intervals) });
 }
 
-/** The machine as `juno doctor` reads it (D-564). */
-export function systemDoctorIo(): DoctorIo {
+/** The machine as `juno doctor` reads it (D-564), with the doctor's own parameters. */
+export function systemDoctorIo(parameters: EffectiveParameters): DoctorIo {
   const machine = systemInstallIo();
   return {
     uid: process.getuid?.() ?? -1,
@@ -216,7 +228,7 @@ export function systemDoctorIo(): DoctorIo {
       const path = typeof settings?.providers === "string" ? settings.providers : INSTALL_LAYOUT.providers;
       return existsSync(path) ? open.providerReach(path, open.machineReachFetch) : [];
     },
-    journal: journalVerdict,
+    journal: (paths) => journalVerdict(paths, parameters.read(DOCTOR_ANCHOR_WAIT_INTERVALS)),
     keepUp: () => {
       const runner = machine.account(INSTALL_LAYOUT.runner);
       let record: KeepUpRecord | null = null;
@@ -249,7 +261,7 @@ export function systemDoctorIo(): DoctorIo {
           },
         );
       }),
-    seconds: EffectiveParameters.defaults(new ParameterRegistry(DOCTOR_PARAMETERS)).read(DOCTOR_CHECK_SECONDS),
+    seconds: parameters.read(DOCTOR_CHECK_SECONDS),
     task: async (engine, seconds) => {
       const client = await connectService(INSTALL_LAYOUT.apiSocket);
       try {
@@ -260,14 +272,14 @@ export function systemDoctorIo(): DoctorIo {
         client.close();
       }
     },
-    taskSeconds: EffectiveParameters.defaults(new ParameterRegistry(DOCTOR_PARAMETERS)).read(DOCTOR_TASK_SECONDS),
+    taskSeconds: parameters.read(DOCTOR_TASK_SECONDS),
     out,
   };
 }
 
 /** `juno doctor` (D-564): every real piece JUNO runs on, checked in order, in plain words. */
-export function runDoctorCommand(args: readonly string[]): Promise<number> {
-  return runDoctor(args, systemDoctorIo());
+export async function runDoctorCommand(args: readonly string[]): Promise<number> {
+  return runDoctor(args, systemDoctorIo(await doctorParameters({ config: INSTALL_LAYOUT.operatorConfig, engines: INSTALL_LAYOUT.engines })));
 }
 
 /** The machine as `juno up` reads it (D-569): the service's socket, juno-runner's own service manager, a one-second tick. */
