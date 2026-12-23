@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants, openSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
@@ -45,17 +45,18 @@ const FILE = "notes.txt";
 /**
  * The scratch project's file as a check reads it back (review round 1 of PR #116): never through a link, since the
  * project is open to the agent account, which could put a link to a file of the service's in its place; and never
- * printed, only compared. A file that is not there, or is a link, reads as null.
+ * printed, only compared. What is not there, or is a link or no file
+ * (a pipe would hold the service up), reads as null.
  */
 export function ownText(path: string): string | null {
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch {
     return null;
   }
   try {
-    return readFileSync(fd, "utf8");
+    return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : null;
   } finally {
     closeSync(fd);
   }

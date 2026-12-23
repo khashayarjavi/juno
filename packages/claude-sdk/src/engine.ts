@@ -167,6 +167,8 @@ class ClaudeSdkSession implements EngineSession {
   #parked: string | null = null;
   /** The tool uses the kernel allowed: the only ones `canUseTool` allows. */
   readonly #allowed = new Set<string>();
+  /** The calls the kernel allowed whose end it has not been told, each as it was judged. */
+  readonly #open = new Map<string, Readonly<Record<string, unknown>>>();
   /** The model's calls by id, with each one's tool, and those a decision, a block or a result already accounts for (D-664). */
   readonly #asked = new Map<string, string>();
   readonly #accounted = new Set<string>();
@@ -272,6 +274,7 @@ class ClaudeSdkSession implements EngineSession {
     this.#abort = abort;
     this.#state = "running";
     this.#allowed.clear();
+    this.#open.clear();
     const resumed = this.#conversation;
     this.#conversation ??= randomUUID();
     this.#judgements.clear();
@@ -296,6 +299,8 @@ class ClaudeSdkSession implements EngineSession {
     } finally {
       this.#hosted = null;
       hosted.end();
+      // The kernel has been told the end of every call before the turn is over.
+      await this.#queue;
     }
     this.#flushTurn();
     if (this.#abort === abort) this.#abort = null;
@@ -441,6 +446,7 @@ class ClaudeSdkSession implements EngineSession {
     if (this.#stopping) return deny("the operator stopped this session, so no call runs");
     if (decision.decision === "deny") return deny(decision.reason);
     this.#allowed.add(String(input["tool_use_id"]));
+    this.#open.set(String(input["tool_use_id"]), input);
     if (decision.decision === "allow") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: decision.updatedInput } };
     // The kernel proceeded and left the call to Claude Code's own permission flow, which asks `canUseTool` (mode C, D-141).
     return {};
@@ -452,9 +458,26 @@ class ClaudeSdkSession implements EngineSession {
   }
 
   async #result(input: Readonly<Record<string, unknown>>): Promise<Record<string, never>> {
-    if (typeof input["tool_use_id"] === "string") this.#accounted.add(input["tool_use_id"]);
+    const { tool_use_id: id } = input;
+    if (typeof id === "string") {
+      this.#accounted.add(id);
+      this.#open.delete(id);
+    }
     if (input["session_id"] === this.#conversation) await this.#options.kernel.postToolUse({ ...input, session_id: this.id });
     return {};
+  }
+
+  /**
+   * A call the kernel allowed and Claude Code then refused itself (an edit whose old text is not in the file): it did not
+   * run, and Claude Code tells no hook so. The guest hook is asked before Claude Code checks the call, so the kernel has
+   * allowed and locked it by then; it is told here that the call failed, once, and lets go of what it held (D-659).
+   */
+  #refused(call: string, said: string): void {
+    const input = this.#open.get(call);
+    if (input === undefined) return;
+    this.#open.delete(call);
+    this.#hosted?.over(call);
+    void this.#serial(() => this.#options.kernel.postToolUse({ ...input, session_id: this.id, hook_event_name: "PostToolUseFailure", error: said })).catch(() => undefined);
   }
 
   /** One message of the conversation, as the contract's events. */
@@ -476,7 +499,9 @@ class ClaudeSdkSession implements EngineSession {
       // An error for a call nobody accounted for: Claude Code or another guard on this machine blocked it (D-664).
       if (message.parent_tool_use_id !== null || typeof message.message.content === "string") return;
       for (const { type, tool_use_id: call, is_error, content } of message.message.content) {
-        if (type === "tool_result" && is_error === true && call !== undefined && this.#asked.has(call)) this.#blocked(call, this.#asked.get(call) ?? "", saidIn(content));
+        if (type !== "tool_result" || is_error !== true || call === undefined || !this.#asked.has(call)) continue;
+        this.#blocked(call, this.#asked.get(call) ?? "", saidIn(content));
+        this.#refused(call, saidIn(content));
       }
       return;
     }

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -155,6 +155,29 @@ describe("Increment 2.9 item 2: the real OpenCode", () => {
         expect(await ok(client, "engines.check", task)).toEqual({ set_up: true, ok: true, model: SCRIPTED_MODEL, steps: { read: true, edit: true, undo: true }, says: `${SCRIPTED_MODEL} did a real task: it read a file, edited it and undid the edit` });
         expect(await ok(client, "engines.check", task)).toMatchObject({ set_up: true, ok: false, says: expect.stringContaining("did not read the file") as unknown });
         expect(await ok(client, "engines.check", task)).toMatchObject({ set_up: true, ok: false, says: expect.stringMatching(/needs payment.*Insufficient credits/) as unknown });
+      }, () => Promise.resolve({ ENGINE_PARAMETERS, hostEngine }), ["--models", models]), world.said.join("")).toBe(0);
+    } finally {
+      world.close();
+    }
+  }, GUARD);
+
+  // proves on the real program what review round 2 of PR #135 found amiss with Claude Code: an edit that finds nothing to
+  // change is over for JUNO, so the next one does not wait for it
+  it("goes on after an edit that failed", async () => {
+    const world = new HostingWorld();
+    const edit = (oldString: string, newString: string): ChatTurn => ({ call: { name: "edit", input: { path: "notes.txt", oldString, newString } } });
+    server = await ChatServer.open(PORT, [{ call: { name: "read", input: { path: "notes.txt" } } }, edit("not in the file", "x"), edit("the notes", "my notes"), { text: "Done." }]);
+    try {
+      const project = join(world.dir, "work", "app");
+      mkdirSync(project, { recursive: true });
+      writeFileSync(join(project, "notes.txt"), "the notes\n");
+      const models = join(world.dir, "etc", "models.jsonc");
+      writeFileSync(models, JSON.stringify({ schema: 1, models: open.catalogue }));
+      expect(await world.serving(world.enginesFile({ open: open.settings }), async (client) => {
+        await signProject(client, { name: "app", path: project, trust: "build" });
+        const { id: session } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: "open", model: SCRIPTED_MODEL });
+        expect(await ok(client, "sessions.send", { session, text: "Edit my notes." })).toMatchObject({ state: "ended" });
+        expect(readFileSync(join(project, "notes.txt"), "utf8"), JSON.stringify(results())).toBe("my notes\n");
       }, () => Promise.resolve({ ENGINE_PARAMETERS, hostEngine }), ["--models", models]), world.said.join("")).toBe(0);
     } finally {
       world.close();

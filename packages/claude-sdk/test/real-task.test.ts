@@ -59,6 +59,13 @@ describe("Phase 2 Increment 2.9 item 3: the real task of an engine (D-667)", () 
     expect((await task([turn(READ), turn(EDIT), turn()], "something else\n")).report).toMatchObject({ ok: false, steps: { read: true, edit: false } });
   });
 
+  // proves review round 2 of PR #135 (D-659): an edit the kernel allowed and Claude Code then found invalid is over for the
+  // kernel too, so the next edit is not held back by its lock
+  it("goes on after an edit Claude Code found invalid", async () => {
+    const wrong: FakeCall = { id: "t0", name: "Edit", input: { file_path: "notes.txt", old_string: "green", new_string: "blue" }, invalid: "String to replace not found in file." };
+    expect((await task([turn(READ), turn(wrong), turn(EDIT), turn()])).report).toMatchObject({ ok: true });
+  });
+
   // proves item 3 on the fault of 2026-12-23: a denied call is named with its reason, whoever denied it
   it("fails with the reason when a call was denied", async () => {
     const { report } = await task([turn({ id: "t1", name: "Read", input: { file_path: "/etc/hostname" } }), turn()]);

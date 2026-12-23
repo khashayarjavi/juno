@@ -19,6 +19,8 @@ import type { HookDecision } from "./session.js";
 export type HostedConversation = {
   /** The model asked for this call in the conversation's own output. */
   readonly seen: (call: { readonly id: string; readonly tool: string; readonly input: unknown }) => void;
+  /** The call is over without a result of its own: nothing more is answered for it. */
+  readonly over: (id: string) => void;
   /** The conversation's run ended: nothing more of it is answered. */
   readonly end: () => void;
 };
@@ -86,6 +88,7 @@ export class HostedCalls {
         live.waiting = live.waiting.filter((waiting) => waiting.id !== id);
         for (const { input: question, answer } of asked) answer(this.#answered(live, id, question));
       },
+      over: (id) => void live.answered.set(id, null),
       end: () => {
         if (this.#live.get(conversation) === live) this.#live.delete(conversation);
         for (const { answer } of live.waiting) answer(deny("JUNO's own session never asked for this call, so it is blocked (§4.3)"));

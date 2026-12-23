@@ -21,7 +21,7 @@ import type { ClaudeSdk, SdkHookMatcher, SdkMessage, SdkOptions, SdkQuery, SdkSp
  * late answer would be: the engine, not the fake, must refuse its calls.
  */
 
-export type FakeCall = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>>; /** Claude Code, or another guard on the machine, refuses it before JUNO is asked, with these words. */ readonly refused?: string };
+export type FakeCall = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>>; /** Claude Code, or another guard on the machine, refuses it before JUNO is asked, with these words. */ readonly refused?: string; /** Claude Code finds it invalid once JUNO has judged it, with these words: it does not run, and no hook is told (as 2.1.356 does beside a guest hook). */ readonly invalid?: string };
 export type FakeTurn = { readonly calls: readonly FakeCall[]; readonly usage: SdkUsage; readonly text?: string; readonly held?: () => Promise<void> };
 
 export class FakeClaudeSdk implements ClaudeSdk {
@@ -98,7 +98,8 @@ export class FakeClaudeSdk implements ClaudeSdk {
       }
       for (const call of turn.calls) {
         if (call.refused === undefined) await this.#call(options, sessionId, call, clients);
-        else yield { type: "user", session_id: sessionId, parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: call.id, is_error: true, content: `<tool_use_error>${call.refused}</tool_use_error>` }] } };
+        const error = call.refused ?? call.invalid;
+        if (error !== undefined) yield { type: "user", session_id: sessionId, parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: call.id, is_error: true, content: `<tool_use_error>${error}</tool_use_error>` }] } };
       }
     }
   }
@@ -149,6 +150,7 @@ export class FakeClaudeSdk implements ClaudeSdk {
       const permission = await options.canUseTool(call.name, input, { signal, toolUseID: call.id });
       if (permission.behavior === "deny") return;
     }
+    if (call.invalid !== undefined) return;
     this.#run(call, input);
     for (const matcher of options.hooks.PostToolUse) {
       if (!matches(matcher, call.name)) continue;

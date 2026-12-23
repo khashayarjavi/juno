@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -257,6 +257,25 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
     expect(told.slice(1).filter((text) => /already answered once/.test(text)).length).toBeGreaterThan(0);
     expect(told.join("")).not.toContain("the notes");
     expect(results).toHaveLength(1);
+  }, GUARD);
+
+  // proves review round 2 of PR #135 on the real program: beside the guest hook, an edit Claude Code itself finds invalid
+  // was judged and locked already; it is over for JUNO too, so neither this session's next edit nor another's waits for it
+  it("goes on after an edit Claude Code found invalid, in this session and in another", async () => {
+    await besideByHand([], () => ({}), async ({ client, project, session }) => {
+      const file_path = join(project, "notes.txt");
+      const edit = (from: string, to: string): ModelTurn => ({ call: { name: "Edit", input: { file_path, old_string: from, new_string: to } } });
+      const read: ModelTurn = { call: { name: "Read", input: { file_path } } };
+      const wrong = edit("not in the file", "x");
+      server?.play([read, wrong, edit("the notes", "my notes"), wrong, { text: "Done." }]);
+      expect(await ok(client, "sessions.send", { session, text: "Edit my notes." })).toMatchObject({ state: "ended" });
+      expect(readFileSync(file_path, "utf8")).toBe("my notes\n");
+      expect(results().filter(({ error }) => error).map(({ text }) => /String to replace not found/.test(text))).toEqual([true, true]);
+      const { id: another } = await ok<{ id: string }>(client, "sessions.create", { project: "app", engine: claude.name, model: claude.model });
+      server?.play([read, edit("my notes", "our notes"), { text: "Done." }]);
+      expect(await ok(client, "sessions.send", { session: another, text: "Edit them again." })).toMatchObject({ state: "ended" });
+      expect(readFileSync(file_path, "utf8")).toBe("our notes\n");
+    });
   }, GUARD);
 
   // proves review round 1 of PR #135, B1, on the real program: Claude Code opens a path without the white space at its
