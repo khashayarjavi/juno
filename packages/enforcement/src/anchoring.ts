@@ -1,6 +1,8 @@
 import { platform } from "../../platform/src/index.js";
-import { GitAnchorSink, loadOrCreateJournalKey } from "../../journal/src/index.js";
+import { GitAnchorSink, LocalAnchorStore, loadOrCreateJournalKey, localAnchorsOf } from "../../journal/src/index.js";
 import { PINNED_SSH, type VerifiedPin } from "./anchor-pin.js";
+import type { EffectiveParameters } from "../../config/src/index.js";
+import { ANCHOR_COPY_RETRY_SECONDS, ANCHOR_COPY_SECONDS, ANCHOR_COPY_STOP_SECONDS, enforcementDefaults } from "./parameters.js";
 import type { Anchoring } from "./session-layer.js";
 import type { StateItem } from "./startup.js";
 
@@ -40,6 +42,7 @@ export function anchoringState(config: AnchoringConfig): StateItem[] {
   return [
     { what: "the journal key folder", path: config.journalKeyDir, kind: "dir" },
     { what: "the anchor repository clone", path: config.anchorClone, kind: "dir" },
+    { what: "the folder of the anchors kept on this machine", path: localAnchorsOf(config.anchorClone), kind: "dir" },
     { what: "the anchor pin", path: config.pin, kind: "pin" },
   ];
 }
@@ -52,10 +55,20 @@ export function parseAnchorInterval(text: string | undefined): number | null {
   return seconds <= 3600 ? seconds * 1000 : null;
 }
 
-/** Opens anchoring for a layer, after its start-up check passed (passed to `SessionLayer.open` as a factory). */
-export function gitAnchoring(config: AnchoringConfig, journalRoot: string, pin: VerifiedPin | null): Anchoring {
-  // D-208: no pin, no destination. The start-up check verified the pin this service named; a service that named none
-  // has nowhere it may anchor, and does not start.
-  if (pin === null) throw new Error("no anchor pin was verified, so there is no anchor repository this service may use (D-206, D-208)");
-  return { sink: new GitAnchorSink({ clone: config.anchorClone, pin, ssh: { program: PINNED_SSH } }), journalKey: loadOrCreateJournalKey(config.journalKeyDir, { journalRoot }), intervalMs: config.intervalMs };
+/**
+ * Opens anchoring for a layer, after its start-up check passed (passed to `SessionLayer.open` as a factory). Every anchor
+ * is kept on this machine first (P3A-R7; D-699); an older installation's anchors, all in its clone of the public
+ * repository, move over at its first start. The public repository the pin names, if it names one, gets copies.
+ */
+export function anchoringOf(config: AnchoringConfig, journalRoot: string, pin: VerifiedPin | null, parameters: () => EffectiveParameters = enforcementDefaults): Anchoring {
+  // D-208: the start-up check verified the pin this service named; a service that named none does not start.
+  if (pin === null) throw new Error("no anchor pin was verified, so this journal was never registered (D-206, D-208)");
+  const sink = new LocalAnchorStore(localAnchorsOf(config.anchorClone), { from: config.anchorClone });
+  const { repository } = pin;
+  return {
+    sink,
+    journalKey: loadOrCreateJournalKey(config.journalKeyDir, { journalRoot }),
+    intervalMs: config.intervalMs,
+    ...(repository === null ? {} : { copies: { from: sink, to: new GitAnchorSink({ clone: config.anchorClone, pin: repository, ssh: { program: PINNED_SSH } }), everyMs: () => parameters().read(ANCHOR_COPY_SECONDS) * 1000, mostMs: () => parameters().read(ANCHOR_COPY_RETRY_SECONDS) * 1000, atStopMs: () => parameters().read(ANCHOR_COPY_STOP_SECONDS) * 1000 } }),
+  };
 }

@@ -6,7 +6,7 @@ import type { DraftAnswer, EntryView, ServiceClient } from "../../service/src/in
 import { type TuiAction, type TuiConfig, TuiConfigError, commandFor, fill, loadTuiConfig } from "./config.js";
 import { type At, installPackage, manageExtensions, pickAgent, pickSkill, pick as pickNumber, sayPackages } from "./extensions.js";
 import { manageKeys } from "./keys.js";
-import { Lines, type TerminalOutput } from "./lines.js";
+import { CommandTyped, Lines, type TerminalOutput } from "./lines.js";
 import { Painter, shown } from "./render.js";
 
 /**
@@ -165,7 +165,7 @@ export class TerminalApp {
       if (text.startsWith("/")) return await this.#command(text);
       await this.#say(raw);
     } catch (error: unknown) {
-      if (!(error instanceof Refused)) throw error;
+      if (!(error instanceof Refused || error instanceof CommandTyped)) throw error;
     }
     return "on";
   }
@@ -700,6 +700,11 @@ async function sayWithoutModel(client: ServiceClient, project: string | null, p:
   if (listed["ok"] === true && (listed["result"] as { usable: boolean }).usable === false) write(p.say("park", "no_model"));
 }
 
+/** A command typed at a list only leaves the list: the next line read is that command (D-702). */
+function unlessCommand(error: unknown): void {
+  if (!(error instanceof CommandTyped)) throw error;
+}
+
 /**
  * The project list (D-576): each project with its trust level, and any expiry warning, as the service gives them; the
  * operator types a number or a name, /add (Windows does it, and the new project opens), /keys, /install, /extensions, or /quit.
@@ -729,7 +734,7 @@ async function pick(client: ServiceClient, listProjects: () => Promise<Project[]
     const action = args.length === 0 || command === "install" ? command : undefined;
     if (action === "quit") return "leave";
     if (action === "keys") {
-      await manageKeys(client, config, p, write, lines);
+      await manageKeys(client, config, p, write, lines).catch(unlessCommand);
       await show();
       continue;
     }
@@ -743,8 +748,7 @@ async function pick(client: ServiceClient, listProjects: () => Promise<Project[]
     };
     if (action === "extensions" || action === "install") {
       const at = { client, config, painter: p, write, lines, project: null, approve: (draft: string) => onWindows({ action: "approve", draft }) };
-      if (action === "extensions") await manageExtensions(at);
-      else await installPackage(at, word, args, (kind) => onWindows({ action, kind }));
+      await (action === "extensions" ? manageExtensions(at) : installPackage(at, word, args, (kind) => onWindows({ action, kind }))).catch(unlessCommand);
       await show();
       continue;
     }
@@ -757,7 +761,7 @@ async function pick(client: ServiceClient, listProjects: () => Promise<Project[]
     }
     const found = /^[0-9]+$/.test(text) ? projects[Number(text) - 1] : projects.find((project) => project.id === text);
     if (found !== undefined) return found;
-    write(p.say("error", "project_unknown", { project: text }));
+    write(command === undefined ? p.say("error", "project_unknown", { project: text }) : p.say("error", "project_first", { command: word }));
   }
 }
 

@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 
 process.umask(0o077);
-const { GrantStore, HostPathResolver, SessionLayer, Workspace, execFileScript, gitAnchoring } = await import("/app/dist/enforcement/src/index.js");
+const { GrantStore, HostPathResolver, SessionLayer, Workspace, execFileScript, anchoringOf } = await import("/app/dist/enforcement/src/index.js");
 const { MediatedSessions, PathMap } = await import("/app/dist/mediated/src/session.js");
 const { HookService } = await import("/app/dist/mediated/src/hook-service.js");
 const { systemFilesystemIo } = await import("/app/dist/mediated/src/filesystem.js");
@@ -25,7 +25,7 @@ const layer = await SessionLayer.open({
   anchor: null,
 }, {
   // §3.4.1 (D-198): every layer anchors; the driver's root-owned stand-in git pushes to a stand-in destination.
-  anchoring: (root, pin) => gitAnchoring({ journalKeyDir: `${state}/journal-key-probe`, anchorClone: `${state}/juno-anchors-probe`, intervalMs: 60_000, pin: "/etc/juno/anchors.json" }, root, pin),
+  anchoring: (root, pin) => anchoringOf({ journalKeyDir: `${state}/journal-key-probe`, anchorClone: `${state}/juno-anchors-probe`, intervalMs: 60_000, pin: "/etc/juno/anchors.json" }, root, pin),
 });
 const grants = new GrantStore(createPublicKey(readFileSync("/etc/juno/operator.pub", "utf8")));
 const sessions = new MediatedSessions({

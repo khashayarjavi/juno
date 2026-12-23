@@ -22,7 +22,7 @@ import { journalRoot, tasksDir } from "./layout.js";
  * anywhere earlier, are verification failures and stay so.
  *
  * `tornTail` only reads. `dropTornTail` cuts the file back to the kept length, and is called only after everything kept
- * has also been compared with the off-host anchors (session-layer.ts).
+ * has also been compared with the anchors (session-layer.ts).
  */
 
 export type TornTail = {

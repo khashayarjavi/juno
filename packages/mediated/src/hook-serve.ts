@@ -31,7 +31,7 @@ import {
   programSealedLauncher,
   undoRunsIn,
   checkpointLimits,
-  gitAnchoring,
+  anchoringOf,
   parseAnchorInterval,
   probeContainerRuntime,
   runtimeRefusal,
@@ -100,7 +100,7 @@ export type HookServeIo = {
    */
   readonly sealed?: SealedLauncher;
   /** Tests only: the anchoring to use in place of the journal key and clone the flags name (the flags are still judged). */
-  readonly anchoring?: Anchoring;
+  readonly anchoring?: Anchoring | ((journalRoot: string) => Anchoring);
   /** How the start retries reading its anchors (tests); the layer's own bound when absent (D-272). */
   readonly anchorReadRetry?: AnchorReadRetry;
   /** Tests only: how often the decision queue takes a step, and when a running step counts as stalled (60 s each in real use; D-323). */
@@ -359,7 +359,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   // THE shared start-up check, before anything is opened; the two checks above open nothing either (D-193, D-194).
   let layer: SessionLayer;
   try {
-    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(apiSocket === undefined ? {} : { api: apiSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder, ...(configFile === undefined ? {} : { config: configFile }), ...(trustFile === undefined ? {} : { trustLevels: trustFile }), ...(modelsFile === undefined ? {} : { models: modelsFile }), ...(enginesFile === undefined ? {} : { engines: enginesFile }), ...(extensionsDir === undefined ? {} : { extensions: extensionsDir }) }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => gitAnchoring(anchoring, root, pin)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
+    layer = await SessionLayer.open(hookStartupSpec({ socket, control, ...(consoleSocket === undefined ? {} : { console: consoleSocket }), ...(apiSocket === undefined ? {} : { api: apiSocket }), ...(phone === null ? {} : { phone: phone.socket }), ...(gatewayMode === null ? {} : { gateway: gatewayMode }), journal, anchor, workspace, checkpoints, protect, anchoring, locks: lockFolder, ...(configFile === undefined ? {} : { config: configFile }), ...(trustFile === undefined ? {} : { trustLevels: trustFile }), ...(modelsFile === undefined ? {} : { models: modelsFile }), ...(enginesFile === undefined ? {} : { engines: enginesFile }), ...(extensionsDir === undefined ? {} : { extensions: extensionsDir }) }), { host: io.host, lockJournal: true, ...(io.clock === undefined ? {} : { clock: io.clock }), anchoring: io.anchoring ?? ((root, pin) => anchoringOf(anchoring, root, pin, () => parameterStore.current)), ...(io.anchorReadRetry === undefined ? {} : { anchorReadRetry: io.anchorReadRetry }), notice: (line) => io.err(`juno hook: ${displayLine(operatorText(line))}\n`) });
   } catch (error: unknown) {
     const refusals = error instanceof StartupRefused ? error.refusals : [error instanceof Error ? error.message : String(error)];
     // D-457: a start refused because the journal is held (a service already running on it) never opens a second writer
@@ -564,7 +564,7 @@ export async function runHookServeCli(args: readonly string[], io: HookServeIo):
   await Promise.all([hook.close(), admission.close(), consoleService?.close(), phoneService?.close(), gatewayService?.close(), apiService?.close()]);
   const unanchored = await layer.close();
   if (unanchored.length > 0) {
-    io.err(`juno hook: stopped, but ${String(unanchored.length)} journal record(s) could not be anchored off the host (journalled as anchor_failed; §3.4.1).\n`);
+    io.err(`juno hook: stopped, but ${String(unanchored.length)} journal record(s) could not be anchored (journalled as anchor_failed; §3.4.1).\n`);
     return 1;
   }
   io.out("juno hook: stopped.\n");

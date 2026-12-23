@@ -191,8 +191,50 @@ export function checkpointIgnore(parameters: EffectiveParameters): CheckpointIgn
   return { patterns: parameters.read(CHECKPOINT_IGNORE).split(" ").filter((line) => line !== ""), gitignore: parameters.read(CHECKPOINT_GITIGNORE) };
 }
 
+/** P3A-R7 (D-699): how often the anchors kept on this machine are copied to the operator's public repository. */
+export const ANCHOR_COPY_SECONDS = defineParameter({
+  id: "anchors.copy_seconds",
+  type: "integer",
+  range: { min: 10, max: 86_400 },
+  default: 60,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "enforcement",
+  doc: "The least time between two copies of JUNO's journal anchors to your public repository, when you have one. JUNO never waits for a copy.",
+});
+
+/** P3A-R7 (D-699): the longest wait between two tries while that repository does not answer. */
+export const ANCHOR_COPY_RETRY_SECONDS = defineParameter({
+  id: "anchors.copy_retry_seconds",
+  type: "integer",
+  range: { min: 10, max: 86_400 },
+  default: 900,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "enforcement",
+  doc: "The longest JUNO waits before it tries again to copy its journal anchors to your public repository, while the repository cannot be reached. The first tries come sooner.",
+});
+
+/** P3A-R7 (D-699): the longest a stop of the service takes for the last copy. */
+export const ANCHOR_COPY_STOP_SECONDS = defineParameter({
+  id: "anchors.copy_stop_seconds",
+  type: "integer",
+  range: { min: 0, max: 60 },
+  default: 10,
+  unit: "seconds",
+  scope: ["operator"],
+  governance: "operator",
+  hot: true,
+  owner: "enforcement",
+  doc: "The longest JUNO's stop may take to copy its last journal anchors to your public repository. While the repository does not answer, a stop does not wait at all.",
+});
+
 /** Every parameter this package declares, for the registry of the service that hosts it. */
-export const ENFORCEMENT_PARAMETERS = Object.freeze([INTERRUPTION_BUDGET, DIGEST_MINUTE_OF_DAY, DIGEST_MAX_BATCH, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, SCAN_DEADLINE, CHECKPOINT_MAX_ENTRIES, CHECKPOINT_MAX_BYTES, CHECKPOINT_IGNORE, CHECKPOINT_GITIGNORE, CHECKPOINT_RUNS_IN]);
+export const ENFORCEMENT_PARAMETERS = Object.freeze([INTERRUPTION_BUDGET, DIGEST_MINUTE_OF_DAY, DIGEST_MAX_BATCH, ESCALATION_TTL_SHARE, ESTATE_RECOVERY_FRACTION, SCAN_DEADLINE, CHECKPOINT_MAX_ENTRIES, CHECKPOINT_MAX_BYTES, CHECKPOINT_IGNORE, CHECKPOINT_GITIGNORE, CHECKPOINT_RUNS_IN, ANCHOR_COPY_SECONDS, ANCHOR_COPY_RETRY_SECONDS, ANCHOR_COPY_STOP_SECONDS]);
 
 /** This package's parameters at their declared defaults: what a module reads when its host passes no configuration. */
 export function enforcementDefaults(): EffectiveParameters {

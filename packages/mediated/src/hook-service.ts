@@ -1,5 +1,6 @@
 import { platform } from "../../platform/src/index.js";
 import { type Server, type Socket, createServer } from "node:net";
+import { ASKER_GONE } from "./hosted-calls.js";
 import type { MediatedSessions } from "./session.js";
 import { SessionLayer } from "../../enforcement/src/index.js";
 import { operatorText, socketInUse } from "../../journal/src/index.js";
@@ -25,6 +26,8 @@ export { nothingAnswers };
  *     only, `{ "decision": "allow", "updatedInput": <the whole Bash input, its command rebuilt from what JUNO judged> }`
  *     (D-152);
  *   - PostToolUse / PostToolUseFailure: `{ "recorded": true | false }`.
+ * A client keeps its side of the connection open until it has its answer: one that closes it is not waiting any more, so
+ * its call is not judged, or, judged already, is withdrawn (D-700).
  * Anything it cannot read gets a denial (for PreToolUse) or `recorded: false`. Requests are judged one at a time, in
  * arrival order, so a session's calls and results are journalled in order.
  */
@@ -96,7 +99,13 @@ export class HookService {
   #serve(socket: Socket): void {
     const chunks: Buffer[] = [];
     let size = 0;
+    let asked = false;
+    const asker = new AbortController();
+    const gone = (): void => asker.abort();
+    socket.on("end", gone);
+    socket.on("close", gone);
     socket.on("data", (chunk: Buffer) => {
+      if (asked) return;
       size += chunk.length;
       if (size > MAX_REQUEST_BYTES) {
         socket.destroy();
@@ -106,27 +115,33 @@ export class HookService {
       const text = Buffer.concat(chunks).toString("utf8");
       const newline = text.indexOf("\n");
       if (newline === -1) return;
-      socket.pause();
+      // The connection is still read, so that its end is seen; nothing more it says is.
+      asked = true;
       const line = text.slice(0, newline);
       const request = readRequest(line);
       // D-659: a call of a conversation JUNO itself is running waits for the engine's judgement of it, outside the queue.
-      const hosted = this.#sessions.hosted.answer(request.event, request.input);
+      const hosted = this.#sessions.hosted.answer(request.event, request.input, asker.signal);
       if (hosted !== null) {
         void hosted.then((answer) => socket.end(`${JSON.stringify(answer)}\n`));
         return;
       }
       this.#queue = this.#queue.then(async () => {
-        const answer = await this.#answer(request);
+        const answer = await this.#answer(request, asker.signal);
         socket.end(`${JSON.stringify(answer)}\n`);
       });
     });
     socket.on("error", () => socket.destroy());
   }
 
-  async #answer({ read, event, input, program }: ReturnType<typeof readRequest>): Promise<unknown> {
+  async #answer({ read, event, input, program }: ReturnType<typeof readRequest>, asker: AbortSignal): Promise<unknown> {
     if (!read) return { decision: "deny", reason: "JUNO could not read the request, so the call is blocked (§4.3 fail-closed)" };
     try {
-      if (event === "PreToolUse") return await this.#sessions.preToolUse(input, { guest: program });
+      if (event === "PreToolUse") {
+        if (asker.aborted) return { decision: "deny", reason: ASKER_GONE };
+        const decision = await this.#sessions.preToolUse(input, { guest: program, asker });
+        if (asker.aborted && decision.decision !== "deny") this.#sessions.withdraw(input);
+        return decision;
+      }
       if (event === "PostToolUse" || event === "PostToolUseFailure") return await this.#sessions.postToolUse(input);
     } catch (error: unknown) {
       return { decision: "deny", reason: `JUNO failed while judging the call, so it is blocked: ${error instanceof Error ? error.message : String(error)}` };
