@@ -63,7 +63,7 @@ describe("the workflows are safe for a public repository (D-251 queue item 3, D-
   // request's superseded run is cancelled
   it("finds no problem in any workflow", () => {
     const all = workflows();
-    expect(all.map(({ name }) => name).sort()).toEqual(["north-star.yml", "verify.yml"]);
+    expect(all.map(({ name }) => name).sort()).toEqual(["north-star.yml", "proof.yml", "verify.yml"]);
     for (const { name, text } of all) expect(problems(text), name).toEqual([]);
   });
 
