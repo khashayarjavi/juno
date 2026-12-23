@@ -607,3 +607,7 @@ The open residuals, notes and "for later" items of the old `STATE.md` (archived 
 | B-601 | 2026-12-23 | PR #147 review round 6 | L0 | `juno doctor`'s `git status` can hold the clone's `index.lock` for a moment, so a copy then fails and is tried again. `GIT_OPTIONAL_LOCKS=0` would end it. |
 | B-602 | 2026-12-23 | PR #147 review round 6 | L1 | An empty public repository that refuses the very first push leaves that commit counted as copied until the next start. |
 | B-603 | 2026-12-23 | PR #147 review round 6 | L1 | `HookService` hands its first answer to a connection that has closed after the call was withdrawn. Nobody reads it; the answer should be the withdrawal. |
+| B-604 | 2026-12-23 | PR #141 review round 1 | L2 | The trial of a box has no time limit of its own: a sandbox that never answers would hold up JUNO's start. |
+| B-605 | 2026-12-23 | PR #141 review round 1 | L2 | On macOS the box's way in is a port chosen at random. When another program has it, the trial fails and the level is Basic until the next start; another port should be tried. |
+| B-606 | 2026-12-23 | PR #141 review round 1 | L2 | What a box could not remove from the disk after its end (Windows, a file still open) stays in the temporary folder, and nothing says so. |
+| B-607 | 2026-12-23 | PR #141 review round 1 | L2 | Programs a person installed outside the system's places and Homebrew's (MacPorts' `/opt/local`, a version manager in their home) cannot be read in the box on macOS. |

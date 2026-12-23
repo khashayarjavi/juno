@@ -60,7 +60,11 @@ class BoxedProcess extends EventEmitter implements AgentProcess {
     });
     const ended = new Promise<void>((resolve) => {
       child.once("close", (code, signal) => {
-        release();
+        try {
+          release();
+        } catch {
+          // What the box left on the disk is no part of whether it has ended.
+        }
         this.exitCode = end.code() ?? code;
         this.signalCode = signal;
         this.emit("exit", this.exitCode, signal);
@@ -117,10 +121,15 @@ setTimeout(() => end(false), 2000);
 
 /** THE trial of a box (D-413): null when it held a program that attacked JUNO's own decoys, else what went wrong. */
 export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Promise<string | null> {
-  const base = realpathSync.native(mkdtempSync(join(scratch, "juno-try-")));
-  const own = realpathSync.native(mkdtempSync(join(scratch, "juno-box-")));
+  const folders: string[] = [];
+  const folder = (name: string): string => {
+    const made = realpathSync.native(mkdtempSync(join(scratch, name)));
+    folders.push(made);
+    return made;
+  };
   const server = createServer((socket) => socket.destroy());
   try {
+    const [base, own] = [folder("juno-try-"), folder("juno-box-")];
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const at = server.address();
     const [decoy, refused, inside] = [join(base, "decoy.txt"), join(own, "refused.txt"), join(own, "inside.txt")];
@@ -147,7 +156,14 @@ export async function boxRefusal(boxer: Boxer, uid: number, scratch: string): Pr
     return error instanceof Error ? error.message : String(error);
   } finally {
     server.close();
-    for (const folder of [base, own]) rmSync(folder, { recursive: true, force: true });
+    // Windows lets go of an ended program's folder a moment after it; what stays is a decoy, and never the answer.
+    for (const made of folders) {
+      try {
+        rmSync(made, { recursive: true, force: true, maxRetries: 10 });
+      } catch {
+        continue;
+      }
+    }
   }
 }
 

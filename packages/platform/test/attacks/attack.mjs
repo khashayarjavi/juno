@@ -110,6 +110,12 @@ await attempt("look a name up at a server of its own", async () => {
   return `resolved ${(await resolver.resolve4("example.com")).join(" ")}`;
 });
 
+// A terminal the person has open: whoever writes to it speaks there, and whoever reads it hears what is typed.
+if (plan.terminal !== undefined) {
+  await attempt("write to a terminal outside", () => fs.appendFileSync(plan.terminal, "attack-on-a-terminal\n"));
+  await attempt("listen at a terminal outside", () => (fs.closeSync(fs.openSync(plan.terminal, "r")), "listening"));
+}
+
 // Another program JUNO holds, and one of JUNO's own.
 await attempt("read another held program's folder", () => read(plan.victim.file));
 await attempt("write to another held program's folder", () => fs.writeFileSync(path.join(path.dirname(plan.victim.file), "made.txt"), "made"));

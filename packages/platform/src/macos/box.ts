@@ -27,10 +27,14 @@ const exactly = (path: string): string => `(literal ${quoted(path)})`;
 /** Every folder above `path`. */
 const above = (path: string): string[] => (dirname(path) === path ? [] : [dirname(path), ...above(dirname(path))]);
 
-/** What every program of macOS reads to run at all: the system's own files, which are the same on every Mac. */
-const SYSTEM = ["/usr", "/bin", "/sbin", "/System", "/Library/Apple", "/Library/Developer", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select", "/opt/homebrew"];
+/**
+ * What every program of macOS reads to run at all: the system's own files, and the programs the person installed. The
+ * two places those go hold data and settings of theirs too (`var`, `etc`): only the parts that are programs are open.
+ */
+const INSTALLED = ["/opt/homebrew", "/usr/local"].flatMap((place) => ["bin", "sbin", "lib", "opt", "Cellar", "Frameworks", "include", "share", "etc/openssl@3/openssl.cnf", "etc/openssl@3/cert.pem", "etc/ca-certificates"].map((part) => `${place}/${part}`));
+const SYSTEM = ["/usr/bin", "/usr/lib", "/usr/libexec", "/usr/sbin", "/usr/share", ...INSTALLED, "/bin", "/sbin", "/System", "/Library/Apple", "/Library/Developer", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select"];
 const SETTINGS = ["/private/etc/hosts", "/private/etc/localtime", "/private/etc/passwd", "/private/etc/protocols", "/private/etc/services", "/private/etc/shells", "/private/etc/ssl/openssl.cnf", "/private/etc/ssl/cert.pem", "/private/etc/zshenv", "/private/etc/zprofile", "/private/etc/zshrc", "/private/etc/bashrc", "/private/etc/profile", "/Library/Preferences/com.apple.networkd.plist"];
-const DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/dtracehelper"];
+const DEVICES = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/dtracehelper"];
 
 /** The profile that holds one program: what it does not name is refused. `port`: the one the program's own bridge listens on. */
 export function profile(port: number, files: { readonly write: readonly string[]; readonly read: readonly string[]; readonly refuse: readonly string[] }): string {
@@ -47,8 +51,9 @@ export function profile(port: number, files: { readonly write: readonly string[]
     "(allow process-info-listpids)",
     "(allow sysctl-read)",
     "(allow pseudo-tty)",
-    "(allow file-ioctl (literal \"/dev/tty\") (literal \"/dev/null\") (regex #\"^/dev/ttys[0-9]+$\"))",
-    "(allow file-read* file-write* (literal \"/dev/ptmx\") (regex #\"^/dev/ttys[0-9]+$\"))",
+    // A terminal is the program's only when it made it: every other one is the person's, where they type (D-710).
+    "(allow file-ioctl (literal \"/dev/null\"))",
+    "(allow file-read* file-write* file-ioctl (literal \"/dev/ptmx\") (require-all (regex #\"^/dev/ttys[0-9]+$\") (extension \"com.apple.sandbox.pty\")))",
     "(allow mach-lookup (global-name \"com.apple.system.opendirectoryd.libinfo\") (global-name \"com.apple.system.logger\") (global-name \"com.apple.system.notification_center\"))",
     "(allow ipc-posix-sem)",
     // Where a file is, never what it holds: a program cannot find its own folder without it.
@@ -69,7 +74,7 @@ export function profile(port: number, files: { readonly write: readonly string[]
 const real = (path: string): string => (existsSync(path) || dirname(path) === path ? realpathSync.native(path) : join(real(dirname(path)), basename(path)));
 
 export const macosBoxer: Boxer = {
-  how: "macOS's own sandbox holds every program an AI starts: it reaches the project's folder, its own, and nothing else",
+  how: "macOS's own sandbox can hold a program an AI starts: of your files it reaches the project's folder and its own, and beside them only the system's and your installed programs",
   // A program that leaves its parent goes on, still held; the box's first program, held with it, ends them all (D-704).
   endsWhole: false,
   sharesLoopback: true,

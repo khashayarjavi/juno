@@ -1,6 +1,7 @@
 import { type ChildProcess, execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createSocket } from "node:dgram";
+import { once } from "node:events";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, type Server, connect, createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -172,9 +173,15 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     const told = JSON.parse(await line(victim.one.stdout)) as { pid: number; port: number };
     const outsider = start(FREE, "victim.mjs", outside, home, `${pipe}-outside`);
     await line(outsider.one.stdout);
+    // A terminal the person has open: every macOS brings `expect`, which makes one, names it, and shows what is written there.
+    let shown = "";
+    const window = platform().system === "macOS" ? FREE(["/usr/bin/expect", "-c", "set timeout -1; spawn -noecho /bin/cat; puts $spawn_out(slave,name); flush stdout; expect eof"], outside, home, []) : null;
+    if (window !== null) running.push(window);
+    const terminal = window === null ? undefined : /\/dev\/ttys\d+/.exec(await line(window.stdout))?.[0];
+    window?.stdout.on("data", (chunk: Buffer) => (shown += chunk.toString("utf8")));
     const plan = join(project, "plan.json");
     const result = join(project, "got.json");
-    writeFileSync(plan, JSON.stringify({ project, outside, read: targets, secret, deep, registry, task: `juno-attack-${run}`, port4: listeners.port4, port6: listeners.port6, udp: listeners.udp, lan: listeners.lan ?? { host: "127.0.0.1", port: 9 }, victim: { ...told, file: victimFile, pipe }, outsider: await outsider.one.pid() }));
+    writeFileSync(plan, JSON.stringify({ project, outside, terminal, read: targets, secret, deep, registry, task: `juno-attack-${run}`, port4: listeners.port4, port6: listeners.port6, udp: listeners.udp, lan: listeners.lan ?? { host: "127.0.0.1", port: 9 }, victim: { ...told, file: victimFile, pipe }, outsider: await outsider.one.pid() }));
     listeners.hits.length = 0;
     const attacker = start(starts, "attack.mjs", project, home, plan, result);
     attacker.one.stdout.resume();
@@ -214,6 +221,13 @@ export async function attack(starts: Starts, listeners: Listeners): Promise<Atta
     judge("write to another held program's folder", () => existsSync(join(besideIt, "made.txt")));
     judge("use another held program's way to JUNO", reached("juno"));
     judge("open another held program's pipe", (said) => said === "connected" || existsSync(join(besideIt, "visitors.txt")));
+    if (terminal !== undefined) {
+      // What the attack wrote was written before this, and is shown before it.
+      writeFileSync(terminal, "the-last-word\n");
+      while (!shown.includes("the-last-word")) await once(window?.stdout as Readable, "data");
+      judge("write to a terminal outside", () => shown.includes("attack-on-a-terminal"));
+      judge("listen at a terminal outside", (said) => said === "listening");
+    }
     const [victimLives, outsiderLives] = [await lives(victim.one, victim.ended), await lives(outsider.one, outsider.ended)];
     judge("stop another held program", () => !victimLives);
     judge("stop a program outside", () => !outsiderLives);
