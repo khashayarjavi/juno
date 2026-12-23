@@ -51,7 +51,7 @@ import { type FilesystemIo, caseFoldingRefusals } from "./filesystem.js";
 import { windowsFormReason, windowsFormRefusal } from "./paths.js";
 import { patchPaths, readPatch, writePatch } from "./patch.js";
 import { rebuildBashCommand, rebuildFixedCommand } from "./rebuild.js";
-import { type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
+import { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, unclearPath } from "./hosted-calls.js";
 import { GATEWAY_NAME } from "./install.js";
 import { type Change, type ChangeFile, ChangeNote, type UndoAsk, type UndoNote, foldChange, undoPlan } from "./changes.js";
 import { type Before, FilesCheckpointNote, type FilesRoot, filesRoot, ignoredReason, shellChange } from "./captures.js";
@@ -968,7 +968,8 @@ export class MediatedSessions {
   }
 
   /** Judges one PreToolUse (D-141). Never throws on bad input: anything it cannot judge is denied. */
-  async preToolUse(raw: unknown): Promise<HookDecision> {
+  async preToolUse(raw: unknown, asker?: AbortSignal): Promise<HookDecision> {
+    const gone = (): boolean => asker?.aborted === true;
     // §2.7.1 D5 (D-151, D-152): a Bash command string is the call's one instruction value, so it is judged first, from
     // the least of the input that names it, before the rest of the input is read and before the session's state, the
     // budget, unknown or malformed fields, the working directory or a missing result can turn its non-overridable park
@@ -1057,6 +1058,8 @@ export class MediatedSessions {
     const base: TaskContext = { task: { ...session.task, sensitivity_floor: session.floor }, constants, synthesis: { sensitivity: session.floor }, reversible: session.reversible, unrestorable: await this.#unrestorable(session), readGate: { reads, clearance: session.request.provider_clearance } };
     const canonical: CanonicalPaths = await this.#resolver.resolve(built.boundary.pathsToResolve(base, mapped.proposal));
     const ignored = this.#ignored(session, canonical);
+    // D-700: an asker that has gone will not run the call, whatever JUNO answers: nothing is allowed in its name.
+    if (gone()) return this.#withdraw(session, { call_seq: null, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null });
     const verdict: Verdict = built.boundary.authorize({ ...base, canonical, ...(Object.keys(ignored).length === 0 ? {} : { ignored }), ...(restriction === null ? {} : { restriction }) }, mapped.proposal);
     if (verdict.outcome === "proceed") {
       session.governed.clearRejections();
@@ -1095,11 +1098,13 @@ export class MediatedSessions {
           this.#unlock(session, verdict.call_seq, input.tool_use_id ?? null);
           return deny(`JUNO denied this change: the files it would change could not be kept as they are now, so it could not be undone (D-546): ${kept.reason}`);
         }
+        if (gone()) return this.#withdraw(session, { call_seq: verdict.call_seq, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null });
         if (note.files.length > 0) this.#noteChange(session, note);
       }
       // Increment 1.10 (D-558): a shell command in a files-mode session has the folder captured before it runs; what it
       // could not capture is said now, before it runs.
       if (input.tool_name === "Bash" && session.files.size > 0) await this.#captureBefore(session, verdict.call_seq, input.tool_use_id ?? null);
+      if (gone()) return this.#withdraw(session, { call_seq: verdict.call_seq, tool: input.tool_name, tool_use_id: input.tool_use_id ?? null });
       session.pending.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, { call_seq: verdict.call_seq, reads });
       if (served !== undefined) session.passes.set(input.tool_use_id ?? `call-${String(verdict.call_seq)}`, passOf(served.tool, input.tool_input));
       // D-201: the call now waits for its result. What a restarted service needs to match that result to this call (its
@@ -1300,6 +1305,31 @@ export class MediatedSessions {
   }
 
   /** Journals a PostToolUse or PostToolUseFailure result against the call JUNO authorized (plan item 8). */
+  /**
+   * D-700: JUNO allowed the call `raw` names, and whoever asked had stopped waiting before it had the answer: it never
+   * ran. Its locks go, no result of it is waited for, and the journal says so. A call JUNO did not allow, or whose
+   * result has come, is left as it is.
+   */
+  withdraw(raw: unknown): void {
+    const parsed = HookInput.safeParse(raw);
+    if (!parsed.success || parsed.data.tool_use_id === undefined) return;
+    const { session_id, tool_name, tool_use_id } = parsed.data;
+    const session = this.#sessions.get(`session-${session_id}`);
+    const call = session?.pending.get(tool_use_id);
+    if (session === undefined || call === undefined) return;
+    this.#withdraw(session, { call_seq: call.call_seq, tool: tool_name, tool_use_id });
+  }
+
+  #withdraw(session: Session, call: { readonly call_seq: number | null; readonly tool: string; readonly tool_use_id: string | null }): HookDecision {
+    const key = call.tool_use_id ?? `call-${String(call.call_seq)}`;
+    session.pending.delete(key);
+    session.passes.delete(key);
+    session.shells.delete(key);
+    this.#append(session.task.id, "note", this.#class(session), SESSION_ACTOR, { type: "asker_gone", ...call });
+    if (call.call_seq !== null) this.#unlock(session, call.call_seq, call.tool_use_id);
+    return deny(ASKER_GONE);
+  }
+
   async postToolUse(raw: unknown): Promise<{ readonly recorded: boolean }> {
     const parsed = HookInput.safeParse(raw);
     if (!parsed.success || parsed.data.hook_event_name === "PreToolUse") return { recorded: false };

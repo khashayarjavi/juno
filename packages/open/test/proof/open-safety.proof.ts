@@ -48,6 +48,7 @@ it("stops a command moved to the background, and hides the secrets from every co
     preToolUse: () => Promise.resolve({ decision: "none" }),
     stopping: () => undefined,
     callsGone: () => undefined,
+    withdraw: () => undefined,
     postToolUse: (input) => {
       recorded.push(input);
       return Promise.resolve({ recorded: true });

@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { EffectiveParameters } from "../../config/src/index.js";
 import { type TrajectoryEntry, parseAtBoundary } from "../../contracts/src/index.js";
 import { ENGINE_CONTRACT_VERSION, type Engine, type EngineDescription, EngineError, type EngineEvent, type EngineOutcome, type EngineSession, type EngineSessionSpec, type EngineState, type EngineUsage, NeedsNewRun, turnFailure } from "../../engine/src/index.js";
-import { type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
+import { ASKER_GONE, type HookDecision, hookEngineEvents } from "../../mediated/src/index.js";
 import { ProviderGateway, gatewayProviders, gatewayRoutes } from "./gateway.js";
 import { GovernorChannel, type PluginAnswer, type PluginCall, type PluginResult } from "./governor.js";
 import type { OpenCodeHost, OpenCodeServer, OpenMessage } from "./opencode.js";
@@ -69,7 +69,9 @@ const StillRunning = z.object({ output: z.object({ shellID: z.string().min(1), e
  */
 export interface OpenKernel {
   admit(request: unknown): Promise<{ readonly admitted: true; readonly task_id: string } | { readonly admitted: false; readonly failures: readonly string[] }>;
-  preToolUse(input: unknown): Promise<HookDecision>;
+  preToolUse(input: unknown, asker?: AbortSignal): Promise<HookDecision>;
+  /** A call that was allowed, and whose asker had stopped waiting: it never ran (D-700). */
+  withdraw(input: unknown): void;
   postToolUse(input: unknown): Promise<{ readonly recorded: boolean }>;
   /** The session is being stopped: its calls keep their locks whatever is reported of them, until `callsGone` (D-669). */
   stopping(sessionId: string): void;
@@ -355,7 +357,7 @@ class OpenSession implements EngineSession {
     let opencode: OpenCodeServer | null = null;
     try {
       channel = await GovernorChannel.open(this.#options.exchangeFolder);
-      channel.handle({ judge: (call) => this.#serial(() => this.#answer(call)), result: (result) => this.#recordResult(result) });
+      channel.handle({ judge: (call, asker) => this.#serial(() => this.#answer(call, asker)), result: (result) => this.#recordResult(result) });
       const config = {
         ...OPEN_FIXED_CONFIG,
         model: `${this.#model.providerID}/${this.#model.id}`,
@@ -489,24 +491,26 @@ class OpenSession implements EngineSession {
   }
 
   /** The answer to one call, and its report: what the kernel denied is in its journal, any other denial is said here (D-664). */
-  async #answer(call: PluginCall): Promise<PluginAnswer> {
+  async #answer(call: PluginCall, asker: AbortSignal): Promise<PluginAnswer> {
     this.#proposed(call);
     this.#kernelDenied = false;
-    const answer = await this.#judge(call);
+    const answer = await this.#judge(call, asker);
     if (answer.decision === "deny" && !this.#kernelDenied) this.#blocked(call.id, call.tool, answer.reason);
     this.#accounted.add(call.id);
     return answer;
   }
 
   /** The kernel judges one call; the engine obeys. Never throws: a call it cannot judge is denied. */
-  async #judge(call: PluginCall): Promise<PluginAnswer> {
+  async #judge(call: PluginCall, asker: AbortSignal): Promise<PluginAnswer> {
     if (this.#stopping) return deny("the operator stopped this session, so no call runs");
     if (this.#parked !== null) return deny("this session is parked, waiting for the operator, so no call runs");
     if (this.#state !== "running") return deny(`this session is ${this.#state}, so no call runs`);
+    if (asker.aborted) return deny(ASKER_GONE);
     const translated = toKernel(call, this.#settings.cwd, this.#tools?.name);
+    const asked = { session_id: this.id, hook_event_name: "PreToolUse", tool_name: translated.tool_name, tool_input: translated.tool_input, tool_use_id: call.id, cwd: this.#settings.cwd };
     let decision: HookDecision;
     try {
-      decision = await this.#options.kernel.preToolUse({ session_id: this.id, hook_event_name: "PreToolUse", tool_name: translated.tool_name, tool_input: translated.tool_input, tool_use_id: call.id, cwd: this.#settings.cwd });
+      decision = await this.#options.kernel.preToolUse(asked, asker);
     } catch (error: unknown) {
       return deny(`JUNO failed while judging the call, so it is blocked: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -518,6 +522,10 @@ class OpenSession implements EngineSession {
     }
     if (this.#stopping) return deny("the operator stopped this session, so no call runs");
     if (decision.decision === "deny") return deny(decision.reason);
+    if (asker.aborted) {
+      this.#options.kernel.withdraw(asked);
+      return deny(ASKER_GONE);
+    }
     // `none`: the kernel proceeded with the call as translated; `allow`: as the kernel rebuilt it (a Bash command, D-152).
     const input = fromKernel(call.tool, decision.decision === "allow" ? decision.updatedInput : translated.tool_input, this.#tools?.name);
     if (input === null) return deny("JUNO could not hand this call back to OpenCode as it judged it, so it is blocked");

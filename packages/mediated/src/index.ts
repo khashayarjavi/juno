@@ -15,7 +15,7 @@ export { type HookServeIo, type HostedEngines, runHookAdmitCli, runHookServeCli,
 export { CONFORMANCE_MARKER, CONFORMANCE_PRINCIPAL, CONFORMANCE_T0, ConformanceKernel, type ScratchLayer, type ScratchLayers, scratchFolders, traceDecision } from "./conformance-kernel.js";
 export { HookService } from "./hook-service.js";
 export { REAL_TASK_FILE, type RealTaskOptions, ownText, runRealTask } from "./real-task.js";
-export { type HostedConversation, HostedCalls, type HostedJudge, sameCall, settledInput, unclearPath } from "./hosted-calls.js";
+export { ASKER_GONE, type HostedConversation, HostedCalls, type HostedJudge, sameCall, settledInput, unclearPath } from "./hosted-calls.js";
 export { runHookInstallCli } from "./install.js";
 export { relay } from "./mcp-shim.js";
 export { type ToolDoorOptions, ToolDoorService } from "./tool-door.js";

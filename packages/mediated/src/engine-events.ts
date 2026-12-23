@@ -1,5 +1,6 @@
 import type { TrajectoryEntry } from "../../contracts/src/index.js";
 import { type EngineEvent, kernelDecisionOf } from "../../engine/src/index.js";
+import { ASKER_GONE } from "./hosted-calls.js";
 import { journalledCall } from "../../enforcement/src/index.js";
 import { shownName } from "../../journal/src/index.js";
 
@@ -30,6 +31,8 @@ export function hookEngineEvents(entry: TrajectoryEntry, bytes: Uint8Array): { r
       const files = (body["files"] as unknown[]).flatMap((item) => (typeof item === "object" && item !== null && typeof (item as Record<string, unknown>)["path"] === "string" ? [`${shownName(String((item as Record<string, unknown>)["path"]))} (${String((item as Record<string, unknown>)["why"])})`] : []));
       events.push({ type: "tool_decision", tool: "Bash", decision: "allow", reason: `JUNO cannot undo this command's changes to: ${files.join("; ")}` });
     }
+    // D-700: an allowed call whose answer nobody took: said again, as what it came to.
+    if (judgement?.kind === "asker_gone" && judgement.call_seq !== null) events.push({ type: "tool_decision", tool, decision: "deny", reason: ASKER_GONE });
     let parked: string | null = null;
     if (entry.kind === "park") {
       parked = typeof body["reason"] === "string" ? body["reason"] : "parked";
