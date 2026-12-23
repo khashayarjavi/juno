@@ -320,9 +320,14 @@ class ClaudeSdkSession implements EngineSession {
         PostToolUse: block((input) => this.#serial(() => this.#result(input))),
         PostToolUseFailure: block((input) => this.#serial(() => this.#result(input))),
       },
-      systemPrompt: { type: "preset", preset: "claude_code", append: [PROMPTS.system_append, this.#instructions()].filter((text) => text !== "").join("\n\n") },
-      // Nothing of the service's environment: the SDK adds only its own variables (D-511).
-      env: {},
+      // `snapshot: false` (D-660): by default Claude Code records the first instructions of a conversation and sends that
+      // record for ever, so a skill, an agent, a plugin or a document that came later never reached the model.
+      systemPrompt: { type: "preset", preset: "claude_code", snapshot: false, append: [PROMPTS.system_append, this.#instructions()].filter((text) => text !== "").join("\n\n") },
+      // Claude Code's own memory across sessions is off, by its setting and by its variable (D-661): JUNO's is Phase 4.
+      settings: { autoMemoryEnabled: false },
+      // Nothing of the service's environment: the SDK adds only its own variables (D-511), and JUNO these two: no memory,
+      // and no file put into a message by its name alone, which would be a read JUNO never judged (D-139).
+      env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1" },
       pathToClaudeCodeExecutable: this.#options.program,
       spawnClaudeCodeProcess: (spawn) => this.#spawn(spawn, keyAllowed),
     };

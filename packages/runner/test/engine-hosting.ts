@@ -1,7 +1,7 @@
 import process from "node:process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryAnchorSink, TEST_ANCHOR, ordinaryHost, testAnchoring, testJournalKey, unsealedLauncher } from "../../enforcement/test/index.js";
@@ -74,6 +74,9 @@ export class HostingWorld {
 
   close(): void {
     chmodSync(join(this.dir, "anchor"), 0o755);
+    // A test that failed before it removed its packages: the store's folders are read-only, and would hide its own error.
+    const kept = join(this.dir, "store", "kept");
+    if (existsSync(kept)) for (const entry of [kept, ...readdirSync(kept, { recursive: true, withFileTypes: true }).filter((each) => each.isDirectory()).map((each) => join(each.parentPath, each.name))]) chmodSync(entry, 0o755);
     rmSync(this.dir, { recursive: true, force: true });
   }
 
@@ -127,7 +130,8 @@ export class HostingWorld {
           }
         })();
       },
-      stopped: () => driving,
+      // A failed drive still has the service stop, and leave its sockets free for the next test; its error comes after.
+      stopped: () => driving.catch(() => undefined),
       hostedParameters: [...hosting.parameters, ...packages.parameters],
       extensions: packages.extensions,
       engines: hosting.engines,
@@ -135,7 +139,9 @@ export class HostingWorld {
       out: (text: string) => this.said.push(text),
       err: (text: string) => this.said.push(text),
     };
-    return runHookServeCli([...this.args(engines, api), ...extra], io);
+    const code = await runHookServeCli([...this.args(engines, api), ...extra], io);
+    await driving;
+    return code;
   }
 
   /** The names of the engines the service registered. */

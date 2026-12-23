@@ -74,7 +74,7 @@ export class MessagesServer {
     else this.others.push(body);
     // A call JUNO parked ends the conversation: a request Claude Code still sends as it is stopped takes no turn.
     const last = body.messages.at(-1);
-    const parked = Array.isArray(last?.content) && (last.content as ModelBlock[]).some((block) => block.type === "tool_result" && /JUNO parked this|is parked, waiting/.test(textOf(block.content)));
+    const parked = Array.isArray(last?.content) && (last.content as ModelBlock[]).some((block) => block.type === "tool_result" && /JUNO parked this|JUNO holds this|is parked, waiting/.test(textOf(block.content)));
     const turn: ModelTurn = conversation && !parked ? (this.#turns.shift() ?? { text: "done" }) : { text: "done" };
     this.#at += 1;
     if (turn.error !== undefined) return json(turn.error.status, { type: "error", error: { type: turn.error.type, message: turn.error.message } });

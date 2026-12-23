@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EngineHostContext, EngineHostModule } from "../../../mediated/src/index.js";
 import { type AcceptanceRan, type AcceptanceStep, HostingWorld, type ToolEngine, realAccounts, runAcceptance, runAgentAcceptance, runPhase2Acceptance, runPluginAcceptance, runSkillAcceptance, runSystemAcceptance, runToolAcceptance } from "../../../runner/test/index.js";
 import { CLAUDE_SDK_MODEL, CLAUDE_SDK_PROVIDER, ENGINE_PARAMETERS, hostEngine } from "../../src/index.js";
@@ -96,6 +96,8 @@ const claude: ToolEngine = {
   settings: { sdk: given("JUNO_REAL_CLAUDE_SDK"), program: given("JUNO_REAL_CLAUDE") },
   module: (steps, ran): EngineHostModule => {
     requests.length = 0;
+    server?.close();
+    server = null;
     return {
       ENGINE_PARAMETERS,
       hostEngine: async (context) => {
@@ -120,6 +122,7 @@ const claude: ToolEngine = {
   given: () => JSON.stringify(requests),
   modelsAsked: () => requests.map(({ model }) => (model.includes("opus") ? "opus" : model)),
   switchedTo: "opus",
+  refusesUnknown: true,
 };
 
 // Hang guard (D-471): see D-658 for the measured times.
@@ -134,7 +137,11 @@ describe("Increment 2.9 item 2: the real Claude Agent SDK and Claude Code, besid
   // proves Phase 2 Increment 2.3, done when, on the real programs
   it("works as an agent from a package", () => runAgentAcceptance(claude), GUARD);
   // proves Phase 2 Increment 2.4, done when, on the real programs
-  it("uses a local and a remote tool server", () => runToolAcceptance(claude), GUARD);
+  it("uses a local and a remote tool server", async () => {
+    await runToolAcceptance(claude);
+    // The tool no server has: Claude Code refused it itself, and JUNO's gateway was never asked for it.
+    expect(results().find(({ name }) => name.endsWith("no_such_tool"))).toMatchObject({ error: true, text: expect.stringContaining("No such tool available") as unknown });
+  }, GUARD);
   // proves Phase 2 Increment 2.5, done when, on the real programs
   it("asks its plugins, which only ever make a call stricter", () => runPluginAcceptance(claude), GUARD);
   // proves Phase 2 Increment 2.6, done when, on the real programs: a document of over 23,000 words

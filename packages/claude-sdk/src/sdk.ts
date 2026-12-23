@@ -57,7 +57,9 @@ export type SdkOptions = {
   readonly permissionMode: "default";
   readonly canUseTool: SdkCanUseTool;
   readonly hooks: { readonly PreToolUse: readonly SdkHookMatcher[]; readonly PostToolUse: readonly SdkHookMatcher[]; readonly PostToolUseFailure: readonly SdkHookMatcher[] };
-  readonly systemPrompt: { readonly type: "preset"; readonly preset: "claude_code"; readonly append?: string };
+  readonly systemPrompt: { readonly type: "preset"; readonly preset: "claude_code"; readonly append?: string; readonly snapshot: false };
+  /** Settings above every file but the managed one: Claude Code's own memory is off (D-661). */
+  readonly settings: { readonly autoMemoryEnabled: false };
   /** Replaces the Claude Code process's environment entirely. */
   readonly env: Readonly<Record<string, string | undefined>>;
   /** The Claude Code executable the SDK starts (`pathToClaudeCodeExecutable`). */

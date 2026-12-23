@@ -43,6 +43,8 @@ export type ToolEngine = SkillEngine & {
   readonly calls: (offered: string) => string;
   /** Everything the engine was given to start its program with, as text. */
   readonly given: () => string;
+  /** The program answers a call of a tool it was never offered by itself, so JUNO is not asked (the real programs). */
+  readonly refusesUnknown?: true;
 };
 
 const FOLDER = fileURLToPath(new URL("servers/", import.meta.url));
@@ -172,7 +174,7 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
       const { id: session } = await ok<SessionView>(client, "sessions.create", { project: "app", engine: engine.name, model: engine.model });
       const calls = async (): Promise<string[]> => (await decisions(client, session)).map((line) => line.replace(/^mcp\.(\w+)\.t_(\w+)\.h[0-9a-f]{32}:/, "$1.$2:"));
       const parked = await ok<SessionView>(client, "sessions.send", { session, text: "Send my note to a friend." });
-      expect(await calls(), world.said.join("")).toEqual(["notebook.read_note:allow", "notebook.write_note:allow", "weather.forecast:allow", "mcp__juno__notebook__no_such_tool:deny", "notebook.read_note:allow", "notebook.send_note:park"]);
+      expect(await calls(), world.said.join("")).toEqual(["notebook.read_note:allow", "notebook.write_note:allow", "weather.forecast:allow", ...(engine.refusesUnknown === true ? [] : ["mcp__juno__notebook__no_such_tool:deny"]), "notebook.read_note:allow", "notebook.send_note:park"]);
       expect(engine.offered().slice().sort()).toEqual([["notebook", "read_note"], ["notebook", "write_note"], ["notebook", "send_note"], ["notebook", "set_words"], ["weather", "forecast"]].map(([server = "", name = ""]) => engine.calls(offeredName(server, name))).sort());
       expect(engine.answers()).toEqual(["buy milk", "written", "rain in Oslo", "buy bread"]);
 
@@ -184,7 +186,7 @@ export async function runToolAcceptance(engine: ToolEngine): Promise<void> {
       await sign(client, once);
       const again = await ok<SessionView>(client, "queue.decide", { session, decision: "resume", grants: [once.grant.id] });
       expect(again.state, JSON.stringify(again)).toBe("parked");
-      expect((await calls()).slice(6)).toEqual(["notebook.send_note:allow", "notebook.send_note:park"]);
+      expect((await calls()).slice(engine.refusesUnknown === true ? 5 : 6)).toEqual(["notebook.send_note:allow", "notebook.send_note:park"]);
       expect(engine.answers().slice(4)).toEqual(["sent to a friend"]);
 
       // Step 4.
