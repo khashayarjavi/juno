@@ -12,6 +12,8 @@ import {
   Workspace,
   checkpointId,
   dockerSealedLauncher,
+  programSealedLauncher,
+  undoRunsIn,
   probeContainerRuntime,
   runtimeRefusal,
   sameManifest,
@@ -246,7 +248,7 @@ export type HostRestoreIo = {
   readonly ownerOf: (path: string) => number | null;
   readonly filesystem: FilesystemIo;
   /** The sealed copy context (D-228); in real use a fresh container on the runner's own runtime. */
-  readonly launcher: () => Promise<SealedLauncher>;
+  readonly launcher: (workspace: string) => Promise<SealedLauncher>;
 };
 const SYSTEM_HOST: HostRestoreIo = {
   uid: () => platform().accounts.self.acting,
@@ -260,7 +262,8 @@ const SYSTEM_HOST: HostRestoreIo = {
   },
   filesystem: systemFilesystemIo(),
   // D-131 as `hook serve` applies it: a runtime that would ignore the sealed container's limits is refused (D-232).
-  launcher: async () => {
+  launcher: async (workspace) => {
+    if (undoRunsIn(workspace) === "program") return programSealedLauncher();
     const runtime = await probeContainerRuntime();
     const why = runtimeRefusal(runtime);
     if (why !== null) throw new Error(`refused, nothing was changed: ${why}`);
@@ -358,7 +361,7 @@ export async function runCheckpointCli(
       return 1;
     }
     const outcome = hostForm
-      ? await restoreHostCheckpoint(operatorJournal(journal), storeAt(storeDir), value("--workspace") ?? "", taskId, checkpoint, value("--principal") ?? "", { filesystem: host.filesystem, launcher: await host.launcher() })
+      ? await restoreHostCheckpoint(operatorJournal(journal), storeAt(storeDir), value("--workspace") ?? "", taskId, checkpoint, value("--principal") ?? "", { filesystem: host.filesystem, launcher: await host.launcher(value("--workspace") ?? "") })
       : await restoreCheckpoint(operatorJournal(journal), { workspace: open({ composeFile: (value("--compose") ?? "") as HostPath, project: value("--project") ?? "", service: "workload" }), store: storeAt(storeDir) }, taskId, checkpoint, value("--principal") ?? "");
     // D-249: every text in the outcome as a line is printed (JSON escapes control characters, not every one a terminal acts on).
     io.out(`${JSON.stringify(outcome, (_key, value: unknown) => (typeof value === "string" ? displayLine(value) : value), 2)}\n`);

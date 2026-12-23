@@ -36,6 +36,7 @@ const readTrimmed = (path: string, pattern: RegExp): string | null => {
 
 export const processes: PlatformProcesses = {
   pid: process.pid,
+  bareEnvironment: () => ({}),
   hostId(): string | null {
     const machine = readTrimmed("/etc/machine-id", /^[0-9a-f]{32}$/);
     const name = hostname();

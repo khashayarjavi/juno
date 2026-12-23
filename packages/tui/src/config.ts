@@ -93,6 +93,15 @@ const Words = z.strictObject({
   undo_removed: z.string(),
   undo_refused: z.string(),
   undo_failed: z.string(),
+  undo_since: z.string(),
+  undo_since_gone: z.string(),
+  undo_since_unknown: z.string(),
+  undo_since_line: z.string(),
+  undo_since_none: z.string(),
+  undo_since_more: z.string(),
+  undo_left: z.string(),
+  undo_now: z.string(),
+  undo_ask: z.string(),
   changes_none: z.string(),
   change_line: z.string(),
   change_file: z.string(),
@@ -295,6 +304,8 @@ export const TuiConfig = z.strictObject({
   tool_target: z.int().min(20).max(10_000),
   /** In how many lines a package's asks are shown; the whole list is shown when he asks for it. */
   asks_lines: z.int().min(2).max(100),
+  /** The most lines of each side of a change somebody made after JUNO, before an undo asks (D-685). */
+  since_lines: z.int().min(1).max(500),
   words: Words,
   /** What the app says while Windows does each action. */
   waiting: z.record(z.string(), z.string()),

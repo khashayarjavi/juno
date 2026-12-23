@@ -24,6 +24,7 @@ export function accountInGroup(name: string, gid: number, groups: string, accoun
 }
 
 export const accounts: PlatformAccounts = {
+  separate: true,
   self: {
     get started() { return process.getuid?.() ?? -1; },
     get acting() { return process.geteuid?.() ?? -1; },

@@ -30,3 +30,16 @@ export function remove(dirFd: number, name: string): void;
 export function restoreTree(rootFd: number, manifest: unknown, content: (hash: string) => Buffer, options?: Judge): void;
 export function main(argv: readonly string[], input: () => Promise<string>): Promise<unknown>;
 export function readStdin(): Promise<string>;
+/** How the program reaches folders and files, when it is not inside the sealed container (D-684). */
+export type CopySystem = {
+  readonly folds: boolean;
+  readonly at: (folder: number, name: string | Buffer) => string | Buffer;
+  readonly self: (folder: number) => string;
+  readonly root: (path: string) => number;
+  readonly enter: (folder: number, name: string) => number;
+  readonly read: (folder: number, name: string) => number;
+  readonly make: (folder: number, name: string) => number;
+  readonly close: (fd: number) => void;
+  readonly fixed: boolean;
+};
+export function useSystem(own: CopySystem): void;

@@ -73,7 +73,8 @@ export class LockStore implements LockTable {
   constructor(folder: string, service: string, options: { readonly probe?: HostProbe; readonly waitMs?: number } = {}) {
     const facts = statSync(folder);
     const uid = platform().accounts.self.started;
-    if (!facts.isDirectory() || facts.uid !== uid || (facts.mode & 0o077) !== 0) throw new LockStoreError(`the lock folder ${folder} must be this service's own, mode 0700 (D-442)`);
+    const holder = platform().files.holder(folder, facts);
+    if (!facts.isDirectory() || holder.uid !== uid || (holder.mode & 0o077) !== 0) throw new LockStoreError(`the lock folder ${folder} must be this service's own, mode 0700 (D-442)`);
     this.#folder = folder;
     this.#probe = options.probe ?? systemProbe;
     const probe = this.#probe;

@@ -20,7 +20,7 @@ describe("engine open's local connections (D-503)", () => {
     for (const url of client.match(/http:\/\/[^\s"`'\\]*/g) ?? []) expect(url).toMatch(/^http:\/\/(127\.0\.0\.1:)?$/);
     const channel = sharedSources().get("packages/open/src/governor.ts") ?? "";
     expect(channel).not.toMatch(/\bfetch\(|https?:\/\/|node:https\b|node:net\b|node:tls\b|node:dgram\b|WebSocket|\b(port|host|hostname)\s*:/);
-    expect(channel.match(/\.listen\([^,)]*/g)).toEqual([".listen(channel.socket"]);
+    expect(channel.match(/\.listen\([^)]*/g)).toEqual([".listen(server, channel.socket, 0o666"]);
   });
 
   // proves D-503 (review round 1, note 4): the governor plugin, outside every src folder the guard above scans, reaches

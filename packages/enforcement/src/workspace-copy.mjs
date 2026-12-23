@@ -29,7 +29,7 @@
 
 import { Buffer } from "node:buffer";
 import { createHash, randomBytes } from "node:crypto";
-import { accessSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
 import process from "node:process";
 
 /** The mode every file a restore writes gets: read and write for the runner and, through the access list's mask, for juno-agent. */
@@ -59,8 +59,35 @@ const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
 // A name is a string when JUNO wrote it (a manifest's, always valid UTF-8) and a Buffer when it was read from a folder:
 // folders are listed as bytes, so a name that is not valid UTF-8 is acted on as the bytes it is, never as a string node
 // would have changed (review round 7 on PR #61, D-231).
-const at = (fd, name) => (typeof name === "string" ? `/proc/self/fd/${String(fd)}/${name}` : Buffer.concat([Buffer.from(`/proc/self/fd/${String(fd)}/`), name]));
-const self = (fd) => `/proc/self/fd/${String(fd)}`;
+/**
+ * How this program reaches folders and files. In the sealed container it is Linux's own way, and the modes it gives are
+ * the fixed ones. When JUNO runs it itself (`workspace-run.mjs`, Phase 3A Increment 3A.3, D-684), the platform's driver
+ * takes its place (`useSystem`), and what it makes gets the modes the user's own files have.
+ *   folds   the system may take two spellings of a name for one file
+ */
+let system = {
+  folds: false,
+  at: (fd, name) => (typeof name === "string" ? `/proc/self/fd/${String(fd)}/${name}` : Buffer.concat([Buffer.from(`/proc/self/fd/${String(fd)}/`), name])),
+  self: (fd) => `/proc/self/fd/${String(fd)}`,
+  root: (path) => openSync(path, DIR_FLAGS),
+  enter: (fd, name) => openSync(at(fd, name), DIR_FLAGS),
+  read: (fd, name) => openSync(at(fd, name), FILE_FLAGS),
+  make: (fd, name) => openSync(at(fd, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600),
+  close: closeSync,
+  fixed: true,
+};
+export function useSystem(own) {
+  system = own;
+}
+const at = (fd, name) => system.at(fd, name);
+const self = (fd) => system.self(fd);
+const close = (fd) => system.close(fd);
+/** Makes a folder nobody else may enter while it is filled, or, in the user's own project, an ordinary one of his. */
+const makeFolder = (fd, name) => mkdirSync(at(fd, name), system.fixed ? 0o700 : 0o777);
+const settleFolder = (fd) => void (system.fixed && fchmodSync(fd, DIR_MODE));
+/** The mode of a file just made: the fixed one, or, in the user's own project, what his files get. */
+const settleFile = (fd) => void (system.fixed && fchmodSync(fd, FILE_MODE));
+const user = () => process.geteuid?.() ?? 0;
 const namesIn = (fd) => readdirSync(self(fd), { encoding: "buffer" }).sort(Buffer.compare);
 /** The name as a string when its bytes are valid UTF-8 (and so recorded exactly), else null. */
 const utf8 = (bytes) => {
@@ -123,19 +150,19 @@ export function openRootAt(baseFd, root) {
   if (!parts.every(plain)) return { ok: false, reason: "the folder JUNO named is not a plain path" };
   let fd;
   try {
-    fd = openSync(at(baseFd, "."), DIR_FLAGS);
+    fd = system.enter(baseFd, ".");
   } catch (error) {
     return { ok: false, reason: `the workspace cannot be opened as a folder (${code(error)})` };
   }
   for (const part of parts) {
     let next;
     try {
-      next = openSync(at(fd, part), DIR_FLAGS);
+      next = system.enter(fd, part);
     } catch (error) {
-      closeSync(fd);
+      close(fd);
       return { ok: false, reason: `the session's folder is not a folder reached without a symbolic link (at ${JSON.stringify(part)}: ${code(error)})` };
     }
-    closeSync(fd);
+    close(fd);
     fd = next;
   }
   return { ok: true, fd };
@@ -145,14 +172,14 @@ export function openRootAt(baseFd, root) {
 export function openRoot(base, root) {
   let baseFd;
   try {
-    baseFd = openSync(base, DIR_FLAGS);
+    baseFd = system.root(base);
   } catch (error) {
     return { ok: false, reason: `the workspace ${base} cannot be opened as a folder without following a link (${code(error)})` };
   }
   try {
     return openRootAt(baseFd, root);
   } finally {
-    closeSync(baseFd);
+    close(baseFd);
   }
 }
 
@@ -164,7 +191,7 @@ export function openRoot(base, root) {
  */
 export function listTree(rootFd, options = {}) {
   const mayChange = options.mayChange ?? kernelMayChange;
-  const uid = options.uid ?? process.geteuid();
+  const uid = options.uid ?? user();
   const manifest = [];
   const contents = new Map();
   let bytes = 0;
@@ -175,7 +202,7 @@ export function listTree(rootFd, options = {}) {
   const walk = (fd, rel) => {
     const why = folderRefusal(fd, rel, top, mayChange);
     if (why !== null) fail(why);
-    if (options.strict === true) {
+    if (options.strict === true && system.fixed) {
       const here = fstatSync(fd);
       if (here.uid === uid && (here.mode & 0o7777) !== DIR_MODE) fail(`${shown(rel)} is the runner's folder with mode ${octal(here.mode)}, not ${octal(DIR_MODE)}`);
     }
@@ -200,7 +227,7 @@ export function listTree(rootFd, options = {}) {
       if ((seen.mode & 0o7000) !== 0) fail(bitsRefusal(path, seen.mode));
       let child;
       try {
-        child = openSync(at(fd, name), seen.isDirectory() ? DIR_FLAGS : FILE_FLAGS);
+        child = seen.isDirectory() ? system.enter(fd, name) : system.read(fd, name);
       } catch (error) {
         return fail(`${JSON.stringify(path)} changed while it was listed (${code(error)})`);
       }
@@ -216,7 +243,7 @@ export function listTree(rootFd, options = {}) {
         // A file with no name left was replaced while it was held (review round 6 on PR #61): changed, not a hard link.
         if (held.nlink === 0) fail(`${JSON.stringify(path)} changed while it was listed`);
         if (held.nlink !== 1) fail(`${JSON.stringify(path)} has ${String(held.nlink)} names (a hard link): JUNO takes a file from a workspace only when it has one name there and nowhere else; copy it so it has one (D-157, D-228)`);
-        if (options.strict === true && (held.uid !== uid || (held.mode & 0o7777) !== FILE_MODE)) fail(`${JSON.stringify(path)} is not the runner's own file with mode ${octal(FILE_MODE)}`);
+        if (options.strict === true && system.fixed && (held.uid !== uid || (held.mode & 0o7777) !== FILE_MODE)) fail(`${JSON.stringify(path)} is not the runner's own file with mode ${octal(FILE_MODE)}`);
         if (held.size + bytes > bound().bytes) fail(`the workspace holds more than ${String(bound().bytes)} bytes`);
         const data = readFileSync(child);
         bytes += data.length;
@@ -225,7 +252,7 @@ export function listTree(rootFd, options = {}) {
         if (options.content === true) contents.set(sha256, data);
         manifest.push({ path, type: "file", mode: FILE_MODE, sha256 });
       } finally {
-        closeSync(child);
+        close(child);
       }
     }
     return undefined;
@@ -312,18 +339,18 @@ export function undoRefusals(baseFd, root, options = {}) {
       if (!seen.isDirectory()) return [`${shown(path)}, above the session's folder, is a ${kindOf(seen)}, not a folder reached without a link (D-234)`];
       let next;
       try {
-        next = openSync(at(fd, name), DIR_FLAGS);
+        next = system.enter(fd, name);
       } catch (error) {
         return [`${shown(path)} changed while it was judged (${code(error)})`];
       }
       const held = fstatSync(next);
-      if (fd !== baseFd) closeSync(fd);
+      if (fd !== baseFd) close(fd);
       fd = next;
       rel = path;
       if (held.dev !== seen.dev || held.ino !== seen.ino) return [`${shown(path)} changed while it was judged`];
     }
   } finally {
-    if (fd !== baseFd) closeSync(fd);
+    if (fd !== baseFd) close(fd);
   }
   return [];
 }
@@ -366,7 +393,7 @@ export function undoTo(baseFd, root, manifest, content, options = {}) {
   }
   const refusals = undoRefusals(baseFd, root, options);
   if (refusals.length > 0) return { refused: refusals };
-  const uid = options.uid ?? process.geteuid();
+  const uid = options.uid ?? user();
   const parts = rootParts(root);
   const name = parts[parts.length - 1];
   let fd = baseFd;
@@ -379,7 +406,7 @@ export function undoTo(baseFd, root, manifest, content, options = {}) {
     for (const part of parts.slice(0, -1)) {
       let madeHere = false;
       try {
-        mkdirSync(at(fd, part), 0o700);
+        makeFolder(fd, part);
         madeHere = true;
         made = true;
       } catch (error) {
@@ -387,12 +414,12 @@ export function undoTo(baseFd, root, manifest, content, options = {}) {
       }
       let next;
       try {
-        next = openSync(at(fd, part), DIR_FLAGS);
-        if (madeHere) fchmodSync(next, DIR_MODE);
+        next = system.enter(fd, part);
+        if (madeHere) settleFolder(next);
       } catch (error) {
         return stop(`the session's folder is not a folder reached without a symbolic link (at ${JSON.stringify(part)}: ${code(error)})`);
       }
-      if (fd !== baseFd) closeSync(fd);
+      if (fd !== baseFd) close(fd);
       fd = next;
     }
     // 2. The folder as it stands goes aside whole: one rename, whatever it holds or is.
@@ -420,14 +447,14 @@ export function undoTo(baseFd, root, manifest, content, options = {}) {
     }
     // 3. Made again, empty, as JUNO's own, then filled from the checkpoint.
     try {
-      mkdirSync(at(fd, name), 0o700);
+      makeFolder(fd, name);
       made = true;
     } catch (error) {
       return stop(`the session's folder could not be made again (${code(error)}): something made it while it was undone`);
     }
     let fresh;
     try {
-      fresh = openSync(at(fd, name), DIR_FLAGS);
+      fresh = system.enter(fd, name);
     } catch (error) {
       return stop(`the session's folder could not be opened once made again (${code(error)})`);
     }
@@ -445,10 +472,10 @@ export function undoTo(baseFd, root, manifest, content, options = {}) {
       if (!after.ok) return stop(`the folder after the restore is not the checkpoint: ${after.reason}`);
       return { restored: after.manifest, kept };
     } finally {
-      closeSync(fresh);
+      close(fresh);
     }
   } finally {
-    if (fd !== baseFd) closeSync(fd);
+    if (fd !== baseFd) close(fd);
   }
 }
 
@@ -472,7 +499,7 @@ export function remove(dirFd, name) {
   while (queue.length > 0) {
     const current = queue.pop();
     if (unlinked(dirFd, current)) continue;
-    const fd = openSync(at(dirFd, current), DIR_FLAGS);
+    const fd = system.enter(dirFd, current);
     try {
       for (const inner of namesIn(fd)) {
         if (unlinked(fd, inner)) continue;
@@ -481,7 +508,7 @@ export function remove(dirFd, name) {
         queue.push(hoisted);
       }
     } finally {
-      closeSync(fd);
+      close(fd);
     }
     rmdirSync(at(dirFd, current));
   }
@@ -490,7 +517,7 @@ export function remove(dirFd, name) {
 function sameBytes(dirFd, name, sha256) {
   let fd;
   try {
-    fd = openSync(at(dirFd, name), FILE_FLAGS);
+    fd = system.read(dirFd, name);
   } catch {
     return false;
   }
@@ -501,7 +528,7 @@ function sameBytes(dirFd, name, sha256) {
   } catch {
     return false;
   } finally {
-    closeSync(fd);
+    close(fd);
   }
 }
 
@@ -509,7 +536,7 @@ function sameBytes(dirFd, name, sha256) {
 function keeps(dirFd, name, stats, want, uid) {
   if (want === undefined) return false;
   if (want.type === "directory") return stats.isDirectory();
-  return stats.isFile() && stats.nlink === 1 && stats.uid === uid && (stats.mode & 0o7777) === FILE_MODE && sameBytes(dirFd, name, want.sha256);
+  return stats.isFile() && stats.nlink === 1 && stats.uid === uid && (!system.fixed || (stats.mode & 0o7777) === FILE_MODE) && sameBytes(dirFd, name, want.sha256);
 }
 
 /**
@@ -520,7 +547,7 @@ function keeps(dirFd, name, stats, want, uid) {
 export function restoreTree(rootFd, manifest, content, options = {}) {
   const want = wanted(manifest);
   if (typeof want === "string") throw new Refusal(want);
-  const uid = options.uid ?? process.geteuid();
+  const uid = options.uid ?? user();
   const bytes = new Map();
   for (const entry of manifest) {
     if (entry.type !== "file" || bytes.has(entry.sha256)) continue;
@@ -557,7 +584,7 @@ export function restoreTree(rootFd, manifest, content, options = {}) {
     if (entry.type !== "directory") return;
     let child;
     try {
-      child = openSync(at(fd, name), DIR_FLAGS);
+      child = system.enter(fd, name);
     } catch {
       // Swapped for something else since it was read: removed as what it now is.
       remove(fd, name);
@@ -566,7 +593,7 @@ export function restoreTree(rootFd, manifest, content, options = {}) {
     try {
       prune(child, path);
     } finally {
-      closeSync(child);
+      close(child);
     }
   };
   const folders = new Map([["", rootFd]]);
@@ -584,19 +611,19 @@ export function restoreTree(rootFd, manifest, content, options = {}) {
       exists = false;
     }
     if (entry.type === "directory") {
-      if (!exists) mkdirSync(at(parent, name), 0o700);
-      folders.set(entry.path, openSync(at(parent, name), DIR_FLAGS));
+      if (!exists) makeFolder(parent, name);
+      folders.set(entry.path, system.enter(parent, name));
       return;
     }
     if (exists) return;
     const data = bytes.get(entry.sha256);
     if (data === undefined) throw new Refusal(`no content for ${JSON.stringify(entry.path)}`);
-    const fd = openSync(at(parent, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    const fd = system.make(parent, name);
     try {
       for (let offset = 0; offset < data.length; ) offset += writeSync(fd, data, offset, data.length - offset);
-      fchmodSync(fd, FILE_MODE);
+      settleFile(fd);
     } finally {
-      closeSync(fd);
+      close(fd);
     }
   };
   try {
@@ -618,13 +645,13 @@ export function restoreTree(rootFd, manifest, content, options = {}) {
       if (fd === undefined) continue;
       try {
         const stats = fstatSync(fd);
-        if (stats.uid === uid && (stats.mode & 0o7777) !== DIR_MODE) fchmodSync(fd, DIR_MODE);
+        if (stats.uid === uid && (stats.mode & 0o7777) !== DIR_MODE) settleFolder(fd);
       } catch (error) {
         throw new Refusal(`${entryName(entry.path)} could not be given its mode (${code(error)})`);
       }
     }
   } finally {
-    for (const [path, fd] of folders) if (path !== "") closeSync(fd);
+    for (const [path, fd] of folders) if (path !== "") close(fd);
   }
 }
 
@@ -647,25 +674,25 @@ const relParts = (path) => {
  * which the caller closes, and throws a Refusal for anything else on the way.
  */
 function openParent(rootFd, parts, top, make) {
-  let fd = openSync(at(rootFd, "."), DIR_FLAGS);
+  let fd = system.enter(rootFd, ".");
   try {
     for (const [index, part] of parts.slice(0, -1).entries()) {
       const here = parts.slice(0, index + 1).join("/");
       let next;
       try {
-        next = openSync(at(fd, part), DIR_FLAGS);
+        next = system.enter(fd, part);
       } catch (error) {
         if (code(error) !== "ENOENT") throw new Refusal(`${JSON.stringify(here)} is not a folder reached without a symbolic link (${code(error)})`);
         if (!make) {
-          closeSync(fd);
+          close(fd);
           fd = -1;
           return { absent: true };
         }
-        mkdirSync(at(fd, part), 0o700);
-        next = openSync(at(fd, part), DIR_FLAGS);
-        fchmodSync(next, DIR_MODE);
+        makeFolder(fd, part);
+        next = system.enter(fd, part);
+        settleFolder(next);
       }
-      closeSync(fd);
+      close(fd);
       fd = next;
       const stats = fstatSync(fd);
       if (stats.dev !== top.dev) throw new Refusal(`${JSON.stringify(here)} is on another file system (a mount inside the workspace)`);
@@ -675,12 +702,12 @@ function openParent(rootFd, parts, top, make) {
     fd = -1;
     return { fd: held };
   } finally {
-    if (fd !== -1) closeSync(fd);
+    if (fd !== -1) close(fd);
   }
 }
 
 /** The bytes of the file `name` in the folder `dirFd` (its path `path`), or null when there is none; a Refusal for anything else. */
-function readOne(dirFd, name, path) {
+function readOne(dirFd, name, path, listed = false) {
   let seen;
   try {
     seen = lstatSync(at(dirFd, name));
@@ -688,11 +715,13 @@ function readOne(dirFd, name, path) {
     if (code(error) === "ENOENT") return null;
     throw new Refusal(`${JSON.stringify(path)} cannot be read (${code(error)})`);
   }
+  // Where two spellings of a name are one file, the file of another spelling is not this one (D-683).
+  if (system.folds && !listed && !namesIn(dirFd).some((held) => held.toString("utf8").normalize("NFC") === name.normalize("NFC"))) return null;
   if (!seen.isFile()) throw new Refusal(`${JSON.stringify(path)} is a ${kindOf(seen)}: JUNO keeps only regular files (D-228, D-546)`);
   if ((seen.mode & 0o7000) !== 0) throw new Refusal(bitsRefusal(path, seen.mode));
   let fd;
   try {
-    fd = openSync(at(dirFd, name), FILE_FLAGS);
+    fd = system.read(dirFd, name);
   } catch (error) {
     throw new Refusal(`${JSON.stringify(path)} changed while it was read (${code(error)})`);
   }
@@ -703,7 +732,7 @@ function readOne(dirFd, name, path) {
     if (held.size > bound().bytes) throw new Refusal(`${JSON.stringify(path)} holds more than ${String(bound().bytes)} bytes`);
     return readFileSync(fd);
   } finally {
-    closeSync(fd);
+    close(fd);
   }
 }
 
@@ -747,18 +776,23 @@ export function readFiles(rootFd, paths) {
       contents.set(sha256, data);
       files.push({ path, sha256 });
     } finally {
-      closeSync(parent.fd);
+      close(parent.fd);
     }
   }
   return { files, contents };
 }
 
+/** A file's content now as an undo is told to expect it (`now`), or null when `path` was changed by somebody since. */
+const hashOf = (data) => (data === null ? null : createHash("sha256").update(data).digest("hex"));
+
 /**
- * Puts the files `items` (`{ path, sha256 }`, a null hash for "absent") back below the folder at `rootFd`, each file's
- * bytes from `content`. Every check first, changing nothing (`{ refused }` when one fails): the paths, every byte
- * against its hash, and every file there now a regular file with one name in a folder the runner may change. Then each
- * file as it stands is read (its bytes are answered, so nothing is lost) and replaced: removed, and made again with
- * O_CREAT | O_EXCL | O_NOFOLLOW and FILE_MODE (or only removed, for "absent"). Answers `{ put, contents }`.
+ * Puts the files `items` (`{ path, sha256, now? }`, a null hash for "absent") back below the folder at `rootFd`, each
+ * file's bytes from `content`. Every check first, changing nothing (a Refusal when one fails): the paths, every byte
+ * against its hash, and every file there now a regular file with one name in a folder the runner may change. `now`: the
+ * content JUNO's own record says the file holds; a file that holds anything else was changed by somebody else since, and
+ * nothing is changed (`touched` names each such file; D-685). Without `now`, whatever is there is replaced. Then each file
+ * as it stands is read (its bytes are answered, so nothing is lost) and replaced; where two spellings are one file, the
+ * files to remove first, so a name that only changed its letter case comes back. Answers `{ put, contents }`.
  */
 export function putFiles(rootFd, items, content, options = {}) {
   const mayChange = options.mayChange ?? kernelMayChange;
@@ -773,17 +807,23 @@ export function putFiles(rootFd, items, content, options = {}) {
     if (!Buffer.isBuffer(data) || createHash("sha256").update(data).digest("hex") !== item.sha256) throw new Refusal(`the kept content for ${JSON.stringify(item.path)} does not match its hash`);
     bytes.set(item.sha256, data);
   }
+  const changedSince = (index, data) => items[index].now !== undefined && hashOf(data) !== items[index].now;
   // 1. Every check, changing nothing.
-  for (const { path, parts } of named) {
+  const touched = [];
+  for (const [index, { path, parts }] of named.entries()) {
     const parent = openParent(rootFd, parts, top, false);
-    if ("absent" in parent) continue;
+    if ("absent" in parent) {
+      if (changedSince(index, null)) touched.push(path);
+      continue;
+    }
     try {
       if (!mayChange(self(parent.fd))) throw new Refusal(`juno-runner cannot change the folder holding ${JSON.stringify(path)}: give it the guide's access list on the workspace (D-221)`);
-      readOne(parent.fd, parts.at(-1), path);
+      if (changedSince(index, readOne(parent.fd, parts.at(-1), path))) touched.push(path);
     } finally {
-      closeSync(parent.fd);
+      close(parent.fd);
     }
   }
+  if (touched.length > 0) throw Object.assign(new Refusal(`changed since JUNO's change: ${touched.map((path) => JSON.stringify(path)).join(", ")}`), { touched });
   return {
     change: () => {
       const put = [];
@@ -800,40 +840,63 @@ export function putFiles(rootFd, items, content, options = {}) {
   };
 
   function putEach(put, replaced) {
-      for (const [index, { path, parts }] of named.entries()) {
-        const want = items[index].sha256;
-        const parent = openParent(rootFd, parts, top, want !== null);
-        if ("absent" in parent) {
-          put.push({ path, replaced: null });
-          continue;
-        }
-        try {
-          const name = parts.at(-1);
-          const now = readOne(parent.fd, name, path);
-          let was = null;
-          if (now !== null) {
-            was = createHash("sha256").update(now).digest("hex");
-            replaced.set(was, now);
-            unlinkSync(at(parent.fd, name));
-          }
-          if (want !== null) {
-            const data = bytes.get(want);
-            const fd = openSync(at(parent.fd, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-            try {
-              for (let offset = 0; offset < data.length; ) offset += writeSync(fd, data, offset, data.length - offset);
-              fchmodSync(fd, FILE_MODE);
-            } finally {
-              closeSync(fd);
-            }
-          }
-          put.push({ path, replaced: was });
-        } catch (error) {
-          throw error instanceof Refusal ? error : new Refusal(`${JSON.stringify(path)} could not be put back (${code(error)})`);
-        } finally {
-          closeSync(parent.fd);
-        }
+    const order = !system.folds ? named.entries() : [...named.entries()].sort(([left], [right]) => Number(items[left].sha256 !== null) - Number(items[right].sha256 !== null) || left - right);
+    for (const [index, { path, parts }] of order) {
+      const want = items[index].sha256;
+      const parent = openParent(rootFd, parts, top, want !== null);
+      if ("absent" in parent) {
+        put.push({ path, replaced: null });
+        continue;
       }
+      try {
+        const name = parts.at(-1);
+        const now = readOne(parent.fd, name, path);
+        if (changedSince(index, now)) throw new Refusal(`${JSON.stringify(path)} was changed while it was put back`);
+        const was = hashOf(now);
+        if (was !== null) replaced.set(was, now);
+        if (system.fixed || want === null) {
+          if (now !== null) unlinkSync(at(parent.fd, name));
+          if (want !== null) writeNew(parent.fd, name, bytes.get(want));
+        } else putOver(parent.fd, name, bytes.get(want), now === null ? null : lstatSync(at(parent.fd, name)).mode);
+        put.push({ path, replaced: was });
+      } catch (error) {
+        throw error instanceof Refusal ? error : new Refusal(`${JSON.stringify(path)} could not be put back (${code(error)})`);
+      } finally {
+        close(parent.fd);
+      }
+    }
   }
+}
+
+/** Makes the file `name`, which must not exist, with these bytes. */
+function writeNew(dirFd, name, data) {
+  const fd = system.make(dirFd, name);
+  try {
+    for (let offset = 0; offset < data.length; ) offset += writeSync(fd, data, offset, data.length - offset);
+    settleFile(fd);
+  } finally {
+    close(fd);
+  }
+}
+
+/** In the user's own project, a file is written whole beside its place, then takes it: never half a file there, whatever stops JUNO. */
+function putOver(dirFd, name, data, was) {
+  if (was === null) return writeNew(dirFd, name, data);
+  const beside = `.juno-undo-${randomBytes(8).toString("hex")}`;
+  try {
+    writeNew(dirFd, beside, data);
+    // The mode the file had (whether it can be run, too): by its name, one nobody could guess.
+    chmodSync(at(dirFd, beside), was & 0o777);
+    renameSync(at(dirFd, beside), at(dirFd, name));
+  } catch (error) {
+    try {
+      unlinkSync(at(dirFd, beside));
+    } catch {
+      // It was never made, or it has taken its place.
+    }
+    throw error;
+  }
+  return undefined;
 }
 
 /**
@@ -1047,7 +1110,7 @@ export function scanTree(rootFd, request) {
         }
         let child;
         try {
-          child = openSync(at(fd, name), DIR_FLAGS);
+          child = system.enter(fd, name);
         } catch (error) {
           uncaptured.push({ path, why: `the folder cannot be opened without following a link (${code(error)})` });
           continue;
@@ -1055,7 +1118,7 @@ export function scanTree(rootFd, request) {
         try {
           walk(child, path);
         } finally {
-          closeSync(child);
+          close(child);
         }
         continue;
       }
@@ -1082,7 +1145,7 @@ export function scanTree(rootFd, request) {
       }
       let data;
       try {
-        data = readOne(fd, name, path);
+        data = readOne(fd, name, path, true);
       } catch (error) {
         uncaptured.push({ path, why: said(error) });
         continue;
@@ -1117,7 +1180,7 @@ export async function main(argv, input) {
   const early = (reason) => answer(op === "restore" || op === "put" ? { refused: [reason] } : { error: reason });
   let baseFd;
   try {
-    baseFd = openSync(base, DIR_FLAGS);
+    baseFd = system.root(base);
   } catch (error) {
     return early(`the workspace cannot be opened as a folder (${code(error)}); nothing was read or changed`);
   }
@@ -1158,7 +1221,7 @@ export async function main(argv, input) {
       } catch (error) {
         return answer({ error: said(error) });
       } finally {
-        closeSync(opened.fd);
+        close(opened.fd);
       }
     }
     // D-558: what the project holds outside its ignored paths (a read-only mount), with the bytes asked for.
@@ -1169,7 +1232,7 @@ export async function main(argv, input) {
       } catch (error) {
         return answer({ error: said(error) });
       } finally {
-        closeSync(opened.fd);
+        close(opened.fd);
       }
     }
     if (op === "put") {
@@ -1179,7 +1242,7 @@ export async function main(argv, input) {
         try {
           planned = putFiles(opened.fd, request?.files, (hash) => (typeof contents[hash] === "string" ? Buffer.from(contents[hash], "base64") : Buffer.alloc(0)));
         } catch (error) {
-          return answer({ refused: [`${said(error)}; nothing was changed`] });
+          return answer({ refused: [`${said(error)}; nothing was changed`], ...(Array.isArray(error?.touched) ? { touched: error.touched } : {}) });
         }
         try {
           const done = planned.change();
@@ -1189,7 +1252,7 @@ export async function main(argv, input) {
           return answer({ stopped: `the undo stopped part way: ${said(error)}`, put: partial.put, contents: base64Of(partial.contents) });
         }
       } finally {
-        closeSync(opened.fd);
+        close(opened.fd);
       }
     }
     try {
@@ -1199,10 +1262,10 @@ export async function main(argv, input) {
       if (!listed.ok) return answer({ error: listed.reason });
       return answer({ manifest: listed.manifest, contents: Object.fromEntries([...listed.contents].map(([hash, data]) => [hash, data.toString("base64")])) });
     } finally {
-      closeSync(opened.fd);
+      close(opened.fd);
     }
   } finally {
-    closeSync(baseFd);
+    close(baseFd);
   }
 }
 

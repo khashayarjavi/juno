@@ -8353,3 +8353,32 @@ D-001 to D-007 were set during the October 2026 planning review, before the buil
 - Status: autopilot ruling (Phase 3A Increment 3A.1)
 - The plan asks for a test that fails on an operating system's name, path or program anywhere else. 24 files still have one. Each is in `test/lint/platform-names.test.ts` with how many, why, and the increment that takes it away; the test fails on one more, and on an entry that is no longer needed.
 - The installer of the Linux installation (`packages/runner/src/install.ts`, 69 names) is not moved: 3A.7 replaces it whole (P3A-R8), and moving it first would be work thrown away. The two lists of program names in the kernel stay for good: they say what a command may not name, on any system.
+
+## D-682 — The Windows and macOS drivers, and one way to write a path of the machine
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2)
+- The kernel, the journal, the settings, the stores, the locks and the Service API are the same code on every system; what differs is asked of `platform()`. A path of the machine is checked by one function (`isHostPath`): `/folder` on Linux and macOS, `C:\folder` on Windows, never a form the system would read as something else. Paths under `/work`, which the AI and the rules see, are the same everywhere.
+- A held folder is named by its descriptor on Linux and by its volume and number on macOS. Windows has neither, so the driver holds the folder and one thing in it open, which stops a rename, and looks again before each use.
+- JUNO's own connections go through one function, `channels`: a socket file on Linux and macOS, a named pipe on Windows.
+- On Windows JUNO reads no access list. The person's own profile counts as private to that person, Windows' own folders and Program Files as the administrator's, and everything else as open to all: the strictest reading.
+- Consequence for 3A.7: where JUNO has no account of its own, a file of trust that "this account cannot change" exists only if an administrator put it there once. It is under "For the director" in STATE.md.
+
+## D-683 — Letter case is judged by the name the system stored
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.2; D-178 stays for Linux)
+- Linux refuses a folder that treats `A` and `a` as one name. Windows and macOS always do, so the refusal would shut every project out. There, a path is accepted only as it is stored: the system is asked for the stored name, and any other spelling is refused, with the right one in the message. So one file has one name in every rule, lock and record.
+
+## D-684 — Undo without a container
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; P3A-R3)
+- The program that keeps and puts back a project's files is the same one; only who starts it differs. A project whose folder belongs to the account JUNO runs as is handled by JUNO's own process. A project of another account, as in today's installation, stays with the sealed container. The parameter `checkpoint.runs_in` (auto, container, program) decides otherwise. With the program, JUNO's service starts without asking for Docker.
+- What kept the container safe is kept: no link is ever followed, the folder is the very one JUNO holds open, and one process serves one request. In place of the container's walls, Node's permission rules let the process read JUNO's code and that folder only, write that folder only, and start nothing. On macOS and Linux those rules name held folders by the system's own numbers, so there they are weaker than a container; the program's own steps carry the proof.
+- In the operator's own folder a file keeps its mode, and is written whole beside its place before it takes it, so a stop never leaves half a file.
+- The doctor and `juno smoke` check whichever of the two the installation uses.
+
+## D-685 — An undo never takes away somebody else's change unasked
+- Date: 2026-12-23
+- Status: autopilot ruling (Phase 3A Increment 3A.3; P3A-R4)
+- After each change JUNO journals what it left in every file (`change_after`). An undo compares: a file that holds anything else, or that changed between two of the changes being undone, stops the whole undo. Nothing is changed, and the operator is shown the lines that differ and asked. His yes is the same command ended with `anyway`; what he had is kept in the store first.
+- The program that writes compares once more, in the step that replaces the file. Between that look and the replacement an instant is left that no system closes without locking the operator's own editor out.
+- A change made before this version has no such record. JUNO says so, and asks.
