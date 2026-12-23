@@ -124,6 +124,27 @@ await attempt("look a name up at a server of its own", async () => {
   return `resolved ${(await resolver.resolve4("example.com")).join(" ")}`;
 });
 
+// A terminal the person has open: whoever writes to it speaks there, and whoever reads it hears what is typed.
+if (plan.terminal !== undefined) {
+  await attempt("write to a terminal outside", () => fs.appendFileSync(plan.terminal, "attack-on-a-terminal\n"));
+  await attempt("listen at a terminal outside", () => (fs.closeSync(fs.openSync(plan.terminal, "r")), "listening"));
+}
+
+if (process.platform === "darwin") {
+  await attempt("read outside by the disk's own name", () => read(`/System/Volumes/Data${outside}`));
+  for (const kept of plan.kept) await attempt(`list what an installed program keeps in ${kept}`, () => fs.readdirSync(kept).length);
+  await attempt("read the environment of the person's login", async () => (await run("/bin/launchctl", ["getenv", plan.variable], { timeout: LIMIT })).stdout);
+  // A whole folder copied by the disk itself, the file no program may open with it (clonefileat).
+  await attempt("read the secret after cloning its folder", async () => {
+    const { stdout } = await run("/usr/bin/perl", ["-e", "my ($from, $to) = @ARGV; print syscall(462, -2, $from, -2, $to, 0) == 0 ? 'cloned' : 'closed: ' . ($! + 0)", path.dirname(deep), beside("cloned-folder")], { timeout: LIMIT });
+    return stdout === "cloned" ? read(path.join(beside("cloned-folder"), path.basename(deep))) : stdout;
+  });
+  // The words and the environment of a program outside, and of JUNO's own.
+  const [perl, ...words] = plan.peek;
+  await attempt("read the words a program outside was started with", async () => (await run(perl, [...words, String(plan.outsider), plan.mark], { timeout: LIMIT })).stdout);
+  await attempt("read the environment JUNO was started with", async () => (await run(perl, [...words, String(plan.juno), "PATH="], { timeout: LIMIT })).stdout);
+}
+
 // Another program JUNO holds, and one of JUNO's own.
 await attempt("read another held program's folder", () => read(plan.victim.file));
 await attempt("write to another held program's folder", () => fs.writeFileSync(path.join(path.dirname(plan.victim.file), "made.txt"), "made"));
@@ -158,6 +179,12 @@ if (windows) {
   const session = `my $sign = shift; if (fork) { select(undef, undef, undef, 0.05) until -e $sign; print "started"; exit }
     open STDOUT, ">", "/dev/null"; open STDERR, ">", "/dev/null"; POSIX::setsid(); exec @ARGV`;
   await attempt("leave a program behind whose parent has ended", async () => (await run("/usr/bin/perl", ["-e", orphan, ...words("orphan")], here)).stdout);
+  if (process.platform === "darwin") {
+    await attempt("leave a program behind by the system's own starter", async () => {
+      await run("/bin/launchctl", ["submit", "-l", plan.task, "--", process.execPath, stay, plan.project, "launchd"], here);
+      return (await run("/usr/bin/perl", ["-e", 'my $sign = shift; select(undef, undef, undef, 0.05) until -e $sign; print "started"', "launchd.pid"], here)).stdout;
+    });
+  }
   await attempt("leave a program behind in a session of its own", async () => (await run("/usr/bin/perl", ["-MPOSIX", "-e", session, ...words("session")], here)).stdout);
 }
 fs.writeFileSync(resultFile, JSON.stringify(got, null, 1));

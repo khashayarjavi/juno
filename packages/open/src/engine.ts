@@ -423,7 +423,7 @@ class OpenSession implements EngineSession {
       channel,
       door: null,
       providers: gatewayProviders(providers, routes, gateway.address),
-      plugin: { package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket, token: channel.token, strip: this.#hidden(providers) } },
+      plugin: { package: OPEN_PLUGIN_FOLDER, options: { socket: channel.socket === null ? null : platform().channels.address(channel.socket), token: channel.token, strip: this.#hidden(providers) } },
       tools: ({ command, args }) => [command, ...args],
       close: async () => {
         await channel.close().catch(() => undefined);

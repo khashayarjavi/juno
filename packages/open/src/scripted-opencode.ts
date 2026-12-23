@@ -1,8 +1,10 @@
 import { platform } from "../../platform/src/index.js";
-import { join } from "node:path";
+import { type AddressInfo, createServer } from "node:net";
+import { dirname, join } from "node:path";
+import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { type AgentLauncher, ScriptedToolClient } from "../../engine/src/index.js";
-import { type OpenCodeHost, type OpenCodeLaunch, type OpenCodeServer, type OpenMessage, openCodeAgentLaunch } from "./opencode.js";
+import { type OpenCodeHost, type OpenCodeLaunch, type OpenCodeServer, type OpenMessage, GOVERNOR_PLUGIN, openCodeAgentLaunch } from "./opencode.js";
 
 /**
  * The scripted OpenCode (D-002; Phase 0 Increment 0.5; D-502; in the package's own code since Phase 1 Increment 1.8,
@@ -47,7 +49,8 @@ export type FakeFlaw = "none" | "skips_hooks" | "no_plugin" | "no_shell_hook";
 type Hook = (event: Record<string, unknown>) => Promise<void> | void;
 
 export class FakeOpenCode implements OpenCodeHost {
-  readonly boxed = false;
+  /** Whether it plays an OpenCode in a box of the system's own: as every engine of JUNO's runs where JUNO has no account of its own. */
+  boxed = !platform().accounts.separate;
   /** What the engine launched each server with: its configuration, environment and folders. */
   readonly launched: OpenCodeLaunch[] = [];
   readonly #turns: FakeTurn[];
@@ -86,7 +89,10 @@ export class FakeOpenCode implements OpenCodeHost {
     const started = this.launcher?.launch(request) ?? null;
     if (started !== null) await started.started;
     const hooks: Hooks = { before: [], after: [], commands: [] };
-    const plugins = Array.isArray(options.config["plugins"]) ? (options.config["plugins"] as { package: string; options: unknown }[]) : [];
+    const juno = options.box === undefined ? null : await junoAddress(options.box.address);
+    const placed = (text: string): string => (juno === null ? text : text.replaceAll("JUNO_ADDRESS", juno.address));
+    // In a box OpenCode finds the plugin by itself, and the plugin finds its options.
+    const plugins = options.box !== undefined ? [{ package: dirname(GOVERNOR_PLUGIN), options: JSON.parse(placed(JSON.stringify(options.box.governor))) as unknown }] : Array.isArray(options.config["plugins"]) ? (options.config["plugins"] as { package: string; options: unknown }[]) : [];
     if (this.#flaw !== "no_plugin") {
       for (const entry of plugins) {
         const loaded = (await import(pathToFileURL(join(entry.package, "index.js")).href)) as { default: { setup: (context: unknown) => Promise<void> } };
@@ -113,7 +119,7 @@ export class FakeOpenCode implements OpenCodeHost {
     const clients = new Map<string, ScriptedToolClient>();
     const servers = (options.config["mcp"] as { servers: Record<string, { command: string[] }> } | undefined)?.servers ?? {};
     for (const [name, { command }] of Object.entries(servers)) {
-      const client = await ScriptedToolClient.open({ command: String(command[0]), args: command.slice(1) });
+      const client = await ScriptedToolClient.open({ command: placed(String(command[0])), args: command.slice(1).map(placed) });
       clients.set(name, client);
       this.offered.push(...(await client.tools()).map((tool) => `${name}_${tool.name}`));
     }
@@ -123,9 +129,24 @@ export class FakeOpenCode implements OpenCodeHost {
     const env = { PATH: platform().programs.searchPath, HOME: platform().places.agentHome, ...request.env };
     return new FakeServer(this, this.#turns, this.#run, this.#flaw === "skips_hooks" ? { before: [], after: [], commands: hooks.commands } : hooks, agents?.build?.steps ?? Number.MAX_SAFE_INTEGER, env, clients, () => {
       for (const client of clients.values()) client.close();
+      juno?.close();
       started?.kill("SIGTERM");
     }, started?.gone ?? null);
   }
+}
+
+/** JUNO's one address, as a box gives it: a port of this machine whose every connection `open` carries to JUNO. */
+async function junoAddress(open: () => Duplex): Promise<{ readonly address: string; readonly close: () => void }> {
+  const server = createServer((socket) => {
+    const juno = open();
+    for (const [one, other] of [[socket, juno], [juno, socket]] as const) {
+      one.on("error", () => other.destroy());
+      one.on("close", () => other.destroy());
+    }
+    socket.pipe(juno).pipe(socket);
+  });
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  return { address: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`, close: () => void server.close() };
 }
 
 /** `commands`: the shell domain's `create.before` hooks. */

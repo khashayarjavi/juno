@@ -33,9 +33,6 @@ export type ChannelHandlers = {
   result(result: PluginResult): Promise<void>;
 };
 
-/** The longest path a Unix socket may have on Linux (`sun_path` holds 108 bytes, the last a NUL): the system's, not JUNO's. */
-const UNIX_SOCKET_PATH_LIMIT = 107;
-
 export class GovernorChannel {
   /** The socket's path, for the plugin's options; null when the channel is behind another address (`behind`). */
   readonly socket: string | null;
@@ -61,7 +58,8 @@ export class GovernorChannel {
     // A Unix socket's path is cut at the system's limit, and the socket then made elsewhere: refuse it here instead
     // (Phase 1 Increment 1.8, D-549: an exchange folder too deep for the channel fails, and says so).
     const socketPath = join(folder, "governor.sock");
-    if (Buffer.byteLength(socketPath) > UNIX_SOCKET_PATH_LIMIT) throw new Error(`the exchange folder ${exchange} is too deep for the governor's socket (${String(Buffer.byteLength(socketPath))} bytes; a socket's path takes at most ${String(UNIX_SOCKET_PATH_LIMIT)})`);
+    const { longest } = platform().channels;
+    if (longest !== null && Buffer.byteLength(socketPath) > longest) throw new Error(`the exchange folder ${exchange} is too deep for the governor's socket (${String(Buffer.byteLength(socketPath))} bytes; a socket's path takes at most ${String(longest)})`);
     mkdirSync(folder, { mode: 0o750 });
     chmodSync(folder, 0o750);
     const server = createServer();

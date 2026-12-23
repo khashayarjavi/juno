@@ -20,7 +20,7 @@ export function windowsBoxer(program: string): Boxer {
   // Windows PowerShell always looks in this folder too, and finds none of its own commands when it may not read it.
   const modules = win32.join(env("ProgramFiles") ?? "C:\\Program Files", "WindowsPowerShell");
   return {
-    how: "Windows' own process isolation holds every program an AI starts: it reaches the project's folder, its own, and nothing else",
+    how: "Windows' own process isolation can hold a program an AI starts: of your files it reaches the project's folder and its own, and beside them only the system's and your installed programs",
     endsWhole: true,
     sharesLoopback: false,
     box: (words, _port, cwd, given, { home, write, read, refuse, keep }) => {

@@ -89,7 +89,9 @@ export function outside(child, open) {
     carry(sockets, send, id, box);
     // As a socket does: it closes once the other side has said its last.
     box.on("end", () => box.end());
+    // Neither side hears of the other's destruction by itself, and a box that is gone says no last word.
     juno.on("close", () => box.destroy());
+    box.on("close", () => juno.destroy());
     send(KIND.reach, id, bytes);
     return juno;
   };

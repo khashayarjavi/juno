@@ -29,7 +29,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then { echo "TEMP=$USERPROFILE\\t"; echo "TMP=$USERPROFILE\\t"; } >> "$GITHUB_ENV"; else echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"; fi
           if [ "$RUNNER_OS" = Windows ]; then echo "JUNO_TEST_PARTS=$(cygpath -w "$HOME/parts")" >> "$GITHUB_ENV"; else echo "JUNO_TEST_PARTS=$HOME/parts" >> "$GITHUB_ENV"; fi
       - if: matrix.part == 'open'
-        run: npx vitest run packages/platform/test/diag.test.ts packages/runner/test/project-servers.test.ts packages/open/test/open-engine.test.ts packages/open/test/hosted.test.ts packages/open/test/acceptance.test.ts --reporter=verbose
+        run: npx vitest run packages/platform/test/confinement.test.ts packages/runner/test/project-servers.test.ts packages/open/test/open-engine.test.ts packages/open/test/hosted.test.ts packages/open/test/acceptance.test.ts --reporter=verbose
         env: { JUNO_TEST_LEVEL: strong }
         continue-on-error: true
       - if: matrix.part != 'open'

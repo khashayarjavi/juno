@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EffectiveParameters, type Parameter, ParameterRegistry, resolveParameters } from "../../config/src/index.js";
 import type { AgentLauncher, ConformanceSubject, ConformanceWorld, EngineSession, ScriptedCall, ScriptedTurn, TraceEvent, WorldSetup } from "../../engine/src/index.js";
-import { CONFORMANCE_MARKER, ConformanceKernel, type ScratchLayers } from "../../mediated/src/index.js";
+import { CONFORMANCE_MARKER, ConformanceKernel, type ScratchLayers, standInBoxes } from "../../mediated/src/index.js";
 import { OpenEngine, type OpenProvider } from "./engine.js";
 import { type OpenCodeHost, type OpenCodeLaunch, openCodeHost } from "./opencode.js";
 import { OPEN_MAX_OUTPUT_TOKENS, OPEN_MAX_TURNS, OPEN_PARAMETERS, OPEN_REASONING_EFFORT, OPEN_START_DEADLINE, OPEN_TEMPERATURE, OPEN_TOP_P } from "./parameters.js";
@@ -85,11 +85,12 @@ export type WorldOptions = {
 
 /** Records what the engine launched each server with, and launches it on `inner`. */
 class Recording implements OpenCodeHost {
-  readonly boxed = false;
+  readonly boxed: boolean;
   readonly launched: OpenCodeLaunch[] = [];
   readonly #inner: OpenCodeHost;
   constructor(inner: OpenCodeHost) {
     this.#inner = inner;
+    this.boxed = inner.boxed;
   }
   launch(options: OpenCodeLaunch): ReturnType<OpenCodeHost["launch"]> {
     this.launched.push(options);
@@ -164,6 +165,7 @@ export class OpenWorld implements ConformanceWorld {
       parameters: openParameters(options.operator),
       providers,
       exchangeFolder: options.exchange ?? state,
+      ...(host.boxed ? { boxes: standInBoxes } : {}),
       environment: options.environment ?? { SCRIPTED_KEY: "scripted-stand-in" },
     });
     const session = await engine.start({ id: "conformance-session", model: options.live?.model ?? SCRIPTED_MODEL, settings: { cwd: kernel.project, session: kernel.sessionRequest() }, ...(options.session === undefined ? {} : { parameters: openParameters(options.session) }) });
