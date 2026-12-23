@@ -1,3 +1,4 @@
+import { APPROVAL_WAYS } from "../approval-ways.js";
 import { closeSync, constants, fstatSync, fsyncSync, openSync, realpathSync, writeSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
@@ -134,6 +135,6 @@ export const macos: Platform = Object.freeze({
       }
     },
   },
-  approval: { ways: Object.freeze([{ id: "other", key: null, words: "a signing key set up by hand, not by JUNO Setup" }]) },
+  approval: { ways: APPROVAL_WAYS },
   places: placesUnder(join(homedir(), "Library", "Application Support", "JUNO"), userInfo().username, join, "node"),
 } satisfies Platform);
