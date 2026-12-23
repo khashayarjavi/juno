@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
@@ -60,7 +61,7 @@ export const CLAUDE_SDK_DISABLED_TOOLS = Object.freeze([
 /** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
 export const CLAUDE_SDK_PROMPTS_FILE = new URL("../prompts/claude-sdk.json", import.meta.url);
 const Prompts = z.strictObject({ system_append: z.string().min(1), resume: z.string().min(1) });
-const PROMPTS = parseAtBoundary(`engine claude-sdk's prompts ${CLAUDE_SDK_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(CLAUDE_SDK_PROMPTS_FILE, "utf8")));
+const PROMPTS = parseAtBoundary(`engine claude-sdk's prompts ${fileURLToPath(CLAUDE_SDK_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(CLAUDE_SDK_PROMPTS_FILE, "utf8")));
 
 /**
  * The environment variables that carry a paid Anthropic API key. The service never passes one (R2); the agent account's

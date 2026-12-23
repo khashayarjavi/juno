@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
@@ -339,9 +340,9 @@ export function readTuiConfig(files: readonly { readonly source: string; readonl
 /** The shipped configuration, and the operator's file when there is one. */
 export function loadTuiConfig(operatorFile: string | null, read: (path: string | URL) => string | null = readIfThere): TuiConfig {
   const shipped = read(SHIPPED_TUI_CONFIG);
-  if (shipped === null) throw new TuiConfigError(`the shipped configuration ${SHIPPED_TUI_CONFIG.pathname} is missing`);
+  if (shipped === null) throw new TuiConfigError(`the shipped configuration ${fileURLToPath(SHIPPED_TUI_CONFIG)} is missing`);
   const operator = operatorFile === null ? null : read(operatorFile);
-  return readTuiConfig([{ source: SHIPPED_TUI_CONFIG.pathname, text: shipped }, ...(operator === null || operatorFile === null ? [] : [{ source: operatorFile, text: operator }])]);
+  return readTuiConfig([{ source: fileURLToPath(SHIPPED_TUI_CONFIG), text: shipped }, ...(operator === null || operatorFile === null ? [] : [{ source: operatorFile, text: operator }])]);
 }
 
 function readIfThere(path: string | URL): string | null {

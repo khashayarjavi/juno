@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { generateKeyPairSync } from "node:crypto";
@@ -45,7 +46,7 @@ const runFile = promisify(execFile);
 const GUARD_MS = 60_000;
 
 const REGISTRY = new ParameterRegistry([...ENFORCEMENT_PARAMETERS, ...SERVICE_PARAMETERS, ...ROUTER_PARAMETERS]);
-const SCRIPT = new URL("../../../scripts/windows/juno-app.ps1", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../../scripts/windows/juno-app.ps1", import.meta.url));
 const PREFIX = ["-d", "Ubuntu-24.04", "-u", "juno-runner", "--cd", "/srv/juno-work", "--exec", "/usr/local/bin/juno"];
 const GIT = "/usr/bin/git";
 

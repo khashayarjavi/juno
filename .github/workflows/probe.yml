@@ -32,7 +32,7 @@ jobs:
         timeout-minutes: 45
         run: |
           npx vitest run --reporter=json --outputFile=out.json > run.log 2>&1 || true
-          tail -5 run.log
+          head -40 run.log
           node -e '
           const r = JSON.parse(require("fs").readFileSync("out.json", "utf8"));
           console.log("TOTAL", r.numTotalTests, "passed", r.numPassedTests, "failed", r.numFailedTests);

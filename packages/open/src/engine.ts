@@ -35,7 +35,7 @@ export const OPENCODE_VERSION = "2.5.1";
 /** The engine's words to the model, as data (North Star §4 rule 6; architecture §5.5). */
 export const OPEN_PROMPTS_FILE = new URL("../prompts/open.json", import.meta.url);
 const Prompts = z.strictObject({ resume: z.string().min(1) });
-const PROMPTS = parseAtBoundary(`engine open's prompts ${OPEN_PROMPTS_FILE.pathname}`, Prompts, JSON.parse(readFileSync(OPEN_PROMPTS_FILE, "utf8")));
+const PROMPTS = parseAtBoundary(`engine open's prompts ${fileURLToPath(OPEN_PROMPTS_FILE)}`, Prompts, JSON.parse(readFileSync(OPEN_PROMPTS_FILE, "utf8")));
 
 /** JUNO's governor plugin, as OpenCode loads it: a folder with its package.json. */
 export const OPEN_PLUGIN_FOLDER = fileURLToPath(new URL("../plugin/", import.meta.url));

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { accessSync, chmodSync, constants, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +22,7 @@ import { windowsArguments, windowsArgv } from "./windows-command-line.js";
  * twice (60 ms): about 1 s here, x 3 for the slowest supported machine, x 3 for a busy runner: 30 s.
  */
 const GUARD_MS = 30_000;
-const ROOT = new URL("../../../", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const WINDOWS = join(ROOT, "scripts", "windows");
 
 function findPwsh(): string | null {

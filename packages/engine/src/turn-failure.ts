@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { parseJsonc } from "../../config/src/index.js";
@@ -20,7 +21,7 @@ const File = z.strictObject({
 
 function readFile(path: URL): z.output<typeof File> {
   const read = parseJsonc(readFileSync(path, "utf8"));
-  if (!read.ok) throw new Error(`the words for failed turns ${path.pathname} do not read: ${read.reason}`);
+  if (!read.ok) throw new Error(`the words for failed turns ${fileURLToPath(path)} do not read: ${read.reason}`);
   return File.parse(read.value);
 }
 const FAILURES = readFile(TURN_FAILURES_FILE);
